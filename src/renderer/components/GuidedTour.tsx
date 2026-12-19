@@ -57,7 +57,7 @@ const STEPS: TourStep[] = [
   {
     selector: '[data-tour="nav-rail"]',
     title: 'Everything has a home',
-    body: 'The Orchestration preview, Insights, Tokenomics, Machines, Accounts, Memory, Logs and Agent tools all live on this rail. Accounts holds every account, with its usage and its sign-ins. Each opens a full page.',
+    body: 'The Orchestration preview, Insights, Tokenomics, Machines, Accounts, Memory, Logs and Agent tools all live on this rail. Accounts holds every account, with its usage and its sign-ins. Each opens a full page, in the page tab beside your sessions.',
   },
   {
     // Anchored on the always-mounted Saved TAB, not the "+ New" button
@@ -90,6 +90,13 @@ const STEPS: TourStep[] = [
     selector: '[data-tour="help-button"]',
     title: 'Help lives here',
     body: helpCard,
+  },
+  {
+    // 2.1.3-beta.40 (lane STAT40, PR 2): the one button the bar's statuses fold into. After Help, as the plan has it: the
+    // steps on the left rail first, then the title bar, then the hand-off.
+    selector: '[data-tour="statuses"]',
+    title: 'Statuses fold into one button',
+    body: (only) => `The app's own status and ${assistantsInUse(only)}'s are behind this button. Open it to pin a group to the bar. A group you have not pinned slides out beside the button only when it has news, and goes back when that clears.`,
   },
   {
     selector: null,

@@ -26,21 +26,13 @@
 // BY KIND OF SESSION.
 // - On this computer, an agent session: the CLI's own paste
 //   (above).
-// - A tab on the old SSH path (ADR-032 decision 9, plan Q9): a press from
-//   outside the terminal saves the picture in the shared screenshots folder
-//   (saveClipboardImage, ../ipc/clipboard-handlers.ts), and so does Snap
-//   (saveFetchPicture), and answers `fetch`, so the renderer types today's
-//   request naming that file for the host fetch tool, never its path. A
-//   press in the terminal is not reported there (xterm's, as today). That
-//   file is the only one this module has written since 2.1.3-beta.32:
-//   main deletes it 60 seconds after the tool first fetches
-//   it, or 10 minutes after writing it (../pictures-sweep.ts).
 // - A tab through the session helper on its machine: the remote route
 //   (file.put, then the key; ./helper-route.ts, plan phase 5), which the IPC
 //   layer registers here through setRemotePasteRoute. Until it does (a test
-//   that registers none), a press from outside the terminal and Snap get the
-//   old path's request, as in 2.1.3-beta.20, and a press in the terminal
-//   says image paste there is not available yet.
+//   that registers none), a press and Snap say image paste there is not
+//   available yet, and the text chord has nothing to paste. (The old SSH
+//   path's answer, a saved file and a request for the host fetch tool, went in
+//   2.1.3-beta.40 with that path and the tool.)
 // - A plain terminal or a partner shell: not reported (the renderer sends
 //   Alt+V to the program there as a key, plan Q3).
 //
@@ -49,26 +41,20 @@
 // test switch for one beta so the C2 proof could run both routes in one job;
 // no session on any machine is handed a picture's path now.
 import { nativeImage, type NativeImage } from 'electron'
-import { basename } from 'path'
 import type { ProviderId } from '../../shared/types'
 import type { ClipboardPasteRule } from '../providers/types'
 import { tryGetProvider } from '../providers'
 import { notPasted, noteForPlatform, PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE, type PasteKeyPress, type PasteKeyResult } from '../../shared/clipboard-paste'
 import { pasteFromClipboard, providerOfSession, type ClipboardPasteDoorResult } from '../session-input'
 import { readClipboardImageWithRetry } from '../clipboard-image'
-import { readClipboardFilePaths, pickPasteableImage, type PasteableImage } from '../clipboard-file'
+import { readClipboardFilePaths, pickPasteableImage } from '../clipboard-file'
 import { writeClipboardPicture, type ClipboardWriteResult } from './clipboard-writer'
 import { fromDoor } from './door-result'
 import { logInfo } from '../debug-logger'
-import { writeTempPicture } from '../pictures-sweep'
 import { statSync } from 'fs'
 
 /** Where a session's CLI runs, as main's own records say. */
-export type PasteSessionWhere = 'local' | 'helper' | 'ssh'
-
-/** The picture the old SSH path saves for its fetch request
- *  (saveClipboardImage in ../ipc/clipboard-handlers.ts), or why there is none. */
-export type SavedPicture = PasteableImage
+export type PasteSessionWhere = 'local' | 'helper'
 
 /** Plan phase 5's remote route for a tab through the session helper: the
  *  picture to the session's holder by file.put, then the key. `picture` is
@@ -102,14 +88,6 @@ export interface PasteDeps {
   decodeFile(path: string): NativeImage | null
   /** Write a picture onto this computer's clipboard. */
   write(picture: NativeImage): Promise<ClipboardWriteResult>
-  /** The old SSH path's saved picture (saveClipboardImage in
-   *  ../ipc/clipboard-handlers.ts). */
-  savePicture(): Promise<SavedPicture>
-  /** 2.1.3-beta.32: Snap's picture as the old SSH path's
-   *  fetch file, written only when the paste answers `fetch`
-   *  (../pictures-sweep.ts writeTempPicture); its full path. Throws when it
-   *  cannot be written. */
-  saveFetchPicture(picture: NativeImage): string
   /** The session input module's door. */
   door(sessionId: string, key: string, sentence: string | null): Promise<ClipboardPasteDoorResult>
   /** The picture a Snap token names, once, for the session `sessionId`
@@ -139,8 +117,6 @@ const realDeps = (): PasteDeps => ({
     } catch { return null }
   },
   write: (picture) => writeClipboardPicture(picture),
-  savePicture: async () => ({ error: 'no-image' }),
-  saveFetchPicture: (picture) => writeTempPicture('screenshot', picture.toJPEG(85), '.jpg'),
   door: (sessionId, key, sentence) => pasteFromClipboard(sessionId, key, sentence),
   takeSnap: () => null,
 })
@@ -149,7 +125,7 @@ let deps: PasteDeps = realDeps()
 let remoteRoute: RemotePasteRoute | null = null
 
 /** The IPC layer's registration: where a session runs (the PTY manager's and
- *  the remote helper's records) and the old SSH path's save. */
+ *  the remote helper's records). */
 export function setPasteDeps(partial: Partial<PasteDeps>): void {
   deps = { ...deps, ...partial }
 }
@@ -204,14 +180,6 @@ function validPress(press: unknown): press is PasteKeyPress {
   return !!snap && typeof snap.token === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(snap.token) && (snap.item === 'rectangle' || snap.item === 'window')
 }
 
-/** The old SSH path's request: the picture saved, its file named. */
-async function fetchAnswer(): Promise<PasteKeyResult> {
-  let saved: SavedPicture
-  try { saved = await deps.savePicture() } catch { saved = { error: 'no-image' } }
-  if ('path' in saved) return { outcome: 'fetch', filename: basename(saved.path) }
-  return notPasted(saved.error === 'too-large' ? 'too-large' : 'no-picture')
-}
-
 /** Every answer of this module leaves through here, the helper route's too:
  *  logged, and its hint line naming the image paste key as this computer's
  *  keyboard does (Option+V on a Mac; final read, F-4). */
@@ -240,18 +208,11 @@ export async function pasteImageKey(press: PasteKeyPress): Promise<PasteKeyResul
   try {
     const where = deps.where(sessionId)
     if (where === null) return logged(sessionId, what, notPasted('session-gone'))
-    if (where === 'ssh') {
-      // Q9: only a press from outside the terminal is the fetch request.
-      if (focused || chord === 'text') return logged(sessionId, what, notPasted('no-picture'))
-      return logged(sessionId, what, await fetchAnswer())
-    }
     if (where === 'helper') {
       if (remoteRoute) return logged(sessionId, what, await remoteRoute.paste(sessionId, { press }))
-      // Until phase 5's route: the text chord says nothing to paste, as
-      // before; Alt+V in the terminal says image paste is not available yet.
-      if (chord === 'text') return logged(sessionId, what, notPasted('no-picture'))
-      if (focused) return logged(sessionId, what, notPasted('not-available'))
-      return logged(sessionId, what, await fetchAnswer())
+      // With no route registered (a test): the text chord says nothing to
+      // paste; any other press says image paste is not available yet.
+      return logged(sessionId, what, notPasted(chord === 'text' ? 'no-picture' : 'not-available'))
     }
     const provider = deps.provider(sessionId)
     const rule = provider ? deps.rule(provider) : undefined
@@ -281,26 +242,21 @@ export async function pasteImageKey(press: PasteKeyPress): Promise<PasteKeyResul
  * the renderer a one-shot token for it (SnapPasteAnswer); the renderer
  * reports that token on paste:imageKey (chord 'snap'), and pasteImageKey
  * takes the picture by it (takeSnap), then calls this. Since 2.1.3-beta.32
- * a Snap writes no file, except where the paste answers
- * `fetch`. The picture goes onto this computer's clipboard (plan Q1,
- * whichever machine the session runs on), then: a session on this computer
- * gets its CLI's key, then the sentence and Enter; a tab on the old SSH
- * path, and a helper tab until plan phase 5's route lands, the request
- * naming a fetch file written now (saveFetchPicture), which main deletes
- * once it is fetched. The renderer is sent no path. Never rejects.
+ * a Snap writes no file. A session on this computer gets the picture on this
+ * computer's clipboard (plan Q1), then its CLI's key, then the sentence and
+ * Enter; a tab through the session helper gets the remote route's own paste.
+ * The renderer is sent no path. Never rejects.
  */
 export async function pasteSnapPicture(sessionId: string, picture: NativeImage, sentence: string): Promise<PasteKeyResult> {
   const what = 'Snap'
   try {
     const where = deps.where(sessionId)
     if (where === null) return logged(sessionId, what, notPasted('session-gone'))
-    if (where === 'helper' && remoteRoute) return logged(sessionId, what, await remoteRoute.paste(sessionId, { snap: { picture, sentence } }))
-    const written = await deps.write(picture)
-    if (where !== 'local') {
-      let file: string
-      try { file = deps.saveFetchPicture(picture) } catch { return logged(sessionId, what, notPasted('no-picture')) }
-      return logged(sessionId, what, { outcome: 'fetch', filename: basename(file) })
+    if (where === 'helper') {
+      if (remoteRoute) return logged(sessionId, what, await remoteRoute.paste(sessionId, { snap: { picture, sentence } }))
+      return logged(sessionId, what, notPasted('not-available'))
     }
+    const written = await deps.write(picture)
     if (written !== 'written') return logged(sessionId, what, notPasted('not-written'))
     const provider = deps.provider(sessionId)
     const rule = provider ? deps.rule(provider) : undefined

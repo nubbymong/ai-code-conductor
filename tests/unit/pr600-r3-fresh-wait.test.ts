@@ -121,7 +121,7 @@ beforeEach(() => {
     buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }), detectUiRunning: () => false,
     ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
     resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
-    getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '' } as never)
+} as never)
 })
 afterEach(() => {
   for (const id of ids) killPty(id)

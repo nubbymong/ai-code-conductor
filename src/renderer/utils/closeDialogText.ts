@@ -74,7 +74,7 @@ export interface CloseDialogTab {
  * - a restored tab whose remote session the restore's probe confirmed gone
  *   (sshRemoteReattachGone) runs nothing there until it starts again. Once
  *   it has, inside tmux (sshTmuxPersistent true), it is a new session there
- *   (ssh-tmux.ts: the wrapper's fresh branch makes one when the old one is
+ *   (the old ssh-tmux.ts: the wrapper's fresh branch makes one when the old one is
  *   gone), which a quit or an update leaves running as any other.
  */
 export function sshKeepsRunning(t: CloseDialogTab): boolean {

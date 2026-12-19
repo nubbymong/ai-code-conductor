@@ -21,7 +21,7 @@
  * No default export (project convention).
  */
 import { createHash } from 'crypto'
-import * as path from 'path'
+import { normaliseFolder } from './folder-key'
 
 export const CLAUDE_FOLDER_KEY_PREFIX = 'claude-folder:'
 export const CLAUDE_PROJECTS_ROOT_KEY_PREFIX = 'claude-projects-root:'
@@ -29,9 +29,7 @@ export const CLAUDE_PROJECTS_ROOT_KEY_PREFIX = 'claude-projects-root:'
 /** The folder's spelling for comparing (absolute, forward slashes, no
  *  trailing slash, lower case on Windows). */
 export function normaliseClaudeFolder(dir: string, platform: NodeJS.Platform = process.platform): string {
-  const abs = platform === 'win32' ? path.win32.resolve(dir) : path.posix.resolve(dir)
-  const slashed = abs.replace(/\\/g, '/').replace(/\/+$/, '')
-  return platform === 'win32' ? slashed.toLowerCase() : slashed
+  return normaliseFolder(dir, platform)
 }
 
 /** The record's key for the Claude projects folder `dir`. */

@@ -15,7 +15,7 @@
  * before. The account read never does: the account is display text only, and
  * a read that did not answer says so on the tab instead. Its answer is the
  * host's and untrusted: one line of at most 1 KiB with no control character,
- * or nothing; the app's display gate (statusline-watcher.ts
+ * or nothing; the app's display gate (session-signals/status-post.ts
  * sanitiseRemoteAccountEmail) decides what of it is shown.
  *
  * This file imports nothing of Electron.
@@ -107,7 +107,8 @@ async function readHostFiles(ctx: HostReadsContext, target: SshTarget, plan: Rem
   if (failed) throw new Error(`${host} could not be reached: ${failed}`)
   const result = readScriptResult(r.stdout, nonce)
   if (!result) throw new Error(`${host} did not answer the session helper's read of the session's settings files`)
-  if (!result.ok) throw new Error(`the session's settings files on ${host} were not read: ${refusalText(result.refused)}; press Check on the Machines page`)
+  // The machine's own script refused: it ANSWERED, so a tab started again over a lost link is not still lost (session.ts launchWithReads reads `answered`).
+  if (!result.ok) throw Object.assign(new Error(`the session's settings files on ${host} were not read: ${refusalText(result.refused)}; press Check on the Machines page`), { answered: true as const })
   const answer = hostReadsOf(result, plan.reads)
   for (const s of answer.skipped) ctx.log(`[remote-helper] ${sid}: ${s.read.from} ${s.read.path} on ${host} was not read (${s.why}), so nothing it sets is in the session's settings`)
   return answer.files

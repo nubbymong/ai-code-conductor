@@ -313,6 +313,10 @@ export function buildClaudeLocalSpawn(
   // set for one launch only (pty-manager, session-name-launch.ts): a value
   // inherited from the app's environment, in any spelling, reaches no session.
   for (const k of Object.keys(env)) if (k.toUpperCase() === SESSION_NAME_ENV) delete env[k]
+  // The opening text's variable is the app's own too, set for one launch only
+  // (askPrompt, below): a value inherited from the app's environment, in any
+  // spelling, reaches no session.
+  for (const k of Object.keys(env)) if (k.toUpperCase() === 'CCC_ASK_PROMPT') delete env[k]
 
   // Tell Claude Code (and any TUI) the host terminal's light/dark scheme via
   // COLORFGBG, which Claude reads FIRST when auto-detecting its theme. Without
@@ -338,7 +342,8 @@ export function buildClaudeLocalSpawn(
   // `.transform()` there would read as a sanitiser and do nothing. A value that
   // cleans away to nothing leaves the variable unset — the launch line still
   // carries the reference and expands it to no argument, which starts an
-  // ordinary session with no opening prompt.
+  // ordinary session with no opening prompt. Which Claude Code starts is not
+  // known here, so the launch writes the value again for it (local-launch.ts).
   if (opts.askPrompt) {
     const askValue = askPromptEnvValue(opts.askPrompt, os.platform() === 'win32')
     if (askValue) env.CCC_ASK_PROMPT = askValue

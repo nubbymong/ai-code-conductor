@@ -33,6 +33,7 @@
  */
 import { createInitialHealth, computeThroughput, SERVICE_ID, SERVICE_LABEL, SERVICE_LOG_CAP } from '../../shared/service-health'
 import { IPC } from '../../shared/ipc-channels'
+import { isKeepDays, type KeepDays } from '../../shared/logs-retention'
 import { Supervisor } from '../services/supervisor'
 import type { ServiceHealth, ServiceLogEntry, DiagnosticsSnapshot, ThroughputSample } from '../../shared/service-health'
 import type { ForkedTranscriptsWorker } from './fork-transcripts-worker'
@@ -113,6 +114,11 @@ export class LogSupervisor {
   // every ready (a restarted worker comes back following if a view is on screen).
   // Never in the while-down buffer: only the last word matters.
   private follow = false
+
+  // LOGS40 PR 4: Keep for, the age saved in Settings (null = Forever). The same kind of state as follow: kept
+  // here, posted to the worker when it is listening, and again at every ready when it names an age. Never in
+  // the while-down buffer: only the last word matters, and a worker starts with none.
+  private retention: KeepDays | null = null
 
   constructor(opts: LogSupervisorOptions) {
     this.opts = opts
@@ -233,6 +239,7 @@ export class LogSupervisor {
         // A worker starts not following: only an on view is said again. After the
         // replay, so its catch-up pass reads the tails the replay just bound.
         if (this.follow) this.postFollow(true)
+        if (this.retention !== null) this.postRetention(this.retention)
         this.pushHealth()
         return
       }
@@ -320,8 +327,9 @@ export class LogSupervisor {
 
   /** Update the display label on the latest open run (session rename), so the
    *  logs/history tab shows the custom work name durably. */
-  renameRun(sessionId: string, configLabel: string): void {
-    this.enqueueOrSend({ type: 'run-rename', sessionId, configLabel })
+  renameRun(sessionId: string, configLabel: string, customName?: string): void {
+    // LOGS40: the user's own name (not the generic label) also names the live conversation.
+    this.enqueueOrSend({ type: 'run-rename', sessionId, configLabel, ...(customName ? { customName } : {}) })
   }
 
   /** Bind a discovered transcript file to the session's current run; the worker
@@ -371,6 +379,23 @@ export class LogSupervisor {
 
   private postFollow(on: boolean): void {
     try { this.worker?.transport.post({ type: 'follow', on }) } catch { /* worker gone */ }
+  }
+
+  /** LOGS40 PR 4: Keep for: 1 year, 90 or 30 days, or null for Forever. A value that is none of those is
+   *  ignored (it is neither kept nor sent). Kept, and sent again at every ready when it is an age. An age the
+   *  worker already has is not sent again: main says it at every settings save, whatever the save was for, and each
+   *  word starts the delete over from now (a restarted worker is told by its ready, not by this). */
+  setRetention(days: number | null): void {
+    if (days !== null && !isKeepDays(days)) return
+    if (days === this.retention) return
+    this.retention = days
+    if (this.sup.isShuttingDown() || !this.isListening()) return
+    this.postRetention(days, true)
+  }
+
+  /** `chosen`: the user just chose it; the word of a worker's start is not. */
+  private postRetention(days: number | null, chosen = false): void {
+    try { this.worker?.transport.post({ type: 'retention', days, ...(chosen ? { chosen } : {}) }) } catch { /* worker gone */ }
   }
 
   /** Subscribe to the worker's new-messages fan-out. Returns an unsubscribe. */
@@ -429,7 +454,8 @@ export class LogSupervisor {
   // Queries — id-keyed promise layer that can never hang
   // -------------------------------------------------------------------------
 
-  query(kind: string, args: Record<string, unknown>): Promise<unknown[]> {
+  /** `timeoutMs`: a query that is slow by nature (Reclaim space compacts the file) is given its own time. */
+  query(kind: string, args: Record<string, unknown>, timeoutMs?: number): Promise<unknown[]> {
     // A query while the worker is unavailable rejects quickly rather than
     // hanging — the caller can retry once the pill shows listening again.
     if (this.sup.isShuttingDown()) return Promise.reject(new Error('log supervisor is shutting down'))
@@ -438,12 +464,12 @@ export class LogSupervisor {
     }
     const id = this.nextQueryId++
     return new Promise<unknown[]>((resolve, reject) => {
-      const timeoutMs = this.opts.queryTimeoutMs ?? DEFAULT_QUERY_TIMEOUT_MS
+      const limitMs = timeoutMs ?? this.opts.queryTimeoutMs ?? DEFAULT_QUERY_TIMEOUT_MS
       const timer = setTimeout(() => {
         if (this.pending.delete(id)) {
-          reject(new Error(`log query timed out after ${timeoutMs}ms (kind=${kind})`))
+          reject(new Error(`log query timed out after ${limitMs}ms (kind=${kind})`))
         }
-      }, timeoutMs)
+      }, limitMs)
       // unref so a pending query timer can't keep the process alive (no-op in tests).
       ;(timer as { unref?: () => void }).unref?.()
       this.pending.set(id, { resolve, reject, timer })

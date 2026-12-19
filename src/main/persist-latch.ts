@@ -35,7 +35,7 @@
  */
 
 import { logError, logInfo } from './debug-logger'
-import { readConfigChecked, writeConfig, type ConfigKey, type ConfigReadOutcome } from './config-manager'
+import { readConfigChecked, writeConfig, writeConfigOffThread, type ConfigKey, type ConfigReadOutcome } from './config-manager'
 
 export interface ReadFailureLatch {
   /** Name used in log lines — the persister, not the file. */
@@ -146,6 +146,13 @@ export interface LatchedSaveOptions {
    * disk (see `window-state.ts`, which refuses outright instead).
    */
   onRecovered?: (recovered: unknown) => void
+  /**
+   * The write is made on the file thread (writeConfigOffThread; FRZ40, 2.1.3-beta.40), for a save a
+   * TIMER makes. The latch is checked exactly as before; only the write moves. The save that comes
+   * right after a recovery stays on this thread (it must know whether the write landed, to
+   * re-latch if it did not), and so does anything the thread cannot take.
+   */
+  offThread?: boolean
 }
 
 /**
@@ -194,7 +201,8 @@ export function saveConfigLatched(
     justRecovered = true
     latch.note(retry.outcome)
   }
-  const ok = writeConfig(key, typeof value === 'function' ? (value as () => unknown)() : value)
+  const data = typeof value === 'function' ? (value as () => unknown)() : value
+  const ok = opts.offThread === true && !justRecovered ? writeConfigOffThread(key, data) : writeConfig(key, data)
   if (!ok && justRecovered) {
     // The latch was cleared by the recovery and the WRITE then failed, so the
     // caller is about to roll its in-memory state back — to the PRE-recovery

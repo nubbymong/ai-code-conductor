@@ -474,6 +474,17 @@ export function claudeBackgroundTasks(lines: readonly ScreenRow[] | null | undef
   return Math.max(counted ? Number(counted[1]) : 0, waited ? Number(waited[1]) : 0)
 }
 
+/**
+ * QWARN40: whether Claude Code's screen shows a turn running (the busy reading
+ * of readClaudeScreen: its busy row, or the dim pointer). The close dialog and
+ * the Restart warning say "working" by it (renderer/lib/sessionSign.ts, through
+ * the descriptor's turnOnScreen). False for a ready prompt, a question or a
+ * picker, and where no prompt box is drawn.
+ */
+export function claudeTurnOnScreen(lines: readonly ScreenRow[] | null | undefined): boolean {
+  return readClaudeScreen(lines).screen === 'busy'
+}
+
 /** How many of Claude Code's image placeholders ("[Image #N]") a prompt's
  *  text holds (ADR-032: the clipboard paste reads a new one after its key,
  *  from the session's terminal view on this computer and from the holder's

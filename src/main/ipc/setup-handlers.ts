@@ -31,6 +31,7 @@ import {
 import { platformConfigUnreadable } from '../platform-config-store'
 import { SETTINGS_FILE_UNREADABLE, type FolderSaveAnswer } from '../../shared/setup-folder-save'
 import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
+import { noteKilledOutside } from '../sessions/process-gone'
 
 export { getDataDirectory, getResourcesDirectory } from '../data-paths'
 
@@ -146,7 +147,7 @@ function trustAccepted(state: Record<string, unknown>, keys: Set<string>, platfo
  * - Folder trust accepted in Claude Code's state file (~/.claude.json,
  *   projects, hasTrustDialogAccepted true) for `folder` or for any folder
  *   above it. Claude Code saves that flag when Yes is chosen in a folder other
- *   than the home folder (the remote trust pre-seed in ssh-shim.ts writes the
+ *   than the home folder (the session helper's trust pre-seed writes the
  *   same flag): the Windows install folder. Its own trust check walks up from
  *   the folder it starts in, so when a folder above the install folder is
  *   already trusted it asks nothing there and saves nothing for the install
@@ -235,6 +236,7 @@ export function writeCliSetupPty(data: string): void {
 export function killCliSetupPty(): void {
   cliSetupStart++
   if (!cliSetupPty) return
+  noteKilledOutside(cliSetupPty) // a quit waits for its end too (QSTALL40)
   try {
     cliSetupPty.kill()
   } catch { /* already gone */ }

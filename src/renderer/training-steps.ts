@@ -76,6 +76,7 @@ export const trainingSteps: TrainingStep[] = [
       '**Terminal only over SSH** is a terminal and nothing more: an **After connecting** command runs first, in the machine\'s login shell, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
       '**Multi spawn**, in the config\'s **Session behaviour** group, decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
       '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation, on this computer or on a machine; every press asks first, with **Tell session** for a busy one, and a tab its machine keeps has **Reconnect** beside it',
+      'Closing or updating the app lists each session it would end that is still working, with **Tell session** (asks it to stop its background agents and write a resume prompt) and **Go to tab**',
       'After an update where you chose **Keep running**, a notice at the top right of the tabs says what came back; **Start the rest** starts every tab still waiting. The tab\'s name is the session\'s name: **/rename** in Claude Code renames the tab',
     ],
     howToTrigger: [
@@ -103,6 +104,7 @@ export const trainingSteps: TrainingStep[] = [
         '**Terminal only over SSH** is a terminal and nothing more: an **After connecting** command runs first, in the machine\'s login shell, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
         '**Multi spawn**, in the config\'s **Session behaviour** group, decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
         '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation; every press asks first, with **Tell session** for a busy one',
+        'Closing or updating the app lists each session it would end that is still working, with **Tell session** and **Go to tab**',
         'After an update where you chose **Keep running**, a notice at the top right of the tabs says what came back; **Start the rest** starts every tab still waiting',
       ],
       bullets: [
@@ -216,7 +218,7 @@ export const trainingSteps: TrainingStep[] = [
     highlights: [
       'Cards in two columns, each with one pie of its week and the share used beside it (a red **5h** mark beside it only while the 5-hour window is used up and the week is not), the hours to its reset as one number (**Resets 100 h**) and its sign-in, with a **sign in** button when that sign-in has ended',
       'Three groups: **In use** (a session is open on the account now, here or over SSH), **Available** (free to start on) and **Not usable now** (out of a limit until a time, to sign in again, or inactive). In each, accounts are in the order of their week; the 5-hour window counts only while it is used up and the week is not',
-      '**Availability** (with **Hide in use**), **All** and your own saved views choose what is listed; **New view** builds one from rules such as **Weekly left**, **Throwaway** or **Expires within**',
+      '**Availability** (with **Hide in use**), **All** and your own saved views choose what is listed, and while you have accounts of both, the chips **Claude** and **Codex** list one assistant\'s; **New view** builds one from rules such as **Weekly left**, **Throwaway** or **Expires within**',
       'Click a card for its **details** in the right bar: its name and colour, the **Active** switch, its usage, how it signs in, with **Sign in again** or **Check sign-in**, its claude.ai or chatgpt.com sign-in, the **Machines** it is signed in on, the tabs **Running** on it, and **Throwaway**; the details\' menu (the three dots) holds the rest',
       'Most sign-in links open in a **private window** of your default browser: a Claude account\'s own link from a sign-in tab on another machine opens in that account\'s window in the app (when this computer holds the account and it does not sign in with SSO), and a Codex browser sign-in on Windows and macOS opens your normal browser; where no private window could open, the tab or dialog says **Normal window**, with the reason on hover',
       '**Machines**: how many machines the account is signed in on (**2 signed in**), each with **Open**. Its menu signs the account in on a machine (**Sign in on** the machine). **Adopt** makes an account\'s folder on another machine this computer\'s own again, where that folder carries the mark of an earlier install on this computer (**Earlier install**); use it only when the folder is yours, and the app asks first',
@@ -400,13 +402,12 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.2.144',
     section: 'integrations',
     summary:
-      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review, Claude review and Host screenshots. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. A session on another machine has the same tools, through the session helper there.',
+      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review and Claude review. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. A session on another machine has the same tools, through the session helper there.',
     highlights: [
       '18 browser-vision tools for Claude and Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
       'One global Chrome -- all sessions share state, so cookies + login persist',
       'A session on another machine reaches these tools through the **session helper** there, with nothing to set up',
       'Each row names the machines using that tool now (point at one for how many sessions there); the master switch at the top turns every tool on or off',
-      'Host screenshots has its own row, for the tool that pulls pictures from this computer into a session',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click the spanner (Agent tools) on the left rail' },
@@ -424,13 +425,12 @@ export const trainingSteps: TrainingStep[] = [
     // through the session helper there, so this copy keeps that line too.
     withoutClaude: {
       summary:
-        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review, Claude review and Host screenshots. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. A session on another machine has the same tools, through the session helper there.',
+        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas, Codex review and Claude review. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas has none: it is always on while Agent tools are on). The master switch at the top turns them all on or off. Vision on runs its browser and off stops it. A session on another machine has the same tools, through the session helper there.',
       highlights: [
         '18 browser-vision tools for Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
         'One global Chrome -- all sessions share state, so cookies + login persist',
         'A session on another machine reaches these tools through the **session helper** there, with nothing to set up',
         'Each row names the machines using that tool now (point at one for how many sessions there); the master switch at the top turns every tool on or off',
-        'Host screenshots has its own row, for the tool that pulls pictures from this computer into a session',
       ],
       bullets: [
         '**Browser automation** via a global MCP server -- all sessions share one browser',
@@ -843,29 +843,37 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.5.30',
     section: 'admin',
     summary:
-      "Logs is a chat-transcript viewer. The Conductor indexes Claude's own conversation transcripts (which live in ~/.claude/projects), and a local Codex session's conversation (from its Codex account's sessions folder), and renders them back as a readable chat -- messages and tool calls -- with a timeline rail for fast scrubbing and full-text search across everything.",
+      "Logs is a chat-transcript viewer. The Conductor indexes Claude's own conversation transcripts (which live in ~/.claude/projects), and a local Codex session's conversation (from its Codex account's sessions folder), and renders them back as a readable chat -- messages and tool calls -- listed as conversations, with an outline for fast jumping and full-text search across everything.",
     highlights: [
-      'Browse conversations as a chat, grouped by config (filter by account)',
-      'A timeline rail beside the transcript scrubs the whole conversation; click to jump',
-      'Full-text search across all conversations; click a hit to open it at that turn',
-      'Per-session Conversation tab that live-follows the running session while it is on screen',
+      'Browse conversations as a chat, grouped five ways: Recent, Projects, Machines, Accounts and Dates',
+      'An outline beside the open conversation has a tick for each of your prompts; click one to jump',
+      'Read a conversation as Chat or as Plain, one line of text for each message; the choice is kept',
+      'Resume opens a tab on the config the conversation last ran on, and says beside itself why it is off when it cannot; Export saves it as Markdown or JSON, or copies it as text',
+      'Its head says where it ran, and lists the tools it ran and the files its edits touched (Files is empty for a Codex conversation, for now)',
+      'Full-text search across all conversations; its matches stay in the list, and a click opens one at that turn',
+      'Logs in a session\'s command bar opens that session\'s conversation beside its terminal, and follows it live while it is on screen',
       "Deleting an index never touches your conversations -- those stay in ~/.claude/projects, and in each Codex account's sessions folder",
-      'Index conversation logs, in Settings or in a config, turns indexing off at once; what a session writes while it is off is never indexed, Claude or Codex',
+      'Logging, in Settings, General, Logs, or in a config, turns indexing off at once (an Index row there leaves one assistant out; Index subagents leaves out a conversation\'s subagents); what a session writes while it is off is never indexed, Claude or Codex',
+      'Keep for, in the same group, removes conversations older than 1 year, 90 days or 30 days from the index, after a dialog with Export first; the page\'s More has Logging settings, and Delete all is there and in that group (with Logging off, the group keeps Size and Delete all)',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click the Logs icon in the sidebar nav' },
-      { label: 'Search', value: 'Header search box (full-text across all conversations)' },
+      { label: 'Search', value: 'Header search box, or press / (full-text across all conversations)' },
+      { label: 'Resume', value: 'Resume in an open conversation\'s head; Export beside it' },
+      { label: 'Rename', value: 'More on an open conversation, then Rename' },
       { label: 'Per-session', value: 'Click Logs in the session command bar' },
     ],
     proTip:
-      "Reading back a long session? Use the timeline rail to jump straight to a tool call or a clear divider -- and search jumps you to the exact turn without scrolling.",
+      "Reading back a long session? Use the outline to jump straight to one of your prompts -- and search jumps you to the exact turn without scrolling.",
     bullets: [
       "**Chat-transcript viewer** -- Claude's and Codex's own transcripts, rendered as readable chat",
-      '**Grouped by config** with an account filter; conversations live in ~/.claude/projects and each Codex account\'s sessions folder',
+      '**Grouped** by Recent, Projects, Machines, Accounts or Dates; conversations live in ~/.claude/projects and each Codex account\'s sessions folder',
       '**Full-text search** across all conversations; jump straight to the matching turn',
-      '**Timeline rail** to scrub the whole conversation, plus a per-session **Conversation** tab',
+      '**Outline** beside the open conversation, and **Logs** in each session\'s command bar',
     ],
-    screenshotFilename: 'step-logs.jpg',
+    // 2.1.3-beta.40 sweep: step-logs.jpg showed the page before the conversations list, and it is gone. The shell shot
+    // stands in until a shot of the new page with no account, no assistant's mark and no version in it.
+    screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
     id: 'settings',
@@ -875,7 +883,7 @@ export const trainingSteps: TrainingStep[] = [
     summary:
       'Every preference you can set lives here, organised in a left rail. Sandboxed renderer + signed updates + zod-validated IPC keep the app safe; the visible knobs let you tune everything else.',
     highlights: [
-      'General -- default working dir, machine name, update channel, security toggles, and the Tokenomics switch (the usage index can be switched off)',
+      'General -- default working dir, machine name, update channel, theme, **Title bar statuses** (Hidden or Always shown, under Theme), security toggles, and the Tokenomics switch (the usage index can be switched off)',
       'General, under Terminal -- **Plain terminals through the session helper** (a preview, off by default) keeps local Terminal only tabs and local partner terminals running on Windows if the app crashes, or through an update when you choose **Keep running**. **Claude Code and Codex sessions through the session helper** (on by default) runs local Claude Code and Codex sessions inside the helper, so on Windows they outlive a crash for 30 minutes. The **Machines** page shows the helper and what it holds. Remote sessions have no switch: a Claude Code SSH tab, or a Codex config\'s tab, to a Linux machine, a Mac or a Windows machine you added on the Machines page runs through the session helper there, with its status line, its hooks and the Conductor\'s tools, and an SSH Persistent tab is kept there until you end it, through a quit or an update (on a Windows machine, where its bar\'s **Connection** says such tabs are kept)',
       'Accounts -- the Providers card (Claude Code and Codex on or off), which account runs code reviews, and archived accounts; the accounts themselves are on the **Accounts** page',
       'Status Line -- toggle each element of the in-terminal status bar + font + size',
@@ -883,10 +891,11 @@ export const trainingSteps: TrainingStep[] = [
       'GitHub -- sign in (OAuth / PAT / gh CLI) and configure per-session integration',
       'Custom Commands -- every command button across your configs, and what a prompt button does in every session: **Send the prompt** (the default) or **Type it only**, which leaves its text for you to send with Enter; **Announce** follows the same choice. Each button\'s row gives its kind, where it runs and where it shows',
       'About -- version, build time, replay training, view What\'s New',
-      'Services -- **Services**, beside Sentinel in the title bar\'s first group, opens the Services overlay: a row for each background service (hooks gateway, session logging, Tokenomics, Watchdog, MCP server, whose menu also has **Start browser** and **Stop browser** for Vision\'s browser) with its real state and a Restart where one makes sense, and a card for the session helper on every machine, with **Open machine** in its menu. **Simple** or **Advanced**, as you chose last; on a beta, Advanced also lists today\'s freezes, and a freeze of 5 s or more shows **Froze** on your tab, with **Copy report**. In Advanced, the **chevron** on the App head, or beside a machine\'s name, reads its CPU and memory once: the app\'s main, window and GPU, or a machine\'s helper and its sessions. Its dot turns amber, with no word, while the helper on a machine you added needs you',
+      'Services -- the **Statuses** button, just left of the theme toggle, holds the title bar\'s statuses: open it for a row and a pin on each group; a pinned group is on the bar, and one that is not pinned slides a part out beside the button only for news, and takes it back when the news clears. **Services**, beside Sentinel in the title bar\'s first group, opens the Services overlay: a row for each background service (hooks gateway, session logging, Tokenomics, Watchdog, MCP server, whose menu also has **Start browser** and **Stop browser** for Vision\'s browser) with its real state and a Restart where one makes sense, and a card for the session helper on every machine, with **Open machine** in its menu. **Simple** or **Advanced**, as you chose last; Advanced also lists today\'s freezes, and a freeze that is slow now makes the part say **Slow**; a press opens **Freezes today**. In Advanced, the **chevron** on the App head, or beside a machine\'s name, reads its CPU and memory once: the app\'s main, window and GPU, or a machine\'s helper and its sessions. A machine you added that is lost shows in the title bar, with **Reconnect**, only while a tab is open on it',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click  ⚙  in the sidebar nav' },
+      { label: 'Statuses', value: 'Title bar → Statuses, left of the theme toggle' },
       { label: 'Services', value: 'Title bar → Services (first group)' },
       { label: 'Replay tour', value: 'About → Replay Training' },
       { label: 'What\'s new', value: 'About → View full changelog' },
@@ -922,13 +931,13 @@ export const trainingSteps: TrainingStep[] = [
       'At startup it analyses a Claude Code or Codex version newer than the newest one it has checked; going back to an older version runs no analysis, and **Re-run** analyses the version installed. **Fail-open**, so it never blocks the app',
       'Checks the Claude Code changelog or the Codex release notes against the app\'s compatibility assumptions; a version newer than the app was tested with raises no finding by itself, and the analysis of its notes says whether it breaks anything',
       'One **row for each assistant** you use: its version and one result. Open a row for its findings (Mute, Dismiss, the arrow for the evidence), its checks and the account it ran on',
-      'A **red or amber count** on an assistant\'s group in the title bar says it has breaking findings or warnings; press it to open Sentinel at that row',
+      'A **red or amber count** on an assistant\'s group in the title bar (in its row of the **Statuses** list while the group is folded) says it has breaking findings or warnings; press it to open Sentinel at that row. The Sentinel part slides out of a folded bar for a new breaking finding or a check that could not run, and goes back once you have opened Sentinel',
       'Each assistant is checked on **its own account**, Auto by default, and spends that assistant\'s usage; that is why it is off by default',
       'A hot-reloadable registry means unknown or brand-new models still get a colour, label, and pricing',
       'Opt-in -- turn it on or off in **Settings, General, under Sentinel**; it takes effect after a restart',
     ],
     howToTrigger: [
-      { label: 'Open', value: 'Click Sentinel in the title bar, or an assistant\'s count' },
+      { label: 'Open', value: 'Click Sentinel in the title bar (in the Statuses list while it is folded), or an assistant\'s count' },
       { label: 'Enable', value: 'Settings, General, under Sentinel: Enable Sentinel' },
       { label: 'Account', value: 'Settings, General, under Sentinel: Account, one for each assistant' },
       { label: 'Report', value: 'Sentinel menu -> Copy report' },
@@ -958,6 +967,7 @@ export const trainingSteps: TrainingStep[] = [
     highlights: [
       'Ctrl+Tab / Ctrl+Shift+Tab -- cycle between sessions',
       'Ctrl+1–9 -- jump directly to session N',
+      'Right-click a page tab -- **Pin tab** keeps that page as a tab of its own (a page with a form half filled or a sign-in running is kept for you); Ctrl+W closes the tab in front',
       'Shift+click a Global prompt button -- send that one press to every open Claude Code and Codex session, or the ones you pick; the app asks first',
       'Right-click a prompt button, then Send to all sessions -- the same for any prompt button with no arguments that is not set to send to every session, without changing the button',
       'The megaphone at the start of the Global buttons -- **Announce**: write one message and send it to every open session, or the ones you pick',
@@ -971,6 +981,7 @@ export const trainingSteps: TrainingStep[] = [
       highlights: [
         'Ctrl+Tab / Ctrl+Shift+Tab -- cycle between sessions',
         'Ctrl+1-9 -- jump directly to session N',
+        'Right-click a page tab -- **Pin tab** keeps that page as a tab of its own (a page with a form half filled or a sign-in running is kept for you); Ctrl+W closes the tab in front',
         'Shift+click a Global prompt button -- send it to every open session, or the ones you pick; the app asks first',
         'Right-click a prompt button, then Send to all sessions -- the same for any prompt button with no arguments that is not set to send to every session, without changing the button',
         'The megaphone at the start of the Global buttons -- **Announce**: write one message and send it to every open session, or the ones you pick',

@@ -63,12 +63,13 @@ export const IPC = {
   PTY_EXIT: 'pty:exit',   // Suffixed with :sessionId at runtime
   PTY_REPLAY_AT_HOLDER_SIZE: 'pty:replayAtHolderSize',   // main -> renderer, suffixed with :sessionId at runtime: ReplayAtHolderSize, just before that replay on pty:data
   PTY_PLAN_MODE_NOTE: 'pty:planModeNote',   // main -> renderer, suffixed with :sessionId at runtime: RemotePlanModeWhy, a Codex Plan mode launch on another machine whose /plan main could not type (2.1.3-beta.25 plan phase 3, fix round 1)
-  PTY_USUAL_PATH_NOTE: 'pty:usualPathNote',   // main -> renderer, suffixed with :sessionId at runtime: one line of text (at most REMOTE_USUAL_PATH_NOTE_MAX), `<reason key>: <sentence>` (shared/remote-machines.ts routeNoteOf), why this start of an SSH tab took the usual SSH path (a NOT-YET route) or started nothing; the window reads the key for the tab's state and action (2.1.3-beta.30; the key from 2.1.3-beta.38, the remote cutover)
+  PTY_USUAL_PATH_NOTE: 'pty:usualPathNote',   // main -> renderer, suffixed with :sessionId at runtime: one line of text (at most REMOTE_ROUTE_NOTE_MAX), `<reason key>: <sentence>` (shared/remote-machines.ts routeNoteOf), why this start of an SSH tab started nothing; the window reads the key for the tab's state and action (2.1.3-beta.30; the key from 2.1.3-beta.38, the remote cutover); a tab on this computer is sent one of two words (RESUME_NOT_FOUND_NOTE or RESUME_NOT_FOUND_NO_LIST_NOTE, shared/resume-not-found.ts: the resume list can or cannot start here) when the conversation it was asked to resume is nowhere, or OPENING_TEXT_NOT_SENT_NOTE (shared/opening-text-note.ts) when it started without its opening text (2.1.3-beta.40)
   PTY_HELD_TERMINAL_LOST: 'pty:heldTerminalLost',   // main -> renderer, one channel (not suffixed), payload the terminal's id (a tab's, or its partner's): its held terminal could not be attached again, just before its pty:exit; heard whether or not a view of it listens
   PTY_HELD_LINK: 'pty:heldLink',   // main -> renderer, one channel (not suffixed), payload { sessionId, link: 'up' | 'off' | 'none', terminal }: a tab's own terminal on this computer that the session helper holds says its link to its holder (2.1.3-beta.34, the approved "Restart session" mockup v2: Reconnect beside Restart)
+  PTY_LINK_RETRY: 'pty:linkRetry',   // main -> renderer, one channel (not suffixed), payload { sessionId, terminal, word: 'retrying' | 'back' | 'gaveup' }: a tab's own terminal, on this computer or another machine, starts to attach again, is attached again, or gave up (2.1.3-beta.40, the approved "Title bar statuses" v1: the title bar names the machine and the session that were lost). Read by shared/link-retry.ts; nothing from the terminal goes with it
   PTY_RECONNECT_HELD: 'pty:reconnectHeld',   // renderer -> main (invoke), payload the tab's id: the status line's Reconnect on a tab on this computer the session helper holds, whose link is off; its terminal attaches again to the session its holder kept, never an end or a new start; answers 'started' | 'linked' | 'gone' (2.1.3-beta.34)
   PTY_INTEGRITY_REPORT: 'pty:integrityReport',   // renderer -> main per-session byte/resize report
-  PTY_TABS_RESTORED: 'pty:tabsRestored',   // renderer -> main: { id, cwd?, tmuxConfigId? }[], the tabs Resume restored, a local agent tab with its folder, an unmarked SSH Persistent tab with its config id (2.1.3-beta.19)
+  PTY_TABS_RESTORED: 'pty:tabsRestored',   // renderer -> main: { id, cwd? }[], the tabs Resume restored, a local agent tab with its folder (2.1.3-beta.19; its config id for an unmarked SSH Persistent tab went in 2.1.3-beta.40)
   PTY_TABS_COMING_BACK: 'pty:tabsComingBack',   // renderer -> main: string[], the ids of the tabs an after-update restore brings back, named at the startup load before any is restored
   PTY_TAB_SHOWN: 'pty:tabShown',   // renderer -> main: string, a tab shown and starting now
 
@@ -86,8 +87,10 @@ export const IPC = {
   // cleanup over a separate ssh exec) before/instead of a plain close.
   SSH_END_REMOTE: 'ssh:endRemote',
   // SSH Persistent (resume liveness): renderer asks main whether a set of
-  // detached `ccc-<sessionId>` tmux sessions are still ALIVE on a config's host,
-  // via a `tmux ls` over a separate ssh exec. Returns DetachedRemoteLiveness.
+  // left-running sessions are still ALIVE on a config's host. Only a session the
+  // session helper keeps is asked of the machine (the helper's list mode, one exec);
+  // a session an earlier build left under tmux is never asked after, so it is never
+  // read as gone (2.1.3-beta.40, lane LEG39, PR 6). Returns DetachedRemoteLiveness.
   SSH_CHECK_DETACHED_LIVE: 'ssh:checkDetachedLive',
   // SSH Persistent (resume liveness, TIER 1): is a HOST answering at all? One
   // ICMP echo with a TCP:22 fallback — no ssh, no auth, no credentials. Cheap
@@ -144,21 +147,37 @@ export const IPC = {
   // worker). Args are Zod-validated in logs2-handlers.ts before the supervisor is
   // ever called. LOGS2_NEW_MESSAGES is a PUSH (main -> renderer) forwarding the
   // worker's new-messages fan-out so the open chat view can live-tail.
-  LOGS2_LIST_SLOTS: 'logs2:listSlots',
+  // LOGS40: the page lists conversations. Groups (by: recent | projects | machines |
+  // accounts | dates), a page of one group, the outline of one conversation, the facts and
+  // lists of one (read only), the conversation a session is in, and the delete of one.
+  LOGS2_CONVERSATION_GROUPS: 'logs2:conversationGroups',
+  LOGS2_CONVERSATIONS: 'logs2:conversations',
+  LOGS2_OUTLINE: 'logs2:outline',
+  LOGS2_CONVERSATION: 'logs2:conversation',
+  LOGS2_CONVERSATION_FOR_SESSION: 'logs2:conversationForSession',
+  LOGS2_DELETE_CONVERSATION: 'logs2:deleteConversation',
   LOGS2_READ_MESSAGES: 'logs2:readMessages',
-  LOGS2_TURN_SUMMARY: 'logs2:turnSummary',
   LOGS2_SEARCH: 'logs2:search',
-  LOGS2_DELETE_SLOT: 'logs2:deleteSlot',
   LOGS2_RENAME_SESSION: 'logs2:renameSession',
   LOGS2_CLEAR_ALL: 'logs2:clearAll',
   LOGS2_INGEST_STATUS: 'logs2:ingestStatus',
   LOGS2_NEW_MESSAGES: 'logs2:newMessages',   // push: main -> renderer
-  LOGS2_SESSION_CONFIG: 'logs2:sessionConfig',
   // 2.1.3-beta.39 (LG1): a Logs view is on screen (the Logs page, or a session's
   // Logs pane) or none is. main: { on: boolean } (strict), only from the app
   // window's main frame; true makes the log worker read live transcripts every
   // second, false once a minute. The renderer leaving sends false for itself.
   LOGS2_FOLLOW: 'logs2:follow',
+  // LOGS40 actions on a conversation, each by its id alone: main finds the files, the folder and the config
+  // in the index and never takes a path from the page. Resume's target, Export (a save dialog or a folder
+  // dialog in main, or the clipboard), a name, and the folder opened in the shell.
+  LOGS2_RESUME_TARGET: 'logs2:resumeTarget',
+  LOGS2_EXPORT: 'logs2:export',
+  LOGS2_RENAME_CONVERSATION: 'logs2:renameConversation',
+  LOGS2_OPEN_PROJECT_FOLDER: 'logs2:openProjectFolder',
+  // LOGS40 PR 4 (Settings, Logs group): the index's size and the counts Keep for names, and Reclaim space.
+  // Neither takes an argument (strict): main reads and compacts its own file and never takes a path.
+  LOGS2_STORAGE: 'logs2:storage',
+  LOGS2_RECLAIM: 'logs2:reclaim',
 
   // Updates
   UPDATE_CHECK: 'update:check',
@@ -555,11 +574,9 @@ export const IPC = {
 
   // Hooks gateway
   HOOKS_TOGGLE: 'hooks:toggle',
-  HOOKS_GET_BUFFER: 'hooks:getBuffer',
+  HOOKS_HEARD: 'hooks:heard',
   HOOKS_GET_STATUS: 'hooks:getStatus',
   HOOKS_EVENT: 'hooks:event',
-  HOOKS_SESSION_ENDED: 'hooks:sessionEnded',
-  HOOKS_DROPPED: 'hooks:dropped',
   HOOKS_STATUS: 'hooks:status',
 
   // Codex review MCP (P6)

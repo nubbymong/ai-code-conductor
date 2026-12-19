@@ -38,13 +38,15 @@
  * terminal) is not asked: its holder reports its end, with its own limit.
  *
  * Names no provider. Imports the release table, the directory, the process
- * table's one question and the main log.
+ * table's one question, node-pty's exit call (node-pty-exit-call.ts) and the
+ * main log.
  */
 import type { IPty } from 'node-pty'
-import { logWarn } from '../debug-logger'
+import { logInfo, logWarn } from '../debug-logger'
+import { exitCallRan } from '../node-pty-exit-call'
 import { processGone } from '../process-alive'
 import { heldRows, SESSION_END_BLOCKS, walkGrace, walkKeys, walkProcessGone, type ProcessGoneCalls } from './release-table'
-import { awaitRunEnd, keysHeldBy, processEnd, runEndSettled, runGone, setRunFolder, settleRunEnded, takeRunKeys, type EndLease, type ProcessEnd, type Run } from './session-directory'
+import { allEndingRuns, awaitRunEnd, keysHeldBy, processEnd, runEndSettled, runGone, setRunFolder, settleRunEnded, takeRunKeys, type EndLease, type ProcessEnd, type Run } from './session-directory'
 
 /** A killed process's end is waited for this long when its exit is never
  *  reported (node-pty closes the pseudo-console, then kills its processes; on
@@ -94,6 +96,8 @@ function gracedWaiting(end: ProcessEnd): boolean { return end.closer !== null ||
 function exited(end: ProcessEnd, exitCode: number): void {
   if (end.gone) return
   end.gone = true
+  killedOutside.delete(end)
+  if (exitCode === undefined) noteNoCode(end)
   try {
     walkProcessGone(GONE_ROWS, (g) => { if (!end.sessionEnded) end.sessionExit?.(g.exitCode as number) }, { end, exitCode })
     if (end.grace && !gracedWaiting(end)) { clearTimeout(end.grace); end.grace = null }
@@ -171,6 +175,7 @@ export function letGoOfRunKeys(run: Run): void {
 
 /** S2.6 H2: a killed run's end, confirmed at its grace (the kill row; one grace per ended run, shared with its waiters). */
 export function confirmEndAtGrace(run: Run): void {
+  run.end.killedAt ??= Date.now()
   if (!run.end.gone && !run.end.sessionEnded) armGrace(run.end)
 }
 
@@ -267,4 +272,87 @@ export function onQuitGone(proc: IPty, wait: () => void): void {
   const end = processEnd(proc)
   listen(end)
   end.quitWaits.push(wait)
+}
+
+/** 2.1.3-beta.40 (QSTALL40): how long the will-quit hold waits at most for node-pty's exit calls of the terminals the quit killed. A program node-pty
+ *  never reports must not hold a quit, so the hold lets go at this bound, the session helper's own wait (1.5 s) being the longer. Measured in CI (run
+ *  50449139111, 11 held closes): the calls came 43-322 ms after their kills, and no quit was held longer than 224 ms. */
+export const KILLED_END_WAIT_MS = 1_000
+/** How often the hold looks whether those calls have run (nothing tells it: node-pty says only its exit event, which is another moment). */
+export const KILLED_END_LOOK_MS = 10
+
+/** The terminals whose exit was heard with no known code, for KILLED_END_WAIT_MS after it: node-pty's exit call may still be to come. Their runs have left
+ *  `ending` (or were never killed), so a quit finds them here. */
+const noCodeYet = new Set<ProcessEnd>()
+function noteNoCode(end: ProcessEnd): void {
+  noCodeYet.add(end)
+  const timer = setTimeout(() => { noCodeYet.delete(end) }, KILLED_END_WAIT_MS)
+  ;(timer as unknown as { unref?: () => void }).unref?.()
+}
+
+/** The terminals of the app's own outside the session directory (the Claude Code setup terminal, an Insights report's), killed, their exit not heard yet. */
+const killedOutside = new Set<ProcessEnd>()
+/** One of them is about to be killed: the will-quit hold waits for its end as for a session's. Never throws. */
+export function noteKilledOutside(proc: IPty): void {
+  const end = processEnd(proc)
+  end.killedAt ??= Date.now()
+  try { listen(end) } catch { /* its exit cannot be heard: killedEndsWait asks the same again */ }
+  if (!end.gone) killedOutside.add(end)
+}
+
+/** Whether node-pty has no exit call left to make for the process: its call has run; where that cannot be read, its exit was heard, with a code or
+ *  KILLED_END_WAIT_MS ago. */
+function exitCallOver(end: ProcessEnd): boolean { return exitCallRan(end.proc) ?? (end.gone && !noCodeYet.has(end)) }
+
+/**
+ * What the will-quit hold waits on, and the update install before it starts the new version: node-pty's exit calls still to come, of the terminals just killed (their
+ * runs are `ending`, or they are the app's own outside the directory) and of those that reported an exit with no known code a moment ago. Null when none
+ * is left, so a quit with nothing to wait for is not held. Otherwise a promise that settles when every call has run, or `limitMs` from now, never
+ * rejecting.
+ *
+ * Why: node-pty reports a Windows process's end from a thread of its own, queued as a call into JS. A shell that ends just as the app quits has its
+ * call run while Node frees its environment, when JS can no longer run; the call fails, node-addon-api's rethrow fails too, and the process aborts
+ * (exit code c0000409; the same stack in two dumps of one Snap run and a third close of the next). The app cannot change node-pty's C++, so it keeps
+ * Node's teardown from starting while such a call is still to come. The exit EVENT does not say that (node-pty-exit-call.ts): it can come
+ * before the call or long after it. So a terminal is over when its call has run, whatever its event did.
+ *
+ * Not waited for: a terminal that runs through the session helper (`throughHelper`, or process id 0 for a remote machine's): its holder reports its end,
+ * within the session helper's own wait, and node-pty has no call of its own for it; and one whose code cannot be read and whose exit cannot be heard (no
+ * listener could be added), which would only run to the bound. Two lines at most are written, at a quit: that it holds, and how it ended.
+ */
+export function killedEndsWait(limitMs: number = KILLED_END_WAIT_MS): Promise<void> | null {
+  let look = (): void => {}
+  const waited = [...new Set([...allEndingRuns().map((run) => run.end), ...killedOutside, ...noCodeYet])].filter((end) => {
+    if (!end.proc.pid || (end.proc as { throughHelper?: boolean }).throughHelper === true || exitCallOver(end)) return false
+    // Its exit, when it comes, is looked at then; one that cannot be heard is waited for only when its code can be read.
+    try { onQuitGone(end.proc, () => look()) } catch { return exitCallRan(end.proc) !== null }
+    return true
+  })
+  if (waited.length === 0) return null
+  const began = Date.now()
+  logInfo(`[quit] holding the quit for ${waited.length} killed terminal(s) to report their ends (at most ${limitMs} ms)`)
+  return new Promise<void>((resolve) => {
+    let left = waited
+    const afterKill: number[] = []
+    const over = (): void => {
+      look = () => {}
+      clearInterval(looks)
+      clearTimeout(bound)
+      const range = afterKill.length > 0 ? ` (${Math.min(...afterKill)} to ${Math.max(...afterKill)} ms after their kills)` : ''
+      logInfo(left.length === 0
+        ? `[quit] all ${waited.length} reported their ends after ${Date.now() - began} ms${range}`
+        : `[quit] ${left.length} of ${waited.length} had not reported their ends after ${Date.now() - began} ms${range}`)
+      resolve()
+    }
+    look = () => {
+      left = left.filter((end) => {
+        if (!exitCallOver(end)) return true
+        if (end.killedAt !== null) afterKill.push(Date.now() - end.killedAt)
+        return false
+      })
+      if (left.length === 0) over()
+    }
+    const looks = setInterval(() => look(), KILLED_END_LOOK_MS)
+    const bound = setTimeout(over, limitMs)
+  })
 }

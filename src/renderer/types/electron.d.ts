@@ -46,8 +46,9 @@ import type {
   AccountLogFolderKind,
   AccountLogFolderOpenResult,
 } from '../../shared/types'
-import type { HookEvent, HooksGatewayStatus } from '../../shared/hook-types'
-export type { HookEvent, HookEventKind, HooksGatewayStatus } from '../../shared/hook-types'
+import type { HookEventSignal, HooksGatewayStatus } from '../../shared/hook-types'
+// The renderer is told the small signal (about 100 bytes), never the whole event: the whole event and its kinds are not renderer types.
+export type { HookEventSignal, HooksGatewayStatus } from '../../shared/hook-types'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../../shared/account-web-session'
 import type { ModelRegistry } from '../../shared/model-registry'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../../shared/clipboard-paste'
@@ -62,6 +63,9 @@ import type {
 } from '../../shared/providers'
 import type { SentinelProvider, SentinelStateSnapshot } from '../../shared/sentinel-types'
 import type { AgentToolsInUse } from '../../shared/agent-tools'
+import type { LogsReclaim, LogsStorage } from '../../shared/logs-retention'
+import type { ConversationBy, ConversationDetail, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, ExportRequest, ExportResult, LogsNewMessages, OpenFolderResult, PlacedHit, ResumeTarget } from '../../shared/logs-conversations'
+export type { ConversationBy, ConversationDetail, ConversationDetailFacts, ConversationFileCount, ConversationToolCount, ConversationGroup, ConversationGroups, ConversationOutline, ConversationPageBefore, ConversationRef, ConversationRow, DeleteConversationResult, ExportFormat, ExportRequest, ExportResult, LogsNewMessages, OpenFolderResult, OutlineItem, PlacedHit, ResumeTarget } from '../../shared/logs-conversations'
 export type { SentinelStateSnapshot, SentinelFinding, FindingKind, FindingSeverity, FindingStatus } from '../../shared/sentinel-types'
 import type {
   CanvasAnnotationDraft, CanvasChangedEvent, CanvasRenderSource, CanvasReviewChangedEvent,
@@ -309,6 +313,8 @@ export interface ElectronAPI {
        *  CCC_ASK_PROMPT; the launch line carries only the env reference, never
        *  the text. Claude + local + non-shell only. */
       askPrompt?: string
+      /** The Logs page's Start from this: `askPrompt` is the opening text of a new conversation, not a question. Main keeps the text for a session that is not Ask only under this flag. */
+      startFrom?: boolean
       /** Session kind: an Ask Conductor one-shot. Keeps a watchdog off it (#266). */
       isAsk?: boolean
       resume?: { uuid: string; cwd: string }
@@ -374,10 +380,9 @@ export interface ElectronAPI {
      *  starting now: a session an update kept for a restored tab not on
      *  screen waits for that tab until it is shown (B1d: each restored tab
      *  with a local agent tab's configured folder, for the canvas roots its
-     *  kept session is served with meanwhile; 2.1.3-beta.19: a restored SSH
-     *  Persistent tab with no mark with its config id, which main then reads
-     *  as under tmux before the tab spawns). */
-    tabsRestored: (tabs: Array<{ id: string; cwd?: string; tmuxConfigId?: string }>) => void
+     *  kept session is served with meanwhile; an SSH tab is named by its id
+     *  alone). */
+    tabsRestored: (tabs: Array<{ id: string; cwd?: string }>) => void
     /** The ids of the tabs an after-update restore brings
      *  back, named at the startup load, before any is restored. */
     tabsComingBack: (sessionIds: string[]) => void
@@ -391,8 +396,8 @@ export interface ElectronAPI {
     /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type this
      *  Codex session's Plan mode /plan on another machine. */
     onPlanModeNote: (sessionId: string, callback: (why: import('../../shared/types').RemotePlanModeWhy) => void) => () => void
-    /** 2.1.3-beta.30: why this SSH tab's start took the
-     *  usual SSH path while the session helper switch is on, as one line. */
+    /** 2.1.3-beta.30: why this SSH tab's start started
+     *  nothing, as one line (its reason key and sentence). */
     onUsualPathNote: (sessionId: string, callback: (note: string) => void) => () => void
     /** A held terminal (a tab's, or its partner's, by its
      *  id) could not be attached again; its exit follows, and the tab starts
@@ -403,6 +408,10 @@ export interface ElectronAPI {
      *  computer that the session helper holds says its link to its holder
      *  (utils/heldLink.ts). One channel for every tab. */
     onHeldLink: (callback: (word: import('../../shared/held-link').HeldLinkWord) => void) => () => void
+    /** 2.1.3-beta.40 (Title bar statuses): a tab's own terminal, here or on
+     *  another machine, starts to attach again, is attached again, or gave up
+     *  (lib/linkRetry.ts). One channel for every tab. */
+    onLinkRetry: (callback: (word: import('../../shared/link-retry').LinkRetryWord) => void) => () => void
     /** 2.1.3-beta.34 (Restart session v2): the status line's Reconnect on
      *  such a tab whose link is off: its terminal attaches again to the
      *  session its holder kept; nothing is ended or started. */
@@ -430,8 +439,9 @@ export interface ElectronAPI {
      *  reconnects to from the SAVED config (Phase 3.5). Resolves with what End
      *  did once its exec finishes; read it with readSshEndRemoteResult. */
     endRemote: (target: string | { sessionId: string; configId?: string; restart?: true }) => Promise<import('../../shared/types').SshEndRemoteResult>
-    /** SSH Persistent (resume liveness): ask main whether a config's detached
-     *  `ccc-<sessionId>` tmux sessions are still alive on the host. */
+    /** SSH Persistent (resume liveness): ask main whether a config's
+     *  left-running sessions (the ones the session helper keeps, asked through
+     *  its list mode) are still alive on the host. */
     checkDetachedLive: (payload: { configId: string; sessionIds: string[] }) => Promise<import('../../shared/types').DetachedRemoteLiveness>
     /** SSH Persistent (resume liveness, tier 1): is a host answering at all?
      *  ICMP + TCP:22 fallback, no ssh/auth. Demote-only — see host-ping.ts. */
@@ -502,17 +512,27 @@ export interface ElectronAPI {
   }
   /** Logs v2 — the transcript-chat read surface (routes through the transcripts worker). */
   logs2: {
-    listSlots: () => Promise<Array<{
-      slotKey: string
-      configId: string | null
-      configLabel: string
-      accountEmail: string | null
-      lastActive: number
-      runCount: number
-      messageCount: number
-    }>>
+    /** The groups of the list (Recent, Projects, Machines, Accounts, Dates); `building` while the one-time build of the conversations runs,
+     *  `failed` when it stopped on an error (`retry` starts it again). */
+    conversationGroups: (args: { by: ConversationBy; retry?: boolean }) => Promise<ConversationGroups>
+    /** One page of a group, newest first; `before` is the last row of the page before. */
+    conversations: (args: { by: ConversationBy; key: string; before?: ConversationPageBefore; limit: number }) => Promise<ConversationRow[]>
+    /** What a new tab needs to resume the conversation (never a path of a file); null when there is no such conversation. */
+    resumeTarget: (args: { conversationId: number; text?: boolean }) => Promise<ResumeTarget | null>
+    /** Markdown or JSON through main's save dialog, Copy text on the clipboard, or every conversation as Markdown into a folder main asks for. */
+    exportConversation: (args: ExportRequest) => Promise<ExportResult>
+    /** The reader's own name for the conversation (empty clears it); the title it has now, or null when there is none. */
+    renameConversation: (args: { conversationId: number; name: string }) => Promise<{ title: string } | null>
+    /** Opens the folder the conversation lives in, when it is still one on this computer. */
+    openProjectFolder: (args: { conversationId: number }) => Promise<OpenFolderResult>
+    /** Where one conversation's prompts stand, and where a run took it up again, each in reading order. */
+    outline: (args: { conversationId: number }) => Promise<ConversationOutline>
+    /** The facts (counted over the rows that are shown), the Tools and the Files of one conversation; null when there is none. */
+    conversation: (args: { conversationId: number }) => Promise<ConversationDetail | null>
+    /** The conversation of a session's latest run, with its title and whether it is live; or null. */
+    conversationForSession: (args: { sessionId: string }) => Promise<ConversationRef | null>
     readMessages: (args: {
-      scope: { configId: string } | { sessionId: string }
+      scope: { conversationId: number }
       anchor?: 'tail' | { runId: number; idx: number }
       dir?: 'older' | 'newer'
       limit?: number
@@ -525,38 +545,31 @@ export interface ElectronAPI {
       content: string
       toolName: string | null
       toolMeta: string | null
+      provider?: string
     }>>
-    turnSummary: (args: { scope: { configId: string } | { sessionId: string } }) => Promise<Array<{
-      runId: number
-      idx: number
-      role: string
-      kind: string
-      ts: number
-      toolName: string | null
-    }>>
-    search: (args: { query: string; limit?: number }) => Promise<Array<{
-      runId: number
-      idx: number
-      configId: string | null
-      sessionId: string
-      snippet: string
-    }>>
-    deleteSlot: (args: { scope: { configId: string } | { sessionId: string } }) =>
-      Promise<{ deletedRuns: number; deletedMessages: number }>
+    /** Hits placed in their conversation; rejects when the search fails. */
+    search: (args: { query: string; limit?: number }) => Promise<PlacedHit[]>
+    /** Refused ({ deleted: false, live: true }) while the conversation is being written. */
+    deleteConversation: (args: { conversationId: number }) => Promise<DeleteConversationResult>
     renameSession: (args: { sessionId: string; configLabel: string; customName?: string }) => Promise<{ ok: boolean }>
     clearAll: () => Promise<{ deletedRuns: number; deletedMessages: number }>
     ingestStatus: (args: { sessionId: string }) => Promise<{
       transcripts: { path: string; status: string; ord: number }[]
       messageCount: number
     } | null>
-    sessionConfig: (args: { sessionId: string }) => Promise<{ configId: string | null } | null>
     /** LG1: a Logs view is on screen (true) or none is (false): while one is, the
      *  log worker reads live transcripts every second, else once a minute.
      *  lib/logs-follow.ts counts the views; nothing else calls this. */
     setFollow: (on: boolean) => Promise<void>
-    /** Live push from the worker when a tailed transcript appends messages, and when
-     *  a session's transcript is bound with nothing stored yet (count 0). */
-    onNewMessages: (cb: (e: { sessionId: string; configId: string | null; count: number }) => void) => () => void
+    /** LOGS40 PR 4 (Settings, Logs group): the index's size, the conversations the page lists, and how many are older than 1 year, 90 and 30
+     *  days (none live): what Size and the Keep for dialog read. Takes no argument. */
+    storage: () => Promise<LogsStorage>
+    /** Reclaim space: the file's size before and after, or that the drive has no room (and the room it needs). Takes no argument. */
+    reclaim: () => Promise<LogsReclaim>
+    /** Live push from the worker when a tailed transcript appends messages (with the
+     *  conversation they went into), when a session's transcript is bound with nothing
+     *  stored yet (count 0), and once when the one-time build ends or Keep for has deleted conversations (built). */
+    onNewMessages: (cb: (e: LogsNewMessages) => void) => () => void
   }
   /** Per-account claude.ai web session (#216). */
   accountWeb: {
@@ -1019,7 +1032,11 @@ export interface ElectronAPI {
     answer: (req: import('../../shared/upgrade/move-types').UpgradeMoveRequest) => Promise<import('../../shared/upgrade/move-types').UpgradeMoveResult>
   }
   cli: {
-    check: () => Promise<boolean>
+    /** true: found; false: asked and not there; null: could not tell (the
+     *  PowerShell profile gave no answer and a retry is still to come, or the
+     *  login shell gave none), which is not a not-found: keep what is shown and
+     *  ask again. */
+    check: () => Promise<boolean | null>
     path: () => Promise<string | null>
     version: () => Promise<string | null | import('../../shared/providers').ProviderLaunchRefused>
   }
@@ -1192,11 +1209,9 @@ export interface ElectronAPI {
   }
   hooks: {
     toggle: (enabled: boolean) => Promise<HooksGatewayStatus>
-    getBuffer: (sessionId: string) => Promise<HookEvent[]>
+    heard: (sessionId: string) => Promise<boolean>
     getStatus: () => Promise<HooksGatewayStatus>
-    onEvent: (cb: (e: HookEvent) => void) => () => void
-    onSessionEnded: (cb: (sid: string) => void) => () => void
-    onDropped: (cb: (p: { sessionId: string }) => void) => () => void
+    onEvent: (cb: (e: HookEventSignal) => void) => () => void
     onStatus: (cb: (s: HooksGatewayStatus) => void) => () => void
   }
   codexReview: {

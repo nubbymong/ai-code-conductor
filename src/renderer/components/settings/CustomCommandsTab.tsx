@@ -23,6 +23,7 @@ import { savedSnapEngine, SNAP_ENGINE_DEFAULT_WINDOWS } from '../../../shared/sn
 import { picturesStateText, type PicturesSummaryAnswer } from '../../../shared/pictures'
 import { Toggle } from '../SettingsPage'
 import CommandDialog from '../CommandDialog'
+import { usePageKeep } from '../../stores/paneOcclusionStore'
 
 /**
  * Settings → Custom Commands (ADR-018 D11), kept deliberately SMALL -- owner:
@@ -45,7 +46,7 @@ import CommandDialog from '../CommandDialog'
 const TOOL_LABEL: Record<CoreToolId, string> = { snap: 'Snap', canvas: 'Canvas', logs: 'Logs', browser: 'Browser', artifacts: 'Artifacts', partner: 'Partner', notes: 'Notes' }
 const TOOL_NOTE: Partial<Record<CoreToolId, string>> = {
   snap: 'not in terminal-only sessions',
-  logs: 'also needs General → Index conversation logs',
+  logs: 'also needs General → Logs → Logging',
   artifacts: 'local sessions with an account only',
 }
 
@@ -119,6 +120,9 @@ export function CustomCommandsTab() {
   const [onlyReview, setOnlyReview] = useState(false)
   const [editing, setEditing] = useState<CustomCommand | null>(null)
   const [deleting, setDeleting] = useState<CustomCommand | null>(null)
+  // The button dialog open is a button half edited (its fields are too many to
+  // compare with the saved one): its page is pinned, not closed, when another page opens.
+  usePageKeep(editing !== null)
 
   const configById = useMemo(() => new Map(configs.map((c) => [c.id, c])), [configs])
   /** The saved configs, in their order, for the dialog's Selected configs. */
@@ -169,7 +173,7 @@ export function CustomCommandsTab() {
           {CORE_TOOL_IDS.map((tool) => {
             const everywhere = hidden.everywhere.includes(tool)
             const inSessions = Object.entries(hidden.bySession).filter(([, tools]) => tools.includes(tool)).map(([id]) => id)
-            const note = tool === 'logs' && !loggingEnabled ? 'off — General → Index conversation logs is off' : TOOL_NOTE[tool]
+            const note = tool === 'logs' && !loggingEnabled ? 'off — General → Logs → Logging is off' : TOOL_NOTE[tool]
             return (
               <div key={tool} className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-surface0/30 transition-colors" data-testid={`settings-core-${tool}`}>
                 <span className="text-sm text-text w-20 shrink-0">{TOOL_LABEL[tool]}</span>

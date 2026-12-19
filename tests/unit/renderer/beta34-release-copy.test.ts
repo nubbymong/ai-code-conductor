@@ -109,7 +109,8 @@ describe('the 2.1.3-beta.34 changelog entry', () => {
 describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
   it('Services says Advanced lists today\'s freezes, and points at the freeze entry', () => {
     const s = section('services')
-    expect(s).toContain('On a beta it also lists Freezes today, once there is one')
+    // Moved (STAT40, 2.1.3-beta.40): Freezes today is listed on every build.
+    expect(s).toContain('On every build it also lists Freezes today, once there is one')
     expect(s).toContain('Window when the window itself stopped answering, Not tracked when nothing could be named')
     expect(s).toContain('See A freeze, under Troubleshooting basics.')
   })
@@ -121,10 +122,13 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
     expect(t).toContain('freezes.jsonl in the logs folder, beside app.log')
     expect(t).toContain('A sleep of the PC is not a freeze and is not recorded.')
     expect(t).toContain('Services, Advanced lists today\'s freezes under Freezes today')
-    expect(t).toContain('a freeze of 5 s or more shows Froze N s on the tab you are in, with Copy report')
+    // Moved (STAT40, 2.1.3-beta.40): a slow freeze says Slow on the title bar, on every build, in place of the beta Froze toast.
+    expect(t).toContain('a slow freeze (20 s or more, or three of 5 s or more within 10 minutes) makes Services in the title bar say Slow, not a toast')
+    expect(t).not.toContain('shows Froze N s')
     // 2.1.3-beta.37 (crash recovery phase 1): a stable build now says the
     // last run's hang at the next start, and an error box is no freeze.
-    expect(t).toContain('A stable build records freezes too, and shows only the next start\'s Not responding.')
+    // Moved (STAT40, 2.1.3-beta.40): a stable build lists Freezes today and says Slow; it has no This week.
+    expect(t).toContain('A stable build also shows the next start\'s Not responding, and has no This week.')
     expect(t).toContain('Nor is the time an error box waits for you.')
     expect(t).toContain('Not responding 9 min from 01:54')
     // Every reason the record can give (freeze-watchdog.ts, freeze-record.ts):
@@ -162,13 +166,15 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
 })
 
 describe('the tips (beta.34)', () => {
-  it('the freeze tip says the log, the toast, Copy report and Services, and that a stable build shows nothing', () => {
+  it('the freeze tip says the log, Slow, Copy report and Services, and what a stable build shows', () => {
     const t = tipText('tip.freeze-report')
     expect(t).toContain('freezes.jsonl')
-    expect(t).toContain('Froze 8 s')
+    // Moved (STAT40, 2.1.3-beta.40): Slow in place of the Froze toast.
+    expect(t).toContain('say **Slow**; press it to open **Freezes today**')
+    expect(t).not.toContain('Froze 8 s')
     expect(t).toContain('Copy report')
     expect(t).toContain('Freezes today')
-    expect(t).toContain('A stable build records freezes too, and shows only **Not responding**.')
+    expect(t).toContain('A stable build records freezes, lists them under **Freezes today**, says **Slow**, and shows **Not responding** at the next start; it has no **This week**.')
     expect(t).toContain('Not responding 9 min from 01:54')
   })
 
@@ -297,10 +303,11 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     expect(without).not.toContain('/rename')
   })
 
-  it('the Settings card says Advanced lists today\'s freezes, with the Froze toast and Copy report', () => {
+  it('the Settings card says Advanced lists today\'s freezes, and Slow', () => {
     const s = card('settings')
-    expect(s).toContain('on a beta, Advanced also lists today\'s freezes')
-    expect(s).toContain('**Froze** on your tab, with **Copy report**')
+    // Moved (STAT40, 2.1.3-beta.40): every build lists the freezes, and Slow replaces the Froze toast.
+    expect(s).toContain('Advanced also lists today\'s freezes, and a freeze that is slow now makes the part say **Slow**')
+    expect(s).not.toContain('**Froze**')
   })
 
   it('a card names the Memory page, and the Memory tips are about the tree', () => {

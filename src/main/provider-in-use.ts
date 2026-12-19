@@ -6,8 +6,7 @@
 //
 // Claude Code, besides its sessions (pty-manager, including a spawn still
 // being prepared), runs as cloud agents (running or pending), Insights runs,
-// Sentinel's version check and analysis, a shell-only SSH session's accepted
-// "Launch Claude" (pty-handlers), and the first-run CLI setup terminal
+// Sentinel's version check and analysis, and the first-run CLI setup terminal
 // (setup-handlers). Each is counted from the same step as its launch check,
 // so a switch-off either sees it or refuses it.
 //
@@ -28,14 +27,13 @@ import { countUnleasedAgentSessions } from './pty-manager'
 import { countClaudeAgentsInUse, countCodexAgentsInUse } from './cloud-agent-manager'
 import { countInsightsRunsInFlight, countCodexInsightsRunsUnleased } from './insights-runner'
 import { sentinelClaudeRunsInFlight, sentinelCodexRunsInFlight } from './sentinel/index'
-import { countSshClaudeLaunches } from './ipc/pty-handlers'
 import { countCliSetupInUse } from './ipc/setup-handlers'
 import { installedCodexModelReadsInFlight } from './installed-codex-models'
 import type { ProviderId } from '../shared/providers'
 
 /** Each provider's CLI in use outside its sessions, by what runs it. */
 const OUTSIDE_SESSIONS: Partial<Record<ProviderId, ReadonlyArray<() => number>>> = {
-  claude: [countClaudeAgentsInUse, countInsightsRunsInFlight, sentinelClaudeRunsInFlight, countSshClaudeLaunches, countCliSetupInUse],
+  claude: [countClaudeAgentsInUse, countInsightsRunsInFlight, sentinelClaudeRunsInFlight, countCliSetupInUse],
   codex: [sentinelCodexRunsInFlight, countCodexAgentsInUse, countCodexInsightsRunsUnleased, installedCodexModelReadsInFlight],
 }
 

@@ -69,6 +69,7 @@ import { claudeWebStoreIsNewer, getWebSession, NEWER_WEB_STORE_REASON, saveWebSe
 import { clearWebSession, isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
 import { getCodexWebSession, saveCodexWebSession, removeCodexWebSession } from './codex-web-store'
 import { attachPaneView, detachPaneView } from '../pane-slot'
+import { flushPartitionCookies } from './flush-cookies'
 
 /** Where the account surface starts: the account's artifacts. claude.ai
  *  redirects an unauthenticated visit to its login page by itself. */
@@ -513,10 +514,21 @@ function loadErrorCode(err: unknown): string {
   return typeof errno === 'number' && Number.isInteger(errno) ? `${c} ${errno}` : c
 }
 
+/** A load another navigation replaced (Electron's ERR_ABORTED, -3): the page
+ *  that took its place is the one that matters, so it is not a failure. */
+function isReplacedLoad(err: unknown): boolean {
+  const code = (err as { code?: unknown })?.code
+  const errno = (err as { errno?: unknown })?.errno
+  return code === 'ERR_ABORTED' || errno === -3
+}
+
 /** Load a URL into a view. A failure is logged by host and error code, never
- *  the URL, and never rejects unhandled. */
+ *  the URL, and never rejects unhandled. A load that was replaced
+ *  (ERR_ABORTED, -3) is not logged (it was an error line on every recall and
+ *  every start); the load itself is made as before. */
 function loadQuietly(wc: { loadURL: (url: string) => Promise<void> }, url: string, what: string): void {
   const report = (err: unknown): void => {
+    if (isReplacedLoad(err)) return
     logError(`[account-pane] ${what} could not load ${diagHost(url)} (${loadErrorCode(err)})`)
   }
   try {
@@ -623,12 +635,19 @@ async function recordSession(entry: PaneEntry, expiresAt: number | null): Promis
       entry.emailRetries++
       return
     }
-    if (email === null && prior && prior.accountEmail) { entry.backfilled = true; return }
+    if (email === null && prior && prior.accountEmail) {
+      // The record stays as it is, but this sign-in's cookies are in the
+      // partition's memory like any other: write them now too (#816).
+      flushPartitionCookies(entry.svc.partition(entry.ownerId), entry.ownerId)
+      entry.backfilled = true
+      return
+    }
     if (entry.svc.save(entry.ownerId, email, expiresAt, prior) === false) {
       logError(`[account-pane] the ${entry.svc.label} record for ${entry.ownerId} could not be written`)
       try { entry.svc.recordFailed?.(entry.ownerId) } catch { /* the clear reports its own failure */ }
       return
     }
+    flushPartitionCookies(entry.svc.partition(entry.ownerId), entry.ownerId)
     // Bound the null-email backfill: a full grace attempt has now run for this
     // pane, so don't re-poll the identity read on every future navigation for
     // an account whose identity never yields an email (A5). A real email

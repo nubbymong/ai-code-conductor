@@ -71,11 +71,16 @@ const CCC_SESSION = process.env.CLAUDE_MULTI_SESSION_ID || null
 // rests at its prompt as idle does. `load` in the same file turns the load
 // knobs on (fake-mode.js loadKnobs; read once, at the start): with none, a
 // harness CLI runs as it did before them.
-const HARNESS = STAGE.mode === 'idle' || STAGE.mode === 'busy' || STAGE.mode === 'fill'
+const HARNESS = STAGE.mode === 'idle' || STAGE.mode === 'busy' || STAGE.mode === 'fill' || STAGE.mode === 'busy-nohooks'
 const M = HARNESS ? require(path.join(__dirname, 'fake-mode.js')) : null
 const readMode = HARNESS ? M.modeReader(path.join(__dirname, 'fake-stage.json'), STAGE.mode) : () => 'busy'
-let mode = HARNESS ? STAGE.mode : 'busy'
+// busy-nohooks is busy with its hook events held (a hooks off window of a hooks off/on pair): the CLI is in the busy mode in every
+// other respect.
+let hooksHeld = STAGE.mode === 'busy-nohooks'
+let mode = HARNESS ? (hooksHeld ? 'busy' : STAGE.mode) : 'busy'
 const LOAD = HARNESS && STAGE.load ? M.loadKnobs(STAGE.load) : null
+// The hooks knob (OPT40 PR 1) sends hook events as the settings file the app passed (--settings) says: an http hook or the helper's hook command.
+const SETTINGS_FILE = argAfter('--settings')
 
 // ── terminal geometry + palette ────────────────────────────────────────────
 const cols = Math.max(60, Math.min(process.stdout.columns || 120, 160))
@@ -278,6 +283,13 @@ function writeStatus() {
   } catch { /* the capture must not die on a status write */ }
 }
 
+function ownTranscriptPath() {
+  if (!session.status) return ''
+  const p = C.statusFor(session, Date.now(), HOME, { seconds: 0, ctxPlus: 0 }).transcriptPath
+  if (typeof p !== 'string') return ''
+  return isCopy ? p.split(session.resumeUuid).join(resumeUuid) : p
+}
+
 // ── main ───────────────────────────────────────────────────────────────────
 ;(async () => {
   try { if (process.stdin.isTTY) process.stdin.setRawMode(true) } catch { /* not a tty */ }
@@ -289,12 +301,84 @@ function writeStatus() {
   else {
     let statusAt = Date.now()
     setInterval(() => {
-      mode = readMode()
+      const read = readMode()
+      hooksHeld = read === 'busy-nohooks'
+      mode = hooksHeld ? 'busy' : read
       // Busy with the status knob on: its own timer writes it.
       if (FINE_STATUS && mode === 'busy') return
       if (Date.now() - statusAt >= (mode === 'busy' ? 2000 : 30000) - 100) { statusAt = Date.now(); writeStatus() }
     }, 2000)
     if (FINE_STATUS) setInterval(() => { if (mode === 'busy') writeStatus() }, Math.round(1000 / LOAD.statusPerSec))
+    if (LOAD && LOAD.hooksPerSec > 0 && SETTINGS_FILE) {
+      // Hook events as Claude Code sends them, read from the settings file the app passed (read when the first is
+      // due, and again while it names none: the app writes the file as it spawns the CLI). Each event goes to the hook
+      // its own kind has in the file (Claude Code runs the hooks of the event that happened). A session the app holds
+      // through the http gateway has an http hook: one POST each, with that hook's headers. A session the session
+      // helper holds has the helper's hook command in place of it (switchHooksToHelper): one start of that command
+      // each, with the event as JSON on its stdin, started as Claude Code starts it: the shell form through the shell
+      // (Git's bash on Windows: four processes an event; /bin/sh elsewhere), the program form (Claude Code 2.1.139 and
+      // later: command and args) directly, two. A request or a start that fails or hangs is dropped, never queued: at
+      // most MAX_HOOK_PROCS of the helper's processes run at once. What it sends, how long each took to end and what it
+      // dropped is written to a record file of its own every RECORD_EVERY_MS (fake-mode.js hookRecord).
+      const MAX_HOOK_PROCS = 8
+      const RECORD_EVERY_MS = 5000
+      let targets = null
+      let n = 0
+      let running = 0
+      const record = M.hookRecord()
+      const recordFile = LOAD.root ? M.hookRecordFile(LOAD.root, process.pid) : ''
+      if (recordFile) {
+        setInterval(() => {
+          if (!record.changed()) return
+          try {
+            fs.mkdirSync(path.dirname(recordFile), { recursive: true })
+            fs.writeFileSync(recordFile + '.perf-tmp', record.json(process.pid))
+            fs.renameSync(recordFile + '.perf-tmp', recordFile)
+            record.wrote()
+          } catch { /* the capture must not die on a record write */ }
+        }, RECORD_EVERY_MS)
+      }
+      // The transcript this CLI's status file names (a copy's own), as Claude Code's events carry it: an
+      // empty one is dropped by a build that checks it, with a warning line on every event.
+      const transcriptPath = ownTranscriptPath()
+      setInterval(() => {
+        if (mode !== 'busy' || hooksHeld) return
+        if (!targets) {
+          try { targets = M.hookTargets(fs.readFileSync(SETTINGS_FILE, 'utf8'), LOAD.root) } catch { targets = null }
+          if (targets && !Object.keys(targets).length) targets = null
+        }
+        if (!targets) return
+        const ev = M.hookEvent(n++, { sessionId: CCC_SESSION || '', cwd: scenario.cwd, transcriptPath })
+        const target = targets[ev.kind]
+        if (!target) return
+        if (target.kind === 'command') {
+          const start = M.hookStart(target, process.platform, process.env, (p) => { try { return fs.existsSync(p) } catch { return false } })
+          if (!start || running >= MAX_HOOK_PROCS) { record.dropped(); return }
+          running++
+          let ended = false
+          const t0 = Date.now()
+          const end = () => { if (!ended) { ended = true; running--; record.waited(target.form, Date.now() - t0) } }
+          try {
+            const child = require('child_process').spawn(start.program, start.args, { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, timeout: target.timeoutMs })
+            record.sent(target.form, ev.kind)
+            child.on('error', end)
+            child.on('exit', end)
+            child.stdin.on('error', () => {})
+            child.stdin.end(ev.body)
+          } catch { end() }
+          return
+        }
+        const http = require('http')
+        const u = new URL(target.url)
+        const t0 = Date.now()
+        const done = () => record.waited('http', Date.now() - t0)
+        const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname, method: 'POST', agent: false, timeout: 5000, headers: { ...target.headers, 'content-type': 'application/json', 'content-length': Buffer.byteLength(ev.body) } }, (res) => { res.resume(); done() })
+        record.sent('http', ev.kind)
+        req.on('error', () => {})
+        req.on('timeout', () => req.destroy())
+        req.end(ev.body)
+      }, Math.round(1000 / LOAD.hooksPerSec))
+    }
     if (LOAD && LOAD.profileJsonBytes > 0 && LOAD.profileJsonEverySec > 0) {
       // The profile home this CLI runs in (the app sets it as USERPROFILE and
       // HOME): an absolute one only, inside the staging root only (the rewriter).

@@ -119,8 +119,11 @@ const VIEWS = [...readFileSync(resolve(__dirname, '../../../src/renderer/types/v
 const PAGE_VIEWS = VIEWS.filter((v) => v !== 'sessions')
 const noop = () => {}
 // What App hands every page body: made once, as App makes it.
+/** The pages a page's own close button closed, and the times it only showed the sessions. */
+const closedPages: string[] = []
+let navigated = 0
 const ACTIONS: PageActions = {
-  onNavigateToSessions: noop, onOpenTokenomics: noop, onOpenMachine: noop, onJumpToSession: noop,
+  onNavigateToSessions: () => { navigated++ }, onClosePage: (p) => { closedPages.push(p) }, onOpenTokenomics: noop, onOpenMachine: noop, onJumpToSession: noop,
   onLogsSessionConsumed: noop, onUpdateRequested: noop, onGuideCardShown: noop, onStartTour: noop,
 }
 const BODY: Omit<PageBodyProps, 'page' | 'shown'> = { actions: ACTIONS, logsSession: null, settingsTab: null, updateBusy: false, machineFocus: undefined, guideCard: null }
@@ -140,7 +143,10 @@ const TK_SUMMARY = {
   dailySeries: [{ day: '2026-12-01', costUsd: 10, byProvider: { claude: 10 }, tokens: T0, tokensByProvider: { claude: 0 } }, { day: '2026-12-02', costUsd: 10, byProvider: { claude: 10 }, tokens: T0, tokensByProvider: { claude: 0 } }],
   modelSplit: [], unpriced: [], cacheSplit: { inputUsd: 1, outputUsd: 1, cacheReadUsd: 1, cacheCreateUsd: 1 }, costByConfig: [], heatmap: [],
 }
-const SLOTS = [{ slotKey: 'c1', configId: 'c1', configLabel: 'APP', accountEmail: null, lastActive: 300, runCount: 2, messageCount: 12 }]
+// One finished conversation in one day group (the Logs page opens it, as it opens the latest).
+const DAY = (() => { const d = new Date(NOW); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
+const GROUPS = { building: false, groups: [{ key: DAY, name: null, count: 1, live: 0, lastTs: NOW }] }
+const ROWS = [{ conversationId: 2, title: 'APP', provider: 'claude', projectCwd: '/work/api', machineId: null, accountEmail: null, sessionId: 's1', nPrompt: 1, nReply: 1, nTool: 0, firstTs: NOW - 1000, lastTs: NOW, live: false }]
 
 interface PageCase {
   page: Exclude<ViewType, 'sessions'>
@@ -202,9 +208,8 @@ async function buildCases(): Promise<PageCase[]> {
     settingsOn('hooks'),
     settingsOn('accounts'),
     {
-      page: 'logs', label: 'logs, a transcript open', reads: 'logs2.listSlots', seed: seedCommon,
-      answers: { 'logs2.listSlots': SLOTS, 'logs2.readMessages': [], 'logs2.turnSummary': [] },
-      drive: async (c) => { await click(Array.from(c.querySelectorAll('button')).find((b) => /APP/.test(b.textContent || ''))) },
+      page: 'logs', label: 'logs, a transcript open', reads: 'logs2.conversationGroups', seed: seedCommon,
+      answers: { 'logs2.conversationGroups': GROUPS, 'logs2.conversations': ROWS, 'logs2.readMessages': [], 'logs2.outline': [] },
     },
     { page: 'insights', label: 'insights', reads: 'insights.getCatalogue', seed: seedCommon, answers: { 'insights.getCatalogue': [], 'insights.isRunning': false } },
     {
@@ -349,6 +354,31 @@ describe('a hidden page does nothing', () => {
   })
 })
 
+// Two buttons named Close sat one above the other at the top right, the tab's
+// and the page's own, and only the tab's closed the page. The page's own now
+// closes its tab, the same (the six pages that have one; the others have none).
+describe('a page\'s own close button closes its tab', () => {
+  const WITH_CLOSE = ['cloud-agents', 'machines', 'vision', 'memory', 'accounts', 'help']
+  it.each(CASES.filter((c) => WITH_CLOSE.includes(c.page)).map((c) => [c.label, c] as const))('%s', async (_label, c) => {
+    closedPages.length = 0
+    navigated = 0
+    await mountShown(c)
+    const button = container.querySelector<HTMLElement>('[title="Close (back to sessions)"]')
+    expect(button, `${c.label} has its own close button`).not.toBeNull()
+    await click(button!)
+    expect(closedPages).toEqual([c.page])
+    expect(navigated).toBe(0)
+  })
+
+  it('the other pages have no close button of their own', async () => {
+    for (const c of CASES.filter((x) => !WITH_CLOSE.includes(x.page) && x.label !== 'settings, general')) {
+      await mountShown(c)
+      expect(container.querySelector('[title="Close (back to sessions)"]'), c.label).toBeNull()
+      await act(async () => { root.render(<div />) })
+    }
+  })
+})
+
 describe('a page shown again reads again', () => {
   it.each(CASES.map((c) => [c.label, c] as const))('%s', async (_label, c) => {
     await mountShown(c)
@@ -431,35 +461,45 @@ describe('a page shown again keeps what the user had open', () => {
   const msg = (runId: number, idx: number, content: string) => ({ runId, idx, ts: NOW, role: 'user', kind: 'message', content, toolName: null, toolMeta: null })
   const logsWith = (readMessages: (a: any) => unknown, extra: Record<string, unknown> = {}): PageCase => ({
     ...CASES.find((c) => c.page === 'logs')!,
-    answers: { 'logs2.listSlots': SLOTS, 'logs2.turnSummary': [], 'logs2.readMessages': readMessages, ...extra },
+    answers: { 'logs2.conversationGroups': GROUPS, 'logs2.conversations': ROWS, 'logs2.outline': [], 'logs2.readMessages': readMessages, ...extra },
   })
   const msgKeys = () => Array.from(container.querySelectorAll('[data-msgkey]')).map((n) => n.getAttribute('data-msgkey'))
 
   it('Logs: an older page the reader loaded is kept through a hide and a show, and no loading row comes up', async () => {
-    const c = logsWith((a) => (a.dir === 'older' ? [msg(1, 1, 'one'), msg(1, 2, 'two')] : [msg(1, 3, 'three'), msg(1, 4, 'four')]))
+    // Pages are 200 rows: a tail of fewer is the whole conversation (nothing older to read), so each page here is full.
+    const page = (from: number) => Array.from({ length: 200 }, (_, i) => msg(1, from + i, `row ${from + i}`))
+    const c = logsWith((a) => (a.dir === 'older' ? page(1) : page(201)))
     await mountShown(c)
-    expect(msgKeys()).toEqual(['1:3', '1:4'])
-    // The reader is at the top (jsdom lays nothing out: every offset is 0): the next older page is read.
-    await act(async () => { container.querySelector('[data-testid="chat-transcript"]')!.dispatchEvent(new Event('scroll')) })
+    expect(msgKeys()).toHaveLength(200)
+    expect(msgKeys()[0]).toBe('1:201')
+    // The reader scrolls up to the top (jsdom lays nothing out: every offset is 0, and a scroll asks for a page only toward the edge
+    // the reader MOVED to, so they are first somewhere below it): the next older page is read.
+    const scroller = container.querySelector('[data-testid="chat-transcript"]') as HTMLElement
+    scroller.scrollTop = 500
+    await act(async () => { scroller.dispatchEvent(new Event('scroll')) })
+    scroller.scrollTop = 0
+    await act(async () => { scroller.dispatchEvent(new Event('scroll')) })
     await settle(0)
-    expect(msgKeys()).toEqual(['1:1', '1:2', '1:3', '1:4'])
+    expect(msgKeys()).toHaveLength(400)
+    expect(msgKeys()[0]).toBe('1:1')
 
     await hide(c)
     act(() => { root.render(tree(c, true)) })
     expect(container.textContent, 'the first commit of the show').not.toContain('loading\u2026')
     await settle()
-    expect(msgKeys()).toEqual(['1:1', '1:2', '1:3', '1:4'])
+    expect(msgKeys()).toHaveLength(400)
+    expect(msgKeys()[0]).toBe('1:1')
   })
 
   it('Logs: a search hit the reader jumped to is not jumped to again, nor the window read again, when the page is shown', async () => {
     const reads: string[] = []
-    const HIT = { runId: 1, idx: 3, configId: 'c1', sessionId: 's1', snippet: 'three' }
+    const HIT = { runId: 1, idx: 3, conversationId: 2, ts: NOW, role: 'user', provider: 'claude', projectCwd: '/work/api', machineId: null, snippet: '[three]' }
     const c = logsWith((a) => { reads.push(typeof a.anchor === 'string' ? a.anchor : a.dir ?? 'window'); return [msg(1, 3, 'three')] }, { 'logs2.search': [HIT] })
     // A jump scrolls the hit into view; jsdom has no such call: counted, so a scroll made again at a show is seen.
     const scrolled = vi.fn()
     ;(HTMLElement.prototype as any).scrollIntoView = scrolled
     await mountShown(c)
-    await type(container.querySelector('input[placeholder="Search all conversations"]') as HTMLInputElement, 'three')
+    await type(container.querySelector('[role="searchbox"]') as HTMLInputElement, 'three')
     await settle(400)
     await click(Array.from(container.querySelectorAll('button')).find((b) => /three/.test(b.textContent || '')))
     await settle()
@@ -667,7 +707,7 @@ describe('App hands the page body props that do not change between App renders',
   it('every page is drawn inside the PageHost: the one place a page is on screen or not', () => {
     // A page drawn beside it would be hidden with a display toggle only, and run.
     expect(app.match(/<PageBody\b/g) ?? []).toHaveLength(1)
-    expect(app).toMatch(/<PageHost key=\{`page-pane:\$\{v\}`\} shown=\{pageShown\}>\s*<PageBody\b[\s\S]*?\/>\s*<\/PageHost>/)
+    expect(app).toMatch(/<PageHost key=\{`page-pane:\$\{v\}`\} shown=\{pageShown\} onKept=\{\(on\) => keepPage\(v, on\)\} onKeptReader=\{\(read\) => keepPageReader\(v, read\)\}>\s*<PageBody\b[\s\S]*?\/>\s*<\/PageHost>/)
     // And no page component is mounted by App itself.
     for (const name of ['SettingsPage', 'GlobalLogsView', 'InsightsPage', 'CloudAgentsPage', 'TokenomicsPage', 'MachinesPage', 'AgentToolsPage', 'MemoryPage', 'AccountsRoute', 'FeatureGuidePage']) {
       expect(app, `${name} is mounted by PageBody, not by App`).not.toMatch(new RegExp(`<${name}\\b`))
@@ -686,8 +726,9 @@ describe('App hands the page body props that do not change between App renders',
   })
 
   it('the callbacks the page body is given are stable: setView, the update request and the actions object are made once', () => {
-    expect(app).toMatch(/const setView = useCallback\(\(v: ViewType\) => \{[\s\S]*?\}, \[\]\)/)
+    // setView stands on the hook's show, which is made once (use-page-tabs.test.tsx); closePageTab likewise.
+    expect(app).toMatch(/const setView = useCallback\(\(v: ViewType\) => \{[\s\S]*?\}, \[show\]\)/)
     expect(app).toMatch(/const handleUpdateRequested = useCallback\(\(\) => \{[\s\S]*?\}, \[\]\)/)
-    expect(app).toMatch(/const pageActions = useMemo<PageActions>\(\(\) => \(\{[\s\S]*?\}\), \[setView, machineFocus\.open, handleUpdateRequested\]\)/)
+    expect(app).toMatch(/const pageActions = useMemo<PageActions>\(\(\) => \(\{[\s\S]*?\}\), \[setView, closePageTab, machineFocus\.open, handleUpdateRequested\]\)/)
   })
 })

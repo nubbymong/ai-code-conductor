@@ -54,7 +54,7 @@ describe('the list', () => {
   })
 
   it('each route\'s word is listed as the record keeps it (S21, S25)', () => {
-    for (const why of ['usual-ssh', 'gateway-off', 'gateway-no-reply', 'no-gateway-hooks', 'restart-once', 'holder-no-inbox'] as const) {
+    for (const why of ['gateway-off', 'gateway-no-reply', 'no-gateway-hooks', 'restart-once', 'holder-no-inbox'] as const) {
       _resetDecisionInboxForTest()
       startDecisionInbox({ route: () => ({ route: 'none', why }), takesHookReply: () => true })
       const k = inbox().file(SID, REVIEW, CANVAS, undefined, { reviewId: 'R3' }).key

@@ -1,0 +1,88 @@
+import React from 'react'
+import { goToSession } from '../lib/goToSession'
+import { partSessionText, partSessionTitle, reconnectPart, type MachinePart } from '../lib/linkRetry'
+import { useMachineParts } from './statuses/useMachineParts'
+import { MachineGlyph } from './MachineMark'
+
+/** A machine's state, by its dot and tint: Unreachable is down (red), the other two amber. */
+const TONE: Record<MachinePart['state'], 'down' | 'warn'> = { unreachable: 'down', reconnecting: 'warn', 'not-reporting': 'warn' }
+
+interface Props {
+  /** Opens (or closes) Services; `from` is the button that asked, which Escape gives focus back to. */
+  onOpenServices: (from?: HTMLElement | null) => void
+  /** Services is open (the machine part is one of the buttons that opens it). */
+  servicesOpen?: boolean
+}
+
+/**
+ * 2.1.3-beta.40 (lane STAT40; the approved "Title bar statuses" v1): a machine
+ * whose link is news, in front of Services and Sentinel in the title bar's AI
+ * Code Conductor group, while a session of the user's is open on it. The machine
+ * (its dot, its mark, its name, one word: Reconnecting, Unreachable or Not
+ * reporting) opens Services; beside it the session (its name, or "2 sessions")
+ * opens that tab, and Reconnect, only while the machine is Unreachable, asks
+ * for it again. No sentence: a reason is the hover. What is news, and for which
+ * machines, is lib/linkRetry.ts machinePartsOf; this draws it. Two machines or
+ * more are one part ("2 machines"), and the part gives way to Services and
+ * Sentinel when the group is full (styles.css .cap-lost), its names ending in an
+ * ellipsis, so those two are never pushed out of the capsule.
+ */
+export default function MachineOutPart({ onOpenServices, servicesOpen = false }: Props) {
+  const parts = useMachineParts()
+  if (parts.length === 0) return null
+  return (
+    <>
+      {parts.map((part) => {
+        const tone = TONE[part.state]
+        const sessionText = partSessionText(part)
+        return (
+          <React.Fragment key={part.key}>
+            <button
+              type="button"
+              className="cap-part cap-lost titlebar-no-drag"
+              data-s={tone}
+              data-tone={tone}
+              title={part.title}
+              aria-label={part.title}
+              aria-haspopup="dialog"
+              aria-expanded={servicesOpen}
+              onClick={(e) => onOpenServices(e.currentTarget)}
+              data-testid="status-out-machine"
+              data-ux-id="status-out-machine"
+              data-services-opener=""
+            >
+              <span className="cap-dot" aria-hidden data-testid="status-out-machine-dot" />
+              {part.kind !== null && (
+                <span className="cap-machine-mark" aria-hidden data-testid="status-out-machine-mark"><MachineGlyph kind={part.kind} size={10} /></span>
+              )}
+              <span className="cap-name" data-testid="status-out-machine-name">{part.name}</span>
+              <span className="cap-word" data-on="" data-testid="status-out-machine-state">{part.word}</span>
+            </button>
+            <span className="cap-part cap-sess cap-lost" data-testid="status-out-session" data-ux-id="status-out-session">
+              <button
+                type="button"
+                className="cap-go titlebar-no-drag"
+                title={partSessionTitle(part)}
+                onClick={() => goToSession(part.tabs[0].id)}
+                data-testid="status-out-session-name"
+              >
+                {sessionText}
+              </button>
+              {part.state === 'unreachable' && (
+                <button
+                  type="button"
+                  className="cap-act titlebar-no-drag"
+                  aria-label={`Reconnect ${part.name}`}
+                  onClick={() => reconnectPart(part)}
+                  data-testid="status-out-reconnect"
+                >
+                  Reconnect
+                </button>
+              )}
+            </span>
+          </React.Fragment>
+        )
+      })}
+    </>
+  )
+}

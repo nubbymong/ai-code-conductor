@@ -44,7 +44,7 @@ vi.mock('../../../src/renderer/ptyTracker', () => ({
   hasSpawned: vi.fn(() => false),
   markSpawned: vi.fn(),
 }))
-vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({ readSessionScreen: () => null }))
+vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({ readSessionScreen: () => null, readSessionTitle: () => null }))
 
 const { RestartControl } = await import('../../../src/renderer/components/RestartControl')
 const { heldLinkWord, reconnectHeldTab, useHeldLinkStore, _resetHeldLinksForTest, HELD_LINK_WHY, HELD_LINK_ORIGIN, listenForHeldLinks } = await import('../../../src/renderer/utils/heldLink')
@@ -149,6 +149,15 @@ describe('Reconnect on a tab this computer\'s session helper holds', () => {
     expect(reconnect()!.getAttribute('aria-disabled')).toBe('true')
     expect(killSessionPty).not.toHaveBeenCalled()
     expect(ptyKill).not.toHaveBeenCalled()
+  })
+
+  // 2.1.3-beta.40 (issue 805, review NIT 5): Disconnected is said on the tab's session
+  // run alone, so a restart of its partner terminal does not resolve it while the link is off.
+  it('the Disconnected toast is said on the session\'s run alone (created at, session generation), not on its partners\'', () => {
+    useSessionStore.setState({ sessions: [makeSession({ sessionGeneration: 2, partnerGeneration: 5, herePartnerGeneration: 1 })], activeSessionId: ID, isRestoring: false })
+    word('up')
+    word('off')
+    expect(toast()!.run).toBe('1/2')
   })
 
   it('the toast\'s Reconnect is the same press', async () => {

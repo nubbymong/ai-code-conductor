@@ -17,8 +17,8 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
    have **Exit**, which closes the window (and quits CCC on Windows and
    Linux). These screens and the pages after them (the onboarding pages, the
    release notes page, and the one-time pages shown after an upgrade, such as
-   the **Do you use Codex?** question, the **Multi Spawn** page and the Codex
-   introduction) all have the window's own minimize, maximize and close at the
+   the **Do you use Codex?** question, the **Multi Spawn** page, the **Title bar
+   statuses** page and the Codex introduction) all have the window's own minimize, maximize and close at the
    top right on Windows and Linux, and the bar along their top moves the
    window; on a Mac the window's usual buttons stay at the top left.
    While the beta channel is in effect (the default on a beta or rc build), the
@@ -46,6 +46,29 @@ instance of it. You can run many sessions from the same config.
   `Ctrl+Tab` / `Ctrl+1`–`Ctrl+9`.
 - **Close** a session from its tab's ✕, the sidebar right-click menu, or
   `Ctrl+W`.
+- **Close or update the app** with sessions open and it asks first: **Keep
+  running**, **Close all** or **Cancel**. A session it would end that is still
+  working, or has background tasks, is a row of its own with **Tell session**
+  (it asks that session to stop its background agents and write a resume
+  prompt) and **Go to tab**. Nothing waits for an answer: close when you are
+  ready. A close asks each session on this computer to exit and stops what still
+  runs after 5 seconds.
+- **Pages open in one page tab** (from 2.1.3-beta.40). A page from the left rail
+  (Tokenomics, Logs, Memory, Settings and the others) opens in the page tab, at
+  the right end of the tab strip after your sessions, and the next page you open
+  takes its place and closes the page it replaces (switching to a session tab
+  keeps the page as it was). A page with a form half filled or a sign-in running
+  is not closed: it is kept as a pinned tab of its own, with no question asked,
+  and you close it when you are done. Nothing closes a page by itself. The page
+  tab's name is in italics. Right-click a page tab for its menu: **Pin tab**
+  keeps that page as a tab of its own (its name is upright, and the page tab is
+  then empty until you open another page); **Close**, the tab's ✕, the ✕ in the
+  page's own header, or `Ctrl+W`, closes the tab and goes back to your sessions.
+  A pinned tab's menu is **Close** alone. Page tabs are never in the scrolling
+  row of session tabs and never in **More tabs**; the page tab has one width, a
+  pinned tab is as wide as its name, and together they take no more than half
+  the strip (the pinned tabs shrink to their icons first). Pages are not saved:
+  after a restart the app opens on your sessions.
 - **One conversation, one tab.** After a relaunch, a Claude Code conversation
   is resumed in one tab only. If you open a conversation in a second tab with
   `/resume` while the first tab's Claude Code has ended on it, the tab you
@@ -344,7 +367,9 @@ instance of it. You can run many sessions from the same config.
   helper) and then restarts; an update that fails ends nothing, and **Restart
   without update** is in its More menu. A tab its machine keeps has
   **Reconnect** beside Restart, which attaches to the session there again, as
-  it runs. Codex has no install step on a Windows machine, nor when it was
+  it runs. When the link stays down and every try to attach again has failed,
+  the tab says *Disconnected*, and Reconnect is the control to press.
+  Codex has no install step on a Windows machine, nor when it was
   installed with OpenAI's own installer: install its update yourself, press
   **Check** on the Machines page so the app reads the new version, then press
   Restart (the Feature Guide's known issues have the detail). The machine's
@@ -417,6 +442,29 @@ are listed.
   it is done. A machine's bar lists the accounts signed in there, with
   **Sign out**.
 
+### The Statuses button
+
+The title bar's statuses are folded into one button, **Statuses**, just left of
+the theme toggle: a dot in the worst state that is not already on the bar, and a
+caret. Press it for a row for each group (the app's own, and each assistant you
+use), each with a **pin**; **Escape** closes it. A pinned group stays on the bar,
+as it was before the fold. A group that is not pinned is folded away, and one of
+its parts slides out beside the button only when it has news (Services Down,
+Degraded, Fallback or Slow; a machine whose link is lost while a tab is open on
+it; an assistant's status page that is not operational; a new breaking Sentinel
+finding), and goes back when the news clears. It is never a toast, and a screen
+reader is told once for each incident.
+
+You choose the starting point once, on the **Title bar statuses** page of setup:
+**Hidden** (every group folded) or **Always shown** (every group on the bar). The
+page opens on what you have: an install that is updated keeps every group on the
+bar, so it opens on Always shown, and a new install starts folded, so it opens on
+Hidden. The same two choices are in **Settings**, **General**, **Defaults**, under
+**Theme**. Pinning one group in the list leaves a mix, and then neither choice is
+pressed; pressing one writes it for every group again. The row reads the groups in
+the list: pin every one and it reads Always shown, un-pin every one and it reads
+Hidden, whatever you chose before.
+
 ### The Services overlay
 
 Click the **Services** pill in the title bar. **Simple** gives each of the
@@ -425,7 +473,7 @@ its own) and the session helper on each machine a card: This computer, then
 every machine you added, with its sessions and the CPU and memory its helper
 reports. **Advanced** opens them all, with each helper's last half hour,
 PTY integrity, the Session Watchdog and the event log; on a beta it also lists
-*Freezes today* (see below). The overlay opens in the view you chose last.
+*Freezes today* and *This week* (see below). The overlay opens in the view you chose last.
 
 In **Advanced**, a card's line of figures starts with **Helper**: those are
 its session helper's own. The chevron after **App**, or after a machine's
@@ -442,8 +490,15 @@ is short, the sections scroll under the overlay's head.
 
 - **A card that needs you** says why. A failed helper on this computer has
   **Start**, and Services in the title bar reads **Down** in red; a machine
-  that needs you has **Reconnect**, and the Services dot then turns amber,
-  with no word.
+  that needs you has **Reconnect**. While a tab is open on it, the title bar
+  also shows the machine (**Reconnecting**, **Unreachable**, **Disconnected** on This computer, or **Not
+  reporting**) and the session, with **Reconnect** when it is unreachable (it
+  leaves a tab whose link is up alone); with more than one machine lost, one part says how many (*2 machines*);
+  with no tab open, only its card says so. Services in the title bar says
+  **Down**, **Degraded** or **Fallback** only after 10 seconds. A session
+  helper that keeps tabs for you after the app closes says **Kept** and their
+  names on This computer's card (a count, with the names in its fold, beyond
+  three).
 - **A card's menu** has **Open machine**, which shows that machine on the
   Machines page, **Show log** and **Copy report**.
 - **A server that could not start** says why (for example *Port 19333 is in
@@ -470,12 +525,22 @@ is short, the sections scroll under the overlay's head.
   record. When the app was ended during one, the next start says **Not
   responding** with how long and from when (for example *Not responding 9 min
   from 01:54. F: did not answer.*) on the tab you are in, with **Copy
-  report**. On a beta, Advanced lists today's under *Freezes today* (time,
-  length, what was in flight), a freeze of 5 s or more shows **Froze** with
-  its length on the tab you are in, with **Copy report**, and
-  `freeze-counts.jsonl` counts each hour's file calls by file name and drive.
-  A stable build records freezes too, and shows only the next start's **Not
-  responding**.
+  report**. On every build, Advanced lists today's under *Freezes today* (time,
+  length, what was in flight; with nothing in flight, **App**, **PC busy** or
+  **Not tracked** says whose it was; **Copy report** in its header copies the freezes listed), and a freeze that is slow now (20 s or
+  more, or three of 5 s or more within 10 minutes) makes **Services** in the
+  title bar say **Slow**, never a toast; press it to open *Freezes today*. On
+  a beta, `freeze-counts.jsonl` counts each hour's file calls by file name and drive,
+  the programs the app started, each of its processes' CPU and memory by kind,
+  and the minutes the window was hidden, unfocused and in front. *This week*,
+  under *Freezes today*, groups the last seven days by cause: how many times
+  each came and how long it held the app, **New** on a cause the week before
+  did not have, and **Copy** for the rows. A cause seen 3 times or for 60 s in
+  the week, or a background process of the app over 5 percent of a core for
+  six hours in a row, makes **Services** in the title bar say **Slow**, once
+  for each cause until you open it; press it to open Advanced at *This week*.
+  A stable build also shows the next start's **Not responding**, and has no
+  *This week*.
 
 ### The tray icon (Windows)
 
@@ -535,7 +600,9 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
 - **Notices.** A tab's notices rise as a toast out of the top-left of its
   status line, so the terminal never moves: a paste hint, a prompt that was
   not sent, a start's notes (**CLI arguments left out**, **Plan mode not
-  on**, **Conversation not carried**), **Disconnected**,
+  on**, **Conversation not carried**), **Conversation not found** (a restored
+  tab began a new one; **Pick one** opens the list, and where the list cannot
+  start here, type `/resume` in the tab), **Disconnected**,
   and a canvas decision that did not reach the agent. Point at one for the
   whole sentence. One that needs you stays with its action (**Send again**,
   **Reconnect**); the others go after a few seconds, and stay while the
@@ -696,16 +763,20 @@ ends at it, the tab offers **Start a new conversation**, and **Switch back**
 when the account it came from can still be used.
 
 **The Accounts page** (Accounts on the left rail) shows every account as a
-card: one pie of its week with the share used beside it (a red **5h** mark
-only while the 5-hour window is used up and the week is not), the hours to
-its reset as one number (**Resets 100 h**) and its sign-in. The cards are
+card: its assistant, **Claude** or **Codex**, in its harness pill, one pie of
+its week with the share used beside it (a red **5h** mark only while the
+5-hour window is used up and the week is not), the hours to its reset as one
+number (**Resets 100 h**) and its sign-in. The cards are
 grouped **In use**, **Available** and **Not usable now**, each group in the
 order of the week; **Availability** (with **Hide in use**), **All** and your
 own saved views (**New view**: a name and rules such as **Weekly left**,
-**Throwaway** or **Expires within**) choose what is listed. Click a card for
-its details in the right bar, among them **Machines**, the machines it is
-signed in on; right-click it (or press **Shift+F10**) for **Open details**,
-**Rename**, **Make active** or **Make inactive**, and **Mark as throwaway**.
+**Throwaway** or **Expires within**) choose what is listed; while you have
+accounts of both assistants, two chips after the views, **Claude** and
+**Codex**, list only that assistant's (press the pressed one again for both).
+Click a card for its details in the right bar, among them **Machines**, the
+machines it is signed in on; right-click it (or press **Shift+F10**) for
+**Open details**, **Rename**, **Make active** or **Make inactive**, and
+**Mark as throwaway**.
 A state that needs a sentence shows as a word or two, such as **Needs
 attention**; point at it for the sentence. A **throwaway** account drops to
 the free plan on a day you enter in its details (the app cannot detect it):
@@ -1246,7 +1317,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   say how to remove an administrator sandbox.
 - **On the Auto preset, Codex refuses the app's own tools** other than the canvas
   snapshot and review: the Agent Canvas render and its other tools, Vision, the
-  push to the in-app browser, the host screenshot fetch and the Claude review.
+  push to the in-app browser and the Claude review.
   Auto starts Codex with no prompts, so it cannot ask before them. Use
   *Standard*, where Codex asks before each one, or *Unrestricted*.
 - **CCC copies its three canvas skills into your own Codex skills folder** for
@@ -1285,9 +1356,63 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 Every local Claude and Codex session's conversation is indexed locally (never
 leaves your machine); a Codex session's is read from its own Codex account's
 folder. The **Logs** tab is a
-chat-style transcript viewer with search and a timeline. Slots are labeled by
-the session's work name (or config label), so a renamed session is easy to
-find later.
+list of conversations with a chat-style transcript viewer and search beside it.
+A conversation that was resumed into a new file is one conversation, and the
+copy is hidden. A conversation is called by the name
+you gave the session, else the assistant's own title, else its first prompt, so
+a renamed session is easy to find later.
+
+The list groups the same conversations five ways, chosen in the row of chips
+above it: **Recent**, **Projects**, **Machines**, **Accounts** and **Dates**. A
+group shows its newest five and **More**; a group with nothing in the last
+seven days is its name and a count until you open it. The conversation you open
+has an outline beside it: a tick for each of your prompts, a longer one where
+it was resumed and a line for each new day; click a tick to jump to it. Search
+(press **/** to put the cursor in the field) shows its matches in the list, with
+the word marked; they stay until you clear the field. **More** on the page has
+**Export all** (one Markdown file for each conversation, in a folder you pick,
+never over a file already there), **Logging settings** (opens Settings, General,
+at the Logs group) and **Delete all**, and **More** on an open
+conversation has **Rename** (the title becomes a field; an empty name puts the
+title back), **Open project folder** (on a Mac, one that may be a bundle is
+shown in Finder), **Open in Tokenomics** and **Delete**,
+which is off while the conversation is live; both Deletes ask first, and delete
+the app's index only, never the conversation's own files. The first start after an update that
+changes how conversations are kept builds them once, in the background, with
+grey bars in the list until it ends.
+
+The head of an open conversation says where it ran (its project, machine,
+harness, account and when). The chips under it, **Messages**, **Tools** and
+**Files**, show the messages or a list of what the conversation ran or of the
+files its edits touched (none yet for a Codex conversation), most first, each
+with its count; beside them are its
+prompts, replies, hours of work and runs, and its cost when Tokenomics has it.
+**Chat** and **Plain**, beside **More**, draw the messages as chat or as one
+line of text each (the time, who and the words); the line at the top stays
+where it was when you switch, and your choice is kept. A session's Logs pane
+opens the conversation of its tab, drawn the same way. A long conversation
+loads older and newer pages as you scroll, or when you press **Older** or
+**Newer**.
+
+**Resume**, in the head of an open conversation, opens a tab on the config the
+conversation last ran on and carries on in that conversation. When the
+conversation's file is gone it reads **Start from this** and opens a new tab on
+that config, with the conversation's summary (or its first prompt and its last
+20 messages, on one line, up to 8,000 characters) as the tab's first message.
+On Windows, with a Claude Code that is not a native .exe, that message is cut to
+what its command line has room for, and ends in an ellipsis; where hardly any
+room is left the tab opens without it and says **Not sent: text refused**. The
+button is off before you press it, with its reason beside the button: **No config**,
+**Other machine**, **Live**, **Already running** (a config that runs one
+session at a time), or **No folder**. **Export**, beside it, saves the
+conversation as **Markdown** or **JSON** through the save dialog, or **Copy
+text** copies exactly what Plain shows; an export takes the place of a file
+only when it is whole, and the page keeps answering while an
+export runs. **Export all**, in the page's More, writes a Markdown file for
+each conversation into a new folder named Logs and the day, inside the folder
+you pick, says **Exporting** while it works, then how many it saved and how
+many failed. A word that says a press did not do what it said (**Failed**,
+**Gone**) is red and stays until your next press or until you dismiss it.
 
 Logs follows a running conversation live only while a Logs view is on screen,
 the Logs tab or a session's Logs pane. With none on screen the app reads a
@@ -1296,11 +1421,47 @@ up, so a conversation can trail by up to a minute until then. A session on
 another machine is not read: its Logs pane says the machine's name over
 **Not read**.
 
-**Index conversation logs** (Settings, General, or one saved config's own
-setting) turns indexing off at once, for sessions already running too; turning
-it on applies to sessions started after. What a session writes while indexing
-is off is never indexed, and a conversation a session resumes carries on in
-the index where it left off, for Claude and Codex alike.
+**Logging** (Settings, General, in the Logs group after Sentinel, or one saved
+config's own setting) turns indexing off at once, for sessions already running
+too; turning it on applies to sessions started after, and after a start with
+Logging off it takes effect once you restart the app (until then the Logs page
+says *Could not load*). What a session writes
+while indexing is off is never indexed, and a conversation a session resumes
+carries on in the index where it left off, for Claude and Codex alike. The same
+group has an **Index** row for each assistant (one assistant left out the same
+way), **Index subagents** (what a conversation's subagents wrote; turning it
+off applies to sessions started after) and **Size** with **Reclaim space**,
+which gives the index's unused room back to the drive and says how much it
+freed, or says **Not enough room** with how much it needs, and **Delete all**,
+which removes everything from the index, after a dialog, but what a running
+session has written since its tab, or the app, last started: a live conversation
+that was resumed loses its earlier part from Logs.
+A row is shown for the assistants you use.
+With **Logging** off the group keeps only Logging and Size, with Reclaim space and
+Delete all: the Logs page cannot be opened then. They work when Logging is on, or
+was turned off during the same run. After the app is started with Logging off there
+is no index to open, so Size is read from the stored index files, **Reclaim space**
+is not shown (nothing is open to compact), and Delete all removes those files
+without turning Logging on or restarting.
+
+**Keep for** (same group) removes the conversations older than 1 year, 90 days
+or 30 days from the index; **Forever**, the default, removes none. Choosing a
+shorter time always opens a dialog that says how many conversations it takes
+(it can be none), with **Export first** (those conversations as Markdown files,
+in a folder you pick), **Delete** and **Cancel**; a longer time saves at once.
+When an export left some out, the dialog says how many were not exported and
+the button reads **Delete anyway**.
+**Keep for** is off until the conversations are built (the first start after an
+update), as they cannot be counted before then. It never touches a
+conversation you are in now and never runs on a timer: it works in small steps
+when you choose it and when the app starts. When the app was last open more than
+a week ago, or the computer's clock has gone back, it deletes nothing at that
+start and deletes at the next one that is at least a day later; a gap of more
+than 60 days between two starts waits again. A choice you make meanwhile
+waits with it. It deletes the app's index only. A
+conversation that Claude Code's or Codex's own files no longer hold exists
+nowhere else once it is gone from the index, which is what **Export first** is
+for.
 
 On Windows, give a Claude config its working folder as Windows spells it
 (choose it with the folder picker, or type it as File Explorer shows it, with
@@ -1521,7 +1682,9 @@ until the system clears it.
 
 ## Troubleshooting
 
-- **CLI not found:** click the CLI indicator at the foot of the window to install
+- **CLI not found:** the CLI indicator at the foot of the window is grey while
+  the app checks, green when Claude Code is found, and red when it is not.
+  Click the red indicator to install
   Claude Code (see [Installing from setup](#installing-from-setup)), ensure
   `claude` is on your PATH (Onboarding → *Find Claude*), or choose
   **Use Codex only** if you do not use Claude Code. For Codex, see

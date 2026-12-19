@@ -16,6 +16,14 @@ import { MOCK_RESOURCES, MOCK_USERDATA } from '../helpers/test-tmp'
 import { resetKeptConfig } from '../../src/main/config-kept'
 beforeEach(() => { resetKeptConfig() })
 
+// The file thread (src/main/file-thread.ts, FRZ40): a timer's file reads run on a worker thread
+// in the app. A unit test runs with fake timers and expects what a read gives in the turn that
+// asked for it, and the isolation guard refuses a worker thread made here, so the default is the
+// worker's own job function, called directly (tests/helpers/in-process-file-threads.ts). A test
+// that wants a reader that is late or never answers passes its own to the code under test.
+import { inProcessFileThreads } from '../helpers/in-process-file-threads'
+;(globalThis as Record<string, unknown>).__cccFileThreads = inProcessFileThreads()
+
 // Mock electron module for main process tests
 vi.mock('electron', () => ({
   app: {
@@ -185,14 +193,16 @@ const mockElectronAPI = {
     delete: vi.fn(() => Promise.resolve()),
   },
   logs2: {
-    listSlots: vi.fn(() => Promise.resolve([])),
+    conversationGroups: vi.fn(() => Promise.resolve({ building: false, groups: [] })),
+    conversations: vi.fn(() => Promise.resolve([])),
+    outline: vi.fn(() => Promise.resolve([])),
+    conversation: vi.fn(() => Promise.resolve(null)),
+    conversationForSession: vi.fn(() => Promise.resolve(null)),
     readMessages: vi.fn(() => Promise.resolve([])),
-    turnSummary: vi.fn(() => Promise.resolve([])),
     search: vi.fn(() => Promise.resolve([])),
-    deleteSlot: vi.fn(() => Promise.resolve({ deletedRuns: 0, deletedMessages: 0 })),
+    deleteConversation: vi.fn(() => Promise.resolve({ deleted: true, deletedRuns: 0, deletedMessages: 0 })),
     clearAll: vi.fn(() => Promise.resolve({ deletedRuns: 0, deletedMessages: 0 })),
     ingestStatus: vi.fn(() => Promise.resolve(null)),
-    sessionConfig: vi.fn(() => Promise.resolve(null)),
     onNewMessages: vi.fn(() => () => {}),
   },
   canvas: {

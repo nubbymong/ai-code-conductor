@@ -46,16 +46,18 @@
 import * as nodeFs from 'fs'
 import { createHash, type Hash } from 'crypto'
 import { basename as pathBasename, dirname as pathDirname } from 'path'
-import { tmpdir } from 'os'
+import { homedir, tmpdir } from 'os'
 import { claudeFolderKey, claudeProjectsRootKey } from './claude-folder-key'
+import { normaliseFolder } from './folder-key'
 import { CODEX_FOLDER_KEY_PREFIX, codexFolderKey, codexSessionMetaCwd } from './codex-folder-key'
 import { readBoundedFirstLine } from './bounded-first-line'
 import { openTranscriptsDb } from './transcripts-db'
-import type { TranscriptsDb, NewMessage, TranscriptScope } from './transcripts-db'
-import { makeNormalizer, PARSER_VERSION } from './transcript-normalizer'
-import { makeCodexRolloutNormalizer, CODEX_PARSER_VERSION } from './codex-rollout-normalizer'
+import type { TranscriptsDb, NewMessage, TranscriptScope, ConversationBy } from './transcripts-db'
+import { makeNormalizer, classifyUserText, PARSER_VERSION } from './transcript-normalizer'
+import { makeCodexRolloutNormalizer, classifyCodexUserText, CODEX_PARSER_VERSION } from './codex-rollout-normalizer'
 import { mangleCwdToProjectDir } from '../../shared/project-key'
 import { codexConversationKey } from '../../shared/codex-conversation-key'
+import { isKeepDays, keepCutoff, keepMayDelete, type IndexClock, type KeepDays } from '../../shared/logs-retention'
 import type { Normalizer } from './transcript-normalizer'
 import type {
   ToTranscriptsWorker,
@@ -91,13 +93,34 @@ const READ_BUF_SIZE = 256 * 1024
  *  novel names cannot flood the log). */
 const UNKNOWN_TYPES_LOGGED_MAX = 64
 /** LOG1: the one-time clean-up of rows an earlier build stored for records the
- *  app does not read. The first step waits 10 s after ready (opening a transcript
- *  and the first page come first), each step is one transaction over at most
+ *  app does not read. The first step waits 10 s after the conversation build has
+ *  ended (the page's list and its first page come first), each step is one transaction over at most
  *  CLEANUP_CHUNK_IDS ids, and the next is armed CLEANUP_PAUSE_MS after the last,
  *  so a query posted meanwhile is answered between two steps. */
 const CLEANUP_START_MS = 10_000
 const CLEANUP_PAUSE_MS = 10
 const CLEANUP_CHUNK_IDS = 2048
+/** LOGS40: the one-time build of the conversation model, from what older
+ *  builds stored. The page waits on it, so it starts at once after ready (never
+ *  at open: the ready post goes first) and the clean-up, which is disk only,
+ *  waits for it to end. Each step is one transaction over as many runs (oldest
+ *  first) as fit in BUILD_STEP_MS (at least one, at most BUILD_MAX_RUNS), sized
+ *  by time and not by a count because a run is 10 rows or 50,000. The next is
+ *  armed BUILD_PAUSE_MS after the last; a pause of 0 is a setImmediate, not a
+ *  timer, because on Windows a timer of 0 ms is 15.6 ms (200 chained
+ *  setTimeout(0) took 3 s on the development PC): a query posted meanwhile is
+ *  answered in the event loop's next poll, between two steps, and the build
+ *  does not idle between them. */
+const BUILD_START_MS = 0
+const BUILD_PAUSE_MS = 0
+const BUILD_STEP_MS = 40
+const BUILD_MAX_RUNS = 64
+/** LOGS40 PR 4: Keep for. Each step deletes at most this many conversations (each its own transaction), and the next
+ *  is a setImmediate after it, so a query posted meanwhile is answered between two steps. Never armed by a timer
+ *  that repeats: a chain starts when main sends the age (at the worker's start and when the setting changes). */
+const PRUNE_CHUNK = 4
+/** How often a worker at work keeps the index's clock (noteClockHourly). */
+const CLOCK_NOTE_EVERY_MS = 3_600_000
 const MIB = 1024 * 1024
 
 // ---------------------------------------------------------------------------
@@ -126,6 +149,20 @@ export const NOT_INDEXED_DIVIDER = 'Not indexed while logging was off'
 
 
 
+/**
+ * LOGS40: the kind a stored user row has, from its text alone, by the harness
+ * that wrote it (each harness's rules live with its normalizer). A harness this
+ * does not know reads every row as the user's own words.
+ */
+export function classifyUserRow(provider: string, text: string): string {
+  return (USER_ROW_RULES[provider] ?? ((): string => 'message'))(text)
+}
+/** Each harness's rule for a user row's kind, found by the run's provider (no name is compared). */
+const USER_ROW_RULES: Readonly<Record<string, (text: string) => string>> = {
+  claude: classifyUserText,
+  codex: classifyCodexUserText,
+}
+
 // ---------------------------------------------------------------------------
 // Worker factory
 // ---------------------------------------------------------------------------
@@ -136,6 +173,9 @@ interface TailState {
   sessionId: string
   configId: string | null
   path: string
+  /** LOGS40: the key of the file (its name's conversation id), the one the
+   *  conversation model is kept under. */
+  fileKey: string
   /** Byte offset of the consumed prefix (always just past a '\n'). */
   cursor: number
   normalizer: Normalizer
@@ -171,6 +211,9 @@ interface TailState {
 }
 
 export interface TranscriptsWorker {
+  /** LOGS40 PR 4: run one step of Keep for's delete now (the chain calls this; tests call it directly).
+   *  Puts a pending turn out first, so there is one chain of steps, never two. */
+  pruneStepNow(): void
   /** Run one tail tick now (the timer calls this; tests call it directly). */
   tickNow(): void
   /** Post one health beat now (the clean-up and tests). */
@@ -179,6 +222,9 @@ export interface TranscriptsWorker {
    *  tests call it directly). Puts a pending timer out first, so there is one
    *  chain of steps, never two. */
   cleanupStepNow(): void
+  /** LOGS40: run one step of the one-time conversation build now (the timer
+   *  calls this; tests call it directly). Puts a pending timer out first. */
+  buildStepNow(): void
   /** Stop timers + close the DB (the shutdown path; also used by tests). */
   stop(): void
 }
@@ -264,6 +310,26 @@ export function createTranscriptsWorker(
   let cleanupTimer: ReturnType<typeof setTimeout> | null = null
   let cleanupEnded = false
   let cleanupRemoved = 0
+  /** LOGS40: the same for the conversation build; buildFailed: it stopped on an error
+   *  (the list says so, and a Retry from the page arms it again). */
+  let buildTimer: ReturnType<typeof setTimeout> | ReturnType<typeof setImmediate> | null = null
+  let buildTimerIsImmediate = false
+  let buildEnded = false
+  let buildFailed = false
+  /** LOGS40: the name a tab was given before its conversation had a row, by session. */
+  const pendingNames = new Map<string, string>()
+  /** LOGS40 PR 4: Keep for. The age main last said (null = Forever), whether a chain of delete steps is going, the
+   *  cutoff and age it started with (fixed for the chain), and what it has deleted so far. */
+  let retentionDays: KeepDays | null = null
+  /** Whether that age is one the user just chose, not the word of a start. */
+  let retentionChosen = false
+  /** When the index's clock was last kept (noteClock), by a clock that never jumps. */
+  let clockNotedAt = 0
+  let prunePending = false
+  let pruneCutoff = 0
+  let pruneDays = 0
+  let pruneRemoved = 0
+  let pruneTimer: ReturnType<typeof setImmediate> | null = null
 
   const post = (m: FromTranscriptsWorker): void => host.post(m)
   const log = (level: 'info' | 'warn' | 'error', message: string): void =>
@@ -278,12 +344,26 @@ export function createTranscriptsWorker(
     // P3.12, P3.16 (M1): a tail stores the digest of what it read with its
     // cursor (none when it cannot vouch for it), a Claude tail as a Codex one.
     const readDigest = !tail.vouches ? undefined : tail.digest ? tail.digest.copy().digest('hex') : null
-    db!.appendBatch(tail.runId, tail.transcriptId, msgs, newCursor, readDigest)
+    // LOGS40: the conversation model is kept in the same transaction.
+    const placed = db!.appendBatch(tail.runId, tail.transcriptId, msgs, newCursor, readDigest, { fileKey: tail.fileKey, facts: tail.normalizer.takeFacts() })
     tail.cursor = newCursor
     if (msgs.length > 0) {
       messagesTotal += msgs.length
       healthOwed = true
-      post({ type: 'new-messages', sessionId: tail.sessionId, configId: tail.configId, count: msgs.length })
+      post({
+        type: 'new-messages',
+        sessionId: tail.sessionId,
+        configId: tail.configId,
+        count: msgs.length,
+        ...(placed.conversationId !== null ? { conversationId: placed.conversationId } : {}),
+        ...(placed.mergedFrom !== null ? { mergedFrom: placed.mergedFrom } : {}),
+      })
+      // a name given to the tab before its conversation had a row is the conversation's now
+      const named = pendingNames.get(tail.sessionId)
+      if (named !== undefined && placed.conversationId !== null) {
+        pendingNames.delete(tail.sessionId)
+        db!.nameLiveConversation(tail.sessionId, named)
+      }
     }
   }
 
@@ -629,6 +709,9 @@ export function createTranscriptsWorker(
       startIdx: db!.nextIdx(meta.runId),
       startTs: db!.lastMessageTs(meta.runId) ?? 0,
     }
+    // LOGS40: a run started with Index subagents off goes on without the rows of a subagent, however
+    // many times the worker restarts (the run keeps the choice it started with).
+    const subagents = db!.getRunScope(meta.runId)?.subagents !== false
     const codex = sourceFormat === 'codex-rollout'
     // P3.12 round 6 (Z4): the conversation's key, worked out once for this
     // tail. P3.16 (M1): a Claude transcript's too (its file name is the
@@ -659,11 +742,12 @@ export function createTranscriptsWorker(
     const vouches = codex ? !!identity : true
     tails.set(meta.transcriptId, {
       ...state,
+      fileKey: conversation,
       // P3.12 (Y1), P3.16 (M1): a tail leaves out the records written while
       // its conversation was not indexed, by record time, whatever its offset.
       normalizer: codex
         ? makeCodexRolloutNormalizer({ ...seed, skip, skippedLabel: NOT_INDEXED_DIVIDER })
-        : makeNormalizer({ ...seed, skip, skippedLabel: NOT_INDEXED_DIVIDER }),
+        : makeNormalizer({ ...seed, skip, skippedLabel: NOT_INDEXED_DIVIDER, ...(subagents ? {} : { subagents: false }) }),
       ...(codex && identity ? { identity } : {}),
       vouches,
       // D1: a tail that read some of its file, or a Codex rollout its watcher
@@ -702,6 +786,7 @@ export function createTranscriptsWorker(
       clearTimeout(healthTimer)
       healthTimer = null
     }
+    noteClockHourly()
     const moved = healthOwed
     healthOwed = false
     healthLastAt = Date.now()
@@ -830,12 +915,158 @@ export function createTranscriptsWorker(
   }
 
   // -------------------------------------------------------------------------
+  // LOGS40: the one-time conversation build
+  // -------------------------------------------------------------------------
+
+  function clearBuildTimer(): void {
+    if (!buildTimer) return
+    if (buildTimerIsImmediate) clearImmediate(buildTimer as ReturnType<typeof setImmediate>)
+    else clearTimeout(buildTimer as ReturnType<typeof setTimeout>)
+    buildTimer = null
+  }
+
+  function armBuild(ms: number): void {
+    clearBuildTimer()
+    buildTimerIsImmediate = ms <= 0
+    if (buildTimerIsImmediate) {
+      // Not unref'd: an unref'd immediate does not keep an idle worker thread's loop turning (a chain of
+      // 38 steps did one in 4 s). It runs on the next turn, and stop() clears it, so it holds nothing open.
+      buildTimer = setImmediate(buildStepNow)
+      return
+    }
+    buildTimer = setTimeout(buildStepNow, ms)
+    ;(buildTimer as { unref?: () => void }).unref?.() // a wait between steps may not hold the worker open
+  }
+
+  /** The build is over for this worker life (built, or stopped on an error): the clean-up may start. */
+  function endBuild(): void {
+    buildEnded = true
+    // (a clean-up chain that is already going, started by hand, is not put back to the start)
+    if (!cleanupEnded && !cleanupTimer) armCleanup(CLEANUP_START_MS)
+    // LOGS40 PR 4: an age that came before the build ended waits for it, then starts
+    if (retentionDays !== null && !prunePending) startPrune()
+  }
+
+  /** The page that is open lists again: nothing else tells it the list was empty (or could not be made) while it was built. */
+  function postBuildEnded(): void {
+    post({ type: 'new-messages', sessionId: '', configId: null, count: 0, conversationId: null, built: true })
+  }
+
+  function buildStepNow(): void {
+    clearBuildTimer()
+    if (!db || buildEnded) return
+    try {
+      const step = db.buildStep(BUILD_MAX_RUNS, { classify: classifyUserRow, fileKey: codexConversationKey }, { budgetMs: BUILD_STEP_MS })
+      for (const f of step.failedRuns ?? []) log('warn', `[conversations] run ${f.runId} left out: ${f.message}`)
+      if (step.state !== 'done') {
+        armBuild(BUILD_PAUSE_MS)
+        return
+      }
+      endBuild()
+      if (step.totals === undefined) return // it was done already: nothing to say
+      const t = step.totals
+      log('info', `[conversations] built ${t.conversations} conversations from ${t.runs} runs; ${t.defaulted} parts paired by default${t.failed > 0 ? `; ${t.failed} runs left out` : ''}`)
+      postBuildEnded()
+    } catch (err) {
+      buildFailed = true
+      endBuild()
+      log('warn', `[conversations] stopped: ${err instanceof Error ? err.message : String(err)}`)
+      postBuildEnded()
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // LOGS40 PR 4: Keep for
+  // -------------------------------------------------------------------------
+
+  function clearPruneTimer(): void {
+    if (pruneTimer) clearImmediate(pruneTimer)
+    pruneTimer = null
+  }
+
+  function armPrune(): void {
+    clearPruneTimer()
+    pruneTimer = setImmediate(pruneStepNow)
+    ;(pruneTimer as { unref?: () => void }).unref?.()
+  }
+
+  /** The index's clock, kept as the last time it was open: this worker has had it open since the one before. */
+  function noteClock(d: TranscriptsDb): IndexClock {
+    const at = performance.now()
+    const clock = d.indexClock(Date.now(), clockNotedAt === 0 ? 0 : at - clockNotedAt)
+    clockNotedAt = at
+    return clock
+  }
+
+  /** The same at most once an hour, where the worker is at work anyway (no timer of its own): a kill with no shutdown leaves a recent time. */
+  function noteClockHourly(): void {
+    if (!db || performance.now() - clockNotedAt < CLOCK_NOTE_EVERY_MS) return
+    try { noteClock(db) } catch { /* the next one */ }
+  }
+
+  /** Start a chain from now: the cutoff is fixed for the chain. Waits for the conversation build (endBuild starts it then).
+   *  Nothing starts by a clock that has just jumped (keepMayDelete): one log line, and a start a day later does it. */
+  function startPrune(): void {
+    clearPruneTimer()
+    prunePending = false
+    if (retentionDays === null || !db || !buildEnded) return
+    try {
+      const clock = noteClock(db)
+      if (!keepMayDelete(clock, retentionChosen)) {
+        log('info', `[retention] nothing removed: ${clock.jumped ? 'the clock does not follow from the last time the index was open' : 'the index had kept no time yet'}; a start at least a day after ${new Date(clock.heldAt ?? clock.seen).toISOString()} removes what is older than ${retentionDays} days`)
+        return
+      }
+    } catch (err) {
+      log('warn', `[retention] stopped: ${err instanceof Error ? err.message : String(err)}`)
+      return
+    }
+    pruneDays = retentionDays
+    pruneCutoff = keepCutoff(retentionDays, Date.now())
+    pruneRemoved = 0
+    prunePending = true
+    armPrune()
+  }
+
+  function pruneStepNow(): void {
+    clearPruneTimer()
+    if (!db || !prunePending) return
+    try {
+      const step = db.pruneOlderThan(pruneCutoff, PRUNE_CHUNK)
+      pruneRemoved += step.deleted
+      if (step.more) {
+        armPrune()
+        return
+      }
+      prunePending = false
+      if (pruneRemoved === 0) return // nothing was older: nothing changed, nothing to say
+      db.checkpoint() // gives the freed pages back and flushes the log, so the size is the file's now
+      log('info', `[retention] removed ${pruneRemoved} conversation${pruneRemoved === 1 ? '' : 's'} older than ${pruneDays} days`)
+      healthNow() // the beat that reports the smaller file, at once
+      postBuildEnded() // the lists that are open read again
+    } catch (err) {
+      prunePending = false
+      log('warn', `[retention] stopped: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  /** A Retry from the page: a build that stopped on an error is armed again, from where it stopped. */
+  function retryBuild(): void {
+    if (!db || !buildFailed || db.conversationsBuilt()) return
+    buildFailed = false
+    buildEnded = false
+    armBuild(0)
+  }
+
+  // -------------------------------------------------------------------------
   // Lifecycle
   // -------------------------------------------------------------------------
 
   function open(path: string): void {
     db = openTranscriptsDb(path)
     dbPath = path
+    // The start is compared with the last time the index was open here, whatever Keep for says: a choice made later needs it.
+    clockNotedAt = 0
+    try { noteClock(db) } catch (err) { log('warn', `[retention] the clock was not kept: ${err instanceof Error ? err.message : String(err)}`) }
 
     // 1. Close dangling runs (previous app session died with runs open).
     const closed = db.closeDanglingRuns()
@@ -880,6 +1111,10 @@ export function createTranscriptsWorker(
       }))
     }
 
+    // 2b. LOGS40: a span is open only while its run writes it: the runs that
+    //     ended (a crash, and a resumed run's reopen is already done) close theirs.
+    db.closeEndedSpans()
+
     // 3. LG1: no interval is set here. The tail timer is armed by settle() for as
     //    long as a tail exists (the resumed ones above), and health goes out once
     //    now, so the Services row has the file's size and the tail count, and
@@ -888,10 +1123,14 @@ export function createTranscriptsWorker(
     healthLastAt = -Infinity
     healthTails = 0
     healthNow()
-    // LOG1: the clean-up starts 10 s after ready, never at open.
+    // LOGS40: the conversation build goes first and starts at once after ready, never at open;
+    // LOG1's clean-up (disk only) is armed when the build has ended, 10 s later.
     cleanupEnded = false
     cleanupRemoved = 0
-    armCleanup(CLEANUP_START_MS)
+    buildEnded = false
+    buildFailed = false
+    pendingNames.clear()
+    armBuild(BUILD_START_MS)
 
     post({ type: 'ready' })
     // LG1: the resumed tails say so after ready, not before it: main forwards the post at
@@ -915,6 +1154,7 @@ export function createTranscriptsWorker(
     try {
       for (const runId of db.closeAllOpenRuns(Date.now(), 'exited')) {
         stopTailsForRun(runId, 'complete')
+        db.closeRunSpans(runId)
       }
     } catch {
       /* best-effort — never block shutdown */
@@ -926,6 +1166,8 @@ export function createTranscriptsWorker(
       clearInterval(tailTimer)
       tailTimer = null
     }
+    clearPruneTimer()
+    prunePending = false
     tailTimerMs = 0
     if (healthTimer) {
       clearTimeout(healthTimer)
@@ -936,6 +1178,8 @@ export function createTranscriptsWorker(
       clearTimeout(cleanupTimer)
       cleanupTimer = null
     }
+    clearBuildTimer()
+    if (db) try { noteClock(db) } catch { /* the last one kept stands */ }
     try {
       db?.close()
     } catch {
@@ -954,17 +1198,124 @@ export function createTranscriptsWorker(
   // -------------------------------------------------------------------------
 
   function scopeFromArgs(args: Record<string, unknown>): TranscriptScope {
-    if (typeof args.configId === 'string') return { configId: args.configId }
-    if (typeof args.sessionId === 'string') return { sessionId: args.sessionId }
-    throw new Error('query args must include configId or sessionId')
+    if (typeof args.conversationId === 'number') return { conversationId: args.conversationId }
+    throw new Error('query args must include conversationId')
+  }
+
+  const BY_KINDS: readonly ConversationBy[] = ['recent', 'projects', 'machines', 'accounts', 'dates']
+  function byFromArgs(args: Record<string, unknown>): ConversationBy {
+    const by = BY_KINDS.find((k) => k === args.by)
+    if (!by) throw new Error('query args must name how the list is grouped')
+    return by
+  }
+
+  /** The folder key of the home folder, which the list names 'Home folder'. */
+  function homeFolderKey(): string {
+    try {
+      return normaliseFolder(homedir())
+    } catch {
+      return ''
+    }
+  }
+
+  /** The rows whose project is the home folder, marked as the project groups are (the list names it 'Home folder'). */
+  function withHome<T extends { projectCwd: string | null }>(items: T[]): Array<T & { projectIsHome?: true }> {
+    const home = homeFolderKey()
+    if (home === '') return items
+    return items.map((it) => {
+      if (!it.projectCwd) return it
+      try {
+        return normaliseFolder(it.projectCwd) === home ? { ...it, projectIsHome: true as const } : it
+      } catch {
+        return it
+      }
+    })
   }
 
   function handleQuery(id: number, kind: string, args: Record<string, unknown>): void {
     let rows: unknown[]
     switch (kind) {
-      case 'list-slots':
-        rows = db!.listSlots()
+      case 'conversation-groups': {
+        // The answer says whether the one-time build is still running (the page draws bars, no groups).
+        const by = byFromArgs(args)
+        if (args.retry === true) retryBuild()
+        const home = by === 'projects' ? homeFolderKey() : ''
+        const groups = db!.conversationGroups(by).map((g) => (home !== '' && g.key === home ? { ...g, isHome: true } : g))
+        const built = db!.conversationsBuilt()
+        rows = [{ building: !built, ...(buildFailed && !built ? { failed: true } : {}), groups }]
         break
+      }
+      case 'conversations': {
+        const before = args.before as Record<string, unknown> | null | undefined
+        rows = withHome(db!.conversations({
+          by: byFromArgs(args),
+          key: typeof args.key === 'string' ? args.key : '',
+          before: before && typeof before.lastTs === 'number' && typeof before.conversationId === 'number'
+            ? { lastTs: before.lastTs, conversationId: before.conversationId }
+            : undefined,
+          limit: typeof args.limit === 'number' ? args.limit : 50,
+        }))
+        break
+      }
+      case 'outline':
+        rows = [db!.outline(typeof args.conversationId === 'number' ? args.conversationId : -1)]
+        break
+      case 'conversation-detail': {
+        const detail = db!.conversationDetail(typeof args.conversationId === 'number' ? args.conversationId : -1)
+        rows = detail === null ? [] : [{ ...detail, facts: withHome([detail.facts])[0] }]
+        break
+      }
+      // The actions on a conversation: where it lives (main reads the files and the folder from it, and none
+      // of it goes on to a page), its name, and the list Export all walks.
+      case 'conversation-place': {
+        const place = db!.conversationPlace(typeof args.conversationId === 'number' ? args.conversationId : -1, codexConversationKey)
+        rows = place === null ? [] : [place]
+        break
+      }
+      case 'rename-conversation': {
+        const res = db!.renameConversation(typeof args.conversationId === 'number' ? args.conversationId : -1, typeof args.name === 'string' ? args.name : '')
+        rows = res === null ? [] : [res]
+        break
+      }
+      case 'export-list': {
+        // LOGS40 PR 4: Export first names one of the three ages: the list is the one Keep for would delete.
+        if (args.olderThanDays === undefined) {
+          rows = db!.exportList()
+          break
+        }
+        if (!isKeepDays(args.olderThanDays)) throw new Error('olderThanDays is none of the ages Keep for offers')
+        rows = db!.exportList(keepCutoff(args.olderThanDays, Date.now()))
+        break
+      }
+      // LOGS40 PR 4 (Settings, Logs group): Size, and Reclaim space. The answer is the sizes, or the room it needs.
+      case 'storage':
+        rows = [db!.storage(Date.now())]
+        break
+      case 'reclaim': {
+        const r = db!.reclaimSpace(hasRoom)
+        if (r.state === 'no-room') {
+          rows = [{ noRoom: true, need: r.needBytes }]
+        } else {
+          log('info', `[reclaim] transcripts.db ${(r.bytesBefore / MIB).toFixed(1)} MiB -> ${(r.bytesAfter / MIB).toFixed(1)} MiB`)
+          healthNow() // the beat that reports the smaller file, at once
+          rows = [{ before: r.bytesBefore, after: r.bytesAfter }]
+        }
+        break
+      }
+      case 'conversation-for-session': {
+        const ref = db!.conversationForSession(typeof args.sessionId === 'string' ? args.sessionId : '')
+        rows = ref === null ? [] : [ref]
+        break
+      }
+      case 'delete-conversation': {
+        const res = db!.deleteConversation(typeof args.conversationId === 'number' ? args.conversationId : -1)
+        if (res.deleted) {
+          db!.checkpoint() // honest dbBytes after a delete
+          healthOwed = true // settle() posts the smaller size: no interval beats any more
+        }
+        rows = [res]
+        break
+      }
       case 'read-messages': {
         const scope = scopeFromArgs(args)
         const a = args.anchor
@@ -973,32 +1324,23 @@ export function createTranscriptsWorker(
           typeof (a as Record<string, unknown>).runId === 'number' &&
           typeof (a as Record<string, unknown>).idx === 'number'
             ? { runId: (a as { runId: number }).runId, idx: (a as { idx: number }).idx }
-            : ('tail' as const)
+            // 'head': the first rows of the conversation (an export's first step); main asks it, a page never does
+            : a === 'head' ? ('head' as const) : ('tail' as const)
         const dir = args.dir === 'newer' ? ('newer' as const) : ('older' as const)
         const limit = typeof args.limit === 'number' ? args.limit : 200
         rows = db!.readMessagesPage(scope, { anchor, dir, limit })
         break
       }
-      case 'turn-summary':
-        rows = db!.turnSummary(scopeFromArgs(args))
-        break
       case 'search': {
         const query = typeof args.query === 'string' ? args.query : ''
         const limit = typeof args.limit === 'number' ? args.limit : undefined
-        rows = db!.searchMessages(query, limit)
+        rows = withHome(db!.searchMessages(query, limit))
         break
       }
       case 'ingest-stats': {
         const sessionId = typeof args.sessionId === 'string' ? args.sessionId : ''
         const res = db!.ingestStats(sessionId)
         rows = res ? [res] : []
-        break
-      }
-      case 'delete-slot': {
-        const res = db!.deleteSlot(scopeFromArgs(args))
-        db!.checkpoint() // honest dbBytes after a delete
-        healthOwed = true // settle() posts the smaller size: no interval beats any more
-        rows = [res]
         break
       }
       case 'clear-all': {
@@ -1017,12 +1359,6 @@ export function createTranscriptsWorker(
           .filter((r) => r.provider === 'claude' && r.projectCwd !== null && mangleCwdToProjectDir(r.projectCwd) === projectDir)
           .slice(0, limit)
           .map((r) => ({ sessionId: r.sessionId, lastActive: r.lastActive }))
-        break
-      }
-      case 'session-config': {
-        const sessionId = typeof args.sessionId === 'string' ? args.sessionId : ''
-        const res = db!.sessionConfig(sessionId)
-        rows = res ? [res] : []
         break
       }
       case 'session-conversation': {
@@ -1082,6 +1418,20 @@ export function createTranscriptsWorker(
       return
     }
 
+    // LOGS40 PR 4: Keep for. The supervisor sends the saved age at every worker start and when it changes (never for an unchanged age). The same word
+    // again starts the chain again from now; Forever, or a value that is none of the three ages, stops it.
+    if (msg.type === 'retention') {
+      retentionDays = isKeepDays(msg.days) ? msg.days : null
+      retentionChosen = msg.chosen === true
+      if (retentionDays === null) {
+        clearPruneTimer()
+        prunePending = false
+      } else {
+        startPrune()
+      }
+      return
+    }
+
     // Everything else requires an open DB.
     if (!db) {
       post({
@@ -1091,6 +1441,7 @@ export function createTranscriptsWorker(
       })
       return
     }
+    noteClockHourly()
 
     switch (msg.type) {
       case 'run-start': {
@@ -1108,6 +1459,7 @@ export function createTranscriptsWorker(
         if (priorRunId !== undefined && priorRunId !== null) {
           stopTailsForRun(priorRunId, 'complete')
           db.closeRun(msg.meta.sessionId, msg.meta.startedAt, 'exited')
+          db.closeRunSpans(priorRunId)
           sessionToRun.delete(msg.meta.sessionId)
         }
         const runId = db.insertRun(msg.meta)
@@ -1117,6 +1469,7 @@ export function createTranscriptsWorker(
 
       case 'run-end': {
         const runId = sessionToRun.get(msg.sessionId)
+        const endingRunId = runId ?? db.getOpenRunId(msg.sessionId)
         // Final-drain + complete this run's tails BEFORE closing the run so
         // endedAt-adjacent lines are ingested and the transcripts retire cleanly.
         if (runId !== undefined) {
@@ -1124,6 +1477,8 @@ export function createTranscriptsWorker(
           sessionToRun.delete(msg.sessionId)
         }
         db.closeRun(msg.sessionId, msg.ts, msg.status)
+        if (endingRunId !== null) db.closeRunSpans(endingRunId)
+        pendingNames.delete(msg.sessionId)
         return
       }
 
@@ -1133,6 +1488,11 @@ export function createTranscriptsWorker(
 
       case 'run-rename':
         db.renameRun(msg.sessionId, msg.configLabel)
+        // LOGS40: the name the user gave is the live conversation's name; a tab renamed before
+        // its conversation has a row has it named by its first batch.
+        if (typeof msg.customName === 'string' && msg.customName.trim() !== '') {
+          if (!db.nameLiveConversation(msg.sessionId, msg.customName)) pendingNames.set(msg.sessionId, msg.customName)
+        }
         return
 
       case 'transcript-bind': {
@@ -1190,9 +1550,12 @@ export function createTranscriptsWorker(
           if (backToEarlier) tails.delete(bound.transcriptId)
         }
         if (rotation) {
+          const dividerIdx = db.nextIdx(runId)
           db.appendMessages(runId, [
-            { idx: db.nextIdx(runId), ts: Date.now(), role: 'system', kind: 'clear', content: '' },
+            { idx: dividerIdx, ts: Date.now(), role: 'system', kind: 'clear', content: '' },
           ])
+          // LOGS40: the divider is the old file's last row; the new file's span opens after it.
+          db.closeRunSpans(runId, dividerIdx)
         }
         db.setTranscriptStatus(bound.transcriptId, 'tailing')
         if (!tails.has(bound.transcriptId)) {
@@ -1246,6 +1609,8 @@ export function createTranscriptsWorker(
           tails.delete(found.transcriptId)
         }
         db.setTranscriptStatus(found.transcriptId, 'complete')
+        // LOGS40: with no tail left on the run its span ends at its last row.
+        if (![...tails.values()].some((t) => t.runId === runId)) db.closeRunSpans(runId)
         return
       }
 
@@ -1298,7 +1663,7 @@ export function createTranscriptsWorker(
     }
   })
 
-  return { tickNow, healthNow, cleanupStepNow, stop }
+  return { tickNow, healthNow, cleanupStepNow, buildStepNow, pruneStepNow, stop }
 }
 
 // ---------------------------------------------------------------------------

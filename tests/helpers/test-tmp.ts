@@ -47,8 +47,8 @@ export function claimTestTmpRoot({ env, tmpdir, onExit }: TestTmpRootDeps): stri
   env[KEY] = root
   for (const name of TEMP_VARS) env[name] = root
   // tmux keeps its socket folder (tmux-<uid>) in TMUX_TMPDIR, else in /tmp, and never
-  // reads TMPDIR: a test that reaches a real tmux client (ssh-liveness-r8 runs the
-  // production probe, which tries /usr/bin/tmux) left /tmp/tmux-1001 on the Ubuntu
+  // reads TMPDIR: a test that reaches a real tmux client (the old liveness probe's
+  // test did, trying /usr/bin/tmux) left /tmp/tmux-1001 on the Ubuntu
   // runner (#332, measured in CI).
   env.TMUX_TMPDIR = root
   onExit(() => {

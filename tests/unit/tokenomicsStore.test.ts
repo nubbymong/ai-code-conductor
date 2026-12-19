@@ -59,6 +59,7 @@ function resetStore() {
     selected: null,
     loadingSummary: false,
     loadingSessions: false,
+    loadingMore: false,
     indexJustCompleted: false,
     error: null,
     _unsubs: [],
@@ -291,6 +292,57 @@ describe('tokenomicsStore', () => {
       expect(s.sessions).toHaveLength(2)
       expect(s.sessions[1].sessionId).toBe('s2')
       expect(s.nextCursor).toBeNull()
+    })
+
+    // 2.1.3-beta.40 (the merge check of the page tab): Load more stays usable while a pass read runs, so a
+    // press that waits behind a slow request showed nothing, and a second press asked for the same rows again
+    // (150 rows, 100 of them the same keys). One request at a time for a filter, and a flag of its own.
+    describe('one request at a time', () => {
+      const cursor = { lastTs: 10, sessionId: 's1' }
+      const ids = () => useTokenomicsStore.getState().sessions.map((r) => r.sessionId)
+      const waiting = () => { const hold: { answer: (p: any) => void } = { answer: () => {} }; tk.sessions.mockImplementationOnce((() => new Promise((r) => { hold.answer = r })) as never); return hold }
+
+      it('two presses while its own request runs ask once and add the rows once; the button flag is its own, apart from the pass read', async () => {
+        useTokenomicsStore.setState({ sessions: [{ sessionId: 's1' } as any], nextCursor: cursor, filter: { range: 'all' } })
+        const hold = waiting()
+        const first = useTokenomicsStore.getState().loadMore()
+        const second = useTokenomicsStore.getState().loadMore()
+        expect(useTokenomicsStore.getState().loadingMore).toBe(true)
+        expect(useTokenomicsStore.getState().loadingSessions, 'the pass read\'s flag is not borrowed').toBe(false)
+        hold.answer({ rows: [{ sessionId: 's2' }], nextCursor: null })
+        await Promise.all([first, second])
+        expect(tk.sessions).toHaveBeenCalledTimes(1)
+        expect(ids()).toEqual(['s1', 's2'])
+        expect(useTokenomicsStore.getState().loadingMore).toBe(false)
+      })
+
+      it('a request that fails lets go of the flag, says why, and the next press asks again', async () => {
+        useTokenomicsStore.setState({ sessions: [{ sessionId: 's1' } as any], nextCursor: cursor, filter: { range: 'all' } })
+        tk.sessions.mockRejectedValueOnce(new Error('worker restarting'))
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+        await useTokenomicsStore.getState().loadMore()
+        spy.mockRestore()
+        expect(useTokenomicsStore.getState().loadingMore).toBe(false)
+        expect(useTokenomicsStore.getState().error).toBe('worker restarting')
+        await useTokenomicsStore.getState().loadMore()
+        expect(ids()).toEqual(['s1', 's2'])
+      })
+
+      it('a filter changed while it runs lets go of it: its answer adds nothing, and a press for the new filter is not blocked', async () => {
+        useTokenomicsStore.setState({ sessions: [{ sessionId: 's1' } as any], nextCursor: cursor, filter: { range: 'all' } })
+        const old = waiting()
+        const first = useTokenomicsStore.getState().loadMore()
+        expect(useTokenomicsStore.getState().loadingMore).toBe(true)
+        useTokenomicsStore.getState().setRange('7d')
+        await vi.waitFor(() => expect(useTokenomicsStore.getState().loadingSessions).toBe(false))
+        expect(useTokenomicsStore.getState().loadingMore, 'the new filter has no request of its own running').toBe(false)
+        await useTokenomicsStore.getState().loadMore()
+        expect(ids()).toEqual(['s1', 's2'])
+        old.answer({ rows: [{ sessionId: 'late' }], nextCursor: null })
+        await first
+        expect(ids(), 'the stale answer is not added').toEqual(['s1', 's2'])
+        expect(useTokenomicsStore.getState().loadingMore).toBe(false)
+      })
     })
 
     it('passes the cursor to sessions query', async () => {

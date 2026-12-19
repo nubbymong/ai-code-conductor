@@ -764,11 +764,16 @@ input[type="range"] {
 /* ---------- the harness pill, on every page (sidebar/Badges.tsx HarnessPill) ---------- */
 /* One flat dark capsule, the harness's logo itself in its colour (the
    [data-harness] rules below decide it): no gradient and no ring (a ring only
-   for more contrast). The Accounts cards, the Add panel and the Machines bar
-   draw it as the mark, the logo alone in an 18px round pill; the session card
-   grows its model and effort from it (.hp below). */
+   for more contrast). The Add panel, the Accounts page's harness chips and the
+   Machines bar draw it as the mark, the logo alone in an 18px round pill; the
+   Accounts cards draw it named (.hpill--named: the same 18px, a 12px logo and
+   the assistant's one word after it); the session card grows its model and
+   effort from it (.hp below). */
 .hpill { --h: var(--h-other); flex: none; display: inline-flex; align-items: center; height: 18px; border-radius: 999px; overflow: hidden; background: var(--pill-dark); }
 .hpill--mark { justify-content: center; width: 18px; }
+.hpill--named { gap: 5px; padding: 0 8px 0 6px; }
+.hpill--named .hpill-logo svg { width: 12px; height: 12px; }
+.hpill-name { font-size: 11px; line-height: 18px; font-weight: 600; letter-spacing: .01em; white-space: nowrap; color: var(--text-secondary); }
 .hpill-logo { flex: none; display: inline-flex; color: var(--h); }
 .hpill-logo svg { display: block; width: 10px; height: 10px; }
 @media (prefers-contrast: more) {
@@ -840,6 +845,17 @@ input[type="range"] {
    L19's mark, TabNeedsYouMark). A tab with an alert wears its mark there. A
    page tab has no colour of its own: it takes the accent. */
 .tab-strip { position: relative; z-index: 2; flex: none; display: flex; align-items: flex-end; height: 38px; padding: 0 8px 0 5px; background: var(--strip-surface); box-shadow: inset 0 1px 0 rgba(0,0,0,.3), inset 0 -1px 0 var(--border-subtle); user-select: none; }
+/* The page tabs (One page tab): the pinned pages, then the one page tab, in a block of their own at the strip's right edge, after More tabs. It does not scroll, and the row of session tabs takes what is left. A page tab takes the accent (.tab[data-page]).
+   The page tab alone has a fixed width (136px), so opening another page moves nothing; a pinned tab is as wide as its name (a short name is a short tab). The block takes half the strip at most; past that the pinned tabs shrink first, down to their icon (56px), the page tab last (it gives up its name at 99px and under, named container pagetab), and if even that does not fit, the pinned tabs give way at the left and the page tab, the last, stays. The page tab is the one that is replaced by the next page, so its name is italic (.tab-nm); a pinned one is upright. */
+.tab-pages { flex: 0 1 auto; min-width: 0; max-width: 50%; align-self: stretch; display: flex; justify-content: flex-end; align-items: flex-end; gap: 3px; margin-left: 6px; overflow-x: clip; }
+.tab-pages > .tab { flex: 0 1 auto; min-width: 56px; }
+.tab-pages > .tab:not([data-pinned]) { flex: 0 0.001 auto; width: 136px; container: pagetab / inline-size; }
+.tab-pages > .tab:not([data-pinned]) .tab-nm { font-style: italic; }
+/* A pinned tab shows its name whole or not at all: the name is a flex item that wraps to a second line, under the tab's clip, when the tab is narrower than icon and name, so there is never a sliver of it (the first line is the icon's, as tall as the tab). */
+.tab-pages > .tab[data-pinned] .tab-main { flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
+.tab-pages > .tab[data-pinned] .tab-ico { height: 100%; }
+.tab-pages > .tab[data-pinned] .tab-tx { flex: 0 0 auto; }
+@container pagetab (max-width: 99px) { .tab-pages .tab-tx { display: none; } }
 /* The tabs that do not fit (mockup v7 .tabs and .over): the strip scrolls,
    by a plain wheel too, and has no bar; it fades at an end with more behind
    it (TabBar.tsx measureTabRow), and the button at its end counts and lists
@@ -1019,13 +1035,6 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
    do (lib/windowMotion.ts PROGRESS_SIGNALS); none under reduced motion. */
 .cap-part[data-s="wait"] .cap-dot { background-color: var(--color-overlay0); animation: cap-wait 1.6s ease-in-out 4; }
 @keyframes cap-wait { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
-/* A helper that needs the user (the title bar's Services, as Services v3 and
-   v8 draw it): the amber dot alone, untinted, and it beats, as every
-   needs-you signal does: three beats, then still; it beats again when the
-   window has focus back (lib/windowMotion.ts ASKING_SIGNALS); none under
-   reduced motion. */
-.cap-part[data-needs] .cap-dot { animation: cap-needs-beat 2s ease-in-out 3; }
-@keyframes cap-needs-beat { 0%, 100% { opacity: 1; } 50% { opacity: .62; } }
 .cap-part .cap-dot.cap-acct { background-color: var(--acct); box-shadow: none; }
 /* The name's line box is taller than its 10px text, so the clip that keeps
    the ellipsis does not cut a descender (the p of an address, an
@@ -1045,6 +1054,26 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 .cap-mini svg { display: block; width: 9px; height: 9px; }
 .cap-mini:is(:hover, [aria-expanded="true"]) { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 13%, transparent); }
 .cap-mini:disabled { opacity: .4; cursor: default; }
+/* 2.1.3-beta.40 (lane STAT40; the approved "Title bar statuses" v1): a machine whose link is news,
+   while a session of the user's is open there, in front of Services in the app's group: its mark,
+   then its session, which opens that tab, and Reconnect while it is Unreachable. Colours come from
+   the tokens, so the light theme flips them. */
+.cap-machine-mark { flex: none; display: block; width: 10px; height: 10px; margin: 0 -1px 0 0; opacity: .86; }
+.cap-machine-mark svg { display: block; width: 10px; height: 10px; }
+.cap-part.cap-sess { gap: 0; padding-right: 8px; }
+.cap-go { min-width: 0; max-width: 150px; height: 16px; margin: 0; padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; line-height: 16px; color: inherit; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: color var(--m) var(--m-ease); }
+.cap-go:hover { color: var(--text-primary); }
+/* Inside the capsule (it clips), as every other part's ring: a 16px button is nearly the 18px capsule. */
+.cap-go:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -2px; }
+/* The app's group is at most 560px and clips. Services and Sentinel are what the user must always reach,
+   so they never shrink; the lost-session parts give way first, their names ending in an ellipsis, and the
+   state word and Reconnect stay whole. Two machines or more are one part (lib/linkRetry.ts foldParts). */
+.cap-aicc > .cap-logo, .cap-aicc > .cap-part { flex: none; }
+.cap-aicc > .cap-part.cap-lost { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.cap-lost > .cap-name { flex: 0 1 auto; min-width: 0; }
+.cap-lost > .cap-word, .cap-lost > .cap-act, .cap-lost > .cap-dot, .cap-lost > .cap-machine-mark { flex: none; }
+.cap-sess > .cap-act { margin: 0 -4px 0 7px; color: var(--status-info); background: color-mix(in srgb, var(--status-info) 20%, transparent); }
+.cap-sess > .cap-act:hover { color: var(--text-on-brand); background: var(--status-info); }
 .cap-skel { display: block; width: 58px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--text-primary) 15%, transparent); }
 /* 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4, canvas
    2db7e0ab91292cecba6c3577, its .jg-part[data-s="void"] and .jg-mark):
@@ -1069,8 +1098,40 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 .cap-mark:focus-visible { outline: 1px dashed color-mix(in srgb, var(--text-primary) 70%, transparent); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) {
   .cap-part[data-s="wait"] .cap-dot { animation: none; }
-  .cap-part[data-needs] .cap-dot { animation: none; }
 }
+/* ---- the title bar statuses fold (2.1.3-beta.40, lane STAT40, PR 2; the approved "Title bar statuses" v1) ----
+   Placed after the capsule's own rules, not inside them: a group that is not pinned is shut in its place (its width
+   eased to nothing, its gap taken back) until a part of it is news; the Statuses button, one part with a dot and a
+   caret, is just left of the theme toggle; its fly-out is a row for each group with its pin. Every duration is the
+   app's --m, which reduced motion sets to nothing. */
+.cap { transition: max-width var(--m) var(--m-ease), margin var(--m) var(--m-ease), opacity var(--m) var(--m-ease); }
+.cap[data-gone] { max-width: 0; margin-left: -8px; opacity: 0; pointer-events: none; }
+/* The app's group stands in a slot that holds its overlays: the slot takes back the gap, the capsule inside it does not. */
+.cap-slot { transition: margin var(--m) var(--m-ease); }
+.cap-slot > .cap[data-gone] { margin-left: 0; }
+.cap-slot:has(> .cap[data-gone]) { margin-left: -8px; }
+.st-anchor { flex: none; }
+.cap-fold > .cap-part { gap: 4px; padding: 0 6px 0 7px; cursor: pointer; }
+.st-caret { flex: none; display: block; width: 8px; height: 8px; color: var(--text-muted); transition: transform var(--m) var(--m-ease), color var(--m) var(--m-ease); }
+.cap-fold > .cap-part:hover .st-caret, .cap-fold > .cap-part[aria-expanded="true"] .st-caret { color: var(--text-primary); }
+.cap-fold > .cap-part[aria-expanded="true"] .st-caret { transform: rotate(180deg); }
+.st-fly { position: absolute; top: calc(100% + 8px); right: 0; z-index: 50; display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--border-strong) 82%, var(--surface-panel)); background: var(--surface-panel); color: var(--text-primary); box-shadow: var(--highlight-inset), 0 22px 44px -14px rgba(0,0,0,.72), 0 3px 8px rgba(0,0,0,.35); user-select: none; transform-origin: calc(100% - 14px) 0; outline: none; transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease), visibility 0s; }
+.st-fly[data-open="true"] { animation: st-fly-in var(--m) var(--m-ease); }
+.st-fly[data-open="false"] { opacity: 0; transform: translateY(-4px); visibility: hidden; pointer-events: none; transition: opacity var(--m) var(--m-ease), transform var(--m) var(--m-ease), visibility 0s var(--m); }
+@keyframes st-fly-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+html[data-theme="light"] .st-fly { box-shadow: var(--highlight-inset), 0 18px 36px -14px rgba(40,54,74,.38), 0 2px 6px rgba(40,54,74,.16); }
+.st-row { display: flex; align-items: center; gap: 14px; height: 26px; padding: 0 2px 0 4px; }
+.st-row > .cap { margin-right: auto; }
+/* A group that is pinned is out on the bar: its row keeps the logo and the pin. A part that is out on the bar is shut in its row. */
+.st-row[data-pinned] .cap-part { max-width: 0; margin-left: -1px; padding: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+.st-row[data-pinned] .cap-mark { opacity: 0; visibility: hidden; }
+.st-pin { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); transition: color var(--m) var(--m-ease), background-color var(--m) var(--m-ease); }
+.st-pin svg { display: block; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.st-pin:hover { color: var(--text-primary); background-color: color-mix(in srgb, var(--text-primary) 10%, transparent); }
+.st-pin[aria-pressed="true"] { color: var(--brand); }
+.st-pin[aria-pressed="true"] .st-pin-head { fill: currentColor; }
+.st-pin:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+/* ---- end of the title bar statuses fold ---- */
 /* The tab header's groups (SessionHeader.tsx): one row that never wraps and
    never moves the terminal; the path gives way first, then the name. */
 .head-groups { flex: none; display: flex; align-items: center; gap: 8px; }
@@ -1560,6 +1621,12 @@ button.grp-tw:hover { color: var(--text-primary); }
 @media (prefers-reduced-motion: reduce) {
   .rr-host-check { animation: none; }
 }
+/* The bottom bar's CLI dot while it has no settled answer (2.1.3-beta.40,
+   CLIC40) is this same dot and beat: a solid neutral fill (var(--text-muted),
+   set in BottomBar.tsx as the Machines dot's is), never a ring, because the
+   app draws "off" as a ring and "not known yet" as a solid grey dot. The beat,
+   its stop under reduced motion, its rest without focus and its pause while
+   the window is hidden are the rules above and below. */
 
 /* Presence-chip fade (RC8): the moon and working pill enter/exit softly
    instead of popping. The FadeSlot wrapper fades opacity AND collapses width
@@ -1785,7 +1852,6 @@ html[data-window-motion='unfocused'] .ob-root .sv-caret,
 html[data-window-motion='unfocused'] .attention-pulse-bg,
 html[data-window-motion='unfocused'] .footer-update-pulse,
 html[data-window-motion='unfocused'] .tab-toast-beat,
-html[data-window-motion='unfocused'] .cap-part[data-needs] .cap-dot,
 html[data-window-motion='unfocused'] .browser-page-waiting {
   animation: none;
 }
@@ -3008,3 +3074,211 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .ce-dlg .cb-arg[data-tone="warn"] { color: var(--status-warning); border-color: color-mix(in srgb, var(--status-warning) 44%, var(--ctl-line)); background: color-mix(in srgb, var(--status-warning) 8%, var(--surface-sunken)); }
 .ce-form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
 .ce-foot-left { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ---------- the Logs page (LOGS40, GlobalLogsView + components/logs/) ----------
+   A list of conversations on the left, one open on the right, an outline beside its
+   messages. Tokens only; the harness mark is .hpill--mark, the contexts row is the
+   Accounts page's Chip, the menu and the dialog are the one menu's and the one dialog's. */
+.lg-acts { display: flex; align-items: center; gap: 6px; min-height: 30px; }
+.lg-find { flex: none; width: 300px; display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--card-line); background: var(--surface-panel); color: var(--text-muted); cursor: text; transition: border-color 220ms; }
+.lg-find > svg { flex: none; width: 12px; height: 12px; }
+.lg-find:focus-within { border-color: color-mix(in srgb, var(--brand) 60%, var(--card-line)); }
+.lg-find input { flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 12px; color: var(--text-primary); }
+.lg-find input::placeholder { color: var(--text-muted); opacity: 1; }
+.lg-find .x { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-right: -4px; border-radius: 5px; color: var(--text-muted); }
+.lg-find .x:hover { color: var(--text-primary); }
+.lg-find .x svg { width: 9px; height: 9px; }
+.lg-ib { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--text-secondary); transition: color 220ms, background-color 220ms; }
+.lg-ib:hover, .lg-ib[aria-expanded="true"] { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 10%, transparent); }
+
+.lg-body { --lg-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace; flex: 1; min-height: 0; display: flex; font-size: 12px; line-height: 16px; color: var(--text-primary); background: var(--surface-stage); }
+/* The page's own buttons say what they need (no reset over every button in the page: an unlayered rule here would beat the Chip's utilities and the transcript's own buttons, and take the padding off the rows and the border off the chips). The base layer already gives a button the font and colour of its parent, no border and no fill. */
+.lg-row, .lg-fold, .lg-qline, .lg-state .lg-retry, .lg-find .x, .lg-ib { cursor: pointer; }
+.lg-qline:disabled { cursor: default; }
+.lg-body :is(.lg-row, .lg-fold, .lg-qline, .lg-retry, .lg-ib, .lg-find .x, .lg-chead .svc-dots):focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+.lg-sp { flex: 1; min-width: 0; }
+
+/* the list */
+.lg-list { flex: 0 0 clamp(400px, 37%, 456px); min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border-subtle); }
+.lg-cxs { flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 32px; padding: 12px 12px 6px; overflow-x: auto; }
+.lg-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 12px 28px; display: flex; flex-direction: column; gap: 14px; }
+.lg-day { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.lg-h { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 10px; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--text-secondary); white-space: nowrap; }
+.lg-h .lg-c { font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.lg-h .lg-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* what a group head draws before its name: an account's colour, a machine's system, the live dot; a project's folder is in the mono face */
+.lg-mk { flex: none; color: var(--text-muted); }
+.lg-mk > svg { display: block; }
+.lg-h[data-by="projects"] .lg-nm { font-family: var(--lg-mono); font-size: 11.5px; }
+/* the conversation the delete dialog is about */
+.lg-dname { padding: 2px 0 6px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+.lg-tray { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 3px; border-radius: 9px; border: 1px solid var(--border-subtle); background: var(--surface-panel); }
+.lg-rows { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+
+/* one conversation: two lines, the whole row opens it */
+.lg-row { --lg-ink: var(--text-muted); position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; width: 100%; min-width: 0; min-height: 44px; padding: 5px 10px; border-radius: 6px; text-align: left; transition: background-color 150ms; }
+.lg-row:hover, .lg-row:focus-visible { background: var(--row-lit); --lg-ink: var(--text-secondary); }
+.lg-row[aria-current="true"] { background: var(--row-lit); --lg-ink: var(--text-secondary); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
+.lg-row > .hpill { grid-row: 1 / span 2; align-self: start; margin-top: 1px; }
+.lg-t { grid-column: 2; min-width: 0; font-size: 12.5px; line-height: 18px; font-weight: 500; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-age { grid-column: 3; justify-self: end; display: inline-flex; align-items: center; gap: 6px; font-family: var(--lg-mono); font-size: 10px; line-height: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--lg-ink); }
+.lg-m { grid-column: 2 / -1; display: flex; align-items: center; gap: 12px; min-width: 0; height: 16px; font-size: 10.5px; line-height: 14px; white-space: nowrap; color: var(--lg-ink); }
+.lg-proj { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--lg-mono); font-variant-numeric: tabular-nums; }
+.lg-n { flex: none; font-family: var(--lg-mono); font-variant-numeric: tabular-nums; }
+.lg-mach { flex: none; min-width: 0; color: var(--text-secondary); }
+.lg-dot { flex: none; display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--text-muted); }
+.lg-dot[data-tone="green"] { border-color: var(--color-green); }
+
+/* a fold: a group with nothing recent, and More */
+.lg-fold { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 10px; border-radius: 6px; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--text-secondary); white-space: nowrap; transition: color 220ms, background-color 150ms; }
+.lg-fold svg { flex: none; width: 10px; height: 10px; margin: 0 4px; color: var(--text-muted); transition: transform 220ms; }
+.lg-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+.lg-fold .lg-c { font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.lg-fold:hover { color: var(--text-primary); background: var(--row-lit); }
+.lg-fold[disabled] { cursor: default; opacity: .6; }
+
+/* a match: the line, with the word marked */
+.lg-hit .lg-t { grid-column: 2 / -1; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-weight: 400; color: var(--text-secondary); }
+.lg-hit mark { padding: 0 1px; border-radius: 2px; color: var(--text-primary); background: color-mix(in srgb, var(--color-yellow) 30%, transparent); }
+.lg-hit .lg-m { margin-top: 2px; }
+
+/* a state: a few words and at most one action */
+.lg-state { display: flex; align-items: center; gap: 10px; padding: 8px 10px; font-size: 12px; line-height: 18px; color: var(--text-secondary); }
+.lg-state .lg-retry { height: 24px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--card-line); font-size: 12px; font-weight: 500; color: var(--text-secondary); transition: color 220ms, background-color 220ms; }
+.lg-state .lg-retry:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
+.lg-off { flex: 1; align-items: center; justify-content: center; }
+
+/* loading: the page's own shape in grey bars, nothing spinning */
+.lg-skel { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; }
+.lg-skel i { display: block; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.lg-rskel { margin: 16px 20px; }
+
+/* the open conversation */
+.lg-conv { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface-stage); }
+.lg-chead { display: flex; align-items: center; gap: 8px; flex: none; height: 41px; padding: 0 8px 0 16px; background: var(--surface-overlay); border-bottom: 1px solid var(--border-subtle); }
+.lg-ctitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--text-primary); }
+.lg-chead .svc-dots { flex: none; }
+/* Resume (the one filled action), Export (a line button with its chevron), the word of what a press did, and the title's field while it is renamed (Logs v2) */
+.lg-lb { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--card-line); background: color-mix(in srgb, var(--text-primary) 4%, transparent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .025); font-size: 12px; line-height: 1; font-weight: 500; white-space: nowrap; color: var(--text-secondary); cursor: pointer; transition: color 220ms, background-color 220ms; }
+.lg-lb:hover, .lg-lb[aria-expanded="true"] { background: color-mix(in srgb, var(--text-primary) 9%, transparent); color: var(--text-primary); }
+.lg-chev { width: 8px; height: 8px; color: var(--text-muted); }
+.lg-go { flex: none; min-width: calc(15ch + 20px); display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 10px; border-radius: 6px; font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; color: var(--text-on-brand); background: var(--brand); cursor: pointer; transition: background-color 220ms; }
+.lg-go:hover:not([disabled], [aria-disabled="true"]) { background: color-mix(in srgb, var(--brand) 86%, white); }
+.lg-go[disabled], .lg-go[aria-disabled="true"] { opacity: .45; cursor: default; }
+.lg-why { flex: none; font-size: 11px; line-height: 16px; color: var(--text-muted); }
+.lg-body :is(.lg-lb, .lg-go):focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+.lg-flash { flex: none; font-size: 11px; line-height: 16px; color: var(--text-muted); }
+.lg-flash[data-tone="bad"] { color: var(--status-danger); }
+/* the place for the word stays in the page when it is empty (a screen reader announces a word that arrives in it), and takes no room */
+.lg-flash:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.lg-flash-x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-left: -4px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.lg-flash-x:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
+.lg-xi { width: 8px; height: 8px; }
+.lg-ctitle:has(.lg-rename) { flex: 1; overflow: visible; }
+/* the spacer also has flex: 1: while the title is a field it gives its room up, or the two would share it and the field would be about 140 px wide */
+.lg-chead:has(.lg-rename) .lg-sp { display: none; }
+.lg-rename { width: 100%; min-width: 0; height: 24px; padding: 0 6px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--brand) 60%, var(--card-line)); background: var(--surface-panel); font: inherit; color: var(--text-primary); outline: none; }
+/* the messages and the outline stay where they are while Tools or Files shows (the reader's place is kept): unseen, in the same box, and the list lies over them */
+.lg-stack { position: relative; flex: 1; min-height: 0; display: flex; }
+.lg-main { position: relative; flex: 1; min-height: 0; display: flex; }
+.lg-main[data-away] { visibility: hidden; }
+.lg-over { position: absolute; inset: 0; display: flex; background: var(--surface-stage); }
+.lg-tx { flex: 1; min-width: 0; padding: 8px 20px 28px; }
+.lg-tx:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -2px; }
+.lg-quiet { display: flex; flex-direction: column; min-height: 22px; margin: 2px 0; font-size: 11px; line-height: 18px; color: var(--text-muted); }
+.lg-qline { display: flex; align-items: baseline; gap: 8px; width: 100%; min-height: 22px; padding: 0 8px; border-radius: 6px; text-align: left; font: inherit; color: inherit; transition: color 220ms, background-color 150ms; }
+.lg-qline:not(:disabled):hover { color: var(--text-secondary); background: var(--row-lit); }
+.lg-qline time { font-family: var(--lg-mono); font-size: 10px; font-variant-numeric: tabular-nums; }
+.lg-qtext { margin: 2px 8px 4px; padding: 6px 8px; max-height: 240px; overflow: auto; border-radius: 6px; background: var(--surface-sunken, var(--surface-panel)); font-family: var(--lg-mono); font-size: 11px; line-height: 16px; color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* the match the reader picked keeps a still mark on its line (the fade of a jump is gone in 1.8 s, and under reduced motion it never plays) */
+.lg-tx [data-picked="true"] { box-shadow: inset 2px 0 0 var(--color-yellow); }
+
+/* the outline: a tick for each prompt, a longer one where it was resumed, a line for each new day */
+.lg-rail { flex: none; position: relative; width: 16px; margin: 14px 6px 14px 0; }
+.lg-rail i { position: absolute; right: 3px; width: 6px; height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--text-muted) 70%, transparent); }
+.lg-rail i[data-k="prompt"], .lg-rail i[data-k="resume"], .lg-rail i[data-k="hit"] { cursor: pointer; }
+.lg-rail i[data-k="resume"] { width: 10px; background: var(--accent); }
+.lg-rail i[data-k="day"] { right: 0; width: 16px; height: 1px; background: var(--border-strong); }
+.lg-rail i[data-k="hit"] { right: 0; width: 16px; height: 3px; background: var(--color-yellow); }
+/* the part of the conversation on screen: a band under the ticks, never in the way of a press */
+.lg-rail i[data-k="view"] { left: 0; right: 0; width: auto; border-radius: 3px; background: color-mix(in srgb, var(--accent) 22%, transparent); pointer-events: none; }
+/* the open conversation: Chat (raised prompts, replies as plain text, a fold between messages) and Plain (one line a row, as text) */
+.lg-col { display: flex; flex-direction: column; min-width: 0; }
+.lg-div { display: flex; align-items: center; gap: 10px; min-height: 24px; margin: 4px 0; font-size: 11px; line-height: 16px; font-weight: 500; white-space: nowrap; color: var(--text-muted); }
+.lg-div::before, .lg-div::after { content: ''; flex: 1; height: 1px; background: var(--border-subtle); }
+.lg-div[data-kind="resume"] { color: var(--text-secondary); }
+.lg-div[data-kind="resume"]::before, .lg-div[data-kind="resume"]::after { background: var(--border-strong); }
+.lg-msg { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 10px; padding: 4px 0; }
+.lg-msg > .lg-you, .lg-msg > .hpill { grid-row: 1 / span 3; align-self: start; }
+.lg-who { grid-column: 2; display: flex; align-items: baseline; gap: 8px; height: 18px; font-size: 11px; line-height: 18px; font-weight: 600; color: var(--text-secondary); }
+.lg-tm { font-family: var(--lg-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace); font-size: 10px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.lg-you { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--text-on-brand); background: var(--brand); }
+.lg-you .lg-ic { width: 10px; height: 10px; }
+.lg-text { grid-column: 2; min-width: 0; font-size: 13px; line-height: 20px; color: var(--text-primary); overflow-wrap: anywhere; }
+.lg-msg[data-who="you"] .lg-text { margin-top: 2px; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--card-line); background: var(--card-surface); }
+/* a long reply is cut at its own line height, with the mockup's fade over the last line */
+.lg-text [data-clamped="true"] { max-height: calc(var(--lines, 6) * 20px); overflow: hidden; -webkit-mask-image: linear-gradient(#000 calc(100% - 22px), transparent); mask-image: linear-gradient(#000 calc(100% - 22px), transparent); }
+.lg-more { height: 20px; font-size: 11.5px; line-height: 20px; font-weight: 500; color: var(--text-secondary); cursor: pointer; }
+.lg-more:hover { color: var(--text-primary); text-decoration: underline; }
+.lg-run { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 0 8px 0 4px; border-radius: 6px; font-size: 11.5px; line-height: 16px; white-space: nowrap; color: var(--text-secondary); cursor: pointer; transition: background-color 150ms; }
+.lg-run .lg-ic { flex: none; width: 9px; height: 9px; margin: 0 3px; color: var(--text-muted); transition: transform 220ms; }
+.lg-run[aria-expanded="true"] .lg-ic { transform: rotate(90deg); }
+.lg-run .k { font-weight: 500; }
+.lg-run .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--lg-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace); font-size: 10.5px; color: var(--text-muted); }
+.lg-run:hover { background: var(--row-lit); }
+.lg-run:focus-visible, .lg-page:focus-visible, .lg-more:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+.lg-calls { display: flex; flex-direction: column; margin: 0 0 4px 18px; }
+/* Older and Newer: the next page, in the transcript itself; grey bars stand in its place while it loads */
+.lg-edge { display: flex; flex-direction: column; min-height: 8px; }
+.lg-page { align-self: center; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 24px; margin: 4px 0; padding: 0 10px 0 8px; border-radius: 6px; font-size: 11.5px; line-height: 16px; font-weight: 500; color: var(--text-secondary); cursor: pointer; transition: color 220ms, background-color 150ms; }
+.lg-page .lg-ic { width: 9px; height: 9px; color: var(--text-muted); }
+.lg-page:hover { color: var(--text-primary); background: var(--row-lit); }
+.lg-edge .lg-skel { padding: 6px 0 8px; }
+/* A jump that could not be read: said at the top of what the reader sees, over the rows, wherever they have scrolled to */
+.lg-jumpfail { position: sticky; top: 0; z-index: 2; background: var(--surface-stage); border-bottom: 1px solid var(--border-subtle); }
+/* Plain: the same lines as text. One line a row; a rule beside each prompt; tool calls and quiet lines are one quiet line each. */
+.lg-plain { font-family: var(--lg-mono, ui-monospace, 'Cascadia Mono', Consolas, monospace); font-size: 12px; line-height: 18px; font-variant-ligatures: none; }
+.lg-pr { display: grid; grid-template-columns: 5ch 6ch minmax(0, 1fr); column-gap: 12px; align-items: baseline; padding: 0 8px; border-radius: 3px; }
+.lg-pr .lg-tm { font-family: inherit; font-size: inherit; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.lg-pr .w { font-weight: 600; color: var(--text-secondary); }
+.lg-pr .x { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-primary); }
+.lg-pr:not([data-k="tool"]):not([data-k="quiet"]) { margin-top: 6px; }
+.lg-pr[data-k="tool"] + .lg-pr[data-k="tool"], .lg-pr[data-k="tool"] + .lg-pr[data-k="quiet"], .lg-pr[data-k="quiet"] + .lg-pr[data-k="tool"] { margin-top: 0; }
+.lg-pr[data-k="you"] { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--brand) 70%, transparent); }
+.lg-pr[data-k="you"] .w { color: color-mix(in srgb, var(--brand) 76%, var(--text-primary)); }
+.lg-pr[data-k="tool"] .x, .lg-pr[data-k="quiet"] .x { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); }
+.lg-pr .n { margin-right: 12px; color: var(--text-secondary); }
+.lg-pr[data-picked="true"] { background: color-mix(in srgb, var(--color-yellow) 12%, transparent); }
+.lg-pd { display: flex; align-items: center; gap: 10px; min-height: 22px; margin: 4px 0 2px; font-size: 11px; line-height: 16px; white-space: nowrap; color: var(--text-muted); }
+.lg-pd::before, .lg-pd::after { content: ''; flex: 1; height: 1px; background: var(--border-subtle); }
+.lg-pd[data-kind="resume"] { color: var(--text-secondary); }
+.lg-pd[data-kind="resume"]::before, .lg-pd[data-kind="resume"]::after { background: var(--border-strong); }
+.lg-plain .lg-skel { padding: 8px 8px 0; }
+/* the open conversation's head: the view switch (the sidebar's two-way switch), where it ran, the chips with the facts beside them, and the Tools and Files lists */
+.lg-vsw { flex: none; width: auto; height: 24px; margin-right: 4px; }
+.lg-vsw .t-seg[aria-pressed="true"] { color: var(--text-primary); background-color: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--ctl-line), var(--highlight-inset); }
+.lg-vsw .t-seg { flex: 0 0 auto; padding: 0 10px; }
+.lg-meta { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; min-height: 36px; padding: 8px 16px 0; }
+.lg-where { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-family: var(--lg-mono); font-size: 12px; line-height: 18px; font-weight: 600; color: var(--text-primary); }
+.lg-where .lg-ic { width: 14px; height: 14px; color: var(--text-muted); }
+.lg-meta .lg-mach { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; line-height: 16px; }
+.lg-accts { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; line-height: 16px; white-space: nowrap; color: var(--text-secondary); }
+.lg-accts .lg-mk + .lg-mk { margin-left: -2px; }
+.lg-when { font-family: var(--lg-mono); font-size: 10.5px; line-height: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.lg-bar { flex: none; display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 4px 16px 6px; border-bottom: 1px solid var(--border-subtle); }
+.lg-chips { display: flex; align-items: center; gap: 4px; }
+.lg-chips .lg-c { margin-left: 6px; font-size: 10px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.lg-facts { margin-left: auto; display: flex; align-items: baseline; gap: 16px; white-space: nowrap; }
+.lg-fact { display: inline-flex; align-items: baseline; gap: 4px; font-size: 11px; line-height: 20px; color: var(--text-muted); }
+.lg-fact .lg-fn { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.lg-pane { flex: 1; min-width: 0; overflow-y: auto; padding: 14px 20px 40px; }
+.lg-li { display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(60px, 220px); column-gap: 14px; align-items: center; min-height: 30px; padding: 0 10px; border-radius: 6px; font-size: 12.5px; line-height: 18px; transition: background-color 150ms; }
+.lg-li:hover { background: var(--row-lit); }
+.lg-li .lg-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--lg-mono); font-size: 12px; color: var(--text-primary); }
+.lg-li .ct { justify-self: end; font-family: var(--lg-mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.lg-li .bar { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text-primary) 7%, transparent); overflow: hidden; }
+.lg-li .bar .lg-fill { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--text-secondary) 70%, transparent); }
+.lg-rest .lg-nm { color: var(--text-muted); }
+@media (prefers-contrast: more) { .lg-vsw .t-seg[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--border-strong), var(--highlight-inset); } }
+.lg-vsw .t-seg:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .lg-body *, .lg-tx * { transition: none !important; } }

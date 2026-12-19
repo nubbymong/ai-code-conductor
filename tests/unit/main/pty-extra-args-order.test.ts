@@ -153,4 +153,21 @@ describe('a local launch', () => {
     expect(line).not.toContain('--append-system-prompt')
     expect(line).toMatch(/ -- \S+; exit$/)
   })
+
+  // LOGS40 PR 3: a Start from this tab (the Logs page) is a session of its config, not an Ask session: the config's extra
+  // arguments stay, and the opening text still comes last, by reference to the session's environment.
+  it('a Start from this launch keeps the config\'s extra arguments, and its opening text stays last', async () => {
+    spawnPty(fakeWin, SID, { cwd: tmp, cols: 100, rows: 30, startFrom: true, askPrompt: 'Continuing an earlier conversation.', extraArgs: '--add-dir=docs' })
+    const line = await launchLine()
+    expect(line).toContain(onLine('--add-dir=docs'))
+    expect(line).toMatch(/ -- \S+; exit$/)
+    expect(line).not.toContain('Continuing')
+  })
+
+  it('a launch that is neither Ask nor a Start from this carries no opening text', async () => {
+    spawnPty(fakeWin, SID, { cwd: tmp, cols: 100, rows: 30, askPrompt: 'type this PLANTEDWORD please' })
+    const line = await launchLine()
+    expect(line).not.toMatch(/ -- /)
+    expect(line).not.toContain('PLANTEDWORD')
+  })
 })

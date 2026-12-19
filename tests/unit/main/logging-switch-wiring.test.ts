@@ -8,6 +8,8 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import indexSource from '../../../src/main/index.ts?raw'
+import ptyManagerSource from '../../../src/main/pty-manager.ts?raw'
+import launchBindingsSource from '../../../src/main/sessions/launch-bindings.ts?raw'
 import loggingServiceSource from '../../../src/main/logging/logging-service.ts?raw'
 import settingsPageSource from '../../../src/renderer/components/SettingsPage.tsx?raw'
 import editorGroupsSource from '../../../src/renderer/components/config-editor/groups.tsx?raw'
@@ -62,6 +64,27 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
     expect(configsBody).toMatch(/try \{ applyLoggingSwitches\(\) \} catch \(err\) \{ logError\(/)
   })
 
+  // LOGS40 PR 4: a save of the settings gives the worker the age Keep for saved (logging-service.ts has the rule).
+  it('LOGS40: onSettingsSaved gives the log worker the saved Keep for age', () => {
+    const at = indexSource.indexOf('onSettingsSaved: () => {')
+    expect(at).toBeGreaterThan(-1)
+    const body = indexSource.slice(at, indexSource.indexOf('onConfigsSaved:', at))
+    expect(body).toMatch(/applyLogRetention\(\)/)
+    expect(indexSource).toMatch(/import \{[^}]*applyLogRetention[^}]*\} from '\.\/logging\/logging-service'/)
+  })
+
+  // LOGS40 PR 4: a harness turned off in Settings reaches a running session and a launch by the SAME rule.
+  // (The behaviour of applyLoggingSwitches is pinned in pty-codex-logs.test.ts, which only CI runs.)
+  it('LOGS40: a harness turned off stops its running sessions (applyLoggingSwitches) and is left out of a launch (bindLoggingRun), both by providerIndexingOff and the list in settings', () => {
+    const at = ptyManagerSource.indexOf('export function applyLoggingSwitches()')
+    expect(at).toBeGreaterThan(-1)
+    const body = ptyManagerSource.slice(at).split(/\r?\n\}\r?\n/)[0]
+    expect(body).toMatch(/providerIndexingOff\(settings, run\.provider\)/)
+    expect(body).toMatch(/loggingOffProviders\?: unknown/)
+    expect(launchBindingsSource).toMatch(/loggingOffProviders\?: unknown/)
+    expect(launchBindingsSource).toMatch(/shouldRegisterRun\(registerOptions, settings\)/)
+  })
+
   it('P3.12 (W4, X1, X3): main keeps the conversations written while not indexed from start-up, before (and whether or not) logging starts; the worker starts with them and is told of each change; they are written at quit', () => {
     const gapsAt = indexSource.indexOf("initIndexingGaps(join(getDataDirectory(), 'logging-gaps.json'))")
     expect(gapsAt).toBeGreaterThan(-1)
@@ -82,9 +105,11 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
   it('P3.12 round 2 (W4): every text about the switch says off stops indexing at once and on applies to sessions started after it', () => {
     const flat = (s: string) => s.replace(/\s+/g, ' ')
     // The config editor's hover on the Index logs row lives in its hints table.
-    for (const [name, src] of Object.entries({ settingsPageSource, editorHintsSource, consentSource, logIndexTextSource, knowledgeSource, tipsSource })) {
+    for (const [name, src] of Object.entries({ editorHintsSource, consentSource, logIndexTextSource, knowledgeSource, tipsSource })) {
       expect(flat(src), name).toMatch(/sessions started after/)
     }
+    // LOGS40 PR 4: the switch moved to the Logs group in Settings, which says it in no sentence; Security holds none of it.
+    expect(flat(settingsPageSource)).not.toMatch(/Index conversation logs|sessions started after|Clear index/)
     expect(flat(editorGroupsSource + editorHintsSource)).not.toMatch(/They keep the settings they launched with; your edits apply/)
   })
 

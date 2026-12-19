@@ -26,7 +26,7 @@ import { join, resolve } from 'path'
 
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
 const req = createRequire(join(PERF, 'run-matrix.cjs'))
-type Phase = { tag: string; mode: string; settle: number; window: number; profile: number; ab: number; focus?: string; frames?: number }
+type Phase = { tag: string; mode: string; settle: number; window: number; profile: number; ab: number; focus?: string; frames?: number; heap?: boolean }
 type Run = { id: string; kind: string; n: number; off: string; phases: Phase[]; starts?: number }
 type Opts = Record<string, unknown> & { ns: number[]; ablate: string[]; ablateN: number; modeSettle: number; ablateSettle: number; settle: number; interval: number }
 const M = req('./run-matrix.cjs') as {
@@ -38,6 +38,12 @@ const M = req('./run-matrix.cjs') as {
   FOCUS_SETTLE: number
   FRAMES_SEC: number
   START_WATCH_SEC: number
+  isBusy: (mode: string) => boolean
+  loadOf: (run: Run, o: Opts) => string
+  HOOKS_ORDER: ReadonlyArray<readonly [string, string]>
+  HOOKS_RATE: number
+  HOOKS_MODE_SETTLE: number
+  newRunRec: (run: Run, now?: number) => Record<string, unknown>
 }
 type Session = { id: string; label?: string; customName?: string; resumeUuid: string; resumeCwd?: string; workingDirectory?: string; claudeOptions?: Record<string, unknown>; shellOnly?: boolean }
 const Gs = req('./gen-sessions.cjs') as {
@@ -140,7 +146,7 @@ describe('the beta.33 probes grid (--probes)', () => {
 
   it('adds the focus windows after busy at --focus-at, the fill window at --fill-at, and the cold starts at the middle N', () => {
     const runs = M.planMatrix(o)
-    expect(runs.map((r) => [r.id, r.kind])).toEqual([['n1', 'grid'], ['n8', 'grid'], ['n25', 'grid'], ['starts', 'starts']])
+    expect(runs.map((r) => [r.id, r.kind])).toEqual([['n1', 'grid'], ['n8', 'grid'], ['n25', 'grid'], ['hooks-n10', 'hooks'], ['starts', 'starts']])
     expect(runs[0].phases.map((p) => [p.tag, p.mode, p.settle, p.window, p.profile, p.ab])).toEqual([['n1-idle', 'idle', 120, 60, 60, 0], ['n1-busy', 'busy', 60, 60, 60, 0]])
     expect(runs[1].phases.slice(2).map((p) => [p.tag, p.mode, p.focus, p.settle, p.frames, p.profile])).toEqual([
       ['n8-busy-focused', 'busy', 'focused', M.FOCUS_SETTLE, M.FRAMES_SEC, 0],
@@ -148,14 +154,14 @@ describe('the beta.33 probes grid (--probes)', () => {
     ])
     // The fill window starts as the fill does: no settle.
     expect(runs[2].phases.slice(2).map((p) => [p.tag, p.mode, p.settle, p.window])).toEqual([['n25-fill', 'fill', 0, 60]])
-    expect([runs[3].n, runs[3].starts, runs[3].phases]).toEqual([8, 5, []])
+    expect([runs[4].n, runs[4].starts, runs[4].phases]).toEqual([8, 5, []])
   })
 
   it("counts the focus windows' frames and the cold starts in its length and the transcript writer's", () => {
     const runs = M.planMatrix(o)
     const n8 = runs.find((r) => r.id === 'n8')!
-    // From busy: its settle, window and profile, then each focus window's settle, window and frames.
-    expect(M.writerSeconds(n8, 1, o)).toBe(60 + 60 + 60 + 10 + 2 * (M.FOCUS_SETTLE + 60 + M.FRAMES_SEC + 10))
+    // From busy: its settle, window, profile and short trace (20 s and about 8 to read it), then each focus window's settle, window and frames.
+    expect(M.writerSeconds(n8, 1, o)).toBe(60 + 60 + 60 + 10 + 28 + 2 * (M.FOCUS_SETTLE + 60 + M.FRAMES_SEC + 10))
     const without = M.parseOptions(['--probes', '--starts', '0'])
     expect(M.planSeconds(runs, o) - M.planSeconds(M.planMatrix(without), without)).toBe(5 * (M.START_WATCH_SEC + 60))
   })
@@ -288,6 +294,16 @@ describe('the start state every run is put back to', () => {
     expect(() => Gs.generate(['--load', 'chunks=1000'], stage)).toThrow(/--load: chunksPerSec 1000 is outside the range/)
   })
 
+  it('writes the busy-nohooks mode (busy with the hook events held) into fake-stage.json, and the hooks rate of a hooks run, and still refuses a mode it does not know', () => {
+    Gs.generate(['--load', 'status=2,chunks=30,hooks=0.54', '--mode', 'busy-nohooks'], stage)
+    const fake = JSON.parse(readFileSync(join(stage.NPM_BIN, 'fake-stage.json'), 'utf8'))
+    expect(fake.mode).toBe('busy-nohooks')
+    expect(fake.load).toEqual({ statusPerSec: 2, chunksPerSec: 30, hooksPerSec: 0.54, root })
+    Gs.generate(['--mode', 'busy'], stage)
+    expect(JSON.parse(readFileSync(join(stage.NPM_BIN, 'fake-stage.json'), 'utf8')).mode).toBe('busy')
+    expect(() => Gs.generate(['--mode', 'busy-nohook'], stage)).toThrow(/--mode is idle or busy \(or fill, or busy-nohooks: busy with no hook event sent\), not busy-nohook/)
+  })
+
   it('writes the load knobs into fake-stage.json with the staging root, takes them out with --load off, and knows fill', () => {
     Gs.generate(['--load', 'status=2,chunks=30,profile-mb=2.5,profile-every=10,fill=10000', '--mode', 'fill'], stage)
     const fake = JSON.parse(readFileSync(join(stage.NPM_BIN, 'fake-stage.json'), 'utf8'))
@@ -305,14 +321,18 @@ describe('the load spec (gen-sessions --load)', () => {
     expect(Gs.parseLoadSpec('status=2, chunks=30', 'R')).toEqual({ statusPerSec: 2, chunksPerSec: 30, root: 'R' })
     expect(Gs.parseLoadSpec('profile-mb=3,profile-every=10', 'R')).toEqual({ profileJsonBytes: 3 * 1024 * 1024, profileJsonEverySec: 10, root: 'R' })
     expect(Gs.parseLoadSpec('fill=250', '')).toEqual({ fillLines: 250, root: '' })
+    expect(Gs.parseLoadSpec('status=2,chunks=30,hooks=2', 'R')).toEqual({ statusPerSec: 2, chunksPerSec: 30, hooksPerSec: 2, root: 'R' })
   })
 
   it.each([
     ['', /names no knob/],
-    ['speed=2', /speed is not one of status, chunks, profile-mb, profile-every, fill/],
+    ['speed=2', /speed is not one of status, chunks, profile-mb, profile-every, fill, hooks/],
     ['status', /status needs a number/],
     ['status=fast', /status needs a number, not "fast"/],
     ['status=0', /statusPerSec 0 is outside the range/],
+    ['hooks=0', /hooksPerSec 0 is outside the range/],
+    ['hooks=21', /hooksPerSec 21 is outside the range/],
+    ['hooks=fast', /hooks needs a number, not "fast"/],
     ['chunks=241', /chunksPerSec 241 is outside the range/],
     ['fill=0', /fillLines 0 is outside the range/],
     ['profile-mb=2.5', /profile-mb and profile-every go together/],
@@ -352,6 +372,8 @@ type Ops = { holdFocus: () => Promise<Rec>; setFocus: (want: string) => Promise<
 type StartOps = { launch: () => Promise<number>; shown: () => Promise<Rec>; check: () => Rec }
 const Mr = req('./run-matrix.cjs') as { runPhase: (phase: Phase, ops: Ops) => Promise<Rec>; coldStart: (one: Rec, ops: StartOps) => Promise<Rec> }
 const Cs = req('./cdp-sample.cjs') as {
+  heapAfterGc: (cdp: { send: (method: string, params?: Rec) => Promise<Rec> }) => Promise<Rec>
+  pageHeapAfterGc: (p: number, o: { open: () => Promise<unknown> }) => Promise<Rec>
   holdFocus: (p: number, o: { open: () => Promise<unknown>; settleMs?: number }) => Promise<{ page: Rec; release: () => Promise<Rec> }>
   measureWindow: (seconds: number, p: number, o: { open: () => Promise<unknown> }) => Promise<Rec>
 }
@@ -502,5 +524,245 @@ describe("a cold start: main attached to at once, the app checked straight after
     await expect(Mr.coldStart(one, s.ops)).rejects.toThrow(/not held by the app launch.js started/)
     expect(s.said).toEqual(['launch', 'shown', 'launched', 'check'])
     expect(one.shown).toMatchObject({ firstVisible: { now: 1150, up: 550 } })
+  })
+})
+
+describe('the day (--day, OPT40 PR 1): ten tabs working for two hours, read four times', () => {
+  const o = M.parseOptions(['--day'])
+  const runs = M.planMatrix(o)
+
+  it('plans one run of ten tabs, and nothing else: no grid, no ablations, no cold starts', () => {
+    expect(runs).toHaveLength(1)
+    expect(runs[0]).toMatchObject({ id: 'day', kind: 'day', n: 10, off: 'none' })
+    expect(o.ns).toEqual([10])
+    expect(runs[0].phases).toHaveLength(4)
+  })
+
+  it('works its tabs at 30 pieces of output, 2 status ticks and 2 hook events a second each, through the probes', () => {
+    expect(o.load).toBe('status=2,chunks=30,hooks=2')
+    expect(o.probes).toBe(true)
+    expect([o.profileAt, o.abAt, o.ablate, o.focusAt, o.fillAt, o.starts]).toEqual([[], [], [], [], [], 0])
+  })
+
+  it('reads at 5 minutes, at 30, at the end of two hours, and after 10 minutes at rest', () => {
+    const phases = runs[0].phases
+    expect(phases.map((p) => p.tag)).toEqual(['day-5m', 'day-30m', 'day-2h', 'day-rest'])
+    expect(phases.map((p) => p.mode)).toEqual(['busy', 'busy', 'busy', 'idle'])
+    // Each reading is a window with the heap read after a forced collection, and no profile.
+    expect(phases.every((p) => p.heap === true && p.profile === 0 && p.ab === 0 && p.window === 60)).toBe(true)
+    // From the moment the tabs began to work: each reading starts at its time, the last ends at two hours.
+    let at = 0
+    const starts: number[] = []
+    const ends: number[] = []
+    for (const p of phases.slice(0, 3)) { at += p.settle; starts.push(at); at += p.window; ends.push(at) }
+    expect(starts).toEqual([5 * 60, 30 * 60, 2 * 3600 - 60])
+    expect(ends[2]).toBe(2 * 3600)
+    expect(phases[3].settle).toBe(10 * 60)
+  })
+
+  it('keeps the transcript writer through the whole day, and says how long it takes', () => {
+    expect(M.writerSeconds(runs[0], 0, o)).toBe(2 * 3600 + 10 * 60 + 60)
+    const minutes = Math.round(M.planSeconds(runs, o) / 60)
+    expect(minutes).toBeGreaterThan(130)
+    expect(minutes).toBeLessThan(160)
+  })
+
+  it('takes its length and readings from options, in minutes, and refuses a plan whose readings do not fit', () => {
+    const q = M.parseOptions(['--day', '--day-minutes', '12', '--day-read-at', '2,6', '--day-rest', '2', '--window', '30'])
+    const phases = M.planMatrix(q)[0].phases
+    expect(phases.map((p) => p.tag)).toEqual(['day-2m', 'day-6m', 'day-12m', 'day-rest'])
+    expect(phases[3].settle).toBe(120)
+    for (const [argv, message] of [
+      [['--day', '--day-read-at', '30,5'], /--day-read-at must go up/],
+      [['--day', '--day-read-at', '5,119.5'], /--day-read-at: .* is too near the end/],
+      [['--day', '--day-read-at', '5,200'], /--day-read-at: 200 is not before --day-minutes \(120\)/],
+      [['--day', '--day-minutes', '0'], /--day-minutes must be/],
+      [['--day', '--day-rest', 'soon'], /--day-rest must be a number/],
+    ] as Array<[string[], RegExp]>) expect(() => M.parseOptions(argv), argv.join(' ')).toThrow(message)
+  })
+
+  it('leaves every other plan as it was: no heap reading, no day option changing a grid', () => {
+    expect(M.planMatrix(M.parseOptions([])).flatMap((r) => r.phases).some((p) => p.heap)).toBe(false)
+    expect(M.planMatrix(M.parseOptions(['--probes'])).flatMap((r) => r.phases).some((p) => p.heap)).toBe(false)
+    expect(() => M.parseOptions(['--day-minutes', '30'])).toThrow(/--day-minutes needs --day/)
+  })
+})
+
+describe("a phase reads the heap after the window, where its plan says to", () => {
+  const steps = () => {
+    const said: string[] = []
+    const ops: Ops & { heap?: (p: Phase) => Promise<Rec> } = {
+      holdFocus: async () => { said.push('hold'); return { page: null, release: async () => null } },
+      setFocus: async () => { said.push('focus') },
+      settle: async () => { said.push('settle') },
+      window: async (p) => { said.push('window'); return { tag: p.tag } },
+      frames: async () => { said.push('frames'); return {} },
+      heap: async () => { said.push('heap'); return { renderer: { usedMb: 80 } } },
+      save: async () => { said.push('save') },
+      after: async () => { said.push('after') },
+    }
+    return { ops, said }
+  }
+  const phase = (heap?: boolean): Phase => ({ tag: 'day-5m', mode: 'busy', settle: 300, window: 60, profile: 0, ab: 0, ...(heap ? { heap } : {}) })
+
+  it('collects and reads after the window, before it is saved, and puts it in the window record', async () => {
+    const s = steps()
+    const w = await Mr.runPhase(phase(true), s.ops)
+    expect(s.said).toEqual(['settle', 'window', 'heap', 'save', 'after'])
+    expect(w.heap).toEqual({ renderer: { usedMb: 80 } })
+  })
+
+  it('reads nothing in a phase that does not ask, and a reading that fails is kept as the failure, never as a number', async () => {
+    const s = steps()
+    await Mr.runPhase(phase(), s.ops)
+    expect(s.said).toEqual(['settle', 'window', 'save', 'after'])
+    const f = steps()
+    f.ops.heap = async () => { throw new Error('the page did not answer') }
+    const w = await Mr.runPhase(phase(true), f.ops)
+    expect(w.heap).toEqual({ error: 'the page did not answer' })
+    expect(f.said).toEqual(['settle', 'window', 'save', 'after'])
+  })
+})
+
+describe('the heap after a forced collection (cdp-sample.cjs heapAfterGc)', () => {
+  const cdpWith = (usage: Rec | Error) => {
+    const said: string[] = []
+    return {
+      said,
+      send: async (method: string) => {
+        said.push(method)
+        if (method === 'Runtime.getHeapUsage') { if (usage instanceof Error) throw usage; return usage }
+        return {}
+      },
+    }
+  }
+
+  it('collects first, then reads the heap in MB, in that order', async () => {
+    const c = cdpWith({ usedSize: 100 * 1048576, totalSize: 160 * 1048576 })
+    const h = await Cs.heapAfterGc(c)
+    expect(c.said).toEqual(['HeapProfiler.enable', 'HeapProfiler.collectGarbage', 'Runtime.getHeapUsage'])
+    expect(h).toMatchObject({ usedMb: 100, totalMb: 160 })
+    expect(typeof h.at).toBe('number')
+  })
+
+  it('refuses to give a number when the heap could not be read, instead of zero', async () => {
+    await expect(Cs.heapAfterGc(cdpWith(new Error('no heap')))).rejects.toThrow('no heap')
+    await expect(Cs.heapAfterGc(cdpWith({}))).rejects.toThrow(/heap usage/)
+  })
+
+  it("reads the app page's through a session of its own, closed after", async () => {
+    const c = Object.assign(cdpWith({ usedSize: 5 * 1048576, totalSize: 6 * 1048576 }), { closed: 0, close() { this.closed++ } })
+    const h = await Cs.pageHeapAfterGc(9333, { open: async () => c })
+    expect(h).toMatchObject({ usedMb: 5, totalMb: 6 })
+    expect(c.closed).toBe(1)
+  })
+})
+
+describe('the process-start watcher gets as long to arm as a loaded runner needs', () => {
+  it('waits for its header as long as ARM_WAIT_SEC, in the day and in the cold starts alike: it took 29 of the 30 s it was given (run 50031233490), and the next one took more', () => {
+    const W = M as unknown as { ARM_WAIT_SEC: number }
+    expect(W.ARM_WAIT_SEC).toBeGreaterThanOrEqual(120)
+    const src = readFileSync(join(PERF, 'run-matrix.cjs'), 'utf8')
+    expect(src).not.toMatch(/k < 60\b/)
+    expect(src.match(/k < ARM_WAIT_SEC \* 2/g)).toHaveLength(2)
+  })
+})
+
+// OPT40 PR 8 (lane HOOK40 PR 1): the hooks off/on pairs. A run of its own at ten tabs: the stand-ins send hook events in the
+// "on" windows and hold them in the "off" windows, two pairs with the order turned round in the second, each window read for
+// the whole machine's busy time. Every other run keeps its load, so the processor cells stay comparable with older builds.
+describe('the hooks off/on pairs (--hooks-at)', () => {
+  const probes = () => M.parseOptions(['--probes'])
+  const hooksRun = (o: Opts) => M.planMatrix(o).find((r) => r.kind === 'hooks')
+
+  it('is in the probes plan at ten tabs by default and in no other plan: not the B1 grid, not the day', () => {
+    expect(probes().hooksAt).toEqual([10])
+    expect(M.parseOptions([]).hooksAt).toEqual([])
+    expect(M.parseOptions(['--day']).hooksAt).toEqual([])
+    expect(hooksRun(M.parseOptions([]))).toBeUndefined()
+    expect(hooksRun(M.parseOptions(['--day']))).toBeUndefined()
+    // The CI probes leg's own arguments (scripts/perf/ci-measure.cjs) carry it with no change to them.
+    expect(M.planMatrix(M.parseOptions(['--probes', '--n', '1,10,25', '--focus-at', 'none'])).map((r) => r.id)).toEqual(['n1', 'n10', 'n25', 'hooks-n10', 'starts'])
+  })
+
+  it('has four windows in the order off, on, on, off, hooks held in the off ones, each read for the machine', () => {
+    const r = hooksRun(probes())!
+    expect([r.id, r.kind, r.n, r.off]).toEqual(['hooks-n10', 'hooks', 10, 'none'])
+    expect(M.HOOKS_ORDER).toEqual([['off', 'busy-nohooks'], ['on', 'busy'], ['on-2', 'busy'], ['off-2', 'busy-nohooks']])
+    expect(r.phases.map((p) => [p.tag, p.mode])).toEqual([['n10-hooks-off', 'busy-nohooks'], ['n10-hooks-on', 'busy'], ['n10-hooks-on-2', 'busy'], ['n10-hooks-off-2', 'busy-nohooks']])
+    expect(r.phases.every((p) => (p as Phase & { machineCpu?: boolean }).machineCpu === true && p.profile === 0 && p.ab === 0 && !p.focus)).toBe(true)
+    // The first settle is the run's own (the app has just started); the later ones are a switch of mode's, short (the CLI reads its mode every 2 s).
+    expect(M.HOOKS_MODE_SETTLE).toBe(20)
+    expect(r.phases.map((p) => p.settle)).toEqual([120, 20, 20, 20])
+    // A quick run's own mode settle is shorter still and is kept.
+    expect(hooksRun(M.parseOptions(['--probes', '--mode-settle', '5']))!.phases.map((p) => p.settle)).toEqual([120, 5, 5, 5])
+  })
+
+  it('reads a window as long as the probes\' own (so the run fits the leg\'s 40 minutes), and says its rate: 0.54 hook events a second a tab', () => {
+    const r = hooksRun(probes())!
+    expect(r.phases.map((p) => p.window)).toEqual([60, 60, 60, 60])
+    expect((r as Run & { hooks?: number }).hooks).toBe(0.54)
+    expect(M.HOOKS_RATE).toBe(0.54)
+    const o = M.parseOptions(['--probes', '--hooks-rate', '0.2', '--hooks-window', '90'])
+    const r2 = hooksRun(o)! as Run & { hooks?: number }
+    expect([r2.hooks, r2.phases[0].window]).toEqual([0.2, 90])
+    // A short quick run (the CI quick plan) gives a short hooks window too.
+    expect(hooksRun(M.parseOptions(['--probes', '--window', '20']))!.phases[0].window).toBe(20)
+  })
+
+  // Review finding (HOOK40 PR 1): the run record never carried the rate, so the report read "?" and its notes fell back to a literal 0.54.
+  it('puts the rate of a hooks run on the record the run writes (the one the report reads), and no other run\'s record carries one', () => {
+    const r = hooksRun(probes())!
+    const rec = M.newRunRec(r, 1234)
+    expect(rec).toMatchObject({ id: 'hooks-n10', kind: 'hooks', n: 10, off: 'none', started: 1234, windows: [], profiles: [], ab: [], errors: [], leftovers: [], hooks: 0.54 })
+    expect(M.newRunRec(hooksRun(M.parseOptions(['--probes', '--hooks-rate', '0.2']))!).hooks).toBe(0.2)
+    const grid = M.planMatrix(probes()).find((x) => x.kind === 'grid')!
+    expect('hooks' in M.newRunRec(grid)).toBe(false)
+    expect(M.newRunRec(grid)).toMatchObject({ id: grid.id, kind: 'grid', n: grid.n })
+  })
+
+  it('moves with --hooks-at, and none takes it out', () => {
+    expect(hooksRun(M.parseOptions(['--probes', '--hooks-at', 'none']))).toBeUndefined()
+    const two = M.planMatrix(M.parseOptions(['--probes', '--hooks-at', '4,10'])).filter((r) => r.kind === 'hooks')
+    expect(two.map((r) => [r.id, r.n])).toEqual([['hooks-n4', 4], ['hooks-n10', 10]])
+    expect(M.parseOptions(['--hooks-at', '10']).hooksAt).toEqual([10])
+  })
+
+  it.each([
+    [['--probes', '--hooks-rate', '0.05'], /--hooks-rate must be a number of at least 0.1/],
+    [['--probes', '--hooks-rate', '25'], /--hooks-rate is at most 20/],
+    [['--probes', '--hooks-window', '5'], /--hooks-window \(5 s\) must hold at least two --interval/],
+    [['--probes', '--hooks-at', '0'], /--hooks-at: 0 is not a whole number from 1 to 60/],
+    [['--probes', '--hooks-at', '61'], /--hooks-at: 61/],
+    [['--probes', '--hooks-rate'], /--hooks-rate needs a value/],
+  ])('refuses %j before anything starts', (argv, message) => {
+    expect(() => M.parseOptions(argv)).toThrow(message)
+  })
+
+  it('gives the hooks run its rate on top of the probes\' load and every other run the load it had, so the other cells compare with older builds', () => {
+    const o = probes()
+    const runs = M.planMatrix(o)
+    expect(M.loadOf(runs.find((r) => r.kind === 'hooks')!, o)).toBe('status=2,chunks=30,profile-mb=2.5,profile-every=10,hooks=0.54')
+    for (const r of runs.filter((x) => x.kind !== 'hooks')) expect(M.loadOf(r, o), r.id).toBe('status=2,chunks=30,profile-mb=2.5,profile-every=10')
+    // No load given (--load off): the hooks run has just its rate; a B1 run has 'off'.
+    const off = M.parseOptions(['--probes', '--load', 'off'])
+    expect(M.loadOf(hooksRun(off)!, off)).toBe('hooks=0.54')
+    const b1 = M.parseOptions([])
+    expect(M.loadOf(M.planMatrix(b1)[0], b1)).toBe('off')
+    // What gen-sessions.cjs takes it as.
+    expect(Gs.parseLoadSpec(M.loadOf(hooksRun(o)!, o), 'R')).toMatchObject({ hooksPerSec: 0.54, statusPerSec: 2, chunksPerSec: 30 })
+  })
+
+  it('counts busy-nohooks as a busy mode (the transcript writer runs through it) and idle and fill as not', () => {
+    expect([M.isBusy('busy'), M.isBusy('busy-nohooks'), M.isBusy('idle'), M.isBusy('fill')]).toEqual([true, true, false, false])
+  })
+
+  it('adds its windows to the plan\'s length: the four settles and windows', () => {
+    const o = probes()
+    const without = M.parseOptions(['--probes', '--hooks-at', 'none'])
+    const extra = M.planSeconds(M.planMatrix(o), o) - M.planSeconds(M.planMatrix(without), without)
+    // A start and stop (120 s), the first settle and window, and three more of a mode settle and window, each with its sampler interval: under ten minutes of the 40 a probes run has in the CI leg.
+    expect(extra).toBe(120 + (120 + 60 + 5) + 3 * (20 + 60 + 5))
+    expect(extra).toBeLessThan(10 * 60)
   })
 })

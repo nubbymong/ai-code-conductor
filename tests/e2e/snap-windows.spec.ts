@@ -171,7 +171,9 @@
  *      in this part, so no press before it shares the page.
  * READINGS (recorded): R1, what main has loaded once the app has started and
  *   its tab runs (before any press): the native add-ons (.node files, from
- *   main's module cache and from the process report) and the files of the
+ *   main's module cache and from the list of files main's process has loaded,
+ *   read from outside it since 2.1.3-beta.40: Node's report, run in main,
+ *   corrupted main's heap, helpers/loaded-dlls.ts) and the files of the
  *   previous Snap's package; R2, the same after the previous Snap's presses
  *   (D7, D8). Before the cutover, with the package imported at main's start
  *   (run 45271463233 on 3e690893): R1 held 36 files of the package and one
@@ -407,6 +409,8 @@ import fs from 'fs'
 import { createRequire } from 'module'
 import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
+import { appExit, appExitWithin, EXIT_SEEN_MS, exitWords, setBackWhileRunning, withAppExit } from './helpers/app-exit'
+import { loadedDlls } from './helpers/loaded-dlls'
 import { seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSessionId, terminalRows, answerFirstScreen, ptyWrite } from './helpers/codex-mode'
 import { nextFirstScreen, FOOTER, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { pathWithoutCodex } from './helpers/fake-codex'
@@ -554,31 +558,36 @@ const electronDisplays = (app: ElectronApplication): Promise<Disp[]> => app.eval
   id: d.id, bounds: d.bounds, scaleFactor: d.scaleFactor, physical: screen.dipToScreenRect(null, d.bounds),
 })))
 
-/** What main has loaded (R1, R2): the .node files in its module cache and in
- *  the process report (every DLL the process has loaded, however it was
- *  loaded), and the previous Snap's package files in its module cache. A
- *  source main does not offer reads as not read. */
-const loadedModules = (app: ElectronApplication) => app.evaluate(() => {
-  const cache = (process as unknown as { mainModule?: { constructor?: { _cache?: Record<string, unknown> } } }).mainModule?.constructor?._cache
-  const keys = cache ? Object.keys(cache) : null
-  let shared: string[] | null = null
-  try {
-    const reporter = (process as unknown as { report?: { excludeNetwork?: boolean; getReport?: () => unknown } }).report
-    // The network part is slow to gather and not needed here.
-    try { if (reporter) reporter.excludeNetwork = true } catch { /* an older Node: the report is slower, no more */ }
-    const raw = reporter?.getReport?.()
-    const report = (typeof raw === 'string' ? JSON.parse(raw) : raw) as { sharedObjects?: unknown } | undefined
-    shared = Array.isArray(report?.sharedObjects) ? (report!.sharedObjects as string[]) : null
-  } catch { shared = null }
-  const pkg = /[\\/]node_modules[\\/]electron-screenshots[\\/]/i
+/** What main has loaded (R1, R2, D6, D9): the .node files in its module
+ *  cache, the files the process has loaded (every DLL, however it was loaded),
+ *  and the previous Snap's package files in its module cache. Main is asked only
+ *  for its pid and its cache; its DLLs are listed from OUTSIDE it
+ *  (helpers/loaded-dlls.ts): Node's own report, run in main, corrupted main's
+ *  heap on Windows (inside the report in R1 and D6, 0xC0000409 or 0xC0000374,
+ *  and 0xC0000374 at D7 run 1, the test right after it; the numbers are in
+ *  CONTEXT.d/2026-12-18-b40-snap-previous-crash.md). A source not read reads
+ *  as not read. */
+const loadedModules = async (app: ElectronApplication) => {
+  const inMain = await app.evaluate(() => {
+    const cache = (process as unknown as { mainModule?: { constructor?: { _cache?: Record<string, unknown> } } }).mainModule?.constructor?._cache
+    const keys = cache ? Object.keys(cache) : null
+    const pkg = /[\\/]node_modules[\\/]electron-screenshots[\\/]/i
+    return {
+      pid: process.pid,
+      cacheRead: keys !== null,
+      nativeInCache: keys ? keys.filter((k) => k.toLowerCase().endsWith('.node')) : [],
+      packageFilesInCache: keys ? keys.filter((k) => pkg.test(k)) : [],
+    }
+  })
+  const dlls = loadedDlls(inMain.pid)
   return {
-    cacheRead: keys !== null,
-    nativeInCache: keys ? keys.filter((k) => k.toLowerCase().endsWith('.node')) : [],
-    packageFilesInCache: keys ? keys.filter((k) => pkg.test(k)) : [],
-    reportRead: shared !== null,
-    nativeInReport: shared ? shared.filter((s) => s.toLowerCase().endsWith('.node')) : [],
+    cacheRead: inMain.cacheRead,
+    nativeInCache: inMain.nativeInCache,
+    packageFilesInCache: inMain.packageFilesInCache,
+    dllsRead: dlls !== null,
+    nativeInDlls: dlls ? dlls.filter((f) => f.toLowerCase().endsWith('.node')) : [],
   }
-})
+}
 
 /** A saved JPEG as main reads it: its size, and how many pixels are not near black. */
 const jpegInfo = (app: ElectronApplication, file: string) => app.evaluate(({ nativeImage }, f) => {
@@ -938,6 +947,10 @@ async function pressAndCancelPrevious(whileOpen?: () => Promise<void>): Promise<
   await expect.poll(overlayShown, { timeout: OVERLAY_MS, intervals: [50] }).toBe(true)
   const ms = Math.round(performance.now() - started)
   const failed = whileOpen ? await whileOpen().then(() => null, (err: unknown) => ({ err })) : null
+  // An app that ended under `whileOpen` has nothing to cancel: its error, with
+  // the exit code, is the report, not the cancel's (app-exit.ts).
+  const ended = failed ? await appExitWithin(app.process(), EXIT_SEEN_MS) : null
+  if (failed && ended) throw withAppExit(failed.err, ended)
   // The message the library's own Cancel button sends (electron-screenshots
   // preload: ipcRenderer.send('SCREENSHOTS:cancel')).
   await app.evaluate(({ ipcMain }) => { ipcMain.emit('SCREENSHOTS:cancel') })
@@ -1187,8 +1200,8 @@ async function readSlowing(target: number, set: (rate: number) => Promise<void>,
   let step = nextSlowing(target, tried)
   while (step.kind === 'try') {
     await set(step.rate)
-    let ms = atOneMs
-    try { ms = await pageLoopMedianMs() } finally { await set(1) }
+    // Back at rate 1 only while the app's process runs (app-exit.ts).
+    const ms = await setBackWhileRunning(ctx!.app.process(), () => pageLoopMedianMs(), () => set(1))
     atRate.set(step.rate, ms)
     tried.push({ rate: step.rate, factor: slowingFactor(atOneMs, ms) })
     step = nextSlowing(target, tried)
@@ -1455,7 +1468,11 @@ test.describe('Snap on Windows', () => {
       // the app from being closed below.
       if (ctx) {
         readings.launchesAtClose = launches()
-        try {
+        // An app whose own process has ended has no page to read: its exit is
+        // the reading, with no wait (app-exit.ts).
+        const ended = appExit(ctx.app.process())
+        if (ended) readings.terminalAtClose = `unread: the app's own process had exited (${exitWords(ended)})`
+        else try {
           readings.terminalAtClose = await Promise.race([
             terminalText(ctx.page).catch((e: Error) => `unread: ${e.message}`),
             new Promise<string>((resolve) => setTimeout(() => resolve('unread: the page did not answer in 5 s'), 5_000)),
@@ -1625,7 +1642,8 @@ test.describe('Snap on Windows', () => {
       expect(r.cacheRead, `${when}: main's module cache read`).toBe(true)
       expect(r.packageFilesInCache, `${when}: files of electron-screenshots`).toEqual([])
       expect(r.nativeInCache.filter((f) => /node-screenshots/i.test(f)), `${when}: node-screenshots in the cache`).toEqual([])
-      expect(r.nativeInReport.filter((f) => /node-screenshots/i.test(f)), `${when}: node-screenshots in the report`).toEqual([])
+      expect(r.dllsRead, `${when}: the files main's process has loaded, read from outside it`).toBe(true)
+      expect(r.nativeInDlls.filter((f) => /node-screenshots/i.test(f)), `${when}: node-screenshots loaded by main's process`).toEqual([])
     }
   })
 
@@ -1635,14 +1653,15 @@ test.describe('Snap on Windows', () => {
       const { app, dataDir } = ctx!
       const missing = path.join(dataDir, 'no-helper', 'aicc-helper.exe')
       await app.evaluate((_e, p) => { process.env.CCC_E2E_SNAP_HELPER = p }, missing)
-      try {
+      // The helper path is set back only while the app's process runs: an app
+      // that ended under the press (twice, 0xC0000374, 2.1.3-beta.40) is
+      // reported by the press's own error with its exit code (app-exit.ts).
+      await setBackWhileRunning(app.process(), async () => {
         const from = mark()
         push('pressMs', await pressAndCancelPrevious())
         await expect.poll(() => snapLines(from).length, { timeout: CANCEL_MS }).toBe(1)
         expect(snapLines(from)[0]).toMatch(/^\[snap\] new engine: the helper could not start \(ENOENT\); the helper took \d+ ms; the previous Snap takes this press$/)
-      } finally {
-        await app.evaluate((_e, p) => { process.env.CCC_E2E_SNAP_HELPER = p }, HELPER)
-      }
+      }, () => app.evaluate((_e, p) => { process.env.CCC_E2E_SNAP_HELPER = p }, HELPER))
     })
   }
 
@@ -1687,6 +1706,8 @@ test.describe('Snap on Windows', () => {
     expect(r.cacheRead, 'main\'s module cache read').toBe(true)
     expect(r.packageFilesInCache.length, 'files of electron-screenshots').toBeGreaterThan(0)
     expect(r.nativeInCache.filter((f) => /node-screenshots/i.test(f)).length, 'node-screenshots in the cache').toBe(1)
+    expect(r.dllsRead, 'the files main\'s process has loaded, read from outside it').toBe(true)
+    expect(r.nativeInDlls.filter((f) => /node-screenshots/i.test(f)).length, 'node-screenshots loaded by main\'s process').toBe(1)
   })
 
   test('D10 HELPER DIRECT: each picture at its physical size, matched to one of Electron\'s displays by bounds and scale', async () => {

@@ -335,12 +335,59 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(cleanUp.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(cleanUp.indexOf('return sweepLeftovers('))
     expect(spec).toContain('const VISION_PORT = resolveCdpPort(false)')
     expect(spec).toContain('args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args)')
-    expect(spec).toContain('!runningBefore.has(processKey(p))')
-    expect(spec).toContain("record(`teardown-${tag}`, { leftovers: shownProcesses(dataDir, left), refused, after: shownProcesses(dataDir, leftovers(dataDir)) })")
+    // The choice and the end are the shared helper's (tests/unit/e2e-leftover-sweep.test.ts): everything under a leftover goes too, by pid and start time.
+    expect(spec).toContain("import { hostPipeIo, hostSweepIo, identityOf, readPipeHolders, readSweepRows, runSweep, sameProcess, startIdentity, type HeldStart, type Identity } from './helpers/leftover-sweep'")
+    expect(spec).toContain('before: runningBefore,\n    starts,')
+    expect(spec).toContain('const swept = await runSweep(hostSweepIo, {')
+    expect(spec).toContain('runningBefore = readSweepRows().map(identityOf)')
+    expect(spec).not.toMatch(/\bleftovers\(dataDir\)|processKey|runningBefore\.has\(/)
+    // What it records keeps its keys (leftovers, refused, after), and adds the programs taken for running under another, and the rounds.
+    expect(spec).toContain("record(`teardown-${tag}`, {\n    leftovers: shownProcesses(dataDir, swept.found),\n    refused: swept.refused,\n    after: shownProcesses(dataDir, swept.after),")
+    expect(spec).toContain('    under: swept.under.map(')
+    expect(spec).toContain('    rounds: swept.rounds,')
+    // And, from CI run 50515915012, the programs taken for the program group of a start, and the starts' pids.
+    expect(spec).toContain('    grouped: swept.grouped.map(')
+    expect(spec).toContain('    starts: starts.map((s) => s.pid),')
+    // Each start of the app is noted as it is made: the first (launchIsolatedApp) and the next (launchAt); a test's list starts empty.
+    expect(spec).toContain('        noteStart(ctx.app)\n        current.ctx = ctx')
+    expect(spec).toContain('  noteStart(app)\n  const page = await app.firstWindow()')
+    expect(spec).toContain('  runningBefore = readSweepRows().map(identityOf)\n  starts = []')
+    expect(spec).toContain('if (IS_WIN || !pid) return\n  starts.push(startIdentity(pid))')
+    // A reading only: after the sweep, off nothing but Linux, a start that has not closed in 5 s is read for who holds its pipes, once the sweep has run.
+    const sweep = spec.slice(spec.indexOf('async function sweepLeftovers('), spec.indexOf('// Linux (2.1.3-beta.38, #791)'))
+    expect(sweep).toContain("if (process.platform === 'linux') {\n    for (const [i, child] of startChildren.entries()) {")
+    expect(sweep).toContain('await readPipeHolders(child, hostPipeIo, (args) => args.split(dataDir).join(\'<data>\').slice(0, 160))')
+    expect(sweep.indexOf('await runSweep(')).toBeLessThan(sweep.indexOf('await readPipeHolders('))
+    expect(sweep.indexOf('await readPipeHolders(')).toBeLessThan(sweep.indexOf('return swept.found'))
     const test = spec.slice(spec.indexOf("test.describe('A crash offers each tab resumed (macOS, Linux)'"))
     expect(test.indexOf('noteRunningBefore()')).toBeLessThan(test.indexOf('await launchIsolatedApp('))
     expect(test).toContain("const tag = `${process.platform}-route-${route}`")
     expect(test).toContain('const swept = await cleanUp(tag)')
+  })
+
+  // 2.1.3-beta.40, CI run 50511914191: a program the vision browser started (and the two cat programs under it) was left running after the
+  // sweep ended the browser, because the sweep knew a leftover by its command line alone. The one choice and end is helpers/leftover-sweep.ts's,
+  // read by tests/unit/e2e-leftover-sweep.test.ts, and both specs make it through that one function.
+  it('paste-unix.spec.ts ends what it leaves through the same function, and records its three readings as before', () => {
+    const spec = read(SPEC)
+    expect(spec).toContain("import { hostPipeIo, hostSweepIo, identityOf, readPipeHolders, readSweepRows, runSweep, startIdentity, type Identity } from './helpers/leftover-sweep'")
+    expect(spec).toContain('args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args)')
+    expect(spec).toContain('runningBefore = readSweepRows().map(identityOf)\n  starts = []')
+    expect(spec).toContain('const swept = dataDir ? await runSweep(hostSweepIo, sweepOf(dataDir))')
+    expect(spec).toContain('leftovers: swept.found.map(shown), refused: swept.refused, after: swept.after.map(shown)')
+    // The program group of the app's start is swept too (CI run 50515915012): noted once the app is up, handed to the sweep, and read back.
+    expect(spec).toContain('before: runningBefore,\n  starts,')
+    expect(spec).toContain('const appPid = ctx.app.process().pid\n  if (appPid) starts.push(startIdentity(appPid))')
+    // And, on Linux, who holds the app's pipes when its start has not closed 5 s after the sweep: read from the process taken before the close, saved after the sweep.
+    expect(spec).toContain('try { appChild = ctx?.app.process() } catch { /* the process is gone */ }')
+    expect(spec).toContain('if (IS_LINUX && appChild) {\n    const held = await readPipeHolders(appChild, hostPipeIo,')
+    expect(spec).toContain('if (held) save(`${name}-pipe-holders`, held)')
+    expect(spec.indexOf('appChild = ctx?.app.process()')).toBeLessThan(spec.indexOf('await closeIsolatedApp(ctx)'))
+    expect(spec.indexOf('await runSweep(hostSweepIo')).toBeLessThan(spec.indexOf('await readPipeHolders(appChild'))
+    expect(spec).toContain('grouped: swept.grouped.map((p) => ({ ppid: p.ppid, pgid: p.pgid, ...shown(p) })), starts: starts.map((s) => s.pid)')
+    expect(spec).not.toMatch(/process\.kill\(p\.pid|processKey|runningBefore\.has\(|\bleftovers\(dataDir/)
+    // Closed first, then swept: the sweep reads what the close left.
+    expect(spec.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(spec.indexOf('await runSweep(hostSweepIo'))
   })
 
   // 2.1.3-beta.38, #791: the check of each tab's resume list. On a Mac only
@@ -372,6 +419,24 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     // Account A is the primary one (the tab that starts on a Mac), account B is not.
     expect(spec).toMatch(/id: ACCOUNT_A, name: 'Account A'[^\n]*isPrimary: true/)
     expect(spec).not.toMatch(/id: ACCOUNT_B, name: 'Account B'[^\n]*isPrimary/)
+  })
+
+  // 2.1.3-beta.40, CI runs 50511914191 and 50515915012 (Paste e2e, ubuntu-latest, the crash resume check): the app runs `sh -c claude auth status` at
+  // its start, and the stand-in used to wait there (exec sleep 3600). The test ends the app with SIGKILL, so nobody ended that sh or its sleep; each held
+  // Playwright's pipes 3 and 4 (the app's output) and the worker teardown waited for them past its 30 s. The real CLI answers and exits, so the stand-in does.
+  it('the CLI stand-in answers `auth status` at once as a signed-out Claude Code does, and exits, before it waits', () => {
+    const spec = read(CRASH_SPEC)
+    const stand = spec.slice(spec.indexOf('function standInBin('), spec.indexOf('const resumePrompt'))
+    expect(spec).toContain(`const STAND_IN_AUTH_STATUS = '{"loggedIn":false}'`)
+    // The form claude-cli-auth.ts parseAuthStatus reads: JSON with a boolean `loggedIn` (the answer a signed-out CLI gives, with exit 1, as the repository's other stand-ins give it).
+    expect(JSON.parse(/const STAND_IN_AUTH_STATUS = '([^']+)'/.exec(spec)?.[1] ?? 'null')).toEqual({ loggedIn: false })
+    expect(read('src/main/account-web/claude-cli-auth.ts')).toContain("typeof j?.loggedIn !== 'boolean'")
+    expect(stand).toContain('`case "$1 $2" in \'auth status\') echo \'${STAND_IN_AUTH_STATUS}\'; exit 1;; esac`')
+    // It answers before the stand-in prints its ready line and waits, and the resume lists are still told by the wait.
+    expect(stand.indexOf("'auth status'")).toBeGreaterThan(-1)
+    expect(stand.indexOf("'auth status'")).toBeLessThan(stand.indexOf('Crash keepers stand-in: ready'))
+    expect(stand.indexOf('Crash keepers stand-in: ready')).toBeLessThan(stand.indexOf('exec ${STAND_IN_SLEEP}'))
+    expect(stand).toContain('`case "$1" in --version|-v) echo "${VERSION_LINE}"; exit 0;; esac`')
   })
 
   // 2.1.3-beta.38, #791, the lane recheck's MINOR: nothing makes tab B's

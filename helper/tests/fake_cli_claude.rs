@@ -358,6 +358,39 @@ fn an_http_hook_is_not_run() {
 }
 
 #[test]
+fn a_hook_with_args_is_started_as_a_program_with_no_shell() {
+    // 2.1.3-beta.40: Claude Code 2.1.139 and later start a command hook that has `args` from its program and arguments, with no
+    // shell between. The program here is this stand-in itself, asked for its version: a shell given the path and the word as one
+    // command would not find a program of that name (the path is quoted nowhere), and the record would name the shell.
+    let dir = Folder::new("program-hook");
+    let hook = Value::obj(vec![
+        ("type", Value::str("command")),
+        ("command", Value::str(FAKE)),
+        ("args", Value::Arr(vec![Value::str("--version")])),
+        ("timeout", Value::uint(10)),
+    ]);
+    let group = Value::obj(vec![("matcher", Value::str("")), ("hooks", Value::Arr(vec![hook]))]);
+    let given = Value::obj(vec![("hooks", Value::obj(vec![("Stop", Value::Arr(vec![group]))]))]).to_json();
+    let file = settings_file(&dir, &given);
+    let r = run(&dir, &["--settings", file.as_str()], Some("claude"), &[&b"hi\n"[..]]);
+    assert_eq!(r.code, Some(0));
+    let ran = r.records("hook");
+    assert_eq!(ran.len(), 1, "{:?}", r.records);
+    assert_eq!(ran[0].get("launcher").and_then(Value::as_str), Some("program"));
+    assert_eq!(ran[0].get("code").map(Value::to_json).as_deref(), Some("0"));
+    assert!(ran[0].get("out").and_then(Value::as_str).unwrap_or("").contains("(Claude Code)"), "{:?}", ran[0]);
+    // A command with no `args` is still the shell's, and a list that is not all text is no list of arguments.
+    let plain = settings(&[("Stop", "command", "exit 0")]);
+    let r = run(&dir, &["--settings", plain.as_str()], Some("claude"), &[&b"hi\n"[..]]);
+    assert_eq!(r.records("hook")[0].get("launcher").and_then(Value::as_str), Some(launcher_here()));
+    let odd = Value::obj(vec![("type", Value::str("command")), ("command", Value::str("exit 0")), ("args", Value::Arr(vec![Value::uint(1)])), ("timeout", Value::uint(10))]);
+    let group = Value::obj(vec![("matcher", Value::str("")), ("hooks", Value::Arr(vec![odd]))]);
+    let given = Value::obj(vec![("hooks", Value::obj(vec![("Stop", Value::Arr(vec![group]))]))]).to_json();
+    let r = run(&dir, &["--settings", given.as_str()], Some("claude"), &[&b"hi\n"[..]]);
+    assert_eq!(r.records("hook")[0].get("launcher").and_then(Value::as_str), Some(launcher_here()));
+}
+
+#[test]
 fn without_the_variable_it_is_the_line_program() {
     let dir = Folder::new("line");
     for mode in [None, Some("other")] {

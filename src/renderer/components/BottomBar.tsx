@@ -16,6 +16,19 @@ import { PathHintNotice, cliHelpLooksText, pathHintIsNote } from '../onboarding/
 import { openInstallTab, useInstallTabRunning, type InstallTab } from '../utils/installTab'
 import { updateCheckResultFrom } from '../../shared/update-check'
 
+/** The CLI dot's poll, and how long after a first "not found" the bar asks
+ *  again before it shows red (the first answer after a start can be false
+ *  for a Claude Code that is installed). */
+const CLI_POLL_MS = 30_000
+const CLI_CONFIRM_MS = 2_000
+
+/** What cli:check answered: a boolean is an answer; anything else (null: main
+ *  could not tell) is none, so the dot keeps what it shows and the next poll
+ *  asks again. Never read as a found, and never as a not found. */
+function booleanOrNull(v: unknown): boolean | null {
+  return typeof v === 'boolean' ? v : null
+}
+
 /** Where the confirmation says the line runs. */
 const CONFIRM_WHERE = 'Run this in a new terminal tab? It types the line below, and the app checks again when the command ends.'
 
@@ -58,7 +71,36 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   // the multi-account cluster nested inside it.
   const statusType = useRegionTypography('status')
 
+  // The CLI dot's three states (2.1.3-beta.40, CLIC40): null is Checking, from
+  // mount until a settled answer; true is found; false is not found, the only
+  // state in which the press opens the help. `cliShown` is the same value
+  // for the poll below, which must read what the dot shows now.
   const [cliAvailable, setCliAvailable] = useState<boolean | null>(null)
+  const cliShown = useRef<boolean | null>(null)
+  // How many times a found has been shown (by a poll, a confirm or Check
+  // again). Once a true was shown after a first false began to wait, the
+  // confirm's own false came after that true: it is a new first false, not
+  // the second of two.
+  const trueShown = useRef(0)
+  const showCli = useCallback((v: boolean | null) => {
+    cliShown.current = v
+    if (v === true) trueShown.current += 1
+    setCliAvailable(v)
+  }, [])
+  // The beat rests (a still grey dot, still Checking) once two polls in a row
+  // heard nothing: a check that is not answering is not a check that is running.
+  const [cliResting, setCliResting] = useState(false)
+  // Every ask of cli:check is numbered as it is sent, and an answer is used
+  // only when no ask sent after it has answered already: a confirm still out
+  // when a newer poll settles, or a Check again that overtakes an older poll,
+  // never writes its older answer over the newer one.
+  const askSeq = useRef(0)
+  const answeredSeq = useRef(0)
+  const freshAnswer = useCallback((n: number): boolean => {
+    if (n < answeredSeq.current) return false
+    answeredSeq.current = n
+    return true
+  }, [])
   const [updateAvailable, setUpdateAvailable] = useState(false)
   // The version the update check offers, prerelease part kept, for the Update
   // pill's title; null until main names one.
@@ -98,11 +140,20 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   const recheck = async (after: 'ended' | 'checked') => {
     setRechecking(true)
     const r = await providerAccountActions.discover('claude')
-    let found = false
-    try { found = (await window.electronAPI.cli.check()) === true } catch { found = false }
+    const n = ++askSeq.current
+    // A check that throws is not an answer (not a "not found"): the dot keeps
+    // its last answer and the help says nothing new. A false that is an answer
+    // is settled at once, for the user asked for it, or the install they ran
+    // just ended and main brought its PATH up to date first (discover above):
+    // neither is the first look at a start that the poll confirms.
+    let found: boolean | null = null
+    try { found = booleanOrNull(await window.electronAPI.cli.check()) } catch { found = null }
     if (!mounted.current) return
     setRechecking(false)
-    setCliAvailable(found)
+    // An answer a newer ask has overtaken is dropped whole: it neither shows on
+    // the dot nor opens or closes the help (the dot and the help say one thing).
+    if (found === null || !freshAnswer(n)) return
+    showCli(found)
     setStillMissing(found ? null : after)
     setPathHint(!found && r.ok ? r.pathHint : undefined)
     if (found) setShowCliHelp(false)
@@ -140,14 +191,89 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
 
   // Ported from StatusBar: initial check + 30s poll. Keeps the CLI dot live
   // so the user notices if claude drops off PATH mid-session.
+  //
+  // The dot never starts red (2.1.3-beta.40, CLIC40). At a start with tabs to
+  // bring back the first answer can be false for a Claude Code that is
+  // installed: main's PATH is not yet read from the registry (main now waits
+  // for that, cli-handlers.ts). So a false is not settled the first time: the
+  // dot shows Checking, or stays as it was, and the bar asks again after
+  // CLI_CONFIRM_MS. A poll turns the dot red only after two falses in a row:
+  // the confirm's false counts as the second only when no true was shown
+  // since the first began to wait (trueShown); a true shown in between, by a
+  // poll or by Check again, makes it one false after a true, and the bar
+  // starts the wait again. A true is settled at once. A check that throws, or
+  // that main answers null because it could not tell (the PowerShell profile
+  // or the login shell gave none), is not an answer: Checking before any, the
+  // last answer after, and the next poll asks again. Red that is
+  // already shown needs no confirm. Each ask is numbered when it is sent
+  // (askSeq) and an answer older than one already used is dropped
+  // (freshAnswer). The one false that is not confirmed here is Check again's
+  // in the help (recheck): the user asked for it, so it is settled at once.
   useEffect(() => {
     if (claudeOff) return
-    window.electronAPI.cli.check().then(setCliAvailable)
+    let live = true
+    let confirm: ReturnType<typeof setTimeout> | null = null
+    // Whether any answer came since the last poll began, and how many polls in
+    // a row began with none (two rest the beat).
+    let heard = false
+    let silent = 0
+    // A fresh check starts at Checking, not at the answer of before.
+    showCli(null)
+    setCliResting(false)
+    const ask = async (): Promise<{ n: number; answer: boolean | null }> => {
+      const n = ++askSeq.current
+      let answer: boolean | null = null
+      try { answer = booleanOrNull(await window.electronAPI.cli.check()) } catch { answer = null }
+      if (live && answer !== null) { heard = true; silent = 0; setCliResting(false) }
+      return { n, answer }
+    }
+    const cancelConfirm = (): void => {
+      if (confirm !== null) clearTimeout(confirm)
+      confirm = null
+    }
+    // A first false: ask once more shortly. The count of trues shown is taken
+    // now; if it has moved when the confirm answers false, that false came
+    // after a true and is a new first false, not the second of two.
+    const startConfirm = (): void => {
+      cancelConfirm()
+      const trueAtFirstFalse = trueShown.current
+      confirm = setTimeout(() => {
+        confirm = null
+        void ask().then(({ n: n2, answer: second }) => {
+          if (!live || second === null || !freshAnswer(n2)) return
+          if (second === false && cliShown.current !== false && trueShown.current !== trueAtFirstFalse) {
+            startConfirm()
+            return
+          }
+          showCli(second)
+        })
+      }, CLI_CONFIRM_MS)
+    }
+    const poll = async (): Promise<void> => {
+      const { n, answer: first } = await ask()
+      if (!live || first === null || !freshAnswer(n)) return
+      if (first || cliShown.current === false) {
+        // Found, or not found again while red: nothing to confirm.
+        cancelConfirm()
+        showCli(first)
+        return
+      }
+      // Not found, not yet settled.
+      startConfirm()
+    }
+    void poll()
     const interval = setInterval(() => {
-      window.electronAPI.cli.check().then(setCliAvailable)
-    }, 30000)
-    return () => clearInterval(interval)
-  }, [claudeOff])
+      if (heard) silent = 0
+      else if (++silent >= 2) setCliResting(true)
+      heard = false
+      void poll()
+    }, CLI_POLL_MS)
+    return () => {
+      live = false
+      cancelConfirm()
+      clearInterval(interval)
+    }
+  }, [claudeOff, showCli, freshAnswer])
 
   // Update availability: check on mount, then re-check on a 30-min interval and
   // when the window regains focus (debounced to <=1/5min). Without this the
@@ -212,18 +338,38 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
       {/* Runtime band */}
       <div className="flex items-center gap-3 shrink-0">
         {!claudeOff && (
-          <button
-            className="flex items-center gap-1.5 focus-ring rounded"
-            title={cliAvailable ? 'Claude CLI available' : cliAvailable === false ? 'Claude CLI not found -- click for help' : 'Checking CLI...'}
-            onClick={() => { if (cliAvailable === false) setShowCliHelp(true) }}
-            data-testid="bottom-bar-cli"
-          >
-            <span
-              className="w-1.5 h-1.5 rounded-full"
-              style={{ background: cliAvailable == null ? 'var(--text-muted)' : cliAvailable ? 'var(--status-success)' : 'var(--status-danger)' }}
-            />
-            <span className={cliAvailable === false ? 'text-red' : ''}>CLI</span>
-          </button>
+          <>
+            <button
+              className="flex items-center gap-1.5 focus-ring rounded"
+              title={cliAvailable ? 'Claude CLI available' : cliAvailable === false ? 'Claude CLI not found -- click for help' : 'Checking CLI'}
+              // The state in the name in all three (the visible word stays CLI),
+              // busy while Checking, and not actionable unless red; still
+              // focusable, so the name and the tooltip reach a keyboard.
+              aria-label={cliAvailable == null ? 'Checking CLI' : cliAvailable ? 'Claude CLI available' : 'Claude CLI not found'}
+              aria-busy={cliAvailable == null ? true : undefined}
+              aria-disabled={cliAvailable !== false}
+              onClick={() => { if (cliAvailable === false) setShowCliHelp(true) }}
+              data-testid="bottom-bar-cli"
+              data-cli-state={cliAvailable == null ? 'checking' : cliAvailable ? 'found' : 'missing'}
+            >
+              {/* Checking: the grey dot the app draws for "not known yet" (a
+                  ring is its "off"), on the Machines host-check beat
+                  (styles.css .rr-host-check; still under reduced motion, at
+                  rest without focus, paused while the window is hidden, and
+                  at rest after two polls with no answer). Found and not found:
+                  the solid dots. */}
+              <span
+                className={cliAvailable == null && !cliResting ? 'rr-host-check w-1.5 h-1.5 rounded-full' : 'w-1.5 h-1.5 rounded-full'}
+                style={{ background: cliAvailable == null ? 'var(--text-muted)' : cliAvailable ? 'var(--status-success)' : 'var(--status-danger)' }}
+                data-testid="bottom-bar-cli-dot"
+              />
+              <span className={cliAvailable === false ? 'text-red' : ''}>CLI</span>
+            </button>
+            {/* A settled not-found, said once to a screen reader (the one moment
+                the user must act); empty otherwise, and out of sight: nothing
+                else is written on the bar. */}
+            <span className="sr-only" role="status" data-testid="bottom-bar-cli-status">{cliAvailable === false ? 'Claude CLI not found' : ''}</span>
+          </>
         )}
         <span title={`Built: ${__BUILD_TIME__}`} className="tabular-nums" style={{ color: 'var(--text-muted)' }}>v{__APP_VERSION__}</span>
         {channel === 'beta' && (

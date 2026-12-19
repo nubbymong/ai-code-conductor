@@ -7,8 +7,10 @@
 // eight changes), drawn from the owner's seed (ten Claude Code profiles and
 // a Codex registry account, tests/unit/renderer/fixtures/accounts-page-
 // seeds.ts) with fake actions:
-//  - the provider context a beta.31 tile press saved: a token names it and
-//    clears it;
+//  - the harness chips (2.1.3-beta.40), Claude and Codex, after the views,
+//    while the page holds accounts of both: one assistant's accounts at a
+//    time, a press on the pressed one lists both; the context a beta.31 tile
+//    press saved shows as the pressed chip;
 //  - the contexts: Availability (with Hide in use), All, a saved view;
 //  - an account whose only session has no tab here (kept on a machine): In
 //    use on the band and the pill, out under Hide in use, and its figure is
@@ -22,6 +24,8 @@
 //    accounts, a failed list, the foot, macOS's one account, one account.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { AccountsPage, resetAccountsPageMemory } from '../../../src/renderer/components/accounts/AccountsPage'
@@ -30,6 +34,7 @@ import type { AccountRunningSession, AccountView as SavedView } from '../../../s
 import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 import { WAITING_FIRST_LINE } from '../../../src/renderer/components/accounts/usage-parts'
+import { changelog } from '../../../src/renderer/changelog'
 import { DAY, NOW, emptySeed, firstSeed, loadErrorSeed, ownerSeed, pid, profileKey, registryKey, rid, type Seed } from './fixtures/accounts-page-seeds'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -119,18 +124,195 @@ function merged(s: Seed, more: Record<string, AccountRunningSession[]> = {}): Ma
   return out
 }
 
-describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32)', () => {
-  it('a provider context saved by a beta.31 tile press: only its cards, a token names it, its x clears it', async () => {
+describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32, its chips came in 2.1.3-beta.40)', () => {
+  it('a provider context saved by a beta.31 tile press: only its cards, its chip pressed and no token; a press on it clears it', async () => {
     const actions = fakeActions()
     await draw(seed({ context: { kind: 'availability', providerId: 'codex' } }), actions)
     expect(one('accounts-overview')).toBeNull()
-    expect(one('accounts-provider-token')?.textContent).toContain('Codex')
+    expect(one('accounts-provider-token')).toBeNull()
+    expect(one('accounts-harness-filter-codex')?.getAttribute('aria-pressed')).toBe('true')
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('false')
     expect(lines().length).toBeGreaterThan(0)
     expect(lines().every((l) => l.dataset.accountKey!.startsWith('codex:'))).toBe(true)
-    await click(one('accounts-provider-token-clear'))
+    await click(one('accounts-harness-filter-codex'))
     expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability' })
-    expect(one('accounts-provider-token')).toBeNull()
+    expect(one('accounts-harness-filter-codex')?.getAttribute('aria-pressed')).toBe('false')
     expect(lines().some((l) => l.dataset.accountKey!.startsWith('claude:'))).toBe(true)
+  })
+
+  it('while the page holds both assistants: a Claude chip and a Codex chip in their own group, after the views and outside the scrolling row', async () => {
+    await draw(seed())
+    const group = document.querySelector<HTMLElement>('[role="group"][aria-label="Assistant"]')
+    expect(group).not.toBeNull()
+    const chips = all('accounts-harness-filter-claude').concat(all('accounts-harness-filter-codex'))
+    expect(chips).toHaveLength(2)
+    for (const chip of chips) {
+      expect(group!.contains(chip)).toBe(true)
+      expect(one('accounts-contexts-row')!.contains(chip)).toBe(false)
+      expect(chip.getAttribute('aria-pressed')).toBe('false')
+      // The logo, then the word: the chip is its assistant's name, no sentence.
+      expect(one('accounts-harness', chip)).not.toBeNull()
+      expect(chip.title).toBe('')
+    }
+    expect(chips.map((c) => c.textContent)).toEqual(['Claude', 'Codex'])
+    expect(lines().some((l) => l.dataset.accountKey!.startsWith('claude:'))).toBe(true)
+    // After the views: the group follows the contexts' row in the page, and a
+    // hairline of its own sets it apart, a second choice and not another view.
+    expect(one('accounts-contexts-row')!.compareDocumentPosition(group!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const divider = one('accounts-harness-divider')
+    expect(divider).not.toBeNull()
+    expect(divider!.getAttribute('aria-hidden')).toBe('true')
+    expect(divider!.style.background).toBe('var(--border-subtle)')
+    expect(divider!.compareDocumentPosition(group!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(one('accounts-contexts-row')!.compareDocumentPosition(divider!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('the Claude chip lists only Claude Code\'s accounts and is saved with the context; All keeps it; Add account opens on the assistant chosen', async () => {
+    const actions = fakeActions()
+    await draw(seed(), actions)
+    await click(one('accounts-harness-filter-claude'))
+    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability', providerId: 'claude' })
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
+    expect(lines().length).toBeGreaterThan(0)
+    expect(lines().every((l) => l.dataset.accountKey!.startsWith('claude:'))).toBe(true)
+    await click(one('accounts-context-all'))
+    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'all', providerId: 'claude' })
+    expect(lines().every((l) => l.dataset.accountKey!.startsWith('claude:'))).toBe(true)
+    await click(one('accounts-add'))
+    expect(one('accounts-add-provider-claude')?.getAttribute('aria-checked')).toBe('true')
+    // Pressing the other chip moves the filter, and Add account follows it.
+    await click(one('accounts-harness-filter-codex'))
+    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'all', providerId: 'codex' })
+    expect(lines().every((l) => l.dataset.accountKey!.startsWith('codex:'))).toBe(true)
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('Add account opens with the pressed assistant chosen', async () => {
+    await draw(seed())
+    await click(one('accounts-harness-filter-codex'))
+    await click(one('accounts-add'))
+    expect(one('accounts-add-provider-codex')?.getAttribute('aria-checked')).toBe('true')
+    expect(one('accounts-add-provider-claude')?.getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('no chips while one assistant holds every account', async () => {
+    await draw({ ...firstSeed(), initialOpen: null })
+    expect(lines().length).toBeGreaterThan(0)
+    expect(one('accounts-harness-filter-claude')).toBeNull()
+    expect(one('accounts-harness-filter-codex')).toBeNull()
+    expect(document.querySelector('[role="group"][aria-label="Assistant"]')).toBeNull()
+  })
+
+  it('an assistant saved as the filter that holds no account keeps its chip, pressed, so it can be let go; the list says No account matches', async () => {
+    const actions = fakeActions()
+    const s = seed({ context: { kind: 'availability', providerId: 'codex' } })
+    // Build, the one registry account in use, archived: nothing of that assistant is left to list.
+    const accounts = s.accounts!.accounts.map((a) => (a.id === rid(1) ? { ...a, lifecycle: 'archived' as const, archivedAt: NOW - DAY, isProviderDefault: false } : a))
+    await draw({ ...s, accounts: { ...s.accounts!, accounts } }, actions)
+    expect(lines()).toHaveLength(0)
+    expect(one('accounts-harness-filter-codex')?.getAttribute('aria-pressed')).toBe('true')
+    expect(one('accounts-harness-filter-claude')).not.toBeNull()
+    expect(one('accounts-context-empty')?.textContent).toBe('No account matches')
+    await click(one('accounts-harness-filter-codex'))
+    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability' })
+    expect(lines().length).toBeGreaterThan(0)
+    // Let go, that assistant is switched on and holds nothing: no chip for it,
+    // so no chip for either, and no group. An assistant needs an account to
+    // have a chip (the rule's own case: the first-seed case above has the
+    // other assistant switched off, which this does not).
+    expect(one('accounts-harness-filter-codex')).toBeNull()
+    expect(one('accounts-harness-filter-claude')).toBeNull()
+    expect(document.querySelector('[role="group"][aria-label="Assistant"]')).toBeNull()
+  })
+
+  it('letting go of the pressed chip of an assistant that holds nothing, with the keyboard, leaves the focus in the row (the chip goes with its group)', async () => {
+    const s = seed({ context: { kind: 'availability', providerId: 'codex' } })
+    const accounts = s.accounts!.accounts.map((a) => (a.id === rid(1) ? { ...a, lifecycle: 'archived' as const, archivedAt: NOW - DAY, isProviderDefault: false } : a))
+    await draw({ ...s, accounts: { ...s.accounts!, accounts } })
+    const chip = one('accounts-harness-filter-codex')!
+    chip.focus()
+    expect(document.activeElement).toBe(chip)
+    await click(chip)
+    expect(one('accounts-harness-filter-codex')).toBeNull()
+    // Not the window's body: the next Tab goes on from the row.
+    expect(document.activeElement).toBe(one('accounts-new-view'))
+  })
+
+  it('a press that leaves the group in place leaves the focus where it was', async () => {
+    await draw(seed())
+    const chip = one('accounts-harness-filter-claude')!
+    chip.focus()
+    await click(chip)
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
+    expect(document.activeElement).toBe(one('accounts-harness-filter-claude'))
+  })
+
+  it('an account added for the other assistant while a chip is pressed is listed: the chip is let go; one added for the pressed assistant keeps it', async () => {
+    // As the real actions answer a Claude Code profile: the account is made (onAdded) as the add answers.
+    const actions = fakeActions({ addWith: vi.fn(async (_p, _c, onAdded) => { onAdded?.(); return null }) })
+    await draw(seed(), actions)
+    await click(one('accounts-harness-filter-claude'))
+    expect(lines().every((l) => l.dataset.accountKey!.startsWith('claude:'))).toBe(true)
+    const calls = (actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length
+    // Add account for the pressed assistant: the filter stays.
+    await click(one('accounts-add'))
+    await click(one('accounts-add-sign-in'))
+    expect(actions.addWith).toHaveBeenLastCalledWith('claude', expect.anything(), expect.any(Function))
+    expect((actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls)
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
+    // For the other assistant: the chip is let go before the bar closes, so the new card is not hidden by it.
+    await click(one('accounts-add'))
+    await click(one('accounts-add-provider-codex'))
+    await click(one('accounts-add-sign-in'))
+    expect(actions.addWith).toHaveBeenLastCalledWith('codex', expect.anything(), expect.any(Function))
+    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability' })
+    expect(one('accounts-bar-host')).toBeNull()
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('false')
+    expect(lines().some((l) => l.dataset.accountKey!.startsWith('codex:'))).toBe(true)
+  })
+
+  it('an account that could not be added leaves the chip pressed and the bar open', async () => {
+    const actions = fakeActions({ addWith: vi.fn(async () => 'Could not add') })
+    await draw(seed(), actions)
+    await click(one('accounts-harness-filter-claude'))
+    const calls = (actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length
+    await click(one('accounts-add'))
+    await click(one('accounts-add-provider-codex'))
+    await click(one('accounts-add-sign-in'))
+    expect(actions.addWith).toHaveBeenCalledWith('codex', expect.anything(), expect.any(Function))
+    expect((actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls)
+    expect(one('accounts-bar-host')).not.toBeNull()
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('an add that answers before its account is there (a sign-in opened) keeps the chip and closes the bar; the chip goes when the account is found', async () => {
+    const actions = fakeActions()
+    await draw(seed(), actions)
+    await click(one('accounts-harness-filter-claude'))
+    const calls = (actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length
+    await click(one('accounts-add'))
+    await click(one('accounts-add-provider-codex'))
+    await click(one('accounts-add-sign-in'))
+    expect(actions.addWith).toHaveBeenCalledWith('codex', expect.anything(), expect.any(Function))
+    // The bar is closed (the add answered null) and nothing was added yet: the chip is as it was.
+    expect(one('accounts-bar-host')).toBeNull()
+    expect((actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls)
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
+    // The account is found: the step the page handed over lets the chip go.
+    const added = (actions.addWith as ReturnType<typeof vi.fn>).mock.calls.at(-1)![2] as () => void
+    await act(async () => { added() })
+    expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability' })
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('false')
+    // An add for the pressed assistant never lets it go.
+    await click(one('accounts-harness-filter-claude'))
+    const again = (actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length
+    await click(one('accounts-add'))
+    await click(one('accounts-add-sign-in'))
+    const own = (actions.addWith as ReturnType<typeof vi.fn>).mock.calls.at(-1)!
+    expect(own[0]).toBe('claude')
+    await act(async () => { (own[2] as () => void)() })
+    expect((actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length).toBe(again)
+    expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
   })
 })
 
@@ -264,7 +446,7 @@ describe('the right bar: three modes in one bar', () => {
     await click(one('accounts-add-throwaway'))
     expect(one('accounts-add-throwaway-date')).not.toBeNull()
     await click(one('accounts-add-sign-in'))
-    expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: 'Spare', throwaway: true }))
+    expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: 'Spare', throwaway: true }), expect.any(Function))
     expect((actions.addWith as ReturnType<typeof vi.fn>).mock.calls[0][1].nameIsDefault).toBeUndefined()
     expect(one('accounts-bar-host')).toBeNull()
   })
@@ -275,7 +457,7 @@ describe('the right bar: three modes in one bar', () => {
     await click(one('accounts-add'))
     const suggested = (one('accounts-add-name') as HTMLInputElement).value
     await click(one('accounts-add-sign-in'))
-    expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: suggested, nameIsDefault: true }))
+    expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: suggested, nameIsDefault: true }), expect.any(Function))
   })
 
   it('another provider re-suggests the name only while the field still holds the last suggestion; a typed name stays', async () => {
@@ -707,5 +889,31 @@ describe('what the page kept from the ledger', () => {
     expect(one('accounts-bar-host')?.dataset.mode).toBe('details')
     expect(lines()[0].dataset.selected).toBe('true')
     expect(one('accounts-band-note')).toBeNull()
+  })
+})
+
+// 2.1.3-beta.40: the surfaces a user reads say what the card and the contexts
+// now show (the changelog is the one CI guards; the Feature Guide and the user
+// guide drift unless held).
+describe('the surfaces say the named harness pill and the harness chips', () => {
+  const read = (file: string) => fs.readFileSync(path.resolve(__dirname, '../../../', file), 'utf8').replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
+
+  it('the Feature Guide: the chips after the views, then the pill, then the card\'s name with its role, whole', () => {
+    const k = read('src/shared/app-knowledge.ts')
+    expect(k).toContain('and Delete view, in its editor, removes it. While the page holds accounts of both assistants, two chips after the views, Claude and Codex, list only that assistant\'s accounts; press the pressed one again for both. A card leads with its harness pill: the assistant\'s logo and its name, Claude or Codex. A card has the account\'s name with its role (Primary, or a provider\'s Default), its sessions,')
+  })
+
+  it('the user guide: the assistant in the card\'s harness pill, and the chips', () => {
+    const g = read('docs/USER_GUIDE.md')
+    expect(g).toContain('shows every account as a card: its assistant, **Claude** or **Codex**, in its harness pill, one pie of its week')
+    expect(g).toContain('while you have accounts of both assistants, two chips after the views, **Claude** and **Codex**, list only that assistant\'s (press the pressed one again for both).')
+  })
+
+  it('the 2.1.3-beta.40 entry of What\'s New says both, as one improvement', () => {
+    const entry = changelog.find((e) => e.version === '2.1.3-beta.40')!
+    const line = entry.changes.filter((c) => c.description.includes('harness pill now names its assistant'))
+    expect(line).toHaveLength(1)
+    expect(line[0].type).toBe('improvement')
+    expect(line[0].description).toContain('two chips after the views, Claude and Codex, list only that assistant\'s accounts; press the pressed one again for both.')
   })
 })

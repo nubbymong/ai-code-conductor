@@ -75,10 +75,6 @@ export type PasteKeyResult =
   /** Nothing was pasted, or the picture is at the prompt and was not sent:
    *  `note` is the paste hint's line. */
   | { outcome: 'not-pasted'; reason: PasteNotPastedReason; note: string }
-  /** A tab on the old SSH path (ADR-032 decision 9): main saved the picture
-   *  in the shared screenshots folder; the renderer types today's request
-   *  naming that file for the host fetch tool (never its path). */
-  | { outcome: 'fetch'; filename: string }
 
 /** What Snap's capture answers once it has a picture (plan 2.1.5): a token
  *  for the picture main keeps, never its path. The renderer then reports the

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
  * Ctrl+Tab / Ctrl+Shift+Tab / Ctrl+1-9 cycle the WHOLE main strip — session
- * tabs AND open page tabs (Tokenomics, Logs, …) — in the order the TabBar
- * renders them: sessions first, then page tabs. Proves the unified-tab
- * navigation, not sessions-only cycling.
+ * tabs AND the page tabs (a pinned page, the page tab) — in the order the
+ * TabBar draws them: sessions first, then the pinned pages, then the page tab
+ * (tabs() of page-tabs.ts). Proves the unified-tab navigation, not
+ * sessions-only cycling. Ctrl+W closes the page on screen.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React, { useState } from 'react'
@@ -15,8 +16,10 @@ import type { ViewType } from '../../../src/renderer/types/views'
 
 // Onboarding gate: keep it not-due so the shortcut handler doesn't early-return.
 vi.mock('../../../src/renderer/onboarding/gate', () => ({ deriveOnboarding: () => ({ due: false, steps: [] }) }))
+// A session tab's Ctrl+W asks to close it (the End-vs-Leave-running choice); only that it asked is read here.
+const { requestCloseSession } = vi.hoisted(() => ({ requestCloseSession: vi.fn() }))
+vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ requestCloseSession }))
 // Alt+V path pulls image transfer; unused here, mock so imports stay light.
-vi.mock('../../../src/renderer/utils/imageTransfer', () => ({ sendFetchRequestFor: vi.fn() }))
 
 const { useKeyboardShortcuts } = await import('../../../src/renderer/hooks/useKeyboardShortcuts')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -33,11 +36,12 @@ function makeSession(id: string): Session {
 // the test can read where each keystroke landed. setView actually updates state
 // so the next keystroke sees the new view (the effect rebinds on view change).
 let currentView: ViewType = 'sessions'
+const closePageTab = vi.fn()
 function Host({ openPageTabs }: { openPageTabs: ViewType[] }) {
   const [view, setView] = useState<ViewType>('sessions')
   currentView = view
   const activeSessionId = useSessionStore((s) => s.activeSessionId)
-  useKeyboardShortcuts(activeSessionId, () => {}, setView, view, openPageTabs, () => {})
+  useKeyboardShortcuts(activeSessionId, () => {}, setView, view, openPageTabs as never, closePageTab)
   return null
 }
 
@@ -46,12 +50,14 @@ let root: Root
 
 beforeEach(() => {
   currentView = 'sessions'
+  closePageTab.mockClear()
   useSessionStore.setState({ sessions: [makeSession('s1'), makeSession('s2')], activeSessionId: 's1', renamingSessionId: null })
   useSettingsStore.setState({ settings: { keyboardShortcuts: DEFAULT_SHORTCUTS } as any })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  act(() => { root.render(<Host openPageTabs={['tokenomics']} />) })
+  // A pinned page and the page tab.
+  act(() => { root.render(<Host openPageTabs={['insights', 'tokenomics']} />) })
 })
 
 afterEach(() => {
@@ -67,14 +73,16 @@ function press(key: string, mods: { ctrl?: boolean; shift?: boolean } = {}) {
 const activeTab = () => (currentView === 'sessions' ? `session:${useSessionStore.getState().activeSessionId}` : `page:${currentView}`)
 
 describe('unified tab keyboard cycling', () => {
-  it('Ctrl+Tab cycles sessions then page tabs, and wraps', () => {
+  it('Ctrl+Tab cycles sessions, then the pinned page, then the page tab, and wraps', () => {
     expect(activeTab()).toBe('session:s1')
     press('Tab')
     expect(activeTab()).toBe('session:s2')
     press('Tab')
+    expect(activeTab()).toBe('page:insights')
+    press('Tab')
     expect(activeTab()).toBe('page:tokenomics')
     press('Tab')
-    expect(activeTab()).toBe('session:s1') // wrapped past the last page tab
+    expect(activeTab()).toBe('session:s1') // wrapped past the page tab
   })
 
   it('Ctrl+Shift+Tab cycles backwards into the page tab', () => {
@@ -83,9 +91,26 @@ describe('unified tab keyboard cycling', () => {
     expect(activeTab()).toBe('page:tokenomics') // one step back from the first tab
   })
 
-  it('Ctrl+3 jumps to the third tab (the page tab)', () => {
+  it('Ctrl+3 jumps to the third tab (the pinned page), Ctrl+4 to the fourth (the page tab)', () => {
     press('3')
+    expect(activeTab()).toBe('page:insights')
+    press('4')
     expect(activeTab()).toBe('page:tokenomics')
+  })
+
+  it('Ctrl+W on the page tab closes that page, and on a session tab closes no page', () => {
+    press('w')
+    expect(closePageTab).not.toHaveBeenCalled()
+    expect(requestCloseSession).toHaveBeenCalledWith('s1')
+    press('4')
+    expect(activeTab()).toBe('page:tokenomics')
+    press('w')
+    expect(closePageTab).toHaveBeenCalledTimes(1)
+    expect(closePageTab).toHaveBeenCalledWith('tokenomics')
+    // On a pinned page it closes that one.
+    press('3')
+    press('w')
+    expect(closePageTab).toHaveBeenLastCalledWith('insights')
   })
 })
 

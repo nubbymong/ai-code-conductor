@@ -33,7 +33,7 @@
  * once the tab let go of a session kept until it is ended, which runs on):
  * the app's hook state for the tab's id goes (`ended`), as a held session's
  * on this computer does, so a Restart, which reuses the tab's id, starts
- * with an empty Hooks feed and its overflow and lost-event notices armed.
+ * as a tab nothing was heard from, with its lost-event line armed.
  *
  * This file imports nothing of Electron: the app's side comes in as
  * RemoteSignalDeps (ipc/remote-machines-handlers.ts gives it).
@@ -50,9 +50,15 @@ import { keepFields } from './session-files'
 export interface RemoteSignalDeps {
   /** The app serves its tools now: the built-in tools are on and their server is started. */
   toolsServed(): boolean
-  /** One status line for the tab `appPtyId` (statusline-watcher.ts
+  /** One status line for the tab `appPtyId` (session-signals/helper-status.ts
    *  dispatchHelperStatus: the sanitiser's bounds, then deliverStatus). */
   status(appPtyId: string, line: RemoteStatusLine): void
+  /** A connection of the tab's that passes on its hook events is there, before
+   *  the first of them (session-signals/hooks.ts beginHelperHooks). */
+  began?(appPtyId: string): void
+  /** The tab (closed, restarted, or the app quitting) let go of a session that
+   *  runs on: its hook events come no more, until a start attaches again. */
+  letGo?(appPtyId: string): void
   /** One hook event of the tab (session-signals/hooks.ts helperHookEvent, its
    *  transcript path kept from the binder). */
   event(appPtyId: string, e: HookEventFrame): void
@@ -61,7 +67,7 @@ export interface RemoteSignalDeps {
    *  False when it was refused: the link is closed then. */
   serve(appPtyId: string, provider: ProviderId, link: HelperToolLink): boolean
   /** 2.1.3-beta.19 section 3: the account one start of
-   *  the tab read on its host, launch or attach (statusline-watcher.ts
+   *  the tab read on its host, launch or attach (session-signals/helper-status.ts
    *  setHelperAccount: the label through the display gate), and `usage`, the
    *  source of the weekly bars and extra usage: the provider package's
    *  (ProviderRemoteLaunch.accountUsage, this computer's own usage read of
@@ -70,15 +76,15 @@ export interface RemoteSignalDeps {
   account?(appPtyId: string, read: HostAccountRead, usage: RemoteAccountUsage | undefined): void
   /** Whether this start of the tab launched its session or attached to one
    *  kept for it, on the machine `machineId` (its did), once its holder
-   *  answered (owner, 12 Dec 2026; statusline-watcher.ts noteHelperStart:
+   *  answered (owner, 12 Dec 2026; session-signals/helper-status.ts noteHelperStart:
    *  which account the tab's usage is filed under). Absent: not told. */
   started?(appPtyId: string, kind: 'launch' | 'attach', machineId: string): void
   /** The tab's session is over and its holder ended: its hook state goes
-   *  (session-signals/hooks.ts endHelperHooks: its feed ring, and its overflow
-   *  and lost-event marks). Once per run, before a Restart's run starts.
+   *  (session-signals/hooks.ts endHelperHooks: the mark that an event was
+   *  heard from it, and its lost-event mark). Once per run, before a Restart's run starts.
    *  `runsOn`: the tab only let go of a session kept until it is ended (its
    *  link stayed down, or another connection took it), whose holder runs on
-   *  there and which a Restart attaches to again; absent or false: its
+   *  there and which its Reconnect attaches to again; absent or false: its
    *  holder ended. */
   ended(appPtyId: string, runsOn?: boolean): void
 }
@@ -174,6 +180,7 @@ export class RemoteSignals {
   /** A connection of the tab's (its launch's or one that attached again). */
   connected(conn: HolderConnection): void {
     const { appPtyId, deps } = this.o
+    if (this.asks.hooks) deps.began?.(appPtyId)
     // The connection reports each only when it acked its capability (connection.ts).
     conn.on('status', (s) => {
       if (s.seq <= this.lastStatus) return

@@ -11,7 +11,8 @@
 # once it listens: run-matrix.cjs starts the app only after that line.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File watch-starts.ps1 -Out <file> [-DurationSec 40]
-#   lines: { kind: 'header', source, armedAt } then { kind: 'start', t, pid, ppid, name } per process
+#   lines: { kind: 'header', source, armedAt } then { kind: 'start', t, pid, ppid, name } per process,
+#          and { kind: 'tick', t } every 10 s
 param(
   [Parameter(Mandatory = $true)][string]$Out,
   [int]$DurationSec = 40
@@ -37,9 +38,12 @@ Emit (@{ kind = 'header'; source = $source; armedAt = (Now) } | ConvertTo-Json -
 Write-Output "armed $source"
 
 $until = (Now) + $DurationSec * 1000
+# A tick every 10 s: the report reads when the watcher was last heard, so a watcher that died early is not taken for a quiet one.
+$nextTick = (Now) + 10000
 try {
   while ((Now) -lt $until) {
     $e = Wait-Event -SourceIdentifier $id -Timeout 1
+    if ((Now) -ge $nextTick) { Emit (@{ kind = 'tick'; t = (Now) } | ConvertTo-Json -Compress); $nextTick = (Now) + 10000 }
     while ($e) {
       $n = $e.SourceEventArgs.NewEvent
       if ($source -eq 'Win32_ProcessStartTrace') {

@@ -8,6 +8,7 @@ import { upgradeMoveDue } from '../stores/upgradeMoveStore'
 import { WhatsNewV2Step } from './WhatsNewV2Step'
 import { WelcomeStep } from './WelcomeStep'
 import { CommandBarStep } from './CommandBarStep'
+import { StatusesStep } from './StatusesStep'
 import { FindClaudeStep } from './FindClaudeStep'
 import { CompatibilityStep } from './CompatibilityStep'
 import { AccountsStep } from './AccountsStep'
@@ -105,6 +106,18 @@ export function notesRunEndHint(codexQuestionNext: boolean): string {
     : 'Your settings carried over.'
 }
 
+/**
+ * The notes page's hint when the pages that follow it are only the settings this release added (a notes run: whatsNewOnly).
+ * The same rule as the end hint (O3): "and nothing else" is true only when the one-time Codex question, which comes after the
+ * run, is not still to come. Since 2.1.3-beta.40 the Title bar statuses page follows the notes of nearly every upgrade, so this
+ * is the hint most upgraders read, and the Codex question with it.
+ */
+export function notesRunSettingsHint(codexQuestionNext: boolean): string {
+  return codexQuestionNext
+    ? 'Next: the settings this release added, then one question about Codex.'
+    : 'Next: the settings this release added, and nothing else.'
+}
+
 /** #463: one predicate, used straight and negated, so the upgrade and
  *  fresh What's-New steps can never both apply. lastSeenVersion is stamped
  *  by settleOnboardingFinish (markWhatsNewSeen) at the end of EVERY run —
@@ -168,7 +181,7 @@ const PAGES: BuiltStep[] = [
             : run.nextId === 'machinesMove'
               ? 'Next: Machines.'
               : run.whatsNewOnly
-              ? "Next: the settings this release added, and nothing else."
+              ? notesRunSettingsHint(!codexAnswered(useSettingsStore.getState().settings))
               : 'The next pages set these up, one at a time.'
         }
       />
@@ -215,6 +228,14 @@ const PAGES: BuiltStep[] = [
     id: 'commandBar',
     phase: 0,
     render: (nav, _ctx, _done, run) => <CommandBarStep onNext={nav.onNext} onBack={run.whatsNewOnly ? undefined : nav.onBack} />,
+  },
+  // Title bar statuses (2.1.3-beta.40, STAT40 PR 3): the bar's one choice, asked once, here. New since 2.1.3-beta.40, so an
+  // upgrader's notes run shows it right after the notes (and the command bar page, for one from before that); a new
+  // install meets it in the full flow. Back as the command bar page's: not in a notes run.
+  {
+    id: 'statuses',
+    phase: 0,
+    render: (nav, _ctx, _done, run) => <StatusesStep onNext={nav.onNext} onBack={run.whatsNewOnly ? undefined : nav.onBack} isLast={run.isLast} />,
   },
   // Claude Code's own pages (find it, check its version, its accounts, its
   // status line) follow the assistants choice: a Codex-only run skips them.

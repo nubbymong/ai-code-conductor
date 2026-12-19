@@ -10,10 +10,6 @@
 //    is one word, exactly the name (real shells, off Windows);
 //  - a direct start on Windows (buildClaudeDirectLaunch): its own argument,
 //    exactly the name;
-//  - a legacy SSH line (sshSessionNameFlag): a single-quoted word the host's
-//    sh-family shell reads back exactly, bare and inside the tmux wrapper's
-//    quoted command; a double-quoted value cmd.exe reads as text on a Windows
-//    host;
 //  - the session helper's launch (remoteSessionNameArgs): arguments, exactly
 //    the name on a POSIX host, its Windows form on a Windows host.
 // Each with hostile names: spaces, quotes, apostrophes, accents, shell and
@@ -31,11 +27,10 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
   return { ...actual, findOnWindowsPath: (...a: Parameters<typeof actual.findOnWindowsPath>) => (a[0].length === 1 && a[0][0] === 'node.exe' ? 'C:\\nodejs\\node.exe' : actual.findOnWindowsPath(...a)) }
 })
 
-import { SESSION_NAME_ENV, launchSessionName, remoteSessionNameArgs, sessionNameEnvValue, sessionNameRef, sshSessionNameFlag } from '../../../src/main/session-name-launch'
+import { SESSION_NAME_ENV, launchSessionName, remoteSessionNameArgs, sessionNameEnvValue, sessionNameRef } from '../../../src/main/session-name-launch'
 import { buildClaudeLaunchCommand, quoteArgForShell } from '../../../src/main/spawn-claude-command'
 import { buildClaudeDirectLaunch } from '../../../src/main/claude-direct-launch'
 import { buildClaudeLocalSpawn } from '../../../src/main/providers/claude/spawn'
-import { buildTmuxLaunchCommand } from '../../../src/main/ssh-tmux'
 import { cleanSessionName, sessionNameForWindowsShell } from '../../../src/shared/session-name'
 
 const BS = String.fromCharCode(92)
@@ -140,71 +135,6 @@ function cmdSyntaxIn(line: string): string[] {
 }
 
 // ---- a sh-family shell, as far as these lines go -------------------------
-
-/** One shell word of `line` from `i`: single quotes, double quotes (with `$`
- *  forbidden inside, which no line here expands there but the local
- *  reference), backslash escapes and plain characters, up to a blank or an
- *  operator. Returns the word and where it ended. */
-function shWord(line: string, i: number, env: Record<string, string> = {}): { word: string; end: number } {
-  let word = ''
-  while (i < line.length && !' \t\n;&|<>()'.includes(line[i])) {
-    const c = line[i]
-    if (c === "'") {
-      const close = line.indexOf("'", i + 1)
-      if (close < 0) throw new Error(`an unterminated single quote at ${i}`)
-      word += line.slice(i + 1, close)
-      i = close + 1
-    } else if (c === '"') {
-      i++
-      while (line[i] !== '"') {
-        if (i >= line.length) throw new Error('an unterminated double quote')
-        if (line[i] === BS && '$`"\\\n'.includes(line[i + 1])) { word += line[i + 1]; i += 2; continue }
-        if (line[i] === '`') throw new Error(`a command substitution at ${i}`)
-        // The one command substitution a name's SSH word holds (review
-        // finding 7): printf of octal escapes only, its bytes as UTF-8.
-        const printf = /^\$\(printf ((?:\\\\[0-7]{3})+)\)/.exec(line.slice(i))
-        if (printf) {
-          word += Buffer.from(printf[1].match(/[0-7]{3}/g)!.map((o) => parseInt(o, 8))).toString('utf8')
-          i += printf[0].length
-          continue
-        }
-        if (line[i] === '$') {
-          const m = /^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/.exec(line.slice(i))
-          if (!m) throw new Error(`an expansion at ${i}`)
-          word += env[m[1] ?? m[2]] ?? ''
-          i += m[0].length
-          continue
-        }
-        word += line[i]
-        i++
-      }
-      i++
-    } else if (c === BS) {
-      word += line[i + 1]
-      i += 2
-    } else if (c === '$' || c === '`') {
-      throw new Error(`an unquoted expansion at ${i}`)
-    } else {
-      word += c
-      i++
-    }
-  }
-  return { word, end: i }
-}
-
-/** The words of a simple command line; throws at an operator. */
-function shWords(line: string, env: Record<string, string> = {}): string[] {
-  const out: string[] = []
-  let i = 0
-  while (i < line.length) {
-    if (' \t'.includes(line[i])) { i++; continue }
-    if (';&|<>()\n'.includes(line[i])) throw new Error(`an operator ${JSON.stringify(line[i])} at ${i} of ${line}`)
-    const { word, end } = shWord(line, i, env)
-    out.push(word)
-    i = end
-  }
-  return out
-}
 
 const after = (words: string[], flag: string): string | undefined => {
   const at = words.indexOf(flag)
@@ -324,6 +254,13 @@ describe('a line typed into this computer\'s shell: the name rides the session\'
     expect(sessionNameEnvValue(BS, true)).toBeNull()
   })
 
+  // Mutation to prove this can fail: write the value with no look at the program.
+  it('an exclamation mark: as written for an .exe, U+FF01 for any other launcher and for one not known', () => {
+    expect(sessionNameEnvValue('done! 5%', true, EXE)).toBe('"done! 5％"')
+    for (const program of [CMD, CMD.replace(/cmd$/, 'bat'), 'claude', 'node', undefined]) expect(sessionNameEnvValue('done! 5%', true, program), String(program)).toBe('"done！ 5％"')
+    for (const program of [EXE, CMD, undefined]) expect(sessionNameEnvValue('done! 5%', false, program)).toBe('done! 5%')
+  })
+
   it('the resume list hands the value on to an npm launcher unchanged and unrefused', () => {
     const require = createRequire(import.meta.url)
     const picker = require('../../../scripts/resume-picker.js') as {
@@ -379,93 +316,6 @@ describe('buildClaudeLocalSpawn: an inherited value reaches no session', () => {
   })
 })
 
-describe('a legacy SSH line: the name quoted for the host\'s shell', () => {
-  const SID = 'sshname0000000000000001'
-  const bare = (flag: string): string => `claude --settings ~/.claude/settings-${SID}.json --mcp-config ~/.claude/mcp-${SID}.json ${flag} --verbose`
-
-  // Mutation to prove this can fail: quote the name with double quotes.
-  it('POSIX host, bare: the shell reads back exactly the name', () => {
-    for (const name of NAMES) {
-      const words = shWords(bare(sshSessionNameFlag(name, false)))
-      expect(after(words, '--name'), name).toBe(cleanSessionName(name))
-      expect(words.slice(-1)).toEqual(['--verbose'])
-    }
-  })
-
-  // Review finding 7 (fixer round): the line is typed into the host's
-  // interactive shell, where bash's readline in the C or POSIX locale reads
-  // a byte past 0x7f as a Meta key (the second byte of a-tilde is M-#, which
-  // comments the line out). Mutation to prove this can fail: single-quote
-  // the name as it is.
-  it('POSIX host: the line holds printable ASCII only, whatever the name', () => {
-    for (const name of [...NAMES, 'S\u00e3o Paulo', '\u4e2d'.repeat(100), String.fromCodePoint(0x1f680).repeat(100)]) {
-      const flag = sshSessionNameFlag(name, false)
-      expect(flag, name).toMatch(/^[\x20-\x7e]+$/)
-    }
-    expect(sshSessionNameFlag('S\u00e3o Paulo', false)).toBe(`--name 'S'"$(printf ${BS}${BS}303${BS}${BS}243)"'o Paulo'`)
-    expect(sshSessionNameFlag("it's", false)).toBe(`--name 'it'"$(printf ${BS}${BS}047)"'s'`)
-  })
-
-  it('a long name past ASCII is cut from its end until its word fits, so the line keeps its length; the start of the name arrives exactly', () => {
-    for (const name of ['\u4e2d'.repeat(100), String.fromCodePoint(0x1f680).repeat(100), "'".repeat(100), `${'x'.repeat(60)}${'\u00e9'.repeat(40)}`]) {
-      const flag = sshSessionNameFlag(name, false)
-      const word = flag.slice('--name '.length)
-      expect(word.length + 3 * (word.split("'").length - 1), name).toBeLessThanOrEqual(400)
-      const got = after(shWords(bare(flag)), '--name')!
-      expect(got.length, name).toBeGreaterThan(0)
-      expect(cleanSessionName(name)!.startsWith(got), name).toBe(true)
-    }
-  })
-
-  it('POSIX host, inside the tmux wrapper\'s quoted command: the same bare line, every time it is carried', () => {
-    for (const name of NAMES) {
-      const inner = bare(sshSessionNameFlag(name, false))
-      const line = buildTmuxLaunchCommand({ sessionId: SID, innerCmd: inner, continueCmd: inner.replace(' --verbose', ' --continue --verbose'), staged: false, reconnect: false })
-      const marker = `new-session -s ccc-${SID} `
-      let at = line.indexOf(marker)
-      let creates = 0
-      while (at >= 0) {
-        const { word } = shWord(line, at + marker.length)
-        expect(word.endsWith(`; ${inner}`), word).toBe(true)
-        creates++
-        at = line.indexOf(marker, at + 1)
-      }
-      expect(creates).toBeGreaterThan(0)
-      expect(line.length, name).toBeLessThanOrEqual(4096)
-    }
-  })
-
-  it('a name of many apostrophes keeps the line short: one printf of their bytes, no quote to nest', () => {
-    expect(sshSessionNameFlag("'".repeat(50), false)).toBe(`--name "$(printf ${`${BS}${BS}047`.repeat(50)})"`)
-  })
-
-  it('inside the tmux wrapper with every flag and 512 characters of the user\'s words, the worst name keeps the line inside the terminal\'s 4096 bytes', () => {
-    const extra = `--add-dir /${'x'.repeat(500)}`
-    for (const name of ['\u4e2d'.repeat(100), "'".repeat(100), String.fromCodePoint(0x1f680).repeat(100)]) {
-      const inner = `CCC_X=1 claude --settings ~/.claude/settings-${SID}.json --mcp-config ~/.claude/mcp-${SID}.json --effort high --model 'claude-opus-4-1[1m]' --permission-mode acceptEdits ${sshSessionNameFlag(name, false)} ${extra}`
-      const line = buildTmuxLaunchCommand({ sessionId: SID, innerCmd: inner, continueCmd: inner.replace(` ${extra}`, ` --continue ${extra}`), staged: true, reconnect: true })
-      expect(Buffer.byteLength(line), name).toBeLessThanOrEqual(4096)
-    }
-  })
-
-  // Mutation to prove this can fail: leave a `"` in the Windows host's value.
-  it('Windows host: a double-quoted value cmd.exe reads as text, which the program reads back as the Windows form', () => {
-    for (const name of NAMES) {
-      const flag = sshSessionNameFlag(name, true)
-      const want = sessionNameForWindowsShell(cleanSessionName(name)!)
-      if (want === null) { expect(flag).toBe(''); continue }
-      const line = `claude --settings "%USERPROFILE%\\.claude\\settings-x.json" ${flag} --verbose`
-      expect(cmdSyntaxIn(flag), flag).toEqual([])
-      for (const parse of Object.values(PARSERS)) expect(after(parse(line), '--name'), name).toBe(want)
-    }
-  })
-
-  it('no name, no option', () => {
-    expect(sshSessionNameFlag(null, false)).toBe('')
-    expect(sshSessionNameFlag(' ', true)).toBe('')
-  })
-})
-
 describe('the session helper\'s launch: arguments', () => {
   it('a POSIX host gets exactly the name; a Windows host its Windows form, which its launch never refuses', () => {
     for (const name of NAMES) {
@@ -478,6 +328,12 @@ describe('the session helper\'s launch: arguments', () => {
       expect(win[1]).not.toMatch(/["%\p{Cc}]/u)
       expect(win[1].endsWith(BS)).toBe(false)
     }
+  })
+
+  it('an exclamation mark on a Windows host: as written for an .exe, U+FF01 for any other launcher', () => {
+    expect(remoteSessionNameArgs('done!', true, EXE)).toEqual(['--name', 'done!'])
+    for (const program of [CMD, undefined]) expect(remoteSessionNameArgs('done!', true, program)).toEqual(['--name', 'done！'])
+    expect(remoteSessionNameArgs('done!', false, '/usr/bin/claude')).toEqual(['--name', 'done!'])
   })
 
   it('no name, no arguments', () => {
@@ -511,17 +367,5 @@ describe.skipIf(SHELLS.length === 0)('real sh-family shells, stub programs only'
       }
     })
 
-    it(`${shell}: the SSH flag, bare and inside a quoted command run by another shell`, () => {
-      for (const name of NAMES) {
-        const flag = sshSessionNameFlag(name, false)
-        const inner = `set -- ${flag}; printf '[%s]' "$2"`
-        const quoted = `'${inner.replace(/'/g, `'\\''`)}'`
-        const want = after(shWords(`x ${flag}`), '--name')
-        for (const cmd of [inner, `${shell} -c ${quoted}`]) {
-          const out = spawnSync(shell, ['-c', cmd], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout: 10_000 }).stdout
-          expect(out, `${name}: ${cmd}`).toBe(`[${want}]`)
-        }
-      }
-    })
   }
 })

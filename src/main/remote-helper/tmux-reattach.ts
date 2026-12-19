@@ -6,7 +6,7 @@
  * machine's own shell before the CLI's launch text:
  *
  * - the tmux session is `ccc-<safeSid>`, the name the old session code gave it
- *   (ssh-tmux.ts buildTmuxLaunchCommand); the name goes to the step as the
+ *   (the old ssh-tmux.ts buildTmuxLaunchCommand, deleted in 2.1.3-beta.40); the name goes to the step as the
  *   launch's first argument, never inside its text, and only through the gate
  *   below (the migration's ender gates it the same way: upgrade/end-left-tmux.ts);
  * - the step asks each tmux location the ender tries for that exact session
@@ -24,9 +24,9 @@
  *   chosen for the attach, which tmux keeps, so only a start of the tab's own
  *   can give it the holder a new session needs.)
  *
- * The text is a FROZEN COPY of the old attach branch (ssh-tmux.ts
+ * The text is a FROZEN COPY of the old attach branch (the old ssh-tmux.ts
  * buildTmuxLaunchCommand's `then` branch, wheel keys included:
- * buildTmuxWheelBindings), so it outlives that code, which a later PR deletes.
+ * buildTmuxWheelBindings), which outlives that code (deleted in 2.1.3-beta.40).
  * The CLI inside keeps running as it was: it has no status line (the old
  * path's was its own), and End ends the tmux session through the ender
  * (index.ts endTmuxOf).
@@ -108,7 +108,7 @@ const BIN = '"$t"'
 const TARGET = '"=ccc-$n"'
 const WINDOW_TARGET = '"=ccc-$n:"'
 
-/** ssh-tmux.ts buildTmuxWheelBindings: the keys the renderer's wheel scroll writes, bound to copy-mode scrollback. Any prefix of the list is safe, so the key that enters the view is last. */
+/** The old ssh-tmux.ts buildTmuxWheelBindings: the keys the renderer's wheel scroll writes, bound to copy-mode scrollback. Any prefix of the list is safe, so the key that enters the view is last. */
 function wheelBindings(): string {
   const bind = (table: string, key: string, command: string): string => `bind -T ${table} ${key} ${command}`
   const scroll = (direction: 'up' | 'down'): string => `send -X -N ${TMUX_WHEEL_LINES_PER_NOTCH} scroll-${direction}`
@@ -128,7 +128,7 @@ function wheelBindings(): string {
   return `${BIN} ${commands} 2>/dev/null`
 }
 
-/** ssh-tmux.ts buildTmuxLaunchCommand's attach options: mouse off (drag-select works), no status bar and no timed repaint (the Watchdog's silence clock), the root key table and emacs copy-mode keys (the wheel keys' tables), then the wheel keys; all error-swallowed. */
+/** The old ssh-tmux.ts buildTmuxLaunchCommand's attach options: mouse off (drag-select works), no status bar and no timed repaint (the Watchdog's silence clock), the root key table and emacs copy-mode keys (the wheel keys' tables), then the wheel keys; all error-swallowed. */
 function attachOptions(): string {
   const session = `-t ${TARGET} `
   const window = `-t ${WINDOW_TARGET} `

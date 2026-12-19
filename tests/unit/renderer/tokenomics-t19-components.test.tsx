@@ -192,6 +192,40 @@ describe('SessionsTable', () => {
     expect(container.textContent).toContain('Load more')
   })
 
+  it('the Load more button reads Loading and is disabled while its own request runs', () => {
+    mockStoreState = {
+      sessions: [makeRow('s1')],
+      nextCursor: { lastTs: 1, sessionId: 's1' },
+      loadingSessions: false,
+      loadingMore: true,
+      loadMore: vi.fn(),
+      selectSession: vi.fn(),
+    }
+    act(() => {
+      root.render(createElement(SessionsTable, {}))
+    })
+    const button = Array.from(container.querySelectorAll('button')).find((b) => /loading|load more/i.test(b.textContent ?? ''))!
+    expect(button.textContent).toContain('Loading')
+    expect(button.disabled).toBe(true)
+  })
+
+  it('the Load more button stays usable while only a pass read runs (loadingMore is its own flag)', () => {
+    mockStoreState = {
+      sessions: [makeRow('s1')],
+      nextCursor: { lastTs: 1, sessionId: 's1' },
+      loadingSessions: false,
+      loadingMore: false,
+      loadMore: vi.fn(),
+      selectSession: vi.fn(),
+    }
+    act(() => {
+      root.render(createElement(SessionsTable, {}))
+    })
+    const button = Array.from(container.querySelectorAll('button')).find((b) => /loading|load more/i.test(b.textContent ?? ''))!
+    expect(button.textContent).toContain('Load more')
+    expect(button.disabled).toBe(false)
+  })
+
   it('does NOT render "Load more" when nextCursor is null', () => {
     mockStoreState = {
       sessions: [makeRow('s1')],

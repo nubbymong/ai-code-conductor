@@ -3,8 +3,8 @@
  *
  * One per run, for every kind of tab, read-only: set from the launch's own
  * options before its spawn, with its route said by the place that decides it
- * (spawnPlainPty and spawnAgentPty, the take-over, the SSH branch on the
- * remote helper's answer, the old SSH path) and a remote tab's machine by the
+ * (spawnPlainPty and spawnAgentPty, the take-over, the remote branch on the
+ * remote helper's answer) and a remote tab's machine by the
  * remote helper's route, then placed on the run at its adoption. A start that
  * failed leaves none. Nothing in them comes from a transcript, a status line,
  * a hook event or a terminal title, and they carry no account (the tab's is
@@ -201,15 +201,13 @@ const { composeProviders } = await import('../../../src/main/providers/compose')
 const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { DEFAULT_PROVIDER_ID, PROVIDER_IDS } = await import('../../../src/shared/providers/ids')
 const { setSessionHelper } = await import('../../../src/main/session-helper/manager')
-const { restoreUsualPaths, takeTheUsualPath } = await import('../remote-helper/old-path-seam')
-afterEach(() => restoreUsualPaths())
 const { HelperPty } = await import('../../../src/main/session-helper/helper-pty')
 const { setKeptTakeOver, setKeptLaunchCheck } = await import('../../../src/main/sessions/kept-launches')
 const { setRemoteHelperDeps, forgetRemoteHelperTab } = await import('../../../src/main/remote-helper')
 const { resolveCwd, isHomeOrAncestor } = await import('../../../src/main/path-utils')
 const { designatedWorktreeDir } = await import('../../../src/main/canvas/canvas-worktree')
 const { canvasRootsForSession, revokeCanvasUatRoots } = await import('../../../src/main/canvas/canvas-store')
-const { dispatchSSHStatuslineUpdate } = await import('../../../src/main/statusline-watcher')
+const { deliverStatusPost } = await import('../../../src/main/session-signals/status-post')
 const { FakeSsh } = await import('../remote-helper/fake-ssh')
 type LaunchFacts = import('../../../src/main/sessions/session-directory').LaunchFacts
 type RemoteMachineRecord = import('../../../src/main/remote-helper/machines').RemoteMachineRecord
@@ -469,44 +467,22 @@ describe('launch facts: one per run, for every kind of tab', () => {
     close(id)
   })
 
-  // 2.1.3-beta.39 (lane LEG39, PR 4 and PR 5): the NOT-YET list is empty, so the next two tests take the old SSH path for one start with a saved
-  // password (old-path-seam.ts) until the deletion lane removes the path; the route's own answer for that password is a start that begins nothing.
   it('a saved password the app cannot sign in with starts nothing: the helper module\'s start door answered, on the machine it resolved', () => {
     const id = tab('password_nothing')
     const spawned = h.spawns.length
     spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(MACHINE.host, { detachable: false, password: 'pw' }) } as never)
-    expect(h.spawns.length, 'node-pty and the old SSH path were not reached').toBe(spawned)
+    expect(h.spawns.length, 'node-pty was not reached').toBe(spawned)
     expect(factsOf(id)).toMatchObject({ machine: MACHINE.did, route: 'remote-helper', designatedWorktree: null })
     close(id)
   })
 
-  it('a NOT-YET shape on the old SSH path, on a registered machine (a saved password the app cannot sign in with, taken for one start)', () => {
-    const id = tab('notyet')
-    takeTheUsualPath('password')
-    spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(MACHINE.host, { detachable: false, password: 'pw' }) } as never)
-    expect(h.spawns.at(-1)?.file, 'the old SSH path\'s ssh').toBe('ssh')
-    expect(factsOf(id)).toMatchObject({ machine: MACHINE.did, route: 'ssh', designatedWorktree: null })
-    close(id)
-  })
-
-  it('a NOT-YET shape whose folder the old path refuses starts nothing: the helper module\'s start door answered, on the machine it resolved', () => {
-    const id = tab('notyet_refused')
-    takeTheUsualPath('password')
-    const spawned = h.spawns.length
-    spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(MACHINE.host, { detachable: false, remotePath: '~/a&b', password: 'pw' }) } as never)
-    expect(h.spawns.length, 'node-pty and the old SSH path were not reached').toBe(spawned)
-    // Its route is that door's ('remote-helper', as for any start that started nothing), never 'ssh': the one place that
-    // says 'ssh' is the old path's own branch (pty-manager.ts), which this tab never entered.
-    expect(factsOf(id)).toMatchObject({ machine: MACHINE.did, route: 'remote-helper', designatedWorktree: null })
-    close(id)
-  })
-
-  it('a NOT-YET shape on the old SSH path whose config names no registered machine (a run with no remote machines): machine null', () => {
+  it('a run with no remote machines: the start door answered, on no machine', () => {
     remoteMachines(false)
-    const id = tab('notyet_none')
+    const id = tab('none_registered')
+    const spawned = h.spawns.length
     spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh('box.lan', { detachable: false }) } as never)
-    expect(h.spawns.at(-1)?.file).toBe('ssh')
-    expect(factsOf(id)).toMatchObject({ machine: null, route: 'ssh', designatedWorktree: null })
+    expect(h.spawns.length, 'node-pty was not reached').toBe(spawned)
+    expect(factsOf(id)).toMatchObject({ machine: null, route: 'remote-helper', designatedWorktree: null })
     close(id)
   })
 })
@@ -544,7 +520,7 @@ describe('launch facts: the folders', () => {
     // A hook's transcript path, a status line and a terminal title, each naming another folder.
     const fed = [path.join(h.root, 'hook-folder'), path.join(h.root, 'status-folder'), path.join(h.root, 'title-folder')]
     routeHookTranscriptPath(id, path.join(fed[0], 'x.jsonl'), { attribute: () => {}, bind: () => {} })
-    dispatchSSHStatuslineUpdate(JSON.stringify({ sessionId: id, cwd: fed[1], workspace: { current_dir: fed[1] } }), id)
+    deliverStatusPost(JSON.stringify({ sessionId: id, cwd: fed[1], workspace: { current_dir: fed[1] } }))
     ;(currentRun(id)!.ptyProcess as unknown as { emit: (d: string) => void }).emit(`\x1b]0;${fed[2]}\x07`)
     expect(factsOf(id)).toBe(first)
     // A Restart reads none of them either.
@@ -610,9 +586,9 @@ describe('launch facts: read-only, one per run', () => {
     expect(Object.isFrozen(facts)).toBe(true)
     expect(Object.keys(facts).sort()).toEqual(KEYS)
     expect(JSON.stringify(facts)).not.toContain('acct-one')
-    expect(() => { (facts as { route: string }).route = 'ssh' }).toThrow(TypeError)
+    expect(() => { (facts as { route: string }).route = 'remote-helper' }).toThrow(TypeError)
     // Said after the adoption: refused (no spawn under way).
-    directory.sayLaunch(id, { route: 'ssh', machine: 'elsewhere' })
+    directory.sayLaunch(id, { route: 'remote-helper', machine: 'elsewhere' })
     expect(factsOf(id)).toBe(facts)
     expect(facts.route).toBe('local')
     close(id)
@@ -622,7 +598,7 @@ describe('launch facts: read-only, one per run', () => {
     const id = tab('say')
     directory.beginLaunch(id, { machine: undefined, configuredFolder: 'F', labelFolder: 'L', resumeUuid: undefined, configId: undefined, configLabel: undefined })
     directory.sayLaunch(id, { route: 'remote-helper' })
-    directory.sayLaunch(id, { route: 'ssh', machine: 'm1' })
+    directory.sayLaunch(id, { route: 'local-helper', machine: 'm1' })
     directory.sayLaunch(id, { machine: 'm2' })
     const run = adoptRun(id, { ptyProcess: fakePty('x') as never, window: win, agent: null, appStartedCli: false })
     expect(run.launch).toEqual({ machine: 'm1', route: 'remote-helper', configuredFolder: 'F', designatedWorktree: null, labelFolder: 'L', resumeUuid: undefined, configId: undefined, configLabel: undefined })
@@ -651,16 +627,13 @@ describe('launch facts: read-only, one per run', () => {
     expect(adopted(id).machine).toBe('local')
   })
 
-  it('a route nobody said is this computer\'s own, or the helper\'s on another machine: only the old SSH branch says "ssh"', () => {
+  it('a route nobody said is this computer\'s own, or the helper\'s on another machine', () => {
     const id = tab('say_none')
     directory.beginLaunch(id, { ...remoteOwn, machine: 'local' })
     expect(adopted(id).route).toBe('local')
     directory.beginLaunch(id, remoteOwn)
     directory.sayLaunch(id, { machine: '0123456789abcdef0123456789abcdef' })
     expect(adopted(id).route).toBe('remote-helper')
-    directory.beginLaunch(id, remoteOwn)
-    directory.sayLaunch(id, { route: 'ssh' })
-    expect(adopted(id).route).toBe('ssh')
   })
 
   it('a failed start leaves none', () => {

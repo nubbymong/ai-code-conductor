@@ -8,6 +8,7 @@
  * settings with them.
  */
 import { SID_RE } from '../session-helper/protocol'
+import { compareVersions } from '../../shared/version-order'
 
 /**
  * How Claude Code starts a command hook (2.1.3-beta.8, plan section A4): on
@@ -202,15 +203,74 @@ export function helperHookCommandForPowerShell(helperPath: string): string | nul
  *  itself ends within 2 s; this bounds a launcher that hangs. */
 export const HELPER_HOOK_TIMEOUT_SECS = 10
 
-/** The `hooks` block that runs the helper's hook mode for each of `kinds`
- *  (session-hooks-writer.ts buildHelperHooksBlock gives it MVP_EVENTS); null
- *  when the command cannot be given safely (helperHookCommand). */
-export function helperHooksBlockFor(target: HelperHookTarget, kinds: readonly string[]): Record<string, unknown[]> | null {
+/**
+ * 2.1.3-beta.40 (OPT40 PR 8): the oldest Claude Code a hook entry is written to
+ * as a program (`command`) and a list of arguments (`args`), which Claude Code
+ * starts with no shell. On Windows that takes a hook's start from four
+ * processes (Git's launcher, Git's bash, the helper and its console host) to
+ * two (the helper and its console host); on macOS and Linux from two to one. A
+ * Claude Code before it does not know `args`: it would start the helper with no
+ * mode, which ends with 1, so the session's events would be lost (a helper from
+ * before 2.1.3-beta.40 ends with 2, which REFUSES every tool call), and the
+ * program form is written only for a version known to be at least this one.
+ *
+ * The larger of two floors: 2.1.139, the first Claude Code that starts a hook
+ * from `command` and `args` (its documentation), and 2.1.278, the oldest Claude
+ * Code the app has proved (CLAUDE_MIN_MANAGED_CLI_VERSION,
+ * providers/claude/managed-launch.ts, the oldest the real CLI is run against in
+ * CI), so a version between them, which the app has not proved, gets the shell
+ * form that every Claude Code starts. It is written out here because this file
+ * may import nothing of the Claude package (WP1 R2 and R4 refuse that import:
+ * Codex's hook path reaches this file); tests/unit/hooks/session-hooks-helper-block.test.ts
+ * pins it to the larger of the two.
+ */
+export const HOOK_ARGS_MIN_CLAUDE = '2.1.278'
+
+/** Whether `version` reads as a version at all: `compareVersions` takes a text
+ *  that does not for older than every version, so a version is known when it
+ *  compares at or above 0.0.0. */
+export function isClaudeVersion(version: unknown): version is string {
+  return typeof version === 'string' && compareVersions(version, '0.0.0') >= 0
+}
+
+/** Whether `version` is a Claude Code version at or above HOOK_ARGS_MIN_CLAUDE.
+ *  Anything that is not a version (null, nothing, a text that does not parse, a
+ *  prerelease of the floor itself) is not: the shell form is the safe answer
+ *  where the version is not known. */
+export function claudeStartsHookWithArgs(version: unknown): boolean {
+  return typeof version === 'string' && compareVersions(version, HOOK_ARGS_MIN_CLAUDE) >= 0
+}
+
+/**
+ * The hook entry (the object inside a `hooks` array's `hooks`) that runs the
+ * helper's hook mode for a session held by it, for every kind of event: the
+ * program and its arguments for a Claude Code that starts a hook with no shell
+ * (claudeStartsHookWithArgs: the path, the store and the session id go in as
+ * they are, nothing is quoted: no shell reads them), the command string for
+ * the launcher (helperHookCommand) otherwise. `claudeVersion` is the version
+ * the tab will run: null or absent when it is not known. Null when a path
+ * cannot be given to the launcher safely or the session id breaks the helper's
+ * pattern, in both forms: the session then keeps its hooks on the gateway.
+ */
+export function helperHookEntry(target: HelperHookTarget, claudeVersion?: string | null): Record<string, unknown> | null {
+  if (claudeStartsHookWithArgs(claudeVersion)) {
+    // The same checks the command string makes (launcherPath), on the path as given.
+    if (launcherPath(target.helperPath, target.launcher) === null || launcherPath(target.store, target.launcher) === null || !SID_RE.test(target.sid)) return null
+    return { type: 'command', command: target.helperPath, args: ['hook', '--store', target.store, '--session', target.sid], timeout: HELPER_HOOK_TIMEOUT_SECS }
+  }
   const command = helperHookCommand(target)
-  if (command === null) return null
+  return command === null ? null : { type: 'command', command, timeout: HELPER_HOOK_TIMEOUT_SECS }
+}
+
+/** The `hooks` block that runs the helper's hook mode for each of `kinds`
+ *  (session-hooks-writer.ts buildHelperHooksBlock gives it MVP_EVENTS), each
+ *  with helperHookEntry; null when the entry cannot be given safely. */
+export function helperHooksBlockFor(target: HelperHookTarget, kinds: readonly string[], claudeVersion?: string | null): Record<string, unknown[]> | null {
   const hooks: Record<string, unknown[]> = {}
   for (const kind of kinds) {
-    hooks[kind] = [{ matcher: '', hooks: [{ type: 'command', command, timeout: HELPER_HOOK_TIMEOUT_SECS }] }]
+    const entry = helperHookEntry(target, claudeVersion)
+    if (entry === null) return null
+    hooks[kind] = [{ matcher: '', hooks: [entry] }]
   }
   return hooks
 }

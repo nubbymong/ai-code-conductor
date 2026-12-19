@@ -38,7 +38,11 @@ import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/heldTerminalLost'
 import { listenForHelperUpdates } from '../utils/helperUpdate'
 import { sayRouteNote } from '../lib/routeStateToast'
+import { sayConversationNotFound } from '../lib/conversationNotFoundToast'
+import { readResumeNotFoundNote } from '../../shared/resume-not-found'
+import { OPENING_TEXT_NOT_SENT_NOTE } from '../../shared/opening-text-note'
 import { listenForHeldLinks } from '../utils/heldLink'
+import { keptLinkEndsExit, listenForKeptLinks } from '../utils/keptLink'
 import { heldBackStyle, isStartAwaited, linkAtStart, noteOutputBeforeLanding, noteStartAnswered, noteStartIssued, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
 import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
@@ -66,7 +70,7 @@ import { createGeometryResync, type GeometryResync } from './terminal/geometryRe
 import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } from './terminal/tmuxWheelScroll'
 import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from '../stores/settingsStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
-import { tabRunStamp } from './TabToast'
+import { tabRunStamp, sessionRunStamp } from './TabToast'
 import { LAUNCH_NOTE_MS, TOAST_WORDS } from '../lib/tab-toast-words'
 import { sayStartedWithoutAppTools, startedWithoutAppTools } from '../utils/startedWithoutAppTools'
 import { installInputDiagnostics, describeBytes } from '../utils/inputDiagnostics'
@@ -185,7 +189,12 @@ interface Props {
  * its partner's) lost again within a minute, so nothing started it again
  * (utils/heldTerminalLost.ts): its tab's toast says Disconnected (tone error,
  * the unplugged mark), with Reconnect, until it is answered or a Restart of
- * the tab resolves it (its run, TabToast tabRunStamp). Reconnect is the tab's
+ * the tab resolves it (its run, TabToast tabRunStamp). The toast of the tab's
+ * own terminal is raised on the session's run alone (sessionRunStamp), as the
+ * Disconnected of utils/keptLink.ts and utils/heldLink.ts is: a restart of its
+ * partner terminal does not resolve it while its own terminal is still lost.
+ * A partner terminal's own toast keeps the whole run, because Reconnect
+ * restarts that partner, which must resolve it. Reconnect is the tab's
  * own Restart of that terminal, the start its first loss had: a partner's
  * alone, a session's leaving a partner that runs running. No More menu, as
  * the approved mockup draws it (review MINOR, fix round 1): the words of the
@@ -212,7 +221,7 @@ function raiseDisconnected(ptyId: string, sentence: string): void {
     icon: 'off',
     ms: null,
     origin: 'lost',
-    run: tabRunStamp(tab),
+    run: partnerOf === null ? sessionRunStamp(tab) : tabRunStamp(tab),
     action: { label: TOAST_WORDS.reconnect, run: reconnect },
   })
 }
@@ -311,7 +320,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   isActiveRef.current = isActive
   // ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.4): whether main says this SSH
   // tab runs through the session helper, read fresh by the image paste's
-  // take rule (a tab on the old SSH path keeps Alt+V as xterm's).
+  // take rule (a tab not through the helper keeps Alt+V as xterm's).
   const throughHelper = useThroughHelper(sessionId, !!ssh && !shellOnly && parentOfPartnerPtyId(sessionId) === null)
   const throughHelperRef = useRef(throughHelper)
   throughHelperRef.current = throughHelper
@@ -716,6 +725,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // 2.1.3-beta.34 (Restart session v2): and the one for each held tab's
     // link on this computer, which draws its Reconnect (utils/heldLink.ts).
     listenForHeldLinks()
+    // 2.1.3-beta.40 (issue 805): and the one for a tab on another machine whose
+    // re-attach gave up, which is Disconnected with Reconnect (utils/keptLink.ts).
+    listenForKeptLinks()
 
     let term: Terminal | null = null
     let fitAddon: FitAddon | null = null
@@ -904,7 +916,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // before it (whose exit reached no view) is over.
       if (outcome === 'started') forgetLostExit(sessionId)
       const r = exitHold.settle(outcome)
-      if (r.end) markExited(line !== undefined ? line : processExitLine(r.code))
+      // 2.1.3-beta.40 (issue 805): an exit held until now is quiet too when the tab is
+      // Disconnected (utils/keptLink.ts), as the exit handler's own is.
+      if (r.end) markExited(line !== undefined ? line : keptLinkEndsExit(sessionId) ? null : processExitLine(r.code))
     }
 
     const initTerminal = () => {
@@ -1490,7 +1504,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // main carries it on argv after `--` on the direct route, or types it
             // through its submit primitive at Codex's first ready prompt.
             const askPrompt = !shellOnly ? session?.askPrompt : undefined
-            if (askPrompt) updateSession(sessionId, { askPrompt: undefined })
+            // The Logs page's Start from this: the same one-shot text, opening a new conversation
+            // (not a question): main keeps it for a session that is not Ask only under this flag.
+            const startFrom = !!askPrompt && session?.startFrom === true
+            if (askPrompt) updateSession(sessionId, { askPrompt: undefined, startFrom: undefined })
             // A transient tab's command (commandTerminal: an install the user
             // confirmed) runs once. Consumed the same way, so a Restart, which
             // re-runs this spawn from the store record, opens a plain shell.
@@ -1544,7 +1561,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             exitHold.begin()
             noteStartIssued(sessionId, spawnToken)
             window.electronAPI.pty
-              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, isAsk: session?.kind === 'ask', ...account })
+              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account })
               .then((result) => {
                 const nothingStarted = !!result && typeof result === 'object' && result.started === false
                 // WP2: main refused the launch because its provider is off
@@ -2192,16 +2209,24 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           if (!disposed) sayStartNote(sessionId, planModeNote(why))
         })
       }
-      // 2.1.3-beta.30: an SSH tab whose start took the usual
-      // SSH path says why in its toast, outside its buffer (a tmux screen or
-      // a CLI's first frame would hide a line written into it). Main sends it
-      // before the usual path starts, so this listens from the view's start.
-      // 2.1.3-beta.38 (the remote cutover, ADR-046): a tab that started
-      // nothing gets one too; each is its reason key's state and action
-      // (lib/routeStateToast.ts), the sentence on the toast's title.
-      if (ssh && typeof window.electronAPI.pty.onUsualPathNote === 'function') {
+      // 2.1.3-beta.30: an SSH tab whose start started nothing says why in
+      // its toast, outside its buffer (a tmux screen or a CLI's first frame
+      // would hide a line written into it). Main sends it with the start's
+      // answer, so this listens from the view's start. Each is its reason
+      // key's state and action (lib/routeStateToast.ts), the sentence on the
+      // toast's title (2.1.3-beta.38, the remote cutover, ADR-046; the older
+      // usual-path start it also named was deleted in 2.1.3-beta.40).
+      if ((ssh || !shellOnly) && typeof window.electronAPI.pty.onUsualPathNote === 'function') {
         unsubUsualPathNote = window.electronAPI.pty.onUsualPathNote(sessionId, (note) => {
-          if (!disposed && !sayRouteNote(sessionId, note)) sayStartNote(sessionId, note)
+          if (disposed) return
+          // A tab on this computer is told two things on this channel, in exact words (main: providers/claude/local-launch.ts): the conversation it was asked to resume is nowhere (two words: whether the resume list can start here), or it started without its opening text. Any other text is no note.
+          if (!ssh) {
+            const word = readResumeNotFoundNote(note)
+            if (word) sayConversationNotFound(sessionId, word)
+            else if (note === OPENING_TEXT_NOT_SENT_NOTE) sayStartNote(sessionId, TOAST_WORDS.textRefused)
+            return
+          }
+          if (!sayRouteNote(sessionId, note)) sayStartNote(sessionId, note)
         })
       }
       unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode) => {
@@ -2231,7 +2256,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           usePasteHintStore.getState().resolve(parentOfPartnerPtyId(sessionId) ?? sessionId, startNoteOrigin(sessionId))
           raiseDisconnected(sessionId, lost.note)
         }
-        markExited(lost ? lost.line : processExitLine(exitCode))
+        // 2.1.3-beta.40 (issue 805): the exit of a tab on another machine that is
+        // Disconnected (its re-attach gave up, utils/keptLink.ts) adds no line, whatever
+        // its code: main's own line before it says what happened and names Reconnect.
+        markExited(lost ? lost.line : keptLinkEndsExit(sessionId) ? null : processExitLine(exitCode))
       })
 
       // The pane's fit, and its size to main when the fit changed it: the

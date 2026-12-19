@@ -136,6 +136,7 @@ function harness(over: Partial<RestartRunDeps> = {}) {
     refreshMachines: vi.fn(async () => { order.push('machines') }),
     whenRestarted: vi.fn((_id, done) => { restarted = done }),
     notify: vi.fn((_id, n) => { notices.push(n) }),
+    resolve: vi.fn(),
     setUpdating: vi.fn((_id, on) => { order.push(on ? 'updating' : 'updated') }),
     setEnding: vi.fn((_id, on) => { order.push(on ? 'ending' : 'ended') }),
     neverInstalls: vi.fn(),

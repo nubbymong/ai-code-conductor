@@ -25,9 +25,9 @@ export interface SSHOptions {
    * previously reached `claude-running` over THIS SSH config — set by the
    * renderer session store (never persisted to disk; see Session.
    * sshReachedClaudeRunning in sessionStore.ts) when it re-spawns, e.g. via
-   * the Restart control after a dropped connection. Consumed by
-   * writeClaudeCmd via buildSshClaudeFlags (ssh-tmux.ts) to decide whether
-   * the bare (non-tmux) launch should carry `--continue`. Undefined/false
+   * the Restart control after a dropped connection. Consumed by the session
+   * helper's launch (remote-helper/index.ts, and each provider's remote launch)
+   * to decide whether it resumes the conversation. Undefined/false
    * on a session's first-ever spawn, where there is no prior conversation
    * to continue.
    */

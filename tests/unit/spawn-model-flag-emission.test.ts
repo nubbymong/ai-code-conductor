@@ -66,10 +66,12 @@ describe('no spawn site interpolates the model value raw (#144)', () => {
     ).toBe(false)
   })
 
-  it('pty-manager.ts still routes the model through modelFlag', () => {
+  it('the one launch site still routes the model through modelFlag', () => {
     // Guards the inverse mistake: silencing the check above by deleting the
-    // flag altogether rather than quoting it.
-    const uses = src.match(/modelFlag\(/g) ?? []
-    expect(uses.length, 'expected modelFlag() at both the local and SSH sites').toBeGreaterThanOrEqual(2)
+    // flag altogether rather than quoting it. The launch line is composed in
+    // local-launch.ts; the usual SSH site is deleted (2.1.3-beta.40, lane LEG39, PR 6).
+    const launch = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main', 'providers', 'claude', 'local-launch.ts'), 'utf-8')
+    const uses = launch.match(/modelFlag\(/g) ?? []
+    expect(uses.length, 'expected modelFlag() at the launch site').toBeGreaterThanOrEqual(1)
   })
 })

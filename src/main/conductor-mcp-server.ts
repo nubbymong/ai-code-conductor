@@ -5,9 +5,7 @@
  * Tool categories:
  *   1. Vision (browser automation via CDP) -- requires a connected VisionManager.
  *      Tools return "vision not connected" if the manager is unavailable.
- *   2. Host file access (image pastes and Snap captures) -- always available.
- *      Used for cross-session image transfer (works for local AND SSH sessions).
- *   3. Codex review (P6) -- always advertised; ACL'd per-CCC-session via the
+ *   2. Codex review (P6) -- always advertised; ACL'd per-CCC-session via the
  *      codexReviewOptedIn set, populated by pty-manager on Claude spawn when
  *      the user has toggled "Enable Codex code review" in the session config.
  *
@@ -15,7 +13,8 @@
  * Claude CLI discovers it via mcpServers in ~/.claude.json (the canonical
  * registry; --settings mcpServers is ignored). CCC-spawned sessions also get
  * per-session `--mcp-config` overrides written to ~/.claude/mcp-<sid>.json by
- * writeLocalSessionMcpConfig. SSH sessions reach it via reverse tunnel.
+ * writeLocalSessionMcpConfig. A session on another machine reaches it through that
+ * machine's session helper (its `mcp` forward), never a tunnel of the app's own.
  *
  * Naming: the server identifier is `conductor` as of P7.7.5 (was
  * `conductor-vision` through v1.4). Both removeMcpSettings (the boot heal) and
@@ -29,20 +28,18 @@ import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
 import { logInfo, logError, logDebug, logWarn } from './debug-logger'
-import { getResourcesDirectory } from './ipc/setup-handlers'
 import { atomicWriteFileSync, isRenameStageFailure } from './atomic-write'
-import { mimeForImage } from './clipboard-file'
 import { tryGetProvider } from './providers'
 import { getGlobalManager, startGlobalVision, launchBrowser } from './vision-manager'
 import type { VisionCommand, VisionResult } from './vision-manager'
 // From the owner module itself (vision-manager re-exports it): a caller that
 // mocks vision-manager still gets the real class to test against.
-import { VisionPortHeldError } from './vision-browser-owner'
+import { VisionPortHeldError, VisionStartCancelledError } from './vision-browser-owner'
 import { readConfig } from './config-manager'
 import { readConductorToolSettings, readConductorToolSwitches, visionBrowserOffReasonOf } from './conductor-tools-switch'
 import { AGENT_TOOL_ROW_KEYS, visionUnavailableWords } from '../shared/agent-tools'
 import { agentToolRowOf, type AgentToolRow } from './conductor-tools-groups'
-import { dispatchSSHStatuslineUpdate } from './statusline-watcher'
+import { deliverStatusPost } from './session-signals/status-post'
 import { getInstallSecret } from './install-secret'
 import { isPackagedApp } from './update-watcher'
 import { resolveCdpPort, CDP_PORT_PROD } from '../shared/cdp-ports'
@@ -68,7 +65,6 @@ import { requestCanvasSnapshot } from './canvas/canvas-snapshot-broker'
 import { readAttachmentChecked, readImageFileChecked } from './canvas/canvas-evidence'
 import { canvasConfigNameForSession } from './canvas/canvas-session-link'
 import { readCheckedFile } from './utils/safe-file-read'
-import { markPictureFetched } from './pictures-sweep'
 import { checkSaveTo, realSaveToDisk, writeSaveTo, type SaveToDisk, type SaveToSession } from './picture-save'
 import { allSessionMeta } from './session-registry'
 import { APP_STATE_TOOL, offerAppStateTool, registerAppStateTool } from './ask-conductor/app-state-tool'
@@ -125,39 +121,26 @@ export function getConductorMcpSecret(): string {
  *  one. Never written, logged or sent. */
 const RUN_NONCE_HEX = crypto.randomBytes(32).toString('hex')
 
-/** How a session's credential is formed for its launch:
- *  - 'run': HMAC(secret, 'run:' + this run's nonce + ':' + sessionId), valid
- *    in this app run only (every local launch, every non-persistent remote);
- *  - 'stable': HMAC(secret, sessionId), the same in every run, for a remote
- *    session kept running across an app restart that reconnects still holding
- *    the credential it was given. */
-export type McpCredentialForm = 'run' | 'stable'
-
-function tokenOfForm(sessionId: string, form: McpCredentialForm): string {
-  const input = form === 'stable' ? sessionId : `run:${RUN_NONCE_HEX}:${sessionId}`
-  return crypto.createHmac('sha256', getConductorMcpSecret()).update(input, 'utf8').digest('hex')
-}
-
 /**
- * The token a given session presents to the MCP server now: an HMAC of the
- * session id under the secret, in the form its launch was issued (a run
- * credential when it holds none).
+ * The token a given session presents to the MCP server now: HMAC(secret,
+ * 'run:' + this run's nonce + ':' + sessionId), valid in this app run only.
+ * There is no other form: no credential outlives the run that issued it.
  *
  * This replaces the install-wide secret in every session config (local
- * --mcp-config, the SSH remote shim, the Codex env token). It commits to the
+ * --mcp-config, the Codex env token). It commits to the
  * session id: a party holding one session's token cannot compute another
  * session's without the key, which never leaves this process. That is the whole
  * of the GHSA-q83v-phcc-hgv4 fix — the session id stops being an
  * independently-supplied, unauthenticated parameter.
  */
 export function mcpSessionToken(sessionId: string): string {
-  return tokenOfForm(sessionId, sessionRecords.get(sessionId)?.form ?? 'run')
+  return crypto.createHmac('sha256', getConductorMcpSecret()).update(`run:${RUN_NONCE_HEX}:${sessionId}`, 'utf8').digest('hex')
 }
 
 export type McpClientProvider = 'claude' | 'codex'
 
 /** What each session's credential was issued as for its current launch: the
- *  provider it went to and the form it takes. Recorded when the app hands the
+ *  provider it went to. Recorded when the app hands the
  *  session its token and read back on every request: a connection's tool set
  *  follows the session it authenticated as, and a session that holds no
  *  record is served nothing. The latest issue's provider stands, except that
@@ -169,7 +152,6 @@ export type McpClientProvider = 'claude' | 'codex'
  *  session id. */
 interface McpSessionRecord {
   provider: McpClientProvider
-  form: McpCredentialForm
   /** Which launch this record is for: a number given when a launch's first
    *  issue makes the record, kept by every later issue in that launch, and
    *  never given again in this app run. A request is served for the launch
@@ -215,24 +197,16 @@ export function noteUpdateHandOver(): void {
 }
 
 /** Hand a session its MCP credential, recording the provider it goes to.
- *  Every writer of a session's MCP config, SSH shim or Codex environment
- *  issues through here, never through `mcpSessionToken` directly.
- *
- *  The launch's first issue fixes the credential's form: `persistent` for a
- *  remote session kept running across an app restart, a run credential
- *  otherwise. Every later issue in the same launch keeps that form, so a
- *  credential already handed out stays the one the session holds. */
-export function issueMcpSessionToken(sessionId: string, provider: McpClientProvider, opts?: { persistent?: boolean }): string {
+ *  Every writer of a session's MCP config or Codex environment
+ *  issues through here, never through `mcpSessionToken` directly. A later
+ *  issue in the same launch gives the same credential, so one already handed
+ *  out stays the one the session holds. */
+export function issueMcpSessionToken(sessionId: string, provider: McpClientProvider): string {
   const held = sessionRecords.get(sessionId)
-  const asked: McpCredentialForm = opts?.persistent === true ? 'stable' : 'run'
-  const form: McpCredentialForm = held?.form ?? asked
-  if (held && typeof opts?.persistent === 'boolean' && asked !== held.form) {
-    logWarn(`[vision-mcp] sid=${sessionId}: a later credential issue asked for the ${asked} form; the launch keeps the ${held.form} form it was first issued`)
-  }
-  sessionRecords.set(sessionId, { ...held, provider: held?.provider === 'codex' ? 'codex' : provider, form, launch: held?.launch ?? ++lastSessionLaunch })
+  sessionRecords.set(sessionId, { ...held, provider: held?.provider === 'codex' ? 'codex' : provider, launch: held?.launch ?? ++lastSessionLaunch })
   noRecordLogged.delete(sessionId)
   handedOverAtUpdate.delete(sessionId)
-  return tokenOfForm(sessionId, form)
+  return mcpSessionToken(sessionId)
 }
 
 /** 2.1.3-beta.17 (S16 step 5): the record of a session
@@ -240,12 +214,12 @@ export function issueMcpSessionToken(sessionId: string, provider: McpClientProvi
  *  over, with no credential made or handed out: its tool streams come
  *  through its holder (serveToolStream checks no credential), and its CLI
  *  holds the last run's credential, which this run refuses. The record is
- *  for a launch of its own, in the run form, as a launch's first issue makes
+ *  for a launch of its own, as a launch's first issue makes
  *  it; a credential issued later in that launch (its status line's address)
- *  keeps the record's launch and form. */
+ *  keeps the record's launch. */
 export function recordHeldToolSession(sessionId: string, provider: McpClientProvider): void {
   const held = sessionRecords.get(sessionId)
-  sessionRecords.set(sessionId, { ...held, provider: held?.provider ?? provider, form: held?.form ?? 'run', launch: held?.launch ?? ++lastSessionLaunch })
+  sessionRecords.set(sessionId, { ...held, provider: held?.provider ?? provider, launch: held?.launch ?? ++lastSessionLaunch })
   noRecordLogged.delete(sessionId)
   handedOverAtUpdate.delete(sessionId)
 }
@@ -455,9 +429,8 @@ function tokensMatch(presented: string, expected: string): boolean {
  *
  * The bound session comes from the token, never from the query string. The
  * request must carry a `cccSessionId`, and the presented token must equal
- * `mcpSessionToken(that id)` — the HMAC of that id in the form its launch was
- * issued, so a run credential from another app run, or a credential of the
- * other form, never verifies. Because only this process holds the key, a
+ * `mcpSessionToken(that id)` — the HMAC of that id and this run's nonce, so a
+ * credential from another app run never verifies. Because only this process holds the key, a
  * presented token PROVES the caller was issued that exact session's
  * credential: claiming another session's id fails the HMAC compare. Whether
  * the session still holds a credential at all is the request handler's next
@@ -668,16 +641,13 @@ export function authorizeMessagePost(
 
 /** POST /status body cap. Real payloads are 1–2 KB of statusline JSON; 64 KB
  *  leaves headroom for future fields without letting a hostile remote stream
- *  megabytes into memory through its tunnel. */
+ *  megabytes into memory through the helper's forward. */
 export const STATUS_BODY_MAX_BYTES = 64 * 1024
 
 /**
- * Ingest one status payload POSTed by a remote statusline shim over the
- * session's SSH reverse tunnel (harmonise-remote PR). This replaces smuggling
- * the payload through the PTY stream as an OSC sentinel: on Windows remotes the
- * sentinel crosses up to three stacked ConPTYs (pane → psmux → sshd), each of
- * which may re-render or swallow escape sequences — bytes that never arrive
- * cannot be parsed. An HTTP body has no such interpreter in the path.
+ * Ingest one status payload POSTed by a session's statusline bridge on this
+ * computer (the status line of a tab through the session helper arrives
+ * through the helper, not here).
  *
  * Binding rule (same as authorizeMessagePost, GHSA-f3wv): the payload's session
  * identity comes from the AUTHENTICATED token, never from the body. Whatever
@@ -685,8 +655,8 @@ export const STATUS_BODY_MAX_BYTES = 64 * 1024
  * host can only ever report status for the session whose HMAC it was issued —
  * one hostile host cannot repaint another session's statusline.
  *
- * Downstream, dispatchSSHStatuslineUpdate applies the same shape filter as the
- * OSC path (sanitiseSentinelPayload), so both deliveries feed one validator.
+ * Downstream, deliverStatusPost applies the one shape filter every status
+ * delivery passes (sanitiseStatusPayload).
  *
  * Pure decision + a single dispatch side-effect, exported for unit tests.
  */
@@ -709,7 +679,7 @@ export function ingestStatusPayload(
   }
   const bound = { ...(parsed as Record<string, unknown>), sessionId: authedSession }
   try {
-    dispatchSSHStatuslineUpdate(JSON.stringify(bound))
+    deliverStatusPost(JSON.stringify(bound))
   } catch {
     // The dispatcher swallows malformed payloads itself; a throw here means a
     // bug, not a bad request — but the shim's retry loop must not hammer.
@@ -981,60 +951,6 @@ export async function visionScreenshotResult(result: VisionResult, saveTo: unkno
 }
 
 /**
- * Read an image file from the host's screenshots directory and return it as
- * inline MCP image content. Sandboxed: filename must not contain path separators
- * or '..' segments to prevent escaping the screenshots dir.
- *
- * 2.1.3-beta.32 (plan D21): a read of a fetch file main wrote
- * for the old SSH path marks it fetched, and it goes 60 seconds later
- * (src/main/pictures-sweep.ts). A file main did not write is never deleted.
- */
-export function imageFileToMcpContent(filename: string) {
-  // Reject anything that isn't a plain filename in the screenshots dir
-  if (!filename || filename.includes('/') || filename.includes('\\') || filename.includes('..')) {
-    return {
-      content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: 'Invalid filename — must be a bare filename in the host screenshots directory' }) }],
-      isError: true
-    }
-  }
-  try {
-    const screenshotsDir = path.join(getResourcesDirectory(), 'screenshots')
-    const filePath = path.join(screenshotsDir, filename)
-    // Resolve to absolute path and verify containment as a defence-in-depth check
-    const resolved = path.resolve(filePath)
-    const dirResolved = path.resolve(screenshotsDir)
-    if (!resolved.startsWith(dirResolved + path.sep) && resolved !== dirResolved) {
-      return {
-        content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: 'Path escape attempt rejected' }) }],
-        isError: true
-      }
-    }
-    if (!fs.existsSync(resolved)) {
-      return {
-        content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: `File not found: ${filename}` }) }],
-        isError: true
-      }
-    }
-    const buffer = fs.readFileSync(resolved)
-    const mimeType = mimeForImage(filename)
-    markPictureFetched(filename)
-    return {
-      content: [{
-        type: 'image' as const,
-        data: buffer.toString('base64'),
-        mimeType
-      }]
-    }
-  } catch (err: any) {
-    logError('[vision-mcp] imageFileToMcpContent failed:', err?.message)
-    return {
-      content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: err?.message || 'Read failed' }) }],
-      isError: true
-    }
-  }
-}
-
-/**
  * Decide whether — and for which session — an `open_in_app_browser` MCP call may
  * push a URL to the USER's in-app browser pane. Pure (strings in, decision out)
  * so the security-relevant branches are unit-testable without an http.Server or
@@ -1127,7 +1043,7 @@ export async function startMcpServer(
     // master off, so this connection is registered no tool at all.
     const { tools: toolSwitches, settings: savedSettings } = readConductorToolSettings()
     const toolsMaster = toolSwitches.master
-    const toolOn = (k: 'vision' | 'codexReview' | 'claudeReview' | 'hostTransfer') =>
+    const toolOn = (k: 'vision' | 'codexReview' | 'claudeReview') =>
       toolsMaster && toolSwitches.switches !== null && toolSwitches.switches[k] !== false
 
     // Diagnostics (opt-in, verbose-gated): wrap server.tool ONCE so every tool
@@ -1210,27 +1126,6 @@ export async function startMcpServer(
     // Bug 4: every vision tool on THIS connection routes to its bound CCC
     // session's own pinned browser target, so concurrent sessions never collide.
     const withVision = (cmd: VisionCommand) => runVision({ ...cmd, sessionId: boundSessionId ?? undefined })
-
-    // ── Host file access (always available, no vision required) ────────────
-
-    // -- fetch_host_screenshot --
-    // Returns an image from the host's screenshots dir as inline MCP image content.
-    // Used by Snap and image paste in BOTH local and SSH sessions.
-    // SSH sessions reach the MCP server via the existing reverse tunnel.
-    // Under Host screenshots (hostTransfer), under the master: a saved off is
-    // read, so the tool is not registered for that user. This is the gate;
-    // its row on the Agent tools page only writes the key (a row of its own
-    // since 2.1.3-beta.39).
-    if (toolOn('hostTransfer')) server.tool(
-      'fetch_host_screenshot',
-      'Fetch an image file from the Conductor host\'s screenshots directory and return it as inline image content. The Conductor app saves an image paste or a Snap here, for a short time, only for a session that has to fetch it (the old SSH path, which no tab takes in this release), then deletes it once fetched. Use the filename the user references (e.g. "clipboard-1234-temp.jpg").',
-      {
-        filename: z.string().describe('Bare filename (no path separators) of an image in the Conductor screenshots directory')
-      },
-      async ({ filename }: { filename: string }) => {
-        return imageFileToMcpContent(filename)
-      }
-    )
 
     // ── Vision tools (require connected browser) ────────────────────────────
     // Registered as one gated group; inner indentation intentionally unchanged.
@@ -1587,7 +1482,7 @@ export async function startMcpServer(
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
       // R-DEC-3: allow Authorization so a browser-origin caller could present
       // the Bearer token across a preflight. Non-browser MCP clients (Claude
-      // CLI, Codex rmcp, SSH tunnel) use the ?token= query param and skip CORS.
+      // CLI, Codex rmcp, the helper's forward) use the ?token= query param and skip CORS.
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
 
       if (req.method === 'OPTIONS') {
@@ -1747,7 +1642,7 @@ export async function startMcpServer(
       // P9.6: Streamable HTTP transport endpoint for Codex 0.128+ (rmcp client).
       // Stateless mode -- each request creates a fresh server + transport pair
       // and tears them down after the response is sent. Conductor's tools are
-      // either stateless (vision, fetch_host_screenshot) or read state from
+      // either stateless (vision) or read state from
       // closures (codexReviewOptedIn, sessionCwds) so no per-MCP-session
       // continuity is needed across requests.
       //
@@ -1798,9 +1693,8 @@ export async function startMcpServer(
         return
       }
 
-      // Status ingest over the SSH reverse tunnel (harmonise-remote): the remote
-      // statusline shim POSTs its payload here instead of writing an OSC
-      // sentinel into the PTY stream. Auth is the same per-session HMAC gate as
+      // Status ingest: a session's statusline bridge on this computer POSTs its
+      // payload here. Auth is the same per-session HMAC gate as
       // every route above; the payload is bound to the AUTHENTICATED session in
       // ingestStatusPayload, so the body cannot speak for another session.
       if (req.method === 'POST' && req.url?.startsWith('/status')) {
@@ -1867,7 +1761,7 @@ export async function startMcpServer(
     // apply to a loopback-only, token-gated server.
     httpServer.requestTimeout = 0
 
-    // Listen on localhost only — SSH reverse tunnels connect to localhost on the remote end
+    // Listen on localhost only — the helper's forward connects to localhost on this computer
     httpServer.listen(port, '127.0.0.1', () => {
       mcpPort = port
       logInfo(`[vision-mcp] MCP SSE server listening on 127.0.0.1:${port}`)
@@ -2183,8 +2077,8 @@ let conductorMcpPort: number = 0
 
 /**
  * Start the Conductor MCP server independently of vision/browser config.
- * This runs at app launch so the fetch_host_screenshot tool is always available
- * for image transfer between the Conductor and Claude Code (local + SSH sessions).
+ * This runs at app launch so the status ingest, the Agent Canvas and the review
+ * tools are available whatever the vision config says.
  *
  * Vision/browser tools become available later when startGlobalVision is called.
  * The MCP server uses a getter for the vision manager so tools can check at
@@ -2287,6 +2181,12 @@ export async function startBrowserAtBoot(
   try {
     await launchBrowser(browser, debugPort, visionConfig.url, headless)
   } catch (err) {
+    // A quit or a Stop overtook the start: the browser was not started, and
+    // vision is not either (a manager started now would relaunch it).
+    if (err instanceof VisionStartCancelledError) {
+      logInfo(`[vision] Vision was not started at boot: ${err.message}`)
+      return
+    }
     // The debug port stays in use: vision is not started (VisionPortHeldError).
     if (err instanceof VisionPortHeldError) {
       logError(`[vision] Vision was not started at boot: ${err.message}`)

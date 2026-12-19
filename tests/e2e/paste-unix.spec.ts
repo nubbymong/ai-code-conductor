@@ -139,6 +139,7 @@ import { macPictureFormats, linuxPictureFormats, osClipboardFormat, type Picture
 import { pasteToastShown, readToast } from './helpers/paste-toast-words'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
+import { hostPipeIo, hostSweepIo, identityOf, readPipeHolders, readSweepRows, runSweep, startIdentity, type Identity } from './helpers/leftover-sweep'
 import { createLocalClaudeConfig } from './helpers/config-editor'
 
 /** GitHub compares the dispatch input without case (ci.yml), so it is read in lower case. */
@@ -307,6 +308,8 @@ async function launch(name: string): Promise<{ claudeProject: string; codexProje
       ...DEAD_PROXY,
     }),
   })
+  const appPid = ctx.app.process().pid
+  if (appPid) starts.push(startIdentity(appPid))
   ctx.app.on('console', (m) => { mainLines.push(m.text()) })
   const area = await ctx.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
   await (await ctx.app.browserWindow(ctx.page)).evaluate((w, b) => w.setBounds(b), { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(800, area.height) })
@@ -375,51 +378,59 @@ function visionBrowserOfThisPort(args: string): boolean {
   return new RegExp(`--remote-debugging-port=${VISION_PORT}(?![0-9])`).test(args) && new RegExp(`(?:chrome|edge)-debug-${VISION_PORT}(?![0-9])`).test(args)
 }
 
-/** Every process now, by its pid and command line. */
-function processes(): Array<{ pid: number; args: string }> {
-  const r = spawnSync('/bin/ps', ['-A', '-o', 'pid=,args='], { env: minimalEnv(), encoding: 'utf8', timeout: 30_000 })
-  return (r.stdout ?? '').split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m)
-    .map((m) => ({ pid: Number(m[1]), args: m[2] }))
-}
-
-/** The processes of the kinds the sweep takes (this checkout's Electron, a
- *  vision browser on this run's port) that were running before this run's
- *  app started: someone else's (a developer's own app from this checkout,
- *  or its vision browser), never swept (review round 1, N6). By pid and
- *  command line, so a reused pid is not one of them. (The app's own boot
- *  still ends an earlier vision browser on the same port and profile,
+/** Every program that ran before this run's app started: someone else's (a
+ *  developer's own app from this checkout, or its vision browser, or one an
+ *  earlier run left), never swept (review round 1, N6; what is under it:
+ *  helpers/leftover-sweep.ts).
+ *  By pid and start time, so a reused pid is not one of them. (The app's own
+ *  boot still ends an earlier vision browser on the same port and profile,
  *  vision-manager.ts launchBrowser; that is the app's doing, not this
  *  sweep's.) */
-let runningBefore = new Set<string>()
-const processKey = (p: { pid: number; args: string }) => `${p.pid} ${p.args}`
+let runningBefore: Identity[] = []
+
+/** The app's start in this run (its pid and start time), noted once it is up. Playwright starts the app as a group of its own, so its pid is
+ *  the id of its program group, and what the app starts without a group of its own (a shell, a CLI) is in it and no command line names it; the
+ *  sweep takes what still runs in that group, the app itself ended or not (helpers/leftover-sweep.ts PickOf.starts; CI run 50515915012). */
+let starts: Identity[] = []
 
 /** Record runningBefore; called just before the app starts. */
 function noteRunningBefore(): void {
-  runningBefore = new Set(processes().filter((p) => p.args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(p.args)).map(processKey))
+  runningBefore = readSweepRows().map(identityOf)
+  starts = []
 }
 
-/** This run's processes still running: their command line names its own
- *  data folder (a mkdtemp folder no other run has), this checkout's
- *  Electron (one app at a time in this job), or the vision browser the app
- *  starts at boot on this run's port (detached, on its own debug profile in
- *  the temp folder, not the run's, so stopping the app leaves it:
- *  src/main/vision-manager.ts launchBrowser); never one that was running
- *  before this run's app started (runningBefore). */
-function leftovers(dataDir: string): Array<{ pid: number; args: string }> {
-  const ours = (args: string) => args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args)
-  return processes().filter((p) => p.pid !== process.pid && !runningBefore.has(processKey(p)) && ours(p.args))
-}
+/** This run's leftovers (helpers/leftover-sweep.ts, shared with
+ *  crash-keepers.spec.ts): a program whose command line names its own data
+ *  folder (a mkdtemp folder no other run has), this checkout's Electron (one
+ *  app at a time in this job), or the vision browser the app starts at boot
+ *  on this run's port (detached, on its own debug profile in the temp
+ *  folder, not the run's, so stopping the app leaves it:
+ *  src/main/vision-manager.ts launchBrowser), and every program under one of
+ *  them (what the browser started was left running: CI run
+ *  50511914191), and every program in the program group of the app's start
+ *  (starts: a shell the app started and left, CI run 50515915012); never one
+ *  that was running before this run's app started (runningBefore). */
+const sweepOf = (dataDir: string) => ({
+  self: process.pid,
+  ours: (args: string) => args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args),
+  before: runningBefore,
+  starts,
+})
 
 /** The end of a run: each CLI ended first (Ctrl+C twice), so no session's
  *  program outlives the app; then the app, the stand-in, and any process of
- *  this run still running (leftovers), each stopped only while it is still
- *  listed as one; a stop the system refuses is recorded. Each step's time is
- *  recorded, for a cause (runs 46139776011 and 46141007842: Linux runs hit
- *  Playwright's 30 s worker teardown after this step had ended). */
+ *  this run still running (leftovers), each stopped, then ended, by its pid
+ *  and start time (runSweep); a stop the system refuses is recorded. Each
+ *  step's time is recorded, for a cause (runs 46139776011 and 46141007842:
+ *  Linux runs hit Playwright's 30 s worker teardown after this step had
+ *  ended). */
 async function closeAll(name: string): Promise<void> {
   const t0 = Date.now()
   const marks: Record<string, number> = {}
   const dataDir = ctx?.dataDir
+  // The app's own process, for the reading of who holds its pipes below.
+  let appChild: ReturnType<ElectronApplication['process']> | undefined
+  try { appChild = ctx?.app.process() } catch { /* the process is gone */ }
   for (const cli of ['claude', 'codex'] as const) {
     if (!ctx || !tabs[cli].sid) continue
     for (let i = 0; i < 2; i++) { await ptyWrite(ctx.page, tabs[cli].sid, '\u0003').catch(() => undefined); await sleep(400) }
@@ -431,16 +442,15 @@ async function closeAll(name: string): Promise<void> {
   await standIn?.close()
   standIn = undefined
   marks.standInClosed = Date.now() - t0
-  const left = dataDir ? leftovers(dataDir) : []
-  const refused: string[] = []
-  for (const p of left) {
-    if (!leftovers(dataDir!).some((q) => q.pid === p.pid && q.args === p.args)) continue
-    try { process.kill(p.pid, 'SIGKILL') } catch (e) { const code = (e as NodeJS.ErrnoException).code; if (code !== 'ESRCH') refused.push(`${p.pid} ${code}`) }
-  }
-  await sleep(500)
+  const swept = dataDir ? await runSweep(hostSweepIo, sweepOf(dataDir)) : { found: [], grouped: [], under: [], refused: [], after: [], rounds: 0 }
   marks.swept = Date.now() - t0
-  const after = dataDir ? leftovers(dataDir) : []
-  save(`${name}-teardown`, { marks, leftovers: left.map((p) => ({ pid: p.pid, args: p.args.slice(0, 160) })), refused, after: after.map((p) => ({ pid: p.pid, args: p.args.slice(0, 160) })) })
+  const shown = (p: { pid: number; args: string }) => ({ pid: p.pid, args: p.args.slice(0, 160) })
+  save(`${name}-teardown`, { marks, leftovers: swept.found.map(shown), refused: swept.refused, after: swept.after.map(shown), under: swept.under.map((p) => ({ ppid: p.ppid, ...shown(p) })), rounds: swept.rounds, grouped: swept.grouped.map((p) => ({ ppid: p.ppid, pgid: p.pgid, ...shown(p) })), starts: starts.map((s) => s.pid) })
+  // Linux: the app's start has not closed 5 s after the sweep: who holds its pipes (helpers/leftover-sweep.ts readPipeHolders; a reading only, and nothing when it closed in time).
+  if (IS_LINUX && appChild) {
+    const held = await readPipeHolders(appChild, hostPipeIo, (args) => (dataDir ? args.split(dataDir).join('<data>') : args).slice(0, 160))
+    if (held) save(`${name}-pipe-holders`, held)
+  }
 }
 
 /** Which of Claude Code's two Linux programs are installed (command -v). */

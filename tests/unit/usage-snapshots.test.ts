@@ -34,6 +34,12 @@ vi.mock('../../src/main/config-manager', () => ({
     store[key] = data
     return true
   },
+  // The save the usage timer makes on the file thread (FRZ40): here it lands at once, as a write.
+  writeConfigOffThread: (key: string, data: unknown) => {
+    if (writeThrows) throw new Error('read-only volume')
+    store[key] = data
+    return true
+  },
 }))
 
 const { parseSnapshots, loadSnapshots, saveSnapshots, _resetSnapshotsLatchForTest } = await import('../../src/main/usage/usage-snapshots')

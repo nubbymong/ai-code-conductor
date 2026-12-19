@@ -28,7 +28,6 @@ function deps(over: Partial<Parameters<typeof R.startFreezeRecord>[0]> = {}) {
   return {
     version: '2.1.3-beta.34',
     logDir: () => dir,
-    showFreezes: true,
     takeStack: (from: number, to: number) => (WALL0 + 3_000 >= from && WALL0 + 3_000 <= to ? { capturedAt: WALL0 + 3_000, blockedMs: 2_050, frames: ['fsyncSync (fs:1500)', 'saveSessionState (index.js:4101)'] } : null),
     watchdogState: () => 'on' as const,
     windowState: () => ({ unresponsive: false, unresponsiveMs: 0 }),
@@ -113,14 +112,28 @@ describe('one line per freeze', () => {
     expect(existsSync(join(dir, R.FREEZES_FILE))).toBe(false)
   })
 
-  it('a stable build records it and keeps nothing to show; no capture says why', async () => {
-    await R.startFreezeRecord(deps({ showFreezes: false, takeStack: () => null, watchdogState: () => ({ off: 'a stable build' }) }))
+  // Moved (STAT40): was "a stable build records it and keeps nothing to show"; it lists it now.
+  it('a stable build records it, and no capture says why', async () => {
+    await R.startFreezeRecord(deps({ takeStack: () => null, watchdogState: () => ({ off: 'a stable build' }) }))
     J.startJankDetector(() => perf)
     await stall('fs.readFileSync of state.json', 3_000)
     await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS)
     await R._freezeRecordIdleForTest()
     expect(JSON.parse(lines()[0]).stack).toBe('off (a stable build)')
-    expect(R.freezesToday()).toEqual([])
+  })
+
+  // 2.1.3-beta.40 (STAT40): Services says Slow on every build, so a stable version lists
+  // today's freezes too: the list is not told to by the app's version.
+  it('a stable version lists freezesToday', async () => {
+    await R.startFreezeRecord(deps({ version: '2.1.3', takeStack: () => null, watchdogState: () => ({ off: 'a stable build' }) }))
+    J.startJankDetector(() => perf)
+    await stall('fs.readFileSync of state.json', 3_000)
+    await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS)
+    await R._freezeRecordIdleForTest()
+    const listed = R.freezesToday()
+    expect(listed).toHaveLength(1)
+    expect(listed[0].ms).toBeGreaterThanOrEqual(2_000)
+    expect(listed[0].kind).toBe('main')
   })
 
   // The beta.34 VM check (finding 3): a beta run under test said "a stable
@@ -332,6 +345,36 @@ describe('one writer, the user\'s wait, and the worker\'s own lines', () => {
     const hang = JSON.stringify({ v: 2, kind: 'hang', at: 'x', atMs: 1, n: 1, ms: 2_000, call: 'fsyncSync', file: 'a.json', drive: 'F:', ops: [], drives: [], stack: 'off (a stable build)', saidAtMs: 2, app: '2.1.3', pid: 1 })
     expect(R.readRecordLine(hang)).toBeNull()
     expect(R.readRecordLine(JSON.stringify({ v: 2, kind: 'main', at: 'x', atMs: 1, ms: 3_000, what: 'w', window: {} }))).toBeNull()
+  })
+})
+
+describe('a freeze that ends just before midnight (Slow holds 10 minutes past it)', () => {
+  const MIDNIGHT = new Date(2026, 11, 11, 0, 0, 0).getTime()
+  const mk = (atMs: number, ms: number) => JSON.stringify({ v: 1, at: new Date(atMs).toISOString(), atMs, kind: 'main', ms, what: 'ipc x', window: { unresponsive: false, unresponsiveMs: 0, longTasks: null }, poolwatch: null, app: '2.1.3' })
+
+  it('the carry is the one Slow holds a freeze for', async () => {
+    const { SLOW_WINDOW_MS } = await import('../../../src/renderer/lib/services-slow')
+    expect(R.FREEZE_CARRY_MS).toBe(SLOW_WINDOW_MS)
+  })
+
+  it('stays listed for FREEZE_CARRY_MS after it ended, then goes; the day before it began does not drop it early', async () => {
+    // A 25 s freeze that began at 23:58:00 on the 10th, and one of 40 s at 23:40.
+    writeFileSync(join(dir, R.FREEZES_FILE), [mk(MIDNIGHT - 120_000, 25_000), mk(MIDNIGHT - 1_200_000, 40_000), ''].join('\n'))
+    wall = MIDNIGHT + 3 * 60_000
+    await R.startFreezeRecord(deps())
+    // 00:03: the first ended at 23:58:25, 4.6 minutes ago; the second ended at 23:40:40, 22 minutes ago.
+    expect(R.freezesToday(wall).map((e) => e.ms)).toEqual([25_000])
+    // 00:08:24 is still inside the 10 minutes; 00:08:25 is not.
+    const end = MIDNIGHT - 120_000 + 25_000
+    expect(R.freezesToday(end + R.FREEZE_CARRY_MS - 1).map((e) => e.ms)).toEqual([25_000])
+    expect(R.freezesToday(end + R.FREEZE_CARRY_MS)).toEqual([])
+  })
+
+  it('a freeze of yesterday that ended long before midnight is not listed', async () => {
+    writeFileSync(join(dir, R.FREEZES_FILE), [mk(MIDNIGHT - 7_200_000, 25_000), ''].join('\n'))
+    wall = MIDNIGHT + 60_000
+    await R.startFreezeRecord(deps())
+    expect(R.freezesToday(wall)).toEqual([])
   })
 })
 

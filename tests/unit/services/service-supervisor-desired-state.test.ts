@@ -619,21 +619,21 @@ describe('hooks service: a replaced child\'s late bind failure and heartbeat', (
   it('a late heartbeat does not overwrite the current child\'s counters', () => {
     h = harness()
     h.bound()
-    h.kids[0].t.emitToParent({ type: 'health', inFlight: 4, eventsTotal: 900, dropsTotal: 3, stallsLastMin: 2 })
+    h.kids[0].t.emitToParent({ type: 'health', inFlight: 4, eventsTotal: 900, stallsLastMin: 2 })
     h.sup.manualRestart('hooks')
     h.bound()
-    h.last().t.emitToParent({ type: 'health', inFlight: 1, eventsTotal: 5, dropsTotal: 0, stallsLastMin: 0 })
+    h.last().t.emitToParent({ type: 'health', inFlight: 1, eventsTotal: 5, stallsLastMin: 0 })
     const beatAt = h.health().lastHeartbeatAt
     vi.advanceTimersByTime(500)
     h.emitted.length = 0
-    h.kids[0].t.emitToParent({ type: 'health', inFlight: 9, eventsTotal: 950, dropsTotal: 4, stallsLastMin: 7 })
+    h.kids[0].t.emitToParent({ type: 'health', inFlight: 9, eventsTotal: 950, stallsLastMin: 7 })
     expect(h.health()).toMatchObject({
-      inFlight: 1, eventsTotal: 5, dropsTotal: 0, childLoopStallsLastMin: 0, lastHeartbeatAt: beatAt,
+      inFlight: 1, eventsTotal: 5, childLoopStallsLastMin: 0, lastHeartbeatAt: beatAt,
     })
     expect(h.emitted).toEqual([])
     // The current child's next beat is measured against its own last one.
     vi.advanceTimersByTime(500)
-    h.last().t.emitToParent({ type: 'health', inFlight: 0, eventsTotal: 15, dropsTotal: 0, stallsLastMin: 0 })
+    h.last().t.emitToParent({ type: 'health', inFlight: 0, eventsTotal: 15, stallsLastMin: 0 })
     expect(h.health()).toMatchObject({ inFlight: 0, eventsTotal: 15, throughputPerSec: 10 })
   })
 
@@ -642,8 +642,8 @@ describe('hooks service: a replaced child\'s late bind failure and heartbeat', (
     h.bound()
     h.sup.manualRestart('hooks')
     h.emitted.length = 0
-    h.last().t.emitToParent({ type: 'health', inFlight: 2, eventsTotal: 40, dropsTotal: 1, stallsLastMin: 3 })
-    expect(h.health()).toMatchObject({ inFlight: 2, eventsTotal: 40, dropsTotal: 1, childLoopStallsLastMin: 3 })
+    h.last().t.emitToParent({ type: 'health', inFlight: 2, eventsTotal: 40, stallsLastMin: 3 })
+    expect(h.health()).toMatchObject({ inFlight: 2, eventsTotal: 40, childLoopStallsLastMin: 3 })
     expect(pushedStates(h)).toHaveLength(1)
   })
 })

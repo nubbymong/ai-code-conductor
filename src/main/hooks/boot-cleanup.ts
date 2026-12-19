@@ -19,6 +19,21 @@ const APP_SESSION_ID = /^[0-9a-f]{24}$/
  *  file an earlier build wrote quotes each path whole. */
 const HELPER_HOOK_COMMAND = /^(?:'.+'|[A-Za-z]:\/.+) hook --store (?:'.+'|[A-Za-z]:\/.+) --session ([A-Za-z0-9_-]+)$/
 
+/** The helper's program as the hook mode's `command` names it when Claude Code
+ *  starts it from a program and its arguments (2.1.3-beta.40, OPT40 PR 8): the
+ *  helper copy's own name, `aicc-helper` (`.exe` on Windows), in any folder. */
+const HELPER_PROGRAM_NAME = /(?:^|[\\/])aicc-helper(?:\.exe)?$/i
+
+/** The holder's id in a hook's `args` when they are the hook mode's own, in
+ *  the order helperHookEntry writes them (`hook --store <store> --session
+ *  <id>`, and nothing else): null for any other list. */
+function holderInHookArgs(args: unknown): string | null {
+  if (!Array.isArray(args) || args.length !== 5 || !args.every((a) => typeof a === 'string')) return null
+  const [mode, storeFlag, store, sessionFlag, holder] = args as string[]
+  if (mode !== 'hook' || storeFlag !== '--store' || store === '' || sessionFlag !== '--session') return null
+  return /^[A-Za-z0-9_-]+$/.test(holder) ? holder : null
+}
+
 /** The bridge script a local launch's status line runs, in the resources
  *  folder's scripts folder (buildStatuslineSetting, statusline-command.ts). */
 const STATUS_LINE_BRIDGE = 'claude-multi-statusline.js'
@@ -41,7 +56,10 @@ function runsThisInstallsBridge(statusLine: unknown, sid: string, resourcesDir: 
 
 /** Whether one of the hooks in `hooks` runs the session helper's hook mode
  *  for the holder of Claude Code session `sid` (a held session: its file may
- *  have no status line of the app's). */
+ *  have no status line of the app's), as a command string (HELPER_HOOK_COMMAND)
+ *  or, from 2.1.3-beta.40, as the helper's own program with the hook mode's
+ *  arguments (holderInHookArgs): a user's command hook with other arguments, or
+ *  another program with the same words, is not it. */
 function runsHelperHookModeFor(hooks: unknown, sid: string): boolean {
   if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return false
   const holder = heldAgentSessionId(sid, 'claude')
@@ -51,9 +69,11 @@ function runsHelperHookModeFor(hooks: unknown, sid: string): boolean {
       const inner = (entry as { hooks?: unknown } | null)?.hooks
       if (!Array.isArray(inner)) continue
       for (const hook of inner) {
-        const { type, command } = (hook ?? {}) as { type?: unknown; command?: unknown }
+        const { type, command, args } = (hook ?? {}) as { type?: unknown; command?: unknown; args?: unknown }
         if (type !== 'command' || typeof command !== 'string') continue
-        if (HELPER_HOOK_COMMAND.exec(command)?.[1] === holder) return true
+        if (args === undefined) {
+          if (HELPER_HOOK_COMMAND.exec(command)?.[1] === holder) return true
+        } else if (HELPER_PROGRAM_NAME.test(command) && holderInHookArgs(args) === holder) return true
       }
     }
   }
@@ -66,7 +86,7 @@ function runsHelperHookModeFor(hooks: unknown, sid: string): boolean {
  * install's status line bridge for that id, or the helper's hook mode for
  * its holder. A file that only names a /hook/ address is not taken for one:
  * an older leftover, or a file an SSH session from another computer wrote
- * here (ssh-shim.ts writes that same name and that same hook shape).
+ * here (the old SSH setup, deleted in 2.1.3-beta.40, wrote that same name and that same hook shape).
  */
 function writtenByLocalLaunch(sid: string, parsed: unknown, resourcesDir: () => string): boolean {
   if (!APP_SESSION_ID.test(sid) || !parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false

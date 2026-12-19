@@ -71,7 +71,7 @@ export function deadSessionIds(queriedSessionIds: string[], result: DetachedRemo
 
 // ── Tier 1: host reachability (demote-only) ────────────────────────────────
 //
-// The SSH `tmux ls` verify above is tier 2 — authenticated, event-driven, and
+// The SSH verify above (the helper's list mode) is tier 2 — authenticated, event-driven, and
 // the ONLY thing that may promote an entry to 'live'. Tier 1 is a bare host
 // ping (main-side `ssh:pingHost`) that may repeat on a slow timer because it
 // costs one ICMP echo. It can only ever take state AWAY: a reachable host says

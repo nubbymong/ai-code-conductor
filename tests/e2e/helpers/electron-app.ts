@@ -18,11 +18,14 @@ import path from 'path'
 import fs from 'fs'
 import os from 'os'
 import { execFileSync } from 'child_process'
+import { browserProcesses, endVisionLeftovers, lineKeeper, taskkillTree, visionLineKeeper, visionStarts } from './vision-leftover'
 import { emptyGitHubConfig } from '../../../src/shared/github-constants'
 import { currentTrainingVersion } from '../../../src/renderer/training-steps'
 import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/steps'
 import { isolatedLaunchEnv } from './isolated-env'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
+import { listRunning, listRunningNow, noEndLines, quitApp, quitHoldLines, QUIT_LINE, readAppEnd, taskkillPids, treeKillMayEndRoot, visionBrowsersUnder, watchClose, type EndedChild, type QuitReading, type Running } from './app-end'
+import { appLogFromQuit } from './quit-reading'
 import {
   appLogTail, appProcesses, bounded, countFrames, FRAME_WINDOW_MS, installPageWatch, KEY_SLACK_MS, LaunchStallError, LONG_TASK_WINDOW_MS,
   pressOrRead, PROBE_KEY, PROBE_KEY_CODE, readMainState, readPageState, READING_LIMIT_MS, sendDevtoolsKey, sendNativeKey, settleStall,
@@ -80,18 +83,45 @@ export function rearmStaleSweepForTest(): void {
  *  terminates only the root process -- a node-pty child (shell + conhost)
  *  reparents and survives, keeping open handles inside dataDir (including the
  *  debug log the app writes there), which is exactly what made the dataDir
- *  rmSync below fail silently and leak multi-GB temp dirs (#487 audit). */
-function killProcessTree(pid: number | undefined): void {
-  if (!pid) return
+ *  rmSync below fail silently and leak multi-GB temp dirs (#487 audit).
+ *  Answers the ids taskkill named, ended or not, for readAppEnd (app-end.ts):
+ *  a process left under one of them is the app's. */
+function killProcessTree(pid: number | undefined, since: number, mayEndRoot: boolean): number[] {
+  if (!pid) return []
+  // Linux and macOS: the group kill below reaches only the app's own process group. The vision browser is started
+  // `detached: true` (vision-manager.ts), a session and group of its own, and is handed to init once the app is gone,
+  // so the ones under the app are read first, by their parent chain, and ended after the group (app-end.ts).
+  const browsers = process.platform === 'win32' ? [] : visionBrowsersUnder(listRunningNow(), { appPid: pid, since, self: process.pid, orphans: 1 })
+  // An app that exited by its own quit has no root to end: its pid may be another process's by now (app-end.ts treeKillMayEndRoot).
+  const ended = mayEndRoot ? killTree(pid) : []
+  for (const b of browsers) {
+    try {
+      process.kill(-b.pid, 'SIGKILL') // its own group: the browser and its renderer, GPU and utility processes
+    } catch {
+      try { process.kill(b.pid, 'SIGKILL') } catch { /* already gone */ }
+    }
+  }
+  return ended
+}
+
+/** The app's tree on Windows (taskkill /T), its process group elsewhere. Answers the ids taskkill named. */
+function killTree(pid: number): number[] {
   try {
     if (process.platform === 'win32') {
-      execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', timeout: 10000 })
-    } else {
-      process.kill(-pid, 'SIGKILL')
+      return taskkillPids(execFileSync('taskkill', ['/pid', String(pid), '/T', '/F'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 10000 }))
     }
-  } catch {
-    /* already gone, or never had children -- either way, nothing left to kill */
+    process.kill(-pid, 'SIGKILL')
+  } catch (err) {
+    /* already gone, or never had children -- either way, nothing left to kill. One it could not end is named too. */
+    const e = err as { stdout?: unknown; stderr?: unknown }
+    return taskkillPids(`${String(e.stdout ?? '')}\n${String(e.stderr ?? '')}`)
   }
+  return []
+}
+
+/** When this app instance started, or a moment before: its data dir is made just before the launch. */
+function startedAbout(dataDir: string): number {
+  try { return fs.statSync(dataDir).birthtimeMs } catch { return 0 }
 }
 
 export interface IsolatedApp {
@@ -318,6 +348,8 @@ export async function launchIsolatedApp(opts?: {
       ...(probe?.launchTimeoutMs !== undefined ? { timeout: probe.launchTimeoutMs } : {}),
     })
     reach('launched')
+    keepVisionLines(app)
+    keepQuitLines(app)
     const output = probe?.output
     if (output) {
       const child = app.process()
@@ -386,33 +418,77 @@ export async function launchIsolatedApp(opts?: {
   }
 }
 
-export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> & Partial<IsolatedApp>) | undefined): Promise<void> {
-  if (!a) return
+/** How a close ended the app, and the app's log from its quit on (read before the data dir goes, scrubbed): a spec that holds a graceful quit to
+ *  account reads these. `log.fromQuit` is false when the app never wrote 'App quitting...' (it was ended by the tree kill). */
+export interface AppClosed {
+  quit: QuitReading
+  log: { fromQuit: boolean; lines: string[] }
+}
+
+/** `keepDataDir`: the app ends as any does, with its readings, and its data dir stays: for a spec that starts the app again on the same folder
+ *  and removes it itself (upgrade-migration.spec.ts). */
+export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> & Partial<IsolatedApp>) | undefined, opts: { keepDataDir?: boolean } = {}): Promise<AppClosed | undefined> {
+  if (!a) return undefined
   // A graceful close can hang indefinitely when the test left a live PTY session
   // running (the shell keeps the app alive), which blows the afterAll hook
-  // timeout and fails an otherwise-passing run. Race it, then kill.
+  // timeout and fails an otherwise-passing run. So it is bounded, then killed.
   let pid: number | undefined
+  let child: EndedChild | undefined
   try {
-    pid = a.app.process().pid
+    child = a.app.process()
+    pid = child.pid
   } catch {
     /* process already gone */
   }
-  try {
-    await Promise.race([
-      a.app.close(),
-      new Promise<void>((resolve) => setTimeout(resolve, 5000)),
-    ])
-  } catch {
-    /* ignore */
+  const watch = child && watchClose(child)
+  // The quit is the app's own (app-end.ts quitApp, issue 801): Playwright's app.close() is ONE quit, which the app holds behind its close dialog while
+  // a tab is open, so a close of such an app sat out its 5 s and ended in the tree kill with no 'App quitting...'. The first quit goes through evaluate,
+  // the second through app.close() (the coordinator lets a second quit through); the two waits are the 5 s it always had.
+  let quit: QuitReading = { how: 'already ended', ms: 0 }
+  if (child && watch) {
+    try {
+      quit = await quitApp({
+        child,
+        watch,
+        firstQuit: () => a.app.evaluate(({ app }) => { setTimeout(() => app.quit(), 0) }),
+        secondQuit: () => a.app.close(),
+        say: (line) => console.warn(line),
+      })
+    } catch {
+      /* ignore */
+    }
   }
   // Tree-kill: a plain root-process kill leaves node-pty's shell (+ conhost on
   // Windows) alive, still holding handles inside dataDir (#487 audit).
-  killProcessTree(pid)
+  const ended = killProcessTree(pid, startedAbout(a.dataDir), treeKillMayEndRoot(child))
   try {
     a.app.process().kill()
   } catch {
     /* already gone */
   }
+  const scrub = localEvidenceScrub(a.dataDir, REPO_ROOT)
+  // Playwright waits at the worker's end for this process's `close`, which a
+  // program that outlived the app and holds its output keeps back: name it here
+  // (app-end.ts). Before the data dir goes, as a program holding it holds that too.
+  if (child && watch) {
+    // The one list the reading makes is kept: when the output stayed held, the app's own vision browser (a crashed
+    // app never ended it) is ended from that list, in what is left of the list's limit (vision-leftover.ts).
+    const listed = keepList()
+    const came = await readAppEnd({ child, watch, since: startedAbout(a.dataDir), ended, scrub: (s) => scrubEvidence(s, scrub), say: (line) => console.warn(line), list: listed.list })
+    if (!came) endLeftoverVisionBrowser(a.app, listed)
+  }
+  // The app's log from its quit on, while the data dir is there: 'App quitting...' and the teardown's lines after it say the quit ran.
+  let log: AppClosed['log'] = { fromQuit: false, lines: [] }
+  try {
+    log = appLogFromQuit(fs.readFileSync(path.join(a.dataDir, 'debug', 'app.log'), 'utf8'), (s) => scrubEvidence(s, scrub))
+  } catch {
+    /* no log to read: the quit's reading stands alone */
+  }
+  // What the will-quit hold did, at every close (app-end.ts quitHoldLines): that it ended because the terminals had, or at its bound, is in the run's log.
+  for (const line of quitHoldLines(quitLines.get(a.app)?.lines() ?? null, log)) console.warn(scrubEvidence(line, scrub))
+  // A close nothing ended (neither quit): where the teardown got to, once, so the next run names the step it stopped at.
+  if (quit.how === 'no end') for (const line of noEndLines(log)) console.warn(line)
+  if (opts.keepDataDir) return { quit, log }
   // Remove ONLY the unique mkdtemp dir we created — never a parent/shared path.
   // Retry across the brief window where a just-killed shell's handle (or
   // Windows' own conhost teardown) hasn't released the directory yet; on final
@@ -428,6 +504,7 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
         `${size != null ? ` (~${(size / (1024 * 1024)).toFixed(1)} MB leaked)` : ''}: ${(err as Error).message}`,
     )
   }
+  return { quit, log }
 }
 
 /** Best-effort recursive size of a directory, for the leak warning above. Never
@@ -452,5 +529,94 @@ function dirSizeBestEffort(dir: string): number | null {
     return total
   } catch {
     return null
+  }
+}
+
+/** Each launched app's vision browser start lines, read from its own output
+ *  from its launch on (vision-leftover.ts). */
+const visionLines = new WeakMap<ElectronApplication, ReturnType<typeof visionLineKeeper>>()
+
+function keepVisionLines(app: ElectronApplication): void {
+  try {
+    const keeper = visionLineKeeper()
+    app.process().stdout?.on('data', (b: Buffer) => keeper.add(b.toString('utf8')))
+    visionLines.set(app, keeper)
+  } catch {
+    /* no output to read: nothing is ended for it at its close */
+  }
+}
+
+/** Each launched app's '[quit]' lines, read from its own output from its launch on (app-end.ts quitHoldLines). */
+const quitLines = new WeakMap<ElectronApplication, ReturnType<typeof lineKeeper>>()
+
+function keepQuitLines(app: ElectronApplication): void {
+  try {
+    const stdout = app.process().stdout
+    if (!stdout) return // no output to read: no keeper, so the close says it was not read (a keeper never fed would read as a hold of none)
+    const keeper = lineKeeper(QUIT_LINE)
+    stdout.on('data', (b: Buffer) => keeper.add(b.toString('utf8')))
+    quitLines.set(app, keeper)
+  } catch {
+    /* no output to read: the close says it was not read, never that the hold was none */
+  }
+}
+
+/** For a spec that launches its app itself (electron.launch): the lines its close reads, kept from its launch on as launchIsolatedApp keeps them.
+ *  Called right after the launch; without it the close says the will-quit hold was not read. */
+export function keepAppLines(app: ElectronApplication): void {
+  keepVisionLines(app)
+  keepQuitLines(app)
+}
+
+/** The one process list the close reads (app-end.ts readAppEnd), kept for the end of the app's own vision browser. */
+interface KeptList {
+  /** What the list answered; none when it could not be read. */
+  rows: readonly Running[]
+  /** Why it could not be read. */
+  error: unknown
+  /** What was left of the list's limit when it answered: the end's own limit (the close's sum counts the two as one, END_LIST_LIMIT_MS). */
+  leftMs: number
+  list: (limitMs: number) => Promise<Running[]>
+}
+
+function keepList(): KeptList {
+  const kept: KeptList = {
+    rows: [],
+    error: null,
+    leftMs: 0,
+    list: async (limitMs) => {
+      const began = Date.now()
+      try {
+        const rows = await listRunning(limitMs)
+        kept.rows = rows
+        return rows
+      } catch (err) {
+        kept.error = err
+        throw err
+      } finally {
+        kept.leftMs = limitMs - (Date.now() - began)
+      }
+    },
+  }
+  return kept
+}
+
+/** After the tree kill, for an app whose output stayed held (a crash: it never ended its vision browser, which was given
+ *  that output): the browser its own output named, ended by that start, from the list the close read. Windows only; Linux
+ *  and macOS end theirs before the group kill (killProcessTree). Never throws. */
+function endLeftoverVisionBrowser(app: ElectronApplication, listed: KeptList): void {
+  try {
+    const kept = visionLines.get(app)
+    if (!kept) return
+    endVisionLeftovers(visionStarts(kept.lines()), (line) => console.warn(line), {
+      platform: process.platform,
+      browsers: () => {
+        if (listed.error) throw listed.error
+        return browserProcesses(listed.rows)
+      },
+      endTree: taskkillTree(listed.leftMs),
+    })
+  } catch {
+    /* diagnostics and clean-up only */
   }
 }

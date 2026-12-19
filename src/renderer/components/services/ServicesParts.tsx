@@ -3,7 +3,7 @@ import { DotsButton, type MenuAt } from '../ui/ItemMenu'
 import { MachineMark } from '../MachineMark'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
 import {
-  HELPER_ACTION, SPARK_H, SPARK_W, bytesText, clockText, freezeLengthText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText,
+  HELPER_ACTION, KEEPS_INLINE_MAX, SPARK_H, SPARK_W, bytesText, clockText, freezeLengthText, freezesCopyText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText, weekCopyText, weekLengthText,
   type Figure, type HelperCardModel, type ItemState, type LogLine, type UsageGroupModel,
 } from './servicesModel'
 import { UsageBlock, UsageChevron } from './UsageBlock'
@@ -196,6 +196,11 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
           <DotsButton label={`${c.name} actions`} expanded={p.menuOpen} onOpen={(b) => p.onMenu(b)} />
         </div>
         <span className="svc-sub svc-meta" data-system>{c.system}</span>
+        {c.keepsTotal > 0 && (
+          <span className="svc-since svc-meta" data-keeps title={c.keeps.join(', ')}>
+            {c.keepsTotal <= KEEPS_INLINE_MAX ? `Kept: ${c.keeps.join(', ')}` : `Kept: ${c.keepsTotal}`}
+          </span>
+        )}
         <div className="svc-foot">
           <div className="svc-stats svc-meta" data-stats>{statParts(c, who, p.advanced)}</div>
           <div className="svc-why">
@@ -206,6 +211,11 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
         <div className="svc-fold" data-open={unfolded ? 'true' : 'false'} data-fold="more">
           <div>
             <div className="svc-more">
+              {c.keepsTotal > KEEPS_INLINE_MAX && (
+                <ul className="svc-keeps svc-meta" data-keeps-list>
+                  {c.keeps.map((n, i) => <li key={`${i}-${n}`}>{n}</li>)}
+                </ul>
+              )}
               {r ? (
                 <>
                   <div className="svc-sparks" title="The last 30 minutes" data-history>
@@ -232,12 +242,21 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
 }
 
 /** Advanced's second column: PTY integrity, the Watchdog's list, today's
- *  freezes (betas: main sends them only there) and the event log (for the
- *  open item alone while one is open). */
-export function AdvancedColumn({ snap, lines, scope, sessionName }: { snap: DiagnosticsSnapshot | null; lines: LogLine[]; scope: { key: string; name: string } | null; sessionName: (id: string) => string }) {
+ *  freezes (every build, with one Copy report for the list) and the week's causes
+ *  (betas: main sends them only there) and the event log (for the open item
+ *  alone while one is open).
+ *
+ *  2.1.3-beta.40 (FRZ40 PR 4): This week, under Freezes today: the same table
+ *  (Cause, Times, Length), a New mark on a cause the week before did not have,
+ *  and one Copy (`onCopyText`, absent: none is drawn) that puts the rows on the
+ *  clipboard and nothing else. A cause that raised the title bar is in the hot
+ *  colour the table already has; no colour of its own and no sentence. */
+export function AdvancedColumn({ snap, lines, scope, sessionName, onCopyText }: { snap: DiagnosticsSnapshot | null; lines: LogLine[]; scope: { key: string; name: string } | null; sessionName: (id: string) => string; onCopyText?: (text: string) => void }) {
   const pty = snap?.pty
   const dog = snap?.watchdog
   const freezes = snap?.freezes ?? []
+  const week = snap?.week ?? []
+  const raised = new Set(snap?.raise ?? [])
   const shown = (scope ? lines.filter((l) => l.item === scope.key) : lines).slice(0, 200)
   return (
     <div className="svc-b" data-testid="services-advanced">
@@ -302,7 +321,10 @@ export function AdvancedColumn({ snap, lines, scope, sessionName }: { snap: Diag
       )}
       {freezes.length > 0 && (
         <section className="svc-sec" aria-label="Freezes today" data-testid="services-freezes">
-          <div className="svc-label"><span className="svc-label-t">Freezes today</span></div>
+          <div className="svc-label">
+            <span className="svc-label-t">Freezes today</span>
+            {onCopyText && <button type="button" className="svc-act" aria-label="Copy freeze report" data-testid="services-freezes-copy" onClick={() => onCopyText(freezesCopyText(freezes))}>Copy report</button>}
+          </div>
           <div className="svc-tray">
             <div className="svc-tbl svc-tbl--frz" role="table" aria-label="Freezes today">
               <div className="svc-tr svc-th" role="row"><span>Time</span><span>Length</span><span className="svc-td-n">In flight</span></div>
@@ -311,6 +333,29 @@ export function AdvancedColumn({ snap, lines, scope, sessionName }: { snap: Diag
                   <span>{clockText(f.at)}</span>
                   <span data-hot={f.ms >= 5_000 ? '' : undefined}>{freezeLengthText(f.ms)}</span>
                   <span className="svc-td-n" title={f.what} data-reason>{f.kind === 'window' ? 'Window' : (f.short || 'Not tracked')}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+      {week.length > 0 && (
+        <section className="svc-sec" aria-label="This week" data-testid="services-week">
+          <div className="svc-label">
+            <span className="svc-label-t">This week</span>
+            {onCopyText && <button type="button" className="svc-act" aria-label="Copy this week" onClick={() => onCopyText(weekCopyText(week))}>Copy</button>}
+          </div>
+          <div className="svc-tray">
+            <div className="svc-tbl svc-tbl--wk" role="table" aria-label="This week">
+              <div className="svc-tr svc-th" role="row"><span className="svc-td-n">Cause</span><span>Times</span><span>Length</span></div>
+              {week.map((w) => (
+                <div className="svc-tr" role="row" key={w.cause} data-new={w.isNew ? '' : undefined}>
+                  <span className="svc-td-n svc-wk-c">
+                    <span data-cell title={w.cause} data-reason>{w.cause}</span>
+                    {w.isNew && <span data-new-mark>New</span>}
+                  </span>
+                  <span data-cell>{w.times}</span>
+                  <span data-cell data-hot={raised.has(w.cause) ? '' : undefined}>{weekLengthText(w.ms)}</span>
                 </div>
               ))}
             </div>

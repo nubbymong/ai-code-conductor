@@ -166,7 +166,7 @@ describe('Tokenomics as an optional service, on the page and in Settings (2.1.3-
     pushStatus = () => {}
     pushComplete = () => {}
     useProviderAccountsStore.setState({ snapshot: SNAPSHOT, loaded: true })
-    useTokenomicsStore.setState({ summary: null, accounts: [], indexStatus: null, filter: { range: 'all' }, sessions: [], selected: null, nextCursor: null, error: null, rescanning: false, _unsubs: [] })
+    useTokenomicsStore.setState({ summary: null, accounts: [], indexStatus: null, filter: { range: 'all' }, sessions: [], selected: null, nextCursor: null, error: null, rescanning: false, pendingSession: null, _unsubs: [] })
     setSettings({})
     ;(window as any).confirm = vi.fn(() => true)
   })
@@ -347,6 +347,50 @@ describe('Tokenomics as an optional service, on the page and in Settings (2.1.3-
       await act(async () => { root.render(createElement(TokenomicsPage)) })
       await settleAll()
       expect(useTokenomicsStore.getState().selected).toBeNull()
+    })
+
+    // The Logs page's Open in Tokenomics: it picks the session and then shows the page; the page opens fresh (a replaced page
+    // closes) and lets go of a detail kept from before, which used to let go of this one too.
+    it('a session another page asked for (Logs: Open in Tokenomics) is the one the page opens on, not nothing', async () => {
+      api.sessionDetail.mockImplementation(async () => DETAIL)
+      act(() => { useTokenomicsStore.getState().openSessionWhenPageOpens(DETAIL.sessionId) })
+      await act(async () => { root.render(createElement(TokenomicsPage)) })
+      await settleAll()
+      expect(api.sessionDetail).toHaveBeenCalledWith(DETAIL.sessionId)
+      expect(useTokenomicsStore.getState().selected).toEqual(DETAIL)
+    })
+
+    it('it is taken once: the page opened again, or shown again after a hide, does not open it again', async () => {
+      api.sessionDetail.mockImplementation(async () => DETAIL)
+      act(() => { useTokenomicsStore.getState().openSessionWhenPageOpens(DETAIL.sessionId) })
+      await act(async () => { root.render(createElement(TokenomicsPage)) })
+      await settleAll()
+      expect(api.sessionDetail).toHaveBeenCalledTimes(1)
+      act(() => { root.unmount() })
+      root = createRoot(container)
+      await act(async () => { root.render(createElement(TokenomicsPage)) })
+      await settleAll()
+      expect(api.sessionDetail).toHaveBeenCalledTimes(1)
+      expect(useTokenomicsStore.getState().selected).toBeNull()
+    })
+
+    it('a request that is old (the page never opened) is let go, not shown the next time the page opens', async () => {
+      api.sessionDetail.mockImplementation(async () => DETAIL)
+      useTokenomicsStore.setState({ pendingSession: { id: DETAIL.sessionId, at: Date.now() - 60_000 } })
+      await act(async () => { root.render(createElement(TokenomicsPage)) })
+      await settleAll()
+      expect(api.sessionDetail).not.toHaveBeenCalled()
+      expect(useTokenomicsStore.getState().selected).toBeNull()
+      expect(useTokenomicsStore.getState().pendingSession).toBeNull()
+    })
+
+    it('with Tokenomics off the request is let go and asks main for nothing', async () => {
+      setSettings({ tokenomicsEnabled: false })
+      act(() => { useTokenomicsStore.getState().openSessionWhenPageOpens(DETAIL.sessionId) })
+      await act(async () => { root.render(createElement(TokenomicsPage)) })
+      await settleAll()
+      expect(api.sessionDetail).not.toHaveBeenCalled()
+      expect(useTokenomicsStore.getState().pendingSession).toBeNull()
     })
 
     it('the accounts left out change with a session open: its detail is asked for again under them, and closed once nothing of it is left', async () => {

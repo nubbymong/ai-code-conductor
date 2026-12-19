@@ -301,6 +301,61 @@ describe('the times', () => {
     expect(st().held.s1).toBeUndefined()
   })
 
+  // 2.1.3-beta.40 (owner report 19 Dec, issue 811): the refusal of a far tab's Restart
+  // (lib/restartRun.ts "Not restarted") is said on the tab's run, so the tab starting
+  // again resolves it as it does a Disconnected; it had no run and never left.
+  it('the Not restarted notice a far tab\'s refused Restart raised (issue 811) goes once the tab starts again', async () => {
+    const { runRestart } = await import('../../../src/renderer/lib/restartRun')
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, sessionGeneration: 1 }] } as never) })
+    render()
+    const stub = {
+      session: () => ({ id: 's1', provider: 'claude' }),
+      runStamp: () => tabRunStamp((useSessionStore.getState().sessions as never as Array<Record<string, unknown>>)[0] as never),
+      restartOnMachine: async () => ({ ok: false as const, message: 'Claude Code was not restarted on its machine: nothing answered' }),
+      notify: (id: string, n: never) => st().notify(id, n),
+      setTold: () => {},
+    }
+    await act(async () => { await runRestart({ sessionId: 's1', kind: 'remote', update: null, machine: 'Pi', endsFirst: false }, stub as never) })
+    expect(st().notices.s1).toMatchObject({ text: 'Not restarted', ms: null, run: '1/1/0' })
+    expect(isOpen()).toBe(true)
+    // The tab starts again (its session's view restarts: its generation moves on).
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, sessionGeneration: 2 }] } as never) })
+    expect(isOpen()).toBe(false)
+    expect(st().notices.s1).toBeUndefined()
+    expect(st().held.s1).toBeUndefined()
+  })
+
+  // 2.1.3-beta.40 (issue 805, review NIT 5): a notice raised on the session's
+  // run alone ("created at/session generation") is the tab's Disconnected, which a
+  // partner terminal's restart does not end: the tab is still Disconnected.
+  // A notice raised on the whole run (every other) still goes with a partner's.
+  it('a notice raised on the session\'s run alone outlasts a partner\'s restart and goes with a restart of the session', () => {
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, sessionGeneration: 1 }] } as never) })
+    render()
+    act(() => { st().notify('s1', { text: 'Disconnected', tone: 'error', icon: 'off', ms: null, run: '1/1' }) })
+    expect(isOpen()).toBe(true)
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, sessionGeneration: 1, partnerGeneration: 1 }] } as never) })
+    expect(isOpen()).toBe(true)
+    expect(st().notices.s1).toBeDefined()
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, sessionGeneration: 1, partnerGeneration: 1, herePartnerGeneration: 2 }] } as never) })
+    expect(isOpen()).toBe(true)
+    expect(st().notices.s1).toBeDefined()
+    // A restart of the session itself ends it; its generation 10 only starts with the run's 1 ("1/10/0" against "1/1"), and is not the run.
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, sessionGeneration: 10 }] } as never) })
+    expect(isOpen()).toBe(false)
+    expect(st().notices.s1).toBeUndefined()
+  })
+
+  it('a notice raised on the whole run goes with a partner\'s restart, as it did', () => {
+    render()
+    const run = tabRunStamp(S.sessions[0] as never)
+    act(() => { st().notify('s1', { text: 'Update failed', tone: 'error', ms: null, run }) })
+    expect(isOpen()).toBe(true)
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, partnerGeneration: 1 }] } as never) })
+    expect(isOpen()).toBe(false)
+    expect(st().notices.s1).toBeUndefined()
+  })
+
   // Second recheck MINOR 2: App keeps the sessions column, and the tab's
   // toast in it, mounted with display: none while a page is shown
   // (TabOnScreen). Mutant: seen() whatever TabOnScreen says, so a start note
@@ -482,7 +537,7 @@ describe('a canvas decision that did not reach the agent is the toast of its tab
   })
 
   it.each([
-    ['on its way at the idle prompt', { ...BUSY, reason: 'usual-ssh' }],
+    ['on its way at the idle prompt', { ...BUSY, reason: 'gateway-off' }],
     ['with the session helper', { key: 'abc123:R1', line: LINE, ended: false, withHolder: true }],
     ['offered, a reply open', { key: 'abc123:R1', line: LINE, ended: false, offered: true }],
   ])('one %s is not raised', async (_name, n) => {

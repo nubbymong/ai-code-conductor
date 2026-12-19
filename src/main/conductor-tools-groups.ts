@@ -54,10 +54,9 @@ export const AGENT_TOOL_ROWS: Readonly<Record<AgentToolRow, readonly string[]>> 
 })
 
 /** The tools in no row, never noted: app_state (Ask Conductor's mod reads it
- *  every few seconds), fetch_host_screenshot, and the tool under the master
- *  alone. With AGENT_TOOL_ROWS the list is closed: a name the server
+ *  every few seconds) and the tool under the master alone. With AGENT_TOOL_ROWS the list is closed: a name the server
  *  registers in neither fails tests/unit/main/agent-tools-in-use.test.ts. */
-export const TOOLS_IN_NO_ROW: readonly string[] = Object.freeze(['app_state', 'fetch_host_screenshot', 'open_in_app_browser'])
+export const TOOLS_IN_NO_ROW: readonly string[] = Object.freeze(['app_state', 'open_in_app_browser'])
 
 /** The row a tool belongs to, or null for a tool in none. */
 export function agentToolRowOf(toolName: string): AgentToolRow | null {

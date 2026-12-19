@@ -15,7 +15,7 @@ import {
  * layer allowed to run on a clock.
  *
  * THE MODEL, in one paragraph. The expensive check — an authenticated ssh that
- * runs `tmux ls` — is tier 2 (livenessStore), and it fires on EVENTS ONLY: app
+ * lists the session helper's kept sessions — is tier 2 (livenessStore), and it fires on EVENTS ONLY: app
  * start, the resume section opening, window focus, a card click, and a host
  * coming back. Never on a timer. What repeats here instead is a bare host ping:
  * one ICMP echo per DISTINCT host (not per entry) every ~90s, and only while

@@ -10,7 +10,7 @@
 //   - the count sends on the edges only; a release made twice counts once;
 //   - the Logs page holds while it is mounted, so through the page host a hide
 //     sends OFF once and the 15 minutes after it are silent, and a show sends ON
-//     and reads the slots once each;
+//     and reads the list once each;
 //   - a session's Logs pane holds only while it can index and is on screen;
 //   - it asks ingestStatus once when it shows, never on a clock, and flips to the
 //     transcript on the first line of ITS session (or the bind, which says so);
@@ -31,7 +31,7 @@ import { useConfigStore } from '../../../src/renderer/stores/configStore'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 // ---------------------------------------------------------------- the bridge
-type NewMessages = { sessionId: string; configId: string | null; count: number }
+type NewMessages = { sessionId: string; configId: string | null; count: number; conversationId?: number | null; mergedFrom?: number | null }
 let calls: string[] = []
 let answers: Record<string, (...a: any[]) => unknown> = {}
 const listeners = new Set<(e: NewMessages) => void>()
@@ -147,7 +147,7 @@ describe('the count of Logs views on screen (lib/logs-follow.ts)', () => {
 describe('the Logs page holds while it is on screen', () => {
   const page = (shown: boolean): ReactElement => <PageHost shown={shown}><GlobalLogsView /></PageHost>
 
-  beforeEach(() => { answers = { 'logs2.listSlots': () => [{ slotKey: 'c1', configId: 'c1', configLabel: 'APP', accountEmail: null, lastActive: 3, runCount: 1, messageCount: 4 }] } })
+  beforeEach(() => { answers = { 'logs2.conversationGroups': () => ({ building: false, groups: [{ key: 'live', name: null, count: 1, live: 1, lastTs: Date.now() }] }) } })
 
   it('mounted it says ON, and unmounted it says OFF', async () => {
     await show(<GlobalLogsView />)
@@ -157,20 +157,20 @@ describe('the Logs page holds while it is on screen', () => {
     expect(words()).toEqual([true, false])
   })
 
-  it('says ON before it reads the slots, so the catch-up pass has run when the counts are read (on mount, and at each show)', async () => {
-    const order = (from: number): string[] => calls.slice(from).filter((c) => c === 'logs2.setFollow' || c === 'logs2.listSlots')
+  it('says ON before it reads the list, so the catch-up pass has run when the counts are read (on mount, and at each show)', async () => {
+    const order = (from: number): string[] => calls.slice(from).filter((c) => c === 'logs2.setFollow' || c === 'logs2.conversationGroups')
     await show(page(true))
-    expect(order(0)).toEqual(['logs2.setFollow', 'logs2.listSlots'])
+    expect(order(0)).toEqual(['logs2.setFollow', 'logs2.conversationGroups'])
     await show(page(false))
     const again = calls.length
     await show(page(true))
-    expect(order(again)).toEqual(['logs2.setFollow', 'logs2.listSlots'])
+    expect(order(again)).toEqual(['logs2.setFollow', 'logs2.conversationGroups'])
   })
 
-  it('through the page host: a hide says OFF once and the next 15 minutes say nothing; a show says ON and reads the slots once each', async () => {
+  it('through the page host: a hide says OFF once and the next 15 minutes say nothing; a show says ON and reads the list once each', async () => {
     await show(page(true))
     expect(words()).toEqual([true])
-    expect(callsTo('logs2.listSlots')).toBe(1)
+    expect(callsTo('logs2.conversationGroups')).toBe(1)
 
     await show(page(false))
     expect(words()).toEqual([true, false])
@@ -181,7 +181,7 @@ describe('the Logs page holds while it is on screen', () => {
     const again = calls.length
     await show(page(true))
     expect(words()).toEqual([true, false, true])
-    expect(calls.slice(again).filter((c) => c === 'logs2.listSlots')).toHaveLength(1)
+    expect(calls.slice(again).filter((c) => c === 'logs2.conversationGroups')).toHaveLength(1)
     expect(calls.slice(again).filter((c) => c === 'logs2.setFollow')).toHaveLength(1)
   })
 })
@@ -207,7 +207,7 @@ describe('a session\'s Logs pane', () => {
     })
 
     it('a pane mounted in a hidden tab holds nothing', async () => {
-      answers = { 'logs2.ingestStatus': () => NONE, 'logs2.readMessages': () => [], 'logs2.turnSummary': () => [] }
+      answers = { 'logs2.ingestStatus': () => NONE, 'logs2.readMessages': () => [] }
       await show(pane(false))
       expect(words()).toEqual([])
     })
@@ -240,7 +240,7 @@ describe('a session\'s Logs pane', () => {
     })
 
     it('flips to the transcript at the first stored line of its own session, and not at another session\'s', async () => {
-      answers = { 'logs2.ingestStatus': () => NONE, 'logs2.readMessages': () => [], 'logs2.turnSummary': () => [] }
+      answers = { 'logs2.ingestStatus': () => NONE, 'logs2.readMessages': () => [] }
       await show(pane(true))
       expect(emptyReason()).toBe('no-transcript')
       await act(async () => { fire({ sessionId: 'other', configId: 'c1', count: 3 }) })
@@ -254,7 +254,7 @@ describe('a session\'s Logs pane', () => {
 
     it('a line stored while the pane was answering is not lost to the answer that was already on its way', async () => {
       let answer: (v: unknown) => void = () => {}
-      answers = { 'logs2.ingestStatus': () => new Promise((r) => { answer = r }), 'logs2.readMessages': () => [], 'logs2.turnSummary': () => [] }
+      answers = { 'logs2.ingestStatus': () => new Promise((r) => { answer = r }), 'logs2.readMessages': () => [] }
       await show(pane(true))
       await act(async () => { fire({ sessionId: 's1', configId: 'c1', count: 1 }) })
       await act(async () => { answer(NONE) })
@@ -269,7 +269,7 @@ describe('a session\'s Logs pane', () => {
       expect(listeners.size).toBe(0)
       await settle(10 * 60_000)
       expect(callsTo('logs2.ingestStatus')).toBe(1)
-      answers = { 'logs2.ingestStatus': () => ({ transcripts: [{ path: 'p', status: 'tailing', ord: 0 }], messageCount: 5 }), 'logs2.readMessages': () => [], 'logs2.turnSummary': () => [] }
+      answers = { 'logs2.ingestStatus': () => ({ transcripts: [{ path: 'p', status: 'tailing', ord: 0 }], messageCount: 5 }), 'logs2.readMessages': () => [] }
       await show(pane(true))
       expect(callsTo('logs2.ingestStatus')).toBe(2)
       expect(emptyReason()).toBeUndefined()
@@ -277,7 +277,7 @@ describe('a session\'s Logs pane', () => {
 
     describe('a transcript on screen stays', () => {
       const THERE = { transcripts: [{ path: 'p', status: 'tailing', ord: 0 }], messageCount: 5 }
-      const reads = { 'logs2.readMessages': () => [], 'logs2.turnSummary': () => [] }
+      const reads = { 'logs2.readMessages': () => [] }
 
       it('shown again while the session\'s new run has no transcript yet (a Restart or Switch Account): it is still there', async () => {
         answers = { 'logs2.ingestStatus': () => THERE, ...reads }
@@ -309,33 +309,34 @@ describe('a session\'s Logs pane', () => {
         expect(emptyReason()).toBeUndefined()
       })
 
-      it('a first question that is rejected does not say there is no conversation: the transcript view reads for itself, and the bind\'s push (count 0) brings the messages', async () => {
+      it('a first question that is rejected does not say there is no conversation: grey bars stand there (no conversation to read yet), and the bind\'s push (count 0) names it and brings the messages', async () => {
         let held: unknown[] = []
-        answers = { 'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')), 'logs2.readMessages': () => held, 'logs2.turnSummary': () => [] }
+        answers = { 'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')), 'logs2.readMessages': () => held }
         await show(pane(true))
         expect(emptyReason()).toBeUndefined()
-        expect(callsTo('logs2.readMessages')).toBe(1)
+        expect(container.querySelector('[data-testid="logs-skeleton"]')).toBeTruthy()
+        expect(callsTo('logs2.readMessages')).toBe(0)
         held = [{ runId: 1, idx: 0, ts: 1, role: 'assistant', kind: 'message', content: 'the first line of the conversation', toolName: null, toolMeta: null }]
-        await act(async () => { fire({ sessionId: 's1', configId: 'c1', count: 0 }) })
+        await act(async () => { fire({ sessionId: 's1', configId: 'c1', count: 0, conversationId: 7 }) })
         await settle()
         expect(emptyReason()).toBeUndefined()
         expect(callsTo('logs2.ingestStatus')).toBe(1)
-        expect(callsTo('logs2.readMessages')).toBe(2)
+        expect(callsTo('logs2.readMessages')).toBeGreaterThan(0)
         expect(container.textContent).toContain('the first line of the conversation')
       })
     })
 
     describe('what the transcript view says is what its latest read found', () => {
-      // The transcript view draws "couldn't load this transcript" only for a read that failed,
+      // The transcript view says "Could not load" only for a read that failed,
       // so a later read that succeeds, with no rows, must take the line away.
-      const COULDNT = /couldn.t load this transcript/
+      const COULDNT = /Could not load/
       let down = true
       const rejectedAtFirst = async (): Promise<void> => {
         down = true
         answers = {
           'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')),
+          'logs2.conversationForSession': () => ({ conversationId: 7, title: 'A title', live: true }),
           'logs2.readMessages': () => (down ? Promise.reject(new Error('logging worker not available')) : []),
-          'logs2.turnSummary': () => [],
         }
         await show(pane(true))
         expect(container.textContent).toMatch(COULDNT)
@@ -344,7 +345,7 @@ describe('a session\'s Logs pane', () => {
 
       it('the first question and the first read rejected, then the bind\'s push (count 0) and a read that finds no rows: no error line', async () => {
         await rejectedAtFirst()
-        await act(async () => { fire({ sessionId: 's1', configId: 'c1', count: 0 }) })
+        await act(async () => { fire({ sessionId: 's1', configId: 'c1', count: 0, conversationId: 7 }) })
         await settle()
         expect(callsTo('logs2.readMessages')).toBe(2)
         expect(container.textContent).not.toMatch(COULDNT)
@@ -361,7 +362,7 @@ describe('a session\'s Logs pane', () => {
 
     it('indexing switched on while the pane is open, and its first question rejected: it does not say there is no conversation', async () => {
       useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, loggingEnabled: false } as never })
-      answers = { 'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')), 'logs2.readMessages': () => [], 'logs2.turnSummary': () => [] }
+      answers = { 'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')), 'logs2.readMessages': () => [] }
       await show(pane(true))
       expect(emptyReason()).toBe('logging-off')
       expect(callsTo('logs2.ingestStatus')).toBe(0)
@@ -372,7 +373,7 @@ describe('a session\'s Logs pane', () => {
     })
 
     it('a transcript that is already there shows at once, from the one answer', async () => {
-      answers = { 'logs2.ingestStatus': () => ({ transcripts: [{ path: 'p', status: 'tailing', ord: 0 }], messageCount: 5 }), 'logs2.readMessages': () => [], 'logs2.turnSummary': () => [] }
+      answers = { 'logs2.ingestStatus': () => ({ transcripts: [{ path: 'p', status: 'tailing', ord: 0 }], messageCount: 5 }), 'logs2.readMessages': () => [] }
       await show(pane(true))
       expect(emptyReason()).toBeUndefined()
       expect(callsTo('logs2.ingestStatus')).toBe(1)

@@ -156,20 +156,10 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
     writePty: { count: 2, why: "writePty itself: the tab's own keystrokes (pty:write) and the module's one writer, with the duplicate guard and the launch-pending buffer; and its hand-off of the first-run terminal's keys to writeCliSetupPty (declared exception 10)", until: 'stays' },
     writeChunked: { count: 1, why: "writePty's chunked writer, for a write over 256 bytes", until: 'stays' },
     releaseLaunchHold: { count: 1, why: 'the replay of the writes held while the launch line was pending', until: 'S11 (the launch spec, locally)' },
-    endSshRemoteDetailed: { count: 1, why: "the End exec's own ssh terminal: its password or sudo answer (not a session's terminal)", until: 'S25 (the launch spec, remotely)' },
-    probeTmuxLive: { count: 1, why: "the liveness probe's own ssh terminal: its password answer (not a session's terminal)", until: 'S25 (the launch spec, remotely)' },
-    writeHostSetupCmd: { count: 1, why: 'the SSH launch sequence: the host setup line', until: 'S25 (the launch spec, remotely)' },
-    writePostCommand: { count: 1, why: 'the SSH launch sequence: the post-connect command', until: 'S25 (the launch spec, remotely)' },
-    writeContainerSetupCmd: { count: 1, why: 'the SSH launch sequence: the container setup line', until: 'S25 (the launch spec, remotely)' },
-    startEntryGuard: { count: 1, why: 'the SSH launch sequence: the container entry guard', until: 'S25 (the launch spec, remotely)' },
-    writeClaudeCmd: { count: 1, why: 'the SSH launch sequence: the Claude Code launch line', until: 'S25 (the launch spec, remotely)' },
-    handleWrappedLaunchFailure: { count: 1, why: 'the SSH launch sequence: the bare launch after a tmux-wrapped one failed', until: 'S25 (the launch spec, remotely)' },
-    writeTmuxStageCmd: { count: 2, why: 'the SSH launch sequence: the architecture probe and the tmux stage', until: 'S25 (the launch spec, remotely)' },
-    attemptTmuxPush: { count: 3, why: 'the SSH launch sequence: the tmux push, its Ctrl-C and its clean-up line', until: 'S25 (the launch spec, remotely)' },
     spawnPtyResolved: {
-      count: 8,
-      why: "in the SSH branch the tmux patch (2), the password and sudo answers (2) and the partner folder line (1); in the local branch the folder line, the launch line and a plain terminal's start command (3), which is also the write a local sign-in tab's Claude Code line goes through, so that tab adds no site",
-      until: 'S25 and S11 (the launch writes)',
+      count: 3,
+      why: "in the local branch the folder line, the launch line and a plain terminal's start command (3), which is also the write a local sign-in tab's Claude Code line goes through, so that tab adds no site (the SSH branch's writes went with the old SSH path, 2.1.3-beta.40, lane LEG39, PR 6)",
+      until: 'S11 (the launch writes)',
     },
     // 2.1.3-beta.17 (plan section B1.2, S16 step 5): the two Codex writers
     // moved here from spawnPtyResolved, not added, so a Codex take-over's pane

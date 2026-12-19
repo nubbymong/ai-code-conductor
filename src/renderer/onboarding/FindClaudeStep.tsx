@@ -24,7 +24,9 @@ export function FindClaudeStep({
 
   useEffect(() => {
     const cli = window.electronAPI.cli
-    void cli.check().then(setInstalled).catch(() => setInstalled(false))
+    // The check answers null when it could not tell (2.1.3-beta.40); this step
+    // has no dot to keep, so anything but a found reads as not found, as before.
+    void cli.check().then((found) => setInstalled(found === true)).catch(() => setInstalled(false))
     if (cli.path) void cli.path().then(setPath).catch(() => {})
     void window.electronAPI.accountProfiles.globalEmail().then(setEmail).catch(() => {})
   }, [])

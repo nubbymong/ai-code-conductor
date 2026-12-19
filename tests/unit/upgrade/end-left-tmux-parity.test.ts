@@ -1,19 +1,15 @@
 /**
- * The ender's frozen builders equal the old session code's (2.1.3-beta.38).
- * The ONLY file that imports the old builders: when beta.39 deletes that
- * code, the parity half goes with it and the pinned text below stays, so
- * the copies cannot drift either way.
+ * The ender's frozen text, pinned (2.1.3-beta.38 made the copies, equal to the
+ * old session code's; 2.1.3-beta.40, lane LEG39, PR 6, deleted that code and
+ * its builders, and with them the half of this file that compared the two).
+ * What the comparison covered is pinned here as literals and as one digest of
+ * the whole matrix the comparison walked (nine ids, six runtimes, three
+ * nonces), so the ender's line cannot drift: it is the line an update runs on
+ * a machine an older build left a session on, and a changed byte there is a
+ * changed command on someone's host.
  */
+import { createHash } from 'node:crypto'
 import { describe, it, expect } from 'vitest'
-import {
-  END_SUDO_SENTINEL_PREFIX as OLD_PREFIX,
-  buildContainerKillCommand,
-  buildRemoteSessionCleanupCommand,
-  buildRemoteTmuxKillCommand,
-  buildWindowsRemoteSessionCleanupCommand,
-  parseEndSudoSentinel,
-} from '../../../src/main/providers/claude/ssh-shim'
-import { safeSid as oldSafeSid } from '../../../src/main/ssh-tmux'
 import {
   END_SUDO_SENTINEL_PREFIX,
   containerKillCommand,
@@ -36,26 +32,26 @@ const RUNTIMES: Array<SshRuntime | undefined> = [
 ]
 const NONCES = [undefined, 'abcdef12', 'NOT-A-NONCE']
 
-describe('the frozen builders equal the old code\'s', () => {
-  it.each(IDS)('id %j: safeSid, the tmux kill, both clean-ups', (id) => {
-    expect(safeSid(id)).toBe(oldSafeSid(id))
-    expect(tmuxKillCommand(id)).toBe(buildRemoteTmuxKillCommand(id))
-    expect(sessionCleanupCommand(id)).toBe(buildRemoteSessionCleanupCommand(id))
-    expect(windowsCleanupCommand(id)).toBe(buildWindowsRemoteSessionCleanupCommand(id))
+describe('the frozen builders, where the old code and they were equal', () => {
+  it('safeSid names the same session for each id', () => {
+    expect(IDS.map((id) => safeSid(id))).toEqual(['tab-l1-left', 'a', 'x_rm_-rf__', 'it_s', '__id_', '_id_', '_', '______etc', 'a_b_c'])
   })
 
-  it('the container kill, with no sudo password held (the only form the ender runs)', () => {
-    for (const id of IDS) for (const runtime of RUNTIMES) for (const sudoProbeNonce of NONCES) {
-      expect(containerKillCommand(id, runtime, sudoProbeNonce ? { sudoProbeNonce } : undefined), `${id} ${JSON.stringify(runtime)} ${sudoProbeNonce}`)
-        .toBe(buildContainerKillCommand(id, runtime, { hasSudoPassword: false, ...(sudoProbeNonce ? { sudoProbeNonce } : {}) }))
-    }
+  it('the sudo sentinel prefix, and what reads as the sentinel', () => {
+    expect(END_SUDO_SENTINEL_PREFIX).toBe('CCC_END_SUDO_NEEDED')
+    const read = ['x\nCCC_END_SUDO_NEEDED_abcdef12\n', 'CCC_END_SUDO_NEEDED_abcdef123', 'nothing', 'CCC_END_SUDO_NEEDED abcdef12'].map((out) => endSudoSentinelIn(out, 'abcdef12'))
+    expect(read).toEqual([true, false, false, false])
   })
 
-  it('the sudo sentinel', () => {
-    expect(END_SUDO_SENTINEL_PREFIX).toBe(OLD_PREFIX)
-    for (const out of ['x\nCCC_END_SUDO_NEEDED_abcdef12\n', 'CCC_END_SUDO_NEEDED_abcdef123', 'nothing', 'CCC_END_SUDO_NEEDED abcdef12']) {
-      expect(endSudoSentinelIn(out, 'abcdef12'), out).toBe(parseEndSudoSentinel(out, 'abcdef12'))
+  it('the whole matrix of lines the comparison walked is unchanged (one digest)', () => {
+    const lines: string[] = []
+    for (const id of IDS) {
+      lines.push(tmuxKillCommand(id), sessionCleanupCommand(id), windowsCleanupCommand(id))
+      for (const runtime of RUNTIMES) for (const sudoProbeNonce of NONCES) {
+        lines.push(containerKillCommand(id, runtime, sudoProbeNonce ? { sudoProbeNonce } : undefined))
+      }
     }
+    expect(createHash('sha256').update(JSON.stringify(lines)).digest('hex')).toBe('7f327e3258c9a8392f0fb308a9a5af34b455fedcbb4263bbe2378c380ed60103')
   })
 })
 

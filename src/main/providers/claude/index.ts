@@ -1,8 +1,8 @@
 // Claude provider package: public entry point (WP1, design 7.1). Everything
 // outside this directory imports from here; the dependency-boundary test
 // holds the deep imports at zero.
-import type { SshCapableProvider, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ExitKey, ProviderLocalLaunch } from '../types'
-import type { LegacyVersion, SshRuntime, StatuslineData } from '../../../shared/types'
+import type { SessionProvider, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ExitKey, ProviderLocalLaunch } from '../types'
+import type { LegacyVersion, StatuslineData } from '../../../shared/types'
 import type { ProviderCapabilities } from '../../../shared/providers'
 import type { ProviderPackage } from '../core'
 import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
@@ -11,13 +11,8 @@ import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
 import { resolveClaudeBinary, buildClaudeLocalSpawn, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } from './spawn'
 import { CLAUDE_LIFECYCLE } from './lifecycle'
 import { CLAUDE_LOCAL_LAUNCH } from './local-launch'
-import {
-  getRemoteSetupCommand, remoteSessionSettingsPath, remoteSessionMcpConfigPath,
-  buildRemoteSessionCleanupCommand, buildWindowsRemoteSessionCleanupCommand, buildTmuxBinPatchCommand, buildRemoteTmuxKillCommand, buildContainerKillCommand,
-  parseEndSudoSentinel, getWindowsRemoteSetupCommand, buildWindowsClaudeCommand, statusPostUrl,
-} from './ssh-shim'
-import { detectClaudeUi, lastPromptLineForClaude, looksLikeShellPromptTail } from './ui-detection'
-import { deployClaudeStatuslineScript, deployClaudeResumePickerScript, healGlobalStatusline, launchStatuslineSetting } from './statusline'
+import { detectClaudeUi } from './ui-detection'
+import { deployClaudeStatuslineScript, deployClaudeResumePickerScript, healGlobalStatusline, launchStatuslineSetting, statusPostUrl } from './statusline'
 import { watchClaudeStatuslineFile, listClaudeResumableSessions, notifyClaudeTelemetry } from './telemetry'
 import {
   claudeAuthorityEnvVariables, CLAUDE_MIN_MANAGED_CLI_VERSION,
@@ -94,14 +89,15 @@ export interface ClaudePackageDeps {
 /** 2.1.3-beta.15 B3: the keys a quit types into a Claude
  *  Code the app started, as they were before they moved here from the session
  *  input module: Escape (cancel any pending input) at once, Ctrl-C (interrupt
- *  anything) at 100 ms, then /exit and Enter at 300 ms. */
+ *  anything) at 100 ms, then /exit and Enter at 300 ms.
+ */
 const CLAUDE_EXIT_KEYS: readonly ExitKey[] = [
   { data: '\x1b', atMs: 0 },
   { data: '\x03', atMs: 100 },
   { data: '/exit\r', atMs: 300 },
 ]
 
-export class ClaudeProvider implements SshCapableProvider {
+export class ClaudeProvider implements SessionProvider {
   readonly id = 'claude' as const
   readonly displayName = 'Claude Code'
   readonly exitKeys = CLAUDE_EXIT_KEYS
@@ -142,7 +138,7 @@ export class ClaudeProvider implements SshCapableProvider {
 
   // Filled in subsequent tasks (P0.5, P0.6, P0.8)
   buildSpawnCommand(opts: SpawnOptions, tabEnv?: Readonly<Record<string, string>>): { cmd: string; args: string[]; env: Record<string, string> } {
-    if (opts.ssh) throw new Error('SSH spawn handled by configureRemoteSettings -- see P0.5')
+    if (opts.ssh) throw new Error('a remote tab starts through the session helper, not here')
     return buildClaudeLocalSpawn(opts, process.env, tabEnv)
   }
   detectUiRunning(data: string, commandSent = true): boolean {
@@ -168,21 +164,6 @@ export class ClaudeProvider implements SshCapableProvider {
     // there is no global ~/.claude.json injection. This method exists for future
     // provider parity (e.g. Codex MCP) but has no active callers yet.
   }
-  getSshSettingsPath(sessionId: string): string {
-    return remoteSessionSettingsPath(sessionId)
-  }
-  getSshMcpConfigPath(sessionId: string): string {
-    return remoteSessionMcpConfigPath(sessionId)
-  }
-  configureRemoteSettings(
-    sessionId: string,
-    remotePath: string,
-    hooksConfig: { port: number; secret: string } | null,
-    opts: { includeStatusLine?: boolean; includeConductorMcp?: boolean; remoteMcpPort?: number; includeAttention?: boolean } | undefined,
-    nonce: string,
-  ): string {
-    return getRemoteSetupCommand(sessionId, remotePath, hooksConfig, opts, nonce)
-  }
   async deployStatuslineScript(resourcesDir: string): Promise<void> {
     return deployClaudeStatuslineScript(resourcesDir)
   }
@@ -202,8 +183,8 @@ export class ClaudeProvider implements SshCapableProvider {
   statuslineSetting(resourcesDir: string, sessionId?: string, statusUrlFile?: string): { type: 'command'; command: string } | null | undefined {
     return launchStatuslineSetting(resourcesDir, sessionId, statusUrlFile)
   }
-  statusPostUrl(sessionId: string, remoteMcpPort: number | undefined, mcpPort: number, includeConductorMcp: boolean): string {
-    return statusPostUrl(sessionId, remoteMcpPort, mcpPort, includeConductorMcp)
+  statusPostUrl(sessionId: string, mcpPort: number, includeConductorMcp: boolean): string {
+    return statusPostUrl(sessionId, mcpPort, includeConductorMcp)
   }
   /** 2.1.3-beta.18 (ADR-030 S12): the nine hook events its per-session
    *  settings file injects (session-helper/protocol.ts HELPER_HOOK_KINDS, the
@@ -213,40 +194,6 @@ export class ClaudeProvider implements SshCapableProvider {
   readonly heldHookKinds: readonly string[] = HELPER_HOOK_KINDS
   /** Its local launch: the start of a tab on this computer, in the shell the PTY manager prepared (local-launch.ts). */
   readonly localLaunch: ProviderLocalLaunch = CLAUDE_LOCAL_LAUNCH
-  remoteSessionCleanupCommand(sessionId: string): string {
-    return buildRemoteSessionCleanupCommand(sessionId)
-  }
-  windowsRemoteSessionCleanupCommand(sessionId: string): string {
-    return buildWindowsRemoteSessionCleanupCommand(sessionId)
-  }
-  tmuxBinPatchCommand(sessionId: string): string {
-    return buildTmuxBinPatchCommand(sessionId)
-  }
-  remoteTmuxKillCommand(sessionId: string): string {
-    return buildRemoteTmuxKillCommand(sessionId)
-  }
-  containerKillCommand(sessionId: string, runtime: SshRuntime | undefined, opts?: { hasSudoPassword?: boolean; sudoProbeNonce?: string }): string {
-    return buildContainerKillCommand(sessionId, runtime, opts)
-  }
-  parseEndSudoSentinel(output: string, nonce: string): boolean {
-    return parseEndSudoSentinel(output, nonce)
-  }
-  windowsRemoteSetupCommand(
-    sessionId: string,
-    opts: { includeStatusLine?: boolean; includeConductorMcp?: boolean; remoteMcpPort?: number } | undefined,
-    nonce: string,
-  ): string {
-    return getWindowsRemoteSetupCommand(sessionId, opts, nonce)
-  }
-  windowsLaunchCommand(input: { sessionId: string; envPrefixVars: string[]; extraFlags: string; continueFlag: string }): string {
-    return buildWindowsClaudeCommand(input)
-  }
-  lastPromptLine(data: string): string {
-    return lastPromptLineForClaude(data)
-  }
-  looksLikeShellPromptTail(data: string): boolean {
-    return looksLikeShellPromptTail(data)
-  }
 }
 
 /** What Claude Code supports through this app, stated honestly (design 7.3),

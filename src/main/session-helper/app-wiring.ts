@@ -12,7 +12,7 @@ import { setMachinesSource } from '../ipc/machines-handlers'
 import { peekSessionState } from '../session-state'
 import { getLocalSessionMcpConfigPath, getLocalSessionSettingsPath, switchMcpConfigToHelper } from '../hooks/per-session-settings'
 import { switchHooksToHelper } from '../hooks/session-hooks-writer'
-import { endHelperHooks, helperHookEvent, helperHooksTaken } from '../session-signals/hooks'
+import { beginHelperHooks, endHelperHooks, helperHookEvent, helperHooksTaken } from '../session-signals/hooks'
 import { getConductorMcpPort, serveToolStream } from '../conductor-mcp-server'
 import { tryGetProvider } from '../providers'
 import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, readsHookReply } from '../canvas/decision-inbox'
@@ -22,6 +22,7 @@ import type { LocalHandover } from '../../shared/update-handover'
 import type { SavedSession, SessionState } from '../../shared/types'
 import { bundledHelperPath, helperRootDir } from './install'
 import { noteSavedSessions } from '../session-accounts'
+import { killedEndsWait } from '../sessions/process-gone'
 import { SessionHelperManager, agentRecordsIn, crashMarkIn, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, removeOldCopiesWithHelperOff, setSessionHelper, type HelperHookDeps, type HelperInboxDeps, type HelperRouting, type HelperToolDeps, type SessionHelperServiceState } from './manager'
 
 /** The settings (Settings, General, Terminal). The plain terminals' is off
@@ -78,7 +79,7 @@ function routing(): HelperRouting {
  */
 function settingsReadAsBothOff(): boolean {
   try {
-    const { value, outcome } = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false })
+    const { value, outcome } = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false, kept: true })
     if (outcome !== 'ok' && outcome !== 'absent') return false
     return !plainTerminalsThroughHelperIn(value) && !agentSessionsThroughHelperIn(value)
   } catch {
@@ -112,6 +113,20 @@ async function cleanUpOldCopies(): Promise<void> {
 }
 
 /**
+ * 2.1.3-beta.40 (OPT40 PR 8): where a Claude Code tab's hook entries get the
+ * version of Claude Code the tab will run: a function main hands over at start
+ * (index.ts, which already reads that version), so this file names no harness
+ * code outside its package. It answers at once from what the app has read so
+ * far and never waits or probes; null is unknown, and unknown (or nothing
+ * handed over) is the shell form, which every Claude Code starts.
+ */
+let claudeVersionSource: () => string | null = () => null
+
+export function setClaudeVersionSource(peek: () => string | null): void {
+  claudeVersionSource = peek
+}
+
+/**
  * A held session's hooks through its holder, for `provider`: while the hooks
  * gateway takes hook events (the signals module's live answer), its hooks are
  * switched to the helper's hook mode, and each event the holder passes on
@@ -137,6 +152,7 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
   const common: HelperHookDeps = {
     taking: () => helperHooksTaken(),
     kinds: () => tryGetProvider(provider)?.heldHookKinds,
+    began: (appPtyId) => beginHelperHooks(appPtyId),
     event: (appPtyId, e) => helperHookEvent(appPtyId, e),
     ended: (appPtyId) => endHelperHooks(appPtyId),
     // 2.1.3-beta.31: a provider whose CLI reads a hook's
@@ -146,7 +162,12 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
   if (how === 'launch') return { ...common, byLaunch: true, keptOnGateway: true }
   return {
     ...common,
-    useHelperHooks: (appPtyId, target, onSwitched) => switchHooksToHelper({ settingsPath: getLocalSessionSettingsPath(appPtyId), sessionId: appPtyId, target, ...(onSwitched ? { onSwitched } : {}) }),
+    // 2.1.3-beta.40 (OPT40 PR 8): the Claude Code version the app has read so
+    // far (setClaudeVersionSource), at once, never waited for, null while it
+    // has none: the entries are a program and its arguments only for one known
+    // to be at HOOK_ARGS_MIN_CLAUDE (helper-hook-commands.ts) or later.
+    claudeVersion: () => claudeVersionSource(),
+    useHelperHooks: (appPtyId, target, onSwitched, claudeVersion) => switchHooksToHelper({ settingsPath: getLocalSessionSettingsPath(appPtyId), sessionId: appPtyId, target, ...(claudeVersion !== undefined ? { claudeVersion } : {}), ...(onSwitched ? { onSwitched } : {}) }),
   }
 }
 
@@ -456,16 +477,27 @@ export function shutdownSessionHelper(): void {
 
 /**
  * The app's will-quit: held once, for at most QUIT_WAIT_MS, while the holders
- * answer their ends, then the app exits. Nothing is held when the helper was
- * never switched on this run. Anything still not ended (a terminal that was
- * still starting) ends by its away clock, and the next start ends it too.
+ * answer their ends, then the app exits. Anything still not ended (a terminal
+ * that was still starting) ends by its away clock, and the next start ends it
+ * too.
+ *
+ * 2.1.3-beta.40 (QSTALL40, issue 808): the same hold also waits, for at most
+ * KILLED_END_WAIT_MS, for node-pty's exit calls of the terminals the quit
+ * killed on this computer (not through the helper), so none runs while Node
+ * frees its environment (process-gone.ts, killedEndsWait). With the helper off
+ * that wait alone holds the quit; with neither to wait for, nothing is held and
+ * the app ends as it would. The app exits when both have answered; `killed` is
+ * the second wait, given only by the unit test.
  */
-export function holdQuitForSessionHelper(e: { preventDefault(): void }, exit: () => void = () => app.exit(0)): void {
-  const wait = quitWait
-  if (!wait) return
+export function holdQuitForSessionHelper(e: { preventDefault(): void }, exit: () => void = () => app.exit(0), killed: () => Promise<void> | null = killedEndsWait): void {
+  const waits: Array<Promise<void>> = []
+  if (quitWait) waits.push(quitWait)
   quitWait = null
+  const ends = killed()
+  if (ends) waits.push(ends)
+  if (waits.length === 0) return
   e.preventDefault()
-  void wait.then(exit, exit)
+  void Promise.all(waits).then(exit, exit)
 }
 
 /** The Services row's reading; null when the helper was never switched on this run. */

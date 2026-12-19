@@ -35,6 +35,7 @@ import { act } from 'react'
 vi.mock('../../../src/renderer/onboarding/WhatsNewV2Step', async () => ({ WhatsNewV2Step: (await import('./onboarding-flow-stubs')).WhatsNewStub }))
 vi.mock('../../../src/renderer/onboarding/WelcomeStep', async () => ({ WelcomeStep: (await import('./onboarding-flow-stubs')).stub('welcome') }))
 vi.mock('../../../src/renderer/onboarding/CommandBarStep', async () => ({ CommandBarStep: (await import('./onboarding-flow-stubs')).stub('commandBar') }))
+vi.mock('../../../src/renderer/onboarding/StatusesStep', async () => ({ StatusesStep: (await import('./onboarding-flow-stubs')).stub('statuses') }))
 vi.mock('../../../src/renderer/onboarding/FindClaudeStep', async () => ({ FindClaudeStep: (await import('./onboarding-flow-stubs')).stub('findClaude') }))
 vi.mock('../../../src/renderer/onboarding/CompatibilityStep', async () => ({ CompatibilityStep: (await import('./onboarding-flow-stubs')).stub('compatibility') }))
 vi.mock('../../../src/renderer/onboarding/AccountsStep', async () => ({ AccountsStep: (await import('./onboarding-flow-stubs')).stub('accounts') }))
@@ -132,7 +133,7 @@ describe('fresh install: the pages follow the assistants choice', () => {
   it('Both: everything, Codex setup after the Claude account page', async () => {
     await mount()
     expect(await walk('both')).toEqual([
-      'welcome', 'whatsNewV2Fresh', 'assistants', 'commandBar', 'findClaude', 'compatibility', 'accounts',
+      'welcome', 'whatsNewV2Fresh', 'assistants', 'commandBar', 'statuses', 'findClaude', 'compatibility', 'accounts',
       'codexSetup', 'github', 'statusline', 'builtinTools', 'transparency', 'finish',
     ])
   })
@@ -140,7 +141,7 @@ describe('fresh install: the pages follow the assistants choice', () => {
   it('Claude Code only: no Codex setup', async () => {
     await mount()
     expect(await walk('claude')).toEqual([
-      'welcome', 'whatsNewV2Fresh', 'assistants', 'commandBar', 'findClaude', 'compatibility', 'accounts',
+      'welcome', 'whatsNewV2Fresh', 'assistants', 'commandBar', 'statuses', 'findClaude', 'compatibility', 'accounts',
       'github', 'statusline', 'builtinTools', 'transparency', 'finish',
     ])
   })
@@ -148,7 +149,7 @@ describe('fresh install: the pages follow the assistants choice', () => {
   it('Codex only: no findClaude, compatibility, accounts or statusline; the rest stays', async () => {
     await mount()
     expect(await walk('codex')).toEqual([
-      'welcome', 'whatsNewV2Fresh', 'assistants', 'commandBar', 'codexSetup', 'github', 'builtinTools', 'transparency', 'finish',
+      'welcome', 'whatsNewV2Fresh', 'assistants', 'commandBar', 'statuses', 'codexSetup', 'github', 'builtinTools', 'transparency', 'finish',
     ])
   })
 
@@ -162,7 +163,7 @@ describe('fresh install: the pages follow the assistants choice', () => {
     await act(async () => { byTest('assistants-continue')!.click() })
     await flush()
     const rest = await walk()
-    expect(rest).toEqual(['commandBar', 'codexSetup', 'github', 'builtinTools', 'transparency', 'finish'])
+    expect(rest).toEqual(['commandBar', 'statuses', 'codexSetup', 'github', 'builtinTools', 'transparency', 'finish'])
   })
 
   it('the legacy "Do you use Codex?" and Codex sign-in pages are never shown', async () => {
@@ -183,8 +184,11 @@ describe('fresh install: the pages follow the assistants choice', () => {
     await next() // whatsNewV2Fresh
     await choose('codex')
     await next() // commandBar
+    await next() // statuses
     expect(page()).toBe('codexSetup')
-    // Back past the pages Codex only skipped: straight to commandBar.
+    // Back past the pages Codex only skipped: straight to the Title bar statuses page, then the command bar page.
+    await back()
+    expect(page()).toBe('statuses')
     await back()
     expect(page()).toBe('commandBar')
     await back()
@@ -193,9 +197,10 @@ describe('fresh install: the pages follow the assistants choice', () => {
     expect(byTest('assistants-card-codex')!.getAttribute('aria-checked')).toBe('true')
     await choose('both')
     await next() // commandBar
+    await next() // statuses
     expect(page()).toBe('findClaude')
     await back()
-    expect(page()).toBe('commandBar')
+    expect(page()).toBe('statuses')
     await next()
     await next()
     await next()
@@ -210,7 +215,7 @@ describe('upgraders are never asked', () => {
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, codexEnabled: true } })
     await mount()
     expect(await walk()).toEqual([
-      'whatsNewV2', 'welcome', 'commandBar', 'findClaude', 'compatibility', 'accounts',
+      'whatsNewV2', 'welcome', 'commandBar', 'statuses', 'findClaude', 'compatibility', 'accounts',
       'github', 'statusline', 'builtinTools', 'transparency', 'finish',
     ])
   })
@@ -233,16 +238,21 @@ describe('upgraders are never asked', () => {
     await next()
     expect(page()).toBe('commandBar')
     await next()
+    expect(page()).toBe('statuses')
+    await next()
     // The last page's CTA ends the run.
     expect(settle.settleWhatsNewOnly).toHaveBeenCalledTimes(1)
     expect(onComplete).toHaveBeenCalledWith(false)
   })
 
-  it('from 2.1.0, the notes run is the notes alone', async () => {
+  it('from 2.1.0, the notes run is the notes and the Title bar statuses page, and nothing else', async () => {
     useAppMetaStore.setState({ meta: { lastSeenVersion: '2.1.0' } })
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: false, codexEnabled: true } })
     await mount(true)
     expect(page()).toBe('whatsNewV2')
+    await next()
+    expect(page()).toBe('statuses')
+    expect(onComplete).not.toHaveBeenCalled()
     await next()
     expect(onComplete).toHaveBeenCalledWith(false)
   })
@@ -278,6 +288,8 @@ describe('an upgrader who chose "Use Codex only" on the version-change setup scr
     await mount(true)
     expect(page()).toBe('whatsNewV2')
     await next()
+    expect(page()).toBe('statuses')
+    await next()
     expect(page()).toBe('codexSetup')
     expect(newBadge()).toBeNull()
     await next()
@@ -300,6 +312,8 @@ describe('an upgrader who chose "Use Codex only" on the version-change setup scr
     await mount(true)
     expect(page()).toBe('whatsNewV2')
     await next()
+    expect(page()).toBe('statuses')
+    await next()
     expect(onComplete).toHaveBeenCalledWith(false)
     act(() => { root.unmount() })
     root = createRoot(container)
@@ -314,6 +328,8 @@ describe('an upgrader who chose "Use Codex only" on the version-change setup scr
     await mount(true)
     expect(page()).toBe('whatsNewV2')
     await next()
+    expect(page()).toBe('statuses')
+    await next()
     expect(onComplete).toHaveBeenCalledWith(false)
   })
 
@@ -322,7 +338,7 @@ describe('an upgrader who chose "Use Codex only" on the version-change setup scr
     noteClaudeMissingAtSetup()
     await mount()
     const seen = await walk()
-    expect(seen).toEqual(['welcome', 'whatsNewV2Fresh', 'assistants', 'commandBar', 'codexSetup', 'github', 'builtinTools', 'transparency', 'finish'])
+    expect(seen).toEqual(['welcome', 'whatsNewV2Fresh', 'assistants', 'commandBar', 'statuses', 'codexSetup', 'github', 'builtinTools', 'transparency', 'finish'])
   })
 })
 
@@ -372,6 +388,8 @@ describe('an upgrader who answered Yes on the one-time "Do you use Codex?" page'
     await mount(true)
     expect(page()).toBe('whatsNewV2')
     await next()
+    expect(page()).toBe('statuses')
+    await next()
     expect(page()).toBe('codexSetup')
   })
 
@@ -379,6 +397,8 @@ describe('an upgrader who answered Yes on the one-time "Do you use Codex?" page'
     answeredYes()
     await mount(true)
     expect(page()).toBe('whatsNewV2')
+    await next()
+    expect(page()).toBe('statuses')
     await next()
     expect(onComplete).toHaveBeenCalledWith(false)
   })
@@ -391,6 +411,7 @@ describe('stepping aside for a terminal', () => {
     await next() // whatsNewV2Fresh
     await choose('codex')
     await next() // commandBar
+    await next() // statuses
     expect(page()).toBe('codexSetup')
     const obRoot = container.querySelector('.ob-root') as HTMLElement
     expect(obRoot.style.display).toBe('')

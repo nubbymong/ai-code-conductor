@@ -153,8 +153,6 @@ export function readsHookReply(provider: { readonly runScreen?: object } | null 
 
 /** Why a tab is on the no-reply route, in one word, for its notice (S21, S25). */
 export type NoReplyWhy =
-  /** A tab on the usual SSH path: it has no hook reply on purpose. */
-  | 'usual-ssh'
   /** The hooks gateway was off or not listening when it started, or it holds
    *  no token for the tab. */
   | 'gateway-off'

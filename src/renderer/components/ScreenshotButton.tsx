@@ -6,7 +6,7 @@ import { usePasteHintStore } from '../stores/pasteHintStore'
 import { ItemMenu, type MenuEntry } from './ui/ItemMenu'
 import { asks } from './ui/menuWords'
 import { SNAP_NO_DESKTOP_TEXT, isSnapNotCaptured } from '../../shared/snap-engine'
-import { isSnapPasteAnswer, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE, type SnapItem } from '../../shared/clipboard-paste'
+import { isSnapPasteAnswer, type SnapItem } from '../../shared/clipboard-paste'
 
 /** How long the line a press that captured nothing stays up. */
 const SNAP_NOTE_MS = 6000
@@ -16,21 +16,18 @@ interface Props {
   // 2, 2.1.5): main's capture keeps the picture and answers a token for it,
   // never its path; the token goes back on the paste channel, and the paste
   // module writes the picture to the clipboard and presses the CLI's own
-  // paste key, then the sentence and Enter. A tab on the old SSH path gets
-  // today's request naming the saved file for the Conductor MCP server's
-  // fetch_host_screenshot tool, from main's answer on that channel. (The
-  // path route's answer, a saved file for 2.1.3-beta.20's flow, went in
-  // 2.1.3-beta.22 with the session type it read.)
+  // paste key, then the sentence and Enter. (The path route's answer, a saved
+  // file for 2.1.3-beta.20's flow, went in 2.1.3-beta.22 with the session type
+  // it read; the old SSH path's fetch request went in 2.1.3-beta.40.)
   sessionId: string
 }
 
 /** A capture's answer applied: its token handed to the paste (not awaited:
  *  the capture has ended and the button is usable again while the paste
- *  runs; its hint, or the old SSH path's request, follows). */
+ *  runs; its hint follows). */
 function applySnapAnswer(sessionId: string, answer: unknown, item: SnapItem): boolean {
-  const sentence = item === 'window' ? SNAP_WINDOW_SENTENCE : SNAP_RECTANGLE_SENTENCE
   if (isSnapPasteAnswer(answer)) {
-    void reportSnapPaste(sessionId, answer.snapToken, item, sentence)
+    void reportSnapPaste(sessionId, answer.snapToken, item)
     return true
   }
   return false

@@ -67,7 +67,7 @@ const CLAUDE_VIA: RemoteAccounts = { ...CLAUDE_REMOTE_ACCOUNTS, profiles: async 
 const base = {
   resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
   detectUiRunning: () => false, ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
-  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, getSshSettingsPath: () => '', getSshMcpConfigPath: () => '', configureRemoteSettings: () => '',
+  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
   runScreen: CLAUDE_RUN_SCREEN,
 }
 const claude = { ...base, id: 'claude', displayName: 'Claude', remoteLaunch: { ...claudeRemoteLaunch, accounts: () => CLAUDE_VIA } } as unknown as SessionProvider
@@ -295,7 +295,9 @@ describe('a Codex tab\'s account on its machine', () => {
     codexArchived = [{ id: WORK, name: 'Work' }]
     const id = 'codex-on-archived-work'
     start(id, { providerAccountId: WORK, ssh: { ...SSH_TAB, detachable: true } })
-    const note = 'Work needs attention on this computer, so this tab started nothing. Open the Accounts page to make it active again or confirm its sign-in, then Restart, or start this tab on another account.'
+    // The machine was not asked, so a retry still open would hold this kept tab's Restart back: the note names Reconnect
+    // (the case above is the same account on a tab its machine does not keep: Restart).
+    const note = 'Work needs attention on this computer, so this tab started nothing. Open the Accounts page to make it active again or confirm its sign-in, then Reconnect, or start this tab on another account.'
     await until(() => shown(id).includes(note))
     await new Promise((r) => setTimeout(r, 50))
     expect(shown(id)).not.toContain('no longer on this computer')

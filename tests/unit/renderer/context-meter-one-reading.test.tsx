@@ -258,6 +258,13 @@ function shownWidths(): { stripBar: number; cardMeter: number } {
   return { stripBar: parseFloat(bar.style.width), cardMeter: parseFloat(fill.style.width) }
 }
 
+/** The fill widths of what shown() rendered, as the style says them: the strip bar's and the card meter's. */
+function shownWidthTexts(): { stripBar: string; cardMeter: string } {
+  const bar = container.querySelector('[data-testid="strip-context-track"] > span') as HTMLElement
+  const fill = container.querySelector('[data-testid="context-meter-fill"]') as HTMLElement
+  return { stripBar: bar.style.width, cardMeter: fill.style.width }
+}
+
 /** A Claude Code status line through the bridge, its share as Claude Code
  *  2.1.336 sends it: Math.round(tokens / level * 100), held to 0-100, against
  *  its auto-compact level (`level`, the window when it has none). */
@@ -303,16 +310,39 @@ describe('the session record, the strip and the card', () => {
 
   // The old reading showed this moment as "258k / 1.0m" and 26%; the owner's
   // approved design shows the share of the auto-compact level.
-  it('the owner\'s moment on Claude Code 2.1.336: "258k / 400k (1.0m)" and 64%, the card 64% with its meter at 64.5%', () => {
+  it('the owner\'s moment on Claude Code 2.1.336: "258k / 400k (1.0m)" and 64%, the card 64% with its meter at 64%', () => {
     mountHook()
     tick(fableTick)
     expect(session().autoCompactLevel).toBe(400_000)
     expect(session().contextPercent).toBeCloseTo(64.4895, 9)
     expect(shown()).toEqual({ stripTokens: '258k / 400k (1.0m)', stripPercent: '64%', cardPercent: '64%' })
     const widths = shownWidths()
-    expect(widths.stripBar).toBeCloseTo(64.5, 1)
-    expect(widths.cardMeter).toBeCloseTo(64.5, 1)
+    expect(widths.stripBar).toBe(64)
+    expect(widths.cardMeter).toBe(64)
     expect(shownColours()).toEqual({ stripBar: 'var(--text-muted)', cardMeter: 'meter-neutral' })
+  })
+
+  // The bars move by the whole percent the figure shows. The card's meter has a 500 ms width transition and the strip's bar sits
+  // in the same window: a width set from the exact share (64.025, 64.25, 64.4895 across three status lines) restarts the
+  // transition on each line, so a working session made the window lay out and paint the sidebar on every frame. A new share
+  // that shows the same percent leaves the width text as it was, and the page has nothing to animate.
+  it('the strip bar and the card meter move by the whole percent the figure shows: 256,100, 257,000 and 257,958 of 400k all stay at 64%, 262,000 is 66%', () => {
+    mountHook()
+    tick(claudeTick('Fable 5.2', 'claude-fable-5-2', 1_000_000, 256_100, 400_000))
+    expect(session().autoCompactLevel).toBe(400_000)
+    expect(shown()).toEqual({ stripTokens: '256k / 400k (1.0m)', stripPercent: '64%', cardPercent: '64%' })
+    expect(shownWidthTexts()).toEqual({ stripBar: '64%', cardMeter: '64%' })
+    for (const tokens of [257_000, 257_958]) {
+      tick(claudeTick('Fable 5.2', 'claude-fable-5-2', 1_000_000, tokens, 400_000))
+      expect(session().contextPercent, String(tokens)).not.toBe(64)
+      expect(shown().stripPercent, String(tokens)).toBe('64%')
+      expect(shown().cardPercent, String(tokens)).toBe('64%')
+      expect(shownWidthTexts(), String(tokens)).toEqual({ stripBar: '64%', cardMeter: '64%' })
+    }
+    tick(claudeTick('Fable 5.2', 'claude-fable-5-2', 1_000_000, 262_000, 400_000))
+    expect(shown().stripPercent).toBe('66%')
+    expect(shown().cardPercent).toBe('66%')
+    expect(shownWidthTexts()).toEqual({ stripBar: '66%', cardMeter: '66%' })
   })
 
   // Fix round 2 (the lead's call under the owner's rule of 11
@@ -427,11 +457,11 @@ describe('the session record, the strip and the card', () => {
     expect(session().autoCompactLevel).toBe(400_000)
     expect(shown()).toEqual({ stripTokens: '290k / 400k (1.0m)', stripPercent: '73%', cardPercent: '73%' })
     expect(shownColours()).toEqual({ stripBar: 'var(--status-warning)', cardMeter: 'meter-warn' })
-    expect(shownWidths().cardMeter).toBeCloseTo(72.5, 9)
+    expect(shownWidths().cardMeter).toBe(73)
     tick(claudeTick('Fable 5.2', 'claude-fable-5-2', 1_000_000, 345_000, 400_000))
     expect(shown()).toEqual({ stripTokens: '345k / 400k (1.0m)', stripPercent: '86%', cardPercent: '86%' })
     expect(shownColours()).toEqual({ stripBar: 'var(--status-danger)', cardMeter: 'meter-danger' })
-    expect(shownWidths().cardMeter).toBeCloseTo(86.25, 9)
+    expect(shownWidths().cardMeter).toBe(86)
   })
 
   it('tokens past the level, before Claude Code compacts, read as a full meter: "420k / 400k (1.0m)" and 100%', () => {

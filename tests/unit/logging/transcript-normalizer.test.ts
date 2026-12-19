@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { makeNormalizer, recordTypeName, PARSER_VERSION, type MessageKind } from '../../../src/main/logging/transcript-normalizer'
+import { makeNormalizer, recordTypeName, classifyUserText, PARSER_VERSION, type MessageKind } from '../../../src/main/logging/transcript-normalizer'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -43,9 +43,9 @@ function assistantEntry(content: unknown, extra?: object): object {
 // ---------------------------------------------------------------------------
 
 describe('PARSER_VERSION', () => {
-  it('is exported as a number (currently 2: the rows it makes changed, an unread record is no longer kept)', () => {
+  it('is exported as a number (currently 3: a user row has a kind of its own, the titles come out as facts)', () => {
     expect(typeof PARSER_VERSION).toBe('number')
-    expect(PARSER_VERSION).toBe(2)
+    expect(PARSER_VERSION).toBe(3)
   })
 })
 
@@ -408,6 +408,40 @@ describe('isSidechain entries', () => {
     const msgs = n.push(line(entry))
     expect(msgs).toHaveLength(1)
     expect(msgs[0].kind).toBe('sidechain')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// LOGS40 PR 4: Index subagents off. A run started with the switch off stores no
+// row of a subagent (an entry flagged isSidechain: its text and its tool calls).
+// A normalizer with no say keeps them as before (a run started before the
+// change). The reader's own rows are never touched.
+// ---------------------------------------------------------------------------
+
+describe('Index subagents off (subagents: false)', () => {
+  it('stores no row for a subagent\'s text, and none for its tool calls', () => {
+    const n = makeNormalizer({ subagents: false })
+    expect(n.push(line(assistantEntry('Sub-agent output.', { isSidechain: true })))).toEqual([])
+    expect(n.push(line(assistantEntry([{ type: 'text', text: 'More from the sub-agent.' }], { isSidechain: true })))).toEqual([])
+    expect(n.push(line(assistantEntry([{ type: 'tool_use', name: 'BashTool', input: { command: 'pwd' } }], { isSidechain: true })))).toEqual([])
+  })
+
+  it('the reader\'s words, the main reply and its tool calls are stored with the indexes in a row (a subagent entry between them leaves no gap)', () => {
+    const n = makeNormalizer({ subagents: false })
+    const a = n.push(line(userEntry('Please check the retry test.')))
+    const skipped = n.push(line(assistantEntry('Sub-agent output.', { isSidechain: true })))
+    const b = n.push(line(assistantEntry([{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }])))
+    const c = n.push(line(assistantEntry('Done.')))
+    expect(skipped).toEqual([])
+    expect([...a, ...b, ...c].map((m) => [m.idx, m.kind])).toEqual([[0, 'message'], [1, 'tool_call'], [2, 'message']])
+  })
+
+  it('control: with subagents unsaid or true the subagent\'s rows are kept as they were', () => {
+    for (const opts of [undefined, {}, { subagents: true }]) {
+      const n = makeNormalizer(opts)
+      const msgs = n.push(line(assistantEntry('Sub-agent output.', { isSidechain: true })))
+      expect(msgs.map((m) => m.kind)).toEqual(['sidechain'])
+    }
   })
 })
 
@@ -1112,5 +1146,275 @@ describe('makeNormalizer with skip (P3.16, M1)', () => {
       [5, 'clear', 'off'],
       [6, 'message', 'after'],
     ])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// LOGS40: the kind of a user row, and the facts a title record gives
+// ---------------------------------------------------------------------------
+
+describe('the kind of a user row (LOGS40)', () => {
+  // Every text here is made up in the shapes the harness writes; a stored row is read by its text alone.
+  const CASES: Array<[string, string, string]> = [
+    ['command', 'a slash command', '<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>'],
+    ['command', 'the output of a local command', '<local-command-stdout>Compacted</local-command-stdout>'],
+    ['command', 'a shell line the user ran', '<bash-input>ls -la</bash-input>'],
+    ['background', 'a finished background task', '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>'],
+    ['background', 'a message from another agent', '<agent-message from="helper">the build is green</agent-message>'],
+    ['background', 'a message from another agent with no attributes', '<agent-message>the build is green</agent-message>'],
+    ['background', 'a message from another session', '<cross-session-message from="peer" from-session="s2">the build is green</cross-session-message>'],
+    ['background', 'a message from a teammate', '<teammate-message teammate_id="t1">the build is green</teammate-message>'],
+    ['background', 'a message from another agent with a backslash after the <', '<\\agent-message from="helper">the build is green</agent-message>'],
+    ['background', 'a message from another session with a backslash after the <', '<\\cross-session-message from="peer">the build is green</cross-session-message>'],
+    ['interrupt', 'an interrupt', '[Request interrupted by user]'],
+    ['interrupt', 'an interrupt for a tool use', '[Request interrupted by user for tool use]'],
+    ['compaction', 'the compaction summary', 'This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier part.'],
+    ['context', 'a reminder the harness added', '<system-reminder>A hook said something.</system-reminder>'],
+    ['context', 'several reminders and nothing else', '<system-reminder>one</system-reminder>\n\n<system-reminder>two</system-reminder>'],
+    ['context', 'the caveat before a local command', '<local-command-caveat>Caveat: the messages below were generated by the user while running local commands.</local-command-caveat>'],
+    ['message', 'the user\'s own words', 'Please fix the failing test in the settings page'],
+    ['message', 'a pasted block that holds a tag in the middle', 'Here is the log I got:\n<command-name>/clear</command-name>\nwhat does it mean?'],
+    ['message', 'a prompt that follows a reminder', '<system-reminder>some context</system-reminder>\n\nplease fix the build now'],
+    ['message', 'an interrupt notice quoted in the middle', 'I saw [Request interrupted by user] in the log, why?'],
+    ['message', 'a pasted block that holds an agent tag in the middle', 'See this:\n<agent-message from="x">y</agent-message>\nwhy?'],
+    ['message', 'a tag whose name only begins the same way', '<agent-messages-list>one two</agent-messages-list>'],
+    ['message', 'a session tag whose name only begins the same way', '<cross-session-messages>one two</cross-session-messages>'],
+    ['message', 'a pasted block that holds a teammate tag in the middle', 'See this:\n<teammate-message teammate_id="t1">y</teammate-message>\nwhy?'],
+  ]
+
+  it.each(CASES)('reads %s as the kind it is: %s', (kind, _what, text) => {
+    expect(classifyUserText(text)).toBe(kind)
+  })
+
+  it('the normalizer makes the same kind from a record as the classifier says of its text, for a string and for parts', () => {
+    for (const [kind, , text] of CASES) {
+      const asString = makeNormalizer().push(line(userEntry(text)))
+      expect(asString.map((r) => r.kind)).toEqual([kind])
+      const asParts = makeNormalizer().push(line(userEntry([{ type: 'text', text }])))
+      expect(asParts.map((r) => r.kind)).toEqual([kind])
+    }
+  })
+
+  it('a reminder part and a prompt part in one entry are one row, and it is the user\'s message', () => {
+    const rows = makeNormalizer().push(line(userEntry([{ type: 'text', text: '<system-reminder>ctx</system-reminder>' }, { type: 'text', text: 'please fix the build now' }])))
+    expect(rows).toHaveLength(1)
+    expect(rows[0].kind).toBe('message')
+  })
+
+  it('only the user\'s rows are read: an assistant row with the same text, a sidechain row and a tool call keep their kinds', () => {
+    const n = makeNormalizer()
+    expect(n.push(line(assistantEntry('<command-name>/x</command-name>'))).map((r) => r.kind)).toEqual(['message'])
+    expect(n.push(line(userEntry('<task-notification>x</task-notification>', { isSidechain: true }))).map((r) => r.kind)).toEqual(['sidechain'])
+    const tool = n.push(line(assistantEntry([{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }])))
+    expect(tool.map((r) => r.kind)).toEqual(['tool_call'])
+  })
+
+  it('the kinds are part of MessageKind', () => {
+    const kinds: MessageKind[] = ['message', 'tool_call', 'sidechain', 'command', 'background', 'interrupt', 'compaction', 'context']
+    expect(kinds).toHaveLength(8)
+  })
+})
+
+describe('the title facts (LOGS40)', () => {
+  const custom = (t: unknown) => line({ type: 'custom-title', customTitle: t, sessionId: 's' })
+  const ai = (t: unknown) => line({ type: 'ai-title', aiTitle: t, sessionId: 's' })
+  const summary = (t: unknown) => line({ type: 'summary', summary: t, leafUuid: 'u' })
+
+  it('a custom title is a fact, not a row, and is counted as metadata as before', () => {
+    const n = makeNormalizer()
+    expect(n.push(custom('Login form work'))).toEqual([])
+    expect(n.stats.skippedMeta).toBe(1)
+    expect(n.takeFacts()).toEqual({ harnessTitle: 'Login form work', titleIsCustom: true })
+  })
+
+  it('an automatic title is a fact that says it is not custom', () => {
+    const n = makeNormalizer()
+    n.push(ai('Add a login form'))
+    expect(n.takeFacts()).toEqual({ harnessTitle: 'Add a login form', titleIsCustom: false })
+  })
+
+  it('facts are taken once: a second take is empty until a record brings another', () => {
+    const n = makeNormalizer()
+    n.push(ai('First'))
+    expect(n.takeFacts()).toEqual({ harnessTitle: 'First', titleIsCustom: false })
+    expect(n.takeFacts()).toEqual({})
+    n.push(ai('Second'))
+    expect(n.takeFacts()).toEqual({ harnessTitle: 'Second', titleIsCustom: false })
+  })
+
+  it('the latest of the same kind wins, and a custom title beats an automatic one in either order', () => {
+    const a = makeNormalizer()
+    a.push(ai('Auto one')); a.push(custom('Mine')); a.push(ai('Auto two'))
+    expect(a.takeFacts()).toEqual({ harnessTitle: 'Mine', titleIsCustom: true })
+    const b = makeNormalizer()
+    b.push(custom('Mine')); b.push(ai('Auto later'))
+    expect(b.takeFacts()).toEqual({ harnessTitle: 'Mine', titleIsCustom: true })
+    // and a later take does not bring an automatic title back over it
+    b.push(ai('Auto much later'))
+    expect(b.takeFacts()).toEqual({})
+    const c = makeNormalizer()
+    c.push(custom('Mine one')); c.push(custom('Mine two'))
+    expect(c.takeFacts()).toEqual({ harnessTitle: 'Mine two', titleIsCustom: true })
+  })
+
+  it('a summary record is the harness summary, a fact and not a row', () => {
+    const n = makeNormalizer()
+    expect(n.push(summary('Worked on the settings page'))).toEqual([])
+    expect(n.takeFacts()).toEqual({ harnessSummary: 'Worked on the settings page' })
+  })
+
+  it('a title is cut at 200 characters and a summary at 2000, white space collapsed', () => {
+    const n = makeNormalizer()
+    n.push(custom('x'.repeat(500))); n.push(summary('y '.repeat(3000)))
+    const f = n.takeFacts()
+    expect(f.harnessTitle).toHaveLength(200)
+    expect(f.harnessSummary!.length).toBeLessThanOrEqual(2000)
+    n.push(custom('  spaced \n  out  '))
+    expect(n.takeFacts().harnessTitle).toBe('spaced out')
+  })
+
+  it('an empty or odd title gives no fact', () => {
+    const n = makeNormalizer()
+    for (const t of ['', '   ', 5, null, { a: 1 }]) { n.push(custom(t)); n.push(ai(t)); n.push(summary(t)) }
+    expect(n.takeFacts()).toEqual({})
+  })
+
+  it('a title record in a stretch left out (logging was off) gives no fact', () => {
+    const n = makeNormalizer({ skip: () => true, skippedLabel: 'off' })
+    n.push(JSON.stringify({ type: 'custom-title', customTitle: 'Hidden', timestamp: '2024-01-15T10:00:00.000Z' }))
+    expect(n.takeFacts()).toEqual({})
+  })
+
+  // A prompt typed while a reply is still running: Claude Code writes a queue record, and then
+  // either a 'dequeue' record followed at once by the user entry (the prompt is sent after the
+  // reply), or a 'remove' record that carries the words (the prompt was absorbed into the reply
+  // that was running, and no user entry is ever written). The prompt is the reader's, counted
+  // once. (Made-up fixtures of the public record format.)
+  describe('a prompt typed while a reply runs (made-up fixture of the public record format)', () => {
+    const at = (s: number) => new Date(Date.parse('2024-01-15T10:00:00.000Z') + s * 1000).toISOString()
+    const enqueue = (content: unknown, sec = 0) =>
+      line({ type: 'queue-operation', operation: 'enqueue', timestamp: at(sec), sessionId: 's1', content })
+    const dequeue = (sec: number) => line({ type: 'queue-operation', operation: 'dequeue', timestamp: at(sec), sessionId: 's1' })
+    const remove = (sec: number, content?: string) =>
+      line({ type: 'queue-operation', operation: 'remove', timestamp: at(sec), sessionId: 's1', reason: 'absorbed_mid_turn', ...(content === undefined ? {} : { content }) })
+    const popAll = (sec: number) => line({ type: 'queue-operation', operation: 'popAll', timestamp: at(sec), sessionId: 's1' })
+    const user = (text: string, sec: number) => line(userEntry(text, { timestamp: at(sec) }))
+    const reply = (text: string, sec: number) => line(assistantEntry(text, { timestamp: at(sec) }))
+    /** The prompts of the reader the rows hold, in order. */
+    const prompts = (rows: Array<{ role: string; kind: string; content: string }>) =>
+      rows.filter((r) => r.role === 'user' && r.kind === 'message').map((r) => r.content)
+    const feed = (n: ReturnType<typeof makeNormalizer>, lines: string[]) => lines.flatMap((l) => n.push(l))
+
+    it('a queue record with no user entry after it is one prompt of the reader', () => {
+      const n = makeNormalizer()
+      const rows = n.push(enqueue('also add a test please'))
+      expect(rows.map((r) => [r.role, r.kind, r.content])).toEqual([['user', 'message', 'also add a test please']])
+      expect(rows[0].ts).toBe(Date.parse('2024-01-15T10:00:00.000Z'))
+      // the later records of the queue are metadata
+      expect(n.push(dequeue(5))).toEqual([])
+      expect(n.push(remove(6))).toEqual([])
+      expect(n.push(popAll(7))).toEqual([])
+    })
+
+    it('a queued prompt followed by its own user entry (a dequeue between) is still counted once', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('also add a test please'), reply('working', 3), dequeue(6), user('also add a test please', 7)])
+      expect(prompts(rows)).toEqual(['also add a test please'])
+      expect(n.takeFacts()).toEqual({})
+    })
+
+    it('a prompt absorbed into the running reply (remove with its words, no user entry) is one prompt, and a later prompt with the same words is another', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [
+        user('start the work', 0), reply('on it', 1),
+        enqueue('continue', 2), remove(3, 'continue'), reply('done', 4),
+        user('continue', 7200), reply('again', 7201),
+      ])
+      expect(prompts(rows)).toEqual(['start the work', 'continue', 'continue'])
+    })
+
+    it('a dequeue with no user entry after it (a reply comes first) ends the wait: the same words later are a new prompt', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('yes', 0), dequeue(1), reply('ok', 2), user('yes', 600)])
+      expect(prompts(rows)).toEqual(['yes', 'yes'])
+    })
+
+    it('two queued prompts with the same words, each followed by its own user entry, are two prompts; one typed later is a third', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [
+        enqueue('yes', 0), enqueue('yes', 1), reply('ok', 2),
+        dequeue(3), user('yes', 4), dequeue(5), user('yes', 6), reply('fine', 7),
+        user('yes', 900),
+      ])
+      expect(prompts(rows)).toEqual(['yes', 'yes', 'yes'])
+    })
+
+    it('a remove that carries words takes out that queued prompt, not the oldest', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('alpha', 0), enqueue('beta', 1), remove(2, 'beta'), reply('ok', 3), dequeue(4), user('alpha', 5)])
+      // alpha is met once by its own entry; beta was absorbed
+      expect(prompts(rows)).toEqual(['alpha', 'beta'])
+    })
+
+    it('a remove with no words takes out the oldest queued prompt', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('alpha', 0), enqueue('beta', 1), remove(2), reply('ok', 3), dequeue(4), user('beta', 5), reply('fine', 6), user('alpha', 90)])
+      // alpha was taken out, so its later entry is a new prompt; beta is met by its own entry
+      expect(prompts(rows)).toEqual(['alpha', 'beta', 'alpha'])
+    })
+
+    it('prompts that were absorbed leave the queue, so many of them do not push a waiting prompt out of it', () => {
+      const n = makeNormalizer()
+      const lines = [enqueue('keep waiting', 0)]
+      for (let i = 0; i < 40; i++) lines.push(enqueue(`absorbed ${i}`, 1 + 2 * i), remove(2 + 2 * i, `absorbed ${i}`))
+      lines.push(reply('done', 100), dequeue(101), user('keep waiting', 102))
+      const rows = feed(n, lines)
+      // the 40 absorbed ones and the waiting one: its own entry is met, not a 42nd prompt
+      expect(prompts(rows)).toHaveLength(41)
+    })
+
+    it('popAll empties the queue: words put back and sent again are a new prompt', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('a plan', 0), enqueue('another', 1), dequeue(2), popAll(3), user('a plan', 4)])
+      expect(prompts(rows)).toEqual(['a plan', 'another', 'a plan'])
+    })
+
+    it('a message from another agent that waits in the queue is a background row, not a prompt of the reader', () => {
+      const n = makeNormalizer()
+      const rows = n.push(enqueue('<agent-message from="peer">the build is green</agent-message>'))
+      expect(rows.map((r) => [r.role, r.kind])).toEqual([['user', 'background']])
+      expect(prompts(rows)).toEqual([])
+    })
+
+    it('a user entry that repeats queued words with no dequeue before it is a prompt of its own', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [enqueue('continue', 0), user('continue', 1)])
+      expect(prompts(rows)).toEqual(['continue', 'continue'])
+    })
+
+    it('rows keep rising indexes whatever the mix', () => {
+      const n = makeNormalizer()
+      const rows = feed(n, [
+        user('first', 0), reply('working', 1), enqueue('second', 2), reply('done', 3),
+        dequeue(4), user('second', 5), reply('ok', 6), user('third', 120),
+      ])
+      expect(rows.map((r) => r.idx)).toEqual([0, 1, 2, 3, 4, 5])
+      expect(rows.map((r) => r.content)).toEqual(['first', 'working', 'second', 'done', 'ok', 'third'])
+    })
+
+    it('an empty or odd queue record gives no row, and a slash command typed meanwhile is a command', () => {
+      const n = makeNormalizer()
+      expect(n.push(enqueue(''))).toEqual([])
+      expect(n.push(enqueue(5))).toEqual([])
+      expect(n.push(line({ type: 'queue-operation', operation: 'remove', timestamp: '2024-01-15T10:00:00.000Z' }))).toEqual([])
+      expect(n.push(enqueue('<command-name>/compact</command-name>'))[0].kind).toBe('command')
+    })
+
+    it('a queue record in a stretch left out gives no row but leaves its divider', () => {
+      const n = makeNormalizer({ skip: (t) => t !== null && t < Date.parse('2024-01-15T10:30:00.000Z'), skippedLabel: 'off' })
+      expect(n.push(enqueue('typed while logging was off'))).toEqual([])
+      const kept = n.push(line(userEntry('after', { timestamp: '2024-01-15T11:00:00.000Z' })))
+      expect(kept.map((r) => [r.role, r.kind])).toEqual([['system', 'clear'], ['user', 'message']])
+    })
   })
 })

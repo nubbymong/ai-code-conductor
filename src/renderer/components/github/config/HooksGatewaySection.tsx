@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useSettingsStore } from '../../../stores/settingsStore'
+import { usePageKeep } from '../../../stores/paneOcclusionStore'
 import type { HooksGatewayStatus } from '../../../../shared/hook-types'
 
 export default function HooksGatewaySection() {
@@ -142,6 +143,8 @@ interface PortEditorProps {
 function PortEditor({ initial, onCancel, onSave }: PortEditorProps) {
   const [value, setValue] = useState(String(initial))
   const [error, setError] = useState<string | null>(null)
+  // A port typed and not saved is unfinished work: the page is pinned, not closed, when another page opens.
+  usePageKeep(value !== String(initial))
 
   const submit = () => {
     const n = Number(value)

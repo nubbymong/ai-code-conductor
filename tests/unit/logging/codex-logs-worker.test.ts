@@ -72,7 +72,12 @@ vi.mock('../../../src/main/logging/transcripts-db', () => ({
       findTranscript: (runId: number, path: string) => { const t = fake.trs.find((x) => x.runId === runId && x.path === path); return t ? { transcriptId: t.id } : null },
       setTranscriptStatus: (id: number, status: string) => { const t = fake.trs.find((x) => x.id === id); if (t) t.status = status },
       appendMessages: (runId: number, msgs: Msg[]) => { for (const m of msgs) fake.msgs.push({ ...m, runId }) },
-      appendBatch: (runId: number, id: number, msgs: Msg[], cursor: number, digest?: string | null) => { for (const m of msgs) fake.msgs.push({ ...m, runId }); const t = fake.trs.find((x) => x.id === id); if (t) { t.cursor = cursor; if (digest !== undefined) t.digest = digest } },
+      appendBatch: (runId: number, id: number, msgs: Msg[], cursor: number, digest?: string | null) => { for (const m of msgs) fake.msgs.push({ ...m, runId }); const t = fake.trs.find((x) => x.id === id); if (t) { t.cursor = cursor; if (digest !== undefined) t.digest = digest }; return { conversationId: null } },
+      // LOGS40: the conversation model is not what this test is about.
+      closeRunSpans: () => {},
+      closeEndedSpans: () => {},
+      nameLiveConversation: () => {},
+      buildStep: () => ({ state: 'done', runs: 0 }),
       nextIdx: (runId: number) => { const own = fake.msgs.filter((m) => m.runId === runId); return own.length ? Math.max(...own.map((m) => m.idx)) + 1 : 0 },
       lastMessageTs: () => null,
       sessionActivity: () => fake.runs.map((r) => ({ sessionId: r.sessionId, lastActive: r.startedAt, projectCwd: r.projectCwd, provider: r.provider })),

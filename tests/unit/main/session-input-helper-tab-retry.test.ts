@@ -24,9 +24,8 @@
 // and nothing was sent; the three piled up in the input box as one draft, and
 // the user's next prompt sent them all. A 12-character message was sent. So
 // every Claude Code tab now gets the line, then Enter as its own write, the
-// leave key in front of both on an SSH Persistent tab (today's SSH tab goes
-// through the same member: session-input.test.ts and
-// session-input-ssh.test.ts hold it through the real PTY manager too). The
+// leave key in front of both on an SSH Persistent tab (session-input.test.ts
+// holds the local tab's through the real PTY manager). The
 // same text asked again within PROMPT_REPEAT_WINDOW_MS is dropped, as the
 // PTY manager's duplicate guard dropped a repeated line and Enter before.
 //

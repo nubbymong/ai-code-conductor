@@ -7,8 +7,8 @@
  *
  *  1. The page, opened from the rail at 1280 by 800: one tray 640 px wide
  *     with its head row (the name, On, the master switch named by it) and
- *     five rows in the mockup's order (Vision, Agent Canvas, the two review
- *     tools, Host screenshots), each with its icon, its whole name, its
+ *     four rows in the mockup's order (Vision, Agent Canvas, the two review
+ *     tools; Host screenshots, its fifth row, went in 2.1.3-beta.40), each with its icon, its whole name, its
  *     state word and a switch named by the name; Agent Canvas has no switch
  *     and reads Always on; no row shows a machine (nothing is using a tool)
  *     and no row's name is cut. A review that cannot run reads one word from
@@ -156,19 +156,19 @@ test.afterAll(async () => {
 })
 
 test.describe('the Agent tools page (mockup v2)', () => {
-  test('one tray: the head row and five rows in order, each with its icon, its whole name, its state word and a switch named by it; no machine; no cut name', async () => {
+  test('one tray: the head row and four rows in order, each with its icon, its whole name, its state word and a switch named by it; no machine; no cut name', async () => {
     test.setTimeout(120_000)
     await openAgentTools()
     // The head row: the name, its word, the master switch named by the name.
     await expect(page().locator('[data-testid="tools-label"]')).toHaveText('Agent tools')
     await expect(state('tools-master')).toHaveText('On')
     await expect(page().getByRole('switch', { name: 'Agent tools', exact: true })).toHaveAttribute('aria-checked', 'true')
-    // The five rows, in the mockup's order: the first, the second and the last
-    // are named; the two between are the review tools (their ids end in -review).
+    // The four rows, in the mockup's order: the first and the second are
+    // named; the two after are the review tools (their ids end in -review).
     const ids = await rowIds()
     record('rows', ids)
-    expect(ids).toHaveLength(5)
-    expect([ids[0], ids[1], ids[4]]).toEqual(['tool-vision', 'tool-canvas', 'tool-host-screenshots'])
+    expect(ids).toHaveLength(4)
+    expect([ids[0], ids[1]]).toEqual(['tool-vision', 'tool-canvas'])
     expect(ids[2]).toMatch(/^tool-[a-z]+-review$/)
     expect(ids[3]).toMatch(/^tool-[a-z]+-review$/)
     // Each row: an icon, its whole name, its state word.
@@ -182,7 +182,6 @@ test.describe('the Agent tools page (mockup v2)', () => {
     }
     expect(names[0]).toBe('Vision')
     expect(names[1]).toBe('Agent Canvas')
-    expect(names[4]).toBe('Host screenshots')
     record('names', names)
     // Every switch is named by the name beside it; Agent Canvas has none.
     for (const id of ids) {
@@ -194,11 +193,10 @@ test.describe('the Agent tools page (mockup v2)', () => {
         await expect(page().locator(`[data-testid="${id}"]`).getByRole('switch', { name, exact: true })).toHaveCount(1)
       }
     }
-    // The words: Vision and Host screenshots are On; a review reads On or one
+    // The words: Vision is On; a review reads On or one
     // reason, its switch off and disabled with the reason in its title when it
     // cannot run.
     await expect(state('tool-vision')).toHaveText('On')
-    await expect(state('tool-host-screenshots')).toHaveText('On')
     const reviews: Record<string, unknown> = {}
     for (const id of [ids[2], ids[3]]) {
       const word = (await state(id).innerText()).trim()

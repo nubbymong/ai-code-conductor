@@ -70,6 +70,8 @@ import {
 } from '../../shared/canvas'
 import { atomicWriteSecure, mkdirSecure } from '../account-profiles'
 import { logInfo } from '../debug-logger'
+import { dropKept, keepText, keptText, type KeptIo } from '../config-kept'
+import { keptFileIo } from '../kept-file-io'
 import { getResourcesDirectory } from '../ipc/setup-handlers'
 import { reviewDebtOfSnapshot } from './canvas-rules'
 import {
@@ -149,6 +151,64 @@ interface ReviewFileRecord {
 }
 
 const records = new Map<string, ReviewFileRecord>()
+/**
+ * The TEXT of a canvas's reviews.json, for the reporting reads only (readRecordNoRebind), kept so
+ * that the counts the Library, the completion guard and the agent's "notes waiting" line ask for
+ * make no file call after the first (FRZ40 pull request 2; 438 calls an hour in beta.38).
+ *
+ * This is NOT the records map and warms nothing the rule at readRecordNoRebind forbids: it holds
+ * the file's own text, never a parsed record, so every read still parses,
+ * cleans and heals afresh, and the version rules that moved under a canvas (deadVersionIds) are
+ * applied at every read. At most REVIEW_TEXT_MEMO_MAX canvases (the oldest kept goes first), a
+ * canvas is dropped by every write of its file (persist), by a rebind and a settle (which
+ * may write it) and by dropReviewsForCanvas, and an entry names the file it came from, so a
+ * changed resources folder never answers from the other folder's text. Only persist() writes
+ * reviews.json.
+ *
+ * Bounded, and checked against the file (FRZ40 review round). By size: at most
+ * REVIEW_TEXT_MEMO_MAX canvases and REVIEW_TEXT_MEMO_TOTAL_BYTES in all, and no
+ * file over REVIEW_TEXT_KEEP_MAX_BYTES is kept (a legal record is kilobytes: one
+ * that is not is read each time, as before the memo, and so is a refusal, a file
+ * over MAX_REVIEW_FILE_BYTES). Against a change made outside this process (a second
+ * running copy on the same resources folder, a hand edit, a restore): the TEXT is
+ * held by config-kept.ts, which notices a moved file by an asynchronous stat, at
+ * most every KEPT_CHECK_EVERY_MS and started by a read, then reads it on the file
+ * thread; the bound is the one that file states (d). This map keeps only the order
+ * and the sizes, to evict by.
+ *
+ * The limits below (64 canvases, 256 KB a file, 2 MB in all) apply to the store's OWN reads
+ * (memoizeReviewText). A text that config-kept.ts reads again after an outside change can be up
+ * to KEPT_READ_MAX_BYTES (8 MB, kept-file-io.ts) and is not counted here: no new check is made
+ * when a kept text is answered.
+ */
+const REVIEW_TEXT_MEMO_MAX = 64
+const REVIEW_TEXT_KEEP_MAX_BYTES = 256 * 1024
+const REVIEW_TEXT_MEMO_TOTAL_BYTES = 2 * 1024 * 1024
+const reviewTextMemo = new Map<string, { file: string; bytes: number }>()
+let reviewTextBytes = 0
+let reviewKeptIo: KeptIo | null = null
+const reviewKeptKey = (canvasId: string): string => `canvas-reviews:${canvasId}`
+const reviewIo = (): KeptIo => (reviewKeptIo ??= keptFileIo('canvas-reviews'))
+/** Forget what the memo holds of one canvas (its text and its place in the order). */
+function dropReviewText(canvasId: string): void {
+  const had = reviewTextMemo.get(canvasId)
+  if (had) { reviewTextBytes -= had.bytes; reviewTextMemo.delete(canvasId) }
+  dropKept(reviewKeptKey(canvasId))
+}
+/** Keep the text of a file that parsed, if it is small enough, and the memo as a whole stays inside its bounds. */
+function memoizeReviewText(canvasId: string, file: string, text: string): void {
+  dropReviewText(canvasId)
+  const bytes = Buffer.byteLength(text, 'utf8')
+  if (bytes > REVIEW_TEXT_KEEP_MAX_BYTES) return
+  while (reviewTextMemo.size > 0 && (reviewTextMemo.size >= REVIEW_TEXT_MEMO_MAX || reviewTextBytes + bytes > REVIEW_TEXT_MEMO_TOTAL_BYTES)) {
+    const oldest = reviewTextMemo.keys().next()
+    if (oldest.done) break
+    dropReviewText(oldest.value)
+  }
+  reviewTextMemo.set(canvasId, { file, bytes })
+  reviewTextBytes += bytes
+  keepText(reviewKeptKey(canvasId), file, text, reviewIo())
+}
 /** Canvases whose reviews.json exists but does not validate. */
 const broken = new Set<string>()
 
@@ -182,6 +242,8 @@ function reviewsJsonPath(canvasId: string): string {
 }
 
 function persist(record: ReviewFileRecord): void {
+  // The file is about to change, or its write may fail half way: what the counts kept of it goes.
+  dropReviewText(record.canvasId)
   const dir = canvasDir(record.canvasId)
   mkdirSecure(dir)
   atomicWriteSecure(reviewsJsonPath(record.canvasId), JSON.stringify(record, null, 2))
@@ -806,6 +868,7 @@ function loadRecord(canvasId: string, sessionId: string): ReviewFileRecord | nul
  * is fresh. A broken store stays broken: preserved evidence is never touched.
  */
 export function rebindReviewsToSession(canvasId: string, sessionId: string): void {
+  dropReviewText(canvasId)
   if (!SESSION_ID_RE.test(sessionId)) return
   if (broken.has(canvasId)) return
   const record = loadRecord(canvasId, sessionId)
@@ -1079,32 +1142,47 @@ export function getReviewCountsForCanvas(canvasId: string): CanvasReviewCounts |
 }
 
 /** Read + validate reviews.json WITHOUT loadRecord's owner re-stamp, its disk
- *  heal, or its counter repair. Nothing here is cached either: a reporting read
- *  must not warm a cache that only `dropReviewsForCanvas` ever evicts. */
+ *  heal, or its counter repair. Nothing parsed is cached here: a reporting read
+ *  must not warm a cache that only `dropReviewsForCanvas` ever evicts. What IS
+ *  kept is the file's text, in the small memo above (reviewTextMemo), so a
+ *  reading that asks again makes no file call; it is parsed afresh every time. */
 function readRecordNoRebind(canvasId: string): ReviewFileRecord | null {
   let raw: string
+  let fromFile = false
+  let file = ''
   try {
-    const file = reviewsJsonPath(canvasId)
-    // Size first, because this runs on the main thread once PER CANVAS every
-    // time the library opens, and a session's own canvases are swept without
-    // the MAX_REVIEW_SWEEP bound. A legal record is kilobytes; the format's own
-    // maxima (200 reviews × 100 notes × 4000 chars) allow tens of megabytes, and
-    // whatever else happens to be sitting at that path allows anything at all.
-    // Refusing to read it is the same outcome as failing to parse it: no counts.
-    const size = fs.statSync(file).size
-    if (size > MAX_REVIEW_FILE_BYTES) {
-      // Say so. A silent refusal leaves the counts simply absent on both
-      // surfaces — the library row and the agent's "notes waiting" line — for a
-      // canvas whose notes still open perfectly well when you click into it.
-      logInfo(`[canvas-reviews] counts skipped for ${canvasId}: reviews.json is ${size} bytes`)
-      return null
+    file = reviewsJsonPath(canvasId)
+    const kept = reviewTextMemo.has(canvasId) ? keptText(reviewKeptKey(canvasId), file, reviewIo()) : null
+    if (kept !== null) {
+      raw = kept
+    } else {
+      // Nothing kept, or config-kept let it go (the file is gone, the folder changed): the entry here goes too.
+      dropReviewText(canvasId)
+      // Size first, because this runs on the main thread once PER CANVAS every
+      // time the library opens, and a session's own canvases are swept without
+      // the MAX_REVIEW_SWEEP bound. A legal record is kilobytes; the format's own
+      // maxima (200 reviews × 100 notes × 4000 chars) allow tens of megabytes, and
+      // whatever else happens to be sitting at that path allows anything at all.
+      // Refusing to read it is the same outcome as failing to parse it: no counts.
+      const size = fs.statSync(file).size
+      if (size > MAX_REVIEW_FILE_BYTES) {
+        // Say so. A silent refusal leaves the counts simply absent on both
+        // surfaces — the library row and the agent's "notes waiting" line — for a
+        // canvas whose notes still open perfectly well when you click into it.
+        logInfo(`[canvas-reviews] counts skipped for ${canvasId}: reviews.json is ${size} bytes`)
+        return null
+      }
+      raw = fs.readFileSync(file, 'utf8')
+      fromFile = true
     }
-    raw = fs.readFileSync(file, 'utf8')
   } catch {
     return null
   }
   try {
     const parsed: unknown = JSON.parse(raw)
+    // Only text that parsed is kept, and a small one (config-kept.ts (e)); what does not validate is
+    // kept as it is, and answers null from the same text until the file changes.
+    if (fromFile) memoizeReviewText(canvasId, file, raw)
     // Same pre-validation clean as loadRecord, so a reporting read of an older
     // record answers with counts rather than "could not tell". This mutates the
     // freshly-parsed object only — nothing here is cached, and nothing is
@@ -1520,6 +1598,7 @@ function deadVersionIds(canvasId: string): Set<string> {
  * so an unowned/broken store is left alone. Returns notes settled.
  */
 export function settleReviewsForSupersededVersions(canvasId: string, versionIds: readonly string[]): number {
+  dropReviewText(canvasId)
   const canvas = getCanvasStateById(canvasId)
   if (!canvas) return 0
   const record = loadRecord(canvasId, canvas.sessionId)
@@ -3380,6 +3459,7 @@ export function deleteAnnotationsForVersions(canvasId: string, versionIds: reado
  * unbounded one for a long-running app that renders, reviews and deletes.
  */
 export function dropReviewsForCanvas(canvasId: string): void {
+  dropReviewText(canvasId)
   records.delete(canvasId)
   broken.delete(canvasId)
   // The pending-capture register is the third map that would outlive the
@@ -3389,8 +3469,16 @@ export function dropReviewsForCanvas(canvasId: string): void {
 
 /** Test seam: drop all in-memory state so each test starts cold. */
 export function _resetCanvasReviewStoreForTest(): void {
+  for (const id of [...reviewTextMemo.keys()]) dropReviewText(id)
+  reviewTextMemo.clear()
+  reviewTextBytes = 0
   records.clear()
   broken.clear()
+}
+
+/** Test seam: what the store holds in memory (the loaded records, and the canvases whose file text the counts kept). */
+export function _reviewStoreHeldForTest(): { records: number; memo: string[]; bytes: number } {
+  return { records: records.size, memo: [...reviewTextMemo.keys()], bytes: reviewTextBytes }
 }
 
 

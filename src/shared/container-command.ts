@@ -13,18 +13,16 @@ import type { SshRuntime } from './types'
  *   exec  (default): [sudo] <engine> exec -it [-w <dir>] <name> <shell>
  *   start          : [sudo] <engine> start -ai <name>
  *
- * The ENTRY command the SSH flow actually types (rc.15 review R1)
- * is `composeContainerEntryCommand` below: the same exec
- * shape, wrapped so that a process INSIDE the container announces the entry
- * with a per-attempt nonce sentinel. `composeRuntimeCommand` stays the plain,
- * sentinel-free shape -- it validates the runtime at spawn; the detached
- * destination and badge code read the parsed runtime, never the wrapper.
+ * `composeRuntimeCommand` validates the runtime at spawn; the detached
+ * destination and badge code read the parsed runtime. The old SSH path's entry
+ * wrapper (a nonce sentinel a process inside the container printed) is deleted
+ * (2.1.3-beta.40); ENTRY_NONCE_RE stays for the update's frozen ender.
  */
 
 // Docker/podman container-name charset (both engines enforce this on create).
 // Exported because the End path revalidates the SAME name independently before
 // interpolating it into the in-container kill command (buildContainerKillCommand,
-// ssh-shim.ts) — a second boundary, but deliberately not a second COPY of the
+// the old SSH path's, now frozen in main/upgrade/end-left-tmux.ts) — a second boundary, but deliberately not a second COPY of the
 // charset, which could drift from this one.
 export const CONTAINER_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
 // The conservative charset the SSH remotePath used before lane L7 part 2g
@@ -34,7 +32,7 @@ const CONTAINER_DIR_RE = /^[A-Za-z0-9_./~-]+$/
 // The entry nonce is interpolated into a shell line (inside single quotes, as a
 // printf ARGUMENT and an env-var VALUE). randomId() is lowercase hex; anything
 // else is refused rather than quoted, so no quoting rule ever has to be right.
-// The End sudo sentinel's nonce (buildContainerKillCommand, ssh-shim.ts) rides
+// The End sudo sentinel's nonce (containerKillCommand, main/upgrade/end-left-tmux.ts) rides
 // the End line as a bare printf argument and a RegExp part under the same rule,
 // so it checks against this one constant rather than a copy of it.
 export const ENTRY_NONCE_RE = /^[a-z0-9]{8,64}$/
@@ -46,12 +44,11 @@ export const ENTRY_NONCE_RE = /^[a-z0-9]{8,64}$/
  * value is loaded from a JSON config file and, on the no-configId spawn branch,
  * arrives straight off the IPC request — neither of which the type system
  * checks. `(runtime.container ?? '').trim()` throws a TypeError on a number or
- * an array, and one of the two call sites (buildContainerKillCommand, reached
- * from endSshRemote OUTSIDE the executor try) would have turned that throw into
- * a skipped cleanup of EVERYTHING — container, tmux and sidecars alike. A
- * non-string is now simply "no name", which both call sites already reject.
+ * an array, and a call site outside any try would have turned that throw into
+ * a skipped cleanup of everything. A non-string is now simply "no name", which
+ * both call sites already reject.
  */
-export function readContainerName(runtime: SshRuntime): string {
+function readContainerName(runtime: SshRuntime): string {
   return typeof runtime.container === 'string' ? runtime.container.trim() : ''
 }
 
@@ -65,18 +62,6 @@ export function readContainerName(runtime: SshRuntime): string {
  */
 export function isContainerRuntime(runtime: SshRuntime | undefined): boolean {
   return runtime?.type === 'container'
-}
-
-/**
- * Can this runtime's entry be PROVEN target-bound (rc.15 review R1)? Only an
- * `exec` into a named container can: the app composes the exec so a process
- * inside that container prints the entry sentinel. `start -ai` attaches the
- * container's ENTRYPOINT, which need not be a shell at all, so nothing can be
- * typed into it to prove where it landed -- such entries are never promoted to
- * "inner" without the user's explicit consent (see the SSH flow overlay).
- */
-export function isProvableContainerEntry(runtime: SshRuntime | undefined): boolean {
-  return isContainerRuntime(runtime) && runtime?.mode !== 'start'
 }
 
 /**
@@ -124,92 +109,10 @@ export function composeRuntimeCommand(runtime: SshRuntime | undefined): string |
   return `${sudo}${engine} exec -it ${wFlag}${name} ${shell}`
 }
 
-/** The entry sentinel a process inside the container prints: `__CCC_<nonce>_IN__`
- *  before the shell starts, `__CCC_<nonce>_OUT__` after it exits, and
- *  `__CCC_<nonce>_HERE__` in answer to the launch-time guard. */
-export type EntrySentinelWord = 'IN' | 'OUT' | 'HERE'
-
-export function entrySentinel(nonce: string, word: EntrySentinelWord): string {
-  return `__CCC_${nonce}_${word}__`
-}
-
-/**
- * The command the SSH flow TYPES to enter a container (rc.15 review R1 --
- * "cancelled container entry can still launch claude on the host"). Prompt
- * shape and silence never prove an entry; only this sentinel does:
- *
- *   [sudo] <engine> exec -it [-w <dir>] <name> sh -c 'printf "__CCC_%s_%s__\n" <nonce> IN; CCC_ENTRY=<nonce> <shell>; printf "__CCC_%s_%s__\n" <nonce> OUT'
- *
- *  - `printf ... IN` runs INSIDE the named container (the engine put it there),
- *    so the joined `__CCC_<nonce>_IN__` line is target-bound. The format string
- *    and the arguments are separate words: the host's echo of the typed line
- *    never contains the joined token, and neither can a static banner/MOTD.
- *  - The outer shell is `sh -c` on purpose: a non-interactive POSIX sh (bash
- *    invoked as sh, dash, busybox ash, mksh) reads NO startup file, so nothing
- *    of the container's runs before IN is printed -- a `[sudo]` prompt in a
- *    container rc file can only appear AFTER the flow already knows it is
- *    inside, where the host sudo secret is refused. `bash -c` would read
- *    BASH_ENV first (Codex rc.16 plan review, condition 4).
- *  - The user's shell is a CHILD, not `exec`'d, so when it exits (an `exit` in
- *    an rc file, the user leaving) the wrapper prints OUT and the flow fails
- *    closed instead of keeping "inner" latched over a host prompt.
- *  - CCC_ENTRY=<nonce> is inherited by the interactive shell and everything it
- *    runs. The launch-time guard (buildEntryGuardCommand) reads it back: only a
- *    shell descended from THIS attempt's exec answers with the current nonce; a
- *    host shell (detach keys, a stopped container) answers with nothing.
- *  Per-ATTEMPT nonce (Run again mints a new one) so a delayed IN from an
- *  earlier attempt can never promote a later one. Same trust boundary as every
- *  other sentinel in the flow: an actor that can read the TTY (or, inside the
- *  container, the shell's environment -- CCC_ENTRY is inherited by claude and
- *  every child) can copy the nonce and forge an answer.
- *
- * Returns undefined for a host runtime; the plain `start -ai` line for start
- * mode (no sentinel is possible there -- see isProvableContainerEntry).
- */
-export function composeContainerEntryCommand(runtime: SshRuntime | undefined, nonce: string): string | undefined {
-  const plain = composeRuntimeCommand(runtime)
-  if (plain === undefined || !runtime) return plain
-  if (!ENTRY_NONCE_RE.test(nonce)) throw new Error('unsafe container entry nonce')
-  if (runtime.mode === 'start') return plain
-  const { sudo, engine, name, wFlag, shell } = validatedContainerParts(runtime)
-  const mark = (word: EntrySentinelWord) => `printf "__CCC_%s_%s__\\n" ${nonce} ${word}`
-  return `${sudo}${engine} exec -it ${wFlag}${name} sh -c '${mark('IN')}; CCC_ENTRY=${nonce} ${shell}; ${mark('OUT')}'`
-}
-
-/**
- * The launch-time guard the flow types into the shell it BELIEVES is the
- * container, before any ordinary launch write: the shell expands CCC_ENTRY
- * itself, so the answer `__CCC_<nonce>_HERE__` proves the attached shell
- * descends from this attempt's exec. POSIX sh, bash, zsh and fish all expand
- * `"$VAR"` inside double quotes and have a printf; a host shell prints
- * `__CCC__HERE__`, which no nonce matches.
- */
-export function buildEntryGuardCommand(): string {
-  return `printf '__CCC_%s_%s__\\n' "$CCC_ENTRY" HERE`
-}
-
-/**
- * Every entry sentinel in `text` carrying THIS nonce, in the order they
- * appear. Each must be followed by a line terminator (the chunk-boundary
- * discipline every other sentinel parser in the flow uses): a sentinel whose
- * `__` closer has not arrived yet is not a sentinel. `text` is expected to be
- * the ANSI-stripped, line-buffered post-command output, so a ConPTY escape
- * glued into the token cannot break it.
- */
-export function parseEntrySentinels(text: string, nonce: string): EntrySentinelWord[] {
-  if (!ENTRY_NONCE_RE.test(nonce)) return []
-  const re = new RegExp(`__CCC_${nonce}_(IN|OUT|HERE)__(?=[\\r\\n])`, 'g')
-  const found: EntrySentinelWord[] = []
-  let m: RegExpExecArray | null
-  while ((m = re.exec(text)) !== null) found.push(m[1] as EntrySentinelWord)
-  return found
-}
-
 /**
  * Detect a docker-shaped free-text post-command (the pre-redesign way of
  * entering a container) so the dialog can offer a one-click convert, and so
- * the SSH flow can class the session as a container session (#572) and enter
- * it through the proven wrapper above (rc.15 review R1). Nothing is converted
+ * a session can be classed as a container session (#572). Nothing is converted
  * silently in the dialog — this only powers the affordance.
  *
  * Recognised: `[sudo] (docker|podman) exec <flags> <name> (bash|sh|/bin/bash|/bin/sh)`
@@ -260,8 +163,8 @@ export function parseDockerPostCommand(postCommand: string): SshRuntime | null {
 
 /**
  * The session id as every per-session remote file name carries it: each
- * character outside [A-Za-z0-9_-] becomes `_` (the rule ssh-shim.ts applies
- * when it writes `settings-<id>.json`, `mcp-<id>.json`, `ccc-status-<id>.url`
+ * character outside [A-Za-z0-9_-] becomes `_` (the rule the old SSH setup applied
+ * when it wrote `settings-<id>.json`, `mcp-<id>.json`, `ccc-status-<id>.url`
  * and the attention files `ccc-attn-<id>.key` and `ccc-attn-<id>.up`). The
  * one copy of that rule the in-container stop script below uses, so the kill
  * pattern and the file names cannot disagree.
@@ -287,7 +190,7 @@ export function containerSessionKillPattern(sessionId: string): string {
  * `sh -c`: remove the session's files (its settings, MCP config and status
  * URL, and the attention hook's key and marker), then `exec pkill` the anchored
  * pattern above. The ONE builder for it: the End path's in-container kill
- * (buildContainerKillCommand, ssh-shim.ts) and the command the End notice
+ * (containerKillCommand, main/upgrade/end-left-tmux.ts) and the command the End notice
  * shows (manualContainerStopCommand) both embed this, so the two cannot
  * differ. The order is load-bearing (see buildContainerKillCommand, point 1):
  * the `sh -c` running this has the marker in its own argv, so the files go

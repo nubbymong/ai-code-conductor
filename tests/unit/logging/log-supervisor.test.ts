@@ -253,10 +253,10 @@ describe('LogSupervisor', () => {
     const h = makeHarness()
     h.sup.start()
     h.current().emit({ type: 'ready' })
-    const p = h.sup.query('list-slots', { limit: 10 })
+    const p = h.sup.query('conversation-groups', { limit: 10 })
     const q = h.current().posts.find((m) => m.type === 'query') as Extract<ToTranscriptsWorker, { type: 'query' }>
     expect(q).toBeDefined()
-    expect(q.kind).toBe('list-slots')
+    expect(q.kind).toBe('conversation-groups')
     h.current().emit({ type: 'query-result', id: q.id, rows: [{ slotKey: 'cfg1' }] })
     await expect(p).resolves.toEqual([{ slotKey: 'cfg1' }])
   })
@@ -275,7 +275,7 @@ describe('LogSupervisor', () => {
     const h = makeHarness()
     h.sup.start()
     h.current().emit({ type: 'ready' })
-    const p = h.sup.query('list-slots', {})
+    const p = h.sup.query('conversation-groups', {})
     const q = h.current().posts.find((m) => m.type === 'query') as Extract<ToTranscriptsWorker, { type: 'query' }>
     h.current().emit({ type: 'error', message: 'worker hiccup' })
     const svc = h.sup.getDiagnosticsSnapshot().services[0]
@@ -290,7 +290,7 @@ describe('LogSupervisor', () => {
     const h = makeHarness()
     h.sup.start()
     h.current().emit({ type: 'ready' })
-    const p1 = h.sup.query('list-slots', {})
+    const p1 = h.sup.query('conversation-groups', {})
     const p2 = h.sup.query('search', { query: 'y' })
     const rejected1 = expect(p1).rejects.toThrow()
     const rejected2 = expect(p2).rejects.toThrow()
@@ -304,14 +304,14 @@ describe('LogSupervisor', () => {
     h.sup.start()
     h.current().emit({ type: 'ready' })
     h.current().triggerExit()   // worker gone, supervisor in restarting/crashed
-    await expect(h.sup.query('list-slots', {})).rejects.toThrow()
+    await expect(h.sup.query('conversation-groups', {})).rejects.toThrow()
   })
 
   it('query() that never gets a response rejects on the safety timeout', async () => {
     const h = makeHarness()
     h.sup.start()
     h.current().emit({ type: 'ready' })
-    const p = h.sup.query('list-slots', {})
+    const p = h.sup.query('conversation-groups', {})
     const rejected = expect(p).rejects.toThrow(/timeout|timed out/i)
     await vi.advanceTimersByTimeAsync(20_000)
     await rejected
@@ -457,6 +457,21 @@ describe('LogSupervisor', () => {
     expect(msg?.accountEmail).toBe('user@example.com')
   })
 
+  it('renameRun forwards the label, and the user\'s own name only when there is one', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    h.sup.renameRun('s1', 'APP', 'My chosen name')
+    h.sup.renameRun('s1', 'APP')
+    h.sup.renameRun('s1', 'APP', '')
+    const posts = h.current().posts.filter((m) => m.type === 'run-rename') as Array<Extract<ToTranscriptsWorker, { type: 'run-rename' }>>
+    expect(posts).toEqual([
+      { type: 'run-rename', sessionId: 's1', configLabel: 'APP', customName: 'My chosen name' },
+      { type: 'run-rename', sessionId: 's1', configLabel: 'APP' },
+      { type: 'run-rename', sessionId: 's1', configLabel: 'APP' },
+    ])
+  })
+
   it('a runStart during a crash window is replayed to the NEXT worker on its ready', () => {
     const h = makeHarness({ maxRestarts: 5 })
     h.sup.start()
@@ -519,7 +534,7 @@ describe('LogSupervisor', () => {
     const h = makeHarness()
     h.sup.start()
     h.current().emit({ type: 'ready' })
-    const p = h.sup.query('list-slots', {})
+    const p = h.sup.query('conversation-groups', {})
     const rejected = expect(p).rejects.toThrow()
     const w = h.current()
     h.sup.shutdown()
@@ -542,7 +557,7 @@ describe('LogSupervisor', () => {
       const h = makeHarness({ maxRestarts: 5 })
       h.sup.start()
       h.current().emit({ type: 'ready' })
-      const p = h.sup.query('list-slots', {})
+      const p = h.sup.query('conversation-groups', {})
       const q = h.current().posts.find((m) => m.type === 'query') as Extract<ToTranscriptsWorker, { type: 'query' }>
       expect(q).toBeDefined()
 
@@ -563,7 +578,7 @@ describe('LogSupervisor', () => {
       const h = makeHarness()
       h.sup.start()
       h.current().emit({ type: 'ready' })
-      const p = h.sup.query('list-slots', {})
+      const p = h.sup.query('conversation-groups', {})
       const q = h.current().posts.find((m) => m.type === 'query') as Extract<ToTranscriptsWorker, { type: 'query' }>
 
       // Resolve before the timeout.
@@ -595,7 +610,7 @@ describe('LogSupervisor', () => {
       // Bring the new worker up and start a query on it.
       const neo = h.current()
       neo.emit({ type: 'ready' })
-      const p = h.sup.query('list-slots', {})
+      const p = h.sup.query('conversation-groups', {})
       const q = neo.posts.find((m) => m.type === 'query') as Extract<ToTranscriptsWorker, { type: 'query' }>
       expect(q).toBeDefined()
 
@@ -772,5 +787,127 @@ describe('LogSupervisor: follow (LG1)', () => {
     const before = h.current().posts.length
     expect(() => h.sup.setFollow(true)).not.toThrow()
     expect(h.current().posts.length).toBe(before)
+  })
+})
+
+// LOGS40 PR 4: Keep for is a STATE the supervisor keeps and gives the worker, as follow is: posted when it is
+// listening, kept while it is not, and posted again at every ready when it names an age. Never in the while-down buffer.
+describe('LogSupervisor: retention (LOGS40 PR 4)', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const words = (h: Harness) => h.current().posts.filter((m) => m.type === 'retention')
+
+  it('while listening, each word reaches the worker at once, Forever (null) too', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    h.sup.setRetention(90)
+    // `chosen`: the user's own choice, its question answered, and not the word a start gives.
+    expect(words(h)).toEqual([{ type: 'retention', days: 90, chosen: true }])
+    h.sup.setRetention(null)
+    expect(words(h)).toEqual([{ type: 'retention', days: 90, chosen: true }, { type: 'retention', days: null, chosen: true }])
+  })
+
+  it('while the worker is not listening it is kept, and sent once at ready, after what was buffered', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.sup.runStart(meta('s1'))
+    h.sup.setRetention(365)
+    h.sup.setRetention(30)
+    expect(words(h)).toEqual([])
+    h.current().emit({ type: 'ready' })
+    expect(h.current().posts.filter((m) => m.type !== 'open').map((m) => m.type)).toEqual(['run-start', 'retention'])
+    expect(words(h)).toEqual([{ type: 'retention', days: 30 }])
+  })
+
+  // The settings are saved for any reason (the Logs page's own Chat/Plain switch saves logsView), and main gives the saved age to the
+  // supervisor at every save. An age the worker already has is not a new word: the worker starts the delete again from now at each one.
+  it('an age that has not changed is not sent again: only a changed age is a word', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    h.sup.setRetention(90)
+    h.sup.setRetention(90)
+    h.sup.setRetention(90)
+    const word = (days: number | null) => ({ type: 'retention', days, chosen: true })
+    expect(words(h)).toEqual([word(90)])
+    h.sup.setRetention(30)
+    expect(words(h)).toEqual([word(90), word(30)])
+    h.sup.setRetention(null)
+    h.sup.setRetention(null)
+    expect(words(h)).toEqual([word(90), word(30), word(null)])
+  })
+
+  it('an age said again while the worker is down is still sent once at ready, and not again by a later save', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.sup.setRetention(null)
+    h.sup.setRetention(90)
+    h.sup.setRetention(90)
+    h.current().emit({ type: 'ready' })
+    expect(words(h)).toEqual([{ type: 'retention', days: 90 }])
+    h.sup.setRetention(90)
+    expect(words(h)).toEqual([{ type: 'retention', days: 90 }])
+  })
+
+  it('Forever at ready sends nothing: a worker starts with none', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.sup.setRetention(90)
+    h.sup.setRetention(null)
+    h.current().emit({ type: 'ready' })
+    expect(words(h)).toEqual([])
+  })
+
+  it('a worker that was restarted is told at its ready', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    h.sup.setRetention(90)
+    h.current().triggerExit()
+    vi.advanceTimersByTime(300)
+    const fresh = h.current()
+    expect(fresh.posts.some((m) => m.type === 'retention')).toBe(false)
+    fresh.emit({ type: 'ready' })
+    expect(fresh.posts.filter((m) => m.type === 'retention')).toEqual([{ type: 'retention', days: 90 }])
+  })
+
+  it('a word that is none of the three ages is not kept and not sent', () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    for (const days of [0, 1, 45, -90, Number.NaN, 1e9]) h.sup.setRetention(days as never)
+    expect(words(h)).toEqual([])
+  })
+
+  it('it is never put in the while-down buffer: a flood of words drops nothing and degrades nothing', () => {
+    const h = makeHarness({ bufferCapBytes: 600 })
+    h.sup.start()
+    h.sup.runStart(meta('a'))
+    h.sup.runStart(meta('b'))
+    for (let i = 0; i < 50; i++) h.sup.setRetention(i % 2 === 0 ? 30 : null)
+    const svc = h.sup.getDiagnosticsSnapshot().services[0]
+    expect(svc.state).not.toBe('degraded')
+    expect(svc.dropsTotal).toBe(0)
+  })
+
+  it('a query may be given its own time: a slow one (Reclaim space) is not cut at the usual 15 s', async () => {
+    const h = makeHarness()
+    h.sup.start()
+    h.current().emit({ type: 'ready' })
+    let settled: 'no' | 'ok' | 'timeout' = 'no'
+    const p = h.sup.query('reclaim', {}, 60_000).then(() => { settled = 'ok' }, () => { settled = 'timeout' })
+    const sent = h.current().posts.find((m) => m.type === 'query') as { id: number }
+    await vi.advanceTimersByTimeAsync(59_000)
+    expect(settled).toBe('no')
+    h.current().emit({ type: 'query-result', id: sent.id, rows: [{ before: 2, after: 1 }] })
+    await p
+    expect(settled).toBe('ok')
+    // control: with no time given it is still 15 s
+    let plain: 'no' | 'timeout' = 'no'
+    const q2 = h.sup.query('storage', {}).catch(() => { plain = 'timeout' })
+    await vi.advanceTimersByTimeAsync(15_001)
+    await q2
+    expect(plain).toBe('timeout')
   })
 })

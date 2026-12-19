@@ -23,7 +23,8 @@ on:
   # remote-host-facts and remote-host-facts-linux when remote_host_facts is
   # set (plan 2.1.3-beta.30, step L7.1), the claude-conformance job when
   # claude_rc_version is set, the Windows test parts and the Windows build and
-  # native tests when windows_tests is set, the release/* test installer with
+  # native tests when windows_tests is set, the macOS and Linux Test jobs when
+  # posix_tests is set, the release/* test installer with
   # the helper jobs it needs and its install and update-path jobs when
   # windows_installer is set (plan 2.1.3-beta.30, steps L10.5 to L10.7), and
   # the Helper job too when the `helper` input is set; every other job's
@@ -65,6 +66,11 @@ on:
         type: boolean
         required: false
         default: false
+      quit_exit_real_cli:
+        description: 'Run the quit-exit-real-cli job on the Windows runner (QWARN40): the real Claude Code 2.1.351 with a background shell running, quit by the app''s own keys (the real session-input module over the keys the Claude Code package names): the app types three keys, no Enter and no screen read, Claude Code''s own question about background work stays up, and the cap''s kill ends the tab with its transcript whole; an idle one ends by itself; the readings are uploaded'
+        type: boolean
+        required: false
+        default: false
       probe_p19:
         description: 'Run probe P19 (ADR-030) on Windows, macOS and Linux: does a resize make Claude Code and Codex redraw their screen after a re-attach that starts mid-stream; the recordings are uploaded'
         type: boolean
@@ -76,7 +82,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check and the crash keepers check in the same built app; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check and the crash keepers check in the same built app; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -105,6 +111,11 @@ on:
         type: boolean
         required: false
         default: false
+      posix_tests:
+        description: 'Run the macOS and Linux Test jobs (test: typecheck, the whole unit suite, the native tests and the build on macos-latest and ubuntu-latest) as a ci-run pull request does; the Windows parts are windows_tests, and a dispatch is never reused by a release'
+        type: boolean
+        required: false
+        default: false
       windows_installer:
         description: 'Build the release/* test installer (x64 and arm64 apps in one installer) with the helper jobs it needs, install it on windows-2025 and windows-11-arm, and run the update paths from 2.1.3-beta.29 (plan 2.1.3-beta.30, steps L10.5 and L10.6); nothing is published'
         type: boolean
@@ -122,6 +133,28 @@ on:
       # escape-stall-stress job). Off unless a dispatch sets it.
       escape_stall_stress:
         description: 'Run the Escape stall stress experiment (escape-stall-stress, lane SD38) on windows-2025 and windows-11-arm, each on a quiet and a busy desktop: the built app started again and again with launchIsolatedApp, its Escape presses counted in two interleaved arms (as-is, and Chromium native window occlusion off for that start), with the stall readings of each; the counts are printed in each job summary and uploaded'
+        type: boolean
+        required: false
+        default: false
+      # 2.1.3-beta.40, OPT40 PR 1: the performance harness on GitHub-hosted
+      # Windows runners (the perf-plan, perf-measure and perf-report jobs).
+      perf_measure:
+        description: 'Run the performance measure (perf-plan, perf-measure, perf-report) on windows-2025 runners: each build in perf_builds installed and driven by the harness (scripts/perf); the probes of every build in turn on ONE runner, the whole round twice (1, 10 and 25 tabs), and the day once for each build (10 tabs for two hours); and, when perf_parts names it, what draws the window (1 and 10 working tabs, one suspect taken away at a time); then one table side by side, printed in the job summary and uploaded; nothing is published'
+        type: boolean
+        required: false
+        default: false
+      perf_builds:
+        description: 'With perf_measure: the builds to measure, in the order of the table, from 2.1.2, 2.1.3-beta.39 and candidate (this run''s own installer: needs windows_installer too)'
+        type: string
+        required: false
+        default: '2.1.2,2.1.3-beta.39'
+      perf_parts:
+        description: 'With perf_measure: the parts to run, probes (one leg for all the builds: each run about 30 minutes, every build twice, about 3 hours for three), day (a leg for each build, about 2 h 15) and drawing (what draws the window: one leg for all the builds, each about an hour, once)'
+        type: string
+        required: false
+        default: 'probes,day'
+      perf_quick:
+        description: 'With perf_measure: shorten each part to see that the harness runs (about 20 minutes for a day leg, about 70 for the probes leg of three builds, about 35 for the drawing leg of one); the table says it is not to be quoted'
         type: boolean
         required: false
         default: false
@@ -243,7 +276,7 @@ jobs:
     # title or description: on an `edited` event the matrix runs only when the
     # base branch changed, because the merge under test is then another one.
     # The results already reported for the commit stand. (The cheap always-on
-    # jobs, `changelog` and `ssh-smoke`, do run again on a label change or an
+    # job, `changelog`, does run again on a label change or an
     # edit, about a minute in all: a job skipped by its condition reports as
     # passed under its own name, which would sit over an earlier red result
     # for the same commit.)
@@ -259,12 +292,24 @@ jobs:
     # and set every PR's CI time, so it runs in parts, side by side, in the
     # three jobs after this one, and the job among them named
     # `Test (windows-2025)` reports the required check for all of them.
+    #
+    # A dispatch that sets `posix_tests` runs this job too, for a branch that
+    # has no pull request yet. Only that input starts it: every other dispatch
+    # leaves it out, as before. The suite really runs there: "Decide the scope"
+    # answers suite=true for any event but a pull request
+    # (scripts/ci/change-scope.mjs), so neither the suite, the native tests nor
+    # the build is skipped (the release/* DMG steps are for a pull request only:
+    # github.head_ref is empty on a dispatch). Nothing waits
+    # on this job or reads its result (`Test (windows-2025)` waits for the
+    # Windows jobs), and a release reuses only a push or pull request run
+    # (scripts/ci/reuse-green-ci.mjs REUSE_EVENTS), never a dispatch.
     if: |
       github.event_name == 'push' ||
       (contains(github.event.pull_request.labels.*.name, 'ci-run') &&
        github.event.action != 'unlabeled' &&
        (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
        (github.event.action != 'edited' || github.event.changes.base.ref.from != ''))
+      || (github.event_name == 'workflow_dispatch' && inputs.posix_tests)
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     # Linux joined the matrix with P4.8 (OD20 D5) and was non-blocking until
@@ -1944,7 +1989,11 @@ jobs:
   # usage shots and readings (services-v4/: services-simple.png,
   # services-app-usage.png, services-machine-usage.png,
   # services-in-titlebar.png, services-short.png, services-short-end.png,
-  # services-chevron-off.png), then the Sentinel shots, the command button
+  # services-chevron-off.png), then the Sentinel shots, the Logs shots
+  # (logs-page/: logs-list.png, logs-dates.png, logs-search.png, logs-outline.png, settings-logs.png), the title bar statuses
+  # shots (title-bar-statuses/: statuses-rest-, statuses-flyout-,
+  # statuses-pinned-, statuses-provider- and statuses-sentinel-<width>.png,
+  # title-bar-statuses-1600.png), the command button
   # shots (command-buttons/), then the Cloud Agents page check's report (no
   # readings), then the sidebar group drag check's readings and its shot
   # (group-drag/: group-drag-readings.json, group-dragged.png), then the hang
@@ -2029,14 +2078,44 @@ jobs:
   # Cloud Agents spec rewritten: a start hook bound 150 s, a third test bound
   # 120 s, and two more tests and a close hook at 30 s: 6 min, where it was 2.5)
   # makes the checks 105, so 150, 183 and 197 (45 + 105; 45 + 3.5 + 29 + 105 =
-  # 182.5, rounded up; 45 + 46.8 + 105 = 196.8, rounded up).
+  # 182.5, rounded up; 45 + 46.8 + 105 = 196.8, rounded up). The Services spec's two
+  # Slow shots (2.1.3-beta.40, lane STAT40: two tests, each bound 60 s) make the
+  # checks 107, so 152, 185 and 199 (45 + 107; 45 + 3.5 + 29 + 107 = 184.5, rounded
+  # up; 45 + 46.8 + 107 = 198.8, rounded up). Its lost-session part shots (a test
+  # bound 90 s: 1.5 min) make the checks 108.5, so 154, 186 and 201 (45 + 108.5 =
+  # 153.5, rounded up; 45 + 3.5 + 29 + 108.5 = 186; 45 + 46.8 + 108.5 = 200.3,
+  # rounded up). The Logs shots (2.1.3-beta.40, LOGS40 PR 1: a start hook
+  # bound 150 s, three tests and a close hook at 30 s: 4.5 min) make the checks 113, so
+  # 158, 191 and 205 (45 + 113; 45 + 3.5 + 29 + 113 = 190.5, rounded up; 45 + 46.8 +
+  # 113 = 204.8, rounded up). The Services spec's same lost-session part on a folded bar
+  # (2.1.3-beta.40, STAT40 PR 2: a ninth test, bound 90 s: 1.5 min) makes the checks 114.5,
+  # so 160, 192 and 207 (45 + 114.5 = 159.5, rounded up; 45 + 3.5 + 29 + 114.5 = 192;
+  # 45 + 46.8 + 114.5 = 206.3, rounded up). Three specs the job runs had not been
+  # counted (2.1.3-beta.40, the merge check of the title bar statuses fold): the title
+  # bar statuses shots (a start hook bound 150 s, and eight tests and a close hook at
+  # the describe's 90 s: 16 min), the Agent tools page shots (a start hook bound 180 s,
+  # a close hook and five tests bound 120 s: 15 min) and the strip layout check at 1280
+  # (seven slots with a bound of their own, four at the config's 30 s: 10 min). They
+  # make the checks 155.5, so 201, 233 and 248 (45 + 155.5 = 200.5, rounded up;
+  # 45 + 3.5 + 29 + 155.5 = 233; 45 + 46.8 + 155.5 = 247.3, rounded up). The title bar
+  # statuses spec's setup page and Settings row (2.1.3-beta.40, STAT40 PR 3: two more
+  # tests, one bound 240 s for the second start of the app and one 120 s, so ten tests
+  # and nine slots at the describe's 90 s: 22 min, not 16) make the checks 161.5, so
+  # 207, 239 and 254 (45 + 161.5 = 206.5, rounded up; 45 + 3.5 + 29 + 161.5 = 239;
+  # 45 + 46.8 + 161.5 = 253.3, rounded up). The Logs spec's fourth test (2.1.3-beta.40, LOGS40
+  # PR 4: the Settings Logs group and its Keep for dialog, at 30 s: 0.5 min) makes the checks 162,
+  # so 207, 240 and 254 (45 + 162 = 207; 45 + 3.5 + 29 + 162 = 239.5, rounded up; 45 + 46.8 +
+  # 162 = 253.8, rounded up). The Services spec's tenth test (2.1.3-beta.40, QUITTIME40:
+  # the user's Close all in a second app, bound 120 s: 2 min) makes the checks 164, so
+  # 209, 242 and 256 (45 + 164 = 209; 45 + 3.5 + 29 + 164 = 241.5, rounded up; 45 + 46.8 +
+  # 164 = 255.8, rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 197 || inputs.snap_e2e_paste == 'probe' && 183 || 150 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 256 || inputs.snap_e2e_paste == 'probe' && 242 || 209 }}
     permissions:
       contents: read
     strategy:
@@ -2128,6 +2207,45 @@ jobs:
         env:
           SNAP_OUT: ${{ runner.temp }}/snap-e2e
         run: node scripts/ci/snap-basic-user.mjs --helper helper/target/release/aicc-helper.exe --out "$SNAP_OUT/basic-user"
+
+      # 2.1.3-beta.40 (lane SNAPD740): an app that dies by itself leaves a
+      # dump. Snap D7 lost the app twice to an exit of its own (0xC0000374,
+      # STATUS_HEAP_CORRUPTION) with nothing kept: closeIsolatedApp deletes the
+      # data dir. Windows Error Reporting's LocalDumps, for electron.exe, set on
+      # this runner only (never in the app or its installer): up to 3 dumps of
+      # the process's private memory (its heaps, threads, handles and modules,
+      # not its mapped files) in a folder of the runner's own temp, outside
+      # every app data dir; no dialog. Uploaded only when the job fails, and
+      # the job holds no secret, so no dump does. A process ended by taskkill
+      # (the hang record and crash keepers checks) leaves none.
+      - name: Keep a crash dump of the app (Windows Error Reporting, this runner only)
+        shell: pwsh
+        env:
+          APP_DUMPS: ${{ runner.temp }}/app-dumps
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path $env:APP_DUMPS | Out-Null
+          $wer = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting'
+          $svc = Get-Service WerSvc
+          Write-Output "WER before: Disabled=$((Get-ItemProperty $wer -ErrorAction SilentlyContinue).Disabled) DontShowUI=$((Get-ItemProperty $wer -ErrorAction SilentlyContinue).DontShowUI) WerSvc=$($svc.Status)/$($svc.StartType)"
+          # New-Item -Force on a key that exists would empty it: made only when absent.
+          if (-not (Test-Path $wer)) { New-Item -Path $wer | Out-Null }
+          Set-ItemProperty -Path $wer -Name Disabled -Type DWord -Value 0
+          Set-ItemProperty -Path $wer -Name DontShowUI -Type DWord -Value 1
+          if ($svc.StartType -eq 'Disabled') { Set-Service WerSvc -StartupType Manual }
+          $key = "$wer\LocalDumps\electron.exe"
+          foreach ($k in @("$wer\LocalDumps", $key)) { if (-not (Test-Path $k)) { New-Item -Path $k | Out-Null } }
+          New-ItemProperty -Path $key -Name DumpFolder -PropertyType ExpandString -Value $env:APP_DUMPS -Force | Out-Null
+          New-ItemProperty -Path $key -Name DumpCount -PropertyType DWord -Value 3 -Force | Out-Null
+          # A custom dump: data segments, handles, unloaded modules, thread and
+          # process data, private read-write memory (the heaps), memory
+          # referenced from the stacks, the full memory map, thread info, and
+          # inaccessible memory skipped (MINIDUMP_TYPE 0x21B65).
+          New-ItemProperty -Path $key -Name DumpType -PropertyType DWord -Value 0 -Force | Out-Null
+          New-ItemProperty -Path $key -Name CustomDumpFlags -PropertyType DWord -Value 0x21B65 -Force | Out-Null
+          Get-ItemProperty -Path $key | Select-Object DumpFolder, DumpCount, DumpType, CustomDumpFlags | Format-List
+          # From here on a crash of the app counts (the step that fails a run in which it crashed reads this time).
+          Add-Content -Path $env:GITHUB_ENV -Value ('SNAP_E2E_CRASH_SINCE=' + [DateTime]::UtcNow.ToString('o'))
 
       - name: Run the Snap end-to-end check
         shell: bash
@@ -2282,6 +2400,54 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/sentinel-v4-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.40, lane LOGS40 PR 1: the Logs page (the list, the search and
+      # the outline) beside the approved Logs page v2 mockup, in the same built
+      # app, dark, at 1440 by 900: Recent with the live tray and the open
+      # conversation, the matches in place of the groups, the outline with a
+      # tick for each prompt. Each shot asserted on what it must show before it
+      # is taken. Same rules: retries off, and a retried or flaky test fails the
+      # job.
+      - name: Run the Logs shots
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/logs-page-report.json
+          LOGS_E2E_OUT: ${{ runner.temp }}/snap-e2e/logs-page
+          LOGS_RESULTS: ${{ runner.temp }}/snap-e2e/logs-page-results
+        run: npx playwright test tests/e2e/logs-page.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$LOGS_RESULTS"
+
+      - name: Fail a Logs run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/logs-page-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.40 lane STAT40 (PR 2): the title bar's Statuses button, its
+      # fly-out and the fold, beside the approved Title bar statuses v1
+      # mockup, in the same built app, dark, at 1600 by 1000 and 1280 by 720:
+      # the bar folded at rest, the fly-out with a row and a pin for each
+      # group, a pin saved and put back, an assistant's status page not
+      # operational sliding its group out, a new breaking finding sliding
+      # Sentinel out and opening it marking it seen, and the keyboard path.
+      # Each shot asserted on what it must show before it is taken. Same
+      # rules: retries off, and a retried or flaky test fails the job.
+      - name: Run the title bar statuses shots
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/title-bar-statuses-report.json
+          STATUSES_E2E_OUT: ${{ runner.temp }}/snap-e2e/title-bar-statuses
+          STATUSES_RESULTS: ${{ runner.temp }}/snap-e2e/title-bar-statuses-results
+        run: npx playwright test tests/e2e/title-bar-statuses.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$STATUSES_RESULTS"
+
+      - name: Fail a title bar statuses run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/title-bar-statuses-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # 2.1.3-beta.36, Command buttons v1 PR 2: the command row, the short
@@ -2474,6 +2640,49 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/session-strip-1280-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
+      # 2.1.3-beta.40 (lane QSTALL40, issue 808, round 2): the dumps were looked
+      # at only when something else had failed the job, so a close that crashed
+      # the app passed when the tree kill ended it (an abort at Node's teardown,
+      # exit code c0000409: 2 closes of one run, 1 of the next). Any crash of
+      # electron.exe since the step that sets the dump, a dump in the folder or
+      # an Application Error event, is the job's own red, whatever else the
+      # checks answered. A process ended by taskkill (the hang record and crash
+      # keepers checks) leaves neither.
+      - name: Fail a run in which the app crashed
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          APP_DUMPS: ${{ runner.temp }}/app-dumps
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $since = [DateTime]::Parse($env:SNAP_E2E_CRASH_SINCE, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime()
+          $dumps = @(Get-ChildItem -Path $env:APP_DUMPS -Filter *.dmp -ErrorAction SilentlyContinue)
+          $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; Id = 1000; StartTime = $since } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'electron\.exe' })
+          Write-Output "app crashes since the arm step: $($events.Count) Application Error event(s) of electron.exe, $($dumps.Count) dump(s)"
+          foreach ($e in $events) { Write-Output ('  {0:o} {1}' -f $e.TimeCreated, (($e.Message -split '\r?\n' | Select-Object -First 4) -join ' | ')) }
+          if ($events.Count -gt 0 -or $dumps.Count -gt 0) { Write-Output '::error::the app crashed in this run'; exit 1 }
+
+      # The dumps Windows Error Reporting kept (see the step that sets it),
+      # named in the log and uploaded only when the job failed.
+      - name: Name the app's crash dumps
+        if: failure()
+        shell: pwsh
+        env:
+          APP_DUMPS: ${{ runner.temp }}/app-dumps
+        run: |
+          $dumps = @(Get-ChildItem -Path $env:APP_DUMPS -Filter *.dmp -ErrorAction SilentlyContinue)
+          Write-Output "app crash dumps: $($dumps.Count)"
+          foreach ($d in $dumps) { Write-Output ("{0} {1:N0} bytes {2:o}" -f $d.Name, $d.Length, $d.LastWriteTimeUtc) }
+
+      - name: Upload the app's crash dumps
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: app-dumps-${{ matrix.os }}
+          path: ${{ runner.temp }}/app-dumps
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload the readings and the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -2579,6 +2788,220 @@ jobs:
             ${{ runner.temp }}/escape-stress/stress-results.json
             ${{ runner.temp }}/escape-stress/summary.md
             ${{ runner.temp }}/escape-stress/results/**/launch-stall-*.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  # 2.1.3-beta.40 (OPT40 PR 1, the proof in CI): the performance harness
+  # (scripts/perf) on GitHub-hosted Windows runners, side by side for the
+  # published 2.1.2, the published 2.1.3-beta.39 and this run's own installer
+  # (`candidate`, only with `windows_installer` in the same dispatch). Three
+  # jobs, all on a dispatch that names `perf_measure` and on nothing else:
+  #   - perf-plan: which legs (scripts/perf/ci-measure.cjs plan): ONE probes
+  #     leg for every build, one day leg for each and, when named, one drawing
+  #     leg for every build, from the dispatch's `perf_builds` and `perf_parts`;
+  #   - perf-measure: each leg on its own windows-2025 runner. The published
+  #     installers are downloaded from this repository's own releases and
+  #     refused, with nothing run, unless their SHA-256 is the one pinned in
+  #     scripts/perf/builds.json (checked after the download and again just
+  #     before the installer runs). The probes leg runs every build in turn on
+  #     the SAME runner (the same build has read up to 30 % apart between
+  #     dispatches, so a processor figure compares only with the other builds
+  #     of the same probes leg), 1, 10 and 25 tabs, and the whole round twice
+  #     (A B C A B C): each run installs the build, measures it on a staging
+  #     root of its own and uninstalls it (about 30 minutes a run, about 3
+  #     hours for three builds, limited to 255 minutes); the day legs run ten
+  #     tabs for two hours once each (about 2 h 15). The drawing part, only
+  #     when `perf_parts` names it, is one leg for every build like the
+  #     probes: what draws the window at 1 and 10 working tabs, as it is and
+  #     with one suspect taken away at a time (about an hour a build). Their
+  #     busy windows also count how often the window draws (a 20 second trace
+  #     after each), which is the section of the table that holds a build to
+  #     2.1.2.
+  #     `perf_quick` shortens each part so the harness can be seen to run;
+  #     its table is marked as not to be quoted;
+  #   - perf-report: the table, one column per build in the order given
+  #     (scripts/perf/report.cjs --builds): the app's processor at rest and
+  #     with 10 and 25 working tabs, its memory after the start and after the
+  #     day, the MB an hour from minute 30 to the end, the log lines and file
+  #     calls an hour. Printed in the job summary and uploaded.
+  # The runner draws terminals without a graphics card (the harness stages the
+  # app with its DOM terminal), so the window's figures compare builds and are
+  # not a desktop's. Section evidence only: not one of the checks a PR waits
+  # for, not in release.yml, not read by scripts/release-gate.mjs. It only
+  # reads: read-only permissions, no secret, the actions pinned by commit, and
+  # nothing is published. The harness opens its own debug ports on the runner
+  # (9333 and 9229, on loopback) for the app it started, and runs only where
+  # scripts/perf/lib/guard.cjs allows it (a GitHub-hosted runner, with the
+  # opt-in the harness sets). tests/unit/scripts/perf-measure-job.test.ts
+  # evaluates the conditions.
+  perf-plan:
+    if: github.event_name == 'workflow_dispatch' && inputs.perf_measure == true
+    name: Perf measure plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      order: ${{ steps.plan.outputs.order }}
+      quick: ${{ steps.plan.outputs.quick }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+
+      - name: Plan the legs
+        id: plan
+        env:
+          PERF_BUILDS: ${{ inputs.perf_builds }}
+          PERF_PARTS: ${{ inputs.perf_parts }}
+          PERF_QUICK: ${{ inputs.perf_quick }}
+          WINDOWS_INSTALLER: ${{ inputs.windows_installer }}
+        run: node scripts/perf/ci-measure.cjs plan
+
+  perf-measure:
+    needs: [perf-plan, release-windows-installer]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.perf_measure == true && needs.perf-plan.result == 'success' && (needs.release-windows-installer.result == 'success' || needs.release-windows-installer.result == 'skipped') }}
+    name: Perf measure (${{ matrix.name }})
+    runs-on: windows-2025
+    timeout-minutes: ${{ matrix.timeoutMinutes }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.perf-plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      # The staging reads the checkout's own esbuild (no native rebuild: the
+      # installed app is what is measured, not this checkout's build).
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Download the candidate installer
+        if: ${{ matrix.source == 'installer' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: windows-installer-${{ github.sha }}
+          path: installer
+
+      # The probes leg does all of this itself, for every build in turn, in the
+      # one step below; a day leg gets and installs its one build here.
+      - name: Get the installer
+        id: get
+        if: ${{ matrix.part == 'day' }}
+        shell: bash
+        env:
+          BUILD: ${{ matrix.build }}
+        run: node scripts/perf/ci-measure.cjs get --build "$BUILD" --dir "$RUNNER_TEMP/perf-installer" --artifact-dir installer
+
+      - name: Install the build
+        id: install
+        if: ${{ matrix.part == 'day' }}
+        shell: bash
+        env:
+          BUILD: ${{ matrix.build }}
+          INSTALLER: ${{ steps.get.outputs.installer }}
+        run: node scripts/perf/ci-measure.cjs install --build "$BUILD" --installer "$INSTALLER"
+
+      # Every build in turn on this one runner, the whole round twice
+      # (A B C A B C): each run gets the installer (once for each build, its
+      # sum checked), installs it, measures it on a staging root of its own and
+      # uninstalls it. The readings of each run are kept as it ends:
+      # perf-results/<build>/probes-<round>.
+      # The drawing part takes the same turns, once: what draws the window, with
+      # one suspect taken away at a time in the running app
+      # (scripts/perf/README.md, "What draws the window").
+      - name: Measure every build in turn (the probes, or what draws the window)
+        if: ${{ matrix.part == 'probes' || matrix.part == 'drawing' }}
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+          ORDER: ${{ matrix.builds }}
+          ROUNDS: ${{ matrix.rounds }}
+          KEEP: perf-results
+          QUICK: ${{ matrix.quick && '--quick' || '' }}
+        run: node scripts/perf/ci-measure.cjs probes --part "$PART" --order "$ORDER" --rounds "$ROUNDS" --temp "$RUNNER_TEMP" --keep "$KEEP" --artifact-dir installer $QUICK
+
+      - name: Measure the day
+        if: ${{ matrix.part == 'day' }}
+        shell: bash
+        env:
+          BUILD: ${{ matrix.build }}
+          EXE: ${{ steps.install.outputs.exe }}
+          VERSION: ${{ steps.install.outputs.version }}
+          ROOT: ${{ runner.temp }}\perf-stage-day
+          OUT: ${{ runner.temp }}\perf-stage-day\perf-out\day
+          KEEP: perf-results/${{ matrix.build }}
+          QUICK: ${{ matrix.quick && '--quick' || '' }}
+        run: node scripts/perf/ci-measure.cjs measure --part day --build "$BUILD" --label "$BUILD" --exe "$EXE" --version "$VERSION" --root "$ROOT" --out "$OUT" --keep "$KEEP" $QUICK
+
+      # always(): a leg that runs for hours and is stopped by its time limit
+      # counts as cancelled, and !cancelled() would not run; the runs it
+      # finished are kept as each ends.
+      - name: Upload the readings
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: perf-${{ matrix.id }}
+          path: perf-results
+          if-no-files-found: warn
+          retention-days: 30
+
+  perf-report:
+    needs: [perf-plan, perf-measure]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.perf_measure == true && needs.perf-plan.result == 'success' }}
+    name: Perf measure table
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+
+      # A leg that failed before it uploaded leaves its build's cells "not
+      # measured" in the table, never zero.
+      - name: Download the readings
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: perf-*
+          merge-multiple: true
+          path: perf-in
+
+      - name: Write the table
+        env:
+          ORDER: ${{ needs.perf-plan.outputs.order }}
+          QUICK: ${{ needs.perf-plan.outputs.quick == 'true' && '--quick' || '' }}
+        run: node scripts/perf/ci-measure.cjs report --in perf-in --out perf-report/stable-notes.md --order "$ORDER" $QUICK
+
+      - name: Print the table
+        if: ${{ !cancelled() }}
+        run: cat perf-report/stable-notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the table
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: stable-notes
+          path: perf-report
           if-no-files-found: warn
           retention-days: 30
 
@@ -3048,69 +3471,84 @@ jobs:
           CCC_CLAUDE_CONFORMANCE_CONFIG_DIR: ${{ steps.home.outputs.config }}
         run: npx vitest run tests/integration/claude-cli-conformance.test.ts
 
-  # SSH multi-session smoke (#24 regression gate). Real `ssh`
-  # against an EPHEMERAL localhost sshd — no external hosts or credentials, so
-  # unlike the retired manual live matrix this CAN run in CI. It proves the
-  # per-session MCP reverse-tunnel ports coexist (two sessions to one host) and
-  # that the old single-fixed-port shape collides. It exercises only the SSH
-  # connection / `-R` / argv layer (child_process ssh + the pure argv builder) —
-  # NOT claude/tmux/statusline, which still need the manual matrix.
-  #
-  # ALWAYS runs on PRs (not `ci-run`-gated), so it reports on every PR event
-  # and could be made a required status check.
-  ssh-smoke:
-    name: SSH multi-session smoke (#24)
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
-    runs-on: ubuntu-latest
+  # QWARN40: the quit types no answer to Claude Code's own question about
+  # background work, against the real CLI. With a background shell, a Monitor, a
+  # background agent or a scheduled task running, `/exit` does not end Claude Code:
+  # it asks "Background work is running" and waits (the scratch probe's run
+  # 50233665447: nothing ended within 8 s; every other state ended in under
+  # 0.4 s). The owner's decision of 18 Dec 2026: users end their own sessions, so
+  # the close dialog lists a session with background work and warns first, and the
+  # app never answers that question; a quit asks each session to exit and stops
+  # what still runs at the 5 s cap. This job holds that on the real thing:
+  # tests/integration/claude-quit-exit-question.test.ts starts Claude Code 2.1.351
+  # on node-pty's bundled ConPTY against a loopback model stand-in (no sign-in,
+  # no network, no secret), a background shell running, and quits it with the
+  # app's own session-input module over the keys the Claude Code package names:
+  # three keys, no Enter, no screen read, the question still up at 4.9 s, and the
+  # cap's kill at 5 s ending the tab. It dispatches only (`quit_exit_real_cli`):
+  # nothing a pull request changes can change what the published CLI asks, and
+  # the CLI version is pinned here. Windows only, as the tabs the quit was timed
+  # on are. The CLI is installed from its PLATFORM package (the native binary,
+  # no install script), with --ignore-scripts, into a prefix of its own, as
+  # claude-conformance does, and the job holds no secret.
+  quit-exit-real-cli:
+    if: github.event_name == 'workflow_dispatch' && inputs.quit_exit_real_cli == true
+    name: Quit with background work, real Claude Code (windows-2025)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: '24'
           cache: 'npm'
+
+      # node-pty and @xterm/headless are all the test loads of the app's
+      # dependencies that are native; node-pty's prebuilt binaries are used as
+      # they are (no rebuild, as in the Windows test jobs).
       - name: Install dependencies
         run: npm ci --ignore-scripts
-      - name: Provision an ephemeral key-auth sshd (TCP forwarding on)
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server netcat-openbsd
-          # The runner account is password-locked in /etc/shadow; sshd (UsePAM no)
-          # refuses locked accounts even for pubkey auth. Set a throwaway password
-          # to UNLOCK it — PasswordAuthentication stays off, so it's never usable
-          # for login; the ephemeral runner is discarded after the job.
-          echo "$(whoami):ci-ssh-smoke-$(date +%s)" | sudo chpasswd
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519 -q
-          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
-          chmod 600 ~/.ssh/authorized_keys
-          D="$RUNNER_TEMP/sshd"; mkdir -p "$D"
-          ssh-keygen -t ed25519 -N '' -f "$D/hostkey" -q
-          cat > "$D/sshd_config" <<EOF
-          Port 2222
-          ListenAddress 127.0.0.1
-          HostKey $D/hostkey
-          PidFile $D/sshd.pid
-          AuthorizedKeysFile $HOME/.ssh/authorized_keys
-          PasswordAuthentication no
-          PubkeyAuthentication yes
-          AllowTcpForwarding yes
-          UsePAM no
-          StrictModes no
-          LogLevel VERBOSE
-          EOF
-          sudo mkdir -p /run/sshd
-          sudo "$(command -v sshd)" -t -f "$D/sshd_config"
-          sudo "$(command -v sshd)" -f "$D/sshd_config" -E "$D/sshd.log"
-          for i in $(seq 1 20); do nc -z 127.0.0.1 2222 && break; sleep 0.5; done
-          nc -z 127.0.0.1 2222 || { echo "sshd failed to start"; sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1; }
-          # prove key auth + forwarding before the test, surfacing sshd errors early
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -p 2222 "$(whoami)@127.0.0.1" 'echo SSHD_UP' || { sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1; }
-      - name: Write live host entry (localhost)
-        run: |
-          mkdir -p tests/live
-          printf '{ "linuxKey": { "host": "127.0.0.1", "username": "%s", "port": 2222 } }\n' "$(whoami)" > tests/live/hosts.local.json
-      - name: SSH multi-session -R test (#24)
-        run: npx vitest run --config vitest.live.config.ts tests/live/ssh-multisession.live.ts
+
+      - name: Resolve this runner's Claude Code package
+        id: pkg
+        run: node tests/integration/claude-conformance-ci.mjs package
+
+      - name: Install Claude Code 2.1.351 into its own prefix
+        shell: bash
+        env:
+          CLAUDE_VERSION: '2.1.351'
+          CLAUDE_PACKAGE: ${{ steps.pkg.outputs.package }}
+          PREFIX: ${{ runner.temp }}/quit-exit-claude
+          NPM_CACHE: ${{ runner.temp }}/npm-quit-exit-claude-cache
+        run: npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "$CLAUDE_PACKAGE@$CLAUDE_VERSION"
+
+      - name: Locate the installed CLI
+        id: bin
+        shell: bash
+        env:
+          CLAUDE_PACKAGE: ${{ steps.pkg.outputs.package }}
+          PREFIX: ${{ runner.temp }}/quit-exit-claude
+        run: node tests/integration/claude-conformance-ci.mjs bin "$PREFIX" "$CLAUDE_PACKAGE"
+
+      - name: Quit a real Claude Code with a background shell running
+        env:
+          CCC_QUIT_EXIT_CLAUDE_BIN: ${{ steps.bin.outputs.bin }}
+          CCC_QUIT_EXIT_OUT: ${{ runner.temp }}/quit-exit-readings.json
+        run: npx vitest run tests/integration/claude-quit-exit-question.test.ts
+
+      - name: Upload the readings
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: quit-exit-real-cli
+          path: ${{ runner.temp }}/quit-exit-readings.json
+          if-no-files-found: warn
+          retention-days: 30
 
   # Plan 2.1.3-beta.30, step L7.1 (section 6):
   # the first-hour facts about a Windows host, read on GitHub's own Windows
@@ -3393,7 +3831,7 @@ jobs:
   # Remote helper device check (plan 2.1.3-beta.17, section A2, rule 35).
   # The app's own remote-helper code (src/main/remote-helper/,
   # no Electron) under Node, against an ephemeral localhost sshd on this runner
-  # (as ssh-smoke makes it): no host and no secret. It builds the static Linux
+  # (as the Remote helper e2e jobs make it): no host and no secret. It builds the static Linux
   # helper (with its bridge mode) and aicc-fake-cli here, writes the helper's
   # manifest with the installer's own script, gives the account an rc file that prints a
   # line and sets a variable and a `claude` on PATH that only an interactive

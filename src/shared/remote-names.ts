@@ -14,21 +14,19 @@
  * adversarial pass waits for #320): letters of any script, digits, spaces,
  * an apostrophe and `. _ - ~ /`, on a Windows machine also `\` and a drive
  * letter with its colon at the start (remoteFolderProblem).
- * The spawn's IPC door (ipc/pty-handlers.ts), the old path's argv builder
- * (ssh-args.ts), the session helper's ssh (remote-helper/ssh-exec.ts, which
- * Add, Check and the machine records use) and the New Session dialog all ask
- * these rules, so they cannot drift apart. The old path's two gates ask the
- * user name rule for a machine their config names Windows, and for any
- * other what they took before (usualPathUserNameProblem).
+ * The spawn's IPC door (ipc/pty-handlers.ts), the session helper's ssh
+ * (remote-helper/ssh-exec.ts, which Add, Check and the machine records use)
+ * and the New Session dialog all ask these rules, so they cannot drift apart.
+ * The spawn's door asks the user name rule for a machine its config names
+ * Windows, and for any other what it took before (usualPathUserNameProblem).
  *
  * Where a name or folder goes: a user name is one argument of ssh's (after
- * `-l`, or the `user@host` destination of the old path), never part of a
+ * `-l`, or the `user@host` destination), never part of a
  * command a shell reads; a folder is a field of the helper's launch, or one
  * argument of the sh wrapper (`cd -- "$1"`), or carried in a variable of a
  * cmd.exe line, or a single-quoted PowerShell string (remote-helper/
- * session.ts); on the usual SSH path it is one operand of its setup line's
- * `cd --`, quoted (posixFolderOperand). Each of those sinks quotes it for
- * its own reader, a second layer behind the folder rule.
+ * session.ts). Each of those sinks quotes it for its own reader, a second
+ * layer behind the folder rule.
  */
 
 /** The most characters (code points) a remote user name may hold. */
@@ -77,9 +75,8 @@ export function remoteUserNameProblem(name: unknown): string | null {
 
 /**
  * Lane L7 part 2f's fix round (the independent review: the usual SSH path's
- * door narrowed without saying so): the user name rule of the usual SSH
- * path (its IPC door, ipc/pty-handlers.ts, and its argv builder,
- * ssh-args.ts). On a machine its config names Windows (`windowsHost`), the
+ * door narrowed without saying so): the user name rule of the
+ * spawn's IPC door (ipc/pty-handlers.ts). On a machine its config names Windows (`windowsHost`), the
  * shared rule above. On any other, what that door took before this lane (no
  * dash first, no white space), widened as the owner's rule widens it (white
  * space inside the name): a character Windows forbids in a user name is
@@ -201,50 +198,4 @@ export function launchFolderProblem(folder: unknown, windowsHost: boolean): stri
     if (folder.indexOf(':', /^[A-Za-z]:/.test(folder) ? 2 : 0) !== -1) return 'it holds a colon other than the one after a drive letter'
   }
   return null
-}
-
-
-/** A folder word that a POSIX shell reads as itself, left bare: `~`, `~/`
- *  then such a word, or a word of ASCII letters, digits and `_ . / -` with
- *  no `~` in it. */
-const BARE_FOLDER_OPERAND_RE = /^(?:~(?:\/[A-Za-z0-9_./-]*)?|[A-Za-z0-9_./-]+)$/
-
-/** Lane L7 part 2g (item F): a session folder of the folder rule's set
- *  (remoteFolderProblem) as one operand of a POSIX shell's `cd --`, for the
- *  usual SSH path's setup line (ssh-shim.ts getRemoteSetupCommand) and its
- *  partner shell's line (ssh-partner-folder.ts partnerFolderLine). A folder
- *  of the old bare set stays bare (`/srv/app`, `~/repo`). Any other is
- *  single-quoted, a single quote in it closed, given escaped and opened
- *  again (`'\''`), with a leading `~/` left outside the quotes, so the shell
- *  still reads it as the home: `~/my work` is `~/'my work'`. A `~` anywhere
- *  else is the character itself (`~bob/x` is `'~bob/x'`, under the home),
- *  as the session helper's path and the setup's own trust mark read it
- *  (remote-helper/session.ts remoteCwd).
- *
- *  Lane L7 part 2g's fix round (the independent review's MINOR 4): the
- *  operand is ASCII only. Both lines are TYPED into the remote's interactive
- *  shell, through its line editor (and, from a Windows app machine, through
- *  ConPTY and ssh.exe first), and a Windows ssh.exe sends no LANG, so a remote
- *  in the C locale reads bash readline's convert-meta default: a byte of a
- *  UTF-8 letter with its high bit set (0xA3, the second byte of the "a" with a
- *  tilde) is a Meta key (M-#, insert-comment), which can end the line early.
- *  So each run of characters outside ASCII is given as the bytes printf
- *  writes, `"$(printf '\303\243')"`, which every POSIX shell reads the same
- *  and the line editor never reads as a key: a folder of any script is typed
- *  as ASCII characters, whatever the locale. */
-export function posixFolderOperand(folder: string): string {
-  if (BARE_FOLDER_OPERAND_RE.test(folder)) return folder
-  const quoted = (s: string): string => `'${s.split("'").join("'\\''")}'`
-  const bytes = (s: string): string => Array.from(new TextEncoder().encode(s), (b) => `\\${b.toString(8).padStart(3, '0')}`).join('')
-  const word = (s: string): string => {
-    let out = ''
-    let at = 0
-    for (const run of s.matchAll(/[^\x00-\x7f]+/g)) {
-      if (run.index > at) out += quoted(s.slice(at, run.index))
-      out += `"$(printf '${bytes(run[0])}')"`
-      at = run.index + run[0].length
-    }
-    return at < s.length ? out + quoted(s.slice(at)) : out
-  }
-  return folder.startsWith('~/') ? `~/${word(folder.slice(2))}` : word(folder)
 }

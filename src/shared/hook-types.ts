@@ -22,6 +22,33 @@ export interface HookEvent {
   ts: number
 }
 
+/**
+ * What the window is told of a hook event: the session, the event's name, the
+ * agent that fired it (set on a subagent's or a workflow agent's, never on the
+ * main agent's) and when. Nothing else leaves main for the window: the tool
+ * name, the summary and the payload stay with the parts of main that act on
+ * an event, which get it whole (HookEvent). The window's readers want these
+ * four and no more: the canvas page's "any turn event yet" line and the image
+ * paste hint that goes when the prompt is sent.
+ */
+export interface HookEventSignal {
+  sessionId: string
+  event: string
+  agentId?: string
+  ts: number
+}
+
+/** The window's view of one hook event (HookEventSignal), about 100 bytes
+ *  whatever the size of the event. */
+export function hookEventSignal(e: HookEvent): HookEventSignal {
+  return {
+    sessionId: e.sessionId,
+    event: e.event,
+    ...(typeof e.agentId === 'string' && e.agentId !== '' ? { agentId: e.agentId } : {}),
+    ts: e.ts,
+  }
+}
+
 export interface HooksGatewayStatus {
   enabled: boolean
   listening: boolean
@@ -33,6 +60,7 @@ export interface HooksToggleRequest {
   enabled: boolean
 }
 
-export interface HooksGetBufferRequest {
+/** hooks:heard: has this session sent any hook event in its run? */
+export interface HooksHeardRequest {
   sessionId: string
 }

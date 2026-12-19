@@ -173,6 +173,9 @@ export const SERVICES_CSS = `
 .svc-panel .svc-spark .sp-line { fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .svc-panel .svc-card .svc-kv { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px 0 0; }
 .svc-panel .svc-since { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: color-mix(in srgb, var(--color-lavender) 72%, var(--text-muted)); }
+/* The tabs a helper keeps (2.1.3-beta.40): the card says up to three by name, and the fold lists them when there are more. */
+.svc-panel .svc-keeps { margin: 0 0 4px; padding: 0; list-style: none; display: grid; gap: 1px; }
+.svc-panel .svc-keeps li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Advanced: the second column. The two lists stand first, the log last and growing. */
 .svc-panel .svc-b .svc-sec { flex: none; display: flex; flex-direction: column; min-height: 0; }
@@ -190,8 +193,13 @@ export const SERVICES_CSS = `
 .svc-panel .svc-tr { display: grid; column-gap: 6px; align-items: center; height: 17px; padding: 0 9px 0 10px; }
 .svc-panel .svc-tbl--pty .svc-tr { grid-template-columns: minmax(0, 1fr) 40px 24px 50px 22px; }
 .svc-panel .svc-tbl--dog .svc-tr { grid-template-columns: minmax(0, 1fr) 58px 34px; }
-.svc-panel .svc-tbl--frz .svc-tr { grid-template-columns: 36px 38px minmax(0, 1fr); }
+.svc-panel .svc-tbl--frz .svc-tr { grid-template-columns: 36px 52px minmax(0, 1fr); }
 .svc-panel .svc-tbl--frz .svc-tr > span:first-child { text-align: left; }
+.svc-panel .svc-tbl--wk .svc-tr { grid-template-columns: minmax(0, 1fr) 38px 52px; }
+.svc-panel .svc-tbl--wk .svc-wk-c { display: flex; align-items: baseline; gap: 6px; }
+.svc-panel .svc-tbl--wk .svc-wk-c > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.svc-panel .svc-tbl--wk [data-new-mark] { flex: none; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+.svc-panel .svc-label > .svc-act { margin-left: auto; height: 16px; padding: 0 7px; font-size: 10px; line-height: 12px; }
 .svc-panel .svc-tr > span { min-width: 0; text-align: right; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .svc-panel .svc-tr > .svc-td-n { text-align: left; font-family: inherit; font-size: 11px; color: var(--card-name); }
 /* A table's header cells are all the small muted type, the first (Session) too: it is a .svc-td-n, which the row rule above would make 11px and bright. */

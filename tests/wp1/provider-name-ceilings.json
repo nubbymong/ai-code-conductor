@@ -2,9 +2,9 @@
   "schema": "provider-name-ceilings/2",
   "note": "Per-file ceilings of the provider-name ratchet (tests/unit/architecture/provider-name-ratchet.test.ts, which says exactly what is counted): for each TypeScript file in src/main, src/renderer, src/shared and src/preload outside the provider packages (src/main/providers and src/renderer/providers/<id>), how many comparisons with a provider name it holds, how many ids it defaults to one, how many registry lookups by a provider name it makes, how many launch styles it compares, and (in src/main/remote-helper) how many CLI flags, variables and paths it names, as they stand. A file lists the counts it holds; one it does not list is none. Lower a number when its count drops, take a count out at none and a file out when it holds none; never raise a number and never add a count or a file. `total` is the sum of `files`.",
   "total": {
-    "comparisons": 218,
-    "rederivations": 81,
-    "lookups": 18,
+    "comparisons": 215,
+    "rederivations": 79,
+    "lookups": 16,
     "launchStyleTests": 2,
     "remoteCliTerms": 0
   },
@@ -75,9 +75,9 @@
       "comparisons": 1
     },
     "src/main/pty-manager.ts": {
-      "comparisons": 15,
-      "rederivations": 14,
-      "lookups": 4,
+      "comparisons": 13,
+      "rederivations": 12,
+      "lookups": 2,
       "launchStyleTests": 2
     },
     "src/main/sanitize-restored-spawn-options.ts": {
@@ -99,10 +99,10 @@
       "comparisons": 2,
       "rederivations": 2
     },
-    "src/main/session-signals/status.ts": {
+    "src/main/session-signals/status-file.ts": {
       "lookups": 1
     },
-    "src/main/statusline-watcher.ts": {
+    "src/main/session-signals/status.ts": {
       "lookups": 1
     },
     "src/main/tokenomics/tk-db.ts": {
@@ -189,9 +189,6 @@
       "rederivations": 1
     },
     "src/renderer/components/insights/insightsAccounts.ts": {
-      "comparisons": 1
-    },
-    "src/renderer/components/logs/ChatTranscriptView.tsx": {
       "comparisons": 1
     },
     "src/renderer/components/settings/CodeReviewTools.tsx": {

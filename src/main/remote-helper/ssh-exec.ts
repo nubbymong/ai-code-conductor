@@ -1068,7 +1068,11 @@ export class ExecStream extends Duplex {
  * (notStartedLogLine). A launcher's refusal carries `refused`,
  * the word it printed, for the caller to say in plain words (this file cannot
  * reach machines.ts's refusalText); it is final, as a hash that failed is: the
- * folder is not as the app left it, which no new try mends.
+ * folder is not as the app left it, which no new try mends. A final failure that
+ * ssh itself ends on this computer (isFinalSshFailure: a bad line in its
+ * configuration, a sign-in refused or cancelled, a host key that does not match)
+ * also carries `sshStop`: ssh stopped before the session helper was reached, so
+ * there is no answer of the helper's (the caller's FinalError says it was not).
  *
  * 2.1.3-beta.30 (plan step L5.1, L5.7): `host` picks the table (absent: the
  * sh one, as before), and a Windows exec's end status is its status line's
@@ -1129,12 +1133,12 @@ export async function openScriptStream(
     })
     // `final`: no new try will mend it (a sign-in or host key failure, a hash
     // that is not the app's, no holder for the session): section 11.
-    const fail = (why: string, final: boolean, startError?: string, refused?: string) => {
+    const fail = (why: string, final: boolean, startError?: string, refused?: string, sshStop?: boolean) => {
       if (settled) return
       settled = true
       timer.clear()
       stream.destroy()
-      reject(Object.assign(new Error(why), { final, ...(startError === undefined ? {} : { startError }), ...(refused === undefined ? {} : { refused }) }))
+      reject(Object.assign(new Error(why), { final, ...(startError === undefined ? {} : { startError }), ...(refused === undefined ? {} : { refused }), ...(sshStop ? { sshStop: true as const } : {}) }))
     }
     const timer = waitingTimer(() => fail('the machine did not answer in time', false), timeoutMs, lease)
     stream.on('error', (e) => {
@@ -1161,6 +1165,8 @@ export async function openScriptStream(
       sshFailure(r) ?? endedWords(r),
       isFinalSshFailure(r) || r.code === 3 || r.code === 97,
       r.notStarted ? r.stderr : undefined,
+      undefined,
+      isFinalSshFailure(r),
     ))
   })
 }

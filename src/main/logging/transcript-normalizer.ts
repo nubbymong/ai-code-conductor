@@ -17,16 +17,57 @@
  *    stored. Thinking, tool results and metadata are skipped as before.
  */
 
-import type { NewMessage } from './transcripts-db'
+import type { NewMessage, ConversationFacts } from './transcripts-db'
+import { SUMMARY_MAX_CHARS, TITLE_MAX_CHARS, labelText } from './conversations'
 
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
-export const PARSER_VERSION = 2
+export const PARSER_VERSION = 3
 
-/** Message kind produced by the normalizer. transcripts-db keeps kind as string. */
-export type MessageKind = 'message' | 'tool_call' | 'sidechain'
+/**
+ * Message kind produced by the normalizer. transcripts-db keeps kind as string.
+ * LOGS40: a user row that is not the user's own words has a kind of its own
+ * (a command or its output, a background task's notice, an interrupt, the
+ * compaction summary, context the harness added), so the page can draw it as one
+ * quiet line and the counts of prompts count only the user's words.
+ */
+export type MessageKind =
+  | 'message' | 'tool_call' | 'sidechain'
+  | 'command' | 'background' | 'interrupt' | 'compaction' | 'context'
+
+/** The kinds a user row can have. */
+export type UserRowKind = Extract<MessageKind, 'message' | 'command' | 'background' | 'interrupt' | 'compaction' | 'context'>
+
+const REMINDER_RE = /^\s*<system-reminder>[\s\S]*?<\/system-reminder>/
+
+/**
+ * The kind of a user row, from its text alone (a stored row is read the same
+ * way the normalizer reads a new one). A prefix names it; a block the user
+ * pasted that holds such a tag later on stays a message. Reminders the harness
+ * put in front of the user's words are not the words: a row of reminders and
+ * nothing else is context, one with words after them is a message.
+ */
+export function classifyUserText(text: string): UserRowKind {
+  let t = text
+  let stripped = false
+  for (let m = REMINDER_RE.exec(t); m !== null; m = REMINDER_RE.exec(t)) {
+    t = t.slice(m[0].length)
+    stripped = true
+  }
+  t = t.trimStart()
+  if (t === '') return stripped ? 'context' : 'message'
+  if (/^<(?:command-name|command-message|local-command-stdout|local-command-stderr|bash-input|bash-stdout|bash-stderr)>/.test(t)) return 'command'
+  if (t.startsWith('<task-notification>')) return 'background'
+  // A message another agent, another session or a teammate sent to this session: not the reader's words
+  // (it can wait in the queue as one). The CLI's own text matching also allows a backslash after the "<".
+  if (/^<\\?(?:agent-message|cross-session-message|teammate-message)(?=[\s>])/.test(t)) return 'background'
+  if (t.startsWith('[Request interrupted by user')) return 'interrupt'
+  if (t.startsWith('This session is being continued from a previous conversation')) return 'compaction'
+  if (/^<(?:local-command-caveat|user-prompt-submit-hook|session-start-hook)>/.test(t)) return 'context'
+  return 'message'
+}
 
 export interface NormalizerStats {
   malformed: number
@@ -39,6 +80,9 @@ export interface NormalizerStats {
    *  recordTypeName, at most UNKNOWN_TYPES_MAX of them. */
   unknownTypes: string[]
 }
+
+/** The most queued prompts one normalizer waits to meet again. */
+const QUEUED_MAX = 32
 
 /** The most record-type names one normalizer keeps in stats.unknownTypes. */
 const UNKNOWN_TYPES_MAX = 32
@@ -67,6 +111,9 @@ export function countUnknownRecord(stats: NormalizerStats, type: unknown): void 
 export interface Normalizer {
   push(line: string): NewMessage[]
   stats: NormalizerStats
+  /** LOGS40: what the records pushed since the last call say of the
+   *  conversation itself (its title, its summary), once; {} when nothing. */
+  takeFacts(): ConversationFacts
 }
 
 /**
@@ -76,8 +123,12 @@ export interface Normalizer {
  * (`skippedLabel`) goes where a skipped run of records was, before the next
  * rows kept. The rule a Codex rollout's records are read by
  * (codex-rollout-normalizer.ts), for a Claude transcript.
+ *
+ * LOGS40: `subagents: false` (Settings, Logs group: Index subagents off) leaves out every entry a
+ * subagent wrote (isSidechain): no row, so the indexes of the rows around it stay in a row. Absent
+ * or true keeps them, as a run started before the choice did.
  */
-export function makeNormalizer(opts?: { startIdx?: number; startTs?: number; skip?: (recordTs: number | null) => boolean; skippedLabel?: string }): Normalizer {
+export function makeNormalizer(opts?: { startIdx?: number; startTs?: number; skip?: (recordTs: number | null) => boolean; skippedLabel?: string; subagents?: boolean }): Normalizer {
   const inner = makeRecordNormalizer(opts)
   if (!opts?.skip) return inner
   const skip = opts.skip
@@ -94,7 +145,7 @@ export function makeNormalizer(opts?: { startIdx?: number; startTs?: number; ski
     const own = recordTime((entry as Record<string, unknown>)['timestamp'])
     if (own !== null) lastOwnTs = own
     if (skip(own ?? lastOwnTs)) {
-      if (yieldsRows(entry as Record<string, unknown>)) skipped = true
+      if (yieldsRows(entry as Record<string, unknown>, opts?.subagents !== false)) skipped = true
       return []
     }
     const out = inner.push(line)
@@ -109,7 +160,7 @@ export function makeNormalizer(opts?: { startIdx?: number; startTs?: number; ski
     return out
   }
 
-  return { push, stats: inner.stats }
+  return { push, stats: inner.stats, takeFacts: inner.takeFacts }
 }
 
 /** A date-time with a zone designator (Z or an offset), the form Claude Code writes. */
@@ -130,9 +181,11 @@ function recordTime(value: unknown): number | null {
  *  (text, an image, a tool call). Metadata, an entry of any other type (a
  *  record the app does not read gives no row) and a conversation entry it
  *  cannot read give none. */
-function yieldsRows(obj: Record<string, unknown>): boolean {
+function yieldsRows(obj: Record<string, unknown>, subagents: boolean): boolean {
   if (obj['isMeta'] === true) return false
+  if (!subagents && obj['isSidechain'] === true) return false
   const type = typeof obj['type'] === 'string' ? obj['type'] : undefined
+  if (type === 'queue-operation') return obj['operation'] === 'enqueue' && typeof obj['content'] === 'string' && obj['content'].trim() !== ''
   if (type !== 'user' && type !== 'assistant') return false
   const message = obj['message']
   if (message === null || typeof message !== 'object' || Array.isArray(message)) return false
@@ -146,9 +199,93 @@ function yieldsRows(obj: Record<string, unknown>): boolean {
   })
 }
 
-function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): Normalizer & { advanceIdx(): void } {
+function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number; subagents?: boolean }): Normalizer & { advanceIdx(): void } {
   let nextIdx = opts?.startIdx ?? 0
   let lastTs = opts?.startTs ?? 0
+  // LOGS40: the facts not yet taken; a custom title seen is never replaced by an automatic one.
+  let pending: ConversationFacts = {}
+  let customSeen = false
+
+  function noteFact(obj: Record<string, unknown>, type: string): void {
+    const field = type === 'custom-title' ? obj['customTitle'] : type === 'ai-title' ? obj['aiTitle'] : obj['summary']
+    if (typeof field !== 'string') return
+    if (type === 'summary') {
+      const text = labelText(field, SUMMARY_MAX_CHARS)
+      if (text) pending.harnessSummary = text
+      return
+    }
+    const title = labelText(field, TITLE_MAX_CHARS)
+    if (!title) return
+    if (type === 'custom-title') {
+      customSeen = true
+      pending.harnessTitle = title
+      pending.titleIsCustom = true
+    } else if (!customSeen) {
+      pending.harnessTitle = title
+      pending.titleIsCustom = false
+    }
+  }
+
+  function takeFacts(): ConversationFacts {
+    const out = pending
+    pending = {}
+    return out
+  }
+
+  // LOGS40: the words the reader typed while a reply was running, from queue records.
+  // An 'enqueue' record is the prompt's row (it is the only place the words are written when
+  // the prompt is absorbed into the running reply). The user entry that may follow it repeats
+  // the words and is not a second prompt, but only when it follows a 'dequeue' record at once:
+  //   - 'dequeue' (no words): the oldest queued prompt is sent, its user entry comes next, so
+  //     one entry with queued words is now owed (`due`). The next reply of the assistant
+  //     ends the wait: an entry after it is a prompt of its own.
+  //   - 'remove' (the words, when it has them): that prompt is out of the queue, and no entry
+  //     is written for it. A 'remove' with no words takes out the oldest.
+  //   - 'popAll': every queued prompt is back in the input box; nothing is owed.
+  // Entries with the same words that no dequeue announced are never taken for a repeat, so a
+  // short prompt typed again later ('yes', 'continue') keeps its row.
+  const queued: string[] = []
+  let due = 0
+
+  function processQueueRecord(obj: Record<string, unknown>): NewMessage[] {
+    const operation = obj['operation']
+    const content = obj['content']
+    if (operation === 'dequeue') {
+      if (queued.length > 0) due++
+      stats.skippedMeta++
+      return []
+    }
+    if (operation === 'remove') {
+      const words = typeof content === 'string' ? content.trim() : ''
+      const at = words === '' ? 0 : queued.indexOf(words)
+      if (at >= 0 && queued.length > 0) queued.splice(at, 1)
+      stats.skippedMeta++
+      return []
+    }
+    if (operation === 'popAll') {
+      queued.length = 0
+      due = 0
+      stats.skippedMeta++
+      return []
+    }
+    if (operation !== 'enqueue' || typeof content !== 'string' || content.trim() === '') {
+      stats.skippedMeta++
+      return []
+    }
+    queued.push(content.trim())
+    if (queued.length > QUEUED_MAX) queued.shift()
+    return [{ idx: nextIdx++, ts: resolveTs(obj), role: 'user', kind: classifyUserText(content), content }]
+  }
+
+  /** A user entry that repeats the words of a prompt a 'dequeue' just sent: met once, and not a row of its own. */
+  function metQueued(role: string, isSidechain: boolean, content: string): boolean {
+    if (role !== 'user' || isSidechain || due === 0 || queued.length === 0) return false
+    const at = queued.indexOf(content.trim())
+    if (at < 0) return false
+    queued.splice(at, 1)
+    due--
+    return true
+  }
 
   const stats: NormalizerStats = { malformed: 0, skippedMeta: 0, unknown: 0, unknownParts: 0, unknownTypes: [] }
 
@@ -181,14 +318,23 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
 
     const entryType = typeof obj['type'] === 'string' ? obj['type'] : undefined
 
+    // 2b. A prompt typed while a reply runs: the queue record is the reader's words.
+    if (entryType === 'queue-operation') return processQueueRecord(obj)
+
     // 3. Known metadata/skip types
     if (entryType !== undefined && SKIP_TYPES.has(entryType)) {
+      if (entryType === 'custom-title' || entryType === 'ai-title' || entryType === 'summary') noteFact(obj, entryType)
       stats.skippedMeta++
       return []
     }
 
     // 4. Conversation entries: user / assistant
     if (entryType === 'user' || entryType === 'assistant') {
+      // LOGS40: Index subagents off: what a subagent wrote is read as metadata (counted, no row).
+      if (opts?.subagents === false && obj['isSidechain'] === true) {
+        stats.skippedMeta++
+        return []
+      }
       return processConversationEntry(obj, entryType)
     }
 
@@ -219,6 +365,12 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
     return lastTs
   }
 
+  /** The kind of a text row: a sidechain row stays one; the user's rows are read by their text. */
+  function rowKind(role: string, isSidechain: boolean, content: string): MessageKind {
+    if (isSidechain) return 'sidechain'
+    return role === 'user' ? classifyUserText(content) : 'message'
+  }
+
   function processConversationEntry(
     obj: Record<string, unknown>,
     entryType: string,
@@ -234,18 +386,21 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
     // role: from message.role, falling back to entry type
     const role = typeof msgObj['role'] === 'string' ? msgObj['role'] : entryType
     const isSidechain = obj['isSidechain'] === true
+    // A reply of the assistant is written between a prompt and the next: no user entry is owed any more.
+    if (role === 'assistant' && !isSidechain) due = 0
     const ts = resolveTs(obj)
     const content = msgObj['content']
 
     // --- Plain string content (13k real entries) ---
     if (typeof content === 'string') {
       if (content.trim() === '') return []
+      if (metQueued(role, isSidechain, content)) return []
       return [
         {
           idx: nextIdx++,
           ts,
           role,
-          kind: (isSidechain ? 'sidechain' : 'message') as MessageKind,
+          kind: rowKind(role, isSidechain, content),
           content,
         },
       ]
@@ -277,12 +432,12 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
     const flushMessage = () => {
       if (textFragments.length > 0) {
         const content = textFragments.join('\n\n')
-        if (content.trim() !== '') {
+        if (content.trim() !== '' && !metQueued(role, isSidechain, content)) {
           out.push({
             idx: nextIdx++,
             ts,
             role,
-            kind: (isSidechain ? 'sidechain' : 'message') as MessageKind,
+            kind: rowKind(role, isSidechain, content),
             content,
           })
         }
@@ -352,7 +507,7 @@ function makeRecordNormalizer(opts?: { startIdx?: number; startTs?: number }): N
     return out
   }
 
-  return { push, stats, advanceIdx: () => { nextIdx++ } }
+  return { push, stats, takeFacts, advanceIdx: () => { nextIdx++ } }
 }
 
 // ---------------------------------------------------------------------------

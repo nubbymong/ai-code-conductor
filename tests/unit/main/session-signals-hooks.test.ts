@@ -55,6 +55,8 @@ function fakeGateway() {
   const subs = new Set<(e: HookEvent) => void>()
   return {
     subscribe(cb: (e: HookEvent) => void): () => void { subs.add(cb); return () => { subs.delete(cb) } },
+    hasSecret(): boolean { return true },
+    setSessionEndedSink(): void {},
     emit(e: HookEvent): void { for (const cb of [...subs]) { try { cb(e) } catch { /* as the gateway does */ } } },
     subscribers(): number { return subs.size },
   }

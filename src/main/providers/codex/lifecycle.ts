@@ -104,7 +104,7 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
   if (contextBefore && contextBefore.sessionsDir !== launch.sessionsDir) core.dropTabFact(sessionId, OWN_ID, ROLLOUT)
   // Start rollout watch-and-claim telemetry. Updates are dispatched to the
   // renderer (statusline:update) identically to how Claude statusline
-  // updates flow through statusline-watcher.ts. (Tokenomics is no longer fed
+  // updates flow through the status fan-out (session-signals/status.ts). (Tokenomics is no longer fed
   // from telemetry ticks — the indexing worker reads raw transcripts.)
   const codexTelSrc = provider.ingestSessionTelemetry(
     sessionId,

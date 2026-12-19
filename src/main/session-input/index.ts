@@ -861,8 +861,10 @@ function exitKeysOf(agent: ProviderId | null | undefined): readonly ExitKey[] {
  * Escape at once, Ctrl-C at 30 ms and Ctrl-C again at 1,500 ms, and no /exit
  * (providers/codex/index.ts says why). A session with no agent,
  * or whose provider names none, gets none: its quit ends at gracefulExitPty's
- * timeout (gracefulExitPty hands a Terminal only SSH tab whose launch line the
- * app typed the SSH surface's provider, so that one keeps Claude Code's keys).
+ * timeout. gracefulExitPty itself hands keys only to a session whose CLI the
+ * app started on this computer (appStartedCli, which is false for a Terminal
+ * only tab and for an SSH tab, whose localLaunch is null): those are closed at
+ * once, with no keys, so no SSH tab is typed into.
  * Each key only while `proc` is still the session's terminal
  * process: one that ended, or was replaced by a new run, gets none of the
  * rest. (The PTY manager asked only whether the session still had a terminal,

@@ -18,6 +18,9 @@
  * attach the tab to: remote-helper/tmux-reattach.ts), so the tab starts as a
  * new one does. Nothing is said, no machine is read again, and no update
  * toast is touched.
+ *
+ * 2.1.3-beta.40: `updating` is said on the run it was raised in (a Restart
+ * of the tab that ends the wait takes it; main sends no word then).
  */
 import type { HelperUpdateNotice } from '../../shared/helper-update'
 import { helperUpdateReason } from '../../shared/helper-update'
@@ -28,7 +31,7 @@ import { usePasteHintStore } from '../stores/pasteHintStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useTabLinkStore } from '../stores/tabLinkStore'
-import { tabRunStamp } from '../components/TabToast'
+import { tabRunStamp, sessionRunStamp } from '../components/TabToast'
 
 /** The toast's words for an update: the D57 table's (Updating helper; Helper update failed, Retry). */
 export const HELPER_UPDATE_WORDS = Object.freeze({
@@ -73,7 +76,12 @@ export function helperUpdateNotice(n: HelperUpdateNotice, deps: HelperUpdateDeps
   const link = useTabLinkStore.getState()
   if (n.state === 'updating') {
     link.set(n.sessionId, 'attaching')
-    toast.notify(tabId, { text: HELPER_UPDATE_WORDS.updating, tone: 'info', ms: null, origin: HELPER_UPDATE_ORIGIN })
+    // 2.1.3-beta.40: said on the run it was raised in. Main sends no word once a Restart or a close ended the
+    // wait (helper-update.ts: "if (wait.ended) return"), and this notice has no time and no Dismiss, so with no
+    // run it stayed up for good after the tab restarted by hand. A session terminal's wait is of the session
+    // run (a partner terminal's restart leaves it standing); a partner terminal's is of the tab's whole run.
+    const run = parentOfPartnerPtyId(n.sessionId) === null ? sessionRunStamp(tab) : tabRunStamp(tab)
+    toast.notify(tabId, { text: HELPER_UPDATE_WORDS.updating, tone: 'info', ms: null, origin: HELPER_UPDATE_ORIGIN, run })
     return
   }
   if (n.state === 'failed') {

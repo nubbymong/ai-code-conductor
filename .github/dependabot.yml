@@ -11,6 +11,10 @@ updates:
     labels:
       - "dependencies"
     versioning-strategy: increase
+    ignore:
+      # Issue #816: on Electron 45 a few starts in a thousand give a window that takes no input. 46 and later stay proposed.
+      - dependency-name: "electron"
+        versions: ["45.x"]
 
   - package-ecosystem: "github-actions"
     directory: "/"

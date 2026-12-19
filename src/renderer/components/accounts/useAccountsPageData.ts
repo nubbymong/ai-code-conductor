@@ -38,7 +38,7 @@ import { useSessionStore } from '../../stores/sessionStore'
 import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useCodexWebStore } from '../../stores/codexWebStore'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
-import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
+import { usePageKeep, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import {
   claudeSessionsOnProfile, managedListProviders, providerView, selectProviderAccounts, sessionTitle, useProviderAccountsStore,
   type AccountSessionFacts,
@@ -196,6 +196,9 @@ export function useAccountsPageData(): AccountsPageSource {
   const [authBrowser, setAuthBrowser] = useState<Record<string, AuthBrowser>>(() => (claudeOff ? {} : memory.authBrowser))
   const [webSignInMode, setWebSignInMode] = useState<Record<string, WebSignInMode>>(() => (claudeOff ? {} : memory.webSignInMode))
   const [webSignIn, setWebSignIn] = useState<WebSignInRun | null>(null)
+  // A claude.ai sign-in the page is following (its phase, main's notice) is
+  // unfinished: its page is pinned, not closed, when another page opens.
+  usePageKeep(webSignIn !== null)
   // True while a stream is in flight: a line with no reading yet is pending
   // while it streams, and "couldn't load" once it has settled.
   const [streaming, setStreaming] = useState(true)

@@ -143,11 +143,9 @@ export interface LaunchBindingPorts {
 
 /** What the ledger asks of a store: whether it holds a key. A map, a set and a weak map all answer, and none can be written through this. */
 type Held = Pick<ReadonlySet<unknown>, 'has'>
-/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 9 and no other (a misspelt or a missing one does not compile). */
+/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: this one and no other (a misspelt or a missing one does not compile). */
 export interface LedgerStores {
-  sshNonceBySession: Held; sshEntryNonceBySession: Held; sshFlows: Held
   uncertainCodexConversations: Held
-  sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held
 }
 
 let registered: LaunchBindingPorts | null = null
@@ -334,7 +332,7 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   // runs are skipped immediately — the worker keeps running idle. Asymmetry: if
   // logging was DISABLED at boot there is no supervisor, so a mid-run enable
   // needs a restart.
-  const settings = readConfig<{ loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number }>('settings') ?? {}
+  const settings = readConfig<{ loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number; loggingOffProviders?: unknown; loggingSubagents?: boolean }>('settings') ?? {}
   // P3.12 round 2 (W3): the config's own switch as saved now (a Restart, a
   // Switch Account or a restore carries the value it was launched with).
   const savedOff = savedConfigLoggingOff(readConfig<unknown>('configs'), options?.configId, runProvider)
@@ -398,6 +396,8 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
     profileId: resolvedProfileId,
     provider,
     startedAt: Date.now(),
+    // LOGS40: Index subagents off (Settings, Logs group) is said in the run's start, and the run keeps it.
+    ...(settings.loggingSubagents === false ? { subagents: false } : {}),
   })
   // P3.12 (row 31): a local Codex run's transcript is the rollout its own
   // watcher claims (the Codex log binder, told by the Codex lifecycle bind's onRollout), bound
@@ -854,9 +854,6 @@ export function notIndexedKeysOf(sessionId: string, provider: ProviderId): { fol
 export const SESSION_STORE_NAMES = {
   ptySessions: 'session-directory run', refreshWaitSpawns: 'session-directory starting', restartKills: 'session-directory restartMark', agentRunFolders: 'session-directory end.folder',
   launchPendingSessions: 'session-directory run.input.launchPending', pendingWrites: 'session-directory run.input.pending', recentWrites: 'session-directory run.input.lastSubmit',
-  sshNonceBySession: 'sshNonceBySession', sshEntryNonceBySession: 'sshEntryNonceBySession', sshFlows: 'sshFlows', sshOscBuffers: 'sshOscBuffers',
-  sshTargetBySession: 'sshTargetBySession', sshSetupTargetBySession: 'sshSetupTargetBySession', endDispatchedBySession: 'endDispatchedBySession',
-  sshTmuxWrappedBySession: 'sshTmuxWrappedBySession',
   launchLeases: 'session-directory run.provider lease', takenLeases: 'takenCodexLeases', telemetrySources: 'session-directory run.provider telemetry', hookFiles: 'session-directory run.provider hookFile',
   hookedLaunches: 'session-directory run.provider hooked', hooksHeard: 'session-directory run.provider hooksHeard', gatewayTokens: 'provider package gatewayTokens', resumedById: 'session-directory run.provider resumedId',
   refusedHookLogged: 'session-directory run.provider refusedLogged', lastHookRollout: 'session-directory run.provider lastHookRollout', askSessions: 'session-directory run.provider ask', endingRuns: 'session-directory awaitedEnd',

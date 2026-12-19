@@ -4,12 +4,11 @@ import {
   DEFAULT_HOOKS_PORT,
   PORT_RETRY_COUNT,
   PORT_RETRY_OFFSET_MAX,
-  RING_BUFFER_CAP,
-  type RingBufferEntry,
 } from './hooks-types'
 import { redactHookPayload } from './hook-payload-redactor'
 import { boundPayloadForFeed } from './bound-feed-payload'
 import { IPC } from '../../shared/ipc-channels'
+import { hookEventSignal } from '../../shared/hook-types'
 import type {
   HookEvent,
   HookEventKind,
@@ -69,11 +68,13 @@ export function tokensMatch(presented: string, expected: string): boolean {
 /**
  * Bounds for the scalar fields lifted straight out of a hook body.
  *
- * `hooks-types.ts` documents a hard per-session feed ceiling: RING_BUFFER_CAP
- * entries times a ~8 KiB bounded payload. That was only true of `payload`.
- * `event`, `toolName` and the derived `summary` sat OUTSIDE `boundPayloadForFeed`,
- * so a 1 MiB body produced a 2 MB ring entry and the documented ceiling was off
- * by three orders of magnitude (#180). These are what make the ceiling real.
+ * An entry's payload is bounded to ~8 KiB (`boundPayloadForFeed`), and that is
+ * what crosses from the hooks process to main. `event`, `toolName` and the
+ * derived `summary` sat OUTSIDE that bound, so a 1 MiB body produced a 2 MB
+ * entry, structured-cloned across the transport, and the documented ceiling was
+ * off by three orders of magnitude (#180). These are what make the bound real.
+ * (Since 2.1.3-beta.40 nothing keeps an entry once it is handed on, so the bound
+ * is what one event costs in flight, not a ceiling on a history.)
  *
  * A real event name is ~20 characters and a real tool name ~10, so 128 is
  * generous; the summary is a one-line label in the feed.
@@ -131,6 +132,11 @@ export interface HookReplySource {
 
 export interface HooksGatewayOptions {
   defaultPort?: number
+  /** Where the window's view of an event goes (HOOKS_EVENT: a HookEventSignal,
+   *  about 100 bytes: hookEventSignal). Required, so a construction that forgets
+   *  it cannot send the window nothing in silence (the send drops errors). The
+   *  hooks process, which has no window, passes one that does nothing and hands
+   *  each whole entry to its parent through `subscribe`. */
   emit: (channel: string, payload: unknown) => void
   /**
    * Logs v2 (Task 8): the earliest + exact transcript discovery source. Claude
@@ -175,11 +181,11 @@ export class HooksGateway {
   private onTranscriptPath?: (sessionId: string, path: string) => void
   private replies: HookReplySource | null
   private _eventsTotal = 0
-  private _dropsTotal = 0
+  /** Told once per session when its run ends (unregisterSession): the session
+   *  signals module forgets that it heard the session. */
+  private sessionEnded: ((sessionId: string) => void) | null = null
 
   private secrets = new Map<string, string>()
-  private buffers = new Map<string, RingBufferEntry[]>()
-  private overflowLatched = new Set<string>()
   // One-time-per-session 413 logging so oversized payloads are visible in
   // app.log (the feed gap was previously silent) without flooding when a
   // session edits the same large file repeatedly. Per-session state: cleared on
@@ -207,6 +213,11 @@ export class HooksGateway {
    *  decisions comes from. */
   setReplySource(source: HookReplySource | null): void {
     this.replies = source
+  }
+
+  /** Where the end of a session's run goes (unregisterSession), or null. */
+  setSessionEndedSink(sink: ((sessionId: string) => void) | null): void {
+    this.sessionEnded = sink
   }
 
   subscribe(cb: (e: HookEvent) => void): () => void {
@@ -248,8 +259,6 @@ export class HooksGateway {
     if (!this.server) {
       this._status = { ...this._status, enabled: false, listening: false, port: null }
       this.secrets.clear()
-      this.buffers.clear()
-      this.overflowLatched.clear()
       return
     }
     // Flip `enabled` SYNCHRONOUSLY before awaiting socket close so any
@@ -263,11 +272,8 @@ export class HooksGateway {
     this.server = null
     await new Promise<void>((resolve) => s.close(() => resolve()))
     // Clear ALL per-session state so a subsequent start() (e.g. via the
-    // port-change restart) doesn't carry stale buffers/latches from the
-    // previous run.
+    // port-change restart) doesn't carry stale latches from the previous run.
     this.secrets.clear()
-    this.buffers.clear()
-    this.overflowLatched.clear()
     this.oversizeLoggedSessions.clear()
   }
 
@@ -290,53 +296,25 @@ export class HooksGateway {
   /** beta.34 S2.1.2: whether each per-session store
    *  holds `sessionId`, for the teardown ledger only. Reads; never writes. */
   storesForTest(sessionId: string): Readonly<Record<string, boolean>> {
-    return { secrets: this.secrets.has(sessionId), buffers: this.buffers.has(sessionId) }
+    return { secrets: this.secrets.has(sessionId) }
   }
 
   // NB: inFlight reads the module-scoped `hooksInFlight` (process-global) -- by
   // design there is exactly one gateway per process (the prod singleton, or the
   // in-process fail-open instance; the child runs in its own process with its own
-  // module scope). eventsTotal/dropsTotal are per-instance. If two gateways are
-  // ever instantiated in ONE process, inFlight would be shared across them.
-  metrics(): { inFlight: number; eventsTotal: number; dropsTotal: number } {
-    return { inFlight: hooksInFlight, eventsTotal: this._eventsTotal, dropsTotal: this._dropsTotal }
+  // module scope). eventsTotal is per-instance. If two gateways are ever
+  // instantiated in ONE process, inFlight would be shared across them.
+  // (There is no count of trimmed events: since 2.1.3-beta.40 no event is kept.)
+  metrics(): { inFlight: number; eventsTotal: number } {
+    return { inFlight: hooksInFlight, eventsTotal: this._eventsTotal }
   }
 
   unregisterSession(sessionId: string): void {
-    this.secrets.delete(sessionId)
-    this.buffers.delete(sessionId)
-    this.overflowLatched.delete(sessionId)
+    const held = this.secrets.delete(sessionId)
     this.oversizeLoggedSessions.delete(sessionId)
-    try {
-      this.emit(IPC.HOOKS_SESSION_ENDED, sessionId)
-    } catch {
-      /* webContents destroyed — drop silently */
-    }
-  }
-
-  getBuffer(sessionId: string): RingBufferEntry[] {
-    return [...(this.buffers.get(sessionId) ?? [])]
-  }
-
-  /**
-   * Take over per-session feed history another gateway kept: the proxy's fail-open
-   * (services/hooks-gateway-proxy.ts failOpen) hands its mirror of the child's
-   * rings to the in-process gateway it starts, so getBuffer still answers what
-   * came before the fail-open. Each session's entries go in front of any it
-   * holds already (they are the older ones), in the order given, and the ring
-   * keeps the newest RING_BUFFER_CAP. The entries are kept as the very objects
-   * given, not copies: the history read orders a session's events by the order
-   * they reached main, keyed by the object itself (session-signals/hooks.ts
-   * hookFeedBuffer). Nothing is emitted, fanned out or counted: these events
-   * were taken already.
-   */
-  seedBuffers(rings: ReadonlyMap<string, readonly RingBufferEntry[]>): void {
-    for (const [sessionId, entries] of rings) {
-      if (entries.length === 0) continue
-      const ring = [...entries, ...(this.buffers.get(sessionId) ?? [])]
-      if (ring.length > RING_BUFFER_CAP) ring.splice(0, ring.length - RING_BUFFER_CAP)
-      this.buffers.set(sessionId, ring)
-    }
+    // Only the end of a run this gateway held a token for: a tab with none (a
+    // remote helper's) is ended by its own holder, not by this sweep.
+    if (held) try { this.sessionEnded?.(sessionId) } catch { /* the sink must not break the teardown */ }
   }
 
   private async bindWithRetry(startPort: number): Promise<number | null> {
@@ -685,26 +663,13 @@ export class HooksGateway {
     const entry = feedEntryOf(sid, eventName, parsed)
     this._eventsTotal++
 
-    const buf = this.buffers.get(sid) ?? []
-    buf.push(entry)
-    if (buf.length > RING_BUFFER_CAP) {
-      buf.splice(0, buf.length - RING_BUFFER_CAP)
-      this._dropsTotal++
-      if (!this.overflowLatched.has(sid)) {
-        this.overflowLatched.add(sid)
-        try {
-          this.emit(IPC.HOOKS_DROPPED, { sessionId: sid })
-        } catch {
-          /* destroyed window */
-        }
-      }
-    }
-    this.buffers.set(sid, buf)
-
-    this.fanOut(entry as HookEvent) // forward to channel subscribers (synchronous -- subscribers must not block the ingest path)
+    // Nothing keeps the entry: it goes to the subscribers whole (the hooks
+    // process hands it to its parent; main's own consumers act on it) and to the
+    // window as the four fields its readers use.
+    this.fanOut(entry) // forward to channel subscribers (synchronous -- subscribers must not block the ingest path)
 
     try {
-      this.emit(IPC.HOOKS_EVENT, entry as HookEvent)
+      this.emit(IPC.HOOKS_EVENT, hookEventSignal(entry))
     } catch {
       /* webContents destroyed — spec §Error handling says drop silently */
     }
@@ -778,7 +743,7 @@ function buildSummary(
  * workflow agent fires and never on the main agent's. The canvas marker
  * queue reads it to tell the main agent's turn from its agents' tool calls.
  */
-export function feedEntryOf(sessionId: string, eventName: string, parsed: Record<string, unknown>): RingBufferEntry {
+export function feedEntryOf(sessionId: string, eventName: string, parsed: Record<string, unknown>): HookEvent {
   const event = boundScalar(eventName) as HookEventKind
   const toolName = boundScalar(
     typeof parsed.tool_name === 'string'
@@ -808,15 +773,13 @@ export function feedEntryOf(sessionId: string, eventName: string, parsed: Record
     toolName,
     ...(agentId !== undefined ? { agentId } : {}),
     // Summary is built from the FULL redacted payload (so it stays accurate),
-    // THEN the stored/emitted payload is bounded to ~8 KiB so feed history can't
-    // grow unbounded (RING_BUFFER_CAP entries * ~8 KiB = hard memory ceiling).
+    // THEN the payload is bounded to ~8 KiB: what crosses the utilityProcess
+    // transport (structured-cloned) and what the consumers in main are handed.
     //
     // The summary itself is bounded too (#180). It is derived from the UNbounded
-    // payload -- `${toolName} ${file_path}` -- so it sat OUTSIDE that ceiling: a
-    // 1 MiB body produced a 1 MiB summary and a 2 MB ring entry, times
-    // RING_BUFFER_CAP. Every entry is also structured-cloned across the
-    // utilityProcess transport, so this was main-process serialisation cost per
-    // event, not only memory.
+    // payload -- `${toolName} ${file_path}` -- so it sat OUTSIDE that bound: a
+    // 1 MiB body produced a 1 MiB summary and a 2 MB entry cloned across the
+    // transport, which was main-process serialisation cost per event.
     summary: boundSummary(buildSummary(event, toolName, redacted)),
     payload: boundPayloadForFeed(redacted),
     ts: Date.now(),

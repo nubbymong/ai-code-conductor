@@ -39,7 +39,7 @@ import {
   DIALOG_INPUT_CLASS, DIALOG_INPUT_STYLE, DIALOG_LABEL_CLASS, DIALOG_LABEL_STYLE, DIALOG_HINT_CLASS, DIALOG_HINT_STYLE,
 } from '../../ui/Dialog'
 import { Pill, AccountsModal } from './accounts-ui'
-import { usePageCloseEffect } from '../../../stores/paneOcclusionStore'
+import { usePageCloseEffect, usePageKeep } from '../../../stores/paneOcclusionStore'
 import { NORMAL_WINDOW_WORD } from '../../accounts/words'
 
 const MAX_LINES = 200
@@ -211,6 +211,10 @@ function useSignInRun(opts: {
   // simulated remount in development, which sets mountedRef again at once,
   // never does.
   useEffect(() => { mountedRef.current = true }, [])
+  // The dialog exists only while an account is being signed in or set up (Cancel
+  // and a finished run take it away): its page is pinned, not closed, when
+  // another page opens, which would cancel the sign-in and abandon the setup.
+  usePageKeep(true)
   usePageCloseEffect(() => {
     mountedRef.current = false
     setTimeout(() => {

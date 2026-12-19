@@ -39,13 +39,17 @@ vi.mock('fs', async (importOriginal) => {
   return { ...patched, default: patched }
 })
 
-// Spy on the two hardening helpers without changing what they do.
+// Spy on the hardening helpers without changing what they do. ensureConfigDir
+// hardens through hardenCredentialDirForWrite since 2.1.3-beta.40, which is
+// the real one (it hardens as hardenCredentialDir does, or leaves a folder
+// proven this run to a proof made beside the write), so both are spied.
 vi.mock('../../src/main/account-profiles', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/account-profiles')>()
   return {
     ...real,
     mkdirSecure: (dir: string) => { h.mkdirSecureCalls.push(dir); return real.mkdirSecure(dir) },
-    hardenCredentialDir: (dir: string) => { h.hardenedDirs.push(dir); return real.hardenCredentialDir(dir) }
+    hardenCredentialDir: (dir: string) => { h.hardenedDirs.push(dir); return real.hardenCredentialDir(dir) },
+    hardenCredentialDirForWrite: (dir: string) => { h.hardenedDirs.push(dir); return real.hardenCredentialDirForWrite(dir) }
   }
 })
 

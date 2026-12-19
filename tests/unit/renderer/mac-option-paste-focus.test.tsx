@@ -38,15 +38,10 @@ import { act } from 'react'
 
 const h = vi.hoisted(() => ({
   writes: [] as Array<[string, string]>,
-  sendFetchRequestFor: vi.fn(),
   pasteImageByPathRoute: vi.fn(async (..._a: unknown[]) => {}),
 }))
 vi.mock('../../../src/renderer/onboarding/gate', () => ({ deriveOnboarding: () => ({ due: false, steps: [] }) }))
 vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ writeSessionInput: (id: string, data: string) => { h.writes.push([id, data]) } }))
-vi.mock('../../../src/renderer/utils/imageTransfer', () => ({
-  sendFetchRequestFor: h.sendFetchRequestFor,
-  pasteImageByPathRoute: h.pasteImageByPathRoute,
-}))
 
 const { useKeyboardShortcuts } = await import('../../../src/renderer/hooks/useKeyboardShortcuts')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -82,7 +77,6 @@ let placed: HTMLElement[] = []
 
 beforeEach(() => {
   h.writes = []
-  h.sendFetchRequestFor.mockReset()
   h.pasteImageByPathRoute.mockClear()
   answer = { outcome: 'sent' }
   imageKey = vi.fn(async () => answer)
@@ -141,7 +135,6 @@ async function press(sessions: Session[], active: string, target: HTMLElement, i
 function expectNoPaste(what: string, e: KeyboardEvent): void {
   expect(imageKey, what).not.toHaveBeenCalled()
   expect(h.writes, what).toEqual([])
-  expect(h.sendFetchRequestFor, what).not.toHaveBeenCalled()
   expect(h.pasteImageByPathRoute, what).not.toHaveBeenCalled()
   expect(e.defaultPrevented, `${what}: the key stays the focused element's own`).toBe(false)
 }

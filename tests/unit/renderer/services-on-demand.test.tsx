@@ -35,7 +35,7 @@ function mockApi(snap: DiagnosticsSnapshot): void {
 }
 
 const { default: ConductorServicesPanel } = await import('../../../src/renderer/components/ConductorServicesPanel')
-const { default: ConductorHealthPill } = await import('../../../src/renderer/components/ConductorHealthPill')
+const { default: ConductorHealthPill } = await import('./fixtures/pill-with-feed')
 
 async function mount(el: React.ReactElement): Promise<{ container: HTMLElement; unmount: () => void }> {
   const container = document.createElement('div')
@@ -112,15 +112,21 @@ describe('Services: the Tokenomics row asleep', () => {
 
 describe('the title-bar pill and a row that wakes on demand', () => {
   let unmount: () => void
-  afterEach(() => { unmount?.(); vi.clearAllMocks() })
-  const pill = async (...rows: ServiceHealth[]): Promise<{ tone: string; text: string; tip: string | null }> => {
+  afterEach(() => { unmount?.(); vi.useRealTimers(); vi.clearAllMocks() })
+  // `held`: the wrong service has been wrong for 10 s (2.1.3-beta.40: down or degraded is said only after
+  // that; a row that is starting is said at once).
+  const readPill = async (held: boolean, rows: ServiceHealth[]): Promise<{ tone: string; text: string; tip: string | null }> => {
+    if (held) vi.useFakeTimers()
     mockApi(snapOf(...rows))
     const r = await mount(React.createElement(ConductorHealthPill, { open: false, onOpen: () => {} }))
     unmount = r.unmount
+    if (held) await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
     const dot = r.container.querySelector('span.rounded-full') as HTMLElement
     const tone = ['bg-green', 'bg-yellow', 'bg-red', 'bg-overlay0'].find((c) => dot.className.includes(c)) ?? ''
     return { tone, text: r.container.textContent ?? '', tip: r.container.querySelector('button')?.getAttribute('title') ?? null }
   }
+  const pill = (...rows: ServiceHealth[]) => readPill(false, rows)
+  const pillHeld = (...rows: ServiceHealth[]) => readPill(true, rows)
 
   it('a sleeping row beside running ones is green and says nothing', async () => {
     expect(await pill(plainRow('hooks', 'listening'), onDemandRow('tokenomics', 'stopped'))).toEqual({ tone: 'bg-green', text: 'Services', tip: 'Services: all running' })
@@ -141,9 +147,10 @@ describe('the title-bar pill and a row that wakes on demand', () => {
   })
 
   it('a row that crashed or degraded still decides it', async () => {
-    expect((await pill(plainRow('hooks', 'listening'), onDemandRow('tokenomics', 'crashed'))).text).toContain('Down')
+    expect((await pillHeld(plainRow('hooks', 'listening'), onDemandRow('tokenomics', 'crashed'))).text).toContain('Down')
     unmount()
-    const degraded = await pill(plainRow('hooks', 'listening'), onDemandRow('tokenomics', 'degraded'))
+    vi.useRealTimers()
+    const degraded = await pillHeld(plainRow('hooks', 'listening'), onDemandRow('tokenomics', 'degraded'))
     expect(degraded.tone).toBe('bg-yellow')
     expect(degraded.text).toContain('Degraded')
   })

@@ -48,7 +48,7 @@ export function routeOf(configId: string, configs: unknown, old: OldData, m: Rem
     shellOnly: config.terminalOnly,
     machine,
     bundledSha256: () => SHA,
-    standing: { marked: false, sessionUnderTmux: false, restoredUnmarked: !noTmux && tab === 'restored', configUnderTmux: !noTmux && tab === 'reattach' },
+    standing: { marked: false, restoredUnmarked: !noTmux && tab === 'restored', configUnderTmux: !noTmux && tab === 'reattach' },
     ...(config.provider !== DEFAULT_PROVIDER_ID ? { helperOnly: true } : {}),
     passwordSignIn: null,
   })

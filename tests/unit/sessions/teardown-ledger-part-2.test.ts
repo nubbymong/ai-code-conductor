@@ -1,8 +1,8 @@
 /**
  * beta.34 S2.1.2: the teardown ledger, part 2.
  *
- * Part 1 (teardown-ledger.test.ts) reads pty-manager.ts's own 40 facts across
- * 11 tab kinds and 8 endings. This file adds, on this computer through
+ * Part 1 (teardown-ledger.test.ts) reads pty-manager.ts's own 32 facts across
+ * 9 tab kinds and 8 endings. This file adds, on this computer through
  * node-pty:
  *  - the neighbours: the per-session stores of the modules around
  *    pty-manager.ts (plan section 1.3), each read as real state through the
@@ -16,8 +16,7 @@
  *  - the tab kinds part 1 left: a sign-in tab, Ask on each assistant (the
  *    second provider's Ask is part 1's own kind, driven here again with its
  *    neighbours), the second provider's own tab (not Ask), and a partner
- *    terminal; and part 1's three legacy SSH kinds, driven here through the
- *    endings part 1 left;
+ *    terminal;
  *  - the endings part 1 left: P4.1 and P4.2 (a respawn with no renderer kill,
  *    straight through and parked on a profile refresh), P5 (a kill while a
  *    start is pending), P6 (a respawn whose spawn fails), P8 (a write error)
@@ -30,7 +29,7 @@
  *  - the late-latch row: an old flow's Watchdog arm that arrives after a
  *    Restart does not arm the new run's Watchdog;
  *  - the releases at a kill's cleanup and the session's end (T3, T5) of the
- *    stores plan 1.3 first left out: the status file, the SSH line buffers,
+ *    stores plan 1.3 first left out: the status file,
  *    the second provider's idle attention, the telemetry watchers' stop, the
  *    two log binders' endRun (stand-ins: rows by call), the decision inbox's
  *    session end (its own describe: a live inbox changes marker delivery),
@@ -179,7 +178,7 @@ vi.mock('../../../src/main/claude-cli-version', async (importOriginal) => ({
 // Vision starts a browser: stood in, its end recorded (a row by call).
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: (id: string) => { h.journal.push(`teardownVisionSession ${id}`) } }))
 vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null, canvasSkillFiles: () => [] }))
-// The Hooks gateway is the REAL one (its secrets and buffers are read as state), said to be listening; it starts no server.
+// The Hooks gateway is the REAL one (its secrets are read as state, and the signals module's mark that a session was heard), said to be listening; it starts no server.
 vi.mock('../../../src/main/hooks', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/hooks')>()
   const { HooksGateway } = await import('../../../src/main/hooks/hooks-gateway')
@@ -255,7 +254,7 @@ vi.mock('../../../src/main/sessions/kept-launches', async (importOriginal) => {
 })
 
 const pm = await import('../../../src/main/pty-manager')
-const { spawnPty, killAllPty, gracefulExitAllPty, beginSpawnPreparation, writePty, getSshFlow, isSessionWritable, isSessionLiveOrStarting, getActivePtySessionIds, endAgentRunsInFolder } = pm
+const { spawnPty, killAllPty, gracefulExitAllPty, beginSpawnPreparation, writePty, isSessionWritable, isSessionLiveOrStarting, getActivePtySessionIds, endAgentRunsInFolder } = pm
 const { isPtySessionLive } = await import('../../../src/main/session-registry')
 const lb = await import('../../../src/main/sessions/launch-bindings')
 const { sessionStoresForTest, SESSION_STORE_NAMES, servedStoresForTest, serveKeptLaunchUnseen } = lb
@@ -285,8 +284,6 @@ const { effortHeldForTest, _emitForTest: emitEffort } = await import('../../../s
 const { captureSlotHeldForTest, claimCaptureSlot } = await import('../../../src/main/canvas/canvas-evidence')
 const { remoteTabStoresForTest } = await import('../../../src/main/remote-helper')
 const { setKeptTakeOver, setKeptLaunchCheck, setKeptTabSignals, unserveKeptLaunch } = await import('../../../src/main/sessions/kept-launches')
-const { bufferSshLine, _getSetupLineBufferLenForTest } = await import('../../../src/main/ssh-line-buffer')
-const { entrySentinel } = await import('../../../src/shared/container-command')
 const { startDecisionInbox, attachInboxHolder, decisionInboxStoresForTest, _resetDecisionInboxForTest } = await import('../../../src/main/canvas/decision-inbox')
 const { resumeStoresForTest: resumeKept } = await import('../../../src/main/restart-resume-target')
 const { makeLocalJournalCarries, _setLocalJournalCarriesForTest, CLAUDE_SWITCH_CARRY } = await import('../../../src/main/providers/claude/journal-carries')
@@ -309,6 +306,8 @@ const { heldRows, RELEASE_ROWS } = await import('../../../src/main/sessions/rele
 const { routeAttentionEvent } = await import('../../../src/main/attention-source')
 const { openWebview, webviewOpenForTest } = await import('../../../src/main/webview-manager')
 const { closeTab } = await import('../../../src/main/sessions/close-tab')
+const { setGateway } = await import('../../../src/main/hooks')
+const { startHookSignals, hookSignalStoresForTest, _resetHookSignalsForTest } = await import('../../../src/main/session-signals/hooks')
 
 /** The transcript binder, stood in (logging/transcript-binder.ts): its registerRun is gated on the log supervisor, off here,
  *  so the run it would hold is opened by the test (seedNeighbours); its endRun is recorded; it names an exact transcript
@@ -336,21 +335,19 @@ const claimedFor = (sessionId: string): string => `1b2c3d4e-0000-4000-8000-${cre
 const CLAUDE_RESUMED = '1b2c3d4e-0000-4000-8000-00000000b003'
 
 // ---------------------------------------------------------------------------
-// Part 1's 40 facts, their classes as part 1 writes them (teardown-ledger.test.ts CLASS; a test below holds the two
+// Part 1's 32 facts, their classes as part 1 writes them (teardown-ledger.test.ts CLASS; a test below holds the two
 // lists to the same facts), and the neighbours' facts with theirs.
 // ---------------------------------------------------------------------------
 
-type Klass = 'run' | 'input' | 'killTail' | 'kept' | 'gone' | 'end' | 'start' | 'restart' | 'bounded'
+type Klass = 'run' | 'input' | 'gone' | 'end' | 'start' | 'restart' | 'bounded'
   // The neighbours' own:
   | 'token' | 'endLoud' | 'close' | 't1' | 'tabLaunch' | 'parkable' | 'files' | 'endOrFailedStart'
 const CORE: Record<Fact, Klass> = {
   ptySessions: 'run', launchPendingSessions: 'input', pendingWrites: 'input', recentWrites: 'input', shellOnlyProfileHolds: 'run',
-  sshNonceBySession: 'run', sshEntryNonceBySession: 'run', sshFlows: 'run', sshOscBuffers: 'run', lastResumeTarget: 'run',
+  lastResumeTarget: 'run',
   launchLeases: 'run', telemetrySources: 'run', hookFiles: 'run', hookedLaunches: 'run', hooksHeard: 'run', resumedById: 'run',
   refusedHookLogged: 'run', lastHookRollout: 'run', askSessions: 'run', folderSpellings: 'run',
   notIndexedSessions: 'run', claudeTranscripts: 'run', claudeFolders: 'run',
-  sshTmuxWrappedBySession: 'killTail', endDispatchedBySession: 'killTail',
-  sshTargetBySession: 'kept', sshSetupTargetBySession: 'kept',
   agentRunFolders: 'gone', windowClosersOnExit: 'gone', endingRuns: 'gone',
   livePtySessions: 'end', sessionMeta: 'end', indexedRuns: 'end', gatewayTokens: 'end',
   refreshWaitSpawns: 'start', restartKills: 'restart',
@@ -375,8 +372,10 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'integrity count': { store: 'services/pty-integrity-monitor.ts:74 (its byte count)', klass: 'run', how: 'state', read: (id) => integrity.storesForTest(id).counted, fixed: 'integrityCount' },
   'integrity ended': { store: 'services/pty-integrity-monitor.ts:83', klass: 'bounded', how: 'state', read: (id) => integrity.storesForTest(id).ended, fixed: 'integrityEnd' },
   // Tokens
-  'gateway secrets': { store: 'hooks/hooks-gateway.ts:180', klass: 'token', how: 'state', read: (id) => gw().storesForTest(id).secrets },
-  'gateway buffers': { store: 'hooks/hooks-gateway.ts:181', klass: 'token', how: 'state', read: (id) => gw().storesForTest(id).buffers },
+  'gateway secrets': { store: 'hooks/hooks-gateway.ts:188', klass: 'token', how: 'state', read: (id) => gw().storesForTest(id).secrets },
+  // 2.1.3-beta.40: the one thing kept of a hook event, that the session was heard (session-signals/hooks.ts heard). Let go by the gateway's
+  // unregisterSession of a token it held, as the ring it replaced was (the token's own release points).
+  'hooks heard': { store: 'session-signals/hooks.ts heard', klass: 'token', how: 'state', read: (id) => hookSignalStoresForTest(id).heard },
   'mcp sessionRecords': { store: 'conductor-mcp-server.ts:175', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).sessionRecords, fixed: 'registrations' },
   'mcp review opt-in': { store: 'conductor-mcp-server.ts:764', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).claudeReviewOptedIn },
   'mcp second review opt-in': { store: 'conductor-mcp-server.ts:759', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).reviewOptedIn },
@@ -426,8 +425,7 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'carry lastId': { store: 'sessions/carried-journals.ts:304', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).lastId },
   'carry armed': { store: 'sessions/carried-journals.ts:305', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).armed },
   // A kill's cleanup and the session's end (pty-manager.ts cleanupSessionResources, T3)
-  'status file': { store: 'the status file on disk (statusline-watcher.ts:666 cleanupStatusFile, from pty-manager.ts:7105)', klass: 'run', how: 'state', read: (id) => fs.existsSync(statusFile(id)), fixed: 'statusFile' },
-  'ssh line buffers': { store: 'ssh-line-buffer.ts:39 (clearAllSshLineBuffers, pty-manager.ts:7090)', klass: 'run', how: 'state', read: (id) => _getSetupLineBufferLenForTest(id, 'arch') !== undefined },
+  'status file': { store: 'the status file on disk (session-signals/status-file.ts cleanupStatusFile, from pty-manager.ts)', klass: 'run', how: 'state', read: (id) => fs.existsSync(statusFile(id)), fixed: 'statusFile' },
   'second idle marks': { store: '<second>-idle-attention.ts:13 (its clear, the release table\'s idleMarks row)', klass: 'run', how: 'state', read: (id) => idle[named('{w}IdleMarks')].has(id), held: 'idleMarks' },
   'second pending approvals': { store: '<second>-idle-attention.ts:27', klass: 'run', how: 'state', read: (id) => idle[named('{w}PendingApprovals')].has(id), held: 'idleMarks' },
   'second open calls': { store: '<second>-idle-attention.ts:38', klass: 'run', how: 'state', read: (id) => idle[named('{w}OpenCalls')].has(id), held: 'idleMarks' },
@@ -466,13 +464,10 @@ type Snap = Record<string, boolean | null>
 function releases(k: Klass, at: At, before: Snap): boolean {
   const f = at.fired
   const kill = f.has('kill')
-  const keepSetupMark = !at.close && before.sshSetupTargetBySession === true && before.sshTmuxWrappedBySession !== true && before.endDispatchedBySession !== true
   switch (k) {
     case 'run': return kill || f.has('end')
     // The run's own input (plan S2.4): it goes with the run (a write error, P8, ends the run with a kill: S2.6 H4).
     case 'input': return kill || f.has('end')
-    case 'killTail': return kill
-    case 'kept': return kill && !keepSetupMark
     case 'gone': return f.has('gone') || f.has('grace')
     case 'end': return f.has('end') || f.has('grace')
     case 'start': return f.has('land') || f.has('cancel')
@@ -506,10 +501,10 @@ const NOT_HELD: Partial<Record<Fact, string>> = {
 }
 
 interface Hole { id: string; fact: string; kinds: RegExp; endings: RegExp; point: RegExp; why: string }
-/** S2.6 H1: what the five keys hold (the account capture and its watch, the gateway token with the events it buffered,
+/** S2.6 H1: what the five keys hold (the account capture and its watch, the gateway token and that it was heard,
  *  the three files, the binder's run): an older run's stale exit lets go of those still its own. A Switch to a terminal
  *  (P4.1x) takes none again. */
-const KEYED = ['identity bySession', 'identity profileBySession', 'identity watched', 'identity captured', 'gateway secrets', 'gateway buffers', 'settings file', 'mcp config file', 'status address file', 'transcript binder run']
+const KEYED = ['identity bySession', 'identity profileBySession', 'identity watched', 'identity captured', 'gateway secrets', 'hooks heard', 'settings file', 'mcp config file', 'status address file', 'transcript binder run']
 /** The facts only the session's end lets go: the token and the three files are not among them in P7.2 and P7.3, whose sweep lets them go itself. */
 const END_FACTS = [...CORE_FACTS.filter((f) => CORE[f] === 'end' && NOT_HELD[f] === undefined), ...N_FACTS.filter((f) => ['end', 'endLoud', 'endOrFailedStart'].includes(NEIGHBOURS[f].klass))]
 const HOLES: Hole[] = [
@@ -531,8 +526,7 @@ const ROWS = [
   'P4.2: the parked start lands and ends no session', 'P5: the cancelled start\'s parked end runs once', 'P5 fresh: a cancelled fresh start tells the tab',
   'P6: the failed respawn leaves the old run to its exit', 'P8: the run a write error ended: its exit is the session\'s end', 'P9: a tab with no agent run in the folder is not ended',
   'partner: its main is untouched', 'take-over: a kept session taken over is a run', 'served: a served session holds no run',
-  'served: a take-over keeps the served token\'s events', 'served: a close unserves it', 'kept for an update: a sweep leaves its files',
-  'late latch: an old flow\'s arm after a Restart arms nothing',
+  'served: a take-over keeps the served token', 'served: a close unserves it', 'kept for an update: a sweep leaves its files',
   'inbox: a renderer kill ends the tab\'s session in the decision inbox', 'inbox: the session\'s end ends it too',
   'keptByRestart: a Restart\'s kill keeps the target, the next spawn lets go of it', 'keptByRestart: a close drops it', 'keptByRestart: the session\'s end leaves it',
   'Ask on Claude Code: no Watchdog', 'sign-in tab: counted as its provider in use',
@@ -668,8 +662,6 @@ interface Kind {
   onAccount: boolean
   /** It is an agent run (endAgentRunsInFolder ends it: P9). */
   agent: boolean
-  /** Legacy SSH: node-pty runs ssh (part 1's kinds), on a Linux host's terms. */
-  ssh?: boolean
   /** The second provider's launch on this computer (it mints its own gateway token, and is offered the default's review). */
   second?: boolean
   /** What it never holds, asserted before every ending. */
@@ -737,21 +729,6 @@ function kinds(): Kind[] {
       return { keys: { runs: [stand.handle], leases: [held], conversations: [claimedFor(id)], cannot: {} }, exit: () => stand.exit(0), leaseReleases: () => held.releases, stand }
     },
   })
-  /** Legacy SSH (node-pty runs ssh), part 1's three (teardown-ledger.test.ts sshKinds): Claude Code set up inside a
-   *  container on its host, the same left running in tmux, and a terminal whose End was sent. */
-  const ssh = (name: string, holds: string[], options: Record<string, unknown>, go: (id: string, stand: StandIn) => void): Kind => ({
-    name, onAccount: false, agent: false, ssh: true,
-    holds: ['ptySessions', 'sshNonceBySession', 'sshFlows', 'sshTargetBySession', 'livePtySessions', 'sessionMeta', ...holds],
-    options: () => options,
-    start(id) {
-      h.settings = { ...WATCHED }
-      spawnPty(win, id, this.options() as never)
-      const stand = lastRun()
-      go(id, stand)
-      return { keys: RUN_KEYS(stand), exit: () => stand.exit(0), stand }
-    },
-  })
-  const SSH = { username: 'dev', host: 'box.example.com', port: 2222, remotePath: '~' }
   return [
     terminal('terminal', {}, []),
     claude('Claude Code', {}, ['watchdog entries']),
@@ -764,29 +741,6 @@ function kinds(): Kind[] {
     terminal('partner terminal', {}, []),
     // The second provider's own tab (not Ask).
     { ...second('second provider', {}, []), lacks: ['askSessions'] },
-    ssh('ssh Claude Code', ['sshEntryNonceBySession', 'sshOscBuffers', 'sshSetupTargetBySession'], { ssh: { ...SSH, runtime: { type: 'container', engine: 'docker', container: 'ledger-test' } } }, (id, stand) => {
-      stand.feed('dev@host:~$ ')
-      getSshFlow(id)!.runPostCommand()
-      vi.advanceTimersByTime(201)
-      const nonce = pm._getSshEntryNonceForTest(id)!
-      stand.feed(`${entrySentinel(nonce, 'IN')}\r\nroot@0a1b2c3d4e5f:/# `)
-      getSshFlow(id)!.launchClaude()
-      stand.feed(`${entrySentinel(nonce, 'HERE')}\r\n`)
-      vi.advanceTimersByTime(301)
-      // A read that ends inside a sentinel's opening: held for the next.
-      stand.feed('ok \x1b]9999;')
-    }),
-    ssh('ssh Claude Code left running in tmux', ['sshSetupTargetBySession', 'sshTmuxWrappedBySession'], { ssh: SSH }, (id, stand) => {
-      getSshFlow(id)!.launchClaude()
-      vi.advanceTimersByTime(300)
-      stand.feed(`setup ok ${pm._getSshNonceForTest(id)} tmux=path\r\n`)
-      vi.advanceTimersByTime(1800)
-    }),
-    { ...ssh('ssh terminal', ['sshOscBuffers', 'endDispatchedBySession'], { ssh: SSH, shellOnly: true }, (id, stand) => {
-      stand.feed('dev@host:~$ \x1b]9999;')
-      // Its End was sent (the remote session ended over a second connection).
-      void pm.endSshRemote(id)
-    }), inUse: { provider: DEFAULT_PROVIDER_ID, count: 0 } },
   ]
 }
 
@@ -797,11 +751,15 @@ const tabId = (kind: Kind, base: string): string => (kind.name === 'partner term
 function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   const seeded: string[] = []
   const take = (fact: string, go: () => void): void => { go(); seeded.push(fact) }
-  // (An SSH tab's output ends inside an OSC opening again, as its start left it: the SSH kinds hold that buffer.)
-  take('integrity count', () => { lastRun().feed(kind.ssh ? 'ok \x1b]9999;' : 'ok\r\n') })
+  take('integrity count', () => { lastRun().feed('ok\r\n') })
   take('integrity sessions', () => {})
-  take('gateway buffers', () => { (h.gateway as { seedBuffers(m: Map<string, unknown[]>): void }).seedBuffers(new Map([[id, [{ ts: Date.now(), sessionId: id, event: 'Notification', payload: {} }]]])) })
   if (!kind.second) take('gateway secrets', () => { (h.gateway as { registerSession(id: string): string }).registerSession(id) })
+  // One hook event through the gateway's own ingest, with the token the tab holds now (this seed's, or the second provider's launch's):
+  // the session is heard. (The ingest answers at once: it has nothing to wait for.)
+  take('hooks heard', () => {
+    const g = h.gateway as { secrets: Map<string, string>; _handleRequestForTest(a: unknown): Promise<unknown> }
+    void g._handleRequestForTest({ remoteAddress: '127.0.0.1', url: `/hook/${id}`, headers: { 'x-ccc-hook-token': g.secrets.get(id) }, body: '', parsedBody: { hook_event_name: 'Notification' } })
+  })
   take('mcp sessionRecords', () => { recordHeldToolSession(id, DEFAULT_PROVIDER_ID as never) })
   // Each session is offered the OTHER provider's review: the second provider's session the default's, any other the second's.
   if (kind.second) take('mcp review opt-in', () => { registerClaudeReviewSession(id, project) })
@@ -831,7 +789,7 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   take('review usage', () => { reviewUsage.recordReview(id, { inputTokens: 1, outputTokens: 1, rateLimit: null }) })
   take('vision sessions', () => {})
   // The restored-tabs message the renderer sends at its start (pty:kill's and the remote helper's marks).
-  take('pty:kill restoredTabsNotStarted', () => { handlers.get(IPC.PTY_TABS_RESTORED)!(fromWindow, [{ id, tmuxConfigId: 'ledgerconfig1' }]) })
+  take('pty:kill restoredTabsNotStarted', () => { handlers.get(IPC.PTY_TABS_RESTORED)!(fromWindow, [{ id }]) })
   take('remote restoredTabs', () => {})
   // The tab's browser pane opens its view (the webview:open handler's own call).
   take('browser views', () => { void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) })
@@ -840,9 +798,8 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   take('carry armed', () => { CLAUDE_SWITCH_CARRY.launched(id, { account: 'ledgerprofile02', resumes: CLAUDE_RESUMED }) })
   take('carry lastId', () => { CLAUDE_SWITCH_CARRY.reported(id, path.join(h.root, 'projects', 'ledger-project', `${claimedFor(id)}.jsonl`)) })
   take('carry ranOn', () => {})
-  // The status line's file for the session (the CLI's status line writes it), and an SSH sentinel's line not ended yet.
+  // The status line's file for the session (the CLI's status line writes it).
   take('status file', () => { fs.mkdirSync(path.dirname(statusFile(id)), { recursive: true }); fs.writeFileSync(statusFile(id), '{}') })
-  take('ssh line buffers', () => { bufferSshLine(id, 'arch', 'x86_') })
   // The attention source's marks for a turn, through its own door (attention-source.ts routeAttentionEvent, from the hook
   // stream; S2.9: its door says what the tab holds). A turn's end arms the idle mark and ends the approval and its call,
   // and an approval or a call stops a pending mark, so a tab holds one or the other: the idle mark at every other ending,
@@ -1086,12 +1043,16 @@ beforeAll(() => {
   carries = makeLocalJournalCarries(() => path.join(h.root, 'projects'))
   _setLocalJournalCarriesForTest(carries)
   startCanvasMarkerQueue({ write: () => new Promise(() => {}), subscribe: (cb: (sessionId: string, event: string) => void) => { markerTurn = cb } } as never)
+  // The hooks signals hear the real gateway, so an event it takes marks the session heard, and its run's end clears the mark.
+  setGateway(h.gateway as never)
+  startHookSignals()
   registerPtyHandlers(() => win)
   killHandler = handlers.get('pty:kill')!
   registerStandIns()
   logBinders[named('set{W}LogBinder')](logBinder)
 })
 afterAll(() => {
+  _resetHookSignalsForTest()
   logBinders[named('set{W}LogBinder')](null)
   setSessionHelper(null)
   setWatchdogManagerForTest(null)
@@ -1127,7 +1088,6 @@ function endAll(): void {
 const NOT_DRIVEN: Array<{ kinds: (k: Kind) => boolean; ending: Ending; why: string }> = [
   { kinds: (k) => k.name !== 'Claude Code', ending: 'P4.1x', why: 'the Switch to another kind is driven from the Claude Code tab, the kind whose run holds the keys the terminal it becomes does not take again (S2.6 H1 lets go of them at the old exit); any other kind\'s Switch is P4.1, and holes.test.ts drives a Restart to another kind for the second provider\'s tab and legacy SSH, and the helpers file for the helper kinds' },
   { kinds: (k) => !!k.second, ending: 'P4.2', why: 'its account is its lease, not a profile: no profile refresh parks it' },
-  { kinds: (k) => !!k.ssh, ending: 'P4.2', why: 'a profile refresh parks only a launch on this computer (pty-manager.ts deferSpawnUntil is called in the local branch alone)' },
 ]
 const notDriven = (kind: Kind, ending: Ending): string | undefined => NOT_DRIVEN.find((x) => x.ending === ending && x.kinds(kind))?.why
 const driven = new Set<string>()
@@ -1139,7 +1099,6 @@ describe('the teardown ledger, part 2: this computer, the neighbours, the new ki
       if (notDriven(kind, ending)) continue
       it(`${kind.name}, ${ending}`, async () => {
         vi.useFakeTimers()
-        if (kind.ssh) h.osPlatform = 'linux'
         driven.add(`${kind.name} ${ending}`)
         await drive(kind, k, ending)
       })
@@ -1245,7 +1204,7 @@ describe('the take-over and kept starts (plan 2.5) on this computer', () => {
     expect(h.sent.filter(([ch]) => ch === `pty:exit:${id}`), 'a stale exit tells the tab nothing').toEqual([])
   })
 
-  it('a session served while its tab is not shown holds its tool record and no run; shown, a take-over keeps the served token\'s events; closed, it is unserved', async () => {
+  it('a session served while its tab is not shown holds its tool record and no run; shown, a take-over keeps the served token; closed, it is unserved', async () => {
     vi.useFakeTimers()
     h.mcpPort = 51235
     h.settings = { ...WATCHED }
@@ -1257,8 +1216,6 @@ describe('the take-over and kept starts (plan 2.5) on this computer', () => {
     expect(served, 'served: the tool host\'s record, the mark and the gateway token').toEqual({ unseenServed: true, servedTokens: false, record: true, token: true })
     expect([isSessionWritable(id), isPtySessionLive(id), isSessionLiveOrStarting(id)], 'served: no run, no live mark, no start').toEqual([false, false, false])
     rowsMet.add('served: a served session holds no run')
-    // Its hook events reach the gateway while its tab is not shown.
-    ;(h.gateway as { seedBuffers(m: Map<string, unknown[]>): void }).seedBuffers(new Map([[id, [{ ts: Date.now(), sessionId: id, event: 'Notification', payload: {} }]]]))
     // Shown: the tab's launch takes the kept session over; the kill before it keeps the served token (keepServedToken).
     let kept: StandIn | null = null
     setKeptTakeOver((sessionId, provider) => {
@@ -1268,9 +1225,9 @@ describe('the take-over and kept starts (plan 2.5) on this computer', () => {
     })
     spawnPty(win, id, { cwd: project, provider: SECOND, [named('{w}Launch')]: { lease: lease(), executable: path.join(h.root, 'bin', 'agent'), env: { PATH: '/usr/bin' }, sessionsDir: path.join(h.root, 'realm', 'sessions') } } as never)
     expect(kept, 'the shown tab took the kept session over').not.toBeNull()
-    expect(gw().storesForTest(id).buffers, 'the take-over keeps the events the gateway took for the served session').toBe(true)
+    expect(gw().storesForTest(id).secrets, 'the take-over keeps the served session\'s token').toBe(true)
     expect(servedStoresForTest(id), 'the take-over settled the served token').toEqual({ unseenServed: false, servedTokens: false })
-    rowsMet.add('served: a take-over keeps the served token\'s events')
+    rowsMet.add('served: a take-over keeps the served token')
     ipcKill(id)
     kept!.exit(0)
 
@@ -1322,56 +1279,6 @@ describe('the take-over and kept starts (plan 2.5) on this computer', () => {
     rowsMet.add('kept for an update: a sweep leaves its files')
     viaCall('kept for an update: the files (written by a stand-in)')
     setKeptLaunchCheck(null)
-  })
-})
-
-describe('the late latch: an old flow\'s Watchdog arm after a Restart', () => {
-  afterEach(endAll)
-  const SSH = { username: 'dev', host: 'box.example.com', port: 2222, remotePath: '~' }
-  /** Claude Code over legacy SSH, its claude command written (part 1's tmux kind's setup): the flow is running claude and
-   *  waits for its screen; quiet for its idle fallback (1.5 s), it latches claude-running and arms the Watchdog. */
-  const claudeWritten = async (id: string): Promise<StandIn> => {
-    spawnPty(win, id, { ssh: SSH } as never)
-    const stand = lastRun()
-    getSshFlow(id)!.launchClaude()
-    await vi.advanceTimersByTimeAsync(300)
-    stand.feed(`setup ok ${pm._getSshNonceForTest(id)} tmux=path\r\n`)
-    // Quiet after the setup's answer: the claude command is written (pty-manager.ts proceedAfterSetup).
-    await vi.advanceTimersByTimeAsync(2_500)
-    expect(getSshFlow(id)!.getState().state, 'the claude command is written').toBe('running-claude')
-    // The CLI starts to draw: the idle fallback is armed from this output.
-    stand.feed('loading\r\n')
-    return stand
-  }
-
-  it('control: the same flow, not restarted, latches claude-running when it goes quiet and arms its Watchdog', async () => {
-    vi.useFakeTimers()
-    h.osPlatform = 'linux'
-    h.settings = { ...WATCHED }
-    const id = sid(36, 'LC')
-    await claudeWritten(id)
-    expect(watchdog.isActive(id), 'not before claude-running').toBe(false)
-    await vi.advanceTimersByTimeAsync(3_000)
-    expect(getSshFlow(id)!.getState().state, 'the idle fallback latched claude-running').toBe('claude-running')
-    expect(watchdog.isActive(id), 'the latch armed the Watchdog').toBe(true)
-  })
-
-  it('the old SSH flow\'s claude-running latch (its idle fallback, its late output) does not arm the new run\'s Watchdog', async () => {
-    vi.useFakeTimers()
-    h.osPlatform = 'linux'
-    h.settings = { ...WATCHED }
-    const id = sid(35, 'LL')
-    const old = await claudeWritten(id)
-    expect(watchdog.isActive(id), 'not before claude-running').toBe(false)
-    // Restart: the old flow is torn down, and the next run (a terminal over SSH) never arms one of its own.
-    ipcKill(id, 'restart')
-    spawnPty(win, id, { ssh: SSH, shellOnly: true } as never)
-    // The old flow's idle fallback would have latched by now, and the old process's late output carries the CLI's chrome.
-    old.feed('\u256d\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u256e\r\n\u2502 > \r\n')
-    await vi.advanceTimersByTimeAsync(3_000)
-    expect(watchdog.isActive(id), 'the old flow\'s late latch armed nothing').toBe(false)
-    rowsMet.add('late latch: an old flow\'s arm after a Restart arms nothing')
-    checked.byState.add('late latch (watchdog entries)')
   })
 })
 
@@ -1481,10 +1388,8 @@ describe('the target a Restart\'s kill keeps (restart-resume-target.ts keptByRes
  *  in teardown-ledger-helpers.test.ts (HELPERS), or listed here; the list is printed with the counts. */
 const HELPERS = 'read in teardown-ledger-helpers.test.ts (the session helper\'s kinds)'
 const OUT: Record<string, string> = {
-  'ipc/pty-handlers.ts:316 sshShellSessions': 'never added here (set only by the pty:spawn handler for a legacy SSH launch, which this ledger does not make; no reader: its field was dropped from the export); released at T1 in the pty:kill handler (:1839-1840), which P2 here runs, and T1 stays in the pty:kill handler (plan 2.4 and risk 4, on every brief\'s no-edit list); it is reset at the next pty:spawn of the id (:1230-1231). Its release is pinned by a source read below',
-  'ipc/pty-handlers.ts:317 sshClaudeLaunches': 'never added here (set only by the pty:spawn handler for a legacy SSH launch, which this ledger does not make; no reader); released at T1 in the pty:kill handler (:1839-1840), which P2 here runs, and T1 stays in the pty:kill handler (plan 2.4 and risk 4, on every brief\'s no-edit list); it prunes itself when counted (:323). Its release is pinned by a source read below',
   'launch-one-at-a-time.ts:160-178 held, heldSsh, inflight, restored': 'filled by the pty:spawn handler\'s one-at-a-time gate, which spawnPty does not pass; own rules, bound 512 (plan 1.3)',
-  'hooks/hooks-gateway.ts:182-187 overflowLatched, oversizeLoggedSessions': 'log-once latches set on the gateway\'s HTTP ingest; dropped by the same unregisterSession (hooks-gateway.ts:305-309) as the secret and the buffer read above (no reader: their fields were dropped from the export)',
+  'hooks/hooks-gateway.ts oversizeLoggedSessions': 'a log-once latch set on the gateway\'s HTTP ingest; dropped by the same unregisterSession as the secret read above (no reader: its field was dropped from the export)',
   'conductor-mcp-server.ts:186 noRecordLogged, :196 handOverRefusalLogged': 'log-once marks of a tool call with no record; cleared only by a new issue of a record (conductor-mcp-server.ts:224, :240), which no ending reaches',
   'conductor-mcp-server.ts:194 handedOverAtUpdate': 'an update\'s hand-over (the adoption surface, not touched by S2); cleared only by a new issue, as above',
   'conductor-mcp-server.ts transportOwners': 'by tool transport, not by tab: a connection\'s own close (releaseMcpSessionProvider); held only while a tool stream is open, which no kind here opens',
@@ -1492,7 +1397,7 @@ const OUT: Record<string, string> = {
   'claude-account-identity.ts:73 remoteProfileBySession': HELPERS,
   'claude-account-identity.ts:122 lastMtimeMs': 'written by the identity poll\'s recheck only; dropped with the watch read above (stopWatchingAccountIdentity, claude-account-identity.ts:401; no reader: its field was dropped from the export)',
   'usage/account-usage.ts:433 liveUsageBySession': 'a cache, bound 256 (plan 1.3)',
-  'statusline-watcher.ts:194, :305, :71': 'in the SSH status line blast radius: no reader may be added; a helper tab\'s end and a bound 256',
+  'session-signals/helper-status.ts (helperAccounts, tabCalls)': 'a helper tab\'s account and its usage source\'s call order: let go at the tab\'s end (endHelperAccount); no reader is added here',
   'tokenomics/tk-supervisor.ts:106, tokenomics/tokenomics-service.ts:55': 'caches, bounded, oldest dropped; never at a session\'s end (plan 1.3)',
   'session-accounts.ts:86': 'outlives the tab on purpose; not touched by S2 (plan 1.3)',
   'logging/transcript-binder.ts:185, :190, :197 (the maps inside)': 'the binder is stood in; the run it holds is read above by its endRun (\'transcript binder run\', by call), which lets go of these maps in the real binder',
@@ -1513,31 +1418,13 @@ const OUT: Record<string, string> = {
   'remote-helper/session.ts:1212 endings': HELPERS,
   'remote-helper/index.ts:235 signInTabs, :282 freshAsked, :397 programRestarts, :1235 statusModels, :1239 promptsSeen': HELPERS,
   'remote-helper/index.ts:240 lastPath, :249 keptOn, :251 keptShown, :258 clockShown, :268 conversations': HELPERS,
-  'session-signals/hooks.ts:120-124': HELPERS,
+  'session-signals/hooks.ts helperRuns': HELPERS,
   'session-helper/manager.ts:892-943 (13 maps, keptForTabs among them)': HELPERS,
 }
 
 describe('the neighbours this file does not read', () => {
   it('each has its reason', () => {
     for (const [store, why] of Object.entries(OUT)) expect(why.length, store).toBeGreaterThan(10)
-  })
-  it('the two legacy SSH sets are out for their real cause: T1 stays in the pty:kill handler, one set prunes itself, the other is reset at the next spawn (source read)', () => {
-    const handlers = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'ipc', 'pty-handlers.ts'), 'utf8')
-    for (const store of ['ipc/pty-handlers.ts:316 sshShellSessions', 'ipc/pty-handlers.ts:317 sshClaudeLaunches']) {
-      expect(OUT[store], `${store}: the reason names T1 in the pty:kill handler`).toMatch(/T1 stays in the pty:kill handler/)
-    }
-    // The handler itself: its kill is a Restart's killPty or a close's closeTab since S2.5.2, and T1 follows either:
-    // read from the end of that if/else, so a T1 line moved above the kill is not found.
-    const handler = handlers.indexOf('ipcMain.on(\'pty:kill\'')
-    expect(handler, 'the pty:kill handler was found').toBeGreaterThan(0)
-    const kill = handlers.indexOf('else closeTab(sessionId)', handler)
-    expect(kill, 'the handler\'s close is closeTab').toBeGreaterThan(handler)
-    expect(handlers.slice(handler, kill), 'a Restart\'s kill is killPty with restart, right before it').toMatch(/if \(reason === 'restart'\) killPty\(sessionId, \{ reason: 'restart' \}\)\s*$/)
-    const afterKill = handlers.slice(kill, kill + 1500)
-    expect(afterKill, 'the kill handler releases sshClaudeLaunches (T1)').toMatch(/sshClaudeLaunches\.delete\(sessionId\)/)
-    expect(afterKill, 'the kill handler releases sshShellSessions (T1)').toMatch(/sshShellSessions\.delete\(sessionId\)/)
-    expect(handlers, 'sshClaudeLaunches prunes itself when counted').toMatch(/for \(const id of sshClaudeLaunches\) if \(!isSessionWritable\(id\)\) sshClaudeLaunches\.delete\(id\)/)
-    expect(handlers, 'sshShellSessions is reset at the next pty:spawn of the id').toMatch(/if \(options\?\.shellOnly && options\.ssh\) sshShellSessions\.add\(sessionId\)\s+else sshShellSessions\.delete\(sessionId\)/)
   })
   it('webview-manager.ts views (a neighbour since S2.9): only the tab\'s close reaches them, through the hold webview-manager.ts makes, and no teardown file imports it', () => {
     const src = (rel: string): string => fs.readFileSync(path.join(process.cwd(), 'src', 'main', rel), 'utf8')

@@ -1,6 +1,6 @@
 /**
  * WP2: main refuses every launch of a provider that is switched off, at
- * pty:spawn and at the SSH flow's "Launch Claude", BEFORE anything starts.
+ * pty:spawn, BEFORE anything starts.
  * Driven through the REAL handlers on a fake ipcMain and the REAL launch gate
  * (src/main/provider-launch-gate.ts); only the accounts service's answer is
  * scripted here (its rule is proven against real settings in
@@ -32,11 +32,10 @@ vi.mock('electron', () => ({
 }))
 const spawnPty = vi.fn()
 const beginSpawnPreparation = vi.fn((win: unknown, sid: string) => ({ current: true, spawn: (o: unknown) => spawnPty(win, sid, o), abandon: vi.fn() }))
-const flow = { launchClaude: vi.fn(), runPostCommand: vi.fn() }
 // Session ids with a live PTY (what pty-manager's isSessionWritable answers).
 const live = new Set<string>()
 vi.mock('../../../src/main/pty-manager', () => ({
-  spawnPty, writePty: vi.fn(), resizePty: vi.fn(), killPty: vi.fn(), getSshFlow: () => flow, endSshRemote: vi.fn(),
+  spawnPty, writePty: vi.fn(), resizePty: vi.fn(), killPty: vi.fn(),
   beginSpawnPreparation, holdsCodexLaunchLease: () => false, codexLaunchLeaseTaken: () => false,
   isSessionWritable: (id: string) => live.has(id),
   // P3.13: what the one-at-a-time rule asks, from the same live PTYs.
@@ -91,13 +90,11 @@ vi.mock('../../../src/main/provider-accounts', () => ({
   } : null,
 }))
 
-const { registerPtyHandlers, countSshClaudeLaunches } = await import('../../../src/main/ipc/pty-handlers')
+const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { startCodexHookFolders, stopCodexHookFolders } = await import('../../../src/main/codex-hook-folders')
 const { registerProvider, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
-const launchClaude = handlers.get('ssh:flow:launchClaude')!
-const runPostCommand = handlers.get('ssh:flow:runPostCommand')!
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 const CLAUDE_OFF = { started: false, refused: { code: 'provider-off', providerId: 'claude', message: 'Claude Code is off. Turn it on in Settings, Accounts.' } }
 const SSH = { host: 'build-box', port: 22, username: 'dev', remotePath: '~/proj' }
@@ -111,8 +108,6 @@ beforeEach(() => {
   installVersion.mockClear()
   isVersionInstalled.mockClear()
   loadCredential.mockClear()
-  flow.launchClaude.mockClear()
-  flow.runPostCommand.mockClear()
   lease.release.mockClear()
   acct.present = true
   set('on')
@@ -264,112 +259,22 @@ describe('pty:spawn refuses a launch of a provider that is off', () => {
   })
 })
 
-describe('the SSH flow\'s "Launch Claude" is a Claude launch', () => {
-  it('refused while Claude Code is off: the flow writes nothing, and the overlay is told why', async () => {
-    set('off')
-    await expect(launchClaude({}, SID)).resolves.toEqual({ refused: CLAUDE_OFF.refused })
-    expect(flow.launchClaude).not.toHaveBeenCalled()
+// 2.1.3-beta.40 (lane LEG39, PR 6): the manual flow's three actions acted on the old SSH path's flow controller, which is
+// deleted. A stale click on one of them resolves with nothing started and nothing written, so no Claude launch is accepted
+// there and none counts as Claude Code in use.
+describe('the SSH flow\'s three manual actions are stale clicks: nothing starts, nothing is written, nothing is counted', () => {
+  it.each([['ssh:flow:launchClaude'], ['ssh:flow:runPostCommand'], ['ssh:flow:skip']])('%s resolves with no answer, Claude Code on or off', async (channel) => {
+    for (const state of ['on', 'off', 'unreadable'] as const) {
+      set(state)
+      await expect(handlers.get(channel)!({}, SID)).resolves.toBeUndefined()
+    }
+    expect(spawnPty).not.toHaveBeenCalled()
+    expect(installVersion).not.toHaveBeenCalled()
+    expect(acct.prepareLaunch).not.toHaveBeenCalled()
   })
 
-  it('refused when the setting cannot be read', async () => {
-    set('unreadable')
-    const r = await launchClaude({}, SID) as { refused: { code: string } }
-    expect(r.refused.code).toBe('provider-state-unknown')
-    expect(flow.launchClaude).not.toHaveBeenCalled()
-  })
-
-  it('goes ahead while Claude Code is on', async () => {
-    await expect(launchClaude({}, SID)).resolves.toBeUndefined()
-    expect(flow.launchClaude).toHaveBeenCalledTimes(1)
-  })
-})
-
-// #86: the partner shell of an SSH session is
-// let past the one-at-a-time rule because it is a PLAIN shell. Main keeps it
-// one: the flow never types the config's post-connect command into it and
-// never starts Claude in it, whatever the renderer asks.
-describe('the partner shell of an SSH session stays a plain shell', () => {
-  const P = SID + '-partner'
-  // Mutation to prove this can fail: drop the isPartnerPtyId guard in SSH_FLOW_LAUNCH_CLAUDE.
-  it('Launch Claude does nothing: the flow writes nothing, and no Claude use is counted', async () => {
-    await spawn({}, P, { cwd: 'C:/w', shellOnly: true, configId: 'cfgssh', ssh: { ...SSH, detachable: false } })
-    live.add(P)
-    await expect(launchClaude({}, P)).resolves.toBeUndefined()
-    expect(flow.launchClaude).not.toHaveBeenCalled()
-    expect(countSshClaudeLaunches()).toBe(0)
-    live.delete(P)
-  })
-
-  // Mutation to prove this can fail: drop the isPartnerPtyId guard in SSH_FLOW_RUN_POSTCOMMAND.
-  it('the post-connect command is never run in it', async () => {
-    await runPostCommand({}, P)
-    expect(flow.runPostCommand).not.toHaveBeenCalled()
-  })
-
-  // Command buttons v1 (ADR-040): this computer's partner of the same session
-  // is a plain shell as well, and it has no connection to run a command in.
-  // Mutation to prove this can fail: leave the second partner's id out of isPartnerPtyId.
-  it('this computer\'s partner is refused both too: nothing is written, nothing is counted', async () => {
-    const H = SID + '-partner-here'
-    await expect(launchClaude({}, H)).resolves.toBeUndefined()
-    await runPostCommand({}, H)
-    expect(flow.launchClaude).not.toHaveBeenCalled()
-    expect(flow.runPostCommand).not.toHaveBeenCalled()
-    expect(countSshClaudeLaunches()).toBe(0)
-  })
-
-  it('the session itself keeps both (the control)', async () => {
-    await runPostCommand({}, SID)
-    expect(flow.runPostCommand).toHaveBeenCalledTimes(1)
-    await launchClaude({}, SID)
-    expect(flow.launchClaude).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe('a shell-only SSH session\'s accepted "Launch Claude" is Claude Code in use', () => {
-  const OTHER = 'b1b2c3d4e5f6a1b2c3d4e5f6'
-  const shellSsh = { cwd: 'C:/w', shellOnly: true, configId: 'cfgssh', ssh: { ...SSH } }
-  const kill = () => handlers.get('pty:kill')!({}, SID)
-  beforeEach(() => { live.clear(); kill() })
-
-  it('counted once main accepts it, while its PTY runs; not once the PTY is gone', async () => {
-    await spawn({}, SID, shellSsh)
-    live.add(SID)
-    expect(countSshClaudeLaunches()).toBe(0)
-    await launchClaude({}, SID)
-    expect(countSshClaudeLaunches()).toBe(1)
-    live.delete(SID)
-    expect(countSshClaudeLaunches()).toBe(0)
-  })
-
-  it('not counted when main refused it', async () => {
-    await spawn({}, SID, shellSsh)
-    live.add(SID)
-    set('off')
-    await launchClaude({}, SID)
-    expect(countSshClaudeLaunches()).toBe(0)
-  })
-
-  it('not counted for a Claude SSH session (pty-manager counts that one already), nor for a session that is not shell-only SSH', async () => {
-    await spawn({}, SID, { cwd: 'C:/w', configId: 'cfgssh', ssh: { ...SSH } })
-    live.add(SID)
-    await launchClaude({}, SID)
-    await launchClaude({}, OTHER)
-    live.add(OTHER)
-    expect(countSshClaudeLaunches()).toBe(0)
-  })
-
-  it('a kill, or a new spawn of the same id, ends it', async () => {
-    await spawn({}, SID, shellSsh)
-    live.add(SID)
-    await launchClaude({}, SID)
-    kill()
-    expect(countSshClaudeLaunches()).toBe(0)
-    await spawn({}, SID, shellSsh)
-    await launchClaude({}, SID)
-    expect(countSshClaudeLaunches()).toBe(1)
-    await spawn({}, SID, shellSsh)
-    expect(countSshClaudeLaunches()).toBe(0)
+  it('a session id that is not one is refused by the schema, as before', async () => {
+    await expect(handlers.get('ssh:flow:launchClaude')!({}, 42)).rejects.toThrow()
   })
 })
 

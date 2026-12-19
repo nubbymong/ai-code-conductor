@@ -10,9 +10,8 @@ import os from 'node:os'
  * `~/.claude/settings.json` write.
  *
  * Local unification (harmonise-remote): when `sessionId` is given, it rides
- * argv[2] and the /status delivery target rides argv[3] — the SAME argv
- * convention as both remote shims (ssh-shim.ts), so all three bridges resolve
- * identity and delivery identically.
+ * argv[2] and the /status delivery target rides argv[3]: the one argv
+ * convention of the local bridge and of the helper tab's status line.
  *
  * ADR-009 token custody: argv[3] is the PATH of the 0600 status-URL file, NOT
  * the URL. The URL carries this session's MCP token — the sole gate on the

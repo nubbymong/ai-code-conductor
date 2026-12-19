@@ -45,6 +45,7 @@ import { EventEmitter } from 'events'
 import { HOLD_MAX_MS, HelperPty, LOST_EXIT_CODE, NothingStartedError, SIZE_WAIT_MAX_MS, setHeldLinkNotice, setHeldTerminalLostNotice, type HeldLink, type HelperPtyDriver, type RedrawWay } from '../../../src/main/session-helper/helper-pty'
 import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT } from '../../../src/main/pty-input-guard'
+import { exitCallRan } from '../../../src/main/node-pty-exit-call'
 import { RAW_MAX, heldSessionId, type HolderRecord, type LaunchSpec } from '../../../src/main/session-helper/protocol'
 import { SessionHelperManager } from '../../../src/main/session-helper/manager'
 import { FakeHelper, FakeHolder, duplexPair, type ConnEvent } from './session-helper-fake-holder'
@@ -1010,7 +1011,7 @@ describe('Reconnect on a tab this computer\'s session helper holds (2.1.3-beta.3
 describe('input typed while detached: a lone Enter goes PROMPT_ENTER_DELAY_MS after the frame before it at the attach again (a Claude Code terminal)', () => {
   beforeAll(() => { registerProvider({ id: 'claude', runScreen: CLAUDE_RUN_SCREEN } as unknown as SessionProvider) })
   afterAll(() => { _resetProviderRegistryForTest() })
-  const REQUEST = `Please use the fetch_host_screenshot tool to fetch ${'x'.repeat(100)} and look at it.`
+  const REQUEST = `Please read the file ${'x'.repeat(100)} and tell me what it says.`
   /** Let the streams run a while, firing only the timers due now. */
   const turns = async (k = 40): Promise<void> => {
     for (let i = 0; i < k; i++) {
@@ -1284,6 +1285,20 @@ describe('nothing started, and the usual way after all (PR review)', () => {
     await until(() => exits.length === 1, 'the exit')
     expect(direct).not.toHaveBeenCalled()
     expect(logs).toEqual([`[session-helper] ${p.sid}: nothing is started for this terminal, because it was ended before its holder started`])
+  })
+
+  // QSTALL40 round 3: the will-quit hold reads node-pty's exit code of the app's own terminal under a tab that fell back to it (node-pty-exit-call.ts).
+  it('usualPty is the app\'s own terminal once the tab fell back to it, and none before', async () => {
+    const agent: { exitCode: number | undefined } = { exitCode: undefined }
+    const inner = { ...fakeDirect(), _agent: agent } as unknown as IPty
+    const { p } = bare(async () => { throw new Error('the helper is not installed') }, () => inner)
+    expect(p.usualPty).toBeUndefined()
+    expect(exitCallRan(p), 'through its holder: nothing to read').toBeNull()
+    for (let i = 0; i < 10 && p.throughHelper; i++) await Promise.resolve()
+    expect(p.usualPty).toBe(inner)
+    expect(exitCallRan(p)).toBe(false)
+    agent.exitCode = 1
+    expect(exitCallRan(p)).toBe(true)
   })
 
   it('the usual-way terminal\'s input and output never throw (P3.15): each side is logged once, and one that does not end is ended after the grace, saying why', async () => {

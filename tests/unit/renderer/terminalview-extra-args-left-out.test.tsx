@@ -139,6 +139,10 @@ vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
     show: () => {},
     notify: (id: string, n: Record<string, unknown>) => { hintNotes.list.push({ id, ...n } as never) },
     resolve: () => {},
+    // What a tab's Conversation not found toast reads to know it is up (it keeps nothing here, so nothing listens for a prompt).
+    notices: {} as Record<string, unknown>,
+    held: {} as Record<string, unknown>,
+    queued: {} as Record<string, unknown>,
   }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
@@ -310,5 +314,48 @@ describe('S34: a start that left the saved extra CLI arguments out says so in th
     expect(noteText()).not.toBeNull()
     expect(noteText()).not.toContain('\x1b')
     expect(noteText()).toMatch(/^The saved extra CLI arguments were left out at start: a/)
+  })
+})
+
+describe('a conversation main could not find: a local Claude Code tab says so in its toast, with one action where the resume list can start', () => {
+  const NOTE = 'conversation-not-found'
+  const NOTE_NO_LIST = 'conversation-not-found-no-list'
+  const found = () => hintNotes.list.filter((n) => n.id === 's-1' && n.text === 'Conversation not found')
+
+  it('main\'s note on the start-note channel: a state and Pick one, on the start note\'s own giver', async () => {
+    await mounted({}, () => { act(() => { usualPathCb?.(NOTE) }) })
+    expect(found()).toHaveLength(1)
+    expect(found()[0]).toMatchObject({ origin: 'start:s-1', queue: true, untilSeen: true, tone: 'info' })
+    expect((found()[0] as { action?: { label: string } }).action?.label).toBe('Pick one')
+  })
+
+  it('main\'s second word (the resume list cannot start here): the same state and no action, its hover the way out', async () => {
+    await mounted({}, () => { act(() => { usualPathCb?.(NOTE_NO_LIST) }) })
+    expect(found()).toHaveLength(1)
+    expect(found()[0]).toMatchObject({ origin: 'start:s-1', queue: true, untilSeen: true, tone: 'info', title: 'In the tab, type /resume to pick an earlier conversation' })
+    expect((found()[0] as { action?: unknown }).action).toBeUndefined()
+  })
+
+  it('an opening text main could not give its start: the words a prompt that was not sent has, on the start note\'s own giver', async () => {
+    await mounted({}, () => { act(() => { usualPathCb?.('opening-text-not-sent'); usualPathCb?.('opening-text-not-sent '); usualPathCb?.('opening-text') }) })
+    const notes = hintNotes.list.filter((n) => n.id === 's-1')
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toMatchObject({ text: 'Not sent: text refused', origin: 'start:s-1', queue: true, untilSeen: true, tone: 'info' })
+    expect((notes[0] as { action?: unknown }).action).toBeUndefined()
+  })
+
+  it('a terminal-only tab listens for no such note', async () => {
+    await mounted({ shellOnly: true })
+    expect(usualPathCb).toBeUndefined()
+  })
+
+  it('any other word on the channel is no conversation note on a local tab', async () => {
+    await mounted({}, () => { act(() => { usualPathCb?.('password: something else') }) })
+    expect(found()).toEqual([])
+  })
+
+  it('a word that only starts like one of the two is refused too', async () => {
+    await mounted({}, () => { act(() => { usualPathCb?.('conversation-not-found-nolist'); usualPathCb?.(`${NOTE} `); usualPathCb?.(`${NOTE_NO_LIST}-x`) }) })
+    expect(found()).toEqual([])
   })
 })

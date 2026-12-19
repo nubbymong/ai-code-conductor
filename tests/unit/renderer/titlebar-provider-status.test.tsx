@@ -16,7 +16,7 @@ import { act } from 'react'
 
 let settings: Record<string, unknown> = {}
 vi.mock('../../../src/renderer/stores/settingsStore', () => ({
-  useSettingsStore: (selector: (s: any) => any) => selector({ settings: { updateChannel: 'stable', ...settings } }),
+  useSettingsStore: (selector: (s: any) => any) => selector({ settings: { updateChannel: 'stable', statusPins: { '*': true }, ...settings } }),
 }))
 vi.mock('../../../src/renderer/components/ThemeToggle', () => ({ default: () => createElement('div') }))
 vi.mock('../../../src/renderer/components/ConductorHealthPill', () => ({ default: () => createElement('div') }))
@@ -124,6 +124,64 @@ describe('title-bar provider status pills', () => {
     expect(pill.textContent).toContain('Outage')
     expect(pill.title).toBe('Codex: Major Outage')
   })
+})
+
+// 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): an unpinned provider's cap is folded away
+// (data-gone, in its place) while it is well, and slides out when one of its parts is not operational; pinned, it stays.
+// A provider that is off has no group at all (the fly-out's rows are covered in statuses-flyout.test.tsx).
+describe('title-bar fold: the provider groups', () => {
+  const cap = (id: string) => container.querySelector(`[data-testid="status-group-${id}"]`) as HTMLElement | null
+
+  it('unpinned and well: each provider group is folded away; pinned: on the bar', async () => {
+    settings = { codexEnabled: true, statusPins: { '*': false } }
+    await render(payload({ codex: true }))
+    expect(cap('claude')!.hasAttribute('data-gone')).toBe(true)
+    expect(cap('codex')!.hasAttribute('data-gone')).toBe(true)
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    settings = { codexEnabled: true, statusPins: { '*': false, codex: true } }
+    await render(payload({ codex: true }))
+    expect(cap('claude')!.hasAttribute('data-gone')).toBe(true)
+    expect(cap('codex')!.hasAttribute('data-gone')).toBe(false)
+  })
+
+  it('a provider that is not operational slides its group out, and only that one; well again, it goes back', async () => {
+    settings = { codexEnabled: true, statusPins: { '*': false } }
+    await render(payload({ codex: true, codexStatus: 'major_outage' }))
+    expect(cap('codex')!.hasAttribute('data-gone')).toBe(false)
+    expect(cap('claude')!.hasAttribute('data-gone')).toBe(true)
+    const push = (window.electronAPI.serviceStatus.onUpdate as any).mock.calls[0][0] as (p: unknown) => void
+    act(() => { push(payload({ codex: true })) })
+    expect(cap('codex')!.hasAttribute('data-gone')).toBe(true)
+  })
+
+  it('a provider that is off has no group, even with a reading taken before it was turned off', async () => {
+    settings = { codexEnabled: false, statusPins: { '*': true } }
+    await render(payload({ codex: true, codexStatus: 'major_outage' }))
+    expect(cap('codex')).toBeNull()
+  })
+})
+
+// 2.1.3-beta.40 (lane STAT40, PR 3): the setup page and the Settings row read the pins over the groups the bar has
+// (lib/titleStatus.ts statusGroupIdsOn), so that list must be the bar's own for every pair of assistants that are on.
+describe('the groups the pins are read over are the groups the bar draws', () => {
+  const barGroups = () => [...container.querySelectorAll('[data-testid^="status-group-"]')].map((e) => e.getAttribute('data-testid')!.slice('status-group-'.length)).filter((id) => !id.endsWith('-logo'))
+
+  const cases: Array<[string, Record<string, unknown>]> = [
+    ['Claude Code only (the default)', {}],
+    ['both on', { codexEnabled: true }],
+    ['Codex only', { claudeEnabled: false, codexEnabled: true }],
+    ['Claude Code off, Codex not set up', { claudeEnabled: false }],
+    ['Codex turned off', { codexEnabled: false }],
+  ]
+  for (const [name, on] of cases) {
+    it(`${name}: statusGroupIdsOn names exactly the groups the pinned bar draws, in its order`, async () => {
+      const { statusGroupIdsOn } = await import('../../../src/renderer/lib/titleStatus')
+      settings = { ...on, statusPins: { '*': true } }
+      await render(payload({ claude: on.claudeEnabled !== false, codex: on.codexEnabled === true }))
+      expect(barGroups()).toEqual(statusGroupIdsOn(settings as any))
+    })
+  }
 })
 
 // The approved sidebar mockup v7's title bar: each

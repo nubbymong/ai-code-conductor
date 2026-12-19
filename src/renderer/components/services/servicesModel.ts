@@ -15,7 +15,7 @@ import { SERVICE_ID, HELPER_HEALTH_RECONNECT_MS, HELPER_HEALTH_THIS_COMPUTER } f
 import type {
   AppUsage, HelperHealthEvent, HelperHealthMachine, MachineUsage, UsageFigure, HelperHealthSnapshot, ServiceHealth, ServiceId, ServiceLogEntry,
 } from '../../../shared/service-health'
-import type { HelperState, MachineStatus } from '../../../shared/machines'
+import type { HeldSession, HelperState, MachineStatus } from '../../../shared/machines'
 import { machineShownName } from '../../../shared/container-rows'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import { thisComputerKind, type MachineKind } from '../../../shared/machine-kinds'
@@ -82,6 +82,33 @@ export function freezeLengthText(ms: number): string {
   return tenths < 10 ? `${tenths.toFixed(1)}s` : spanText(tenths)
 }
 
+/** A length in the week's table (2.1.3-beta.40): tenths under 10 s, whole seconds under a
+ *  minute, minutes and seconds under an hour, then hours: "5.9s", "56s", "2m 58s", "7h". */
+export function weekLengthText(ms: number): string {
+  const tenths = Math.round(Math.max(0, ms) / 100) / 10
+  if (tenths < 10) return `${tenths.toFixed(1)}s`
+  const sec = Math.round(Math.max(0, ms) / 1000)
+  if (sec < 60) return `${sec}s`
+  if (sec < 3600) {
+    const m = Math.floor(sec / 60)
+    const r = sec % 60
+    return r ? `${m}m ${r}s` : `${m}m`
+  }
+  return spanText(sec)
+}
+
+/** What Copy puts on the clipboard for the week: one line a row (cause, times, length, and New
+ *  when it is), a tab between the cells, and nothing else. */
+export function weekCopyText(rows: ReadonlyArray<{ cause: string; times: number; ms: number; isNew?: boolean }>): string {
+  return rows.map((r) => [r.cause, String(r.times), weekLengthText(r.ms), ...(r.isNew ? ['New'] : [])].join('\t')).join('\n')
+}
+
+/** What Copy report puts on the clipboard for Freezes today: the reports of the freezes listed, newest
+ *  first as the list shows them, a blank line between, and nothing else. */
+export function freezesCopyText(freezes: ReadonlyArray<{ report: string }>): string {
+  return [...freezes].reverse().map((f) => f.report).filter((r) => typeof r === 'string' && r !== '').join('\n\n')
+}
+
 /** A day and a time: "6 Dec 23:10". */
 export function dateText(ms: number): string {
   const d = new Date(ms)
@@ -145,9 +172,10 @@ const EVERY_COUNTER: readonly Counter[] = ['pid', 'uptime', 'inFlight', 'restart
  *  nobody counts is never shown as a real zero. The MCP server's keeper
  *  (2.1.3-beta.38) keeps the time of its last start and counts its
  *  relaunches. The Session helper row is This computer's card, whose Up is
- *  the one its holders report. */
+ *  the one its holders report. The Hooks gateway row has no Trimmed since
+ *  2.1.3-beta.40: nothing keeps a hook event now, so nothing is trimmed. */
 const COUNTERS_KEPT: Record<ServiceId, readonly Counter[]> = {
-  hooks: EVERY_COUNTER,
+  hooks: ['pid', 'uptime', 'inFlight', 'restarts', 'events', 'throughput', 'childStalls'],
   logging: ['pid', 'uptime', 'inFlight', 'restarts', 'events', 'trimmed', 'throughput'],
   tokenomics: ['pid', 'uptime', 'inFlight', 'restarts', 'events'],
   watchdog: ['uptime', 'inFlight', 'events'],
@@ -244,8 +272,25 @@ export interface HelperCardModel {
   unreported: number
   /** A helper runs there (the app has a connection to one of its holders). */
   running: boolean
+  /** The tabs its helper keeps running that no app is attached to (2.1.3-beta.40), by name: the
+   *  helper on this computer, from the held sessions the card already reads. An added machine's
+   *  card has no names to read, so it keeps none here. */
+  keeps: string[]
+  /** How many tabs it keeps (the list above holds at most KEEPS_MAX of them). */
+  keepsTotal: number
   /** The machine was reachable at its last Check (an added machine only). */
   reachable: boolean
+  /** A LINK WAS LOST there (2.1.3-beta.40, the title bar's session rule), worked out from the loss
+   *  itself and not from this card's word: a tab gave up its link there (main's note, lostAt), no
+   *  holder is linked now, no Check has ANSWERED since, and a tab of the user's has ended there.
+   *  - A Check that fails after the loss is no answer (it could not reach the machine): the machine
+   *    is still lost, so it keeps this true, whatever `reachable` then says.
+   *  - A card that is unreachable only because its last Check failed has no loss: `reachable` stays
+   *    false after any failed Check and no later link clears it, so it says nothing of a link.
+   *  - A tab that is only WAITING for a link (in use, no link for over two minutes) is not a loss:
+   *    nothing has given up yet, so the card says unreachable in Services and this stays false.
+   *  False for This computer. */
+  linkLost: boolean
   /** Why it needs you, in one line (D57's line, then its data). */
   reason: string | null
   /** The one action that may fix it, while it needs you: This computer's
@@ -281,6 +326,10 @@ const KIND_NAME: Readonly<Record<MachineKind, string>> = {
 function versionText(v: [number, number, number] | null | undefined): string | null {
   return v ? `${v[0]}.${v[1]}.${v[2]}` : null
 }
+
+/** A helper that is up and linked and has stopped reporting: its card's state (a
+ *  needs-you state with no action of its own: the figures say why). */
+const NOT_REPORTING: ItemState = { tone: 'needs', word: 'not reporting' }
 
 function figuresOf(m: HelperHealthMachine | undefined, capturedAt: number): HelperFigures | null {
   if (!m || m.answered === 0) return null
@@ -382,6 +431,73 @@ export function endedTabsByMachine(sessions: readonly EndedTabSession[], machine
   return out
 }
 
+/** How many of the tabs a helper keeps the card names (more are counted), how long a name is, and how
+ *  many are kept at most. */
+export const KEEPS_INLINE_MAX = 3
+export const KEEPS_NAME_MAX = 200
+export const KEEPS_MAX = 200
+
+/** The tabs a helper keeps running that the app is not attached to (2.1.3-beta.40; the app closed and
+ *  opened again, or a tab restored and not yet taken over): their names, in the order the helper lists
+ *  them, and how many there are. A tab has to be there for it (`tabOpen`): a held terminal that no tab
+ *  has is one a crash left, which the helper is ending and never shows again. Not a report the app runs on
+ *  its own (`run`), not a partner terminal (it is the tab's), not a session the app is attached to. A name
+ *  is one line of text, whole: the card draws its own ellipsis where it is too long, and only a name no one
+ *  could draw is cut, at KEEPS_NAME_MAX characters. At most KEEPS_MAX names are listed; the count is of all. */
+export function keptSessions(sessions: readonly HeldSession[] | null | undefined): { names: string[]; total: number } {
+  const names: string[] = []
+  let total = 0
+  for (const s of sessions ?? []) {
+    if (!s || s.run === true || s.kind === 'partner' || s.attached === true || s.tabOpen !== true) continue
+    total++
+    if (names.length >= KEEPS_MAX) continue
+    const one = (typeof s.label === 'string' ? s.label : '').replace(/\s+/g, ' ').trim()
+    const chars = [...one]
+    names.push(chars.length === 0 ? 'Session' : chars.length > KEEPS_NAME_MAX ? `${chars.slice(0, KEEPS_NAME_MAX - 1).join('')}\u2026` : one)
+  }
+  return { names, total }
+}
+
+/** The names of the tabs a helper keeps (keptSessions). */
+export function keptNames(sessions: readonly HeldSession[] | null | undefined): string[] {
+  return keptSessions(sessions).names
+}
+
+/** What tabMachineKey reads of a tab in the session store. */
+export interface MachineTabSession {
+  id: string
+  remoteDid?: string
+  sshConfig?: { host: string; port: number; username: string }
+}
+
+/** The machine a tab runs on, as the helper cards key it: an added machine's
+ *  device id (sessionMachine: its kept session's machine, else the machine its
+ *  SSH target is), or HELPER_HEALTH_THIS_COMPUTER for a tab whose link this
+ *  computer's session helper holds (`heldLinks`, by tab id: utils/heldLink.ts
+ *  useHeldLinkStore.tabs, which has a tab while its link is up or off). Null
+ *  for a tab on no added machine and with no held link. */
+export function tabMachineKey(session: MachineTabSession, machines: readonly RemoteMachineView[], heldLinks: Readonly<Record<string, unknown>>): string | null {
+  const m = sessionMachine(session, machines)
+  if (m) return m.did
+  return heldLinks[session.id] !== undefined ? HELPER_HEALTH_THIS_COMPUTER : null
+}
+
+/** The machines whose helper stopped reporting (2.1.3-beta.40): it holds
+ *  sessions the app is linked to, none of its holders is an older helper that
+ *  never offered a report, none answers now, and the last thing main noted of
+ *  it is that its reports went (helper-health.ts noteEvents: 'no-report', not
+ *  followed by 'report-back'). A first read that has not come is not that. */
+export function silentMachines(snap: HelperHealthSnapshot | null): Set<string> {
+  const out = new Set<string>()
+  if (!snap) return out
+  const last = new Map<string, HelperHealthEvent['kind']>()
+  for (const e of snap.events) last.set(e.machine, e.kind)
+  for (const m of snap.machines) {
+    if (m.holders > 0 && m.holders !== m.older && m.answered === 0 && last.get(m.id) === 'no-report') out.add(m.id)
+  }
+  return out
+}
+
 /** This computer first, then each added machine in the Machines page's order. */
 export function helperCards(input: HelperCardsInput): HelperCardModel[] {
   const snap = input.helpers
@@ -394,6 +510,8 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
   const kind: MachineKind = thisComputerKind(status?.system, input.platform)
   const localVersion = versionText(local?.version) ?? (status?.helper.version ? reasonDataText(status.helper.version) : null)
   const live = liveHelperState(input.helperRow, status)
+  const silent = silentMachines(snap)
+  const kept = keptSessions(status?.sessions)
   let localState: ItemState
   switch (live) {
     case 'ready': localState = { tone: 'ok', word: 'healthy' }; break
@@ -403,6 +521,9 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
     case 'off': localState = { tone: 'off', word: 'off' }; break
     default: localState = { tone: 'busy', word: 'reading' }
   }
+  // Its helper is up but none of its holders answers any more: its figures are
+  // blank and its state said so (2.1.3-beta.40), never "healthy".
+  if (localState.word === 'healthy' && silent.has(HELPER_HEALTH_THIS_COMPUTER)) localState = NOT_REPORTING
   // The reason: the status's code and data where the status says the same;
   // else (the row moved first) the row's own last error, as data.
   const statusSays = status?.helper.state === live
@@ -425,7 +546,10 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
     report: figuresOf(local, at),
     unreported: local && local.answered > 0 ? local.holders - local.answered : 0,
     running: !!local && local.holders > 0,
+    keeps: kept.names,
+    keepsTotal: kept.total,
     reachable: true,
+    linkLost: false,
     reason: localReason,
     // Start is the self-test, which brings a failed helper back; with no
     // helper program installed it can only end "Not started".
@@ -452,13 +576,16 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
     // closed. A tab that is starting again (inUse) is the wait above.
     const gaveUp = noLink && !waiting && typeof m?.lostAt === 'number' && seenOf(v) <= m.lostAt && (input.endedTabs?.get(v.did) ?? 0) > 0
     const lost = waiting || gaveUp
+    // The loss itself, whatever the card says: see HelperCardModel.linkLost.
+    const linkLost = snap !== null && holders === 0 && typeof m?.lostAt === 'number' && seenOf(v) <= m.lostAt && (input.endedTabs?.get(v.did) ?? 0) > 0
     const waitFrom = Math.max(seen, snap?.since ?? 0, input.waitingSince?.get(v.did) ?? 0)
     const state: ItemState = !v.reachable ? { tone: 'needs', word: 'unreachable' }
       : !v.checked ? { tone: 'needs', word: 'needs check' }
       : waiting ? (at - waitFrom < HELPER_HEALTH_RECONNECT_MS ? { tone: 'busy', word: 'reconnecting' } : { tone: 'needs', word: 'unreachable' })
       : gaveUp ? { tone: 'needs', word: 'unreachable' }
+      : silent.has(v.did) ? NOT_REPORTING
       : { tone: 'ok', word: 'healthy' }
-    const reason = state.tone === 'needs'
+    const reason = state.tone === 'needs' && state !== NOT_REPORTING
       ? joinReason([
         seen > 0 ? lastCheckLine(clockText(seen)) : null,
         // A lost link has no Check reason: the last Check passed.
@@ -478,20 +605,17 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
       report: figuresOf(m, at),
       unreported: m && m.answered > 0 ? holders - m.answered : 0,
       running: holders > 0,
+      keeps: [],
+      keepsTotal: 0,
       reachable: v.reachable,
+      linkLost,
       reason,
-      action: state.tone === 'needs' ? 'reconnect' : null,
-      lead: state.tone === 'needs' || state.word === 'reconnecting' ? 'reconnect' : null,
+      action: state.tone === 'needs' && state !== NOT_REPORTING ? 'reconnect' : null,
+      lead: (state.tone === 'needs' && state !== NOT_REPORTING) || state.word === 'reconnecting' ? 'reconnect' : null,
       dim: state.word === 'unreachable',
     })
   }
   return cards
-}
-
-/** The cards that need the user: the tone the overlay draws as its needs-you
- *  state (the one rule; the title bar's Services cap reads it from here). */
-export function cardsNeedingYou(cards: readonly HelperCardModel[]): HelperCardModel[] {
-  return cards.filter((c) => c.state.tone === 'needs')
 }
 
 /** The view the Services overlay opens in: what the user chose last

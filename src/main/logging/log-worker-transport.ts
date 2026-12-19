@@ -33,11 +33,14 @@ export type ToTranscriptsWorker =
         profileId?: string
         provider: string
         startedAt: number
+        /** LOGS40: Index subagents is off for this run (Settings, Logs group). Said only when off;
+         *  the run keeps it, so it holds across a worker restart. Absent = on, as before. */
+        subagents?: boolean
       }
     }
   | { type: 'run-end'; sessionId: string; ts: number; status: string }
   | { type: 'run-account'; sessionId: string; accountEmail: string }
-  | { type: 'run-rename'; sessionId: string; configLabel: string }
+  | { type: 'run-rename'; sessionId: string; configLabel: string; /** LOGS40: the name the user gave, kept as the live conversation's name. */ customName?: string }
   | {
       type: 'transcript-bind'
       sessionId: string
@@ -82,6 +85,12 @@ export type ToTranscriptsWorker =
    *  not an event: main keeps it and sends it again at every start, and it is never
    *  buffered with the lifecycle messages. */
   | { type: 'follow'; on: boolean }
+  /** LOGS40 PR 4: Keep for, the age saved in Settings (1 year, 90 or 30 days) or null for Forever. State, not
+   *  an event, as follow is: main keeps it and sends it again at every start (an age only), and it is never
+   *  buffered. The worker deletes the conversations older than the age in steps, now and at each start, never
+   *  on a timer; null (or a value that is none of the three) stops what is going and starts nothing. `chosen`: the
+   *  user just chose it (a start says none), so it goes at once unless the clock has just jumped (logs-retention.ts). */
+  | { type: 'retention'; days: number | null; chosen?: true }
   | { type: 'shutdown' }
 
 /** Transcripts worker -> main */
@@ -92,7 +101,19 @@ export type FromTranscriptsWorker =
   | { type: 'query-result'; id: number; rows: unknown[] }
   /** `count` is the rows stored by one batch. A count of 0 says a tail started for
    *  the session (its transcript is bound) with nothing stored: no row arrived. */
-  | { type: 'new-messages'; sessionId: string; configId: string | null; count: number }
+  | {
+      type: 'new-messages'
+      sessionId: string
+      configId: string | null
+      count: number
+      /** LOGS40: the conversation the rows went into (absent when none was placed). */
+      conversationId?: number | null
+      /** LOGS40: the conversation these rows joined into an older one (it is gone: a page that had it open follows). */
+      mergedFrom?: number | null
+      /** LOGS40: the one-time conversation build has ended, built or stopped on an error, or (LOGS40 PR 4) Keep for
+       *  has deleted conversations: the list is read again (sessionId '', count 0). */
+      built?: true
+    }
   | { type: 'error'; id?: number; message: string }
 
 /** Main-side handle to the transcripts worker.

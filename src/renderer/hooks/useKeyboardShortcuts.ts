@@ -13,6 +13,7 @@ import { deriveOnboarding } from '../onboarding/gate'
 import { useHelloCodexStore } from '../onboarding/hello-codex-open'
 import { partnerPtyIdOf, PARTNER_PLACES, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import type { ViewType } from '../types/views'
+import type { PageView } from '../page-tabs'
 
 /**
  * P3.16a (N9): which of the tab's partner shells is the pane on screen, if
@@ -61,16 +62,17 @@ export function useKeyboardShortcuts(
   activeSessionId: string | null,
   setSidebarOpen: React.Dispatch<React.SetStateAction<boolean>>,
   setView: (view: ViewType) => void,
-  // The active main-pane view and the open page tabs, so the tab shortcuts
-  // cycle the WHOLE strip (sessions + page tabs), not sessions alone.
+  // The active main-pane view and the open page tabs (tabs() of page-tabs.ts:
+  // the pinned pages, then the page tab), so the tab shortcuts cycle the WHOLE
+  // strip (sessions + page tabs), not sessions alone.
   view: ViewType,
-  openPageTabs: ViewType[],
-  closePageTab: (v: ViewType) => void,
+  openPageTabs: readonly PageView[],
+  closePageTab: (v: PageView) => void,
 ) {
   useEffect(() => {
-    // One ordered tab list: sessions first (their order), then the open page
-    // tabs (open order) — the same order the TabBar renders.
-    type Tab = { kind: 'session'; id: string } | { kind: 'page'; view: ViewType }
+    // One ordered tab list: sessions first (their order), then the pinned
+    // pages (pin order), then the page tab — the same order the TabBar draws.
+    type Tab = { kind: 'session'; id: string } | { kind: 'page'; view: PageView }
     // The strip's own order: its session tabs follow the sidebar's order
     // (lane V3, lib/sessionOrder.ts), so Ctrl+1 is the first tab drawn.
     const buildTabs = (): Tab[] => [
@@ -133,8 +135,9 @@ export function useKeyboardShortcuts(
       // merges this way).
       const shortcuts = { ...DEFAULT_SHORTCUTS, ...(useSettingsStore.getState().settings.keyboardShortcuts || {}) }
 
-      // Close current tab: a page tab closes the page; a session tab routes
-      // through the End-vs-Leave-running choice.
+      // Close current tab: the page on screen (the page tab, or a pinned one)
+      // closes and the sessions show; a session tab routes through the
+      // End-vs-Leave-running choice.
       if (matchesShortcut(e, shortcuts.closeSession)) {
         e.preventDefault()
         if (view !== 'sessions') closePageTab(view)

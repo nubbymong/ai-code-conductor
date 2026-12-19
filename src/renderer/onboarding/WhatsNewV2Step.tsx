@@ -103,7 +103,7 @@ const SECTIONS_20: WhatsNewSection[] = [
   {
     heading: 'Tools',
     items: [
-      { since: '2.0.0', title: 'Built-in Tools, your call.', desc: 'Vision, code review and host screenshots each get a real switch, and the Agent Canvas is always on.' },
+      { since: '2.0.0', title: 'Built-in Tools, your call.', desc: 'Vision and code review each get a real switch, and the Agent Canvas is always on.' },
       { since: '2.0.0', title: 'Codex support.', desc: "Run OpenAI's Codex CLI beside Claude, with a switch of its own." },
     ],
   },
@@ -239,10 +239,12 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures through the clipboard.', desc: 'Alt+V and Snap press the assistant\'s own paste key, so no file path is typed; Ctrl+V pastes a picture too.' },
       { since: '2.1.3-beta.23', upgradeOnly: true, title: 'Machines show their kind.', desc: 'Each card leads with its system\'s mark; on Windows, the machines you added filter and sort.' },
       // 2.1.3-beta.34 (the VM check of the candidate, finding 1): the Memory
-      // page and the freeze record, worded from the changelog. A stable
-      // build records freezes and shows none, so the line says "on a beta".
+      // page and the freeze record, worded from the changelog. Since beta.40
+      // a freeze is never a toast, on any build: the freeze row says what
+      // ships (Freezes today lists them on every build, and a slow one makes
+      // Services say Slow), not where a Froze toast applies.
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Memory, as one tree.', desc: 'The Memory page shows Claude Code\'s memory and rules in one tree: this computer and each machine you added.', needsClaude: true },
-      { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Freezes are recorded.', desc: 'Every freeze of 2 s or more is logged; on a beta, 5 s or more shows Froze on the tab, with Copy report.' },
+      { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Freezes are recorded.', desc: 'Every freeze of 2 s or more is logged and listed in Services, Advanced; a slow one makes Services say Slow.' },
       // 2.1.3-beta.36 (the release sweep before the cut): the Services usage
       // read and Sentinel beside Services, worded from the changelog.
       { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Usage on a press.', desc: 'In Services, Advanced, a chevron reads the app\'s or a machine\'s CPU and memory once, when you press it.' },
@@ -257,6 +259,10 @@ const SECTIONS_213: WhatsNewSection[] = [
       // 2.1.3-beta.39 (the release sweep before the cut), worded from the changelog highlights.
       { since: '2.1.3-beta.39', upgradeOnly: true, title: 'Orchestration preview.', desc: 'The first page on the rail walks an orchestrated project in eight chapters, drawn from sample data.' },
       { since: '2.1.3-beta.39', upgradeOnly: true, title: 'Logs open at once.', desc: 'A long conversation opens on its newest page, and unsupported entry rows are gone.' },
+      // 2.1.3-beta.40 (the release sweep before the cut), worded from the changelog highlights.
+      { since: '2.1.3-beta.40', upgradeOnly: true, title: 'One Statuses button.', desc: 'The title bar\'s statuses fold into one button; a part slides out beside it only for news.' },
+      { since: '2.1.3-beta.40', upgradeOnly: true, title: 'One page tab.', desc: 'A page from the left rail opens in one tab at the right of the strip; right-click it for Pin tab.' },
+      { since: '2.1.3-beta.40', upgradeOnly: true, title: 'Logs by conversation.', desc: 'Logs lists your conversations, each one to read, search, resume in a tab or export.' },
     ],
   },
   // 2.1.3-beta.33 (the VM review of the candidate, finding 1): the release's
@@ -303,6 +309,8 @@ const SECTIONS_213: WhatsNewSection[] = [
       // 2.1.3-beta.39 (the release sweep before the cut), worded from the changelog highlights.
       { since: '2.1.3-beta.39', upgradeOnly: true, title: 'One config editor.', desc: 'New config and Edit config open one editor; pick the machine and type none of its address.' },
       { since: '2.1.3-beta.39', upgradeOnly: true, title: 'Containers on the helper.', desc: 'A tab in a container runs through the session helper, and each machine keeps its containers.' },
+      // 2.1.3-beta.40 (the release sweep before the cut), worded from the changelog highlights.
+      { since: '2.1.3-beta.40', upgradeOnly: true, title: 'A list before you close.', desc: 'Closing or updating lists each session still working, with Tell session and Go to tab.' },
     ],
   },
 ]

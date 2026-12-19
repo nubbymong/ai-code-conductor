@@ -47,7 +47,8 @@ type Workflow = { jobs: Record<string, Job> }
 const WORKFLOWS = ['ci.yml', 'release.yml'] as const
 
 /** The Node major each Electron major ships, from Electron's release notes
- *  (45.0.0: Node v24.22.0). */
+ *  (44.13.0: Node v24.24.0, which 44.13.3 keeps; 45.0.0: Node v24.22.0). 45 is not taken
+ *  (issue #816, dependency-floors.test.ts); its pair stays as the record of what it ships. */
 const NODE_OF_ELECTRON: Record<number, string> = { 44: '24', 45: '24' }
 
 /** setup-node steps that keep another Node, by "<workflow> <job>", each with its reason. */

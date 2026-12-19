@@ -42,7 +42,7 @@ import path from 'path'
 import { STEPS, ONBOARDING_VERSION } from '../../src/renderer/onboarding/steps'
 import { currentTrainingVersion } from '../../src/renderer/training-steps'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
-import { seedCleanConfig } from './helpers/electron-app'
+import { closeIsolatedApp, keepAppLines, seedCleanConfig } from './helpers/electron-app'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
 const HOSTS = process.env.REMOTE_HELPER_HOSTS ?? ''
@@ -134,28 +134,23 @@ function seed(dir: string): void {
 async function start(tag: string): Promise<void> {
   const userData = path.join(dataDir, 'electron-userdata')
   app = await electron.launch({ args: [APP_PATH, `--user-data-dir=${userData}`], env: isolatedLaunchEnv(dataDir) })
+  keepAppLines(app)
   app.on('console', (m) => { mainLines.push(m.text()) })
   page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   note(`${tag}-started`, true)
 }
 
-/** The app's whole process tree, as closeIsolatedApp ends it: on Windows a root-only kill leaves its shells, conhost and ssh running, holding the worker's pipes, and the worker's teardown times out. */
-function killTree(pid: number | undefined): void {
-  if (!pid) return
-  if (IS_WIN) { spawnSync(path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe'), ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 30_000 }); return }
-  try { process.kill(-pid, 'SIGKILL') } catch { /* no group, or gone */ }
-}
-
+/**
+ * The app's end is every isolated app's (closeIsolatedApp): its own quit first, then what is left of its tree, then a word on what still holds its output.
+ * The folder stays, as the second start runs on it; the closing hook removes it. 2.1.3-beta.40: this spec had an end of its own, which named nothing when
+ * the worker's teardown ran out of time on Linux (CI job 155712805954).
+ */
 async function stop(): Promise<void> {
   if (!app) return
   const a = app
   app = null
-  let pid: number | undefined
-  try { pid = a.process().pid } catch { /* gone */ }
-  try { await Promise.race([a.close(), sleep(5000)]) } catch { /* closing */ }
-  killTree(pid)
-  try { a.process().kill() } catch { /* gone */ }
+  await closeIsolatedApp({ app: a, dataDir }, { keepDataDir: true })
 }
 
 const rowOf = (target: string) => page.locator(`[data-testid="machines-move-row"][data-target="${target}"]`)
@@ -301,6 +296,8 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     await rowOf(target('localhost')).locator('[data-testid="machines-move-skip"]').click()
     expect(await rowOf(target('localhost')).getAttribute('data-state')).toBe('skipped')
     await page.locator('[data-testid="machines-move-continue"]').click()
+    // 2.1.3-beta.40: the Title bar statuses page follows the machines page (new since 2.1.2); its Continue ends the run.
+    await page.locator('[data-testid="statuses-continue"]').click()
     await expect(page.locator('.ob-root')).toHaveCount(0, { timeout: 15_000 })
     await expect(page.locator('[data-tour="new-config"]')).toBeVisible({ timeout: 20_000 })
     const marks = mainLines.filter((l) => l.startsWith('[upgrade]'))

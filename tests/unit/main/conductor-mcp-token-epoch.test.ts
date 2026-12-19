@@ -1,14 +1,17 @@
 /// <reference types="vite/client" />
 // Built-in tools credentials are issued per app run and refused once their
-// session ends; a persistent remote session keeps its own across a restart.
+// session ends; none is issued that outlives the run (2.1.3-beta.40: the form
+// that did went with the older way of starting a tab on another machine).
 // The real server on a loopback port, driven over raw HTTP so every route a
 // session's credential reaches (/sse, the stream's /messages endpoint,
 // /status) is asked directly. The install secret is a fixed test value, so the
-// persistent form (the HMAC of the session id alone) can be computed here and
+// deleted form (the HMAC of the session id alone) can be computed here and
 // presented; an app restart is a fresh load of the server module.
 import { describe, it, expect, vi, afterAll } from 'vitest'
 import * as crypto from 'crypto'
+import * as fs from 'fs'
 import * as http from 'http'
+import * as path from 'path'
 
 const SECRET = 'e5'.repeat(32)
 
@@ -24,7 +27,7 @@ vi.mock('../../../src/main/config-manager', () => ({
 }))
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => ({ reviewReady: () => false }) }))
 vi.mock('../../../src/main/update-watcher', () => ({ isPackagedApp: () => false, getProjectRootPath: vi.fn(() => ''), hasSourcePath: vi.fn(() => false) }))
-vi.mock('../../../src/main/statusline-watcher', () => ({ dispatchSSHStatuslineUpdate: vi.fn() }))
+vi.mock('../../../src/main/session-signals/status-post', () => ({ deliverStatusPost: vi.fn() }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => {
   const nodeFs = require('node:fs') as typeof import('node:fs')
   const nodeOs = require('node:os') as typeof import('node:os')
@@ -32,6 +35,9 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'ccc-token-epoch-'))
   return { getResourcesDirectory: () => dir }
 })
+
+const serverSource = fs.readFileSync(path.resolve(__dirname, '../../../src/main/conductor-mcp-server.ts'), 'utf8')
+const spawnSource = fs.readFileSync(path.resolve(__dirname, '../../../src/main/hooks/per-session-settings.ts'), 'utf8')
 
 type ServerModule = typeof import('../../../src/main/conductor-mcp-server')
 let server: ServerModule
@@ -48,7 +54,7 @@ async function startRun(): Promise<void> {
 }
 afterAll(() => { server?.stopMcpServer() })
 
-/** The persistent form: HMAC(secret, session id), the same in every run. */
+/** The deleted form: HMAC(secret, session id), the same in every run. */
 const stableToken = (sid: string) => crypto.createHmac('sha256', SECRET).update(sid, 'utf8').digest('hex')
 const q = (sid: string, token: string) => `cccSessionId=${encodeURIComponent(sid)}&token=${token}`
 
@@ -133,63 +139,41 @@ describe('built-in tools credentials are issued per run', () => {
     expect(await statusPost('ep-never', unissued)).toBe(403)
   })
 
-  it('a persistent remote session is served again after a restart', async () => {
-    await startRun()
-    const held = server.issueMcpSessionToken('ep-persist', 'claude', { persistent: true })
-    expect(held).toBe(stableToken('ep-persist'))
-    expect(await statusPost('ep-persist', held)).toBe(204)
-
-    await startRun()
-    // Before the restarted app reconnects to it, the remote's credential is not
-    // served: nothing in this run has issued the session's form yet.
-    expect(await statusPost('ep-persist', held)).toBe(401)
-    expect(await sseStatus('ep-persist', held)).toBe(401)
-    expect(server.issueMcpSessionToken('ep-persist', 'claude', { persistent: true })).toBe(held)
-    expect(await statusPost('ep-persist', held)).toBe(204)
-    expect(await sseStatus('ep-persist', held)).toBe(200)
+  it('no issuer can ask for a credential that outlives the run: whatever is passed, the run form comes back and the other is refused', async () => {
+    const issue = (sid: string, ...more: unknown[]) => (server.issueMcpSessionToken as (...a: unknown[]) => string)(sid, 'claude', ...more)
+    const seen: string[] = []
+    for (let run = 0; run < 2; run++) {
+      await startRun()
+      for (const more of [[], [{ persistent: true }], [{ form: 'stable' }], [true]]) {
+        const token = issue('ep-persist', ...more)
+        expect(token).toBe(server.mcpSessionToken('ep-persist'))
+        expect(token).not.toBe(stableToken('ep-persist'))
+        expect(await sseStatus('ep-persist', stableToken('ep-persist'))).toBe(401)
+        expect(await statusPost('ep-persist', stableToken('ep-persist'))).toBe(401)
+        seen.push(token)
+        server.releaseMcpSessionProvider('ep-persist')
+      }
+    }
+    // One value for the whole of a run, another in the next.
+    expect(new Set(seen.slice(0, 4)).size).toBe(1)
+    expect(new Set(seen).size).toBe(2)
   })
 
-  it('a run credential refuses the persistent form, and a persistent credential refuses the run form', async () => {
+  it('every issue in one launch gives the same credential, and the stream\'s advertised endpoint carries it', async () => {
     await startRun()
-    const run = server.issueMcpSessionToken('ep-forms', 'claude')
-    expect(await sseStatus('ep-forms', stableToken('ep-forms'))).toBe(401)
-    expect(await sseStatus('ep-forms', run)).toBe(200)
-    server.releaseMcpSessionProvider('ep-forms')
-    const persistent = server.issueMcpSessionToken('ep-forms', 'claude', { persistent: true })
-    expect(persistent).not.toBe(run)
-    expect(await sseStatus('ep-forms', run)).toBe(401)
-    expect(await sseStatus('ep-forms', persistent)).toBe(200)
-  })
-
-  it('the launch\'s first issue fixes the form; every later issue in it keeps that form', async () => {
-    await startRun()
-    const persistent = server.issueMcpSessionToken('ep-keep-p', 'claude', { persistent: true })
-    expect(server.issueMcpSessionToken('ep-keep-p', 'claude')).toBe(persistent)
-    expect(server.issueMcpSessionToken('ep-keep-p', 'claude', {})).toBe(persistent)
-    expect(server.issueMcpSessionToken('ep-keep-p', 'claude', { persistent: false })).toBe(persistent)
-    expect(await sseStatus('ep-keep-p', persistent)).toBe(200)
-
-    const run = server.issueMcpSessionToken('ep-keep-r', 'claude')
-    expect(server.issueMcpSessionToken('ep-keep-r', 'claude')).toBe(run)
-    expect(server.issueMcpSessionToken('ep-keep-r', 'claude', { persistent: true })).toBe(run)
-    expect(run).not.toBe(stableToken('ep-keep-r'))
-    expect(await sseStatus('ep-keep-r', run)).toBe(200)
-    expect(await sseStatus('ep-keep-r', stableToken('ep-keep-r'))).toBe(401)
-
-    // A release ends the launch: the next one starts from the run form again.
-    server.releaseMcpSessionProvider('ep-keep-p')
-    expect(server.issueMcpSessionToken('ep-keep-p', 'claude')).not.toBe(persistent)
-  })
-
-  it('the stream\'s advertised endpoint carries the session\'s own form', async () => {
-    await startRun()
-    const persistent = server.issueMcpSessionToken('ep-endpoint', 'claude', { persistent: true })
-    const stream = await openStream('ep-endpoint', persistent)
+    const token = server.issueMcpSessionToken('ep-endpoint', 'claude')
+    expect(server.issueMcpSessionToken('ep-endpoint', 'claude')).toBe(token)
+    const stream = await openStream('ep-endpoint', token)
     try {
-      expect(new URLSearchParams(stream.endpoint.split('?')[1]).get('token')).toBe(persistent)
+      expect(new URLSearchParams(stream.endpoint.split('?')[1]).get('token')).toBe(token)
       expect(await messagesPost(stream.endpoint)).toBe(202)
     } finally {
       stream.close()
     }
+  })
+
+  it('the module names no such option and no such form', () => {
+    for (const text of [serverSource, spawnSource]) expect(text).not.toMatch(/persistent\?:|'stable'|McpCredentialForm/)
+    expect(server.issueMcpSessionToken.length).toBe(2)
   })
 })

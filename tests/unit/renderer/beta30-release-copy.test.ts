@@ -186,13 +186,6 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
     expect(folders).toContain('there a folder such as ~bob/x is now a folder named ~bob in your home folder, as the session helper reads it, not the home folder of a user named bob.')
   })
 
-  it('says a tab on the usual path names why, in the words the app uses', () => {
-    const l = line('a tab that takes the usual SSH path for any reason now says why in one line above its terminal')
-    expect(l).toContain('This tab took the usual SSH path, not the session helper, because')
-    // 2.1.3-beta.38 (the remote cutover): the same words, after the reason's key (routeNoteOf).
-    expect(read('src/shared/remote-machines.ts')).toContain('This tab took the usual SSH path, not the session helper, because ${said}.')
-  })
-
   it('has a fix line for a config with no saved password and one for a console host left running', () => {
     const pw = entry.changes.find((c) => c.description.startsWith('A config with no password saved for it was called unreadable'))!
     expect(pw.type).toBe('fix')
@@ -317,39 +310,6 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
     return found[0]
   }
 
-  it('names the Windows tabs that keep the usual SSH path, why, and what to change, in the route\'s own steps', () => {
-    const i = issue('on a Windows machine you added, a post-connect command that opens a shell or a session of its own')
-    for (const part of [
-      // 2.1.3-beta.38 fix round (the remote cutover's review, MAJOR): a saved
-      // sudo password goes through the helper all the same; its sudo asks in
-      // the terminal (the sudo entry), so it is no longer one of these tabs.
-      'A config that saves a sudo password and has a post-connect command goes through the session helper all the same (from 2.1.3-beta.38), and its sudo asks in the terminal (Sudo asks in terminal; see the entry on the saved sudo password above).',
-      // 2.1.3-beta.39 (lane CPC39): a container config's own command runs on the machine first, so a container is no longer one of these tabs.
-      // 2.1.3-beta.39 (lane LEG39, PR 3): the Git Bash and cmd.exe post-connect shapes went through the helper; the tail is what is left.
-      'A machine whose record does not hold its SSH shell yet is read at the start (the tab waits for one Check), and one whose SSH shell the session helper does not run through says Shell not supported.',
-      'Workaround: do what the line says.',
-      'set the machine\'s OpenSSH DefaultShell to cmd.exe, PowerShell or Git Bash; or press Check on the Machines page; then Restart the tab.',
-      // L9 fix round (the review's NIT 11): the Windows opens-a-shell reader
-      // (post-connect-shape.ts windowsOpensShell) keeps the usual path too.
-      // 2.1.3-beta.39 (lane LEG39, PR 4): refused, no longer on the usual path: Opens a shell, with Edit config.
-      'a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit, Enter-PSSession or Git Bash\'s own bash, for example) starts nothing',
-      'the tab says Opens a shell, with Edit config (from 2.1.3-beta.39), since the session helper starts the assistant after that command ends, not inside the shell it opened.',
-      'Make a command that opens a shell one that ends (a cd, or an environment set up), or remove it, or add that user on it as a machine of its own;',
-    ]) expect(i, part).toContain(part)
-    expect(i).not.toContain('a config in a container')
-    expect(i).not.toContain('set its Runtime to On the host')
-    expect(i).not.toContain('the usual SSH path types the saved password')
-    expect(i).not.toContain('Remove the saved sudo password')
-    expect(section('machines')).toContain('A post-connect command that opens a shell or a session of its own there (cmd /k, powershell -NoExit, Enter-PSSession or Git Bash\'s own bash, for example) starts nothing, and the tab says Opens a shell, with Edit config (from 2.1.3-beta.39;')
-    expect(read('src/shared/post-connect-shape.ts')).toContain('PowerShell\'s interactive')
-    // 2.1.3-beta.39 (lane LEG39, PR 4 with PR 2): a Windows machine's shell opened by the command is read by windowsCommandOpensShell, a POSIX machine's by postCommandOpensOn for its login shell's kind.
-    expect(read('src/main/remote-helper/route.ts')).toContain('(isWindowsShell(runsIn) ? windowsCommandOpensShell(own, runsIn) : postCommandOpensOn(own, runsIn ?? \'sh\').kind === \'refused\')) return today(\'postCommandOpens\')')
-    const route = read('src/main/remote-helper/route.ts')
-    expect(route).toContain('windowsSudo: \'remove its config\\\'s saved sudo password or its post-connect command, then Restart\'')
-    // 2.1.3-beta.39 (containers under machines, PR 4): `windowsContainer` is lifted; the route holds no words for it.
-    expect(route).not.toContain('windowsContainer')
-  })
-
   it('names the login names ssh refuses, and the rename that keeps the profile folder', () => {
     const i = issue('a sign-in name that holds an apostrophe, a backtick, & ( ) { or } cannot be reached through the session helper yet')
     expect(i).toContain('the 9.5p2 that Windows ships among them')
@@ -378,11 +338,9 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
   // 6. On the usual SSH path, a home with a space keeps the app's own tmux from
   // being used (the wrapper's tmux path and the stage sentinel take only
   // [A-Za-z0-9_./-]; the push's bare $HOME words split).
-  // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the issue is gone from the guide; the old path's own code stays until the deletion lane.
-  it('names no known issue for the usual SSH path to a home with a space (no tab takes that path now), and the old path\'s own tmux rule is still in its source', () => {
+  // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the issue is gone from the guide.
+  it('names no known issue for the usual SSH path to a home with a space (no tab takes that path now)', () => {
     expect(knowledge).not.toContain('whose home folder\'s path holds a space (an account from a directory service, for example) runs without tmux persistence')
-    expect(read('src/main/ssh-tmux.ts')).toContain('export const SAFE_TMUX_BIN_RE = /^[A-Za-z0-9_./-]+$/')
-    expect(read('src/shared/ssh-tmux-persistence.ts')).toContain('return `persistent session unavailable: ')
   })
 
   // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the attention issue for it is gone; a review on a Windows machine is refused as on a Mac.

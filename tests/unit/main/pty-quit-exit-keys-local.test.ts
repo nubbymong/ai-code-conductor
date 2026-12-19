@@ -10,8 +10,8 @@
 // whose second Ctrl-C came at 1,100 ms), and none of the rest once its
 // terminal has ended. A terminal tab (and a session's partner
 // terminal, which is one too) runs whatever the user started in it: it is
-// closed, and nothing is typed into it. The SSH side of the same rule is in
-// pty-ssh-terminal-only.test.ts.
+// closed, and nothing is typed into it. The remote side of the same rule is in
+// tests/unit/sessions/teardown-ledger-helpers.test.ts.
 //
 // The real spawnPty and gracefulExitPty over the real registry, with the
 // Claude Code package as the app ships it and a stand-in session that hands
@@ -30,6 +30,10 @@ const h = vi.hoisted(() => ({
   ptys: [] as StandInPty[],
   /** Any program a child-process call asked for (refused, never run). */
   otherChildren: [] as string[],
+  /** The holder's screen read of a tab the session helper holds (HelperPty.screenRead), or none: a tab node-pty started has none. */
+  screenRead: undefined as (() => Promise<unknown>) | undefined,
+  /** Every line the app's log was given. */
+  logs: [] as string[],
 }))
 
 vi.mock('electron', () => ({
@@ -45,6 +49,7 @@ vi.mock('node-pty', () => ({
     const rec: StandInPty = { writes: [], kills: 0, exits: [] }
     h.ptys.push(rec)
     return { pid: 4747, cols: 80, rows: 24, process: file,
+      get screenRead() { return h.screenRead },
       onData: () => ({ dispose() {} }),
       onExit: (cb: (e: { exitCode: number }) => void) => { rec.exits.push(cb); return { dispose() {} } },
       write(d: string) { rec.writes.push(String(d)) }, resize() {}, kill() { rec.kills++ }, pause() {}, resume() {}, clear() {} }
@@ -70,7 +75,7 @@ vi.mock('child_process', async (importOriginal) => {
     fork: refuse as unknown as typeof real.fork,
   }
 })
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { h.logs.push(m) }, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/main/conductor-mcp-server')>()), getConductorMcpPort: () => 0 }))
@@ -193,6 +198,8 @@ beforeEach(() => {
   fs.mkdirSync(project, { recursive: true })
   h.ptys.length = 0
   h.otherChildren.length = 0
+  h.screenRead = undefined
+  h.logs.length = 0
   registerClaude()
 })
 afterEach(() => {
@@ -308,5 +315,132 @@ describe('quitting the app with local sessions open', () => {
     const { typed, kills } = quit('quit-tab-command')
     expect(typed).toEqual([])
     expect(kills).toBe(1)
+  })
+})
+
+// QWARN40 (the owner's decision of 18 Dec 2026, which reverses issue 803's answer): a Claude Code with background work
+// running does not end on /exit. It asks "Background work is running" and waits. The app never answers that question
+// for the user: the quit types the package's three keys and nothing more, never reads the tab's screen, and the 5 s cap
+// ends what is still running (the user was warned by the close dialog, which lists such sessions). Red on b827ecf0c,
+// which typed Enter at 800 ms into a held tab whose screen showed the question.
+// Mutations to prove these can fail: a fourth exit key (Enter at 800 ms, or any other), a screen read at the quit, the
+// log line of a typed Enter or of a capped tab's counts.
+describe('quitting with a Claude Code that asks about its background work: nothing is typed to answer it', () => {
+  const POINTER = String.fromCharCode(0x276f)
+  const NBSP = String.fromCharCode(0xa0)
+  const DOT = String.fromCharCode(0xb7)
+  const heldRows = (text: string[]): unknown => ({
+    cols: 120, rows: 30, cut: false, title: '', cursor: { row: 0, col: 0 },
+    lines: Array.from({ length: 30 }, (_, i) => { const t = text[i] ?? ''; return { text: t, typed: t, inverse: '', width: 120, end: t.length } }),
+  })
+  // What Claude Code draws once /exit meets background work: the question, choice 1 marked.
+  const QUESTION = heldRows([
+    '  Ran 1 shell command',
+    `  ${String.fromCharCode(0x273b)} Baked for 0s ${DOT} 1 shell still running`,
+    String.fromCharCode(0x2594).repeat(60),
+    '  Background work is running',
+    '  The following will stop when you exit:',
+    `  shell ${DOT} qx background`,
+    `  ${POINTER}${NBSP}1. Exit and stop tasks`,
+    '    2. Move to background and exit',
+    '    3. Stay',
+    `  enter to confirm ${DOT} esc to cancel`,
+  ])
+  /** A held tab whose screen read answers `answer`, counting its reads: the quit must make none. */
+  function hold(answer: unknown): { reads: () => number } {
+    let n = 0
+    h.screenRead = () => { n++; return Promise.resolve(answer) }
+    return { reads: () => n }
+  }
+  /** The quit's writes into `id`'s terminal at each of `marks` (ms from its start), the PTY never ending. */
+  async function typedAtAsync(id: string, marks: number[]): Promise<string[][]> {
+    const pty = h.ptys[h.ptys.length - 1]
+    pty.writes.length = 0
+    void gracefulExitPty(id, 5000)
+    let now = 0
+    const seen: string[][] = []
+    for (const at of marks) { await vi.advanceTimersByTimeAsync(at - now); now = at; seen.push([...pty.writes]) }
+    expect(pty.kills).toBe(0)
+    for (const cb of pty.exits.slice()) cb({ exitCode: 0 })
+    return seen
+  }
+  const quitKeyLines = (): string[] => h.logs.filter((l) => l.includes('[quit-keys]'))
+
+  it('with the question on the held screen, the writes are Escape, Ctrl-C and /exit and nothing more, at every time up to the cap', async () => {
+    spawnPty(win, 'quit-claude', { cwd: project })
+    vi.advanceTimersByTime(1000)
+    hold(QUESTION)
+    expect(await typedAtAsync('quit-claude', [0, 99, 100, 299, 300, 799, 800, 1600, 2400, 3200, 4000, 4999])).toEqual([
+      ['\x1b'], ['\x1b'], ['\x1b', '\x03'], ['\x1b', '\x03'], CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS,
+      CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS, CLAUDE_EXIT_KEYS,
+    ])
+  })
+
+  it('the quit never reads the held screen, and logs no [quit-keys] line, whatever the screen shows', async () => {
+    spawnPty(win, 'quit-claude', { cwd: project })
+    vi.advanceTimersByTime(1000)
+    const held = hold(QUESTION)
+    await typedAtAsync('quit-claude', [4999])
+    expect(held.reads()).toBe(0)
+    expect(quitKeyLines()).toEqual([])
+  })
+
+  it('a tab that is still at the question at the cap is killed there, once, and says so in the cap\'s one old line only', async () => {
+    spawnPty(win, 'quit-claude', { cwd: project })
+    vi.advanceTimersByTime(1000)
+    const held = hold(QUESTION)
+    const pty = h.ptys[h.ptys.length - 1]
+    pty.writes.length = 0
+    let outcome = 'waiting'
+    gracefulExitPty('quit-claude', 5000).then(() => { outcome = 'ended' }, () => { outcome = 'failed' })
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(pty.writes).toEqual(CLAUDE_EXIT_KEYS)
+    expect(pty.kills).toBe(0)
+    expect(outcome).toBe('waiting')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(outcome).toBe('ended')
+    expect(pty.kills).toBe(1)
+    expect(pty.writes).toEqual(CLAUDE_EXIT_KEYS)
+    expect(h.logs.filter((l) => l.includes('Graceful exit timeout for quit-claude'))).toHaveLength(1)
+    expect(held.reads()).toBe(0)
+    expect(quitKeyLines()).toEqual([])
+  })
+
+  it('the Claude Code package\'s exit keys carry only what is typed and when: no screen check, no retry, no log words', () => {
+    registerClaude()
+    const keys = createClaudePackage().session.exitKeys as ReadonlyArray<Record<string, unknown>>
+    expect(keys.map((k) => k.data)).toEqual(CLAUDE_EXIT_KEYS)
+    expect(keys.map((k) => k.atMs)).toEqual([0, 100, 300])
+    for (const k of keys) expect(Object.keys(k).sort(), `the key ${JSON.stringify(k.data)}`).toEqual(['atMs', 'data'])
+  })
+
+  it('every provider package\'s exit keys carry only `data` and `atMs` (the Codex package\'s too)', () => {
+    const codex = createCodexPackage({ hostHome: { env: {}, homeDir: h.root } }).session.exitKeys as ReadonlyArray<Record<string, unknown>>
+    expect(codex.map((k) => k.data)).toEqual(CODEX_EXIT_KEYS)
+    for (const pkg of [createClaudePackage().session.exitKeys, codex] as ReadonlyArray<ReadonlyArray<Record<string, unknown>>>) {
+      for (const k of pkg) expect(Object.keys(k).sort(), `the key ${JSON.stringify(k.data)}`).toEqual(['atMs', 'data'])
+    }
+  })
+
+  it('a Codex session is not given Enter, whatever its held screen shows, and its screen is not read', async () => {
+    registerCodex()
+    spawnPty(win, 'quit-codex', { cwd: project, provider: 'codex', codexOptions: { permissionsPreset: 'standard' }, codexLaunch: preparedLaunch() } as never)
+    vi.advanceTimersByTime(1000)
+    const held = hold(QUESTION)
+    expect(await typedAtAsync('quit-codex', [4999])).toEqual([CODEX_EXIT_KEYS])
+    expect(held.reads()).toBe(0)
+  })
+
+  it('a terminal tab is closed with nothing typed and its screen never read', async () => {
+    spawnPty(win, 'quit-tab', { shellOnly: true, cwd: project })
+    vi.advanceTimersByTime(1000)
+    const held = hold(QUESTION)
+    const pty = h.ptys[h.ptys.length - 1]
+    pty.writes.length = 0
+    void gracefulExitPty('quit-tab', 5000)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(pty.writes).toEqual([])
+    expect(pty.kills).toBe(1)
+    expect(held.reads()).toBe(0)
   })
 })

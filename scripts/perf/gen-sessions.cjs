@@ -18,7 +18,7 @@
 // fill (the beta.33 probes) prints the fill lines once, then rests at the prompt as idle does.
 // --load writes the fake CLIs' load knobs into the same file (read by each CLI when it starts, so
 // before the app starts): a spec of key=value pairs, e.g. status=2,chunks=30,profile-mb=2.5,
-// profile-every=10,fill=10000 (parseLoadSpec; fake-mode.js says what each does), with the staging
+// profile-every=10,fill=10000,hooks=2 (parseLoadSpec; fake-mode.js says what each does), with the staging
 // root as the only folder a CLI may rewrite its profile's .claude.json in. --load off removes them.
 // --off switches one service off in the staging settings (Tokenomics, session logging or the hooks
 // gateway) for an ablation run; none switches all three on.
@@ -33,7 +33,7 @@ const crypto = require('crypto')
 const S = require(path.join(__dirname, '..', 'readme-shots', 'stage', 'stage-root.js'))
 
 const OFF_SETTING = Object.freeze({ tokenomics: 'tokenomicsEnabled', logging: 'loggingEnabled', hooks: 'hooksEnabled' })
-const MODES = Object.freeze(['idle', 'busy', 'fill'])
+const MODES = Object.freeze(['idle', 'busy', 'fill', 'busy-nohooks'])
 const MAX_SESSIONS = 60
 const FAKE_MODE = require(path.join(__dirname, '..', 'readme-shots', 'stage', 'fake-mode.js'))
 /** The --load spec's keys: the knob each sets in fake-stage.json's `load`, and how a value is turned into it. */
@@ -43,6 +43,7 @@ const LOAD_KEYS = Object.freeze({
   'profile-mb': ['profileJsonBytes', (v) => Math.round(v * 1024 * 1024)],
   'profile-every': ['profileJsonEverySec', (v) => v],
   fill: ['fillLines', (v) => v],
+  hooks: ['hooksPerSec', (v) => v],
 })
 
 /**
@@ -134,7 +135,7 @@ function generate(argv, stage) {
   const say = (s) => { said.push(s); console.log(s) }
 
   const mode = opt('--mode')
-  if (mode !== undefined && !MODES.includes(mode)) throw new S.StageRefusal(`--mode is idle or busy (or fill), not ${mode}`)
+  if (mode !== undefined && !MODES.includes(mode)) throw new S.StageRefusal(`--mode is idle or busy (or fill, or busy-nohooks: busy with no hook event sent), not ${mode}`)
   const loadArg = opt('--load')
   let load
   if (loadArg !== undefined && loadArg !== 'off') { try { load = parseLoadSpec(loadArg, stage.ROOT) } catch (e) { throw new S.StageRefusal(e.message) } }

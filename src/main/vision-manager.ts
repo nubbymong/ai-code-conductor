@@ -29,13 +29,13 @@ import { getBrowserPaths } from './browser-paths'
 import { bundledHelperPath, checkedHelperCopySync, instanceRecordPath } from './session-helper/install'
 import { atomicWriteFileSync } from './atomic-write'
 import {
-  VisionPortHeldError, scanAppVisionBrowsers, factsOfPid, endVerified, endOwnChild, endOwnChildSync,
+  VisionPortHeldError, VisionStartCancelledError, scanAppVisionBrowsers, factsOfPid, endVerified, endOwnChild, endOwnChildSync,
   endStartedBrowser, endStartedBrowserSync, endThroughHelper,
   defaultOwnerPorts, type EndResult, type OwnerPorts, type OwnChild, type ProcessFacts, type ProfileLockState,
 } from './vision-browser-owner'
 import type { GlobalVisionConfig } from '../shared/types'
 
-export { VisionPortHeldError }
+export { VisionPortHeldError, VisionStartCancelledError }
 
 // chrome-remote-interface (lazy require so a missing optional dep never crashes
 // boot). Test seam: _setCdpForTest injects a fake so the router logic is unit-
@@ -578,15 +578,32 @@ export async function startGlobalVision(
   getWindow: () => BrowserWindow | null,
 ): Promise<void> {
   if (globalManager) await stopGlobalVision()
+  const stops = stopGeneration
   globalConfig = config
   const manager = new VisionManager(config.debugPort, config.browser)
   await manager.start(getWindow)
+  if (stopGeneration !== stops) {
+    // A Stop, the Vision switch turned off or the quit's end came while the manager
+    // was starting. That stop found no manager (it is assigned below), so it could
+    // not stop this one: it is stopped here, with its heartbeat timer and its CDP
+    // socket, and not kept, with the config the stop cleared left as it is.
+    logInfo('[vision] A stop came while vision was starting; the manager is stopped and not kept')
+    await manager.stop().catch(() => { /* best-effort */ })
+    return
+  }
   globalManager = manager
   cleanupLegacyVisionMarkers()
   logInfo(`[vision] Global vision started: CDP port ${config.debugPort}, MCP port ${getConductorMcpPort()}`)
 }
 
 export async function stopGlobalVision(): Promise<void> {
+  // First, before any await: a browser start still making ready is overtaken.
+  // The number this Stop took is the line between what it ends and what it
+  // leaves: a browser made by a start that began before it, which it ends
+  // below, and one made by a start that began after it, which it never does
+  // (a Start browser pressed while the manager is still stopping).
+  const stop = ++startGeneration
+  stopGeneration++
   if (globalManager) {
     await globalManager.stop()
     globalManager = null
@@ -595,7 +612,7 @@ export async function stopGlobalVision(): Promise<void> {
   globalConfig = null
   // Deterministic teardown of the headless browser CCC spawned, so it never
   // survives stop/app-quit (called from before-quit's stopGlobalVision()).
-  await endSpawnedBrowserAtStop()
+  await endSpawnedBrowserAtStop(stop)
 }
 
 /** Tear down a session's pinned browser target/context (called on PTY exit). */
@@ -666,6 +683,8 @@ interface ChildBrowser {
   kind: 'child'
   child: OwnChild
   pid: number
+  /** The number of the start that made it (startGeneration). */
+  start: number
 }
 /** A browser the session helper started, or the one found in its place
  *  (trackBrowserInItsPlace). */
@@ -675,9 +694,52 @@ interface StartedBrowser {
   /** Its creation time as vision-browser-owner reads one (ProcessFacts.created):
    *  the one the helper reported, or the one the scan by profile read. */
   created: string
+  /** The number of the start that made it (startGeneration); the browser found
+   *  in its place has the number of the one it took the place of. */
+  start: number
 }
 type TrackedBrowser = ChildBrowser | StartedBrowser
 let spawnedBrowser: TrackedBrowser | null = null
+
+/** Whether a browser start is still wanted. A start takes the next number when
+ *  it begins (launchBrowser) and is overtaken once the counter has moved on
+ *  from it: a newer start takes the next number, and every stop (stopGlobalVision:
+ *  Stop, the Vision switch turned off, the quit) and the quit's own end
+ *  (killSpawnedBrowser) moves it on. A start checks after each of its awaits,
+ *  because until it has recorded its browser there is nothing for a stop to
+ *  end: one that is overtaken starts nothing, or ends the one browser it has
+ *  started, and says so with VisionStartCancelledError. */
+let startGeneration = 0
+
+/** How many browser starts are running now (launchBrowser, until it ends
+ *  however it ends). The heartbeat's relaunch (maybeAutoRelaunchBrowser) does
+ *  not begin while one is: Start browser clears the relaunch cooldown, so a
+ *  tick of the heartbeat during that start would otherwise begin a relaunch
+ *  at once, take a newer number, and cancel the user's own start. */
+let startsRunning = 0
+
+/** Moves on at every stop (stopGlobalVision, killSpawnedBrowser) and at no
+ *  start, unlike startGeneration: startGlobalVision compares it after
+ *  manager.start, since a stop that comes meanwhile cannot see a manager that is
+ *  not assigned yet. A browser start that begins meanwhile (the heartbeat's
+ *  relaunch, Start browser) must not read as a stop. */
+let stopGeneration = 0
+
+/** Set once the app has begun to quit (refuseVisionStartsAtQuit): no browser
+ *  start begins from then on. The boot's timers (index.ts startVisionOnce,
+ *  1.5 s after the window loads and an 8 s fallback) can fire after the quit's
+ *  end has run; a start then takes a number above the quit's, nothing
+ *  overtakes it, and it would start a browser nothing ends. */
+let quitting = false
+
+/** Called first by the quit (index.ts quitTeardown), before it stops vision and
+ *  ends the browser, and by the exits that skip it (hard-exit.ts), before they
+ *  end the browser: no start begins after it. The app is on its way out, so
+ *  nothing sets it back. */
+export function refuseVisionStartsAtQuit(): void { quitting = true }
+
+/** Test seam: the flag outlives a test file otherwise. */
+export function _resetVisionQuitForTest(): void { quitting = false }
 
 /** The check for a browser in the place of one that exited at its start
  *  (trackBrowserInItsPlace), while it runs: the browser it is for, and its
@@ -741,6 +803,10 @@ export function maybeAutoRelaunchBrowser(debugPort: number): boolean {
   const cfg = globalConfig
   if (!cfg || cfg.debugPort !== debugPort) return false
   if (relaunchDisabled) return false
+  // A start is still making ready (the user's Start browser, or an earlier
+  // relaunch): the tick that finds the browser not answering yet is not a
+  // reason to start another, which would cancel it. The next tick looks again.
+  if (startsRunning > 0) return false
   const now = Date.now()
   if (now - lastAutoRelaunchAt < relaunchBackoffMs()) return false
   lastAutoRelaunchAt = now
@@ -752,9 +818,13 @@ export function maybeAutoRelaunchBrowser(debugPort: number): boolean {
   }
   logInfo(`[vision] Browser gone on port ${debugPort} — auto-relaunching (attempt ${relaunchAttempts}/${MAX_RELAUNCH_ATTEMPTS})`)
   // launchBrowser is async (it awaits the previous-browser kill); fire-and-forget
-  // from the heartbeat — a launch error just means the next tick retries.
+  // from the heartbeat — a launch error just means the next tick retries. A
+  // relaunch a Stop or a quit overtakes (VisionStartCancelledError) started
+  // nothing, and the next tick finds vision stopped.
   void launchBrowser(cfg.browser, cfg.debugPort, cfg.url, cfg.headless !== false)
-    .catch((err) => logInfo(`[vision] Auto-relaunch failed (heartbeat will retry): ${(err as Error)?.message ?? err}`))
+    .catch((err) => logInfo(err instanceof VisionStartCancelledError
+      ? `[vision] Auto-relaunch cancelled: ${err.message}`
+      : `[vision] Auto-relaunch failed (heartbeat will retry): ${(err as Error)?.message ?? err}`))
   return true
 }
 
@@ -818,7 +888,7 @@ function isPortListening(port: number, timeoutMs = 300): Promise<boolean> {
  *  is ended by its recorded pid and creation time, through the helper's end
  *  mode alone (endRecordedVisionBrowser); the scan by profile is the second
  *  step, for what was not recorded. */
-async function freeDebugPort(debugPort: number, tmpDir: string): Promise<void> {
+async function freeDebugPort(debugPort: number, tmpDir: string, stillWanted: () => boolean = () => true): Promise<void> {
   await endRecordedVisionBrowser()
   const ports = ownerPorts()
   const profileDirs = visionProfileDirs(debugPort, tmpDir)
@@ -836,6 +906,9 @@ async function freeDebugPort(debugPort: number, tmpDir: string): Promise<void> {
   const deadline = Date.now() + PORT_FREE_WAIT_MS
   let leftoversRunning = leftovers.length > 0
   for (let polls = 0; ; polls++) {
+    // A start overtaken while it waits ends here, with the cancel, not after the
+    // wait with a port held by the browser of the start that overtook it.
+    if (!stillWanted()) throw startOvertaken('while the debug port was freed')
     const portHeld = await isPortListening(debugPort)
     if (leftoversRunning) leftoversRunning = await anyStillRunning(leftovers, ports)
     const lockHeld = (leftovers.length > 0 || !answered) && locks().some((s) => s === 'held' || (!answered && s === 'unknown'))
@@ -950,11 +1023,16 @@ async function endTrackedStartedBrowser(t: StartedBrowser): Promise<EndResult> {
  *  gone and stop tracking it, the look would then do nothing, and the
  *  browser in its place would run on untracked. One whose pid still runs is
  *  ended as before, and its look still comes at its time. */
-async function endSpawnedBrowserAtStop(): Promise<void> {
+async function endSpawnedBrowserAtStop(stop: number): Promise<void> {
   const first = spawnedBrowser
-  if (!first) return
+  // A browser made by a start that began after this Stop (a number above its
+  // own) is wanted: it is left, whatever the Stop's own manager was doing.
+  if (!first || first.start > stop) return
   if (first.kind === 'child') {
-    killSpawnedBrowser()
+    // As at quit, but with no move of the counter (killSpawnedBrowser moves it):
+    // no start that began after this Stop is cancelled by the end of this one.
+    spawnedBrowser = null
+    if (endOwnChildSync(first.child, ownerPorts())) logInfo(`[vision] Ended the app-started browser (pid ${first.pid})`)
     return
   }
   const look = pendingLook
@@ -995,6 +1073,9 @@ async function endSpawnedBrowserAtStop(): Promise<void> {
  * Safe to call repeatedly; clears the tracked browser.
  */
 export function killSpawnedBrowser(): void {
+  // The quit's end: a browser start still making ready is overtaken too.
+  startGeneration++
+  stopGeneration++
   const t = spawnedBrowser
   spawnedBrowser = null
   if (!t) return
@@ -1100,7 +1181,7 @@ async function trackBrowserInItsPlace(t: StartedBrowser, debugPort: number, prof
   try { found = await scanAppVisionBrowsers(debugPort, profileDirs, ownerPorts()) } catch { found = null }
   if (spawnedBrowser !== t) return null
   if (found !== null && found.length === 1) {
-    const next: StartedBrowser = { kind: 'started', pid: found[0].pid, created: found[0].created }
+    const next: StartedBrowser = { kind: 'started', pid: found[0].pid, created: found[0].created, start: t.start }
     spawnedBrowser = next
     recordStartedBrowser(next)
     logInfo(`[vision] The vision browser that took its place (pid ${next.pid}) on port ${debugPort} is tracked instead, so a stop or a quit ends it`)
@@ -1403,7 +1484,65 @@ export function buildBrowserLaunchArgs(
   return args
 }
 
+/** The end of a start that a stop, a quit or a newer start has overtaken,
+ *  found after one of its awaits (startGeneration): it goes no further. */
+function startOvertaken(where: string): VisionStartCancelledError {
+  logInfo(`[vision] The browser start was overtaken ${where}; the browser is not started`)
+  return new VisionStartCancelledError()
+}
+
+/** A start that was overtaken after the session helper had started its
+ *  browser: end that one browser, and no other, by the pid and creation time
+ *  the helper reported (the same end a stop makes, endStartedBrowser).
+ *
+ *  It is recorded BEFORE the awaited end, so an exit in the middle of the end
+ *  (the quit that overtook the start) leaves the record that
+ *  endRecordedVisionBrowser reads at the next start-up, and a definite answer
+ *  removes it. One that cannot tell is tracked and recorded as any started
+ *  browser is, so the quit or the next start ends it. Both are left undone
+ *  when the browser of a NEWER start is tracked already (a start number above
+ *  this one's): that one is the wanted browser, and its record is the one that
+ *  stands. An older tracked browser (one whose own end could not tell either)
+ *  is replaced: one browser is tracked at a time, and the next launch's scan by
+ *  profile ends the other if it still runs. A definite answer removes this
+ *  browser's record and writes again the record of the browser still tracked,
+ *  which this one's record had replaced. Never throws. */
+async function endBrowserOfOvertakenStart(started: { pid: number; created: string }, mine: number): Promise<void> {
+  const browser: StartedBrowser = { kind: 'started', pid: started.pid, created: started.created, start: mine }
+  const newerTracked = (): boolean => spawnedBrowser !== null && spawnedBrowser.start > mine
+  if (!newerTracked()) recordStartedBrowser(browser)
+  const result = await endStartedBrowser(started, endHelperPath(), ownerPorts())
+  if (result.answer === 'unknown') {
+    logInfo(`[vision] Could not check the browser (pid ${started.pid}) whose start was overtaken, so it was not ended (${result.reason}); it is checked again at the next end`)
+    if (!newerTracked()) {
+      spawnedBrowser = browser
+      recordStartedBrowser(browser)
+    }
+    return
+  }
+  if (result.answer === 'ended') logInfo(`[vision] Ended the browser (pid ${started.pid}) whose start was overtaken`)
+  forgetStartedBrowser(browser)
+  // The record above was this browser's, written over the one of a tracked browser that is not newer; that browser is still tracked, and
+  // a quit whose own end cannot tell, or an exit, would leave nothing for the next start-up to end it by. Its record is written again.
+  if (spawnedBrowser?.kind === 'started') recordStartedBrowser(spawnedBrowser)
+}
+
+/** A browser start, from the line that takes its number to the line that ends it,
+ *  however it ends. The heartbeat's relaunch does not begin while one runs
+ *  (maybeAutoRelaunchBrowser), so it never overtakes a start that is still
+ *  making ready. */
 export async function launchBrowser(browser: 'chrome' | 'edge', debugPort: number, url?: string, headless: boolean = true): Promise<{ pid: number; command: string }> {
+  if (quitting) throw startOvertaken('after the app began to quit')
+  const mine = ++startGeneration
+  startsRunning++
+  try {
+    return await runStart(mine, browser, debugPort, url, headless)
+  } finally {
+    startsRunning--
+  }
+}
+
+async function runStart(mine: number, browser: 'chrome' | 'edge', debugPort: number, url: string | undefined, headless: boolean): Promise<{ pid: number; command: string }> {
   const tmpDir = process.env.TEMP || process.env.TMP || os.tmpdir()
   const profileDir = path.join(tmpDir, `${browser}-debug-${debugPort}`)
   // Relaunch path: end the previous app-started browser first (the app's own
@@ -1414,8 +1553,14 @@ export async function launchBrowser(browser: 'chrome' | 'edge', debugPort: numbe
   // by profile, identified) and wait for the port and the profile, or stop
   // with VisionPortHeldError when the port stays in use. Both are awaited, so
   // the port and profile lock are free before the spawn.
+  //
+  // A stop, a quit or a newer start can land at each of these awaits, before
+  // there is a browser of this start to end (startGeneration): each is
+  // checked after, and an overtaken start starts nothing.
   await killSpawnedBrowserForRelaunch()
-  await freeDebugPort(debugPort, tmpDir)
+  if (startGeneration !== mine) throw startOvertaken('while the previous browser was ended')
+  await freeDebugPort(debugPort, tmpDir, () => startGeneration === mine)
+  if (startGeneration !== mine) throw startOvertaken('while the debug port was freed')
 
   const other: 'chrome' | 'edge' = browser === 'edge' ? 'chrome' : 'edge'
   // Bare-name PATH fallback when no candidate path exists. On Linux the
@@ -1438,8 +1583,14 @@ export async function launchBrowser(browser: 'chrome' | 'edge', debugPort: numbe
   // Windows: through the session helper when it can, so the browser keeps
   // none of the app's handles; it is then tracked by pid and creation time.
   const started = await startThroughHelper(executable, args, headless)
+  if (startGeneration !== mine) {
+    // The helper may have started the browser already, with nothing yet
+    // tracking it: end that one.
+    if (started) await endBrowserOfOvertakenStart(started, mine)
+    throw startOvertaken('while the session helper started the browser')
+  }
   if (started) {
-    const tracked: StartedBrowser = { kind: 'started', pid: started.pid, created: started.created }
+    const tracked: StartedBrowser = { kind: 'started', pid: started.pid, created: started.created, start: mine }
     spawnedBrowser = tracked
     recordStartedBrowser(tracked)
     logInfo(`[vision] The session helper started the vision browser (pid ${started.pid})`)
@@ -1451,6 +1602,12 @@ export async function launchBrowser(browser: 'chrome' | 'edge', debugPort: numbe
     logInfo(`[vision] Browser launch failed; vision disabled (non-fatal): ${err instanceof Error ? err.message : String(err)}`)
   })
   const spawnedPid = child.pid
+  // The pid it was started with, as the helper's start says its own: a reading
+  // of the programs left after the app (an e2e app that crashed) ties a
+  // browser, or the one it handed over to, to this start. Worded apart from the
+  // helper's start and end decisions ("started directly", "session helper"),
+  // which a reader of those decisions counts.
+  if (spawnedPid) logInfo(`[vision] The app spawned the vision browser (pid ${spawnedPid})`)
   // Say when the browser ends and how: a browser that ends at once (another
   // one holds its profile) reads differently from one that keeps running.
   child.once('exit', (code, signal) => {
@@ -1461,6 +1618,6 @@ export async function launchBrowser(browser: 'chrome' | 'edge', debugPort: numbe
   // the app's own detached child, so the app ends it at stop/quit and before a
   // relaunch, by its pid while its exit has not been observed. (A browser the
   // USER opened themselves never comes through here, so it is never tracked.)
-  if (spawnedPid) spawnedBrowser = { kind: 'child', child, pid: spawnedPid }
+  if (spawnedPid) spawnedBrowser = { kind: 'child', child, pid: spawnedPid, start: mine }
   return { pid: child.pid || 0, command }
 }

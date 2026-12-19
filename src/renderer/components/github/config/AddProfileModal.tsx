@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useGitHubStore } from '../../../stores/githubStore'
 import { trackUsage } from '../../../stores/tipsStore'
 import { useFocusTrap } from '../../../hooks/useFocusTrap'
-import { PortalOnScreen } from '../../../stores/paneOcclusionStore'
+import { PortalOnScreen, usePageKeep } from '../../../stores/paneOcclusionStore'
 import {
   DialogOverlay,
   DialogPanel,
@@ -43,6 +43,11 @@ export default function AddProfileModal({ onClose }: Props) {
   const [patRepos, setPatRepos] = useState('')
   const [patError, setPatError] = useState<string | null>(null)
   const [patSaving, setPatSaving] = useState(false)
+  // A token, a label or repos typed, a save under way, or a sign-in that is being
+  // asked for (the code has not come yet), is unfinished work: its page is pinned,
+  // not closed, when another page opens. (A device sign-in that has its code is
+  // the card's own, OAuthDeviceFlow.)
+  usePageKeep(patToken !== '' || patLabel !== '' || patRepos !== '' || patSaving || starting)
 
   const dialogRef = useRef<HTMLDivElement | null>(null)
 

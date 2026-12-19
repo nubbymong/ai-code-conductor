@@ -1,8 +1,9 @@
 /**
  * [host] Where the performance harness may run and what it may touch
  * (scripts/perf/lib/guard.cjs, and the README staging helpers it relies on):
- * only the Windows test VM, with the opt-in set, never a desktop that sets
- * it; only the app launch.js started, holding both debug ports; a results
+ * only the Windows test VM or a GitHub-hosted Windows runner, with the opt-in
+ * set, never a desktop that sets it (or sets GITHUB_ACTIONS beside it); only
+ * the app launch.js started, holding both debug ports; a results
  * folder inside the staging root; a port check that failed read as busy,
  * never as free; and launch.js's stop treating "part of the tree had already
  * ended" as the success it is, while an app still running stays a failure.
@@ -12,13 +13,18 @@
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'
 import { join, resolve } from 'path'
+import { readFileSync } from 'fs'
 
 const PERF = resolve(__dirname, '..', '..', '..', 'scripts', 'perf')
 const STAGE_DIR = resolve(PERF, '..', 'readme-shots', 'stage')
 type FakeExec = (cmd: string, args: string[]) => string
 const G = createRequire(join(PERF, 'lib', 'guard.cjs'))('./guard.cjs') as {
   testVmRefusal: (o: { platform: string; env: Record<string, string | undefined>; model?: string; manufacturer?: string }) => string | null
+  hostedRunner: (env: Record<string, string | undefined> | undefined) => boolean
+  hostedRunnerRefusal: (o: { platform: string; env: Record<string, string | undefined> | undefined }) => string | null
+  machineKind: (o: { env: Record<string, string | undefined>; model?: string; manufacturer?: string; processor?: string | null }) => { kind: string; model: string | null; manufacturer: string | null; processor?: string }
   machineModel: (exec: (cmd: string, args: string[]) => string) => { model?: string; manufacturer?: string }
+  processorName: (exec: (cmd: string, args: string[]) => string) => string | null
   checkStagedApp: (S: unknown, rec: Record<string, unknown>, ports: number[], deps?: { platform: string; exec: FakeExec }) => unknown
   resultsDir: (S: unknown, stage: { ROOT: string }, given: string | null, stamp: string) => string
 }
@@ -44,6 +50,68 @@ describe('only on the Windows test VM, and only when asked to there', () => {
   it("reads the machine's model, and nothing when it cannot", () => {
     expect(G.machineModel(() => 'Virtual Machine|Microsoft Corporation\r\n')).toEqual({ model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' })
     expect(G.machineModel(() => { throw new Error('no powershell') })).toEqual({})
+  })
+})
+
+describe('a GitHub-hosted Windows runner may run it, beside the test VM', () => {
+  const RUNNER = { CCC_PERF_TEST_VM: '1', GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }
+  it('runs on a GitHub-hosted Windows runner with the opt-in, whatever its model says', () => {
+    expect(G.testVmRefusal({ platform: 'win32', env: RUNNER })).toBeNull()
+    expect(G.testVmRefusal({ platform: 'win32', env: RUNNER, model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' })).toBeNull()
+    expect(G.hostedRunner(RUNNER)).toBe(true)
+  })
+  it.each([
+    ['a runner without the opt-in', { platform: 'win32', env: { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' } }, /CCC_PERF_TEST_VM=1 is not set/],
+    ['a runner whose opt-in is not 1', { platform: 'win32', env: { ...RUNNER, CCC_PERF_TEST_VM: 'true' } }, /CCC_PERF_TEST_VM=1 is not set/],
+    ['a self-hosted runner', { platform: 'win32', env: { ...RUNNER, RUNNER_ENVIRONMENT: 'self-hosted' }, model: 'Precision 7960 Tower', manufacturer: 'Dell Inc.' }, /not a Hyper-V virtual machine/],
+    ['a desktop that sets GITHUB_ACTIONS and the opt-in, but not RUNNER_ENVIRONMENT', { platform: 'win32', env: { CCC_PERF_TEST_VM: '1', GITHUB_ACTIONS: 'true' }, model: 'Precision 7960 Tower', manufacturer: 'Dell Inc.' }, /not a Hyper-V virtual machine/],
+    ['a desktop that sets RUNNER_ENVIRONMENT but is not in Actions', { platform: 'win32', env: { CCC_PERF_TEST_VM: '1', RUNNER_ENVIRONMENT: 'github-hosted' }, model: 'Precision 7960 Tower', manufacturer: 'Dell Inc.' }, /not a Hyper-V virtual machine/],
+    ['GITHUB_ACTIONS set to something other than true', { platform: 'win32', env: { ...RUNNER, GITHUB_ACTIONS: 'false' }, model: 'Precision 7960 Tower', manufacturer: 'Dell Inc.' }, /not a Hyper-V virtual machine/],
+    ['a Linux runner', { platform: 'linux', env: RUNNER }, /only on the Windows test VM/],
+    ['a macOS runner', { platform: 'darwin', env: RUNNER }, /only on the Windows test VM/],
+  ])('refuses %s', (_name, o, message) => {
+    expect(G.testVmRefusal(o as Parameters<typeof G.testVmRefusal>[0])).toMatch(message as RegExp)
+  })
+  // ci-measure.cjs install and measure change this machine for good (an installer runs, silently, for this user):
+  // they ask this before anything is hashed, run or restored.
+  it('lets a step that installs or starts a build run only on a GitHub-hosted Windows runner', () => {
+    expect(G.hostedRunnerRefusal({ platform: 'win32', env: RUNNER })).toBeNull()
+  })
+  it.each([
+    ['a desktop', { platform: 'win32', env: {} }],
+    ['a desktop with the opt-in only', { platform: 'win32', env: { CCC_PERF_TEST_VM: '1' } }],
+    ['a desktop that sets GITHUB_ACTIONS only', { platform: 'win32', env: { GITHUB_ACTIONS: 'true' } }],
+    ['a desktop that sets RUNNER_ENVIRONMENT only', { platform: 'win32', env: { RUNNER_ENVIRONMENT: 'github-hosted' } }],
+    ['a self-hosted runner', { platform: 'win32', env: { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'self-hosted' } }],
+    ['the test VM, which has no business installing builds', { platform: 'win32', env: { CCC_PERF_TEST_VM: '1' } }],
+    ['a Linux runner', { platform: 'linux', env: RUNNER }],
+    ['no environment at all', { platform: 'win32', env: undefined }],
+  ])('refuses %s', (_name, o) => {
+    expect(G.hostedRunnerRefusal(o as Parameters<typeof G.hostedRunnerRefusal>[0])).toMatch(/GitHub-hosted Windows runner/)
+  })
+  it('says which kind of machine it was, for the report', () => {
+    expect(G.machineKind({ env: RUNNER, model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' })).toEqual({ kind: 'GitHub-hosted runner', model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' })
+    expect(G.machineKind({ env: { CCC_PERF_TEST_VM: '1' }, model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' })).toEqual({ kind: 'Hyper-V test VM', model: 'Virtual Machine', manufacturer: 'Microsoft Corporation' })
+    expect(G.machineKind({ env: {} })).toEqual({ kind: 'unknown', model: null, manufacturer: null })
+    // A desktop that set one half of the pair reads as what it is.
+    expect(G.machineKind({ env: { GITHUB_ACTIONS: 'true' }, model: 'Precision 7960 Tower', manufacturer: 'Dell Inc.' }).kind).toBe('unknown')
+  })
+
+  // The processor is named in the run record, so a table can say when two builds were measured on different ones (the same
+  // build has read up to 30 % apart between dispatches, even at the same clock, and a runner is drawn for each leg).
+  it("names the processor beside the kind of machine, when it was read, and leaves the field out when it was not", () => {
+    expect(G.machineKind({ env: RUNNER, model: 'Virtual Machine', manufacturer: 'Microsoft Corporation', processor: 'AMD EPYC 7763 64-Core Processor' })).toEqual({ kind: 'GitHub-hosted runner', model: 'Virtual Machine', manufacturer: 'Microsoft Corporation', processor: 'AMD EPYC 7763 64-Core Processor' })
+    expect(G.machineKind({ env: RUNNER, processor: null })).not.toHaveProperty('processor')
+    expect(G.processorName(() => 'AMD EPYC 7763 64-Core Processor  \r\n')).toBe('AMD EPYC 7763 64-Core Processor')
+    expect(G.processorName(() => '')).toBeNull()
+    expect(G.processorName(() => { throw new Error('no powershell') })).toBeNull()
+  })
+
+  it("has the sampler's header name the processor too, so a results folder says what it ran on even without the run record", () => {
+    const ps1 = readFileSync(join(PERF, 'sample-processes.ps1'), 'utf8')
+    expect(ps1).toMatch(/Win32_Processor/)
+    expect(ps1).toMatch(/cpuName\s*=/)
+    expect(readFileSync(join(PERF, 'run-matrix.cjs'), 'utf8')).toMatch(/processor: ?G\.processorName\(|G\.processorName\(\)/)
   })
 })
 

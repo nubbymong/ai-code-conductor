@@ -96,9 +96,14 @@ export { HELPER_HOOK_TIMEOUT_SECS, concatHookMaps, helperHookCommand, helperStat
  * permission: it always exits 0 and prints nothing, as the gateway answered
  * every PreToolUse `{}` at once. Null when the command cannot be given safely
  * (helperHookCommand).
+ *
+ * 2.1.3-beta.40 (OPT40 PR 8): `claudeVersion`, the Claude Code version this
+ * tab will run, when it is known and at least HOOK_ARGS_MIN_CLAUDE, has each
+ * entry start the helper itself, from a program and its arguments, with no
+ * shell; null, absent or older: the command string, as before.
  */
-export function buildHelperHooksBlock(target: HelperHookTarget): Record<string, unknown[]> | null {
-  return helperHooksBlockFor(target, MVP_EVENTS)
+export function buildHelperHooksBlock(target: HelperHookTarget, claudeVersion?: string | null): Record<string, unknown[]> | null {
+  return helperHooksBlockFor(target, MVP_EVENTS, claudeVersion)
 }
 
 /** What switchHooksToHelper did. */
@@ -155,13 +160,16 @@ function gatewayHooksIn(hooks: Record<string, unknown[]>, sessionId: string): { 
  * own again, in place (every other hook as the file holds it then), and is
  * true once the file holds them. The gateway's token stays in its closure,
  * never in a log line.
+ *
+ * 2.1.3-beta.40 (OPT40 PR 8): `claudeVersion` is the Claude Code version this
+ * tab will run (buildHelperHooksBlock), null or absent when it is not known.
  */
-export function switchHooksToHelper(a: { settingsPath: string; sessionId: string; target: HelperHookTarget; onSwitched?: (back: () => boolean) => void }): HelperHooksResult {
+export function switchHooksToHelper(a: { settingsPath: string; sessionId: string; target: HelperHookTarget; claudeVersion?: string | null; onSwitched?: (back: () => boolean) => void }): HelperHooksResult {
   const settings = readJsonSafe(a.settingsPath)
   const hooks = hooksOf(settings)
   const gw = gatewayHooksIn(hooks, a.sessionId)
   if (!gw) return 'no-gateway-hooks'
-  const helper = buildHelperHooksBlock(a.target)
+  const helper = buildHelperHooksBlock(a.target, a.claudeVersion)
   if (!helper) return 'unsafe-path'
   const own = buildHooksBlock(a.sessionId, gw.port, gw.secret)
   // The app's hooks last, as injectHooks puts them.

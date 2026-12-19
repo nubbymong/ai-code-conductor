@@ -11,7 +11,8 @@ import { getResourcesDirectory } from './ipc/setup-handlers'
 import { dropKept, keepText, keptText, type KeptIo } from './config-kept'
 import { readTextOffThread } from './config-read-offthread'
 import { logInfo, logError, logWarn } from './debug-logger'
-import { atomicWriteSecure, mkdirSecure, hardenCredentialDir, hardenCredentialFile } from './account-profiles'
+import { atomicWriteSecure, mkdirSecure, hardenCredentialDir, hardenCredentialDirForWrite, hardenCredentialDirOffThread, hardenCredentialFile } from './account-profiles'
+import { configSaves } from './config-saves'
 
 // All config file names
 const CONFIG_FILES = {
@@ -148,8 +149,37 @@ export function ensureConfigDir(): void {
   // 0700 on POSIX. Re-asserted on EVERY call, not only on create, because
   // existing installs were made at the umask default (0755 observed) and would
   // otherwise stay world-readable forever after an upgrade.
-  hardenCredentialDir(dir)
+  // On Windows a folder this run has proven owner-only is proved again beside
+  // the write from the 8th minute, and past the ten it is the same folder
+  // still: the write goes on and the proof is made beside it, so a write no
+  // longer WAITS for icacls once the folder has been proven. The program's
+  // start is still made on this thread, a few milliseconds (see
+  // hardenCredentialDirOffThread). A folder never proven in this run, or
+  // another one at the path, is hardened here first, as it always was
+  // (hardenCredentialDirForWrite).
+  hardenCredentialDirForWrite(dir)
   if (!existed) logInfo(`[config-manager] Created CONFIG directory: ${dir}`)
+}
+
+/**
+ * At the app's start, once, after the daily snapshot: CONFIG is proved
+ * owner-only beside the start, not waited for (the wait for icacls is off the
+ * main thread; the start of the program is on it), so the first config write
+ * after the window is up finds the folder proven and waits for no icacls
+ * (ensureConfigDir, hardenCredentialDirForWrite). A write that comes before the
+ * proof ends hardens the folder itself, as it always did; nothing waits and no
+ * start step moves. A CONFIG folder that is not there yet (the first run before
+ * setup) is left to its first write. The daily snapshot's own folders (CONFIG's
+ * _backups and the day's folder) are made and hardened by snapshotConfig itself,
+ * once a day, before any window exists. Never throws.
+ */
+export function proveConfigDirOffThread(): void {
+  try {
+    const dir = getConfigDir()
+    // Looked for off the thread too: a stat of a drive that does not answer
+    // would hold the start where the proof is meant not to.
+    void statAsync(dir).then(() => hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })).catch(() => false)
+  } catch { /* the first write hardens it itself */ }
 }
 
 // ── Daily safety-net backups ──
@@ -260,8 +290,14 @@ function pruneOldBackups(backupRoot: string): void {
  * change made outside the app (until something reads again after a check has run:
  * config-kept.ts (d) says how far behind, and that there is no bound when nothing
  * reads) is fine.
+ *
+ * 'configs' (FRZ40 pull request 2, about 51 reads an hour): configs.json has ONE writer,
+ * writeConfig (the renderer saves it through config:save, the migrations through writeConfig;
+ * tests/unit/main/kept-stores.test.ts checks that no other file of src/main names it as a
+ * string), and the save guard that compares the new list with the saved one reads it with
+ * `fresh` (ipc/config-handlers.ts).
  */
-const KEPT_CONFIG_KEYS: ReadonlySet<ConfigKey> = new Set<ConfigKey>(['settings'])
+const KEPT_CONFIG_KEYS: ReadonlySet<ConfigKey> = new Set<ConfigKey>(['settings', 'configs'])
 
 /**
  * What the check of a kept file asks of the file system: asynchronous calls only,
@@ -299,6 +335,11 @@ export function readConfig<T = unknown>(key: ConfigKey, opts: { fresh?: boolean 
     return null
   }
   const filePath = join(getConfigDir(), fileName)
+  // A save waiting for the file thread is the newest text there is (writeConfigOffThread).
+  const waiting = configSaves.answer(filePath)
+  if (waiting !== null) {
+    try { return JSON.parse(waiting) as T } catch { /* what was asked to be saved always parses; read the file */ }
+  }
   const inMemory = KEPT_CONFIG_KEYS.has(key)
   if (inMemory && !opts.fresh) {
     const text = keptText(key, filePath, keptIo)
@@ -354,6 +395,13 @@ export interface CheckedRead<T> {
  * An unregistered key is `failed`, not `absent`: `writeConfig` already refuses
  * one, so answering "absent" would invite a caller to build an empty store for
  * a key it can never persist.
+ *
+ * `kept` (FRZ40, 2.1.3-beta.40): a caller that needs the value and the outcome
+ * but not a look at the file itself asks for the kept text, as readConfig does:
+ * no file call, outcome 'ok', a fresh parse each time. Only a key in
+ * KEPT_CONFIG_KEYS has one; with nothing kept it reads the file as it always did
+ * and keeps a good read. A caller that must SEE the file (persist-latch's
+ * recovery read, the renderer's bulk load) does not pass it.
  */
 /**
  * Is the volume the config store lives on actually there?
@@ -374,7 +422,7 @@ function configRootReachable(): boolean {
 
 export function readConfigChecked<T = unknown>(
   key: ConfigKey,
-  opts: { quarantineUnparseable?: boolean } = {},
+  opts: { quarantineUnparseable?: boolean; kept?: boolean } = {},
 ): CheckedRead<T> {
   const quarantine = opts.quarantineUnparseable !== false
   const fileName = CONFIG_FILES[key]
@@ -387,6 +435,29 @@ export function readConfigChecked<T = unknown>(
     return { value: null, outcome: 'failed' }
   }
   const filePath = join(getConfigDir(), fileName)
+  // A save waiting for the file thread is the newest text there is (writeConfigOffThread).
+  const waiting = configSaves.answer(filePath)
+  if (waiting !== null) {
+    try { return { value: JSON.parse(waiting) as T, outcome: 'ok' } } catch { /* what was asked to be saved always parses; read the file */ }
+  }
+  // FRZ40: a caller that only needs the value, and not a look at the file itself, asks for
+  // the kept text ({ kept: true }): answered with no file call, outcome 'ok', a fresh parse
+  // (config-kept.ts rule f). Only a key in KEPT_CONFIG_KEYS has one; anything else reads the
+  // file as before. With nothing kept (a first read, another folder, a file found gone) it
+  // reads the file as it always did, and a good read is kept below.
+  const fromMemory = opts.kept === true && KEPT_CONFIG_KEYS.has(key)
+  if (fromMemory) {
+    const text = keptText(key, filePath, keptIo)
+    if (text !== null) {
+      try {
+        return { value: JSON.parse(text) as T, outcome: 'ok' }
+      } catch {
+        // Only text that parsed is ever kept; reaching here means that was not so for this
+        // one. Read the file as a first read does.
+        dropKept(key)
+      }
+    }
+  }
   let data: string
   try {
     // `existsSync` answers false for ANY stat error, not just ENOENT — a denied
@@ -421,7 +492,9 @@ export function readConfigChecked<T = unknown>(
     return { value: null, outcome: 'failed' }
   }
   try {
-    return { value: JSON.parse(data) as T, outcome: 'ok' }
+    const value = JSON.parse(data) as T
+    if (fromMemory) keepText(key, filePath, data, keptIo)
+    return { value, outcome: 'ok' }
   } catch (parseErr) {
     // Log unconditionally: the renderer bulk-load path passes
     // `quarantineUnparseable: false`, and it is the path that latches every
@@ -471,6 +544,13 @@ export function writeConfig(key: ConfigKey, data: unknown): boolean {
     return false
   }
   const filePath = join(getConfigDir(), fileName)
+  return writeConfigText(key, filePath, () => JSON.stringify(data, null, 2))
+}
+
+/** The write behind writeConfig, for a text already made or made here (the stringify is inside the
+ *  try, as it always was: a value that does not stringify answers false). Also the "today's path" of
+ *  writeConfigOffThread. */
+function writeConfigText(key: ConfigKey, filePath: string, makeText: () => string | undefined): boolean {
   try {
     // ensureConfigDir() is INSIDE the try on purpose: mkdirSecure throws when
     // CONFIG is a planted reparse point (correct -- we must never write the
@@ -486,8 +566,8 @@ export function writeConfig(key: ConfigKey, data: unknown): boolean {
     // creation. A plain writeFileSync into an existing inode silently keeps that
     // inode's permissions. Post-#233 this is a thin alias over the shared
     // atomicWriteFileSync, so it carries the wx/random-staging properties too.
-    const text = JSON.stringify(data, null, 2)
-    atomicWriteSecure(filePath, text, modeFor(key))
+    const text = makeText()
+    atomicWriteSecure(filePath, text as string, modeFor(key))
     // Settings from memory (b): the text just written replaces what is kept, here
     // and now, and only because the write above did not throw. A save followed at
     // once by a read (the watchdog's applySettings after the Settings page saves)
@@ -504,6 +584,39 @@ export function writeConfig(key: ConfigKey, data: unknown): boolean {
     logError(`[config-manager] Failed to write ${key}: ${err}`)
     return false
   }
+}
+
+/**
+ * writeConfig, with the save made on the file thread (FRZ40, 2.1.3-beta.40): for a file a TIMER
+ * writes, so the stage, the flush and the rename (and the check of the folder) do not wait for the
+ * drive on the main thread. offthread-save.ts says how: the newest text wins, one at a time, a
+ * read of the key answers the text meanwhile, a quit writes what waits, a folder that is not the
+ * one proved refuses the save and the next one takes today's path once, and the first save of the
+ * run (a folder not yet proved) is today's path itself.
+ *
+ * True when the text was written or handed to the thread; false for an unregistered key, a value
+ * that does not stringify, or a write on this thread that failed (as writeConfig answers).
+ */
+export function writeConfigOffThread(key: ConfigKey, data: unknown): boolean {
+  const fileName = CONFIG_FILES[key]
+  if (!fileName) {
+    logError(`[config-manager] Refusing to write unknown config key: ${String(key)}`)
+    return false
+  }
+  if (SECRET_CONFIG_KEYS.has(key)) return writeConfig(key, data) // a secret is never staged on another thread
+  const filePath = join(getConfigDir(), fileName)
+  let text: string | undefined
+  try { text = JSON.stringify(data, null, 2) } catch (err) {
+    logError(`[config-manager] Failed to write ${key}: ${err}`)
+    return false
+  }
+  if (typeof text !== 'string') return writeConfig(key, data)
+  return configSaves.save({
+    file: filePath,
+    text,
+    mode: modeFor(key) ?? 0o600,
+    now: () => writeConfigText(key, filePath, () => text),
+  })
 }
 
 /**

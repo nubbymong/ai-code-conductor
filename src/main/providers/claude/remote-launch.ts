@@ -131,15 +131,16 @@ export function claudeRemoteResume(o: Pick<RemoteLaunchOptions, 'conversation' |
 /** The CLI's arguments: the config's effort, model, permission mode and extra
  *  arguments, as the usual SSH launch line gives them, the tab's name
  *  (2.1.3-beta.34, lane NS: remoteSessionNameArgs, in the form a Windows
- *  machine's launch line takes when `windowsHost`), and on a reconnect the
+ *  machine's launch line takes for `program`, its Claude Code, when
+ *  `windowsHost`), and on a reconnect the
  *  conversation it carries on (claudeRemoteResume). Values are arguments (no
  *  shell parses them on the way). */
-export function claudeRemoteArgs(o: RemoteLaunchOptions, windowsHost = false): string[] {
+export function claudeRemoteArgs(o: RemoteLaunchOptions, windowsHost = false, program?: string): string[] {
   const args: string[] = []
   if (o.effortLevel) args.push('--effort', o.effortLevel)
   if (o.model) args.push('--model', o.model)
   if (o.permissionMode && o.permissionMode !== 'default') args.push('--permission-mode', o.permissionMode)
-  args.push(...remoteSessionNameArgs(o.sessionName, windowsHost))
+  args.push(...remoteSessionNameArgs(o.sessionName, windowsHost, program))
   args.push(...claudeRemoteResume(o))
   const extra = o.extraArgs?.trim()
   if (extra) args.push(...extra.split(/\s+/))
@@ -339,9 +340,8 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
 }
 
 /** The session's settings file: the host user's own settings (the `home`
- *  read, ~/.claude/settings.json) less mcpServers, as the usual SSH setup
- *  copies them into its session file (ssh-shim.ts generateRemoteSetupScript),
- *  then over them the status line, the helper's status mode, and the hooks,
+ *  read, ~/.claude/settings.json) less mcpServers (the usual SSH setup, deleted
+ *  in 2.1.3-beta.40, copied them the same way), then over them the status line, the helper's status mode, and the hooks,
  *  the host's own (in `reads`' order) then the helper's hook mode for the nine
  *  events, identical entries dropped. Claude Code reads some keys differently
  *  by source: a top-level effortLevel in the user's own settings is a
@@ -349,16 +349,21 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
  *  is the session's effort (2.1.3-beta.18 fix round, item 2: without the copy
  *  a helper tab ran at the model's default effort, today's SSH tab at the
  *  user's). Throws when the helper's path or store cannot be put in a command
- *  safely: the tab then takes the usual SSH path. `account` (2.1.3-beta.20
+ *  safely: the tab then starts nothing and says why. `claudeVersion`
+ *  (2.1.3-beta.40, OPT40 PR 8): the host's Claude Code version as its record
+ *  says it (never a question to the host), null or absent when it does not:
+ *  at HOOK_ARGS_MIN_CLAUDE or later the nine hook entries start the helper from a program
+ *  and its arguments with no shell (helperHookEntry), otherwise the command
+ *  string; the status line is the command string either way. `account` (2.1.3-beta.20
  *  section 3.1.7): the tab runs in an account's own folder, so the user's
  *  settings are its sanitised copy (claudeAccountSettingsText), as that
  *  folder's settings.json is: a --settings file must not carry back what the
  *  copy leaves out. */
-export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readonly RemoteHostFile[], account = false): Record<string, unknown> {
+export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readonly RemoteHostFile[], account = false, claudeVersion?: string | null): Record<string, unknown> {
   const target = { helperPath: helper.helperPath, store: helper.store, sid: helper.sid, launcher: claudeRemoteHookLauncher(helper) }
   const statusCommand = helperStatusCommand(target)
   // The nine events the app takes, as buildHelperHooksBlock gives a held session on this computer.
-  const own = helperHooksBlockFor(target, HELPER_HOOK_KINDS)
+  const own = helperHooksBlockFor(target, HELPER_HOOK_KINDS, claudeVersion)
   if (statusCommand === null || own === null) throw new Error('the session helper\'s path on the host cannot be put in a status line or hook command safely')
   // Only the settings files' hooks (2.1.3-beta.21: the keybindings read is no settings file).
   const settingsReads = reads.filter((r) => CLAUDE_HOST_READS.some((s) => s.from === r.from && s.path === r.path))
@@ -368,6 +373,15 @@ export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readon
   const user = { ...settingsOfText(userText) }
   delete user.mcpServers
   return { ...user, statusLine: { type: 'command', command: statusCommand }, hooks }
+}
+
+/** The Claude Code version the host's record says, for a launch from a host's own
+ *  record (remote-helper/machines.ts RemoteMachineRecord `claudeVersion`: the
+ *  last Check's read of its CLI), and null for one a container tab runs from
+ *  (`container` is set only on that record: the Claude Code there is the
+ *  container's own, which the host's read does not name). */
+export function claudeRemoteHostVersion(m: RemoteLaunchMachine & { readonly claudeVersion?: string; readonly container?: unknown }): string | null {
+  return m.container === undefined && typeof m.claudeVersion === 'string' ? m.claudeVersion : null
 }
 
 /** 2.1.3-beta.30 (plan step L6.3; L5's hand-off 2): what Claude Code on the
@@ -433,7 +447,7 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v.leng
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 /** A name as display text: a string's first 128 characters (code points),
  *  so at most 256 UTF-16 units, inside the watcher's bound on a status
- *  string (statusline-watcher.ts STATUS_STRING_MAX), which drops a longer
+ *  string (session-signals/status-post.ts STATUS_STRING_MAX), which drops a longer
  *  value whole. */
 const nameText = (v: unknown): string | undefined => {
   const s = str(v)
@@ -444,15 +458,15 @@ const resetsAt = (v: unknown): string => (typeof v === 'number' && Number.isFini
 
 /**
  * The tab's status line from one status, already cut to CLAUDE_STATUS_KEEP:
- * the fields the usual SSH status line shim builds (providers/claude/
- * ssh-shim.ts), with the model's id beside its name as the local bridge
+ * the fields the usual SSH status line shim built (deleted in 2.1.3-beta.40),
+ * with the model's id beside its name as the local bridge
  * gives it, and (2.1.3-beta.34, lane NS) the session's name and the
  * conversation's id. No transcript path, no account label, no usage buckets and no
  * extra usage: a remote path is display text, never the transcript binder's;
  * the label comes from the account field read at the tab's start
  * (CLAUDE_ACCOUNT_FIELD), and the per-model weekly buckets and extra usage
  * from this computer's own usage read of that account, never from the host
- * (2.1.3-beta.19 section 3: statusline-watcher.ts
+ * (2.1.3-beta.19 section 3: session-signals/helper-status.ts
  * setHelperAccount). Null when the status holds nothing to show.
  */
 export function claudeRemoteStatusLine(payload: Readonly<Record<string, unknown>>): RemoteStatusLine | null {
@@ -558,12 +572,12 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   // 2.1.3-beta.21: a Claude Code tab asks for a review
   // on its machine, run there.
   reviewsOnMachine: true,
-  launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => (o.signIn ? claudeSignInLaunch(o, m) : {
+  launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine & { readonly claudeVersion?: string; readonly container?: unknown }, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => (o.signIn ? claudeSignInLaunch(o, m) : {
     program: claudeRemoteProgram(m),
-    args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows')],
+    args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows', claudeRemoteProgram(m))],
     env: claudeRemoteEnv(o),
     files: [
-      { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir), null, 2)}\n` },
+      { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m)), null, 2)}\n` },
       ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }] : []),
     ],
     statusKeep: CLAUDE_STATUS_KEEP,

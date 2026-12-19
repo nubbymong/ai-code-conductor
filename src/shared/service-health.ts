@@ -121,8 +121,8 @@ export interface WatchdogMonitorSnapshot {
   sessions: WatchdogSessionMonitor[]
 }
 
-/** One freeze of today, as the Services panel lists it and its toast copies
- *  it (2.1.3-beta.34 freeze tracking; main's freeze-record.ts writes each to
+/** One freeze of today, as the Services panel lists it and its Copy report
+ *  copies it (2.1.3-beta.34 freeze tracking; main's freeze-record.ts writes each to
  *  freezes.jsonl beside app.log). */
 export interface FreezeEntry {
   /** When it began (Date.now() time). */
@@ -158,17 +158,42 @@ export interface HangNotice {
   report: string
 }
 
+/** One cause in This week (2.1.3-beta.40, FRZ40 PR 4; main's freeze-week.ts): a freeze's cause
+ *  with how many times it came in the 7 days and how long it held the app, or a background
+ *  process's CPU with its hours over 5 % of a core. Data: a base name or a word, never a sentence,
+ *  a folder or a name of a person. */
+export const WEEK_ROWS_MAX = 8
+
+export interface WeekRow {
+  /** 'readFileSync of settings.json from tick', 'Not tracked', 'Utility tokenomics CPU'. */
+  cause: string
+  /** How many freezes (hours, for a process). */
+  times: number
+  /** How long they held the app in all (the hours' length, for a process). */
+  ms: number
+  /** Set when the week before had none of this cause. */
+  isNew?: true
+}
+
 export interface DiagnosticsSnapshot {
   capturedAt: number
   services: ServiceHealth[]
   log: ServiceLogEntry[]
   pty?: PtyIntegritySnapshot
   watchdog?: WatchdogMonitorSnapshot
-  /** Today's freezes, oldest first: betas only (a stable build records them
-   *  to freezes.jsonl and lists none here). */
+  /** Today's freezes, oldest first: every build from 2.1.3-beta.40 (they were
+   *  betas only), for the Services list and for Slow in the title bar. */
   freezes?: FreezeEntry[]
   /** The last run's hang, when it left one: on every build. */
   hang?: HangNotice
+  /** The week's causes, longest first, at most 8 (2.1.3-beta.40): betas only. */
+  week?: WeekRow[]
+  /** The causes in `week` that repeat (3 times or 60 s in it) or a background process over 5 % of a
+   *  core for 6 hours: the Services part of the title bar says Slow for one it has not shown. */
+  raise?: string[]
+  /** Set once main has read the week's files at its start: `week` and `raise` are then whole, so a
+   *  cause that is not in `raise` has left it (until then they hold only what came in live). */
+  weekRead?: true
 }
 
 export interface PtyIntegrityEvent {

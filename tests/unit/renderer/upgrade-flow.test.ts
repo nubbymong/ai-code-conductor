@@ -252,14 +252,17 @@ describe('sectionsFor — which highlights the upgrade page shows, by anchor', (
     // Effort menus (Sessions). 2.1.3-beta.39 adds four (the release sweep
     // before the cut): the Orchestration preview and Logs (Across the app),
     // then the one config editor and containers on the helper (Sessions).
-    expect(titlesFor('2.1.2')).toEqual(['New models, no update.', 'Fable 5.2.', 'A Machines page.', 'Snap, its own overlay.', 'Pictures through the clipboard.', 'Machines show their kind.', 'Memory, as one tree.', 'Freezes are recorded.', 'Usage on a press.', 'Sentinel beside Services.', 'A tray icon on Windows.', 'Agent tools.', 'One menu.', 'Orchestration preview.', 'Logs open at once.', 'Switch Account by week.', 'One pie per account.', 'No reading since reset.', 'Sign-in in a private window.', 'Codex credits.', 'Send a prompt to every session.', 'Remote sessions preview.', 'Raspberry Pi and arm64 machines.', 'Persistent tabs on the helper.', 'Send to all sessions.', 'Pictures, reviews on a machine.', 'Search and Compact view.', 'Tabs follow the sidebar.', 'One Restart.', 'A notice after an update.', 'Tab name, session name.', 'A partner on This computer.', 'Buttons run where they say.', 'Drag a whole group.', 'A compact command bar.', 'Sessions through the helper.', 'Model and Effort menus.', 'One config editor.', 'Containers on the helper.'])
+    // 2.1.3-beta.40 adds four (the release sweep before the cut): the
+    // Statuses button, the one page tab and Logs by conversation (Across the
+    // app), then the list before a close (Sessions).
+    expect(titlesFor('2.1.2')).toEqual(['New models, no update.', 'Fable 5.2.', 'A Machines page.', 'Snap, its own overlay.', 'Pictures through the clipboard.', 'Machines show their kind.', 'Memory, as one tree.', 'Freezes are recorded.', 'Usage on a press.', 'Sentinel beside Services.', 'A tray icon on Windows.', 'Agent tools.', 'One menu.', 'Orchestration preview.', 'Logs open at once.', 'One Statuses button.', 'One page tab.', 'Logs by conversation.', 'Switch Account by week.', 'One pie per account.', 'No reading since reset.', 'Sign-in in a private window.', 'Codex credits.', 'Send a prompt to every session.', 'Remote sessions preview.', 'Raspberry Pi and arm64 machines.', 'Persistent tabs on the helper.', 'Send to all sessions.', 'Pictures, reviews on a machine.', 'Search and Compact view.', 'Tabs follow the sidebar.', 'One Restart.', 'A notice after an update.', 'Tab name, session name.', 'A partner on This computer.', 'Buttons run where they say.', 'Drag a whole group.', 'A compact command bar.', 'Sessions through the helper.', 'Model and Effort menus.', 'One config editor.', 'Containers on the helper.', 'A list before you close.'])
   })
 
   it('nothing curated since the anchor gives nothing: the page then shows its fixes line, never an older set', () => {
     // The beta.2 rule fell back to the NEWEST set on a line with none of its
     // own, which is the owner's complaint again on the next patch (O1 verdict).
-    // The anchor is the newest curated tag (2.1.3-beta.39 since its four
-    // lines; 2.1.3-beta.38 before it, since its five; 2.1.3-beta.37 before
+    // The anchor is the newest curated tag (2.1.3-beta.40 since its four
+    // lines; 2.1.3-beta.39 before it, since its four; 2.1.3-beta.38 before it, since its five; 2.1.3-beta.37 before
     // it, since its five; 2.1.3-beta.36 before
     // it, since its four; 2.1.3-beta.34 before it, since its five;
     // 2.1.3-beta.33 before
@@ -268,10 +271,12 @@ describe('sectionsFor — which highlights the upgrade page shows, by anchor', (
     // 2.1.3-beta.19 before it, since its text smoke's line).
     const B33_ACCOUNTS = ['Switch Account by week.', 'One pie per account.']
     const B33_SESSIONS = ['Search and Compact view.', 'Tabs follow the sidebar.']
-    // beta.34's, beta.36's, beta.37's, beta.38's and beta.39's lines sit in the sets' own
+    // beta.34's and beta.36's to beta.40's lines sit in the sets' own
     // order: in Across the app (before beta.33's Accounts & usage lines),
     // beta.37's and beta.38's Accounts & usage lines after beta.33's, and at
     // the end of Sessions, the older release's first each time.
+    const B40_ACROSS = ['One Statuses button.', 'One page tab.', 'Logs by conversation.']
+    const B40_SESSIONS = ['A list before you close.']
     const B39_ACROSS = ['Orchestration preview.', 'Logs open at once.']
     const B39_SESSIONS = ['One config editor.', 'Containers on the helper.']
     const B38_ACROSS = ['Agent tools.', 'One menu.']
@@ -284,14 +289,15 @@ describe('sectionsFor — which highlights the upgrade page shows, by anchor', (
     const B36_SESSIONS = ['A partner on This computer.', 'Buttons run where they say.']
     const B34_ACROSS = ['Memory, as one tree.', 'Freezes are recorded.']
     const B34_SESSIONS = ['One Restart.', 'A notice after an update.', 'Tab name, session name.']
-    const SINCE33_ACROSS = [...B34_ACROSS, ...B36_ACROSS, ...B37_ACROSS, ...B38_ACROSS, ...B39_ACROSS]
+    const SINCE33_ACROSS = [...B34_ACROSS, ...B36_ACROSS, ...B37_ACROSS, ...B38_ACROSS, ...B39_ACROSS, ...B40_ACROSS]
     const SINCE33_ACCOUNTS = [...B37_ACCOUNTS, ...B38_ACCOUNTS]
-    const SINCE33_SESSIONS = [...B34_SESSIONS, ...B36_SESSIONS, ...B37_SESSIONS, ...B38_SESSIONS, ...B39_SESSIONS]
-    const SINCE34 = [...B36_ACROSS, ...B37_ACROSS, ...B38_ACROSS, ...B39_ACROSS, ...SINCE33_ACCOUNTS, ...B36_SESSIONS, ...B37_SESSIONS, ...B38_SESSIONS, ...B39_SESSIONS]
-    expect(titlesFor('2.1.3-beta.39')).toEqual([])
-    expect(titlesFor('2.1.3-beta.38')).toEqual([...B39_ACROSS, ...B39_SESSIONS])
-    expect(titlesFor('2.1.3-beta.37')).toEqual([...B38_ACROSS, ...B39_ACROSS, ...B38_ACCOUNTS, ...B38_SESSIONS, ...B39_SESSIONS])
-    expect(titlesFor('2.1.3-beta.36')).toEqual([...B37_ACROSS, ...B38_ACROSS, ...B39_ACROSS, ...SINCE33_ACCOUNTS, ...B37_SESSIONS, ...B38_SESSIONS, ...B39_SESSIONS])
+    const SINCE33_SESSIONS = [...B34_SESSIONS, ...B36_SESSIONS, ...B37_SESSIONS, ...B38_SESSIONS, ...B39_SESSIONS, ...B40_SESSIONS]
+    const SINCE34 = [...B36_ACROSS, ...B37_ACROSS, ...B38_ACROSS, ...B39_ACROSS, ...B40_ACROSS, ...SINCE33_ACCOUNTS, ...B36_SESSIONS, ...B37_SESSIONS, ...B38_SESSIONS, ...B39_SESSIONS, ...B40_SESSIONS]
+    expect(titlesFor('2.1.3-beta.40')).toEqual([])
+    expect(titlesFor('2.1.3-beta.39')).toEqual([...B40_ACROSS, ...B40_SESSIONS])
+    expect(titlesFor('2.1.3-beta.38')).toEqual([...B39_ACROSS, ...B40_ACROSS, ...B39_SESSIONS, ...B40_SESSIONS])
+    expect(titlesFor('2.1.3-beta.37')).toEqual([...B38_ACROSS, ...B39_ACROSS, ...B40_ACROSS, ...B38_ACCOUNTS, ...B38_SESSIONS, ...B39_SESSIONS, ...B40_SESSIONS])
+    expect(titlesFor('2.1.3-beta.36')).toEqual([...B37_ACROSS, ...B38_ACROSS, ...B39_ACROSS, ...B40_ACROSS, ...SINCE33_ACCOUNTS, ...B37_SESSIONS, ...B38_SESSIONS, ...B39_SESSIONS, ...B40_SESSIONS])
     expect(titlesFor('2.1.3-beta.35')).toEqual(SINCE34)
     expect(titlesFor('2.1.3-beta.34')).toEqual(SINCE34)
     expect(titlesFor('2.1.3-beta.33')).toEqual([...SINCE33_ACROSS, ...SINCE33_ACCOUNTS, ...SINCE33_SESSIONS])

@@ -47,10 +47,6 @@ const ALLOWED: Record<string, string> = {
     'guarded by its own refs (heldToken, openedForToken): opens More once, at the edit that adds a secret',
   'components/DateField.tsx#DateField:setText+setRefused':
     'guarded by the known ref, which the field itself also updates when it gives a day: only a value from outside replaces the text',
-  'components/GlobalLogsView.tsx#GlobalLogsView:setHits':
-    'a debounced search read: runs again at a show and reads afresh, an empty query empties an empty list',
-  'components/GlobalLogsView.tsx#GlobalLogsView:setSelected':
-    'consistency: drops a selection the account filter no longer lists; nothing to drop when nothing changed',
   'components/InsightsPage.tsx#InsightsPage:setConfirming':
     'consistency: closes a confirmation a run starting made moot, whenever the run is going',
   'components/InsightsPage.tsx#InsightsPage:setParsed+setCurrentKpis+setPreviousKpis+setLoading+setHelpOpen':
@@ -99,8 +95,6 @@ const ALLOWED: Record<string, string> = {
     'runs only while a jump is pending, and it is armed once per jump (useOnChangeLayout above)',
   'components/logs/ChatTranscriptView.tsx#ChatTranscriptView:.scrollTo':
     'follows the end of the transcript only while the reader is following it',
-  'components/logs/TimelineRail.tsx#TimelineRail:setError':
-    'a read of the turn summary: the page reads afresh at a show',
   'components/machines/BarParts.tsx#Question:.focus':
     'the question puts focus on its safe button (Keep), lost with the hide',
   'components/machines/BarParts.tsx#RunningSection:setAsking':
@@ -151,11 +145,11 @@ const ALLOWED: Record<string, string> = {
     'the trap itself: a trap shown again takes focus back where it was, not at its first control',
   'hooks/useThemeController.ts#useResolvedTheme:setResolved':
     'follows the system theme: the same value at a show',
-  'hooks/useWindowedTurns.ts#useWindowedTurns:setLoading+setError+setFollowState+setPages+setJumpTarget':
-    'a new scope only (loadedKey ref): at a show the window the reader had is kept and a follower re-reads the tail',
+  'hooks/useWindowedTurns.ts#useWindowedTurns:markBehind+setLoadingOlder+setLoadingNewer+setLoading+setError+setPageError+setFollowState+setHeld+setJumpTarget':
+    'a new scope only (loadedKey ref): at a show the window the reader had is kept, a follower re-reads the tail, and a reader who is not following is told it may not be the end (markBehind)',
 }
 /** The size ALLOWED may not exceed: lower it when an entry goes. */
-const MAX_ALLOWED = 55
+const MAX_ALLOWED = 52
 
 // ------------------------------------------------------------------ reading
 type Node = { type: string; loc?: { start: { line: number } }; [k: string]: unknown }

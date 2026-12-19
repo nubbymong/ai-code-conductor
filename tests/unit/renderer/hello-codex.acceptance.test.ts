@@ -26,6 +26,7 @@ import { resolve } from 'node:path'
 vi.mock('../../../src/renderer/onboarding/WhatsNewV2Step', async () => ({ WhatsNewV2Step: (await import('./onboarding-flow-stubs')).WhatsNewStub }))
 vi.mock('../../../src/renderer/onboarding/WelcomeStep', async () => ({ WelcomeStep: (await import('./onboarding-flow-stubs')).stub('welcome') }))
 vi.mock('../../../src/renderer/onboarding/CommandBarStep', async () => ({ CommandBarStep: (await import('./onboarding-flow-stubs')).stub('commandBar') }))
+vi.mock('../../../src/renderer/onboarding/StatusesStep', async () => ({ StatusesStep: (await import('./onboarding-flow-stubs')).stub('statuses') }))
 vi.mock('../../../src/renderer/onboarding/FindClaudeStep', async () => ({ FindClaudeStep: (await import('./onboarding-flow-stubs')).stub('findClaude') }))
 vi.mock('../../../src/renderer/onboarding/CompatibilityStep', async () => ({ CompatibilityStep: (await import('./onboarding-flow-stubs')).stub('compatibility') }))
 vi.mock('../../../src/renderer/onboarding/AccountsStep', async () => ({ AccountsStep: (await import('./onboarding-flow-stubs')).stub('accounts') }))
@@ -37,7 +38,6 @@ vi.mock('../../../src/renderer/onboarding/FinishStep', async () => ({ FinishStep
 vi.mock('../../../src/renderer/onboarding/CodexSetupStep', async () => ({ CodexSetupStep: (await import('./onboarding-flow-stubs')).CodexSetupStub }))
 vi.mock('../../../src/renderer/onboarding/settle', () => ({ settleOnboardingFinish: vi.fn(), settleWhatsNewOnly: vi.fn() }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
-vi.mock('../../../src/renderer/utils/imageTransfer', () => ({ sendFetchRequestFor: vi.fn() }))
 vi.mock('../../../src/renderer/utils/config-saver', () => ({
   saveConfigNow: vi.fn(() => Promise.resolve(true)),
   saveConfigDebounced: vi.fn(),
@@ -244,7 +244,7 @@ describe('Hello Codex: when it shows', () => {
       useProviderAccountsStore.setState({ snapshot: withCodex(), loaded: true })
       await mount()
       expect(await walk('both')).toEqual([
-        'welcome', 'whatsNewV2Fresh', 'assistants', 'commandBar', 'findClaude', 'compatibility', 'accounts',
+        'welcome', 'whatsNewV2Fresh', 'assistants', 'commandBar', 'statuses', 'findClaude', 'compatibility', 'accounts',
         'codexSetup', 'helloCodex', 'github', 'statusline', 'builtinTools', 'transparency', 'finish',
       ])
     })
@@ -304,6 +304,8 @@ describe('Hello Codex: when it shows', () => {
       await mount(true)
       expect(page()).toBe('whatsNewV2')
       await click('stub-next')
+      expect(page()).toBe('statuses')
+      await click('stub-next')
       expect(page()).toBe('codexSetup')
       await click('stub-next')
       expect(page()).toBe('helloCodex')
@@ -317,6 +319,8 @@ describe('Hello Codex: when it shows', () => {
       useProviderAccountsStore.setState({ snapshot: withCodex(), loaded: true })
       await mount(true)
       expect(page()).toBe('whatsNewV2')
+      await click('stub-next')
+      expect(page()).toBe('statuses')
       await click('stub-next')
       expect(onComplete).toHaveBeenCalledWith(false)
       remount()

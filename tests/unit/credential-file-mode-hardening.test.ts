@@ -49,7 +49,6 @@ vi.mock('../../src/main/conductor-mcp-server', () => ({
 
 const { saveAllCredentials } = await import('../../src/main/credential-store')
 const { writeCanonicalIdentity } = await import('../../src/main/account-profiles')
-const { generateRemoteSetupScript } = await import('../../src/main/providers/claude/ssh-shim')
 
 const isPosix = process.platform !== 'win32'
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
@@ -90,58 +89,6 @@ describe('(B) profile .claude.json (the OAuth-token file)', () => {
   it('canonical identity .claude.json is staged owner-only', () => {
     writeCanonicalIdentity('abcdef0123456789abcdef01', { claudeJson: '{"oauthAccount":{"accessToken":"secret"}}' })
     expectHardened('.claude.json')
-  })
-})
-
-describe('(C) ssh-shim remote setup script', () => {
-  const script = () => generateRemoteSetupScript('sess-abc123', null, {})
-
-  it('creates the remote ~/.claude dir 0700', () => {
-    expect(script()).toContain('mkdirSync(claudeDir,{recursive:true,mode:0o700})')
-  })
-
-  it('writes the remote mcp token file owner-only with a fresh exclusive create', () => {
-    const s = script()
-    expect(s).toContain('rmSync(mcpPath,{force:true})')
-    // rm + flag:'wx' (exclusive create): never reuses or follows a pre-existing
-    // path, and the file is born 0600 — both halves are load-bearing.
-    expect(s).toMatch(/writeFileSync\(mcpPath,[^)]*,\{mode:0o600,flag:'wx'\}\)/)
-    // The unfixed shape — a bare writeFileSync(mcpPath, literal) with no mode — is gone.
-    expect(s).not.toMatch(/writeFileSync\(mcpPath,\$\{[^}]*\}\)\}catch/)
-  })
-
-  it('writes the remote per-session settings (hook token) owner-only with a fresh exclusive create', () => {
-    const s = script()
-    expect(s).toContain('rmSync(sesPath,{force:true})')
-    expect(s).toContain("writeFileSync(sesPath,JSON.stringify(sesCfg,null,2),{mode:0o600,flag:'wx'})")
-  })
-
-  // The trust flag in the remote ~/.claude.json: written through the shared
-  // writer, which keeps an existing file's mode exactly (fchmod, which the
-  // umask does not touch) and creates a missing one 0600, as Claude Code does.
-  // Behaviour is covered in providers/claude/ssh-shim-user-settings.test.ts.
-  it('marks the remote session folder trusted in ~/.claude.json through the shared writer: own mode kept, a new file 0600, an exclusive temporary file', () => {
-    const s = script()
-    expect(s).toContain("sReplace(cj,JSON.stringify(c,null,2),0o600,'claude-json-left')")
-    expect(s).toContain('const mode=st?st.mode&511:newMode;')
-    expect(s).toContain("fd=fs.openSync(tmp,'wx',mode);")
-    expect(s).toContain('fs.fchmodSync(fd,mode);fs.writeFileSync(fd,data);')
-    // A group the user cannot give the temporary file leaves the file
-    // whenever the file's group bits differ from its other bits, either way.
-    expect(s).toContain("if(((mode>>3)^mode)&7)throw{code:'group'}")
-    // The earlier shape: a temporary file written with no mode and renamed
-    // over the named path.
-    expect(s).not.toContain('.ccctrust.')
-  })
-
-  // On every connect, not only when the trust flag is written, the remote
-  // ~/.claude.json is made owner-only when its real path is a plain file with
-  // one name the user owns: its group and other bits are cleared, its owner's
-  // kept. Behaviour is covered in providers/claude/ssh-shim-user-settings.test.ts.
-  it('makes the remote ~/.claude.json owner-only on every connect', () => {
-    const s = script()
-    expect(s).toContain("const r=fs.realpathSync(cj);const st=fs.statSync(r);if(st.isFile()&&st.nlink===1&&st.uid===process.geteuid()&&(st.mode&0o077)){fs.chmodSync(r,st.mode&0o700);")
-    expect(s).toContain(' claude-json-mode sid=')
   })
 })
 

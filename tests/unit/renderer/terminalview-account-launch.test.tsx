@@ -643,11 +643,13 @@ describe('an SSH tab told it took the usual SSH path', () => {
     expect(switchNote()?.startsWith(LINE)).toBe(true)
   })
 
-  it('a tab on this computer listens for no such line', async () => {
+  it('a tab on this computer shows no such line: its listener takes one word only (a conversation not found), never an SSH route note', async () => {
     usualNotes.clear()
     mountView({ cwd: 'C:/proj' })
     await settle()
-    expect(usualNotes.size).toBe(0)
+    await act(async () => { usualNotes.get('s-1')?.(LINE) })
+    expect(switchNote()).toBeNull()
+    noBar()
   })
 })
 
@@ -1918,5 +1920,48 @@ describe('Restarting ends on the new start\'s own output', () => {
     expect(spawn).toHaveBeenCalledTimes(1)
     await fireData('the kept session\'s replay')
     expect(linkNow()).toBeUndefined()
+  })
+})
+
+// LOGS40 PR 3: the Logs page's "Start from this" opens a new conversation with words. They are the session's one-shot
+// opening text (askPrompt), and the spawn says they are NOT a question to Ask Conductor with startFrom: main keeps the
+// text for a session that is not Ask only under that flag. Both are spent at the spawn, so a Restart opens plain.
+describe("Start from this: a session's opening text reaches pty:spawn under its flag", () => {
+  const claudeStart = (over: Record<string, unknown> = {}) => codexSession({ provider: 'claude', codexOptions: undefined, ...over })
+  const spent = () => H.updates.filter((u) => 'askPrompt' in u.patch)
+
+  it('sends the words and the flag, and spends both', async () => {
+    mount(claudeStart({ askPrompt: 'Continuing an earlier conversation.', startFrom: true }))
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1]).toMatchObject({ askPrompt: 'Continuing an earlier conversation.', startFrom: true, isAsk: false })
+    expect(spent()).toHaveLength(1)
+    expect(spent()[0].patch).toEqual({ askPrompt: undefined, startFrom: undefined })
+  })
+
+  it('an Ask session sends its question and no flag', async () => {
+    mount(claudeStart({ askPrompt: 'How do I add a tab?', kind: 'ask' }))
+    await settle()
+    const opts = spawn.mock.calls[0][1]
+    expect(opts.askPrompt).toBe('How do I add a tab?')
+    expect(opts.isAsk).toBe(true)
+    expect(opts).not.toHaveProperty('startFrom')
+  })
+
+  it('the flag without words sends nothing, and a plain launch sends neither', async () => {
+    mount(claudeStart({ startFrom: true }))
+    await settle()
+    expect(spawn.mock.calls[0][1].askPrompt).toBeUndefined()
+    expect(spawn.mock.calls[0][1]).not.toHaveProperty('startFrom')
+    expect(spent()).toHaveLength(0)
+  })
+
+  it('a terminal-only tab carries no opening text, whatever the record holds', async () => {
+    H.sessionState.sessions = [claudeStart({ askPrompt: 'words', startFrom: true, shellOnly: true })]
+    act(() => { root.render(React.createElement(TerminalView as any, { key: 'a', sessionId: 's-1', cwd: 'C:/proj', isActive: true, provider: 'claude', shellOnly: true })) })
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1].askPrompt).toBeUndefined()
+    expect(spawn.mock.calls[0][1]).not.toHaveProperty('startFrom')
   })
 })

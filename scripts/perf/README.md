@@ -1,4 +1,4 @@
-# Service overhead harness (Windows test VM)
+# Service overhead harness (Windows test VM, and a GitHub-hosted Windows runner)
 
 What each part of the app costs, idle and busy, with 1, 10 and 25 sessions: per process CPU, memory,
 handles and I/O, the main process broken down by service, and the renderer's own figures. It measures
@@ -6,9 +6,10 @@ the **installed** app on the test VM, on a README staging root, never on anyone'
 never on the VM user's own app data. Nothing here ships: `package.json` `build.files` names the few
 scripts the app needs, and this folder is not one of them.
 
-It runs only on the test VM: `run-matrix.cjs` refuses unless the machine is a Hyper-V guest
-(Win32_ComputerSystem model "Virtual Machine") and `CCC_PERF_TEST_VM=1` is set, so a desktop that sets
-the variable by mistake is still refused. After each start it checks that both debug ports are held
+It runs only on the test VM or on a GitHub-hosted Windows runner ("The proof in CI" below):
+`run-matrix.cjs` refuses unless the machine is a Hyper-V guest (Win32_ComputerSystem model "Virtual
+Machine") or a GitHub-hosted runner (`GITHUB_ACTIONS=true` and `RUNNER_ENVIRONMENT=github-hosted`), and
+`CCC_PERF_TEST_VM=1` is set, so a desktop that sets the variable by mistake is still refused. After each start it checks that both debug ports are held
 by the app `launch.js` started (pid, executable and start time from its record), and the standalone
 `cdp-sample.cjs` and `main-inspector.cjs` commands make the same check before they attach. A cold
 start is the one exception: it polls main's inspector from launch and makes the check once the
@@ -18,7 +19,7 @@ The numbers are relative, not absolute. The VM runs the app in session 0 (starte
 forces DOM terminals (`--dom-terminals`) and software GL, so renderer and GPU figures do not match a
 desktop with WebGL terminals. The fake Claude CLI is not Claude Code: it writes its status file every
 2 s while busy (twice a second under the probes' default `--load`, "The fake CLI's load knobs" below)
-and sends no hook events. Defender is on, but the VM does not reproduce a desktop's file churn;
+and sends no hook events unless `--load hooks=2` asks. Defender is on, but the VM does not reproduce a desktop's file churn;
 I/O operations per second is the proxy (read and write operations, pipes and sockets included).
 
 CPU comes from each process's cycle count. Windows charges a process's user and kernel time by
@@ -26,8 +27,17 @@ sampling at the clock tick (15.6 ms), so a process that runs in short bursts wok
 low or high: on the VM at N=25 busy the console hosts read 0.03 % of a core from those times against
 3.44 % from their cycles, and the GPU process 6.14 % against 3.66 %. The sampler also reads every
 process's cycle count (QueryProcessCycleTime, through PowerShell's Add-Type: nothing is installed),
-and the counter's rate, measured on a spinning thread when the sampler starts. Every mean and p95
-comes from the cycles. The report marks a cell that does not: `a` for the app's own figure
+and the counter's rate, measured on a spinning thread when the sampler starts (every window has its
+own sampler, so its own header). The counter has one fixed rate on a machine, but a busy machine takes
+the core from the spinning thread and the reading comes out low, which makes every percentage of that
+window come out high: on a 2,445 MHz runner the counter read 2,436 million cycles a second at rest
+and 2,055 and 1,980 in the two windows with 25 working tabs, and one two-hour window of another build
+read 740 where the same machine's window at rest read 2,290 (run 50041312030). So the report uses ONE
+rate for a whole results folder (one machine): the highest any of its windows read. When even that is
+more than 2 % under the processor's own MHz (no window was read at rest) it uses the MHz as cycles a
+second, and the report says so. The rate is never carried from one folder to another. report.json
+keeps each window's own reading (`windows[].cyclesPerSec`) and the folder's rate with where it came
+from (`cycleRate`). Every mean and p95 comes from the cycles. The report marks a cell that does not: `a` for the app's own figure
 (`app.getAppMetrics()` between the window's two snapshots), `w` for Windows' tick-sampled time,
 which is neither a lower nor an upper bound. Both are also shown beside the cycle figure in each
 window's own table.
@@ -175,6 +185,7 @@ and off when its value is out of range (never clamped); with no `load`, a CLI ru
 | `status=2` | `statusPerSec` (0.1 to 20) | Writes the status file this many times a second, its duration and output tokens moving on every write. |
 | `chunks=30` | `chunksPerSec` (1 to 240) | This many output chunks a second, one write each: an in-place spinner update (about 120 B), a reply line above the bottom block (about 1 KB), or a tool call with 12 result lines (about 2.3 KB), 20, 9 and 1 in every 30; about 14 KB a second at 30. |
 | `profile-mb=2.5,profile-every=10` | `profileJsonBytes`, `profileJsonEverySec` | Rewrites the profile home's `.claude.json` (USERPROFILE) at that size once every that many seconds, keeping its keys and adding synthetic history, through a temporary file and a rename. Every session on a profile shares that profile's file: the first of their CLIs to reach each period of the clock writes it and the rest leave it, so each profile's file changes once a period whatever N is (and as many files change as there are profiles in use). Only inside the staging root and only over a JSON object; the two go together. |
+| `hooks=2` | `hooksPerSec` (0.1 to 20) | Sends this many hook events a second (`PreToolUse`, then `PostToolUse` of the same tool call, 6 KB each, and one event in forty a small `UserPromptSubmit`, `Stop`, `SubagentStart` or `SubagentStop` in turn), each to the entry of its own kind in the settings file the app passed (`--settings`): a POST to its http hook, with that hook's headers (loopback addresses only), or, for a session the session helper holds, one start of the helper's hook command (shell form through the shell, program form directly) with the event on its stdin. Nothing when the file names neither. Hooks off/on pairs use 0.54 and the day 2. |
 | `fill=10000` | `fillLines` | In `fill` mode (`--mode fill`): prints that many numbered, coloured lines once each time the mode begins, 500 to a write, then the prompt at rest. 10,000 without the key. |
 
 ### The counters
@@ -251,6 +262,254 @@ and give `report.cjs` both folders of a build for their spread.
   table says yes only when the page still read focused as the hold was let go.
 - The page reload before Resume has not been watched on the VM yet; if the Resume prompt does not come
   back, the run records it and stops that N.
+
+## The proof in CI (2.1.3-beta.40, OPT40 PR 1)
+
+The same harness on a GitHub-hosted Windows runner, side by side for the published 2.1.2, the
+published 2.1.3-beta.39 and a candidate, counting the same things from outside the app, so a build
+that keeps no counters of its own (2.1.2) gives figures that compare with one that does. Dispatch
+`ci.yml` with `perf_measure` (nothing else starts it; it is not a required check and publishes
+nothing):
+
+```
+gh workflow run ci.yml --ref <branch> -f perf_measure=true                       # 2.1.2 and 2.1.3-beta.39
+gh workflow run ci.yml --ref <branch> -f perf_measure=true -f windows_installer=true -f perf_builds=2.1.2,2.1.3-beta.39,candidate
+gh workflow run ci.yml --ref <branch> -f perf_measure=true -f perf_quick=true    # see that it runs: about 20 minutes a day leg, about 70 for the probes leg of three builds
+```
+
+| Input | Does |
+| --- | --- |
+| `perf_measure` | Starts `perf-plan`, `perf-measure` and `perf-report`. |
+| `perf_builds` | The builds, in the order of the table: `2.1.2`, `2.1.3-beta.39` (both pinned) and `candidate` (this run's own installer: `windows_installer` in the same dispatch, or it refuses). Default `2.1.2,2.1.3-beta.39`. |
+| `perf_parts` | `probes` (1, 10 and 25 tabs, every build twice on one runner, about 29 minutes a run, so about 3 hours for three builds) and `day` (once for each build, about 2 h 15 on the runner). Default both. |
+| `perf_quick` | Both parts shortened to see the harness run. The table says it is not to be quoted. |
+
+`perf-measure` runs **one probes leg for every build** and one day leg for each build, each leg on its own
+`windows-2025` runner (`scripts/perf/ci-measure.cjs`). The probes leg installs, measures and uninstalls each
+build in turn on the SAME runner, in the order given, and then does the whole round a second time
+(A B C A B C, not A A B B C C): the same build has read up to 30 % apart between dispatches, even at the
+same clock (below), so a processor figure compares only with the other builds of the same probes leg, and the
+spread beside a cell is the two rounds on the one runner. Each run gets the
+installer, a clean profile of its own (a staging root taken away once its readings are kept) and a clean
+uninstall (the processes under the install folder ended, the folder's own uninstaller run silently and
+waiting, the folder taken away and the app checked gone). A turn that fails is recorded and the others
+go on; an uninstall that fails stops the leg, since the next install would find two builds. Its time
+limit is its runs at 40 minutes each (a run took 28 min 41 s and 28 min 37 s on the runner) and 15
+minutes of set-up: 255 minutes for three builds. The plan refuses a leg of more than 300, so a fourth
+build needs its own dispatch. The day stays one leg a build, limited to 210 minutes (it took about 2 h 13).
+A published build's installer is downloaded from this repository's
+own releases and **refused, and deleted, unless its SHA-256 is the one in `builds.json`**; the sum is
+checked again as the last thing before the installer runs, silently, for the runner's user. Nothing is
+run from a file whose sum is not the pinned one. The harness opens its own
+debug ports on the runner (9333 and 9229, loopback) for the app it started. `ci-measure.cjs install`,
+`measure` and `probes`, the steps that change a machine (an installer run silently, for the user; a build's
+folder taken away), ask the guard first and refuse any machine but a GitHub-hosted Windows runner before
+anything is hashed, run, restored or removed; the uninstall acts only on a folder directly in the user's
+`Programs` that holds the app; and `lib/guard.cjs` lets the harness itself
+run only where `GITHUB_ACTIONS=true` and `RUNNER_ENVIRONMENT=github-hosted` and `CCC_PERF_TEST_VM=1` are
+all set (a desktop that sets `GITHUB_ACTIONS` alone, or the opt-in alone, is still refused; a
+self-hosted runner is refused). Each run's report says which kind of machine it was.
+
+### What it counts, the same way for every build
+
+Counted from outside, by wrapping main's own functions over its inspector (`lib/page-probes.cjs`),
+never by anything the build keeps itself:
+
+| Figure | How |
+| --- | --- |
+| Main's file calls an hour, by file name, and how many held its thread | The 31 synchronous `fs` functions the app times itself (`FS_SYNC` in `main-thread-timing.ts`; a test holds the two lists together) and their callback and promise forms (a call inside another counts once). The synchronous ones hold main's thread: their count and their time are kept, the calls on an open file (read, write, flush, close) included. Those calls are counted in a row of their own, one file call staying one per open, and named by the file their open gave the descriptor to. A file's name, not its path. At most 3000 names. A call from a worker thread, through a function taken from `fs` before the probe was put in, a `FileHandle`'s own method, or `fs.watch`, is not seen. |
+| Messages to the window a second, by kind, and the hook events among them | `webContents.send`, by channel, session ids folded into `<id>`; `hooks:event` is the hook gateway's. |
+| Lines added to `app.log` an hour, and the five commonest shapes | The new bytes of `<data>/debug/app.log`, read every minute in the day (`lib/applog.cjs`): the time, paths, ids and numbers taken out of each line. A log that rotated (10 MB) between two reads, or a build with no `app.log`, is **not measured**, never 0. |
+| Processes started an hour under the app, by name | `watch-starts.ps1` for the whole day (a tick every 10 s says it is still listening). The trace is walked from its beginning, seeded with the app's processes the samples knew (holders, the helper, the terminals), so what a long-lived child starts counts, the helper process each hook event starts included; a start ends its pid's old process, so a reused pid does not carry a stranger in. Given only when the watcher armed by minute 30 and was heard to the end of the stretch: else **not measured**, with the reason under the table. |
+| The window's and main's heap after a forced collection | `HeapProfiler.collectGarbage` then `Runtime.getHeapUsage`, at each of the day's readings. |
+
+The fake CLI also sends hook events when `--load hooks=2` asks (`fake-claude.js`, `fake-mode.js`):
+twice a second while busy, a 6 KB `PreToolUse` / `PostToolUse` body each, as the settings file the app
+passed (`--settings`) says. A session the app holds through its http gateway has an http hook: one POST
+each, to the address and with the headers of that hook, loopback addresses only. A session the session
+helper holds has the helper's hook command in its place (`switchHooksToHelper`), in one of two forms, and
+the stand-in starts each as Claude Code does: the shell form (`<helper> hook --store <store> --session <id>`
+in one string, written for a Claude Code that is unknown or older than `HOOK_ARGS_MIN_CLAUDE`, 2.1.278) through the shell, Git
+for Windows' `bash -c` on Windows (four processes an event: launcher, bash, helper, console host) and
+`/bin/sh -c` elsewhere, with the event as JSON on its stdin; and the program form (a `command` and its
+`args`, written for `HOOK_ARGS_MIN_CLAUDE` (2.1.278) and later) directly, with no shell (two processes an event). Only the app's own
+helper is started, whichever the form: the program called `aicc-helper` inside the staging root, in `hook`
+mode, with a store inside the root and a session id of the helper's pattern, the program form's
+arguments exactly `hook --store <store> --session <id>` (a path with a space, an apostrophe, `$` or `%` is
+taken as it is), the shell form read the way a shell reads it, and anything a shell would act on is
+refused. With no Git bash to start the shell form through, the event is dropped, not started some other way.
+Each event goes to the entry its own kind has in the file (a kind with no entry sends nothing), and one
+event in forty is a rare kind (`UserPromptSubmit`, `Stop`, `SubagentStart`, `SubagentStop` in turn),
+as a working session sends them. At most eight of its processes run at once, an event that finds eight is
+dropped, and a start that fails is dropped. The mode `busy-nohooks` (`gen-sessions.cjs --mode busy-nohooks`)
+is busy with the hook events held, and is the hooks off of the hooks pairs below. Each CLI writes a
+record of its own every 5 s once something changed (`<staging root>/hook-record/<pid>.json`): the events
+sent and the wait of each in whole milliseconds, by route (shell, program, http), the events dropped
+and the kinds. Off by default; off when the file names neither.
+
+### The day (`run-matrix.cjs --day`)
+
+One run: ten tabs working for two hours, each at 30 pieces of output, 2 status updates and 2 hook
+events a second (`status=2,chunks=30,hooks=2`), the probes' counters on. It reads at 5 minutes, at 30
+minutes, at the end of two hours (each a one-minute window on the day's clock, so a reading that runs
+long does not move the next) and after 10 minutes at rest: the app's private memory by process, the
+heaps after a forced collection, and the counters above. The figure it exists for is the **MB an
+hour from minute 30 to the end**. `--day-minutes`, `--day-read-at` and `--day-rest` shorten it for a
+check; a day that stopped before its last working reading has no end figure.
+
+### The table (`report.cjs --builds <a> <b> [<c>]`)
+
+One table, `stable-notes.md`, one column per build in the order given: the app's processor at rest
+(10 tabs open) and with 10 and with 25 working tabs; its memory after the start and after the day; the
+MB an hour from minute 30 to the end; the log lines an hour; the file calls an hour. Each build folder
+holds its results folders (`probes-1`, `probes-2`, `day`). A processor cell is the mean of the build's two
+probes runs with the spread between them, both on the one runner the probes leg ran on; a day cell is one run
+and says so. The table names the processor of each build's probes and of each build's day ("Processors of the
+probes", "Processors of the days"), and when the probes did not all run on one named processor it stars the
+processor cells (!) and says they do not compare. Only a name tells two processors apart: a clock does not (an
+EPYC 9V74 and an EPYC 9V45 both report 2,596 MHz), so a folder that holds only the clock is printed with "name
+not recorded" beside it, and two folders with the same clock and no name are starred too, with the line that says
+the builds cannot be shown to have shared a processor. Under the plan above the probes run on one runner, so a
+named table shows no star; the star shows for a table made from folders measured otherwise (the two dispatches
+before it, one runner a build, are the case it was written for) or from folders that hold no name. A processor
+figure compares only with the other builds of the same probes leg (one runner, one dispatch): never with a table
+from another dispatch. A line under the table lists the commonest processes started; a build whose process-start
+watcher was heard to the end of the day and saw none reads "none" there (its row says 0.0 an hour), and a build
+whose watcher was not heard reads "not measured". The processor cells carry no hook events (the probes' load is status updates and output
+only) and no cost of the short helper processes (they are counted, under "Processes started an hour", and not
+costed): the sampler counts a process only when two of its readings 5 s apart hold it. A cell a build cannot give
+reads **not measured**, never 0; a spread of a quarter of the mean or more is starred as not a figure to
+quote. The runner draws terminals without a graphics card, so the window's figures compare builds and
+are not those of a desktop; Windows only.
+
+### The hooks off/on pairs (2.1.3-beta.40, OPT40 PR 8)
+
+The processor cells hold no hook event (the probes' load sends none) and the sampler never holds the short
+processes an event starts, so what the events cost was in no cell. The probes plan now includes one run for
+it (`--hooks-at`, default `10` with `--probes`, `none` otherwise, so the B1 grid and the day are unchanged and the CI probes
+leg carries it with no change to its arguments): `hooks-n10`, ten working tabs at 0.54 hook events a second
+each (`--hooks-rate`, the rate of a busy tab the day's readings showed), four windows each `--hooks-window`
+long (the probes' own window unless given, so that the run fits the 40 minutes a probes run has in the CI leg: about 9
+minutes, a switch of mode settling for 20 s), the order **off, on, on, off** (modes `busy-nohooks`, `busy`, `busy`,
+`busy-nohooks`): two pairs, the second with the order turned round, so a drift in the machine's own load
+reads as the spread between them and not as a cost. The load of that run is the probes' load plus
+`hooks=0.54`; every other run keeps the load it had, so the processor cells compare with older builds.
+
+Each window is read for the whole machine's busy time by `machine-cpu.ps1` (the system's kernel, user and idle
+times at its two ends, busy = kernel + user - idle, every process in it, the short ones the events start too;
+read-only, about 8 s inside the window) and for the events the stand-ins sent, between two readings of their
+records one lag (6 s) after each end of the window. A pair is the busy cores with hooks on less hooks off: times
+3600 it is the **processor seconds an hour** the events cost the machine, and over the events a second the
+stand-ins sent in the on window it is the **milliseconds of processor an event**. Two rows of the stable table
+carry them, as the mean of the pairs with the spread between them; "Processes started an hour under the app"
+says the rate it was read at (the day's 2 hook events a second a tab). A window that gave no reading, or a
+hooks off window that was not off (more than 0.05 events a second came to it), leaves its pair out; with no
+pair left the cell reads **not measured**, never 0. A line per build says whether Windows Defender's live check
+was on (it makes a short process dearer, and the figure is read with that stated; read from Defender's own live
+state, `RealTimeProtectionEnabled`, and from the setting only where that cannot be read), the machine's logical
+CPUs, and the **wait of an event at the CLI**: the time from the start of the stand-in's hook process to its end,
+on its own clock, the middle and the 95th percentile of the events sent in the two hooks on windows, by route
+(`shell`, `program`, `http`). The rows' label names the working tabs of the hooks run (`--hooks-at`), and the
+notes name its rate (`--hooks-rate`) as the run record holds it, or say it was not read. A single folder's
+`report.md` has the pairs and the waits in a section of its own.
+
+What it does not tell: the machine's times are the system's own accounting (charged by the kernel, not the cycle
+counter the per-process sampler uses), so a single process too short to be charged is counted statistically
+over many events, not one by one; the figures are read from a runner that varies from one dispatch to the next
+(below), so a pair compares only with the other builds' pairs of the same dispatch, and the spread between its
+two pairs is the reading's own error. The stand-in starts the helper as Claude Code does (the shell form through
+Git's bash, the program form directly), but it is not Claude Code: what a real Claude Code does around the
+start (its own bookkeeping) is in no figure, and the real-CLI check of the program form is
+`tests/integration/claude-cli-conformance.test.ts` (CI, `claude_rc_version`).
+
+### What the CI measure does not tell
+
+- It is a GitHub-hosted runner: a shared VM that varies from one dispatch to the next, and from one runner to
+  another within one. The same build under the same load has read up to 30 % apart between dispatches, even at the
+  same clock: with 10 working tabs, both at 2,596 MHz, beta.39 read 132.0 in run 50060708450 and 171.1 in run
+  50091864029, and 2.1.2 read 79.0 and 97.6 (both quick runs). Earlier, with each build's probes on a runner of its
+  own, 2.1.2 read 99 and 79 % of a core with 10 working tabs on a 2,445 and a 2,596 MHz processor, 178 and 147 at 25
+  tabs (runs 50041312030, full, and 50060708450, quick, windows of 20 s against 60 s). A processor figure therefore
+  compares only with the other builds of the SAME probes leg (one runner, one dispatch): the later optimisations
+  (PR 4, 5 and 6) are judged against the beta.39 column of their own dispatch, never against an earlier table. A clock
+  does not name a processor: in run 50091864029 an EPYC 9V74 and an EPYC 9V45 both report 2,596 MHz, so where only
+  the clock is known (the folders of run 50060708450 are such a case) the table prints "name not recorded" beside it,
+  and equal clocks are not taken as one processor. The evidence is three dispatches, not a measured law.
+  Two runs of one build on one runner give the spread a cell is read against; a difference inside it is no
+  difference. A table from `perf_quick` is a check that the harness runs, not a figure.
+- The day of run 50041312030 is not to be quoted: that run's own day report gives 2.1.3-beta.39 0.0 hook events a
+  second against 20.0 for 2.1.2, so the two days did not carry the same load (run 50060708450 gives 19.6 and 20.0).
+  A report made from that run's readings today reads its hook and message cells as not measured.
+- File calls are main's thread only: a call made in a worker thread or a utility process is not in the
+  count (the sampler's per-process I/O operations cover the whole process). A function taken from
+  `fs` before the probe was put in (a destructured import at start-up) is not seen.
+- The day is one run: its figures have no spread. The probes' processor cells have two.
+- Hook events are sent as the build's own settings file says: 2.1.2 gets them as http POSTs, 2.1.3-beta.39
+  and the candidate, which hold a session through the session helper, as one start of the helper's hook
+  command each. The same 20 events a second at 10 tabs should reach both, but the second route costs a process
+  start for each, and no probes or day processor cell holds that cost (above): the probes send no hook events, and the day
+  reads the app's processor only through the sampler's 5 s readings. The hooks off/on pairs (above) are the reading
+  that does hold it, for the whole machine. What is counted is the number of
+  processes started and the commonest names ("Processes started an hour under the app", and the commonest
+  list under the table). The table says how many events reached the window (the "Hook events that reached
+  the window a second" row) and, when a build got under half of what the busiest did, that its day's log,
+  file and memory figures are not like for like.
+- A window with fewer CLIs running than tabs, or with no CLI row to count, gives no processor cell; a day in
+  which any reading lost a tab gives no day figure; the table names which. A holder is started detached,
+  so what it runs is found by its own tree, under the staging root's holders only.
+- The candidate (this run's own installer, `windows_installer` and `perf_builds` with `candidate` in one
+  dispatch) is measured in the same legs as the other builds: it is the third build of the probes leg and has a day
+  leg of its own. Its first dispatch is the one this PR is judged by; what that run showed is in the PR, not here.
+  The first FULL dispatch with all three builds is run 50107641451 (head 4b9acf86e); its figures are in this PR's
+  CONTEXT.d fragment, the BEFORE table of the work after it.
+- The measure installs the build for the runner's user and starts it on a staging root; it does not
+  measure a first start after an install, an update, or the app on a real account's data.
+
+## What draws the window (2.1.3-beta.40, DRAW40)
+
+`run-matrix.cjs --drawing` (or `perf_parts: drawing` in a CI dispatch: one leg for every build in turn on one
+runner, once) says why the window draws while tabs work. The drawing part runs only on a GitHub-hosted Windows runner
+(it changes the running window and takes minutes of a runner: the Hyper-V test VM that runs the rest of the harness is
+refused). It runs the probes' load at 1 and at 10 busy tabs and reads:
+
+- the window as it is, with a trace of it: `cdp-sample.cjs traceWindow` records Chromium's own trace over the debug
+  port for 10 seconds, and `lib/drawing.cjs` turns it into counts and milliseconds a second by kind (frames, style,
+  layout, paint, raster, commits), by thread, by the script that forced a layout, and by the transition or animation
+  that ran. A second trace of 3 seconds names what asked for each layout; that one costs time of its own, so no time is
+  read from it. The trace itself is never written: only the summary is kept, and a node is named by its tag, its
+  classes and its `data-ux-id` or `data-testid`, never by its text, its id or its title;
+- then one suspect taken away at a time in the running app, each for one window between two readings of the window as it
+  is: the cards' context meters held still, the meters kept to a whole percent, no transitions and animations, reduced
+  motion, no shadows, filters, blends and masks, and the terminal, the sidebar, the title bar, the tab row, or the command bar
+  and status strip hidden (the part keeps its size, so the terminal keeps its grid). The page is put back as it was after
+  each. A build without the part is said to have none, and that switch is not read; a switch that could not be put on is an
+  error of its run, and the run goes on with the next.
+
+A switch counts only when it moves the window's and the GPU process's processor together by more than the two readings
+on either side of it differ, and by more than a point. The table at the top of the output puts the builds side by side
+at each count of tabs. Its processor figures compare only within one leg, like the probes'; its counts, the frames and
+layouts a second, follow the load and the display's refresh rate rather than the processor, so they are the ones a later
+build is held to. A frame made is one the window's main thread styled, laid out, painted and committed; a frame drawn is
+one whose picture differed. A change too small to move a pixel makes frames and draws none, so both are in the table (and
+both are columns of the switch table: taking the card effects away halved the frames drawn and left the frames made).
+
+The probes count the same things in their busy windows (a 20 second trace after each; the drawing part's own readings are
+4 seconds, set against the readings either side), so every table for stable whose builds ran the probes has a section
+"How often the window draws": the frames made, the frames drawn and the layouts a second at 1 and 10 working tabs, with a
+guard under it. The guard holds each build to 2.1.2 when it is in the table (else to the first build) and names a count
+that is over it by more than a tenth, by more than two a second and by more than the spread of either build's runs. A
+pair with no reading on either side is not judged, and the line says so ("Not read, so not judged"). When nothing is named
+the line gives the whole rule it applied: "No build draws more than 2.1.2 by more than a tenth, two a second and the spread
+of either build's runs", with ", in the figures that were read" added when a pair was not judged. A table that read no
+count says the guard could not run. The result is also
+in stable-notes.json (`table.drawGuard`: against, more, unread, judged). Counts follow the load and the display's refresh
+rate rather than the processor, so they compare across the builds of one table; where the builds' probes ran on different
+processors the guard says it is a pointer, not a verdict. That line is the sign to run this part.
+
+It is run from a dispatch, never by hand on a desktop:
+
+    gh workflow run ci.yml --ref <branch> -f perf_measure=true -f perf_parts=drawing -f perf_builds=2.1.2,candidate -f windows_installer=true
+    (add -f perf_quick=true to see that it runs: about 35 minutes for one build, and not to be quoted)
 
 ## Reading a closed page (2.1.3-beta.39, TK1)
 

@@ -11,7 +11,7 @@ import { registerAccountWebHandlers } from './ipc/account-web-handlers'
 import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
 import { warnAboutOrphanedSharedPartitions } from './account-web/orphan-partitions'
-import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches, getSshFlow } from './pty-manager'
+import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches } from './pty-manager'
 import { holdsCodexGatewayToken } from './sessions/launch-bindings'
 import { carryTranscriptReported } from './sessions/carry-doors'
 import { submitRetry, submitMarker, providerOfSession } from './session-input'
@@ -35,7 +35,8 @@ import {
   installCanvasPermissionGuard,
 } from './canvas/ccc-ux-protocol'
 
-import { startStatuslineWatcher, setTranscriptPathSink, setStatuslineUsageSink, healGlobalStatusline } from './statusline-watcher'
+import { startStatuslineWatcher, healGlobalStatusline } from './session-signals/status-file'
+import { setTranscriptPathSink, setStatuslineUsageSink } from './session-signals/status'
 import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
 import { pruneRemovedAccountsUsage, setUsageCheckerTurnHook, setUsageRepairBuild } from './usage/account-usage'
 import { throwawayExpiryTurn, type ThrowawayExpiryDeps, type ThrowawayRegistryAccount } from './throwaway-expiry'
@@ -46,7 +47,7 @@ import { getProvider, providerMembers, tryGetProvider } from './providers'
 import { composeProviders, flushPendingProviderCliKills } from './providers/compose'
 import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } from './provider-account-registry'
 import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId, markRegistryThrowawayExpired } from './provider-accounts'
-import { probeClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
+import { probeClaudeCliVersion, peekClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
 import { startClaudeAtBoot } from './claude-start-lookup'
 import { startClaudeProfileRead } from './login-env'
 import { profileReadWantedAfterStartLookup } from './profile-read-at-start'
@@ -61,6 +62,7 @@ import { registerUpdateHandlers } from './ipc/update-handlers'
 import { adoptRenamedRepoIfLive, getUpdateChannel } from './github-update'
 import { installClientCertificatePolicy } from './client-certificate'
 import { focusExistingWindow } from './second-instance'
+import { askRelaunch, endSessionsForClose, relaunchOnce, relaunchOptions, relaunchWanted, SESSION_CAP_MS, windowHiddenForClose, windowMade } from './close-sessions'
 import { registerSetupHandlers, getResourcesDirectory, getDataDirectory, killCliSetupPty } from './ipc/setup-handlers'
 // Direct from data-paths, not the handlers barrel: this runs at module scope
 // before app-ready, so it must not pull the IPC registration side of that module
@@ -69,7 +71,7 @@ import { devSessionDataDir, onResourcesDirectoryChanged, dataFoldersUnreadable }
 import { fullLocalAppData } from './dev-data-root'
 import { ensureHelpWorkspace } from './help-workspace'
 import { registerScreenshotHandlers } from './ipc/screenshot-handlers'
-import { startPicturesSweep, removePendingFetchPictures } from './pictures-sweep'
+import { startPicturesSweep } from './pictures-sweep'
 import { registerDiagnosticsHandlers } from './ipc/diagnostics-handlers'
 import { registerWebviewHandlers } from './ipc/webview-handlers'
 import { closeAllWebviews } from './webview-manager'
@@ -111,9 +113,9 @@ import { registerHooksHandlers } from './ipc/hooks-handlers'
 import { registerServiceHealthHandlers } from './ipc/service-health-handlers'
 import { registerMachinesHandlers, getMachinesSource } from './ipc/machines-handlers'
 import { registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
-import { initSessionHelper, applySessionHelperSettings, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
+import { initSessionHelper, setClaudeVersionSource, applySessionHelperSettings, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
 import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
-import { createServiceRegistry } from './services/service-registry'
+import { createServiceRegistry, createServiceStateLog } from './services/service-registry'
 import { PtyIntegrityMonitor, setPtyIntegrityMonitor, getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { registerProviderAccountsHandlers } from './ipc/provider-accounts-handlers'
 import { registerProgramUpdateHandlers } from './ipc/program-update-handlers'
@@ -131,11 +133,15 @@ import { startEffortTracker } from './effort-tracker'
 import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
-import { startFreezeWatchdog, stopFreezeWatchdog, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
+import { shutdownFileThreads, fileThreadsHeldAtQuit } from './file-thread'
+import { flushConfigSavesAtQuit } from './config-saves'
+import { startFreezeWatchdog, stopFreezeWatchdog, quitGuard, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, setHourlyExtras, readPcLoad, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
 import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks, setWindowSpanListener } from './window-watch'
 import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
 import { instanceRecordPath } from './session-helper/install'
 import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep } from './freeze-record'
+import { startFreezeWeek, freezeWeekNow, noteFreezeForWeek, noteHourlyProcs } from './freeze-week'
+import { createProcessKeeper, createWindowTimeKeeper, windowStateOf, workerNamesByPid } from './hourly-processes'
 import { readPoolWatch } from './poolwatch-read'
 import { HooksGateway } from './hooks/hooks-gateway'
 import { setGateway, getGateway, onGateway } from './hooks'
@@ -143,7 +149,7 @@ import { startSessionSignals, onHookEvent, transcriptPath } from './session-sign
 import { ServiceSupervisor } from './services/service-supervisor'
 import { forkHooksChild } from './services/fork-hooks-child'
 import { start as startLoopStallMonitor, stop as stopLoopStallMonitor } from './services/loop-stall-monitor'
-import { initLogging, shutdownLogging, getTranscriptBinder, getLogSupervisor } from './logging/logging-service'
+import { initLogging, shutdownLogging, getTranscriptBinder, getLogSupervisor, applyLogRetention } from './logging/logging-service'
 import { backfillCompanionDirsAsync, nodeFsCompanionDeps } from './logging/companion-dir'
 import { cleanupStaleHookEntries, cleanupStaleMcpConfigs } from './hooks/boot-cleanup'
 import { isSentinelEnabled } from '../shared/sentinel-enabled'
@@ -155,11 +161,12 @@ import { initUpdateWatcher, stopUpdateWatcher, getProjectRootPath, isPackagedApp
 import { startUpdateServer, stopUpdateServer } from './update-server'
 import { peekSessionState, hasSavedSessionState, durableSavesSettled, SessionState } from './session-state'
 import { createAppSessionDurability } from './app-session-durability'
-import { getConfigDir, snapshotConfig, readConfig, readConfigChecked } from './config-manager'
+import { getConfigDir, snapshotConfig, proveConfigDirOffThread, readConfig, readConfigChecked } from './config-manager'
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
-import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser } from './vision-manager'
+import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser, refuseVisionStartsAtQuit } from './vision-manager'
 import { startVisionAtBoot, applyVisionSwitch } from './vision-switch'
-import { exitOnSigterm } from './hard-exit'
+import { exitOnSigterm, onHardExit } from './hard-exit'
+import { stopGitHubSync, sendToAppWindow } from './github/sync-lifecycle'
 import { startConductorMcpServer, stopConductorMcpServer, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
 import { createMcpKeeper } from './services/mcp-relaunch'
 import { loadWindowState, clampToVisibleDisplay, saveWindowStateFor } from './window-state'
@@ -278,6 +285,15 @@ const closeCoordinator = createCloseCoordinator({
   quit: () => { app.quit() },
   teardown: () => { quitTeardown() },
 })
+// The one place the app asks Electron to start it again once it has exited (a launch during the user's close, or after the quit teardown ran): Electron cannot
+// take app.relaunch() back, and two would start the app twice, so it is made once however many ask. An AppImage names its own file (relaunchOptions).
+function makeRelaunch(why: string): void {
+  try {
+    if (relaunchOnce(() => app.relaunch(relaunchOptions(process.env, process.argv)))) logInfo(`[main] ${why}: relaunch asked`)
+  } catch (err) {
+    logError(`[main] the relaunch ${why} asked for failed: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
 let _hooksSupervisor: ServiceSupervisor | null = null
 function setHooksSupervisor(s: ServiceSupervisor): void { _hooksSupervisor = s }
 function getHooksSupervisor(): ServiceSupervisor | null { return _hooksSupervisor }
@@ -400,12 +416,24 @@ function registerMainWindowIpc(): void {
   })
 
   // Graceful shutdown - exit all Claude sessions cleanly
-  ipcMain.handle('session:gracefulExit', async () => {
-    await gracefulExitAllPty(5000)
-    return true
-  })
+  // The window is hidden first, so the up-to-5 s wait for CLIs that do not end is not spent at a window the user closed (close-sessions.ts, issue 801).
+  ipcMain.handle('session:gracefulExit', async () => endSessionsForClose({
+    closeRequest: () => closeCoordinator.closeRequest(),
+    hideWindow: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide() },
+    showWindow: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show() },
+    gracefulExitAll: () => gracefulExitAllPty(SESSION_CAP_MS),
+  }))
 
   registerCliHandlers()
+}
+
+/** How long the window was hidden, unfocused and in front, for the hour's line
+ *  of freeze-counts.jsonl (2.1.3-beta.40, hourly-processes.ts). */
+const windowTime = createWindowTimeKeeper()
+function trackWindowTime(win: BrowserWindow): void {
+  const note = (): void => { try { windowTime.set(windowStateOf(win)) } catch { /* a state is a label only */ } }
+  for (const ev of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) win.on(ev as 'show', note)
+  note()
 }
 
 function createWindow(): void {
@@ -439,10 +467,12 @@ function createWindow(): void {
   // rc.14 review F3: a (re)created window starts with a fresh close decision --
   // the previous window's Save left `allowClose` set in the shared coordinator.
   closeCoordinator.onWindowCreated()
+  windowMade()
 
   // 2.1.3-beta.34 (freeze tracking): the window's own freezes (Electron's
   // unresponsive / responsive), for the freeze record (window-watch.ts).
   watchWindowResponsiveness(mainWindow)
+  trackWindowTime(mainWindow)
 
   // Prevent navigation away from the app
   mainWindow.webContents.on('will-navigate', (event) => {
@@ -534,8 +564,21 @@ if (!gotTheLock) {
   if (!isDev) {
     app.on('second-instance', () => {
       // The window may be gone already (closed, the app still finishing):
-      // focusExistingWindow then does nothing rather than throw.
-      focusExistingWindow(mainWindow)
+      // focusExistingWindow then does nothing rather than throw. While the
+      // window is hidden for the user's close it asks for a relaunch instead
+      // (the wait for the sessions is up to 5 s). Only a close that ends the app
+      // counts: macOS keeps the app up after the red button, and a relaunch
+      // asked there would fire at the user's next quit. The ask is a flag: a
+      // relaunch cannot be taken back once Electron has it, so the quit makes it
+      // (quitTeardown) and a window given back drops the ask (close-sessions.ts).
+      // A launch that arrives once the quit teardown has run (it is queued while the teardown runs, so it lands after the flag was read) makes the
+      // relaunch at once: the quit cannot be taken back any more, so the flag's reason is gone (second-instance.ts).
+      focusExistingWindow(mainWindow, {
+        closing: () => windowHiddenForClose() && (process.platform !== 'darwin' || closeCoordinator.state().quitRequested),
+        relaunch: () => askRelaunch(),
+        tornDown: () => closeCoordinator.state().tornDown,
+        relaunchNow: () => makeRelaunch('a launch after the quit teardown'),
+      })
     })
   }
 
@@ -597,6 +640,12 @@ if (!gotTheLock) {
     // (adversarial-review round-2). Flush, then exit HARD: app.quit() would be
     // vetoed by that same dialog, so a signal must not route through it. The
     // hard-exit teardown (hard-exit.ts) runs before the exit, as on an update.
+    // The normal quit ends the file threads and writes the usage saves that wait for one (quitTeardown);
+    // an update install and SIGTERM skip it, so they run the same two steps last (FRZ40 review round).
+    onHardExit(() => {
+      try { shutdownFileThreads() } catch { /* never started */ }
+      try { flushConfigSavesAtQuit() } catch { /* best-effort */ }
+    })
     process.on('SIGTERM', () => {
       exitOnSigterm({
         flushSessions: () => sessionDurability.flushOnExit('SIGTERM'),
@@ -753,6 +802,11 @@ if (!gotTheLock) {
     // throughout the session). One snapshot per UTC day, last 7 retained
     // under CONFIG/_backups/YYYY-MM-DD/. Non-fatal if it fails.
     try { snapshotConfig() } catch (err) { console.warn('[main] snapshotConfig failed:', err) }
+    // Then CONFIG itself is proved owner-only beside the start, not waited for
+    // (2.1.3-beta.40; the wait for icacls is off the main thread, its start is
+    // not), so the first config write once the window is up finds it proven.
+    // No start step waits or moves for it.
+    proveConfigDirOffThread()
 
     // U2: heal installs that carry a legacy GLOBAL statusLine stanza + planted
     // ~/.claude/claude-multi-statusline.js from a prior CCC version. The statusline
@@ -798,7 +852,7 @@ if (!gotTheLock) {
         // announces. Settings that cannot be read do nothing.
         startCodexUserSkills({
           settings: () => {
-            const r = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false })
+            const r = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false, kept: true })
             return r.outcome === 'ok' && r.value && typeof r.value === 'object' ? r.value : null
           },
           codexOn: () => providerOnNow('codex'),
@@ -954,6 +1008,8 @@ if (!gotTheLock) {
         // P3.12 round 1 (V1): the logging switch turned off stops indexing the
         // sessions already running, both assistants.
         try { applyLoggingSwitches() } catch (err) { logError('[main] logging switches failed:', err) }
+        // LOGS40 PR 4: the age Keep for saved reaches the log worker, which deletes what is older in steps.
+        try { applyLogRetention() } catch (err) { logError('[main] log retention failed:', err) }
         // 2.1.3-beta.4: the Tokenomics switch stops or starts its worker at
         // once, and the accounts left out apply to the next query.
         try { applyTokenomicsSettings() } catch (err) { logError('[main] tokenomics settings apply failed:', err) }
@@ -1105,11 +1161,10 @@ if (!gotTheLock) {
     const hooksSettings = readConfig<{ hooksEnabled?: boolean; hooksPort?: number }>('settings')
     const hooksEnabled = hooksSettings?.hooksEnabled !== false
     const hooksPort = hooksSettings?.hooksPort ?? resolveHooksPort(isPackagedApp())
+    // The one guarded send (github/sync-lifecycle.ts sendToAppWindow, CLIC40):
+    // nothing is sent, and nothing throws, when the window is gone.
     const emitToWindow = (channel: string, payload: unknown) => {
-      const win = getWindow()
-      if (win && !win.isDestroyed()) {
-        try { win.webContents.send(channel, payload) } catch { /* destroyed */ }
-      }
+      sendToAppWindow(getWindow, channel, payload)
     }
     // The one service registry (services/service-registry.ts): every Services
     // row and where its restart goes. Each source is asked on every read, so a
@@ -1144,16 +1199,27 @@ if (!gotTheLock) {
       pty: () => getPtyIntegrityMonitor()?.diagnostics() ?? null,
       // The session helper (2.1.3-beta.6): its state and how many terminals it holds.
       helper: () => sessionHelperServiceState(),
-      // Today's freezes (2.1.3-beta.34): betas only (freeze-record.ts).
+      // Today's freezes (2.1.3-beta.34): every build from 2.1.3-beta.40 (freeze-record.ts).
       freezes: () => freezesToday(),
       // The last run's hang (2.1.3-beta.37): every build (freeze-watchdog.ts).
       hang: () => lastHang(),
+      // The week's causes (2.1.3-beta.40): betas only (freeze-week.ts).
+      week: () => freezeWeekNow(),
     })
-    const pushDiagnostics = () => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, serviceRegistry.snapshot())
+    // The one push: every supervisor's own push of its row comes here (emitWithMerge below). app.log
+    // says each service's change of state, once (2.1.3-beta.40): id and the two state words only.
+    const logServiceStates = createServiceStateLog((line) => logInfo(line))
+    const pushDiagnostics = () => {
+      const snap = serviceRegistry.snapshot()
+      try { logServiceStates(snap.services) } catch { /* the push goes on */ }
+      emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap)
+    }
     const ptyMonitor = new PtyIntegrityMonitor({ emit: pushDiagnostics })
     setPtyIntegrityMonitor(ptyMonitor)
     // Before any tab can spawn (this callback runs through without a wait):
     // with the setting on, terminals a crash left held are kept for their tabs.
+    // The version of Claude Code its tabs' hook entries follow (read at once from what the app has, never waited for).
+    setClaudeVersionSource(peekClaudeCliVersion)
     try { initSessionHelper(pushDiagnostics) } catch (err) { logError('[main] session helper start failed:', err) }
     // Redirect ONLY SERVICE_HEALTH_UPDATE through the merge; every other channel
     // (HOOKS_STATUS, HOOKS_EVENT, ...) the supervisor/gateway emit passes through.
@@ -1288,7 +1354,6 @@ if (!gotTheLock) {
     // A change in the last 250 ms before a quit is written at the quit.
     app.once('will-quit', writeInbox)
     const decisionRoute = (id: string): RouteReading => {
-      if (getSshFlow(id) !== undefined && !isRemoteHelperTab(id)) return { route: 'none', why: 'usual-ssh' }
       if (isRemoteHelperTab(id)) return { route: 'none', why: 'holder-no-inbox' }
       const gw = getGateway()
       if (!gw || !gw.status().listening) return { route: 'none', why: 'gateway-off' }
@@ -1381,6 +1446,9 @@ if (!gotTheLock) {
       const e2eHooks = e2eHooksOn(process.env, app.isPackaged)
       // The error box's wrap (main-thread-timing-install.ts) took, or one line says it did not.
       reportUserWaitFlag((m) => logInfo(m))
+      // The quit guard's one line, written at once (by then app.log's stream is closed, and the
+      // process ends right after it).
+      const quitLog = (m: string): void => { try { appendFileSync(join(getLogDir(), 'app.log'), `[${new Date().toISOString()}] [INFO] ${m}\n`) } catch { /* the line never stops the end */ } }
       startFreezeWatchdog({
         version: app.getVersion(),
         logDir: getLogDir(),
@@ -1395,7 +1463,33 @@ if (!gotTheLock) {
         // drive that does not answer would never end (measured in the built
         // app), so at 'quit' the app ends its own process, after one line.
         onQuit: (fn) => { app.once('quit', fn) },
-        quitLog: (m) => { try { appendFileSync(join(getLogDir(), 'app.log'), `[${new Date().toISOString()}] [INFO] ${m}\n`) } catch { /* the line never stops the end */ } },
+        quitLog,
+      })
+      // The hour's line of freeze-counts.jsonl also names each of the app's
+      // processes with its CPU and memory, and the window's minutes hidden,
+      // unfocused and in front (read once an hour, never at a stall or the quit).
+      const processKeeper = createProcessKeeper()
+      setHourlyExtras(() => {
+        // The app's own workers are named by the pids their Services rows give (one Electron lists with no name).
+        let known: Map<number, string> | undefined
+        try { known = workerNamesByPid(serviceRegistry.snapshot().services) } catch { known = undefined }
+        const procs = processKeeper.take(app.getAppMetrics(), known)
+        // The same hour, to the week's reading (a process over 5 % of a core for six hours raises).
+        try { noteHourlyProcs({ atMs: Date.now(), fromMs: procs.fromMs, rows: procs.rows }) } catch { /* never stops the line */ }
+        return { procs, window: windowTime.take() }
+      })
+      // The same guard for the file threads (FRZ40), whatever the watchdog does: a thread still
+      // holding a job at the teardown may be held in a file call on a drive the watchdog does not
+      // probe (a rollout can be on another), and the process would wait for it at its end. At
+      // 'quit' the app ends its own process then, after one line, as it does for a drive the
+      // watchdog sees. Nothing is held on an ordinary quit, and this ends nothing then.
+      // The threads are ended HERE too, before the guard reads its count: an update install and
+      // SIGTERM leave through app.exit, which skips the quit teardown above (hard-exit.ts), so
+      // nothing else has ended them, and the count would be 0 with a thread stuck. Ending them
+      // twice is harmless: the second call finds nothing waiting and keeps the larger figure.
+      app.once('quit', () => {
+        try { shutdownFileThreads() } catch { /* never started */ }
+        quitGuard({ stuck: () => 0, late: () => fileThreadsHeldAtQuit(), log: quitLog })
       })
       // Test-only, under the e2e gate alone (CCC_E2E_WATCHDOG=1, an e2e data
       // folder, an app that is not packaged): the hang record's spec reaches
@@ -1415,18 +1509,28 @@ if (!gotTheLock) {
     // whether or not the watchdog started: no second watcher of the window.
     setWindowSpanListener((sinceMs) => { noteWindowSpan(sinceMs); noteSessionHelperWindow(sinceMs) })
     // One JSON line per freeze in freezes.jsonl beside app.log; today's are
-    // listed in Services and toasted (5 s or more) on betas only.
+    // listed in Services, on every build, and say Slow in the title bar.
     try {
+      // The week's causes (2.1.3-beta.40): the freezes and hourly files read once, off the main
+      // thread (betas); the panel is told when they are in.
+      void startFreezeWeek({
+        logDir: () => getLogDir(),
+        showFreezes: isPrereleaseVersion(app.getVersion()),
+        changed: () => { try { pushDiagnostics() } catch { /* the next push carries it */ } },
+      })
       void startFreezeRecord({
         version: app.getVersion(),
         logDir: () => getLogDir(),
-        showFreezes: isPrereleaseVersion(app.getVersion()),
         takeStack: takeStackCapture,
         watchdogState,
         windowState: windowStateDuring,
         readLongTasks: (fromMs, toMs) => readRendererLongTasks(mainWindow?.webContents, fromMs, toMs),
         readPoolWatch: (fromMs, toMs) => readPoolWatch(fromMs, toMs),
-        onRecord: () => {
+        // 2.1.3-beta.40: the watchdog's worker's word on the stall (its late looks, the PC's load).
+        readPcLoad: (fromMs, toMs) => readPcLoad(fromMs, toMs),
+        onRecord: (_entry, record) => {
+          // The week's causes take it too (betas), before the push that carries them.
+          try { noteFreezeForWeek(record) } catch { /* the next start reads it from the file */ }
           try { pushDiagnostics() } catch { /* the next push carries it */ }
           // The sync-call counts so far (betas): after each recorded stall.
           try { flushSyncCounts() } catch { /* never stops the record */ }
@@ -1516,9 +1620,9 @@ if (!gotTheLock) {
     // End the vision browser an earlier run recorded and could not end (#329)
     void endRecordedVisionBrowser()
 
-    // Start the Conductor MCP server unconditionally so the fetch_host_screenshot
-    // tool is available for image transfer (Snap, image paste)
-    // in BOTH local and SSH sessions, regardless of whether browser vision is enabled.
+    // Start the Conductor MCP server unconditionally so the status ingest, the
+    // Agent Canvas and the review tools are available whether or not browser
+    // vision is enabled.
     // P7.2: resolve port from build mode (dev binds 19433, prod 19333) so dev
     // + prod can coexist on the same machine without EADDRINUSE. The
     // GlobalVisionConfig.mcpPort field is now deprecated and ignored -- per-session
@@ -1668,6 +1772,11 @@ if (!gotTheLock) {
     // a window still open stays open (Codex's last records land after the
     // quit), and the next start closes it.
     try { flushIndexingGaps() } catch { /* best-effort */ }
+    // A second launch during the user's close asked for the app to start again (close-sessions.ts): only here, with the quit under way, is it called,
+    // because Electron cannot take a relaunch back. An AppImage names its own file (the path inside its mount is gone once the app exits), with no file call.
+    if (relaunchWanted()) {
+      makeRelaunch('a launch during the close')
+    }
     // S5: mark the supervisor shutting-down BEFORE killAllPty() so a hooks-child
     // exit during teardown does NOT trigger a restart (race-free shutdown).
     try { _hooksSupervisor?.shutdown() } catch { /* never started / hooks disabled */ }
@@ -1676,8 +1785,16 @@ if (!gotTheLock) {
     try { shutdownLogging() } catch { /* never init / disabled */ }
     // Tear down the tokenomics indexing worker. No-op when never init.
     try { shutdownTokenomics() } catch { /* never init */ }
+    // The GitHub sync's timers (the sync, the notifications poll, the AI usage
+    // meter), so none fires into a window that is being destroyed (the update
+    // install and SIGTERM exits stop them in hardExitTeardown).
+    try { stopGitHubSync() } catch { /* never started */ }
 try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     try { stopFreezeWatchdog() } catch { /* never started */ }
+    // The file threads end without waiting for a job (FRZ40): one held in a file call on a
+    // drive that does not answer cannot be ended, and the freeze watchdog's quit guard ends
+    // the process then, as it does for its own drive threads.
+    try { shutdownFileThreads() } catch { /* never started */ }
     try { stopFreezeRecord() } catch { /* never started */ }
     // Kill any GUI-subsystem tool still being captured (#379). Its stdio is
     // piped to us, so leaving it running orphans a process nobody can see.
@@ -1693,19 +1810,23 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     try { flushPendingProviderCliKills() } catch { /* nothing pending */ }
     stopServiceStatusPoller()
     try { stopAccountUsageChecker() } catch { /* never started */ }
+    // A usage save still waiting for the file thread (a thread held, or one the quit has just
+    // ended) is written here, on this thread, as it was before saves moved off it (FRZ40). After
+    // the usage checker's stop above, which may have made the last one.
+    try { flushConfigSavesAtQuit() } catch { /* best-effort */ }
     stopLoopStallMonitor()
     stopUpdateWatcher()
     stopUpdateServer()
     disableDebugMode()
+    // No browser start begins from here on: the boot's timers can still fire, and a
+    // start after the end below would start a browser nothing ends.
+    refuseVisionStartsAtQuit()
     stopGlobalVision()
     // stopGlobalVision is async + fire-and-forget here, so its trailing browser
     // teardown may not run before the process exits. killSpawnedBrowser is sync
     // + idempotent — call it directly so the headless Chrome tree dies on quit.
     killSpawnedBrowser()
     stopConductorMcpServer()
-    // #554 (D21): the fetch tool's connection ends with the app, so a fetch
-    // file still waiting can never be fetched. Delete them now.
-    try { removePendingFetchPictures() } catch { /* none pending */ }
     killAllAgents()
     // The first-run Claude Code setup terminal is main's own, outside
     // pty-manager, so killAllPty does not reach it. Only the setup screen's
@@ -1732,8 +1853,8 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     closeDebugLogger()
   }
   app.on('before-quit', (e) => closeCoordinator.onBeforeQuit(() => e.preventDefault()))
-  // The session helper's holders answer their ends before the process goes
-  // (at most 1.5 s, only when terminals ran through it this run).
+  // Held for the session helper's holders to answer (at most 1.5 s) and for
+  // the terminals the quit killed itself to end (at most 1 s); else not held.
   app.on('will-quit', (e) => holdQuitForSessionHelper(e))
 
   app.on('window-all-closed', () => {

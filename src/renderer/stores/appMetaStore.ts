@@ -27,6 +27,10 @@ export interface AppMeta {
    *  2.1.1-beta.2 (O5). Presence is what counts: once written, it is never
    *  shown again. See onboarding/codex-replace-gate.ts. */
   codexReplaceSeenVersion?: string
+  /** 2.1.3-beta.40 (lane STAT40, PR 2; the title bar's fold, T5): the Sentinel findings and failed checks it has been opened
+   *  on (a finding's id, or `<assistant>|failed|<checkedAt>`), the newest 200. A breaking finding or a failed check that is
+   *  not in it is news, and slides the Sentinel part out of the fold; opening Sentinel adds every key that counts. */
+  sentinelSeen?: string[]
   commandsSeeded?: boolean
   colorMigrated?: boolean
   /** Set once the saved config the RETIRED "Ask the Conductor" path used to

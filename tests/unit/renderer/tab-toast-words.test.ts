@@ -137,6 +137,18 @@ describe('every sentence the paste hint store is handed is a state and at most t
     }
   })
 
+  // 2.1.3-beta.40 (issue 813): a tab on a Mac says why, in the words the toast shows without a hover.
+  it('a Mac tab\'s "not available in this tab" is the same words with the hint Not on Macs yet (HOST_CLIPBOARD_MAC)', () => {
+    const src = read('src', 'main', 'remote-helper', 'session.ts')
+    const mac = unquote(/HOST_CLIPBOARD_MAC = '((?:[^'\\]|\\.)*)'/.exec(src)![1])
+    const note = `Image paste is not available in this tab: ${mac}.`
+    const w = wordsOfNote(note)
+    expect(plain(w)).toEqual({ text: 'Image paste not available here', hint: 'Not on Macs yet' })
+    expect(w.title).toBe(note)
+    // The Windows old-helper and the restart reasons keep their own hints.
+    expect(plain(wordsOfNote(`Image paste is not available in this tab: the session helper there is old. Press Check on the Machines page.`)).hint).toBe('update helper')
+  })
+
   it('Snap\'s and the terminal\'s', () => {
     const imagePaste = read('src', 'renderer', 'utils', 'imagePaste.ts')
     const notRunning = unquote(/NOT_RUNNING_NOTE = '((?:[^'\\]|\\.)*)'/.exec(imagePaste)![1])
@@ -187,8 +199,8 @@ describe('every sentence the paste hint store is handed is a state and at most t
       'The session helper lost this session, so the app restarted it.',
       'The session helper lost this terminal, so the app started it again.',
     ]) expect(wordsOfNote(note), note).toEqual({ text: note })
-    // The states of a start's notes are the four that something still gives.
-    expect(Object.keys(LAUNCH_WORDS)).toEqual(['notCarried', 'argsLeftOut', 'planModeOff', 'usualPath'])
+    // The states of a start's notes are the three that something still gives (the usual SSH path's is gone with the path).
+    expect(Object.keys(LAUNCH_WORDS)).toEqual(['notCarried', 'argsLeftOut', 'planModeOff'])
     for (const text of Object.values(LAUNCH_WORDS)) expectState({ text })
     expect(read('src', 'renderer', 'lib', 'tab-toast-words.ts')).not.toMatch(/lost this (session|terminal)|lostSession|lostTerminal/)
   })
@@ -224,7 +236,7 @@ describe('every sentence the paste hint store is handed is a state and at most t
   it('a start\'s note of the usual SSH path is no longer read by its sentence', () => {
     const note = 'This tab took the usual SSH path, not the session helper, because it runs in a container.'
     expect(wordsOfNote(note)).toEqual({ text: note })
-    expect(LAUNCH_WORDS.usualPath).toBe('Usual SSH path')
+    expect(Object.keys(LAUNCH_WORDS)).not.toContain('usualPath')
   })
 
   it('a note already in words is shown as it was given, with no title of its own', () => {
@@ -289,7 +301,7 @@ describe('the toast\'s own words keep the rule (review NIT, fix round 1: TOAST_W
       expect(DECISION_HINTS[reason]).toBe(hint)
       expect(decisionToastWords(waiting)).toEqual({ text: 'Review 12 not delivered', hint: [hint], title: decisionNoticeText(waiting), sendable: true })
     }
-    expect(decisionToastWords({ ...failed, reason: 'usual-ssh' })).toBeNull()
+    expect(decisionToastWords({ ...failed, reason: 'gateway-off' })).toBeNull()
     expect(decisionToastWords({ ...failed, reason: 'a-word-not-known', ended: true })).toMatchObject({ hint: ['session ended'] })
     expect(decisionToastWords({ ...failed, reason: undefined, ended: true })).toMatchObject({ hint: ['session ended'] })
   })

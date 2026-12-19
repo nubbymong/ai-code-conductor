@@ -42,6 +42,33 @@ describe('RateLimitBar per-window reset', () => {
     act(() => root.render(<RateLimitBar label="5h" pct={40} showReset />))
     expect(container.textContent).not.toContain('resets')
   })
+
+  // The fill has a 300 ms width transition: it takes the whole percent the figure shows, so a reading of 40.4 and one of 40.1
+  // leave the width alone and the status line's every report does not restart the transition.
+  it('fills by the whole percent its figure shows, not the exact share', () => {
+    const fill = () => container.querySelector('[role="progressbar"] > span') as HTMLElement
+    act(() => root.render(<RateLimitBar label="5h" pct={40.4} />))
+    expect(fill().style.width).toBe('40%')
+    expect(container.textContent).toContain('40%')
+    act(() => root.render(<RateLimitBar label="5h" pct={40.1} />))
+    expect(fill().style.width).toBe('40%')
+    act(() => root.render(<RateLimitBar label="5h" pct={40.6} />))
+    expect(fill().style.width).toBe('41%')
+    expect(container.textContent).toContain('41%')
+  })
+
+  it('holds the fill to 0 to 100 and keeps the aria values as they were', () => {
+    const bar = () => container.querySelector('[role="progressbar"]') as HTMLElement
+    act(() => root.render(<RateLimitBar label="7d" pct={104} />))
+    expect((bar().firstElementChild as HTMLElement).style.width).toBe('100%')
+    expect(bar().getAttribute('aria-valuenow')).toBe('100')
+    act(() => root.render(<RateLimitBar label="7d" pct={-3} />))
+    expect((bar().firstElementChild as HTMLElement).style.width).toBe('0%')
+    expect(bar().getAttribute('aria-valuenow')).toBe('0')
+    act(() => root.render(<RateLimitBar label="7d" pct={40.4} />))
+    expect(bar().getAttribute('aria-valuenow')).toBe('40.4')
+    expect(bar().getAttribute('aria-valuetext')).toBe('40% used')
+  })
 })
 
 // L5.5: the pending meter's words claim no wait for the

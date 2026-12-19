@@ -29,7 +29,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => ({
 }))
 
 const { default: SentinelDot } = await import('../../../src/renderer/components/sentinel/SentinelDot')
-const { default: ConductorHealthPill } = await import('../../../src/renderer/components/ConductorHealthPill')
+const { default: ConductorHealthPill } = await import('./fixtures/pill-with-feed')
 const { useSentinelStore } = await import('../../../src/renderer/stores/sentinelStore')
 
 let container: HTMLDivElement
@@ -42,6 +42,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  vi.useRealTimers()
 })
 
 const checked = { installed: '2.0.0', tested: '2.0.0', versionState: 'in range', modelsFound: null, modelsKnown: null, checkedAt: 1, running: false, failed: null, account: null }
@@ -147,14 +148,17 @@ describe('the services cap', () => {
     expect(cap.getAttribute('aria-haspopup')).toBe('dialog')
   })
 
-  it('not well: tinted in its tone, with its state in one word', async () => {
+  it('not well: tinted in its tone, with its state in one word (down after 10 s: the news rule)', async () => {
+    vi.useFakeTimers()
     let part = await services('starting')
     expect(part.getAttribute('data-tone')).toBe('warn')
     expect(part.querySelector('.cap-word[data-on]')?.textContent).toBe('Starting')
     part = await services('crashed')
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
     expect(part.getAttribute('data-tone')).toBe('down')
     expect(part.querySelector('.cap-word[data-on]')?.textContent).toBe('Down')
     expect(part.getAttribute('title')).toBe('Services: down')
+    vi.useRealTimers()
   })
 
   it('open: it says so to a reader, and the stylesheet raises it', async () => {

@@ -16,14 +16,17 @@
 // PTY, the Claude Code resolution, the KPI extraction and the first-start
 // warm-up are faked, as in insights-first-start.test.ts. Nothing is started.
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, statSync, utimesSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { MAIN_INDEX, runCut, quitTeardownSource } from '../../helpers/main-index-cut'
 
 const RESOLVED = 'C:\\Users\\A\\.local\\bin\\claude.exe'
 type FakePty = {
-  exit: ((e: { exitCode: number }) => void) | null
+  pid: number
+  /** Its exit listeners, as node-pty keeps them: every one is told. */
+  exits: Array<(e: { exitCode: number }) => void>
+  exit: (e: { exitCode: number }) => void
   onData: ReturnType<typeof vi.fn>
   onExit: ReturnType<typeof vi.fn>
   write: ReturnType<typeof vi.fn>
@@ -64,14 +67,16 @@ vi.mock('../../../src/main/pty-manager', async () => ({
 vi.mock('node-pty', () => ({
   spawn: () => {
     const p: FakePty = {
-      exit: null,
+      pid: 7_400_000 + h.ptys.length,
+      exits: [],
+      exit: (e) => { for (const cb of [...p.exits]) cb(e) },
       onData: vi.fn(),
-      onExit: vi.fn((cb: (e: { exitCode: number }) => void) => { p.exit = cb }),
+      onExit: vi.fn((cb: (e: { exitCode: number }) => void) => { p.exits.push(cb) }),
       write: vi.fn(),
       kill: vi.fn(() => {
         if (h.killThrows) throw new Error('the terminal has already gone')
         const exitCode = h.killExitCode
-        setTimeout(() => p.exit?.({ exitCode }), 0)
+        setTimeout(() => p.exit({ exitCode }), 0)
       }),
     }
     h.ptys.push(p)
@@ -96,6 +101,7 @@ vi.mock('../../../src/main/first-start-warmup', () => ({
 import * as insights from '../../../src/main/insights-runner'
 import { logInfo } from '../../../src/main/debug-logger'
 import { beginQuitHold, _resetQuitHoldForTest } from '../../../src/main/quit-hold'
+import { killedEndsWait } from '../../../src/main/sessions/process-gone'
 import { composeProviders } from '../../../src/main/providers/compose'
 import { _resetProfileConsumersForTest } from '../../../src/main/profile-consumers'
 import { _resetProjectScanStateForTest } from '../../../src/main/managed-launch-diagnostics'
@@ -176,6 +182,7 @@ afterEach(async () => {
   h.killThrows = false
   insights.killInsightsPty()
   await new Promise((r) => setTimeout(r, 5))
+  for (const p of h.ptys) p.exit({ exitCode: 1 }) // each has ended, also one whose kill threw: none is left for the next case's wait
   _resetQuitHoldForTest()
   _resetProjectScanStateForTest()
   try { rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* ignore */ }
@@ -295,5 +302,78 @@ describe('no Insights report terminal starts once the quit teardown has run', ()
   it('before the teardown, the same report makes its terminal (the control)', async () => {
     await reportRunning()
     expect(h.ptys).toHaveLength(1)
+  })
+})
+
+// QSTALL40 (issue 808, round 3): as the setup terminal, it is in no session's record, and node-pty reports its end by a call into JS that must not be left to
+// run at Node's teardown: its kill at the quit tells the will-quit hold.
+describe('the will-quit hold waits for the report terminals the quit killed', () => {
+  it('holds until every one has reported its end, then lets go', async () => {
+    const [a, b] = [await reportRunning(), await reportRunning()]
+    expect(killedEndsWait(), 'running: nothing was killed').toBeNull()
+    for (const { pty } of [a, b]) pty.kill.mockImplementation(() => {}) // a kill whose end is still to come
+    quitTeardown()
+    const wait = killedEndsWait()
+    expect(wait).not.toBeNull()
+    a.pty.exit({ exitCode: 1 })
+    expect(await stateOf(wait), 'one of two has ended').toBe('pending')
+    b.pty.exit({ exitCode: 1 })
+    await expect(wait).resolves.toBeUndefined()
+  })
+
+  it('one through the session helper is not waited for: its holder reports its end, in the helper\'s own wait', async () => {
+    const { pty } = await reportRunning()
+    Object.assign(pty, { throughHelper: true })
+    pty.kill.mockImplementation(() => {})
+    quitTeardown()
+    expect(pty.kill).toHaveBeenCalledTimes(1)
+    expect(killedEndsWait()).toBeNull()
+  })
+
+  // The recheck's NIT: the two kills the report makes ITSELF (its time limit, and 10 s after /exit did not end it) take the terminal out of the
+  // running ones first, so a quit a few tenths of a second later finds nothing to kill (killInsightsPty) and, before this, nothing to wait for.
+  it('a report that ended at its time limit: a quit just after still waits for the terminal the limit killed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    try {
+      const { run, pty } = await reportRunning()
+      pty.kill.mockImplementation(() => {}) // a kill whose end is still to come
+      await vi.advanceTimersByTimeAsync(600_000)
+      expect(pty.kill, 'the limit killed the terminal').toHaveBeenCalledTimes(1)
+      expect(quitTeardown().includes('killInsightsPty'), 'the quit runs').toBe(true)
+      expect(pty.kill, 'the quit finds nothing to kill: the limit took it out of the running ones').toHaveBeenCalledTimes(1)
+      const wait = killedEndsWait()
+      expect(wait, 'the hold waits for the end of the terminal the limit killed').not.toBeNull()
+      pty.exit({ exitCode: 1 })
+      await expect(wait).resolves.toBeUndefined()
+      vi.useRealTimers()
+      await run
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a report whose /exit did not end it: a quit just after the 10 s kill still waits for that terminal', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    try {
+      const { run, pty, profileId } = await reportRunning()
+      pty.kill.mockImplementation(() => {})
+      await vi.advanceTimersByTimeAsync(20_000) // no prompt: /insights goes out at the 20 s fallback
+      const report = join(h.profileDir[profileId], '.claude', 'usage-data', 'report.html')
+      const later = new Date(statSync(report).mtimeMs + 60_000)
+      utimesSync(report, later, later) // the report is written: the poll sees it, /exit goes 2 s later, the kill 10 s after that
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(pty.write).toHaveBeenCalledWith('/exit\r')
+      expect(pty.kill, '/exit did not end it: it was killed after 10 s').toHaveBeenCalledTimes(1)
+      quitTeardown()
+      expect(pty.kill, 'the quit finds nothing to kill').toHaveBeenCalledTimes(1)
+      const wait = killedEndsWait()
+      expect(wait, 'the hold waits for the end of the terminal that kill ended').not.toBeNull()
+      pty.exit({ exitCode: 1 })
+      await expect(wait).resolves.toBeUndefined()
+      vi.useRealTimers()
+      await run
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

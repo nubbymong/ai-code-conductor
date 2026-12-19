@@ -62,7 +62,7 @@ describe('no agent status is shown', () => {
   it('nothing at start listens for an agent, and the sidebar counts none', () => {
     const read = (p: string) => readFileSync(resolve(__dirname, '../../../src/renderer', p), 'utf8')
     const app = read('App.tsx')
-    expect(read('components/PageHost.tsx')).toMatch(/<CloudAgentsPage onClose=\{actions\.onNavigateToSessions\} \/>/)
+    expect(read('components/PageHost.tsx')).toMatch(/<CloudAgentsPage onClose=\{closeThis\} \/>/)
     expect(app.split('\n').filter((line) => /setupCloudAgentListener|cloudAgentStore/.test(line))).toEqual([])
     const sidebar = read('components/Sidebar.tsx')
     expect(sidebar).toMatch(/<SidebarNav/)

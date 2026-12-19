@@ -31,7 +31,7 @@ const MACHINE: RemoteMachineRecord = {
 }
 const PERSISTENT: SSHOptions = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/work', password: 'saved' }
 const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
-const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
+const NEW: PersistentStanding = { marked: false, configUnderTmux: false }
 const AWAY = { via: 'helper', machine: MACHINE, kind: 'away' }
 const KEPT = { via: 'helper', machine: MACHINE, kind: 'until-ended' }
 const CAN = { passwordSignIn: null }

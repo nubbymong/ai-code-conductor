@@ -12,7 +12,7 @@
  *   SSH and SSH Persistent, a kept tab too; a refused one starts nothing, whoever
  *   the assistant is, and a Windows machine's are all refused. A Terminal only
  *   tab, a partner and a container config's own command are not read.
- * - State: the key left the NOT-YET list; its class is `refused`, its state
+ * - State: its class is `refused`, its state
  *   Opens a shell, its one action Edit config.
  * - Launch (remoteLaunchSpec): the login shell with POST_CONNECT_OPENS_WRAPPER in
  *   the home folder, the rewritten command (the CLI's start made the shell's own
@@ -29,7 +29,7 @@ import { remoteLaunchOf } from '../../../src/main/remote-helper'
 import { TMUX_REATTACH_STEP } from '../../../src/main/remote-helper/tmux-reattach'
 import { claudeRemoteEnv, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { checkLaunch } from '../../../src/main/session-helper/protocol'
-import { REMOTE_NOT_YET, REMOTE_ROUTE_ACTION_WORDS, REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_ACTION_WORDS, REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES } from '../../../src/shared/remote-machines'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 
@@ -47,7 +47,7 @@ const WINDOWS: RemoteMachineRecord = {
 }
 const PERSISTENT: SSHOptions = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/work' }
 const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
-const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
+const NEW: PersistentStanding = { marked: false, configUnderTmux: false }
 const AWAY = { via: 'helper', machine: MACHINE, kind: 'away' }
 const KEPT = { via: 'helper', machine: MACHINE, kind: 'until-ended' }
 
@@ -117,12 +117,11 @@ describe('route: any other command that opens a shell starts nothing, and the ta
   })
 })
 
-describe('the key left the NOT-YET list: refused, Opens a shell, with Edit config', () => {
-  it('its class, its state and its action; the list holds neither', () => {
+describe('the key is refused, Opens a shell, with Edit config', () => {
+  it('its class, its state and its action', () => {
     expect(REMOTE_ROUTE_REASONS.postCommandOpens).toEqual({ class: 'refused' })
     expect(REMOTE_ROUTE_STATES.postCommandOpens).toEqual({ state: 'Opens a shell', action: 'editConfig' })
     expect(REMOTE_ROUTE_ACTION_WORDS.editConfig).toBe('Edit config')
-    expect(REMOTE_NOT_YET).not.toContain('postCommandOpens')
   })
 })
 

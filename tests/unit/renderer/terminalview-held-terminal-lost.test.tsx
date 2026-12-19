@@ -71,7 +71,7 @@ const H = vi.hoisted(() => {
   const tokens = new Map<string, number>()
   const counter = { last: 0 }
   /** Each channel's callback the view or the listener subscribed. */
-  const subs: { exit?: (code: number) => void; lost?: (id: string) => void } = {}
+  const subs: { exit?: (code: number) => void; data?: (data: string) => void; lost?: (id: string) => void; retry?: (w: { sessionId: string; terminal: number; word: string }) => void } = {}
   const restartSessionNow = vi.fn((_s: unknown, _o: unknown, _p: unknown) => true)
   const restartPartnerNow = vi.fn((_s: unknown, _o: unknown, _p: unknown) => true)
   return { MockTerminal, calls, updates, sessionState, spawned, tokens, counter, subs, restartSessionNow, restartPartnerNow }
@@ -161,10 +161,11 @@ const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => Promise.res
     resize: vi.fn(),
     kill: vi.fn(),
     spawn,
-    onData: vi.fn(() => () => {}),
+    onData: vi.fn((_id: string, cb: (data: string) => void) => { H.subs.data = cb; return () => { if (H.subs.data === cb) H.subs.data = undefined } }),
     onExit: vi.fn((_id: string, cb: (code: number) => void) => { H.subs.exit = cb; return () => { if (H.subs.exit === cb) H.subs.exit = undefined } }),
     onReplayAtHolderSize: vi.fn(() => () => {}),
     onHeldTerminalLost: vi.fn((cb: (id: string) => void) => { H.subs.lost = cb; return () => {} }),
+    onLinkRetry: vi.fn((cb: (w: { sessionId: string; terminal: number; word: string }) => void) => { H.subs.retry = cb; return () => {} }),
   },
   logsdb: { getResumeTarget: vi.fn(async () => null) },
   inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
@@ -195,6 +196,7 @@ const { default: TerminalView } = await import('../../../src/renderer/components
 const { _resetLostTerminalsForTest, LOST_AGAIN_NOTES } = await import('../../../src/renderer/utils/heldTerminalLost')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
+const { _resetKeptLinksForTest } = await import('../../../src/renderer/utils/keptLink')
 const { TabToast } = await import('../../../src/renderer/components/TabToast')
 /** The tab's toast notice. */
 const toast = () => usePasteHintStore.getState().notices['s-1']
@@ -263,8 +265,11 @@ beforeEach(() => {
   H.tokens.clear()
   H.MockTerminal.last = null
   H.subs.exit = undefined
+  H.subs.data = undefined
   H.subs.lost = undefined
+  H.subs.retry = undefined
   _resetLostTerminalsForTest()
+  _resetKeptLinksForTest()
   usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
   useTabLinkStore.setState({ links: {} })
   H.sessionState.activeSessionId = 's-1'
@@ -400,6 +405,53 @@ describe('a terminal view and a held terminal that could not be attached again',
     expect(H.restartSessionNow).not.toHaveBeenCalled()
   })
 
+  /**
+   * Recheck NIT 3 (round 2): the toast of a tab's own terminal lost again is said on the tab's
+   * session run alone (created at, session generation), as the Disconnected of keptLink.ts and
+   * heldLink.ts is. A restart of its partner terminal does not resolve it while the tab's own
+   * terminal is still lost; a restart of the session itself does. A partner terminal's own
+   * Disconnected keeps the whole run: Reconnect restarts that partner, which must resolve it.
+   */
+  const lostAgain = async (props: Record<string, unknown>, id = 's-1') => {
+    await mounted(props)
+    lostNotice(id)
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    H.spawned.clear()
+    await mounted(props)
+    lostNotice(id)
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+  }
+  const tabOfRun = (over: Record<string, unknown> = {}) => ({ id: 's-1', label: 'shell', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude', shellOnly: true, createdAt: 1, sessionGeneration: 2, partnerGeneration: 5, ...over })
+
+  it('a session\'s own terminal lost again: the toast is raised on the session run alone, so a restart of its partner terminal leaves it', async () => {
+    H.sessionState.sessions = [tabOfRun()]
+    await lostAgain({ shellOnly: true })
+    expect(toast()).toMatchObject({ text: 'Disconnected', run: '1/2' })
+    expect(drawnToast().text).toBe('Disconnected')
+    // Its partner terminal restarts: the tab's whole run moves on, its own terminal is still lost.
+    H.sessionState.sessions = [tabOfRun({ partnerGeneration: 6, herePartnerGeneration: 1 })]
+    expect(drawnToast()).toEqual({ text: 'Disconnected', action: 'Reconnect', more: false })
+    expect(toast()).toBeDefined()
+  })
+
+  it('a restart of the session itself resolves it: the run it was raised in has moved on', async () => {
+    H.sessionState.sessions = [tabOfRun()]
+    await lostAgain({ shellOnly: true })
+    expect(drawnToast().text).toBe('Disconnected')
+    H.sessionState.sessions = [tabOfRun({ sessionGeneration: 3 })]
+    expect(drawnToast().text).toBeNull()
+  })
+
+  it('a partner terminal lost again keeps the tab\'s whole run: a restart of that partner resolves it', async () => {
+    H.sessionState.sessions = [tabOfRun()]
+    await lostAgain({ shellOnly: true, sessionId: 's-1-partner' }, 's-1-partner')
+    expect(toast()).toMatchObject({ text: 'Disconnected', run: '1/2/5' })
+    H.sessionState.sessions = [tabOfRun({ partnerGeneration: 6 })]
+    expect(drawnToast().text).toBeNull()
+  })
+
   it('a Claude Code session held by the helper lost again within a minute: the toast says Disconnected with the sentence as its hover (it was not restarted; Restart), and the line in the terminal says the same words, naming the session too', async () => {
     H.sessionState.sessions = [{ id: 's-1', label: 'agent', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude' }]
     const getResumeTarget = (globalThis as any).window.electronAPI.logsdb.getResumeTarget as ReturnType<typeof vi.fn>
@@ -441,5 +493,197 @@ describe('a terminal view and a held terminal that could not be attached again',
     expect(H.restartSessionNow).toHaveBeenCalledTimes(1)
     expect(exitLines().some((c) => c.includes('[Process exited with code 0]'))).toBe(true)
     expect(H.spawned.has('s-1')).toBe(false)
+  })
+})
+
+/**
+ * 2.1.3-beta.40 (issue 805): a terminal of a tab on another machine, kept by
+ * its machine's session helper, whose re-attach gave up says `gaveup` on
+ * pty:linkRetry and then exits with -1 (the loss). The view sets up the one
+ * listener (utils/keptLink.ts), the tab is Disconnected (link off, the
+ * toast), and the exit of that loss writes no `[Process exited with code -1]`
+ * line: main's own line, which says Reconnect, is the terminal's only words.
+ * An exit of -1 with no such word before it is an exit like any other.
+ */
+describe('a kept far tab whose re-attach gave up', () => {
+  const farTab = () => ({
+    id: 's-1', label: 'far', workingDirectory: '~/work', color: '#89b4fa', createdAt: 1, sessionType: 'ssh', provider: 'claude', remoteVia: 'helper',
+    sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' },
+  })
+  const gaveUp = (terminal = 1) => act(() => { H.subs.retry!({ sessionId: 's-1', terminal, word: 'gaveup' }) })
+  const lineOfExit = (code: number) => exitLines().some((c) => c.includes(`[Process exited with code ${code}]`))
+
+  it('the view listens; gaveup then the exit of the loss: the tab is Disconnected with Reconnect, and no exit line is written', async () => {
+    H.sessionState.sessions = [farTab()]
+    await mounted()
+    expect(H.subs.retry).toBeTypeOf('function')
+    gaveUp()
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    expect(exitLines()).toEqual([])
+    expect(H.updates).toContainEqual(['s-1', { ptyExited: true }])
+    expect(useTabLinkStore.getState().links['s-1']).toBe('off')
+    expect(drawnToast()).toEqual({ text: 'Disconnected', action: 'Reconnect', more: false })
+    // Nothing starts by itself: Reconnect is the user's.
+    expect(H.restartSessionNow).not.toHaveBeenCalled()
+    expect(H.spawned.has('s-1')).toBe(false)
+  })
+
+  it('an exit of -1 with no word before it ends the terminal as it always did: its exit line', async () => {
+    H.sessionState.sessions = [farTab()]
+    await mounted()
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    expect(lineOfExit(-1)).toBe(true)
+    expect(useTabLinkStore.getState().links['s-1']).toBeUndefined()
+    expect(toast()).toBeUndefined()
+  })
+
+  it('a tab its machine does not keep says nothing of Disconnected: its exit line stays', async () => {
+    H.sessionState.sessions = [{ ...farTab(), remoteNotKept: true }]
+    await mounted()
+    gaveUp()
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    expect(lineOfExit(-1)).toBe(true)
+    expect(toast()).toBeUndefined()
+  })
+
+  it('an exit of any code, after the word that gave the tab up, adds no line: it is the exit of the terminal that said so', async () => {
+    H.sessionState.sessions = [farTab()]
+    await mounted()
+    gaveUp()
+    exitOf(0)
+    await act(async () => { await microtasks() })
+    expect(exitLines()).toEqual([])
+    expect(useTabLinkStore.getState().links['s-1']).toBe('off')
+  })
+
+  it('an exit of any code with no word before it keeps its line', async () => {
+    H.sessionState.sessions = [farTab()]
+    await mounted()
+    exitOf(0)
+    await act(async () => { await microtasks() })
+    expect(lineOfExit(0)).toBe(true)
+  })
+
+  /**
+   * Review MAJOR 1 (round 2): the path of a Reconnect pressed while the machine
+   * is still down, as main sends it. The press starts the tab again; its
+   * start fails on ssh, so main's driver says `gaveup` with the new terminal's
+   * number (helper-pty.ts endOpenRetry), then writes the NoticePty's text, which
+   * names the steps (remote-helper/session.ts direct()), and that notice's
+   * process ends with code 1, not -1. The text is the one kept-sessions.test.ts
+   * pins in main ("a kept tab whose start fails"). Nothing under Disconnected
+   * may send the user to a Restart that is held back, or write an exit line.
+   */
+  const NOTICE_TEXT = '\r\n[This tab could not start through the session helper on pi.lan: ssh: connect to host pi.lan port 22: Connection timed out. Press Check on the Machines page, then Reconnect; a session it keeps there is listed on that page, with End.]\r\n'
+  const writtenText = () => H.calls.filter((c) => c.startsWith('write ')).join('')
+
+  it('a Reconnect that finds its machine still down: gaveup, the notice text, exit 1 ends at Disconnected again, Reconnect live, naming Reconnect and writing no exit line', async () => {
+    H.sessionState.sessions = [farTab()]
+    await mounted()
+    gaveUp(1)
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    act(() => { toast()!.action!.run() })
+    expect(H.restartSessionNow).toHaveBeenCalledTimes(1)
+    expect(H.restartSessionNow.mock.calls[0][2]).toEqual({ keepPartner: true })
+    // The Restart's kill clears the tracker, and its remount mounts a new view, whose first attach fails too.
+    H.spawned.clear()
+    H.calls.length = 0
+    await mounted()
+    gaveUp(2)
+    act(() => { H.subs.data!(NOTICE_TEXT) })
+    exitOf(1)
+    await act(async () => { await microtasks() })
+    // What the terminal shows: main's notice, which says Reconnect; no Restart step, no exit line.
+    expect(writtenText()).toContain('then Reconnect')
+    expect(writtenText()).not.toContain('then Restart')
+    expect(exitLines()).toEqual([])
+    expect(H.calls.some((c) => c.includes('Process exited'))).toBe(false)
+    expect(useTabLinkStore.getState().links['s-1']).toBe('off')
+    expect(drawnToast()).toEqual({ text: 'Disconnected', action: 'Reconnect', more: false })
+  })
+
+  /**
+   * Recheck NIT 1 (round 2): the quiet exit is for the terminal that gave up, in the run it
+   * gave up in. The title bar's Reconnect (lib/linkRetry.ts reconnectPart, then Check, then
+   * restartSessionNow) starts the tab again with no press of this tab's own, so its entry stays;
+   * a start that starts nothing (a NoticePty with no retry to say) says no word either. The
+   * notice's exit 1 of that start is of the next run and keeps its exit line.
+   */
+  it('the title bar\'s Reconnect, then a start that starts nothing: its notice\'s exit 1, in the next run, writes its exit line', async () => {
+    H.sessionState.sessions = [farTab()]
+    await mounted()
+    gaveUp(1)
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    expect(exitLines()).toEqual([])
+    // restartSessionNow of the tab keeping its partner (the title bar's): the session's run moves on, no word follows.
+    H.sessionState.sessions = [{ ...farTab(), sessionGeneration: 1 }]
+    H.spawned.clear()
+    H.calls.length = 0
+    await mounted()
+    act(() => { H.subs.data!(NOTICE_TEXT) })
+    exitOf(1)
+    await act(async () => { await microtasks() })
+    expect(lineOfExit(1)).toBe(true)
+  })
+
+  it('a Reconnect press, then the next terminal\'s gaveup and exit 1 in the run it started: still no exit line', async () => {
+    H.sessionState.sessions = [farTab()]
+    await mounted()
+    gaveUp(1)
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    act(() => { toast()!.action!.run() })
+    // The press's restart moved the session's run on, as restartSessionNow does.
+    H.sessionState.sessions = [{ ...farTab(), sessionGeneration: 1 }]
+    H.spawned.clear()
+    H.calls.length = 0
+    await mounted()
+    gaveUp(2)
+    act(() => { H.subs.data!(NOTICE_TEXT) })
+    exitOf(1)
+    await act(async () => { await microtasks() })
+    expect(exitLines()).toEqual([])
+    expect(useTabLinkStore.getState().links['s-1']).toBe('off')
+  })
+
+  /**
+   * Review NIT 4 (round 2): an exit held while this view's own start has not
+   * settled ends the tab through settleOwnStart, which wrote
+   * processExitLine without asking whether the tab is Disconnected. Here the
+   * view hears the exit while it still waits to start (another path then
+   * started the session's PTY), so its start settles with nothing started
+   * here and the held exit ends the tab.
+   */
+  it('an exit held while the view has not started, settled afterwards, adds no line under Disconnected', async () => {
+    H.sessionState.sessions = [farTab()]
+    mounts++
+    act(() => { root.render(React.createElement(TerminalView as any, { key: `s-1-${mounts}`, sessionId: 's-1', cwd: 'C:/proj', isActive: true, shellOnly: false })) })
+    await act(async () => { frame(); await microtasks() }) // initTerminal: the exit hold is made, waiting to start
+    // Something else started the session's PTY meanwhile: this view will spawn nothing.
+    H.spawned.add('s-1')
+    gaveUp(1)
+    exitOf(-1) // held
+    expect(exitLines()).toEqual([])
+    await act(async () => { frame(); await microtasks() }) // fitAndSpawn: the hold settles with the held exit
+    expect(spawn).not.toHaveBeenCalled()
+    expect(exitLines()).toEqual([])
+    expect(H.updates).toContainEqual(['s-1', { ptyExited: true }])
+    expect(useTabLinkStore.getState().links['s-1']).toBe('off')
+  })
+
+  it('the same held exit with no word before it keeps its line', async () => {
+    H.sessionState.sessions = [farTab()]
+    mounts++
+    act(() => { root.render(React.createElement(TerminalView as any, { key: `s-1-${mounts}`, sessionId: 's-1', cwd: 'C:/proj', isActive: true, shellOnly: false })) })
+    await act(async () => { frame(); await microtasks() })
+    H.spawned.add('s-1')
+    exitOf(-1)
+    await act(async () => { frame(); await microtasks() })
+    expect(lineOfExit(-1)).toBe(true)
   })
 })

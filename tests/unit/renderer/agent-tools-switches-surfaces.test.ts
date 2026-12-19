@@ -77,7 +77,11 @@ describe('the Agent Canvas has no switch: what every surface says', () => {
   // the tools they were given must still be true today.
   it('What\'s New names no switch for the Agent Canvas, in the 2.0.0 line or the beta.38 one', () => {
     const src = read('src/renderer/onboarding/WhatsNewV2Step.tsx')
-    expect(src).toContain("Vision, code review and host screenshots each get a real switch, and the Agent Canvas is always on.")
+    // 2.1.3-beta.40: the Host screenshots tool and its switch are gone, and this page is read by every
+    // new install and by anyone coming from before 2.0.0, so it names the two switches that remain.
+    expect(src).toContain("Vision and code review each get a real switch, and the Agent Canvas is always on.")
+    expect(src).not.toContain('Vision, code review and host screenshots')
+    expect(src.toLowerCase()).not.toContain('host screenshots')
     // One line of at most 110 characters (upgrade-flow.test.ts): it says the canvas has none.
     expect(src).toContain('behind a spanner, with a switch for each tool but the Agent Canvas.')
     expect(src).not.toContain('host screenshots and the Agent Canvas each get a real switch')
@@ -174,14 +178,14 @@ describe('the tips name the Agent tools page, not Settings, General', () => {
   })
 })
 
-// A comment that puts Host screenshots in the Vision row is read as the
-// switch's home by the next lane; since 2.1.3-beta.39 it is a row of its own.
-describe('no source comment puts the Host screenshots switch in the Vision row, or the tool toggles in Settings', () => {
+// A comment that puts a tool switch in the Vision row is read as the
+// switch's home by the next lane. (Host screenshots, once a row of its own, was
+// removed in 2.1.3-beta.40.)
+describe('no source comment puts a tool switch in the Vision row, or the tool toggles in Settings', () => {
   it.each([
     'src/main/conductor-mcp-server.ts',
     `src/main/providers/${SECOND}/conductor-tools.ts`,
     'src/renderer/stores/settingsStore.ts',
-    'src/renderer/utils/imageTransfer.ts',
   ])('%s', (file) => {
     const text = read(file)
     expect(text).not.toMatch(/Vision row/)

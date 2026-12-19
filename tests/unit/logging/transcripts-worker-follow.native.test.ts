@@ -19,6 +19,7 @@ import { mkdtempSync, rmSync, writeFileSync, appendFileSync } from 'fs'
 import * as nodeFs from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
+import { openTranscriptsDb } from '../../../src/main/logging/transcripts-db'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createTranscriptsWorker } from '../../../src/main/logging/transcripts-worker'
 import type { TranscriptsWorker, TranscriptsWorkerFs } from '../../../src/main/logging/transcripts-worker'
@@ -74,8 +75,9 @@ describe('transcripts-worker follow (LG1)', () => {
     const send = (m: ToTranscriptsWorker | { type: 'follow'; on: boolean }): void => fake.post(m as ToTranscriptsWorker)
     /** The posts that stored lines (a tail that starts posts one too, with count 0). */
     const stored = (): number => out.filter((m) => m.type === 'new-messages' && m.count > 0).length
+    /** The tails that started: the one-time build's `built` notice is a count 0 post too (it starts at ready now), and is not one. */
     const starts = (): Extract<FromTranscriptsWorker, { type: 'new-messages' }>[] =>
-      out.filter((m): m is Extract<FromTranscriptsWorker, { type: 'new-messages' }> => m.type === 'new-messages' && m.count === 0)
+      out.filter((m): m is Extract<FromTranscriptsWorker, { type: 'new-messages' }> => m.type === 'new-messages' && m.count === 0 && !m.built)
     return { worker, out, beats, send, stored, starts }
   }
   type H = ReturnType<typeof makeWorker>
@@ -91,11 +93,11 @@ describe('transcripts-worker follow (LG1)', () => {
   const pass = (ms: number): void => { vi.advanceTimersByTime(ms) }
 
   describe('no live session, no work', () => {
-    it('opened with no open runs it has no timer once its one-time clean-up has run, and posts no health in 30 minutes', () => {
+    it('opened with no open runs it has no timer once its one-time clean-up and build have run, and posts no health in 30 minutes', () => {
       const h = makeWorker()
       h.send({ type: 'open', dbPath })
       expect(h.out.at(-1)).toEqual({ type: 'ready' })
-      pass(11_000) // the clean-up step (10 s after ready) runs and ends on a new file
+      pass(13_000) // the clean-up step (10 s after ready) and the conversation build (12 s) run and end on a new file
       expect(vi.getTimerCount()).toBe(0)
       const atStart = h.beats.length
       pass(30 * 60_000)
@@ -106,7 +108,7 @@ describe('transcripts-worker follow (LG1)', () => {
     it('follow on with no tail arms no timer either, and turning it off changes nothing', () => {
       const h = makeWorker()
       h.send({ type: 'open', dbPath })
-      pass(11_000)
+      pass(13_000)
       h.send({ type: 'follow', on: true })
       expect(vi.getTimerCount()).toBe(0)
       pass(5 * 60_000)
@@ -273,9 +275,19 @@ describe('transcripts-worker follow (LG1)', () => {
     })
 
     it.each([
-      ['a deleted conversation', { type: 'query' as const, id: 1, kind: 'delete-slot', args: { sessionId: 'nope' } }],
-      ['clear all', { type: 'query' as const, id: 1, kind: 'clear-all', args: {} }],
-    ])('%s posts one beat with no live session, so the file size is not left as it was', (_name, query) => {
+      ['a deleted conversation', (convId: number) => ({ type: 'query' as const, id: 1, kind: 'delete-conversation', args: { conversationId: convId } })],
+      ['clear all', () => ({ type: 'query' as const, id: 1, kind: 'clear-all', args: {} })],
+    ])('%s posts one beat with no live session, so the file size is not left as it was', (_name, queryOf) => {
+      // an ended conversation, built, for the delete to take
+      const seed = openTranscriptsDb(dbPath)
+      const run = seed.insertRun({ sessionId: 'd1', configLabel: 'APP', provider: 'claude', startedAt: 1 })
+      seed.bindTranscript(run, 'C:/t/d1.jsonl', { confidence: 'exact', parserVersion: 3 })
+      seed.appendMessages(run, [{ idx: 0, ts: 10, role: 'user', kind: 'message', content: 'one' }, { idx: 1, ts: 11, role: 'assistant', kind: 'message', content: 'two' }])
+      seed.closeRun('d1', 12, 'exited')
+      for (let i = 0; i < 20 && seed.buildStep(5, { classify: () => 'message', fileKey: (p) => p }).state !== 'done'; i++) { /* step */ }
+      const convId = seed.conversationForSession('d1')!.conversationId
+      seed.close()
+      const query = queryOf(convId)
       const h = makeWorker()
       h.send({ type: 'open', dbPath })
       pass(25_000)

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import WhatsNewModal from './WhatsNewModal'
 import { markWhatsNewSeen } from '../onboarding/whats-new-gate'
 import TrainingWalkthrough from './TrainingWalkthrough'
-import { useSettingsStore, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
+import { useSettingsStore, writePinsChoice, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
 import type { AppSettings, StatusLineSettings, TerminalSettings, CursorStyle, ThemeMode, UiFontFamily, TypographyRegionKey, TypographySettings, RegionTypography } from '../stores/settingsStore'
 import { familyCss } from '../utils/typography'
 import { useSessionStore } from '../stores/sessionStore'
@@ -22,10 +22,12 @@ import { SectionLabel } from './ui/SectionLabel'
 import { resolveDefaultPanelTab, type PanelTab } from './sidebar/sessionsPanelState'
 import { resolveResumeAccountMode } from '../utils/sessionLaunch'
 import { Kbd } from './ui/Kbd'
+import { choiceOfPins, pinsAreChoice, statusGroupIdsOn, type PinsChoice } from '../lib/titleStatus'
 import { trackUsage } from '../stores/tipsStore'
 import { AccountsSurface } from './settings/accounts/AccountsSurface'
 import { AccountLogFoldersPanel } from './settings/AccountLogFoldersPanel'
 import { TokenomicsSettings } from './settings/TokenomicsSettings'
+import { LogsSettings } from './settings/LogsSettings'
 import { BuildIdentityLine } from './BuildIdentityLine'
 import { shortSha } from '../../shared/build-identity'
 import { usesClaude, usesCodex } from '../onboarding/provider-choice'
@@ -45,6 +47,10 @@ declare const __APP_VERSION__: string
 export const SETTINGS_TAB_IDS = ['general', 'accounts', 'statusline', 'uifont', 'shortcuts', 'github', 'commands', 'hooks', 'about'] as const
 export type SettingsTab = typeof SETTINGS_TAB_IDS[number]
 
+/** A group inside a tab that a link can scroll to (LOGS40 PR 4: the Logs group, in General), and the tab it lives in. */
+export const SETTINGS_SECTION_TAB = { logs: 'general' } as const satisfies Record<string, SettingsTab>
+export type SettingsSection = keyof typeof SETTINGS_SECTION_TAB
+
 /**
  * A link that names a Settings tab, as App hands it down. A link is a REQUEST,
  * not a value: `n` is a counter App bumps for every ask, so the same tab asked
@@ -57,6 +63,8 @@ export type SettingsTab = typeof SETTINGS_TAB_IDS[number]
  */
 export interface SettingsTabRequest {
   tab: SettingsTab
+  /** A group of that tab to scroll into view (the link's own ask, as the tab is). */
+  section?: SettingsSection
   /** Counts every ask, App-wide, and never repeats. */
   n: number
 }
@@ -74,14 +82,22 @@ export function resolveSettingsTab(tab: unknown): SettingsTab | null {
   return Object.prototype.hasOwnProperty.call(RETIRED_SETTINGS_TABS, tab) ? RETIRED_SETTINGS_TABS[tab] : null
 }
 
+/** The group a deep link names: a known one as it is, anything else none. */
+export function resolveSettingsSection(section: unknown): SettingsSection | null {
+  return typeof section === 'string' && Object.prototype.hasOwnProperty.call(SETTINGS_SECTION_TAB, section) ? (section as SettingsSection) : null
+}
+
 /** The app:openSettings listener App registers: Settings opens, on the tab
  *  the event names as resolveSettingsTab reads it (a retired tab opens the
- *  one that replaced it; a malformed detail opens none). */
-export function openSettingsHandler(deps: { openTab: (tab: SettingsTab) => void; showSettings: () => void }): (e: Event) => void {
+ *  one that replaced it; a malformed detail opens none). A known section
+ *  opens the tab it lives in and is handed on to scroll to; one that is not
+ *  known is ignored. */
+export function openSettingsHandler(deps: { openTab: (tab: SettingsTab, section?: SettingsSection) => void; showSettings: () => void }): (e: Event) => void {
   return (e: Event) => {
-    const detail = (e as CustomEvent).detail as { tab?: unknown } | null | undefined
-    const tab = resolveSettingsTab(detail?.tab)
-    if (tab) deps.openTab(tab)
+    const detail = (e as CustomEvent).detail as { tab?: unknown; section?: unknown } | null | undefined
+    const section = resolveSettingsSection(detail?.section)
+    const tab = section ? SETTINGS_SECTION_TAB[section] : resolveSettingsTab(detail?.tab)
+    if (tab) { if (section) deps.openTab(tab, section); else deps.openTab(tab) }
     deps.showSettings()
   }
 }
@@ -132,6 +148,8 @@ interface SettingsPageProps {
   // modal "Set up now" + auto-detect banner Accept/Edit) to deep-link into
   // the GitHub tab instead of landing on the default General view.
   initialTab?: SettingsTab
+  // A group of that tab to scroll into view, asked with it (same counter).
+  initialSection?: SettingsSection
   // The counter of the ask `initialTab` came with (SettingsTabRequest.n). A
   // new number is a new ask: the tab is opened again, even when it is the one
   // already asked for.
@@ -150,7 +168,7 @@ interface SettingsPageProps {
   updateBusy?: boolean
 }
 
-export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessions, onUpdateRequested, updateBusy }: SettingsPageProps = {}) {
+export default function SettingsPage({ initialTab, initialSection, tabRequest, onNavigateToSessions, onUpdateRequested, updateBusy }: SettingsPageProps = {}) {
   const settings = useSettingsStore((s) => s.settings)
   const updateSettings = useSettingsStore((s) => s.updateSettings)
   const updateAppMeta = useAppMetaStore((s) => s.update)
@@ -175,8 +193,11 @@ export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessi
   // Keyed on the ASK, not on the tab's name (SettingsTabRequest): the same tab
   // asked for again opens it again, and a page shown again with no ask keeps the
   // tab the reader was on (useOnChange, so not at a show of a hidden page).
+  // The ask's group, if it names one, is scrolled to once the tab has it (LogsSettings takes the ask back).
+  const [revealLogs, setRevealLogs] = useState(0)
   useOnChange(() => {
     if (initialTab) setActiveTab(initialTab)
+    setRevealLogs(initialSection === 'logs' && tabRequest ? tabRequest : 0)
   }, [tabRequest])
   useEffect(() => {
     window.electronAPI.debug.isEnabled().then(debugEnabled => {
@@ -201,16 +222,6 @@ export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessi
 
   const openDebugFolder = async () => {
     await window.electronAPI.debug.openFolder()
-  }
-
-  const handleClearAllLogs = async () => {
-    if (!window.confirm('Permanently delete the app\'s conversation index? This cannot be undone. Active sessions are kept. Your conversations remain in Claude Code\'s and Codex\'s own files (~/.claude/projects, and each Codex account\'s sessions folder).')) return
-    try {
-      const res = await window.electronAPI.logs2.clearAll()
-      window.alert(`Index cleared: ${res.deletedRuns} run(s), ${res.deletedMessages} message(s) removed. Active sessions are kept. Your conversations remain in Claude Code's and Codex's own files.`)
-    } catch {
-      window.alert('Could not clear the index — the logging service may be unavailable.')
-    }
   }
 
   const sl = settings.statusLine || DEFAULT_STATUS_LINE
@@ -286,6 +297,7 @@ export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessi
                     <option value="system">System -- follow OS preference</option>
                   </select>
                 </Field>
+                <TitleBarStatusesField />
                 <CheckForUpdatesField onUpdateRequested={onUpdateRequested} updateBusy={updateBusy} />
                 {/* Both of these are also switchable from the sidebar dock's own
                     right-click menu, which is how most people will turn them off.
@@ -370,27 +382,6 @@ export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessi
                   Disable Claude Code dynamic workflows
                   <span className="text-[10px] text-[var(--text-muted)]">(applies to new sessions; CC fans out up to 1000 subagents per workflow)</span>
                 </label>
-                <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={settings.loggingEnabled !== false}
-                    onChange={(e) => save({ loggingEnabled: e.target.checked })}
-                    className="mt-0.5 rounded border-surface1"
-                  />
-                  <span>
-                    Index conversation logs
-                    <span className="block text-[10px] text-[var(--text-muted)]">The Conductor indexes Claude Code's and Codex's own transcripts (~/.claude/projects, and each Codex account's sessions folder) for browsing here. Turning this off stops indexing at once, sessions already running too; turning it on applies to sessions started after it. Either way your conversations remain in their own files and are not affected.</span>
-                  </span>
-                </label>
-                <div className="flex items-center gap-2 mt-1">
-                  <button
-                    onClick={handleClearAllLogs}
-                    className="px-2.5 py-1 text-xs rounded border border-surface1 bg-surface0 text-overlay1 hover:bg-red/10 hover:text-red hover:border-red/40 transition-colors"
-                  >
-                    Clear index
-                  </button>
-                  <span className="text-[10px] text-[var(--text-muted)]">(removes the app's index only; conversations remain in Claude Code's and Codex's own files)</span>
-                </div>
               </Section>
 
               <Section title="Sentinel" testId="settings-sentinel" icon={<path d="M8 2L3 5v4c0 3.5 2.1 6.4 5 7.5 2.9-1.1 5-4 5-7.5V5L8 2z" stroke="currentColor" strokeWidth="1.2" fill="none" />}>
@@ -429,6 +420,8 @@ export default function SettingsPage({ initialTab, tabRequest, onNavigateToSessi
                   )
                 })}
               </Section>
+
+              <LogsSettings settings={settings} inUse={sentinelInUse} save={save} reveal={revealLogs} onRevealed={() => setRevealLogs(0)} />
 
               <Section title="Session Watchdog" icon={<path d="M8 2v4M8 2a6 6 0 1 0 3.5 1.1M11 2l1.5 1.5" stroke="currentColor" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />}>
                 <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer">
@@ -1576,10 +1569,58 @@ function FontSizeTab({ settings, save }: {
   )
 }
 
+/**
+ * Title bar statuses (2.1.3-beta.40, STAT40 PR 3): the setup page's choice, changed here: Hidden (every group folded into the
+ * Statuses button) or Always shown (every group on the bar). A press writes what the page writes (writePinsChoice), the one
+ * default over any pin of a group. It reads the pins as the page does: with a user's own mix of pins (a group pinned in the
+ * fly-out) neither choice is pressed, and a press still writes, which is how a mix is given up. The choice is read over the
+ * groups that are on, so the row can show Always shown while the saved default is still Hidden (every group pinned in the
+ * fly-out): a press of the choice it shows then writes too, unless the pins already are that default alone, so a group added
+ * later (Codex turned on) follows the row, as the page's Continue does in the same state. It follows the settings, so a pin
+ * pressed in the fly-out moves it. The two choices are drawn as Settings draws its other pick-one choices (Cursor Style):
+ * two buttons that take the room their words need, the pressed one filled and tinted in the accent, neither for a mix.
+ */
+const STATUS_CHOICES: ReadonlyArray<{ value: PinsChoice; label: string }> = [
+  { value: 'hidden', label: 'Hidden' },
+  { value: 'shown', label: 'Always shown' },
+]
+
+function TitleBarStatusesField() {
+  const pins = useSettingsStore((s) => s.settings.statusPins)
+  // The groups that are on, as one string so the store compares it by value; no assistant's setting is named here.
+  const groupIds = useSettingsStore((s) => statusGroupIdsOn(s.settings).join(','))
+  const choice = choiceOfPins(pins, groupIds.split(','))
+  return (
+    <Field label="Title bar statuses">
+      <div role="group" aria-label="Title bar statuses" className="flex gap-1" data-testid="settings-statuses">
+        {STATUS_CHOICES.map((o) => {
+          const on = choice === o.value
+          return (
+            <button
+              key={o.value}
+              type="button"
+              aria-pressed={on}
+              onClick={() => { if (!(on && pinsAreChoice(pins, o.value))) void writePinsChoice(o.value) }}
+              className={`px-3 py-1.5 rounded-md text-xs whitespace-nowrap transition-colors focus-ring-strong ${
+                on ? 'bg-blue/20 text-blue border border-blue/30' : 'bg-surface0/60 text-overlay1 border border-surface0/80 hover:text-text'
+              }`}
+              data-testid={`settings-statuses-${o.value}`}
+            >
+              {o.label}
+            </button>
+          )
+        })}
+      </div>
+    </Field>
+  )
+}
+
 /* ── Shared section/field helpers ─────────────────────── */
 
-export function Section({ title, icon, mark, testId, children }: {
+export function Section({ title, icon, mark, testId, ref, children }: {
   title: string
+  /** The card's element, for a part that scrolls to it. */
+  ref?: React.Ref<HTMLDivElement>
   icon?: React.ReactNode
   /** Drawn instead of `icon`: an element of its own (a provider's mark). */
   mark?: React.ReactNode
@@ -1588,6 +1629,7 @@ export function Section({ title, icon, mark, testId, children }: {
 }) {
   return (
     <div
+      ref={ref}
       className="settings-card overflow-hidden"
       data-testid={testId}
     >
@@ -1604,9 +1646,9 @@ export function Section({ title, icon, mark, testId, children }: {
   )
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+export function Field({ label, testId, children }: { label: string; testId?: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4">
+    <div className="flex items-center justify-between gap-4" data-testid={testId}>
       <label className="text-sm text-text shrink-0">{label}</label>
       <div className="flex-1 max-w-xs">{children}</div>
     </div>

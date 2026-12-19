@@ -194,8 +194,36 @@ describe('app knowledge after P3.12', () => {
     expect(body('codex')).toMatch(/read from that session's own Codex account folder, never another account's/)
     expect(body('codex')).toMatch(/the Index logs switch in a Codex config's Session behaviour group turns it off for that config/)
     expect(body('codex')).toMatch(/A Codex session's GitHub Session Context reads its own conversation too/)
-    expect(body('pages')).toMatch(/Logs is a full chat-transcript viewer over your Claude and Codex sessions/)
+    expect(body('pages')).toMatch(/Logs is a list of your Claude and Codex conversations, with one open beside it and full-text search/)
     expect(body('privacy')).toMatch(/reads Claude's and Codex's own transcript files locally/)
+  })
+  // 2.1.3-beta.40, lane LOGS40 PR 1: the Logs page lists conversations; what it says is what is built.
+  it('says the Logs page lists conversations five ways, with the outline, the search matches in the list and Delete', () => {
+    const pages = body('pages')
+    expect(pages).toMatch(/five ways \(Recent, Projects, Machines, Accounts, Dates\)/)
+    expect(pages).toMatch(/A conversation that was resumed into a new file is one conversation, and the copy is hidden/)
+    expect(pages).toMatch(/outline beside it: a tick for each of your prompts, a longer one where it was resumed and a line for each new day/)
+    expect(pages).toMatch(/Search shows its matches in the list, with the word marked/)
+    expect(pages).toMatch(/Delete is off while a conversation is live/)
+    expect(pages).not.toMatch(/timeline rail/)
+  })
+  it('says the first start builds the conversations once, in the background, and the known limits of it', () => {
+    const issues = body('known-issues')
+    expect(issues).toMatch(/Logs, right after the update \(from 2.1.3-beta.40\): the first start builds the list of conversations once, in the background/)
+    expect(issues).toMatch(/Nothing is lost and nothing is asked/)
+    expect(issues).toMatch(/listed as a conversation of its own, not joined to the older one/)
+    expect(issues).not.toMatch(/the timeline beside an older conversation can be empty/)
+  })
+  it('says a conversation on another machine is not in Logs yet, as a known limit and not only in the pages entry', () => {
+    expect(body('known-issues')).toMatch(/A conversation on another machine is not in Logs yet\./)
+    expect(body('pages')).toMatch(/another machine/)
+  })
+  // 2.1.3-beta.40 (issue 806, the release sweep): a gap that ships with a live workaround is a known issue.
+  it('says Restart to Update on a far tab that had ended can attach to the old program, and the workaround (Restart again)', () => {
+    const issues = body('known-issues')
+    expect(issues).toMatch(/Restart to Update on a tab on another machine that had ended \(from 2\.1\.3-beta\.40\)/)
+    expect(issues).toMatch(/attaches to the program still running there, so it keeps the old version and the app does not say Updated/)
+    expect(issues).toMatch(/once the tab runs again, press Restart on it/)
   })
   it('says a Codex session\'s name is kept with a conversation the app knows for certain, and the rename workaround', () => {
     expect(body('codex')).toMatch(/is kept next to that conversation, so the list still shows it after the tab is closed/)
@@ -733,7 +761,7 @@ describe('app knowledge after the PR 4 VM checkpoint (F1)', () => {
     const named: Record<string, RegExp> = {
       canvas_render: /the Agent Canvas render/, canvas_resolve: /resolving notes/, canvas_verdict: /verdicts/,
       canvas_version_verdict: /verdicts/, canvas_pick: /recording which option you chose/, canvas_complete: /marking a plan complete/,
-      open_in_app_browser: /the push to the in-app browser/, fetch_host_screenshot: /the host screenshot fetch/,
+      open_in_app_browser: /the push to the in-app browser/,
       claude_review: /the Claude review/,
     }
     // 2.1.3-beta.31: the pre-allowed list (canvas_inbox joined
@@ -787,7 +815,7 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(TIPS_LIBRARY.find((t) => t.variants.primary.title === 'Codex Sessions')!.variants.primary.body).toMatch(/The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too./)
     // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2), and its tip with it.
     expect(TIPS_LIBRARY.filter((t) => t.id === 'tip.cloud-agents' || /Cloud Agents|cloud-agents/.test(JSON.stringify(t))).map((t) => t.id)).toEqual([])
-    expect(tip('tip.transparency.vision-mcp').body).toMatch(/is offered the same vision, browser push, host screenshot and canvas tools, with `claude_review` in place of `codex_review`/)
+    expect(tip('tip.transparency.vision-mcp').body).toMatch(/is offered the same vision, browser push and canvas tools, with `claude_review` in place of `codex_review`/)
   })
 
   it('the README says what PR 3 and PR 4 made true', () => {
@@ -2236,7 +2264,9 @@ describe('2.1.1: the stable entry and its known issues', () => {
     expect(k.indexOf('After an in-app update on Windows (from 2.1.0')).toBeGreaterThan(k.indexOf('Vision works in one copy of the app at a time'))
   })
 
-  it('the SSH lines carry the limits the Feature Guide gives: an SSH Persistent session from before the update, and the zsh partner on Windows', () => {
+  // 2.1.3-beta.40 (lane LEG39, PR 6): the 2.1.1 What's New rows keep what they said; the Feature Guide paragraphs they pointed at (the remote
+  // attention hook, the zsh partner) described the old SSH path and are gone, so the guide no longer carries those limits.
+  it('the 2.1.1 SSH rows are still there, and the Feature Guide no longer carries the old path\'s limits', () => {
     const ssh = rows().find((d) => d.startsWith('SSH: '))
     expect(ssh).toContain('(Linux and macOS hosts; an SSH Persistent session started before the update gets it once you End it and start it again)')
     // 2.1.3-beta.39: the guide's own entries went with the route they were about; the rows here are history.
@@ -2597,6 +2627,20 @@ describe('the 2.1.3-beta.8 sweep', () => {
     // The update dialog's button is named exactly, as every other surface names it.
     const dialog = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'CloseDialog.tsx'), 'utf8')
     expect(dialog).toContain('>Save sessions</DialogButton>')
+  })
+
+  // QWARN40 recheck 2 (NIT): "Closing asks each session to exit and stops what still runs after 5 seconds" is not true of
+  // every row. A working SSH session its host does not keep is a row too, and at a close it gets no exit keys and no 5
+  // seconds: gracefulExitPty closes its connection at once, as session-input types into no SSH tab. The Feature Guide and
+  // What's New say so in the same words.
+  it('the Feature Guide and What\'s New say that a close asks the sessions on this computer to exit, and disconnects an SSH session its host does not keep at once', () => {
+    const sessions = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'sessions')!.body
+    const said = changelog[0].changes.find((c) => c.description.startsWith('Closing or updating the app now lists'))!.description
+    const WORDS = 'Closing asks each session on this computer to exit and stops what still runs after 5 seconds; an SSH session its host does not keep is disconnected at once; an update ends the sessions it does not keep at once.'
+    expect(sessions).toContain(WORDS)
+    expect(said).toContain(WORDS)
+    expect(sessions).not.toContain('Closing asks each session to exit')
+    expect(said).not.toContain('Closing asks each session to exit')
   })
 
   it('the Feature Guide and the README say what the dialog says, and that an update with Save sessions asks nothing', () => {
@@ -4833,20 +4877,20 @@ describe('the Services overlay menus are named as they are drawn (MENU38)', () =
 describe('2.1.3-beta.38: the Agent tools page', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
 
-  // The beta.38 merge of the Agent tools PR 2: Host screenshots keeps its
-  // switch, in the Vision row, and a saved off is read again; the guide and
-  // What's New say where it is, and nothing says it has none.
-  it('the tools card names the page, its rows and its switches, and where Host screenshots\' switch is', () => {
+  // 2.1.3-beta.40: the Host screenshots tool and its row are gone with the
+  // old SSH path, so the guide names four rows and no Host screenshots. (What's
+  // New for beta.38 keeps its own line: it says what that build did.)
+  it('the tools card names the page, its rows and its switches, and no Host screenshots row', () => {
     const t = body('tools')
     // 2.1.3-beta.39 (page v2): one tray, the master in its top row, five rows.
     expect(t).toContain('The Agent tools page (the spanner on the rail) is one tray. Its top row has the master switch, which turns all of them on or off, with On or Off beside it.')
-    expect(t).toContain('Under it are five rows: Vision, the Agent Canvas, Codex review, Claude review and Host screenshots.')
+    expect(t).toContain('Under it are four rows: Vision, the Agent Canvas, Codex review and Claude review.')
     // The Agent Canvas is always on while Agent tools are on, so its row has no switch.
     expect(t).toContain('except the Agent Canvas, which is always on while Agent tools are on, reads Always on and has no switch.')
     // A chip is the machine's mark and name; the count is in its hover.
     expect(t).toContain("each a chip with the machine's mark and name, This computer for this one; point at one for how many sessions")
     expect(t).toContain('A review switch that cannot be on reads why in one word (Checking, Codex off, Claude off, Not set up, No account or Unavailable), and pointing at it says the whole reason.')
-    expect(t).toContain('Host screenshots has its own row, for the host screenshot tool.')
+    expect(t).not.toMatch(/host screenshot/i)
     // One home for every switch: none is left in Settings.
     expect(t).toContain('These switches are on this page alone: Settings, General has none of them.')
     expect(t).not.toContain('Settings, General, Built-in Tools')
@@ -4903,7 +4947,7 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
 
   it('the rail pages list names Agent tools and what it shows', () => {
     const p = body('pages')
-    expect(p).toContain('Agent tools has a master switch and one row each for Vision, the Agent Canvas, Codex review, Claude review and Host screenshots: the machines whose sessions are using it now, its state and its switch (the Agent Canvas is always on and has none).')
+    expect(p).toContain('Agent tools has a master switch and one row each for Vision, the Agent Canvas, Codex review and Claude review: the machines whose sessions are using it now, its state and its switch (the Agent Canvas is always on and has none).')
     expect(p).not.toContain('browser connection')
   })
 })
@@ -4965,5 +5009,108 @@ describe('the known issue for a tab attached to its session under tmux (LEG39 PR
     expect(p).not.toBe('')
     expect(p).not.toContain('(attention and the Watchdog)')
     expect(p).toContain('no needs-you signal on the tab (no attention signal, and the Watchdog sees only the screen)')
+  })
+})
+
+// 2.1.3-beta.40 (lane LEG39, PR 6): the old SSH start is deleted, so the Feature Guide holds none of its words: not the hook, the key
+// files and the settings tidy its setup wrote on a host, not the tmux the app fetched or pushed, and not the typed cd or the typed
+// After connecting command. A tab still under tmux (an older version left it) keeps its own entries, which the tests above pin.
+describe('2.1.3-beta.40: the Feature Guide holds no word of the old SSH start', () => {
+  const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
+
+  it("names none of the old setup's hook, key files, logs or settings tidy, and no SSH host merging project hooks", () => {
+    for (const gone of ['ccc-attn-', 'conductor-ssh-attention', 'conductor-shim.log', 'claude-json-left', 'user-settings-left', 'attn-fail', 'project-hooks-skipped', "What an SSH session's setup does"]) {
+      for (const sec of APP_KNOWLEDGE_SECTIONS) expect(sec.body, `${sec.id}: ${gone}`).not.toContain(gone)
+    }
+    expect(all).not.toContain("an SSH session to a Linux or macOS host also gets the remote project's own Claude Code hooks added to its settings file")
+    expect(body('settings-scope')).not.toMatch(/SSH host|SSH session/)
+  })
+
+  it("has no entry on tmux's scrollback view, a host with no tmux copy, a tmux the app fetches or pushes, or the mouse wheel in SSH Persistent", () => {
+    expect(all).not.toContain("tmux's scrollback view")
+    expect(all).not.toContain('without tmux persistence')
+    expect(all).not.toContain('fetch or push a tmux')
+    expect(all).not.toContain('fetch a verified copy')
+    expect(all).not.toContain('Mouse wheel scrolling inside an SSH Persistent session')
+  })
+
+  it('no entry says a partner or a Terminal only tab types a folder line, or asks Run post-connect command? first', () => {
+    const k = body('known-issues')
+    expect(k).not.toContain('on an SSH host where git is not installed')
+    expect(k).not.toContain("An SSH session's partner shell opens in your home folder there, not in the config's remote folder")
+    expect(k).not.toContain('A Terminal only SSH config with an After connecting command is asked first')
+    expect(body('sessions')).not.toContain('types cd and that folder')
+    expect(body('sessions')).not.toContain('Run post-connect command?')
+  })
+})
+
+// 2.1.3-beta.40, the release sweep: four limits that ship with a workaround, and what Keep for does after a gap (ADR-063),
+// said the same in the three places that say it.
+describe('2.1.3-beta.40 (the release sweep): known issues with a workaround, and Keep for after a gap', () => {
+  const issues = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n')
+
+  it('Logging after a start with it off, a Reconnect that starts anew, Files of a Codex conversation, a browser left after a close', () => {
+    for (const [start, way] of [
+      ['Logging turned on after the app was started with it off does nothing until the app restarts', 'Workaround: restart the app after you turn Logging on.'],
+      ['Reconnect on a tab on another machine whose session is no longer kept there', 'Workaround: after a Reconnect, read the last lines in the tab'],
+      ['Logs, a Codex conversation: Files reads 0', 'Workaround: press Tools to see what it ran'],
+      ['On Windows, a browser that Vision was still starting when the app closed', 'Workaround: start the app again'],
+    ]) {
+      const own = issues().filter((p) => p.startsWith(start))
+      expect(own, start).toHaveLength(1)
+      expect(own[0]).toContain(way)
+    }
+  })
+
+  it('Keep for counts from when the app was last open, and a gap of more than 60 days waits again', () => {
+    const flat = (s: string) => s.replace(/\s+/g, ' ')
+    const line = changelog.find((e) => e.version === '2.1.3-beta.40')!.changes.find((c) => c.description.startsWith('Keep for removes'))!.description
+    const guide = flat(fs.readFileSync(path.resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8'))
+    for (const text of [line, flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'privacy')!.body), guide]) {
+      expect(text).toMatch(/[Ww]hen the app was last open more than a week ago, or the computer's clock has gone back/)
+      expect(text).toContain('a gap of more than 60 days between two starts waits again')
+      expect(text).not.toContain('when the last start was more than a week ago')
+    }
+  })
+})
+
+// 2.1.3-beta.40, lane WINPS40: this merge's CI read the cold-cache cost of a first Windows PowerShell 5.1 start on windows-11-arm
+// (a runner with 103 Az modules and 54 in Program Files): 26.6 s, and 0.3 s on windows-2025, whose image ships a cache. A machine
+// like the first pays it at each step start until PowerShell has been open there for about 10 s, so the Feature Guide names it with its workaround.
+describe('2.1.3-beta.40 (lane WINPS40): the known issue of a Windows machine with a very large set of PowerShell modules', () => {
+  const issues = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body
+  const entry = issues.split('\n\n').filter((para) => para.includes('a very large set of modules'))
+
+  it('is one entry of the known issues, which says what happens, how long, to whom, and the workaround', () => {
+    expect(entry).toHaveLength(1)
+    expect(entry[0]).toContain('Windows PowerShell')
+    expect(entry[0]).toContain('about 25 seconds')
+    expect(entry[0]).toContain('a container config\'s command on the machine')
+    expect(entry[0]).toContain('about 10 seconds')
+    expect(entry[0]).toContain('Workaround: on that machine open Windows PowerShell once, run any command in it and leave it open for about 10 seconds')
+  })
+
+  it('says who is slow by whether Windows PowerShell has stayed open about 10 seconds since its modules last changed, not by how lately it ran', () => {
+    // The app's own steps are short Windows PowerShell runs and never stay open that long, so "has run lately" leaves such a machine slow.
+    expect(entry[0]).toContain('has not yet stayed open for about 10 seconds since its modules last changed')
+    expect(entry[0]).not.toContain('lately')
+  })
+
+  it('says the machines it does not concern: an ordinary PC starts a step in about a second, and PowerShell 7 is not affected', () => {
+    expect(entry[0]).toContain('Once it has stayed open that long, steps there start in about a second')
+    expect(entry[0]).toContain('PowerShell 7')
+  })
+
+  it('is told in What\'s New as a warning of 2.1.3-beta.40, in the words of the entry\'s workaround', () => {
+    const w = changelog.find((e) => e.version === '2.1.3-beta.40')!.warnings ?? []
+    const mine = w.filter((line) => line.includes('a very large set of modules'))
+    expect(mine).toHaveLength(1)
+    expect(mine[0]).toContain('open Windows PowerShell on that machine once, run any command in it and leave it open for about 10 seconds')
+    // The same condition as the entry's, and only a step run in Windows PowerShell: a shell of cmd.exe, PowerShell 7 or Git Bash is not concerned.
+    expect(mine[0]).toContain('has not yet stayed open there for about 10 seconds since its modules last changed')
+    expect(mine[0]).toContain('a step the app runs there in Windows PowerShell')
+    expect(mine[0]).toContain('Once it has stayed open that long, steps there start in about a second')
+    expect(mine[0]).not.toContain('lately')
   })
 })

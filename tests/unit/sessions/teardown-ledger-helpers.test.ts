@@ -62,17 +62,12 @@ const h = vi.hoisted(() => {
     gateway: null as unknown,
     nextPid: 7_000_001,
     byPid: new Map<number, StandIn>(),
-    /** Set: every node-pty spawn throws (P6 on another machine's usual way), each counted. */
-    failSpawn: false,
     /** Set: the stand-in providers cannot build a launch (P6 on this computer), each counted. */
     failLaunch: false,
     failures: 0,
-    /** Set: the helper on another machine declines the tab's start (its setting off), so it takes the usual way. */
-    declineRemote: false,
     /** Each holder end held for the test, opened when the test reports its exit (or at the test's end). */
     gates: [] as Array<() => void>,
     make: (file: string, args: string[]): StandIn => {
-      if (state.failSpawn) { state.failures++; throw new Error('the stand-in terminal could not be started (P6)') }
       const dataCbs: Array<(d: string) => void> = []
       const exitCbs: Array<(e: { exitCode: number }) => void> = []
       const rec: StandIn = {
@@ -228,9 +223,8 @@ const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/
 const { ptyDataChannel } = await import('../../../src/shared/ipc-channels')
 const { setRemoteHelperDeps, remoteTabStoresForTest } = await import('../../../src/main/remote-helper')
 const { remoteSessionId, remoteEndingForTest } = await import('../../../src/main/remote-helper/session')
-const { helperHookStoresForTest, helperHookEvent, endHelperHooks, startHookSignals } = await import('../../../src/main/session-signals/hooks')
+const { hookSignalStoresForTest, helperHookEvent, beginHelperHooks, endHelperHooks, startHookSignals } = await import('../../../src/main/session-signals/hooks')
 const { setGateway } = await import('../../../src/main/hooks')
-const { RING_BUFFER_CAP } = await import('../../../src/main/hooks/hooks-types')
 const { identityStoresForTest, noteRemoteSessionProfile } = await import('../../../src/main/claude-account-identity')
 const { remoteReviewTarget } = await import('../../../src/main/remote-helper/review-sessions')
 const { dropResumeAtFreshStart } = await import('../../../src/main/fresh-conversation')
@@ -238,7 +232,6 @@ const { noteProfileRefreshInFlight } = await import('../../../src/main/profile-c
 const { WatchdogManager, setWatchdogManagerForTest } = await import('../../../src/main/watchdog/watchdog-manager')
 const { remoteHelperWatchdog } = await import('../../../src/main/watchdog/remote-helper-tab')
 const { FakeSsh, result } = await import('../remote-helper/fake-ssh')
-const { restoreUsualPaths, takeTheUsualPath } = await import('../remote-helper/old-path-seam')
 const { FakeHelper, FakeHolder } = await import('../main/session-helper-fake-holder')
 type Holder = InstanceType<typeof FakeHolder>
 
@@ -249,15 +242,13 @@ const named = (shape: string): string => shape.replace('{w}', SECOND).replace('{
 // Classes: part 1's (teardown-ledger.test.ts CLASS, held to the same facts below) and this file's.
 // ---------------------------------------------------------------------------
 
-type Klass = 'run' | 'input' | 'killTail' | 'kept' | 'gone' | 'end' | 'start' | 'restart' | 'bounded' | 'close' | 't1' | 'never'
+type Klass = 'run' | 'input' | 'killTail' | 'gone' | 'end' | 'start' | 'restart' | 'bounded' | 'close' | 't1' | 'never'
 const CORE: Record<Fact, Klass> = {
   ptySessions: 'run', launchPendingSessions: 'input', pendingWrites: 'input', recentWrites: 'input', shellOnlyProfileHolds: 'run',
-  sshNonceBySession: 'run', sshEntryNonceBySession: 'run', sshFlows: 'run', sshOscBuffers: 'run', lastResumeTarget: 'run',
+  lastResumeTarget: 'run',
   launchLeases: 'run', telemetrySources: 'run', hookFiles: 'run', hookedLaunches: 'run', hooksHeard: 'run', resumedById: 'run',
   refusedHookLogged: 'run', lastHookRollout: 'run', askSessions: 'run', folderSpellings: 'run',
   notIndexedSessions: 'run', claudeTranscripts: 'run', claudeFolders: 'run',
-  sshTmuxWrappedBySession: 'killTail', endDispatchedBySession: 'killTail',
-  sshTargetBySession: 'kept', sshSetupTargetBySession: 'kept',
   agentRunFolders: 'gone', windowClosersOnExit: 'gone', endingRuns: 'gone',
   livePtySessions: 'end', sessionMeta: 'end', indexedRuns: 'end', gatewayTokens: 'end',
   refreshWaitSpawns: 'start', restartKills: 'restart',
@@ -296,7 +287,7 @@ const MANAGER: Fam = {
 const REMOTE: Fam = {
   name: 'remote',
   read: (id) => ({
-    ...remoteTabStoresForTest(id), sessionEndings: remoteEndingForTest(remoteSessionId(id)), ...prefixed('hooks ', helperHookStoresForTest(id)),
+    ...remoteTabStoresForTest(id), sessionEndings: remoteEndingForTest(remoteSessionId(id)), ...prefixed('hooks ', hookSignalStoresForTest(id)),
     'identity remoteProfileBySession': identityStoresForTest(id).remoteProfileBySession, 'review target': remoteReviewTarget(id) !== null,
   }),
   klass: {
@@ -307,7 +298,7 @@ const REMOTE: Fam = {
     // How the helper holds it: T1's forgetRemoteHelperTab only (a close or a Restart, never a sweep), or the next start.
     heldAs: 't1',
     // Until the helper session's process ends; and the hook feed, which the holder's end lets go (signals.ended).
-    sessionEndings: 'gone', 'hooks helperRings': 'gone', 'hooks helperOverflowed': 'gone', 'hooks helperLostLogged': 'gone',
+    sessionEndings: 'gone', 'hooks heard': 'gone', 'hooks helperRuns': 'gone',
     // The tab's: forgetRemoteHelperTab, a close only.
     signInTabs: 'close', freshAsked: 'close', programRestarts: 'close', statusModels: 'close', promptsSeen: 'close',
     lastPath: 'close', restoredTabs: 'close', keptOn: 'close', keptShown: 'close', clockShown: 'close', conversations: 'close',
@@ -324,9 +315,8 @@ function prefixed(p: string, r: Readonly<Record<string, boolean>>): Record<strin
 /** The points an ending fires (part 2's, less the ones only its neighbours read). `io`: a write error dropped the run's
  *  entry; `land`/`cancel`: a pending start landed or was cancelled; `mintUndone`: a failed launch dropped its own token;
  *  `ownKill`: a quit closed a terminal the app started no CLI in by its own kill (pty-manager.ts gracefulExitPty, no
- *  endLiveRun), which for a tab on another machine is the remote wrapper's kill; `usual`: a start on another machine took
- *  the usual SSH path, which lets go of the conversation kept for the tab (remote-helper/index.ts usualPath). */
-type Point = 'kill' | 'gone' | 'end' | 'land' | 'cancel' | 'mintUndone' | 'ownKill' | 'usual'
+ *  endLiveRun), which for a tab on another machine is the remote wrapper's kill. */
+type Point = 'kill' | 'gone' | 'end' | 'land' | 'cancel' | 'mintUndone' | 'ownKill'
 interface At { fired: ReadonlySet<Point>; close: boolean; t1: boolean }
 function releases(k: Klass, at: At): boolean {
   const f = at.fired
@@ -335,7 +325,6 @@ function releases(k: Klass, at: At): boolean {
     // The run's own input (plan S2.4): it goes with the run, so a write error (P8) lets it go too.
     case 'input': return f.has('kill') || f.has('end')
     case 'killTail': return f.has('kill')
-    case 'kept': return f.has('kill')
     case 'gone': return f.has('gone')
     case 'end': return f.has('end')
     case 'start': return f.has('land') || f.has('cancel')
@@ -351,8 +340,6 @@ function releases(k: Klass, at: At): boolean {
 const MINT_UNDONE = new Set<string>(['gatewayTokens'])
 /** The remote wrapper's own kill (remote-helper/index.ts, its kill wrapper). */
 const OWN_KILL = new Set<string>(['remote openTabs', 'remote startedThroughHelper'])
-/** The usual SSH path's own rule (remote-helper/index.ts usualPath). */
-const USUAL = new Set<string>(['remote conversations'])
 
 type Snap = Record<string, boolean>
 interface Keys { runs: unknown[]; leases?: unknown[]; cannot: Partial<Record<Fact, string>> }
@@ -397,7 +384,7 @@ function expectLedger(kind: string, ending: string, point: string, before: Snap,
   for (const [f, klass] of all) {
     const label = `${kind} ${ending} ${point}: ${f} (${klass})`
     const released = releases(klass, at) || (at.fired.has('mintUndone') && MINT_UNDONE.has(f))
-      || (at.fired.has('ownKill') && OWN_KILL.has(f)) || (at.fired.has('usual') && USUAL.has(f))
+      || (at.fired.has('ownKill') && OWN_KILL.has(f))
     if (released) {
       expect(now[f], `${label} must be let go`).toBe(false)
       if (before[f]) (THROUGH_KEY.has(f) ? byKey : byState).add(f)
@@ -600,17 +587,13 @@ function plugInRemote(o: { watchdog?: boolean } = {}): void {
   setRemoteHelperDeps({
     platform: process.platform,
     settings: () => ({}),
-    // A declined start (h.declineRemote): the respawn has a saved password the app's own askpass cannot run, which takes the usual way for that one
-    // start (old-path-seam.ts: the NOT-YET list is empty since LEG39 PR 4 and PR 5, so nothing the route gives takes that way now; this harness wires no
-    // sign-in check, so the route reads it as absent), as the switch off declined it until 2.1.3-beta.38. (Until 2.1.3-beta.39, lane LEG39 PR 2, it was a
-    // post-connect command on a fish login shell.)
     machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => 'f'.repeat(32) } as never,
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
     log: () => {},
-    // The app's wiring of the hook feed (ipc/remote-machines-handlers.ts): events into the feed ring, its end at the holder's.
-    signals: { toolsServed: () => true, status: () => {}, event: (id: string, e: unknown) => { helperHookEvent(id, e as never, { remote: true }) }, serve: () => false, ended: (id: string) => { endHelperHooks(id) } } as never,
+    // The app's wiring of the hook feed (ipc/remote-machines-handlers.ts): events heard as the tab's, its end at the holder's.
+    signals: { toolsServed: () => true, status: () => {}, began: (id: string) => { beginHelperHooks(id) }, letGo: (id: string) => { endHelperHooks(id) }, event: (id: string, e: unknown) => { helperHookEvent(id, e as never, { remote: true }) }, serve: () => false, ended: (id: string) => { endHelperHooks(id) } } as never,
     // The app's Watchdog side for a helper tab (watchdog/remote-helper-tab.ts), for the late-latch rows only.
     ...(o.watchdog ? { watchdog: remoteHelperWatchdog } : {}),
   })
@@ -661,7 +644,7 @@ function remoteKinds(): Kind[] {
   const kind = (name: string, extra: Record<string, unknown>, o: Seeds): Kind => ({
     name, fam: REMOTE, family: 'remote',
     holds: ['ptySessions', 'livePtySessions', 'sessionMeta', 'remote openTabs', 'remote startedThroughHelper', 'remote lastPath', 'remote restoredTabs',
-      ...(o.hooks ? ['remote hooks helperRings', 'remote hooks helperOverflowed', 'remote hooks helperLostLogged', 'remote promptsSeen', 'remote identity remoteProfileBySession', 'remote review target'] : []),
+      ...(o.hooks ? ['remote hooks heard', 'remote hooks helperRuns', 'remote promptsSeen', 'remote identity remoteProfileBySession', 'remote review target'] : []),
       ...(o.conversation ? ['remote conversations', 'remote statusModels'] : []),
       ...(o.fresh ? ['remote freshAsked'] : [])],
     options: () => ({ ssh: SSH_TAB, cols: 100, rows: 30, ...extra }),
@@ -673,9 +656,9 @@ function remoteKinds(): Kind[] {
       await until(() => held.attached !== null && held.launch !== null, `${id} attached`)
       writePty(id, 'hello\r')
       // The renderer's restore names the tab; the helper's hook feed carries one of its events.
-      handlers.get('pty:tabsRestored')!(fromWindow, [{ id, tmuxConfigId: 'ledgerconfig1' }])
+      handlers.get('pty:tabsRestored')!(fromWindow, [{ id }])
       // An agent tab's hook feed (a terminal has none: remote-helper/index.ts plainTerminalPty): a prompt from its holder,
-      // then through the feed's own door one event saying the holder dropped some, and enough to overflow its ring.
+      // then through the feed's own door one event saying the holder dropped some, and more (each marks the tab as heard).
       if (o.hooks) {
         held.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', ...(o.conversation ? { session_id: '0123abcd-0123-4abc-8def-0123456789ab' } : {}) })
         await until(() => remoteTabStoresForTest(id).promptsSeen, `${id}: its prompt seen`)
@@ -685,10 +668,10 @@ function remoteKinds(): Kind[] {
           c!.sendJson({ t: 'status', seq: 1, payload: { model: { display_name: 'Opus' } } })
           await until(() => remoteTabStoresForTest(id).statusModels, `${id}: its status model`)
         }
-        // The account its session is open on, through the identity module's own door (statusline-watcher.ts's account path).
+        // The account its session is open on, through the identity module's own door (session-signals/helper-status.ts's account path).
         noteRemoteSessionProfile(id, 'ledgerprofile')
         helperHookEvent(id, { kind: 'Notification', payload: { hook_event_name: 'Notification' }, lost: 1 }, { remote: true })
-        for (let i = 0; i < RING_BUFFER_CAP; i++) helperHookEvent(id, { kind: 'Notification', payload: { hook_event_name: 'Notification' } }, { remote: true })
+        for (let i = 0; i < 5; i++) helperHookEvent(id, { kind: 'Notification', payload: { hook_event_name: 'Notification' } }, { remote: true })
       }
       return runOf(id, held, REMOTE_KEYS)
     },
@@ -711,7 +694,7 @@ const ENDINGS: Ending[] = ['P1', 'P2', 'P3.1', 'P3.2', 'P3.3', 'P4.1', 'P4.2', '
 const NOT_DRIVEN: Array<{ kinds: RegExp; ending: Ending; why: string }> = [
   { kinds: /^remote /, ending: 'P4.2', why: 'a profile refresh parks only a launch on this computer (pty-manager.ts deferSpawnUntil is called in the local branch alone): a tab on another machine never parks on one' },
   { kinds: /second provider$/, ending: 'P4.2', why: 'its account is its lease, not a profile: no profile refresh parks it (part 2 skips its node-pty kinds the same way)' },
-  { kinds: /^remote second provider$/, ending: 'P6', why: 'its provider runs on another machine through the helper only: a start the helper cannot take starts nothing and says why (remote-helper/index.ts startsNothing, a notice terminal), so its spawn never fails' },
+  { kinds: /^remote /, ending: 'P6', why: 'a start on another machine that the helper cannot take starts nothing and says why (remote-helper/index.ts startsNothing, a notice terminal that is the tab\'s new run), so its spawn never fails and no old run is left to its exit; the usual SSH path that failed it is deleted (2.1.3-beta.40, lane LEG39, PR 6)' },
 ]
 const notDriven = (kind: string, ending: Ending): string | undefined => NOT_DRIVEN.find((x) => x.ending === ending && x.kinds.test(kind))?.why
 const driven = new Set<string>()
@@ -907,21 +890,16 @@ async function drive(kind: Kind, k: number, ending: Ending): Promise<void> {
       break
     }
     case 'P6': {
-      // A respawn whose launch fails, after its own kill of the old run. On this computer the stand-in providers cannot
-      // build it; on another machine the helper declines the start and the usual way's terminal cannot be started (the
-      // second provider has no usual way there, and refuses at once). The old process still has to report its end.
+      // A respawn whose launch fails, after its own kill of the old run: the stand-in providers cannot build it. The old
+      // process still has to report its end. (Not driven on another machine: NOT_DRIVEN.)
       h.failures = 0
-      if (kind.family === 'here') h.failLaunch = true
-      else { h.declineRemote = true; h.failSpawn = true }
+      h.failLaunch = true
       let threw = false
-      const opts = kind.options() as { ssh?: Record<string, unknown> }
-      if (kind.family === 'remote') takeTheUsualPath('password')
-      try { spawnPty(win, id, (kind.family === 'remote' ? { ...opts, ssh: { ...opts.ssh, password: 'pw' } } : opts) as never) } catch { threw = true }
-      restoreUsualPaths()
-      h.failLaunch = false; h.failSpawn = false; h.declineRemote = false
+      try { spawnPty(win, id, kind.options() as never) } catch { threw = true }
+      h.failLaunch = false
       expect(threw, `${kind.name} P6: the respawn's spawn failed`).toBe(true)
       const minted = before.gatewayTokens === true
-      const extra: Point[] = [...(minted ? ['mintUndone' as const] : []), ...(kind.family === 'remote' ? ['usual' as const] : [])]
+      const extra: Point[] = minted ? ['mintUndone' as const] : []
       ledger('failed', read(), at(['kill', ...extra]))
       expect(exitSent(), `${kind.name} P6: the failed spawn sends no exit while the old process runs`).toEqual([])
       await exited(); await settled()
@@ -1023,7 +1001,7 @@ afterAll(() => {
 /** Each test's end: every held end opened, every process swept; the flags put back. */
 function openAll(): void {
   for (const open of h.gates.splice(0)) open()
-  h.failLaunch = false; h.failSpawn = false; h.declineRemote = false
+  h.failLaunch = false
 }
 
 function cellsFor(kinds: Kind[], first: number): void {

@@ -47,6 +47,7 @@ import { warmFirstStart } from './first-start-warmup'
 import { HELPER_SENTENCES, spawnRunPty } from './session-helper/manager'
 import { HelperPty, LOST_EXIT_CODE } from './session-helper/helper-pty'
 import { quitHold } from './quit-hold'
+import { noteKilledOutside } from './sessions/process-gone'
 import { awaitClaudeLaunchWalk } from './claude-launch-walk'
 import { timedStart } from './main-thread-ops'
 import { claudeVersionRunEnv, redactFailure, redactHead, redactTail } from './providers/review-support'
@@ -519,9 +520,9 @@ export function insightsRunId(profileId: string | undefined): string {
  *  interrupted (cleanupStuckRuns). Safe with none running, and safe twice. */
 export function killInsightsPty(): void {
   if (insightsPtys.size === 0) return
-  const ending = [...insightsPtys.values()]
+  const ending = [...insightsPtys]
   insightsPtys.clear()
-  for (const end of ending) end()
+  for (const [proc, end] of ending) { noteKilledOutside(proc); end() } // the quit waits for their ends too (QSTALL40)
   logInfo(`[insights] kill sent to ${ending.length} /insights terminal(s) at quit`)
 }
 
@@ -655,6 +656,7 @@ async function spawnClaudeInsights(home: string | null, runId: string, timeoutMs
         const reason = describeInsightsTimeout(commandSent, timeoutMs / 1000)
         logError(`[insights] PTY timed out: ${reason}`)
         logError(`[insights] Last output: ${redactTail(stripAnsiCodes(output), redactFailure).slice(-500)}`)
+        noteKilledOutside(proc) // cleanup() took it out of the running ones: a quit just after still waits for its end (QSTALL40)
         try { proc.kill() } catch { /* ignore */ }
         resolve({ code: 1, output: output + '\n' + reason })
       }
@@ -705,6 +707,7 @@ async function spawnClaudeInsights(home: string | null, runId: string, timeoutMs
                   logInfo('[insights] Force killing PTY after /exit timeout')
                   resolved = true
                   cleanup()
+                  noteKilledOutside(proc) // as at the time limit above (QSTALL40)
                   try { proc.kill() } catch { /* ignore */ }
                   resolve({ code: 0, output })
                 }

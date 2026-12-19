@@ -65,7 +65,11 @@ describe('main wires the service registry', () => {
   })
 
   it('every push and the GET handler read the same registry', () => {
-    expect(flat(indexSource)).toContain('const pushDiagnostics = () => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, serviceRegistry.snapshot())')
+    // Moved (STAT40): was one line, "const pushDiagnostics = () => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, serviceRegistry.snapshot())";
+    // the push now logs the states it carries (tests/unit/main/service-state-log.test.ts).
+    expect(flat(indexSource)).toContain('const snap = serviceRegistry.snapshot()')
+    expect(flat(indexSource)).toContain('emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap)')
+    expect(indexSource.split('emitToWindow(IPC.SERVICE_HEALTH_UPDATE').length - 1).toBe(1)
     expect(flat(indexSource)).toContain('registerServiceHealthHandlers(serviceRegistry)')
     // A supervisor's own push of its one row is sent as the whole snapshot.
     expect(flat(indexSource)).toContain('channel === IPC.SERVICE_HEALTH_UPDATE ? pushDiagnostics() : emitToWindow(channel, payload)')

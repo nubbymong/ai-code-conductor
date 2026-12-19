@@ -19,7 +19,6 @@ import * as os from 'os'
 import * as path from 'path'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { RemoteHelperPty, remoteSessionId, remoteLaunchSpec, remotePlainLaunchSpec, remoteCwd, hostLang, hostRunEnv, RECONNECT_DELAYS_MS } from '../../../src/main/remote-helper/session'
-import { composeFetchHostScreenshotPrompt } from '../../../src/renderer/utils/imageTransfer'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
@@ -490,15 +489,15 @@ describe('remote session: a hold that exits with a code', () => {
   })
 })
 
-describe('remote session: an image paste', () => {
-  it('the app\'s own image request is typed as it is: the tab has the image fetch tool (2.1.3-beta.18 section 3.2)', async () => {
+describe('remote session: a long typed line', () => {
+  it('a line longer than 64 characters and its Enter are typed as they are, in one write (2.1.3-beta.18 section 3.2)', async () => {
     const sid = remoteSessionId('tab-image')
     const holder = new FakeHolder(sid, 'tab-image', store)
     const ssh = new FakeSsh({ answer: (c) => (c.script === 'hold' ? holdAnswer(c, holder) : { code: 1 }), bridge: () => holder.connect() })
     const t = tab(ssh, 'tab-image')
     await until('attached', () => holder.attached !== null)
-    // The app's own request, as the renderer writes it (the same function).
-    const request = `${composeFetchHostScreenshotPrompt('a.png', 'I just pasted an image, please view it.')}\r`
+    // A one-line request of the kind the app types for a user, about 175 characters.
+    const request = `${'Please read the second paragraph of the report and list every figure it quotes, with the page each one is on, one per line, then say which of them disagree. '.slice(0, 160)}\r`
     t.pty.write(request)
     await until('typed', () => Buffer.concat(holder.input).toString() === request)
     expect(t.out()).not.toMatch(/nothing was typed/)

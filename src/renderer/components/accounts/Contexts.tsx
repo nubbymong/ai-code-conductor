@@ -2,14 +2,23 @@
 // points 2 and 3), in place of the old Provider
 // and Sort controls: "Availability" (the default: available and in-use
 // accounts) with its "Hide in use" switch, "All", then the user's saved views
-// and "New view". The pressed overview tile shows as a token beside them,
-// naming the provider, and its x returns to every provider. With many views
-// the row scrolls sideways (open point 11).
-import React from 'react'
+// and "New view". With many views the row scrolls sideways (open point 11).
+// After the row, outside its scroll, 2.1.3-beta.40's harness chips: while the
+// page holds accounts of two assistants, one chip each (its logo and its
+// one-word name); a press lists only that assistant's accounts, a press on the
+// pressed one lists both again. The chip is the saved context's providerId,
+// the field beta.31's overview tile pressed; the tile went in beta.32 and the
+// token that named it goes with these chips. A hairline sets the group apart
+// (a second choice, not another view); the last chip let go takes the group
+// with it, and the focus goes on to the row's last chip, not to the body.
+import React, { useRef } from 'react'
 import type { AccountContext, AccountView as SavedView } from '../../../shared/account-views'
-import { PROVIDER_NAMES } from '../../provider-names'
+import type { ProviderId } from '../../../shared/providers'
+import { useOnChangeLayout } from '../../stores/paneOcclusionStore'
+import { harnessName } from '../sidebar/Badges'
+import { AccountsHarnessMark } from './AccountCard'
 
-function Chip({ pressed, onClick, children, testId, title }: { pressed: boolean; onClick: () => void; children: React.ReactNode; testId: string; title?: string }) {
+export function Chip({ pressed, onClick, children, testId, title }: { pressed: boolean; onClick: () => void; children: React.ReactNode; testId: string; title?: string }) {
   return (
     <button
       type="button"
@@ -29,9 +38,13 @@ function Chip({ pressed, onClick, children, testId, title }: { pressed: boolean;
   )
 }
 
-export function Contexts({ context, views, editingId, onChange, onNewView, onEditView }: {
+export function Contexts({ context, views, harnesses, editingId, onChange, onNewView, onEditView }: {
   context: AccountContext
   views: readonly SavedView[]
+  /** The assistants the page can list one of at a time, in display order: the
+   *  ones that hold an account, and the one the context filters by. The chips
+   *  are drawn only for two or more. */
+  harnesses: readonly ProviderId[]
   /** The view open in the bar's editor ('new' for one being made), if any. */
   editingId?: string | null
   onChange: (context: AccountContext) => void
@@ -40,10 +53,27 @@ export function Contexts({ context, views, editingId, onChange, onNewView, onEdi
   onEditView: (id: string) => void
 }) {
   const kind = context.kind
-  const provider = context.providerId
+  const rowRef = useRef<HTMLDivElement>(null)
+  const groupRef = useRef<HTMLDivElement>(null)
+  // A chip pressed with the focus on it, and the group gone once the page has
+  // drawn again (an assistant that holds nothing, let go): the focus was on
+  // that chip and is lost to the window's body, so it goes to the row's last
+  // chip. Keyed on the group going or coming, not run at every show of the page.
+  const groupOpen = harnesses.length >= 2
+  const focusBack = useRef(false)
+  useOnChangeLayout(() => {
+    if (!focusBack.current) return
+    focusBack.current = false
+    const lost = !document.activeElement || document.activeElement === document.body
+    if (!groupOpen && lost) rowRef.current?.querySelector<HTMLElement>('[data-testid="accounts-new-view"]')?.focus()
+  }, [groupOpen])
+  const press = (id: ProviderId) => {
+    focusBack.current = !!groupRef.current?.contains(document.activeElement)
+    onChange({ ...context, providerId: context.providerId === id ? undefined : id })
+  }
   return (
     <div className="flex items-center gap-2 min-w-0" data-testid="accounts-contexts">
-      <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto py-0.5" role="group" aria-label="Contexts" data-testid="accounts-contexts-row">
+      <div ref={rowRef} className="flex items-center gap-1.5 min-w-0 overflow-x-auto py-0.5" role="group" aria-label="Contexts" data-testid="accounts-contexts-row">
         <Chip pressed={kind === 'availability'} onClick={() => onChange({ ...context, kind: 'availability', viewId: undefined })} testId="accounts-context-availability">Availability</Chip>
         {kind === 'availability' && (
           <button
@@ -82,26 +112,25 @@ export function Contexts({ context, views, editingId, onChange, onNewView, onEdi
         })}
         <Chip pressed={editingId === 'new'} onClick={onNewView} testId="accounts-new-view">New view</Chip>
       </div>
-      {provider && (
-        <span
-          className="h-7 pl-2.5 pr-1 rounded-[7px] border inline-flex items-center gap-1 text-[12px] whitespace-nowrap shrink-0"
-          style={{ borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
-          data-testid="accounts-provider-token"
-        >
-          {PROVIDER_NAMES[provider] ?? provider}
-          <button
-            type="button"
-            aria-label={`Show every provider, not only ${PROVIDER_NAMES[provider] ?? provider}`}
-            onClick={() => onChange({ ...context, providerId: undefined })}
-            className="w-5 h-5 rounded inline-flex items-center justify-center focus-ring"
-            style={{ color: 'var(--text-muted)' }}
-            data-testid="accounts-provider-token-clear"
-          >
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden>
-              <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </span>
+      {groupOpen && (
+        <>
+          <span aria-hidden className="w-px h-4 shrink-0" style={{ background: 'var(--border-subtle)' }} data-testid="accounts-harness-divider" />
+          <div ref={groupRef} className="flex items-center gap-1.5 shrink-0" role="group" aria-label="Assistant" data-testid="accounts-harness-filters">
+            {harnesses.map((id) => (
+              <Chip
+                key={id}
+                pressed={context.providerId === id}
+                onClick={() => press(id)}
+                testId={`accounts-harness-filter-${id}`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <AccountsHarnessMark providerId={id} decorative />
+                  {harnessName(id)}
+                </span>
+              </Chip>
+            ))}
+          </div>
+        </>
       )}
     </div>
   )

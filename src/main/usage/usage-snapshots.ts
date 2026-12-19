@@ -114,6 +114,8 @@ export function saveSnapshots(snapshots: Map<string, UsageSnapshot>): boolean {
   noteProfileReadings(snapshots)
   try {
     return saveConfigLatched('usageSnapshots', () => Object.fromEntries(snapshots), snapshotsLatch, {
+      // A timer saves it (account-usage's 30 s): the write is made on the file thread (FRZ40).
+      offThread: true,
       onRecovered: (recovered) => {
         // `account-usage` hydrates once per process and then saves on every
         // successful fetch, so without this the first failed read disabled

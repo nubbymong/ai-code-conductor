@@ -130,7 +130,7 @@ describe('the tab headers', () => {
       activeSessionId: 'a',
       renamingSessionId: null,
     })
-    act(() => root.render(React.createElement(TabBar, { activeView: 'sessions', openPageTabs: ['logs'], onActivateSession: () => {}, onActivatePage: () => {}, onClosePage: () => {} } as any)))
+    act(() => root.render(React.createElement(TabBar, { activeView: 'sessions', openPageTabs: ['logs'], pinnedPages: [], onActivateSession: () => {}, onActivatePage: () => {}, onClosePage: () => {} } as any)))
     expect(container.querySelectorAll('[data-testid="session-tab"]')).toHaveLength(4)
     expect(sentenceProblems(container, { data: DATA })).toEqual([])
   })

@@ -355,15 +355,18 @@ describe('codex-resume-picker parseRollout and the index: the same records, the 
     text_and_image: [uc([{ type: 'input_text', text: 'look' }, { type: 'input_image', image_url: 'x' }])],
     multiline: [um('line one\r\nline two\n\nline three')],
     fallback_only_injected: [ri('# AGENTS.md instructions for /w'), ri('<environment_context>')],
+    // LOGS40: the index files a user row by its text, so these are not the user's own words.
+    env_event_no_kind: [um('<environment_context>x</environment_context>'), um('real 4')],
+    aborted_event: [um('<turn_aborted>stopped</turn_aborted>'), um('after the stop')],
+    shell_event: [um('<user_shell_command>ls -l</user_shell_command>'), um('after the shell line')],
+    agents_item_completed: [uc([{ type: 'text', text: '# AGENTS.md instructions for /w <INSTRUCTIONS>rules</INSTRUCTIONS>' }]), uc([{ type: 'text', text: 'the second one' }])],
   }
 
-  it('the title is the index\'s first user message, record for record', () => {
-    for (const [name, ls] of Object.entries(CASES)) {
-      const lines = [meta, ...ls]
-      const index = indexFirst(lines)
-      const title = lib.parseRollout(lines.join('\n') + '\n')!.label
-      if (index !== undefined) expect(title, name).toBe(index)
-      else expect(title, name).toBe('(continued session)')
-    }
+  it.each(Object.entries(CASES))('the title is the index\'s first user message, record for record: %s', (name, ls) => {
+    const lines = [meta, ...ls]
+    const index = indexFirst(lines)
+    const title = lib.parseRollout(lines.join('\n') + '\n')!.label
+    if (index !== undefined) expect(title, name).toBe(index)
+    else expect(title, name).toBe('(continued session)')
   })
 })

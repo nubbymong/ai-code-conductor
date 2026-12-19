@@ -28,7 +28,7 @@ April 2026 removal (v1.3.2) was the PowerShell line's quoting, not the option.
   `--name ${env:CCC_SESSION_NAME}` or `--name "$CCC_SESSION_NAME"`, as Ask
   Conductor's question already does. On Windows the line starts with
   `$PSNativeCommandArgumentPassing = 'Legacy'`, and the value is the name in
-  double quotes with `"` as U+201D, `%` as U+FF05 and no trailing backslash.
+  double quotes with `"` as U+201D, `%` as U+FF05, `!` as U+FF01 (kept where Claude Code is an .exe) and no trailing backslash.
   So PowerShell 5.1, PowerShell 7 (Legacy), cmd.exe for npm's claude.cmd, and
   both Windows argument rules read it back as one argument. Off Windows the
   name arrives exactly. Proved: session-name-launch.test.ts (binder x parser

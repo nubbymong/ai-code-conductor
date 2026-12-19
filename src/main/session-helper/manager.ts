@@ -181,6 +181,7 @@ import {
 import { wireToolStreams, type HelperToolLink } from './tool-links'
 import { noInboxWhy, type InboxHolderPort, type NoReplyWhy } from '../canvas/decision-inbox'
 import type { HelperHookTarget, HelperHooksResult } from '../hooks/session-hooks-writer'
+import { isClaudeVersion } from '../hooks/helper-hook-commands'
 import type { HelperMcpConfigResult } from '../hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ResumePick } from '../providers/types'
 import { describeKeptLaunch, holdKeptLaunch, removeKeptLaunch, serveKeptLaunch, setKeptLaunchCheck, setKeptTabSignals, setKeptTakeOver, unserveKeptLaunch, type RestoredTab } from '../sessions/kept-launches'
@@ -392,8 +393,17 @@ export interface HelperHookDeps {
    *  with no `hookKinds` in its launch. Not used with byLaunch.
    *  2.1.3-beta.34: asked just before the holder's launch (helper-pty.ts
    *  beforeLaunch); `onSwitched` is handed the way back of a switch made,
-   *  for a launch the holder then does not take. */
-  useHelperHooks?(appPtyId: string, target: HelperHookTarget, onSwitched?: (back: () => boolean) => void): HelperHooksResult
+   *  for a launch the holder then does not take.
+   *  2.1.3-beta.40: `claudeVersion` is the Claude Code version the tab will
+   *  run (claudeVersion below), null when it is not known: from HOOK_ARGS_MIN_CLAUDE the
+   *  entries start the helper from a program and its arguments, with no shell. */
+  useHelperHooks?(appPtyId: string, target: HelperHookTarget, onSwitched?: (back: () => boolean) => void, claudeVersion?: string | null): HelperHooksResult
+  /** 2.1.3-beta.40 (OPT40 PR 8): the version of the Claude Code a launch now
+   *  will run, as the app already knows it (read at once: it never waits for a
+   *  probe), null when it does not. The manager asks at each launch, passes
+   *  what reads as a version to useHelperHooks and null for anything else, and
+   *  logs once a run that it did not know it. Absent: always null, no line. */
+  claudeVersion?(): string | null
   /** 2.1.3-beta.18 (ADR-030 S12): the hook kinds the provider's package
    *  declares (SessionProvider.heldHookKinds), for every provider: the only
    *  kinds its sessions' connections report (ConnectionOptions.hookKinds),
@@ -416,6 +426,9 @@ export interface HelperHookDeps {
    *  `hooks`). Absent (Claude Code): kept only with its hook events through
    *  its holder, as before. */
   keptOnGateway?: true
+  /** The tab's hook events come through its holder from now on, before the
+   *  first of them (session-signals/hooks.ts beginHelperHooks). */
+  began?(appPtyId: string): void
   /** One hook event the tab's holder passed on (the session signals module). */
   event(appPtyId: string, e: HookEventFrame): void
   /** The tab's session through the helper is over: its hook events with it. */
@@ -1109,6 +1122,12 @@ export class SessionHelperManager implements MachinesSource {
 
   /** Plain terminals go through the helper (the first setting). */
   private plainOn = false
+  /** 2.1.3-beta.40: the line about a Claude Code version the app did not know
+   *  at a launch has been written (once a run, not once a tab). */
+  private claudeVersionUnknownLogged = false
+  /** The launches this run that went to the shell form because the version of Claude Code was not known, and how many of them a line has said. */
+  private claudeVersionUnknownLaunches = 0
+  private claudeVersionUnknownSaid = 0
   /** Agent sessions go through the helper (the second setting). */
   private agentsOn = false
   private started = false
@@ -2006,6 +2025,46 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /**
+   * 2.1.3-beta.40 (OPT40 PR 8): the version of Claude Code this launch will run,
+   * for the form of its hook entries (HelperHookDeps.claudeVersion): what the
+   * app reads at once, never waited for. Null when the app has no question,
+   * does not know the version, or its answer is no version; a version that is
+   * not known is one line a run (no path, store or session in it), and the
+   * entries are the command string, as before the program form. The
+   * launches it covered are counted: said once when the version is read
+   * (tabs restored before the boot probe answered keep the shell form for
+   * their whole life), and at the 10th, 100th, ... where it never is. The count is
+   * of the launches asked while the version was not known: one whose switch is then
+   * refused, so it stays on the gateway, is counted too, which is why the lines say
+   * `written without the program form` and not that a shell started them.
+   */
+  private claudeVersionFor(deps: HelperHookDeps): string | null {
+    let asked: unknown = null
+    try { asked = deps.claudeVersion?.() ?? null } catch { asked = null }
+    if (isClaudeVersion(asked)) {
+      // The version is read now: say once how many launches before it went through a shell for want of it (tabs restored at the start, before the
+      // boot probe answered, are the usual ones: each keeps the shell form for its whole life).
+      if (this.claudeVersionUnknownLaunches > this.claudeVersionUnknownSaid) {
+        const n = this.claudeVersionUnknownLaunches
+        this.claudeVersionUnknownSaid = n
+        this.deps.log(`[session-helper] hook events: ${n} ${n === 1 ? 'launch' : 'launches'} before the version of Claude Code was read ${n === 1 ? 'was' : 'were'} written without the program form; the later ones read it`)
+      }
+      return asked
+    }
+    if (deps.claudeVersion) {
+      const n = ++this.claudeVersionUnknownLaunches
+      if (!this.claudeVersionUnknownLogged) {
+        this.claudeVersionUnknownLogged = true
+        this.deps.log('[session-helper] hook events start through a shell: the version of Claude Code is not known (this line is written once a run)')
+      } else if (/^10+$/.test(String(n))) {
+        // A run that never learns the version says how far it reached at the 10th, 100th, ... launch, not at each.
+        this.deps.log(`[session-helper] hook events: the version of Claude Code was not known at ${n} launches this run; each was written without the program form`)
+      }
+    }
+    return null
+  }
+
+  /**
    * A Claude Code session's hooks through its holder (2.1.3-beta.8, plan
    * section A4), when the app wires them for its provider (deps.hooks: Claude
    * Code's, and Codex's by its launch, below; none for another provider's
@@ -2073,7 +2132,17 @@ export class SessionHelperManager implements MachinesSource {
     if (!deps) return undefined
     const appId = ctx.sessionId
     let on = takenOver
+    if (on) deps.began?.(appId)
     let lastSeq = after?.lastSeq() ?? 0
+    // 2.1.3-beta.40 (CLIC40): whether the count of events taken is known. A
+    // route that takes over a session the app did not run from its start
+    // (an attach after the app restarted, with no keeper's count to go on
+    // from) has none: the holder's numbering went on while the app was away,
+    // and the first event it takes sets the count. Read as a gap from 0 it
+    // said "16734 hook event(s) missing ... 16734 not accounted for" for a
+    // session at #16735 after an update. A launch this app made counts from
+    // 0, as before, and a gap there is still said.
+    let counting = !(takenOver && lastSeq === 0)
     const stays = (why: string): void => this.deps.log(`[session-helper] ${appId}: its hooks stay on the hooks gateway, because ${why}`)
     const feed = new HookFeedLog(appId, (m) => this.deps.log(m), () => this.deps.now())
     // 2.1.3-beta.31: the session's canvas decisions through
@@ -2154,7 +2223,7 @@ export class SessionHelperManager implements MachinesSource {
         }
         if (!deps.useHelperHooks) return
         let back: (() => boolean) | null = null
-        const r = deps.useHelperHooks(appId, { helperPath: exe, store: this.store, sid, launcher: this.os === 'windows' ? 'git-bash' : 'sh' }, (b) => { back = b })
+        const r = deps.useHelperHooks(appId, { helperPath: exe, store: this.store, sid, launcher: this.os === 'windows' ? 'git-bash' : 'sh' }, (b) => { back = b }, this.claudeVersionFor(deps))
         if (r !== 'switched') {
           stays(HOOKS_STAY_BECAUSE[r])
           // 2.1.3-beta.31: `unsafe-path` and `not-written` leave the file's
@@ -2179,6 +2248,7 @@ export class SessionHelperManager implements MachinesSource {
         if (!switched) return
         switched = null
         on = true
+        deps.began?.(appId)
         this.deps.log(`[session-helper] ${appId}: its hook events go through its holder, PreToolUse included`)
         // Its canvas decisions are attached once the attach that follows is
         // answered (attached, below), not here: the holder takes the inbox
@@ -2192,6 +2262,12 @@ export class SessionHelperManager implements MachinesSource {
           return
         }
         if (e.seq <= lastSeq) return
+        // The first event after an attach with no count sets it: no gap in the
+        // numbers before it (the session's own numbering went on while the app
+        // was away). The holder's own count of what it dropped just before this
+        // event (`lost`, most likely while no app was attached) is real, so the
+        // count is set that far below it and the line still says them.
+        if (!counting) { counting = true; lastSeq = Math.max(0, e.seq - 1 - (e.lost ?? 0)) }
         feed.taken(e, lastSeq)
         lastSeq = e.seq
         deps.event(appId, e)
@@ -2225,6 +2301,7 @@ export class SessionHelperManager implements MachinesSource {
     route.launched = () => {
       if (!given) return
       on = true
+      deps.began?.(appId)
       this.deps.log(`[session-helper] ${appId}: its hook events go through its holder, from its launch's environment`)
     }
     route.launchHooks = (conn, env) => {

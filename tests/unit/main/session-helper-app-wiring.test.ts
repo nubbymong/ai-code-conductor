@@ -27,6 +27,9 @@ const h = vi.hoisted(() => ({
   helperEvent: vi.fn(),
   helperEnded: vi.fn(),
   helperTaking: vi.fn(() => true),
+  /** 2.1.3-beta.40 (OPT40 PR 8): the Claude Code version the app has read so far (peekClaudeCliVersion): null while it has none. */
+  cliVersion: null as string | null,
+  peekCli: vi.fn(() => h.cliVersion),
   /** 2.1.3-beta.11 (B2): what the tools wiring calls. */
   mcpPort: 19333,
   serveStream: vi.fn((_id: string, _link: unknown) => true),
@@ -101,7 +104,7 @@ vi.mock('../../../src/main/session-helper/manager', () => {
 })
 
 import {
-  QUIT_WAIT_MS, agentSessionsThroughHelperIn, applySessionHelperSettings, holdQuitForSessionHelper, initSessionHelper, loadOrHelperRecords, noteSessionHelperTabs, noteSessionHelperWindow, plainTerminalsThroughHelperIn, savedStateFromHelperRecords,
+  QUIT_WAIT_MS, agentSessionsThroughHelperIn, applySessionHelperSettings, holdQuitForSessionHelper, initSessionHelper, loadOrHelperRecords, noteSessionHelperTabs, setClaudeVersionSource, noteSessionHelperWindow, plainTerminalsThroughHelperIn, savedStateFromHelperRecords,
   UPDATE_END_WAIT_MS, reclaimReleasedTerminals, releaseHeldTerminalsForUpdate, sessionHelperServiceState, sessionsKeptThroughUpdate, shutdownSessionHelper,
 } from '../../../src/main/session-helper/app-wiring'
 
@@ -127,6 +130,9 @@ beforeEach(() => {
   h.settingsOutcome = 'failed'
   h.cleanUps.length = 0
   h.cleanUpGate = null
+  h.cliVersion = null
+  h.peekCli.mockClear()
+  setClaudeVersionSource(h.peekCli)
 })
 
 describe('session helper wiring', () => {
@@ -496,6 +502,74 @@ describe('a normal quit waits briefly for the holders', () => {
   })
 })
 
+// 2.1.3-beta.40, lane QSTALL40 (issue 808, round 2): the will-quit hold also waits for the terminals the quit killed to report that they ended, so
+// node-pty's exit call is not left to run while Node frees its environment (the abort in the crash dumps of the Snap runs). The answer is the
+// process-gone point's (killedEndsWait, tests/unit/sessions/killed-ends-wait.test.ts); this is the hold's use of it, with the real session directory.
+describe('a normal quit also waits, for a moment, for the terminals it killed to report that they ended', () => {
+  const quitEvent = () => ({ preventDefault: vi.fn() })
+  let n = 0
+  /** A killed terminal: its run is ending, its exit not reported; `exit` reports it, as node-pty does. */
+  async function killedTerminal() {
+    const dir = await import('../../../src/main/sessions/session-directory')
+    const gone = await import('../../../src/main/sessions/process-gone')
+    const cbs: Array<(e: { exitCode: number }) => void> = []
+    const proc = { pid: 8_100_000 + ++n, onExit: (cb: (e: { exitCode: number }) => void) => { cbs.push(cb); return { dispose() {} } } }
+    const id = `quit-killed-${n}`
+    const run = dir.adoptRun(id, { ptyProcess: proc as never, window: {} as never, agent: null, appStartedCli: false })
+    gone.armSessionExit(run, () => {})
+    dir.dropRun(id, 'ending')
+    return { exit: () => { for (const cb of [...cbs]) cb({ exitCode: 0 }) } }
+  }
+  const turn = () => new Promise((r) => setTimeout(r, 0))
+
+  it('a killed terminal that has not reported its end holds the quit until it does, then the app exits', async () => {
+    const t = await killedTerminal()
+    const e = quitEvent()
+    const exit = vi.fn()
+    holdQuitForSessionHelper(e, exit)
+    expect(e.preventDefault, 'held').toHaveBeenCalledTimes(1)
+    await turn()
+    expect(exit, 'its end is not reported').not.toHaveBeenCalled()
+    t.exit()
+    await turn()
+    expect(exit).toHaveBeenCalledTimes(1)
+  })
+
+  it('with the helper\'s holders too: the app exits only when they and the terminal have answered', async () => {
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
+    initSessionHelper(() => {})
+    let answer!: () => void
+    h.quitAnswer = new Promise<void>((r) => { answer = r })
+    shutdownSessionHelper()
+    const t = await killedTerminal()
+    const exit = vi.fn()
+    holdQuitForSessionHelper(quitEvent(), exit)
+    answer()
+    await turn()
+    expect(exit, 'the holders answered, the terminal has not ended').not.toHaveBeenCalled()
+    t.exit()
+    await turn()
+    expect(exit).toHaveBeenCalledTimes(1)
+  })
+
+  it('a terminal that never reports holds the quit for KILLED_END_WAIT_MS at most', async () => {
+    vi.useFakeTimers()
+    try {
+      const gone = await import('../../../src/main/sessions/process-gone')
+      await killedTerminal()
+      const exit = vi.fn()
+      holdQuitForSessionHelper(quitEvent(), exit)
+      await vi.advanceTimersByTimeAsync(gone.KILLED_END_WAIT_MS - 1)
+      expect(exit).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(exit).toHaveBeenCalledTimes(1)
+      expect(gone.KILLED_END_WAIT_MS).toBeLessThanOrEqual(1500)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('index.ts calls the wiring at the right moments', () => {
   it('the tab note on every save, the switch on every settings save, the start before any tab, the end after every PTY', async () => {
     const { readFileSync } = await vi.importActual<typeof import('fs')>('fs')
@@ -528,6 +602,64 @@ describe('index.ts calls the wiring at the right moments', () => {
   })
 })
 
+describe("Claude Code sessions' hooks: the version of Claude Code the form of their entries follows (2.1.3-beta.40, OPT40 PR 8)", () => {
+  const target = { helperPath: 'C:/h/aicc-helper.exe', store: 'C:/h/store', sid: 'ag0123456789abcdef0123456789abcd', launcher: 'git-bash' }
+  type Claude = { claudeVersion?: () => string | null; useHelperHooks?: (id: string, t: unknown, onSwitched?: (back: () => boolean) => void, version?: string | null) => unknown }
+  const claude = (): Claude => {
+    h.settings = { agentSessionsThroughHelper: true }
+    initSessionHelper(() => {})
+    return (h.made[0].deps.hooks as Record<string, Claude>).claude
+  }
+
+  it('the app answers the version it has read so far, at once: no probe, no wait', () => {
+    const c = claude()
+    expect(c.claudeVersion).toBeTypeOf('function')
+    h.cliVersion = null
+    expect(c.claudeVersion!()).toBeNull()
+    h.cliVersion = '2.1.139'
+    expect(c.claudeVersion!()).toBe('2.1.139')
+    h.cliVersion = '2.1.138'
+    expect(c.claudeVersion!()).toBe('2.1.138')
+    // Read from what the app already has (the cache), each time asked.
+    expect(h.peekCli).toHaveBeenCalledTimes(3)
+  })
+
+  it('the switch is given the version it was passed, and a switch with none is the call as before', () => {
+    const c = claude()
+    expect(c.useHelperHooks!('abcdef0123456789abcdef02', target, undefined, '2.1.139')).toBe('switched')
+    expect(h.switchHooks).toHaveBeenLastCalledWith({ settingsPath: 'C:/Users/u/.claude/settings-abcdef0123456789abcdef02.json', sessionId: 'abcdef0123456789abcdef02', target, claudeVersion: '2.1.139' })
+    expect(c.useHelperHooks!('abcdef0123456789abcdef03', target, undefined, null)).toBe('switched')
+    expect(h.switchHooks).toHaveBeenLastCalledWith({ settingsPath: 'C:/Users/u/.claude/settings-abcdef0123456789abcdef03.json', sessionId: 'abcdef0123456789abcdef03', target, claudeVersion: null })
+    const onSwitched = vi.fn()
+    c.useHelperHooks!('abcdef0123456789abcdef04', target, onSwitched, '2.1.150')
+    expect(h.switchHooks).toHaveBeenLastCalledWith({ settingsPath: 'C:/Users/u/.claude/settings-abcdef0123456789abcdef04.json', sessionId: 'abcdef0123456789abcdef04', target, claudeVersion: '2.1.150', onSwitched })
+  })
+
+  it('with no source handed over the version is unknown (the shell form), and main hands over the one it reads, before the helper starts', async () => {
+    const c = claude()
+    setClaudeVersionSource(() => null)
+    expect(c.claudeVersion!()).toBeNull()
+    // Main's own source line (index.ts reads the version already; this file names none of the harness code outside its package).
+    const { readFileSync } = await vi.importActual<typeof import('fs')>('fs')
+    const { resolve } = await vi.importActual<typeof import('path')>('path')
+    const src = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
+    const set = src.indexOf('setClaudeVersionSource(peekClaudeCliVersion)')
+    const init = src.indexOf('initSessionHelper(pushDiagnostics)')
+    expect(set).toBeGreaterThan(0)
+    expect(init - set).toBeLessThan(200)
+    expect(src.match(/setClaudeVersionSource\(/g)).toHaveLength(1)
+    const wiring = readFileSync(resolve(__dirname, '../../../src/main/session-helper/app-wiring.ts'), 'utf8')
+    expect(wiring).not.toMatch(/claude-cli-version/)
+  })
+
+  it('Codex has no such question: its hooks go by its launch, not its settings file', () => {
+    h.settings = { agentSessionsThroughHelper: true }
+    initSessionHelper(() => {})
+    const codex = (h.made[0].deps.hooks as Record<string, Claude>).codex
+    expect(codex.claudeVersion).toBeUndefined()
+  })
+})
+
 describe("Claude Code sessions' hooks through the holder (2.1.3-beta.8, plan section A4)", () => {
   it('the manager gets hooks for Claude Code sessions by their settings file and (2.1.3-beta.18) Codex sessions by their launch, each with the kinds its own package declares and wired to the session signals module', () => {
     h.settings = { agentSessionsThroughHelper: true }
@@ -541,6 +673,7 @@ describe("Claude Code sessions' hooks through the holder (2.1.3-beta.8, plan sec
     expect(h.helperTaking).toHaveBeenCalledTimes(2)
     const target = { helperPath: 'C:/h/aicc-helper.exe', store: 'C:/h/store', sid: 'ag0123456789abcdef0123456789abcd', launcher: 'git-bash' }
     expect(hooks.claude.useHelperHooks!('abcdef0123456789abcdef01', target)).toBe('switched')
+    // No version given: the call as it was before 2.1.3-beta.40 (the shell form).
     expect(h.switchHooks).toHaveBeenCalledWith({ settingsPath: 'C:/Users/u/.claude/settings-abcdef0123456789abcdef01.json', sessionId: 'abcdef0123456789abcdef01', target })
     const e = { seq: 1, kind: 'Stop', payload: { hook_event_name: 'Stop' } }
     hooks.claude.event('abcdef0123456789abcdef01', e)

@@ -21,8 +21,8 @@ import { sshProgram } from '../ssh-program'
 import { instanceRecordPath } from '../session-helper/install'
 import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../conductor-mcp-server'
 import { conductorToolsMasterOn } from '../conductor-tools-switch'
-import { endHelperHooks, helperHookEvent } from '../session-signals/hooks'
-import { dispatchHelperStatus, endHelperAccount, noteHelperStart, setHelperAccount } from '../statusline-watcher'
+import { beginHelperHooks, endHelperHooks, helperHookEvent } from '../session-signals/hooks'
+import { dispatchHelperStatus, endHelperAccount, noteHelperStart, setHelperAccount } from '../session-signals/helper-status'
 import { setRemoteHelperDeps, setRemoteMachinesUnavailable, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
 import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostAccountsListener } from '../remote-helper/host-accounts'
@@ -55,6 +55,7 @@ import { registerUpgradeMoveHandlers } from './upgrade-move-handlers'
 import { CONTAINER_SAVE_REFUSED, readContainerSave } from '../../shared/container-save'
 import { MACHINES_NOT_APP, answer } from './machines-handlers'
 import { appWindowSender } from './trusted-sender'
+import { keptFileIo } from '../kept-file-io'
 
 /**
  * The Machines page's doors for remote machines (2.1.3-beta.17, plan section
@@ -76,13 +77,15 @@ import { appWindowSender } from './trusted-sender'
  * only). A run with no folder for the machine records (a dev or end-to-end
  * data root that is not a full path: session-helper/install.ts
  * instanceRecordPath) plugs in none of it: there the state says so, every
- * action is refused, and every SSH tab takes the usual path.
+ * action is refused, and no SSH tab of that run starts.
  */
 
 /** A tab through the helper: its status line, hook events and tool streams. */
 const remoteSignals: RemoteSignalDeps = {
   toolsServed: () => conductorToolsMasterOn() && getConductorMcpPort() > 0,
   status: (appPtyId, line) => dispatchHelperStatus(appPtyId, line),
+  began: (appPtyId) => beginHelperHooks(appPtyId),
+  letGo: (appPtyId) => endHelperHooks(appPtyId),
   event: (appPtyId, e) => helperHookEvent(appPtyId, e, { remote: true }),
   serve: (appPtyId, provider, link) => {
     // The record a credential would make, with none made or handed out: the
@@ -325,7 +328,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // this returns, and never able to fail the doors' registration.
     void Promise.resolve().then(() => runner.version()).then((v) => signIn.noteVersion(v), () => { /* read again at the first exec */ })
     machines = new RemoteMachines({
-      runner, store: fileStore(recordsFile), bundled: () => readBuildHelpers(where), inUse: remoteTabsOn, log: logInfo,
+      runner, store: fileStore(recordsFile, keptFileIo('remote-machines')), bundled: () => readBuildHelpers(where), inUse: remoteTabsOn, log: logInfo,
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.
       signOutAccounts: signOutForRemove, accountsLeft: accountsLeftText,
       // A machine off the list goes with what the app keeps of it: its

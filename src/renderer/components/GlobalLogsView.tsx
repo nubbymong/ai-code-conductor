@@ -1,16 +1,34 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+// The Logs page (LOGS40): a list of conversations on the left, grouped the way the
+// reader chooses (Recent, Projects, Machines, Accounts, Dates), one conversation open
+// on the right with an outline beside it, and one search over all of it. A conversation
+// is the unit: it is what the worker keeps (conversations, in main/logging/
+// conversations.ts), not a config's slot. The page opens on Recent with the latest
+// finished conversation open, never on an empty pane.
+//
+// The page reads what it shows and nothing else: the groups' names and counts, the
+// rows of each open group, one conversation's messages (through the windowed hook),
+// its outline once its first page is in. Every state is a few words or grey bars.
+//
+// Effects: each READS and sets what it read when the answer lands, never in the
+// effect's own body (the page host sets every effect up again at a show; a reading
+// effect asks afresh, which is right; a resetting one would put things back).
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import PageFrame from './PageFrame'
-import LogTree, { type SlotRow } from './LogTree'
-import LogEmptyState from './logs/LogEmptyState'
-import ChatTranscriptView from './logs/ChatTranscriptView'
-import TimelineRail, { type ViewportRange, type SearchHit } from './logs/TimelineRail'
-import { useWindowedTurns, type Logs2Scope } from '../hooks/useWindowedTurns'
-import { useConfigStore } from '../stores/configStore'
+import { ConversationList, focusListItem, type ListState } from './logs/ConversationList'
+import OpenConversation, { type JumpRequest } from './logs/OpenConversation'
+import LogState from './logs/LogState'
+import Skeleton from './logs/Skeleton'
+import { CLOCK_TICK_MS, countOf, LIST_REFRESH_MS, SEARCH_LIMIT } from './logs/list-words'
+import { exportNames, runExport, useFlash } from './logs/useConversationActions'
+import { FlashWord } from './logs/FlashWord'
+import { DotsButton, ItemMenu, menuRule, type MenuEntry } from './ui/ItemMenu'
+import { DeleteDialog, refusalOf, type DeleteRefusal } from './logs/DeleteDialog'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
-import { orphanSessionId, slotKeyForSession } from './logs/slot-key'
 import { acquireLogsFollow } from '../lib/logs-follow'
+import { usePageKeep, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import type { ConversationBy, ConversationGroups, ConversationRow, PlacedHit } from '../../shared/logs-conversations'
 
 const logsIcon = (
   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
@@ -18,330 +36,427 @@ const logsIcon = (
   </svg>
 )
 
-/** One FTS hit from logs2.search. */
-interface SearchHitRow {
-  runId: number
-  idx: number
-  configId: string | null
-  sessionId: string
-  snippet: string
+/** The wait after the last key before the search is read. */
+const SEARCH_WAIT_MS = 300
+const NO_HITS: PlacedHit[] = []
+
+/** Menu 44: the page's More. Export all is off while one is running (it can take minutes), with its reason. Logging settings opens Settings at the Logs group. */
+export function logsMenu(act: { exportAll: () => void; loggingSettings: () => void; deleteAll: () => void; exporting?: boolean }): MenuEntry[] {
+  return [
+    { id: 'export-all', label: 'Export all', run: act.exportAll, why: act.exporting ? 'Exporting' : null },
+    { id: 'logging-settings', label: 'Logging settings', run: act.loggingSettings },
+    menuRule('rule'),
+    { id: 'delete-all', label: 'Delete all', run: act.deleteAll, red: true },
+  ]
 }
 
-/**
- * Right pane for a selected slot. Owns the SINGLE useWindowedTurns instance and
- * shares it across the transcript view + the timeline rail (so they drive one
- * window — never a double subscription). The rail's onJump is win.jumpTo; the
- * viewportRange is derived from the first/last mounted message; searchHits feed
- * the rail's markers. The rail reads its summary only once the first page is in
- * (or has failed: loading is over), so the page's read is posted first.
- */
-function SlotTranscriptPanel({
-  scope,
-  searchHits,
-  jumpRequest,
-}: {
-  scope: Logs2Scope
-  searchHits: SearchHit[]
-  /** A search-hit click; the panel forwards it to the shared hook's jumpTo. */
-  jumpRequest: { runId: number; idx: number; seq: number } | null
-}) {
-  const win = useWindowedTurns(scope)
+/** What the page knows of a conversation it has been shown: its title, and whether it is live now. */
+type Known = Record<number, { title: string; live: boolean }>
 
-  // Forward a search-hit jump to the shared hook. The `seq` makes repeated jumps
-  // to the same (runId,idx) re-fire.
-  // Taken once: a page that was hidden has this effect set up again when it is
-  // shown (PageHost), and the reader is not taken back to a hit they have left.
-  const takenSeq = useRef<number | null>(null)
-  useEffect(() => {
-    if (!jumpRequest || takenSeq.current === jumpRequest.seq) return
-    takenSeq.current = jumpRequest.seq
-    void win.jumpTo({ runId: jumpRequest.runId, idx: jumpRequest.idx })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [jumpRequest?.seq])
-
-  // Derive the viewportRange from SCALAR deps (the first/last message's
-  // runId+idx and the array length) rather than `win.messages` identity. During
-  // live-follow the parent hook hands back a NEW messages array on every tail
-  // push, so depending on its identity would churn this object ~1×/sec and force
-  // the TimelineRail to re-decimate the whole transcript each second.
-  const first = win.messages[0]
-  const last = win.messages[win.messages.length - 1]
-  const viewportRange: ViewportRange | undefined = useMemo(() => {
-    if (!first || !last) return undefined
-    return { startRunId: first.runId, startIdx: first.idx, endRunId: last.runId, endIdx: last.idx }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [first?.runId, first?.idx, last?.runId, last?.idx, win.messages.length])
-
-  return (
-    <div className="flex-1 flex min-w-0 bg-[var(--surface-stage)]">
-      <ChatTranscriptView
-        messages={win.messages}
-        follow={win.follow}
-        setFollow={win.setFollow}
-        loading={win.loading}
-        loadingOlder={win.loadingOlder}
-        error={win.error}
-        loadOlder={win.loadOlder}
-        prependToken={win.prependToken}
-        jumpTarget={win.jumpTarget}
-        className="flex-1 min-w-0 px-2"
-      />
-      <TimelineRail
-        scope={scope}
-        enabled={!win.loading || win.messages.length > 0}
-        onJump={win.jumpTo}
-        searchHits={searchHits}
-        viewportRange={viewportRange}
-        className="my-2 mr-1.5"
-      />
-    </div>
-  )
+/** The conversations added to what is known (a row of a group, a match, the session's own); the same object when nothing changed (no render for a read that found nothing new). */
+function withKnown(cur: Known, items: ReadonlyArray<{ conversationId: number; title: string; live: boolean }>): Known {
+  let next: Known | null = null
+  for (const r of items) {
+    const had = cur[r.conversationId]
+    if (had && had.title === r.title && had.live === r.live) continue
+    next ??= { ...cur }
+    next[r.conversationId] = { title: r.title, live: r.live }
+  }
+  return next ?? cur
 }
 
 interface Props {
   initialSessionId?: string | null
   onInitialSessionConsumed?: () => void
+  /** Resume has opened a tab: go on to the sessions. */
+  onNavigateToSessions?: () => void
+  /** Open in Tokenomics has chosen a session: go on to Tokenomics. */
+  onOpenTokenomics?: () => void
 }
 
-export default function GlobalLogsView({ initialSessionId, onInitialSessionConsumed }: Props = {}) {
+export default function GlobalLogsView({ initialSessionId, onInitialSessionConsumed, onNavigateToSessions, onOpenTokenomics }: Props = {}) {
   const loggingEnabled = useSettingsStore((s) => s.settings.loggingEnabled)
   const accountAliases = useSettingsStore((s) => s.settings.accountAliases)
+  const updateSettings = useSettingsStore((s) => s.updateSettings)
   const profiles = useAccountProfilesStore((s) => s.profiles)
-  const configs = useConfigStore((s) => s.configs)
 
-  const [slots, setSlots] = useState<SlotRow[]>([])
-  const [selected, setSelected] = useState<SlotRow | null>(null)
+  const [by, setBy] = useState<ConversationBy>('recent')
+  const [read, setRead] = useState<{ by: ConversationBy; res: ConversationGroups | 'failed' } | null>(null)
+  // Moves when the list is to be read again: a push, the end of the build, a delete, a Retry.
+  const [version, setVersion] = useState(0)
+  // Moves when the OPEN conversation did: a push that names it, the end of the one-time build. Its head and outline read then, not for every other conversation that moved.
+  const [changed, setChanged] = useState(0)
+  const [openId, setOpenId] = useState<number | null>(null)
+  const openIdRef = useRef<number | null>(null)
+  openIdRef.current = openId
+  const [known, setKnown] = useState<Known>({})
+  const [jump, setJump] = useState<JumpRequest | null>(null)
   const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<SearchHitRow[]>([])
-  const [jumpRequest, setJumpRequest] = useState<{ runId: number; idx: number; seq: number } | null>(null)
-  const [accountFilter, setAccountFilter] = useState('all')
+  const [found, setFound] = useState<{ q: string; hits: PlacedHit[] | 'failed' } | null>(null)
+  const [searchAgain, setSearchAgain] = useState(0)
+  const [moreAt, setMoreAt] = useState<HTMLElement | null>(null)
+  const [ask, setAsk] = useState<'one' | 'all' | null>(null)
   const [busy, setBusy] = useState(false)
-  const seqRef = useRef(0)
-
-  const refresh = useCallback(async () => {
-    // The logs worker can crash / be in restart-backoff; an uncaught reject here
-    // raised an unhandled rejection and could wedge the view. Catch, log, and
-    // leave the existing slots in place (the empty state already covers no-data).
-    try {
-      const rows = (await window.electronAPI.logs2.listSlots()) as SlotRow[]
-      setSlots(rows)
-    } catch (err) {
-      console.error('[GlobalLogsView] listSlots failed', err)
-    }
-  }, [])
+  const [askFailed, setAskFailed] = useState<DeleteRefusal | null>(null)
+  const [linkTaken, setLinkTaken] = useState<string | null>(null)
+  // What the page's own Export all did, in a word (the open conversation says its own).
+  const [flash, say, dismissFlash] = useFlash()
+  const [exporting, setExporting] = useState(false)
+  // An Export all can take minutes, and a page another page replaces is closed: its count would be answered to nothing.
+  // While it runs the page holds unfinished work, so opening another page keeps this one, as it keeps a form half filled.
+  usePageKeep(exporting)
+  // The page's clock moves once a minute while it is on screen (the age of a live row, Today and Yesterday).
+  const [, setTick] = useState(0)
+  const seq = useRef(0)
+  const instantSearch = useRef(false)
+  const retryNext = useRef(false)
+  const lastTotal = useRef(0)
+  /** The total above is a count read from a list (not the 0 it starts with, nor one a build has not given). */
+  const totalRead = useRef(false)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLElement>(null)
+  const onScreen = useSurfaceOnScreen()
 
   // The page follows live while it is on screen, and only then: the page host lets
   // this effect go at a hide and sets it up again at a show (LG1). Declared BEFORE the
   // read below: effects run in order and main hands both to the log worker in the
   // order sent, so the catch-up pass that follow ON starts has stored what the tails
-  // left before the slots' counts are read.
+  // left before the groups' counts are read.
   useEffect(() => acquireLogsFollow(), [])
 
-  useEffect(() => { if (loggingEnabled !== false) void refresh() }, [loggingEnabled, refresh])
+  // The groups: their names and counts, read for the way they are grouped.
+  useEffect(() => {
+    if (loggingEnabled === false) return
+    let live = true
+    // A Retry asks the worker to build again too (one that stopped on an error); a plain read never does.
+    const retry = retryNext.current
+    retryNext.current = false
+    window.electronAPI.logs2.conversationGroups({ by, ...(retry ? { retry: true } : {}) }).then(
+      (res) => {
+        if (!live) return
+        const ok = !!res && Array.isArray(res.groups)
+        setRead({ by, res: ok ? { building: !!res.building, ...(res.failed ? { failed: true } : {}), groups: res.groups } : { building: false, groups: [] } })
+      },
+      () => { if (live) setRead({ by, res: 'failed' }) },
+    )
+    return () => { live = false }
+  }, [loggingEnabled, by, version])
 
-  const nameForAccount = useCallback(
-    (email: string | null) => (email ? resolveAccountNameByEmail(email, profiles, accountAliases) : null),
+  // What the worker pushes: the end of its one-time build says so at once; a message
+  // stored says so soon, and once for a burst of them.
+  useEffect(() => {
+    if (loggingEnabled === false) return
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let openMoved = false
+    const off = window.electronAPI.logs2.onNewMessages((e) => {
+      if (e.built) { setVersion((v) => v + 1); setChanged((c) => c + 1); return }
+      if (typeof e.conversationId === 'number' && e.conversationId === openIdRef.current) openMoved = true
+      // Rows joined this conversation into an older one: the one that was open is gone, and the page goes on in the one that took it.
+      if (typeof e.mergedFrom === 'number' && typeof e.conversationId === 'number') {
+        const from = e.mergedFrom
+        const into = e.conversationId
+        setOpenId((cur) => (cur === from ? into : cur))
+        // The page keys the open conversation by its id, so the one that took it is mounted afresh, and a match the reader
+        // picked earlier is still the page's jump. The mount before it took that jump: it is not taken again (it would
+        // read the window around the old match and take the reader back to a line they may have left). A match picked
+        // after this is a new request, and is taken.
+        setJump((j) => (j && !j.taken ? { ...j, taken: true } : j))
+      }
+      if (timer) return
+      timer = setTimeout(() => {
+        timer = null
+        setVersion((v) => v + 1)
+        if (openMoved) { openMoved = false; setChanged((c) => c + 1) }
+      }, LIST_REFRESH_MS)
+    })
+    return () => { off(); if (timer) clearTimeout(timer) }
+  }, [loggingEnabled])
+
+  // The Memory link: the session's own conversation opens, and the link is taken. A
+  // session nothing is stored for leaves the page on the latest.
+  const linkPending = !!initialSessionId && linkTaken !== initialSessionId
+  useEffect(() => {
+    if (!initialSessionId || linkTaken === initialSessionId) return
+    let live = true
+    void (async () => {
+      let ref: { conversationId: number; title: string; live: boolean } | null = null
+      try {
+        const res = await window.electronAPI.logs2.conversationForSession({ sessionId: initialSessionId })
+        ref = res && typeof res.conversationId === 'number' ? res : null
+      } catch { /* the page stays on the latest */ }
+      if (!live) return
+      if (ref !== null) {
+        const named = ref
+        setKnown((k) => withKnown(k, [named]))
+        setOpenId(named.conversationId)
+        setJump(null)
+      }
+      setLinkTaken(initialSessionId)
+      onInitialSessionConsumed?.()
+    })()
+    return () => { live = false }
+  }, [initialSessionId, linkTaken]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const list: ListState = useMemo(() => {
+    if (read === null || read.by !== by) return { kind: 'loading' }
+    if (read.res === 'failed') return { kind: 'failed' }
+    // The one-time build stopped on an error: the list says so, with a Retry that builds again.
+    if (read.res.building && read.res.failed) return { kind: 'failed', build: true }
+    return { kind: 'ready', by: read.by, building: read.res.building, groups: read.res.groups }
+  }, [read, by])
+  const groups = list.kind === 'ready' && !list.building ? list.groups : null
+
+  // Nothing open and a list to open from: the latest finished conversation (Recent's
+  // first day; the first group of any other grouping), else the live one.
+  useEffect(() => {
+    if (openId !== null || linkPending || !groups || groups.length === 0) return
+    const g = (by === 'recent' ? groups.find((x) => x.key !== 'live') : undefined) ?? groups[0]
+    let live = true
+    window.electronAPI.logs2.conversations({ by, key: g.key, limit: 1 }).then(
+      (rows) => {
+        if (!live || !Array.isArray(rows) || !rows[0]) return
+        setKnown((k) => withKnown(k, rows))
+        setOpenId((cur) => cur ?? rows[0].conversationId)
+      },
+      () => { /* the list says it could not load; nothing is open */ },
+    )
+    return () => { live = false }
+  }, [openId, linkPending, groups, by])
+
+  // The search: read once the typing stops, tagged with the words it was read for. Not while the
+  // one-time build is running (or has stopped on an error): the worker has not placed every row yet,
+  // so what it found would be too little and "No matches" would be wrong. The page shows grey bars
+  // for it, and the search is read when the build has ended (the list reads again at its notice).
+  const q = query.trim()
+  const buildWait = list.kind === 'loading' || (list.kind === 'ready' && list.building) || (list.kind === 'failed' && !!list.build)
+  useEffect(() => {
+    if (!q || loggingEnabled === false || buildWait) return
+    let live = true
+    const wait = instantSearch.current ? 0 : SEARCH_WAIT_MS
+    instantSearch.current = false
+    const t = setTimeout(() => {
+      // one more than is shown is asked for, so "100+ matches" is true
+      window.electronAPI.logs2.search({ query: q, limit: SEARCH_LIMIT + 1 }).then(
+        (rows) => { if (live) setFound({ q, hits: Array.isArray(rows) ? rows : [] }) },
+        () => { if (live) setFound({ q, hits: 'failed' }) },
+      )
+    }, wait)
+    return () => { live = false; clearTimeout(t) }
+  }, [q, loggingEnabled, searchAgain, buildWait])
+
+  // The clock: the age of a live row and Today and Yesterday are read again once a minute while the page is on screen.
+  useEffect(() => {
+    if (!onScreen) return
+    const t = setInterval(() => setTick((n) => n + 1), CLOCK_TICK_MS)
+    return () => clearInterval(t)
+  }, [onScreen])
+
+  // '/' puts the cursor in the search field, unless the reader is typing somewhere or a dialog is up,
+  // and only while this page's tab is on screen.
+  useEffect(() => {
+    if (!onScreen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
+      const t = e.target
+      if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+      if (document.querySelector('[data-dialog-overlay]')) return
+      e.preventDefault()
+      searchRef.current?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onScreen])
+
+  const searching = q !== ''
+  const answered = searching && !buildWait && found && found.q === q ? found : null
+  const shownHits = answered && Array.isArray(answered.hits) ? answered.hits.slice(0, SEARCH_LIMIT) : answered ? ('failed' as const) : null
+  const moreHits = !!answered && Array.isArray(answered.hits) && answered.hits.length > SEARCH_LIMIT
+  // The one match the reader picked: the only one that is current, in the list and in the transcript.
+  const picked = jump ? { runId: jump.runId, idx: jump.idx } : null
+  // The matches that are in the open conversation: marked on its outline.
+  const here = useMemo(
+    () => (Array.isArray(shownHits) && openId !== null ? shownHits.filter((h) => h.conversationId === openId) : NO_HITS),
+    [shownHits, openId],
+  )
+
+  const accountName = useCallback(
+    (email: string) => resolveAccountNameByEmail(email, profiles, accountAliases) || null,
     [profiles, accountAliases],
   )
 
-  const liveConfigIds = useMemo(() => new Set(configs.map((c) => c.id)), [configs])
-
-  const filteredSlots = useMemo(
-    () => (accountFilter === 'all' ? slots : slots.filter((s) => s.accountEmail === accountFilter)),
-    [slots, accountFilter],
-  )
-
-  // Deselect the current slot if it is no longer visible after an accountFilter change.
-  useEffect(() => {
-    if (selected && !filteredSlots.some((s) => s.slotKey === selected.slotKey)) {
-      setSelected(null)
-    }
-  }, [filteredSlots, selected])
-
-  const accounts = useMemo(() => {
-    const seen = new Map<string, string>()
-    for (const s of slots) if (s.accountEmail && !seen.has(s.accountEmail)) seen.set(s.accountEmail, nameForAccount(s.accountEmail) || s.accountEmail)
-    return Array.from(seen, ([email, name]) => ({ email, name }))
-  }, [slots, nameForAccount])
-
-  // Map a slot to a transcript scope. Prefer the configId; fall back to the
-  // BARE sessionId for an orphan slot with no configId. listSlots synthesizes an
-  // orphan slotKey as "orphan:<sessionId>", but the DB matches the bare
-  // runs.sessionId column — so the "orphan:" prefix must be stripped before it is
-  // used as a sessionId scope (and at the hit↔slot comparison sites below).
-  const scopeFor = useCallback((s: SlotRow): Logs2Scope => {
-    return s.configId ? { configId: s.configId } : { sessionId: orphanSessionId(s.slotKey) }
+  const onRows = useCallback((rows: ConversationRow[]) => setKnown((k) => withKnown(k, rows)), [])
+  const onOpen = useCallback((row: ConversationRow) => {
+    setKnown((k) => withKnown(k, [row]))
+    setOpenId(row.conversationId)
+    setJump(null)
+  }, [])
+  const onOpenHit = useCallback((h: PlacedHit) => {
+    // A match carries its conversation's title and whether it is live: the header is right from the first frame.
+    setKnown((k) => withKnown(k, [h]))
+    setOpenId(h.conversationId)
+    setJump({ runId: h.runId, idx: h.idx, seq: ++seq.current })
   }, [])
 
-  // Debounced FTS search.
-  useEffect(() => {
-    const q = query.trim()
-    if (!q) { setHits([]); return }
-    let active = true
-    const t = setTimeout(async () => {
-      try {
-        const rows = (await window.electronAPI.logs2.search({ query: q, limit: 100 })) as SearchHitRow[]
-        if (active) setHits(rows)
-      } catch (err) {
-        console.error('[GlobalLogsView] search failed', err)
-        if (active) setHits([])
+  const clearQuery = () => { setQuery(''); setFound(null); setJump(null) }
+  const retryList = () => { retryNext.current = true; setRead(null); setVersion((v) => v + 1) }
+  const retrySearch = () => { instantSearch.current = true; setFound(null); setSearchAgain((n) => n + 1) }
+
+  const confirmDelete = async () => {
+    if (busy || !ask) return
+    setBusy(true)
+    setAskFailed(null)
+    try {
+      if (ask === 'all') {
+        await window.electronAPI.logs2.clearAll()
+        clearQuery()
+      } else if (openId !== null) {
+        // A refusal (the conversation went live, or it could not be done) is not a deletion: the dialog stays and says why.
+        const refused = refusalOf(await window.electronAPI.logs2.deleteConversation({ conversationId: openId }))
+        if (refused) { setAskFailed(refused); return }
       }
-    }, 300)
-    return () => { active = false; clearTimeout(t) }
-  }, [query])
-
-  // Search hits that belong to the SELECTED slot's scope — used as rail markers.
-  const scopedHits = useMemo<SearchHit[]>(() => {
-    if (!selected) return []
-    if (selected.configId) return hits.filter((h) => h.configId === selected.configId).map((h) => ({ runId: h.runId, idx: h.idx }))
-    const bare = orphanSessionId(selected.slotKey)
-    return hits.filter((h) => h.sessionId === bare).map((h) => ({ runId: h.runId, idx: h.idx }))
-  }, [hits, selected])
-
-  // Clicking a search hit: select the owning slot (if not already), clear the
-  // query so the transcript surface replaces the hit list, then jump to the hit.
-  const onSelectHit = useCallback((h: SearchHitRow) => {
-    const slot = slots.find((s) => (h.configId ? s.configId === h.configId : orphanSessionId(s.slotKey) === h.sessionId))
-    if (slot && slot.slotKey !== selected?.slotKey) setSelected(slot)
-    setQuery('')
-    setJumpRequest({ runId: h.runId, idx: h.idx, seq: ++seqRef.current })
-  }, [slots, selected])
-
-  const onSelectSlot = useCallback((s: SlotRow) => {
-    setQuery('')
-    setSelected(s)
-    setJumpRequest(null)
-  }, [])
-
-  // Deep-link from the Memory page: resolve the owning slot for a bare
-  // sessionId (the search-hit resolution can't be reused — SlotRow hides member
-  // sessionIds) via the logs2 session-config query, then select it. Fail-open:
-  // unknown/unindexed id -> stay unselected (spec §3.4).
-  useEffect(() => {
-    if (!initialSessionId || slots.length === 0) return
-    let active = true
-    void (async () => {
-      try {
-        const res = await window.electronAPI.logs2.sessionConfig({ sessionId: initialSessionId })
-        if (!active) return
-        const key = slotKeyForSession(initialSessionId, res?.configId ?? null)
-        const slot = slots.find((s) => s.slotKey === key)
-        if (slot) onSelectSlot(slot)
-      } catch { /* fail-open */ }
-      onInitialSessionConsumed?.()
-    })()
-    return () => { active = false }
-  }, [initialSessionId, slots]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const deleteSlot = useCallback(async (s: SlotRow) => {
-    if (busy) return
-    // deleteSlot does NOT protect a currently-running run — the worker marks the
-    // live tail failed if its slot is deleted mid-run. Honest copy: this removes
-    // INDEXED history; the conversation itself (Claude Code's in ~/.claude/projects,
-    // a Codex session's in its account's sessions folder) remains.
-    if (!window.confirm(`Delete indexed history for "${s.configLabel}"? This removes the app's index for this slot (the conversation itself, in ~/.claude/projects or a Codex account's sessions folder, is not affected) and cannot be undone.`)) return
-    setBusy(true)
-    try {
-      await window.electronAPI.logs2.deleteSlot({ scope: scopeFor(s) })
-      if (selected?.slotKey === s.slotKey) setSelected(null)
-      await refresh()
+      setOpenId(null)
+      setJump(null)
+      setAsk(null)
+      // The list goes: the next one is read afresh, and the latest of it opens.
+      setRead(null)
+      setVersion((v) => v + 1)
+    } catch (err) {
+      console.error('[GlobalLogsView] delete failed', err)
+      setAskFailed('failed')
     } finally {
       setBusy(false)
     }
-  }, [busy, scopeFor, selected, refresh])
-
-  const clearAll = useCallback(async () => {
-    if (busy) return
-    if (!window.confirm('Delete ALL indexed conversation history? This removes the app\'s index for every slot (your conversations in ~/.claude/projects and in the Codex accounts\' sessions folders are not affected) and cannot be undone.')) return
-    setBusy(true)
-    try {
-      await window.electronAPI.logs2.clearAll()
-      setSelected(null)
-      setQuery('')
-      setHits([])
-      await refresh()
-    } finally {
-      setBusy(false)
-    }
-  }, [busy, refresh])
+  }
+  const closeAsk = () => { if (!busy) { setAsk(null); setAskFailed(null) } }
+  // A rename gives the title main answered, at once; the list reads again for its row.
+  const onRenamed = (title: string) => {
+    if (openId === null) return
+    setKnown((k) => withKnown(k, [{ conversationId: openId, title, live: k[openId]?.live ?? false }]))
+    setVersion((v) => v + 1)
+  }
 
   if (loggingEnabled === false) {
     return (
       <PageFrame icon={logsIcon} iconAccent="mauve" title="Logs" scrollable={false}>
-        <div className="flex-1 flex items-center justify-center">
-          <div className="text-center max-w-[260px]">
-            <h3 className="text-sm font-medium text-subtext1 mb-1">Conversation indexing is off</h3>
-            <p className="text-xs text-overlay0">Enable session logging in Settings to record and browse your conversations.</p>
-          </div>
-        </div>
+        <LogState className="lg-off" words="Logging is off" action="Turn on" onAction={() => void updateSettings({ loggingEnabled: true })} />
       </PageFrame>
     )
   }
 
-  const headerActions = (
-    <div className="flex items-center gap-2">
-      <div className="flex items-center gap-2 bg-surface0/40 rounded-lg border border-surface0/80 px-2.5 py-1 focus-within:border-blue/40 transition-all">
-        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" className="text-overlay0 shrink-0"><circle cx="6" cy="6" r="4.5" stroke="currentColor" strokeWidth="1.2" /><line x1="9.5" y1="9.5" x2="12.5" y2="12.5" stroke="currentColor" strokeWidth="1.2" /></svg>
-        <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search all conversations" className="bg-transparent text-text text-xs outline-none border-none placeholder:text-overlay0 font-mono w-48" />
+  // The count beside the title keeps its last value while the list is read again (a chip, a Retry).
+  if (groups) { lastTotal.current = groups.reduce((n, g) => n + g.count, 0); totalRead.current = true }
+  const total = lastTotal.current
+  // Delete all names the count only while it is known: a list never read (the build is not done, or no log service answered: Logging turned on in a run
+  // that started with it off) or one that cannot be read now has no count, and a 0 there would be untrue (the same rule as the Settings group's dialog).
+  const totalKnown = totalRead.current && list.kind !== 'failed'
+  const open = openId !== null ? known[openId] : undefined
+  const now = Date.now()
+  const pending = openId === null && (list.kind === 'loading' || (list.kind === 'ready' && (list.building || list.groups.length > 0)))
+
+  const head = (
+    <div className="lg-acts">
+      <div className="lg-find" onClick={() => searchRef.current?.focus()}>
+        <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden="true" focusable="false"><circle cx="6" cy="6" r="4.2" /><path d="M9.2 9.2L12.5 12.5" /></svg>
+        <input
+          ref={searchRef}
+          type="text"
+          role="searchbox"
+          value={query}
+          placeholder="Search"
+          aria-label="Search conversations"
+          spellCheck={false}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && query) { e.stopPropagation(); clearQuery() }
+            // Down goes to the first match (or row), Up to the last
+            else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && focusListItem(listRef.current, e.key === 'ArrowDown' ? 'first' : 'last')) e.preventDefault()
+          }}
+        />
+        {query && (
+          <button type="button" className="x" aria-label="Clear search" title="Clear search" onClick={clearQuery}>
+            <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M2 2l6 6M8 2l-6 6" /></svg>
+          </button>
+        )}
       </div>
-      <button onClick={() => void clearAll()} disabled={busy} className="px-2.5 py-0.5 text-xs rounded border border-surface1 bg-surface0 text-overlay1 hover:bg-red/10 hover:text-red hover:border-red/40 transition-colors disabled:opacity-50" title="Delete all indexed history (your conversations in Claude Code's and Codex's own files are not affected)">
-        Clear all
-      </button>
+      <FlashWord flash={flash} onDismiss={dismissFlash} />
+      <DotsButton label="More" expanded={moreAt !== null} onOpen={(el) => setMoreAt((x) => (x ? null : el))} testId="logs-more" className="lg-ib" />
+      {moreAt && (
+        <ItemMenu
+          label="Logs"
+          items={logsMenu({
+            exportAll: () => {
+              if (exporting) return
+              setExporting(true)
+              void runExport({ all: true, format: 'markdown', names: exportNames() }, say).finally(() => setExporting(false))
+            },
+            loggingSettings: () => window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'general', section: 'logs' } })),
+            deleteAll: () => setAsk('all'),
+            exporting,
+          })}
+          at={moreAt}
+          onClose={() => setMoreAt(null)}
+          testId="logs-menu"
+        />
+      )}
     </div>
   )
 
   return (
-    <PageFrame icon={logsIcon} iconAccent="mauve" title="Logs" context={`${slots.length} slot${slots.length !== 1 ? 's' : ''} indexed`} actions={headerActions} scrollable={false}>
-      <div className="flex-1 flex overflow-hidden">
-        <LogTree
-          slots={filteredSlots}
-          liveConfigIds={liveConfigIds}
-          selectedKey={selected?.slotKey ?? null}
-          onSelect={onSelectSlot}
-          onDeleteSlot={(s) => void deleteSlot(s)}
-          nameForAccount={nameForAccount}
-          accounts={accounts}
-          accountFilter={accountFilter}
-          onAccountFilter={setAccountFilter}
+    <PageFrame
+      icon={logsIcon}
+      iconAccent="mauve"
+      title="Logs"
+      context={total > 0 ? <span data-testid="logs-count">{countOf(total, 'conversation')}</span> : undefined}
+      actions={head}
+      scrollable={false}
+    >
+      <div className="lg-body">
+        <ConversationList
+          by={by}
+          onBy={setBy}
+          list={list}
+          search={searching && !(list.kind === 'failed' && list.build) ? { hits: shownHits, more: moreHits } : null}
+          now={now}
+          version={version}
+          openId={openId}
+          picked={picked}
+          listRef={listRef}
+          onOpen={onOpen}
+          onOpenHit={onOpenHit}
+          onRows={onRows}
+          onRetry={retryList}
+          onRetrySearch={retrySearch}
+          accountName={accountName}
         />
-        <div className="flex-1 flex flex-col overflow-hidden min-w-0">
-          {query.trim() ? (
-            <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-              {hits.length === 0 ? (
-                <div className="flex-1 flex items-center justify-center bg-[var(--surface-stage)]">
-                  <p className="text-xs text-overlay0">No matches.</p>
-                </div>
-              ) : (
-                <div className="flex-1 overflow-y-auto bg-[var(--surface-stage)] p-2 space-y-1">
-                  {hits.map((h, i) => (
-                    <button
-                      key={`${h.sessionId}:${h.runId}:${h.idx}:${i}`}
-                      onClick={() => onSelectHit(h)}
-                      className="w-full text-left rounded-md px-3 py-2 bg-surface0/40 hover:bg-surface0/70 border border-transparent hover:border-surface1 transition-colors"
-                    >
-                      <div className="flex items-center gap-2 text-[10px] text-overlay0">
-                        <span className="text-text font-medium truncate">
-                          {slots.find((s) => (h.configId ? s.configId === h.configId : orphanSessionId(s.slotKey) === h.sessionId))?.configLabel ?? h.sessionId.slice(0, 8)}
-                        </span>
-                      </div>
-                      {h.snippet && <div className="text-[11px] text-subtext0 font-mono truncate mt-0.5">{h.snippet}</div>}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : selected ? (
-            <SlotTranscriptPanel
-              key={selected.slotKey}
-              scope={scopeFor(selected)}
-              searchHits={scopedHits}
-              jumpRequest={jumpRequest}
-            />
-          ) : (
-            <LogEmptyState reason="select" />
-          )}
-        </div>
+        {openId !== null ? (
+          <OpenConversation
+            key={openId}
+            conversationId={openId}
+            title={open?.title ?? 'Conversation'}
+            live={open?.live ?? false}
+            changed={changed}
+            hits={here}
+            jumpRequest={jump}
+            accountName={accountName}
+            onDelete={() => setAsk('one')}
+            onRenamed={onRenamed}
+            onNavigateToSessions={onNavigateToSessions}
+            onOpenTokenomics={onOpenTokenomics}
+          />
+        ) : (
+          <div className="lg-conv">{pending && <Skeleton className="lg-rskel" />}</div>
+        )}
       </div>
+      {ask && (
+        <DeleteDialog
+          all={ask === 'all'}
+          name={ask === 'all' ? (totalKnown ? countOf(total, 'conversation') : 'All conversations') : open?.title ?? 'Conversation'}
+          busy={busy}
+          failed={askFailed}
+          onConfirm={() => void confirmDelete()}
+          onCancel={closeAsk}
+        />
+      )}
     </PageFrame>
   )
 }

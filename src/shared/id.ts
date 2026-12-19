@@ -17,7 +17,7 @@
  *
  * Output is lowercase hex, so an id is always safe to use as a path segment --
  * session ids reach the filesystem as `<resourcesDir>/status/<sessionId>.json`
- * (statusline-watcher.ts).
+ * (session-signals/status-file.ts).
  */
 
 /**

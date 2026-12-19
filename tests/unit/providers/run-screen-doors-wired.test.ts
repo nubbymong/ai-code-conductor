@@ -11,8 +11,6 @@
 //  - Claude Code: retry, prompt, marker and clipboard; no ask (Ask Conductor
 //    runs on Codex) and no submit (main reads no Claude Code screen).
 //  - Codex: retry, prompt, marker, clipboard and ask.
-// (session-input-ssh.test.ts types a retry through the real Claude Code
-// package, registered, into an SSH session.)
 // Since 2.1.3-beta.22 (ADR-032) neither offers `image`,
 // the door member that pasted a saved image's path: it went with the path
 // route, and `clipboard` (2.1.3-beta.21, the CLI's own clipboard paste) is

@@ -116,7 +116,7 @@ describe('the tool server offers the nine canvas tools under the master alone', 
     ['no saved switch', {}],
     ['a canvas off saved by an earlier build', { conductorTools: { canvas: false } }],
     ['a canvas on saved by an earlier build', { conductorTools: { canvas: true } }],
-    ['the other switches off and a canvas off', { conductorTools: { canvas: false, vision: false, hostTransfer: false } }],
+    ['the other switches off and a canvas off', { conductorTools: { canvas: false, vision: false, claudeReview: false } }],
   ])('a session of the first provider is offered all nine: %s', async (_name, settings) => {
     h.settings.value = settings
     expect(canvasOf(await firstOffered('cvaw1111cvaw1111cvaw1111'))).toEqual([...CANVAS].sort())
@@ -167,7 +167,7 @@ describe('source guard: no reader of the canvas switch is left', () => {
     ['a second-provider switch read', /\bswitchOn\([^)]*['"]canvas['"]/],
     ['a declared switch', /(?:^\s*|;\s*)canvas\??\s*:\s*boolean\b/m],
     ['a defaulted switch', /^\s*canvas\s*:\s*true\s*,?\s*$/m],
-    ['a key list entry', /['"]hostTransfer['"]\s*\|\s*['"]canvas['"]/],
+    ['a key list entry', /['"](?:codexReview|claudeReview)['"]\s*\|\s*['"]canvas['"]/],
   ]
 
   it('the migration is the only place under src that names the switch', () => {

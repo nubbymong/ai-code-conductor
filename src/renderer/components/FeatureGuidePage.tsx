@@ -10,7 +10,7 @@ import { changelog } from '../changelog'
 import { WhatsNewEntries } from './WhatsNewEntries'
 import { showHelloCodexReplay, codexSetUp } from '../onboarding/hello-codex'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
-import { useOnChange } from '../stores/paneOcclusionStore'
+import { useOnChange, usePageKeep } from '../stores/paneOcclusionStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { onlyAssistantInUse, type OnlyAssistant } from '../onboarding/provider-choice'
 import type { GuideCardRequest } from '../utils/openGuide'
@@ -65,8 +65,10 @@ function shortVersion(v: string): string {
 }
 
 interface Props {
-  /** Return to the sessions grid (the X in the header and after an Ask launch). */
+  /** Return to the sessions grid (after an Ask launch, and the header's X where nothing closes the page's tab). */
   onNavigateToSessions: () => void
+  /** The header's X: closes the page's tab (and shows the sessions). */
+  onClose?: () => void
   /** Launch the classic step-by-step feature tour (TrainingWalkthrough help mode). */
   onStartTour: () => void
   /** A card to show (utils/openGuide.ts; the Machines page's How it works):
@@ -86,10 +88,12 @@ function scrollCardIntoView(id: string): void {
   el?.scrollIntoView?.({ behavior: still ? 'auto' : 'smooth', block: 'start' })
 }
 
-export default function FeatureGuidePage({ onNavigateToSessions, onStartTour, openCard = null, onCardShown }: Props) {
+export default function FeatureGuidePage({ onNavigateToSessions, onClose, onStartTour, openCard = null, onCardShown }: Props) {
   const [active, setActive] = useState<GuideSectionId>('overview')
   const [query, setQuery] = useState('')
   const [question, setQuestion] = useState('')
+  // A question typed and not sent is lost with the page: it is pinned, not closed, when another page opens.
+  usePageKeep(question.trim() !== '')
   const [launching, setLaunching] = useState(false)
   // Ask runs on the assistant in use: with neither on the Ask button is
   // disabled and says why (launchAskConductor refuses as well).
@@ -247,7 +251,7 @@ export default function FeatureGuidePage({ onNavigateToSessions, onStartTour, op
       title="Feature Guide"
       context={q ? `Search: ${query}` : explainedOpen ? 'Canvas Explained' : railItems.find((r) => r.id === active)?.label}
       actions={actions}
-      onClose={onNavigateToSessions}
+      onClose={onClose ?? onNavigateToSessions}
       leftRail={leftRail}
     >
       {/* Search outranks the embedded Explained page, exactly as it outranks

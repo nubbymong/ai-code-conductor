@@ -22,10 +22,17 @@
 //   - a link, or anything that is not a folder, is never remembered;
 //   - a write into the folder that fails forgets it at once, whichever writer
 //     it was;
-//   - a call that starts icacls is named to the jank detector, once.
+//   - a call that starts icacls is named to the jank detector, once;
+//   - a write to CONFIG (ensureConfigDir) never waits for a proof it can do
+//     beside it (2.1.3-beta.40): from the 8th minute of the ten the folder is
+//     proved again OFF the main thread, past the ten the same folder still
+//     lets the write go on while it is proved, and a folder never proven in
+//     this run, or another one at the path, is hardened on the main thread
+//     first, exactly as before.
 //
 // Host-safe: icacls and whoami are a fake in memory (`node:child_process` is
-// mocked, and every other program start throws). A read is `icacls <folder>
+// mocked, and every other program start throws; `execFile`, the off-thread start,
+// answers the same fake, and a case can hold one answer back). A read is `icacls <folder>
 // /save <file> /Q`: the fake writes the folder's list to
 // that file as SDDL, as icacls does; whoami answers with the user's SID and
 // is not counted as an icacls run. The folders are plain temp folders of
@@ -63,6 +70,14 @@ const h = vi.hoisted(() => ({
   onCall: null as null | (() => void),
   /** The app's resources folder for the config writers: a temp folder of this file's own. */
   resources: '',
+  /** How many of `calls` were started off the main thread (execFile). */
+  asyncCalls: 0,
+  /** The number of reads (of `calls`) started off the main thread so far. */
+  asyncReads: 0,
+  /** Asked for each execFile run before it answers: a promise holds the answer back until it settles. */
+  hold: null as null | ((info: { read: boolean; nth: number }) => Promise<void> | undefined),
+  /** The lines logWarn was given. */
+  warns: [] as string[],
 }))
 
 const DOMAIN = 'TESTDOM'
@@ -76,7 +91,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   const nodeFs = await import('node:fs')
   const no = (file: unknown) => { throw new Error(`no process in this test: ${String(file)}`) }
   const fail = (status: number) => Object.assign(new Error(`icacls exit ${status}`), { status })
-  const execFileSync = vi.fn((file: unknown, args: unknown) => {
+  const handle = (file: unknown, args: unknown, kind: 'sync' | 'async'): string => {
     if (typeof file === 'string' && path.win32.basename(file).toLowerCase() === 'whoami.exe' && Array.isArray(args) && args.join(' ') === '/user /fo csv /nh') {
       return `"testdom\\dev","${ME}"\r\n`
     }
@@ -85,6 +100,7 @@ vi.mock('node:child_process', async (importOriginal) => {
     const ops = (args as string[]).slice(1)
     // A read is logged as the folder alone; a write with its options.
     h.calls.push(ops[0] === '/save' ? [target] : [target, ...ops])
+    if (kind === 'async') { h.asyncCalls++; if (ops[0] === '/save') h.asyncReads++ }
     h.onCall?.()
     const f = h.folders.get(keyOf(target))
     if (!f) throw fail(2)
@@ -105,14 +121,28 @@ vi.mock('node:child_process', async (importOriginal) => {
     // Every write the step makes ends with the user and SYSTEM, owner-only.
     f.entries = ownerOnly()
     return ''
+  }
+  const execFileSync = vi.fn((file: unknown, args: unknown) => handle(file, args, 'sync'))
+  const execFile = vi.fn((file: unknown, args: unknown, _opts: unknown, cb: (e: unknown, out?: string, err?: string) => void) => {
+    let out = ''
+    let err: unknown = null
+    const isRead = Array.isArray(args) && args[1] === '/save'
+    try { out = handle(file, args, 'async') } catch (e) { err = e }
+    const done = () => cb(err, out, '')
+    const held = isRead || (typeof file === 'string' && path.win32.basename(file).toLowerCase() === 'icacls.exe')
+      ? h.hold?.({ read: isRead, nth: h.asyncCalls })
+      : undefined
+    if (held) void held.then(done)
+    else setImmediate(done)
+    return {} as import('node:child_process').ChildProcess
   })
-  const stubs = { execFileSync, execFile: vi.fn(no), spawn: vi.fn(no), spawnSync: vi.fn(no), execSync: vi.fn(no), exec: vi.fn(no), fork: vi.fn(no) }
+  const stubs = { execFileSync, execFile, spawn: vi.fn(no), spawnSync: vi.fn(no), execSync: vi.fn(no), exec: vi.fn(no), fork: vi.fn(no) }
   return { ...real, ...stubs, default: { ...real, ...stubs } }
 })
 
 vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/debug-logger')>()
-  return { ...real, logWarn: () => {}, logInfo: () => {}, logError: () => {} }
+  return { ...real, logWarn: (m: string) => { h.warns.push(m) }, logInfo: () => {}, logError: () => {} }
 })
 // The config writers below write under a temp folder, never the app's own.
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({
@@ -122,9 +152,9 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({
 
 import {
   hardenDirAclWindows, hardenCredentialDir, forgetHardenedDir, atomicWriteSecure, copyCredentialFile,
-  _icaclsCallsForTest, _resetAclStateForTest,
+  _icaclsCallsForTest, _resetAclStateForTest, REPROOF_FAILED_LOG,
 } from '../../../src/main/account-profiles'
-import { writeConfig, ensureConfigDir, getConfigDir } from '../../../src/main/config-manager'
+import { writeConfig, ensureConfigDir, getConfigDir, proveConfigDirOffThread } from '../../../src/main/config-manager'
 import { saveSessionState } from '../../../src/main/session-state'
 import { mainThreadOpSince, noteMainThreadOp, _setMainThreadClockForTest, _resetMainThreadOpsForTest } from '../../../src/main/main-thread-ops'
 
@@ -183,6 +213,10 @@ beforeEach(() => {
   vi.spyOn(os, 'userInfo').mockImplementation(() => ({ username: USER, uid: -1, gid: -1, shell: null, homedir: os.tmpdir() }))
   h.folders.clear()
   h.calls.length = 0
+  h.asyncCalls = 0
+  h.asyncReads = 0
+  h.hold = null
+  h.warns.length = 0
   h.onCall = null
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-acl-memo-'))
   // The ten minutes are counted on performance.now(); the system clock (Date)
@@ -507,6 +541,315 @@ describe.runIf(process.platform === 'win32')('a write into a remembered folder t
     expect(noise).toHaveBeenCalled()
     expect(started(() => ensureConfigDir()), 'after a save that failed').toBe(1)
   })
+})
+
+describe.runIf(process.platform === 'win32')('a write to CONFIG meets a proof made beside it, never one it waits for', () => {
+  const EIGHT_MINUTES = 8 * 60 * 1000
+  const ELEVEN_MINUTES = 11 * 60 * 1000
+  const tick = () => new Promise<void>((r) => setImmediate(r))
+  /** Lets every off-thread run that is going end. */
+  async function settle(): Promise<void> { for (let i = 0; i < 30; i++) await tick() }
+  /** The icacls runs since the last reset, by where they were started. */
+  const onMainThread = () => h.calls.length - h.asyncCalls
+  function resetCounts(): void { h.calls.length = 0; h.asyncCalls = 0; h.asyncReads = 0 }
+
+  /** CONFIG, made, proven by the first write's own path, and the counts cleared. */
+  function provenConfig(entries: string[] = ownerOnly()): { dir: string; f: Folder } {
+    learnPair()
+    const dir = getConfigDir()
+    const f: Folder = { entries, reads: 0, writes: 0 }
+    h.folders.set(keyOf(dir), f)
+    ensureConfigDir()
+    expect(started(() => ensureConfigDir()), 'CONFIG is remembered').toBe(0)
+    resetCounts()
+    return { dir, f }
+  }
+
+  it('under 8 minutes a write starts nothing at all, on the thread or beside it', async () => {
+    provenConfig()
+    vi.advanceTimersByTime(EIGHT_MINUTES - 1)
+    ensureConfigDir()
+    await settle()
+    expect(h.calls).toEqual([])
+  })
+
+  it('at 8 minutes a write starts one proof off the thread and no icacls on the main thread; the proof is counted from its read', async () => {
+    const { f } = provenConfig()
+    vi.advanceTimersByTime(EIGHT_MINUTES)
+    ensureConfigDir()
+    ensureConfigDir() // a second write while the first proof runs joins it
+    expect(onMainThread(), 'nothing on the main thread').toBe(0)
+    await settle()
+    expect(onMainThread()).toBe(0)
+    expect(h.asyncReads, 'one proof for the two writes').toBe(1)
+    expect(f.writes, 'an owner-only list is not written again').toBe(0)
+
+    // Counted from that read: the next 8 minutes are quiet, then it is due again.
+    resetCounts()
+    vi.advanceTimersByTime(EIGHT_MINUTES - 1)
+    ensureConfigDir()
+    await settle()
+    expect(h.calls).toEqual([])
+    vi.advanceTimersByTime(1)
+    ensureConfigDir()
+    await settle()
+    expect(h.asyncReads).toBe(1)
+    expect(onMainThread()).toBe(0)
+  })
+
+  it('at 11 minutes, the same folder still: the write goes on with no icacls on the main thread and one proof runs off the thread', async () => {
+    const { f } = provenConfig()
+    vi.advanceTimersByTime(ELEVEN_MINUTES)
+    ensureConfigDir()
+    expect(onMainThread(), 'the write is not held for the proof').toBe(0)
+    await settle()
+    expect(h.asyncReads).toBe(1)
+    expect(onMainThread()).toBe(0)
+    expect(f.writes).toBe(0)
+    // Proven again: quiet for 8 minutes.
+    resetCounts()
+    vi.advanceTimersByTime(EIGHT_MINUTES - 1)
+    ensureConfigDir()
+    await settle()
+    expect(h.calls).toEqual([])
+  })
+
+  it('at 11 minutes with ANOTHER folder at the path, today\'s synchronous path runs before the write', async () => {
+    const { dir, f } = provenConfig()
+    // CONFIG removed and made again: the new folder is on its parent's list.
+    fs.rmSync(dir, { recursive: true, force: true })
+    f.entries = inherited()
+    vi.advanceTimersByTime(ELEVEN_MINUTES)
+    ensureConfigDir()
+    expect(onMainThread(), 'a read and a write on this thread, before ensureConfigDir returns').toBeGreaterThanOrEqual(2)
+    expect(h.asyncCalls).toBe(0)
+    expect(f.entries).toEqual(ownerOnly())
+  })
+
+  it('a folder never proven in this run is hardened on the main thread first, as before', async () => {
+    learnPair()
+    const dir = getConfigDir()
+    const f: Folder = { entries: inherited(), reads: 0, writes: 0 }
+    h.folders.set(keyOf(dir), f)
+    resetCounts()
+    ensureConfigDir()
+    expect(onMainThread()).toBeGreaterThanOrEqual(2)
+    expect(h.asyncCalls).toBe(0)
+    expect(f.entries).toEqual(ownerOnly())
+  })
+
+  it('a proof that finds a loosened list repairs it, and the memo holds only after the read that shows it', async () => {
+    const { dir, f } = provenConfig()
+    f.entries = [...ownerOnly(), '(A;OICI;FA;;;AU)'] // loosened from outside
+    vi.advanceTimersByTime(EIGHT_MINUTES)
+
+    // The proof's third run is the read after its write: hold that answer back.
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    h.hold = ({ read }) => (read && h.asyncReads === 2 ? gate : undefined)
+    ensureConfigDir()
+    for (let i = 0; i < 30 && h.asyncReads < 2; i++) await tick()
+    expect(h.asyncReads, 'the read that showed the loosened list, then the read after the write').toBe(2)
+    expect(f.writes, 'repaired').toBe(1)
+    expect(f.entries).toEqual(ownerOnly())
+    // The write is not remembered: until the read ends, a call reads the folder itself.
+    h.hold = null
+    expect(started(() => hardenDirAclWindows(dir)), 'not remembered from the write').toBe(1)
+    release()
+    await settle()
+    expect(onMainThread() - 1, 'the proof itself started nothing on this thread').toBe(0)
+  })
+
+  it('forgetHardenedDir still drops the folder at once: the next write hardens it on this thread', async () => {
+    const { dir } = provenConfig()
+    vi.advanceTimersByTime(EIGHT_MINUTES)
+    forgetHardenedDir(dir) // a write into CONFIG failed
+    expect(started(() => ensureConfigDir()), 'no memo, so today\'s path').toBe(1)
+    expect(h.asyncCalls).toBe(0)
+  })
+
+  it('a proof begun before a forget does not take its first read as the proof: it reads again', async () => {
+    const { dir } = provenConfig()
+    vi.advanceTimersByTime(EIGHT_MINUTES)
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    h.hold = ({ read }) => (read ? gate : undefined)
+    ensureConfigDir()
+    for (let i = 0; i < 30 && h.asyncReads < 1; i++) await tick()
+    expect(h.asyncReads).toBe(1)
+
+    forgetHardenedDir(dir) // a write into CONFIG failed while the proof's read ran
+    h.hold = null
+    release()
+    await settle()
+    // The read that began before the forget showed the owner-only list and was
+    // not remembered; the read after it, which began after, was.
+    expect(h.asyncReads).toBe(2)
+    expect(onMainThread()).toBe(0)
+    resetCounts()
+    expect(started(() => ensureConfigDir()), 'remembered from the second read').toBe(0)
+  })
+
+  it('at the start CONFIG is proved off the thread, not waited for: the first write after it starts no icacls on the main thread', async () => {
+    learnPair()
+    const dir = getConfigDir()
+    fs.mkdirSync(dir, { recursive: true })
+    const f: Folder = { entries: inherited(), reads: 0, writes: 0 }
+    h.folders.set(keyOf(dir), f)
+    resetCounts()
+
+    proveConfigDirOffThread()
+    expect(onMainThread(), 'the call itself starts nothing on this thread').toBe(0)
+    await settle()
+    expect(onMainThread()).toBe(0)
+    expect(h.asyncReads, 'the read, and the read that proves what the write made').toBe(2)
+    expect(f.entries, 'a folder that was not owner-only is made so').toEqual(ownerOnly())
+
+    expect(started(() => ensureConfigDir()), 'the first config write finds it proven').toBe(0)
+    expect(writeConfig('settings', { ok: true })).toBe(true)
+    expect(onMainThread()).toBe(0)
+  })
+
+  it('at the start a CONFIG folder that is not there yet is left to its first write', async () => {
+    learnPair()
+    resetCounts()
+    fs.rmSync(getConfigDir(), { recursive: true, force: true })
+    proveConfigDirOffThread()
+    await settle()
+    expect(h.calls).toEqual([])
+  })
+
+  // The drive that does not answer gives no list at all (the read does not end
+  // on its own with success). That says nothing against a proof the folder had:
+  // a list that shows OTHER rights is a different thing and ends it at once.
+  const stalled = (f: Folder) => { f.unreadable = true; f.refuseWrites = true }
+  const answering = (f: Folder) => { f.unreadable = false; f.refuseWrites = false }
+
+  it('a proof made again that gets no list back leaves the folder due: once it answers again, the next write proves it beside itself and nothing runs on this thread', async () => {
+    const { f } = provenConfig()
+    stalled(f)
+    vi.advanceTimersByTime(EIGHT_MINUTES + 60_000)
+    ensureConfigDir()
+    expect(onMainThread(), 'the write is not held').toBe(0)
+    await settle()
+    expect(h.warns.filter((w) => w === REPROOF_FAILED_LOG)).toHaveLength(1)
+
+    answering(f)
+    resetCounts()
+    // Nine minutes in: the folder is still remembered, as due, and the write is not held for it.
+    ensureConfigDir()
+    expect(onMainThread(), 'the next write does not read the folder here').toBe(0)
+    await settle()
+    expect(h.asyncReads, 'it asks again beside the write').toBe(1)
+    expect(onMainThread()).toBe(0)
+    resetCounts()
+    expect(started(() => ensureConfigDir()), 'proven again: remembered').toBe(0)
+    expect(h.asyncCalls).toBe(0)
+  })
+
+  it('three proofs in a row that get no list back are asked beside the writes, said once, and the fourth write hardens the folder as it did before', async () => {
+    const { f } = provenConfig()
+    stalled(f)
+    vi.advanceTimersByTime(ELEVEN_MINUTES)
+    for (let i = 1; i <= 3; i++) {
+      resetCounts()
+      ensureConfigDir()
+      expect(onMainThread(), `write ${i}: not held`).toBe(0)
+      await settle()
+      expect(h.asyncReads, `write ${i}: a proof asked beside it`).toBe(1)
+      expect(onMainThread(), `write ${i}`).toBe(0)
+    }
+    expect(h.warns.filter((w) => w === REPROOF_FAILED_LOG), 'said once, not three times').toHaveLength(1)
+
+    // Three misses: the folder answers again, and the next write meets no proof it may lean on.
+    answering(f)
+    resetCounts()
+    expect(started(() => ensureConfigDir()), 'the fourth write reads it on this thread').toBeGreaterThanOrEqual(1)
+    expect(h.asyncCalls).toBe(0)
+    expect(started(() => ensureConfigDir()), 'then remembered again').toBe(0)
+
+    // Failing again is not said again.
+    stalled(f)
+    vi.advanceTimersByTime(ELEVEN_MINUTES)
+    ensureConfigDir()
+    await settle()
+    expect(h.warns.filter((w) => w === REPROOF_FAILED_LOG)).toHaveLength(1)
+  })
+
+  it('a proof that holds clears the count: after two misses and a good proof, three more misses are asked beside the writes again', async () => {
+    const { f } = provenConfig()
+    stalled(f)
+    vi.advanceTimersByTime(ELEVEN_MINUTES)
+    for (let i = 0; i < 2; i++) { ensureConfigDir(); await settle() }
+    answering(f)
+    ensureConfigDir() // the third ask finds the folder owner-only: remembered, count cleared
+    await settle()
+    resetCounts()
+    expect(started(() => ensureConfigDir())).toBe(0)
+
+    stalled(f)
+    vi.advanceTimersByTime(ELEVEN_MINUTES)
+    for (let i = 1; i <= 3; i++) {
+      resetCounts()
+      ensureConfigDir()
+      expect(onMainThread(), `write ${i} after the good proof`).toBe(0)
+      await settle()
+      expect(h.asyncReads, `write ${i} after the good proof`).toBe(1)
+    }
+  })
+
+  it('a read that shows ANOTHER list ends the proof at once, repaired or not: the next write hardens on this thread, with no proof asked beside it', async () => {
+    const { f } = provenConfig()
+    f.entries = [...ownerOnly(), '(A;OICI;FA;;;AU)'] // loosened from outside
+    f.refuseWrites = true // and it cannot be repaired
+    vi.advanceTimersByTime(EIGHT_MINUTES + 60_000)
+    ensureConfigDir()
+    expect(onMainThread(), 'the write is not held').toBe(0)
+    await settle()
+    expect(h.warns.filter((w) => w === REPROOF_FAILED_LOG)).toHaveLength(1)
+
+    resetCounts()
+    expect(started(() => ensureConfigDir()), 'a list that shows other rights is not a stall').toBeGreaterThanOrEqual(1)
+    expect(h.asyncCalls).toBe(0)
+  })
+
+  it('a read that SUCCEEDED and showed no list (D:NO_ACCESS_CONTROL, everyone has full access) is another list, not a stall: it ends the proof at once, as a loosened one does', async () => {
+    const { f } = provenConfig()
+    f.entries = ['NO_ACCESS_CONTROL'] // the loosest list there is; the fake saves `D:NO_ACCESS_CONTROL`
+    f.refuseWrites = true // and it cannot be repaired
+    vi.advanceTimersByTime(EIGHT_MINUTES + 60_000)
+    ensureConfigDir()
+    expect(onMainThread(), 'the write is not held').toBe(0)
+    await settle()
+    expect(h.asyncReads, 'the read that showed it, and no read after a write that was refused').toBe(1)
+    expect(h.warns.filter((w) => w === REPROOF_FAILED_LOG)).toHaveLength(1)
+
+    // Nine minutes in, so the memo would still answer if the read had been taken for a stall.
+    resetCounts()
+    expect(started(() => ensureConfigDir()), 'a list that shows no access control is not a stall').toBeGreaterThanOrEqual(1)
+    expect(h.asyncCalls, 'no proof asked beside the write').toBe(0)
+  })
+
+  it('a loosened list that is repaired but whose read after the write cannot be read: said once, and the next write hardens on this thread', async () => {
+    const { f } = provenConfig()
+    f.entries = [...ownerOnly(), '(A;OICI;FA;;;AU)']
+    vi.advanceTimersByTime(EIGHT_MINUTES)
+    // Only the proof's second read (the one after its write) gets no list.
+    h.onCall = () => { if (h.asyncReads === 2) f.unreadable = true }
+    ensureConfigDir()
+    expect(onMainThread()).toBe(0)
+    await settle()
+    expect(f.writes, 'the loosened list was repaired').toBe(1)
+    expect(h.asyncReads, 'the read that showed it, then the read after the write').toBe(2)
+    expect(h.warns.filter((w) => w === REPROOF_FAILED_LOG), 'a proof that did not end proven is said').toHaveLength(1)
+
+    h.onCall = null
+    f.unreadable = false
+    resetCounts()
+    expect(started(() => ensureConfigDir()), 'nothing is remembered: the next write reads here').toBeGreaterThanOrEqual(1)
+    expect(h.asyncCalls).toBe(0)
+  })
+
 })
 
 describe.runIf(process.platform === 'win32')('a call that starts icacls is named to the jank detector', () => {

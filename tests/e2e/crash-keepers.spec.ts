@@ -59,7 +59,8 @@
  * Playwright cannot finish, as in run 49615652130 (the Don't open click after
  * the relaunch: Input.dispatchMouseEvent never acknowledged), is read and
  * logged as one `[click-stall]` line, then made through the DOM; a
- * `click-stall-*` reading is kept and attached to the report.
+ * `click-stall-*` reading is kept and attached to the report, and the test
+ * fails (2.1.3-beta.40, issue #816): the window took no input.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -68,6 +69,7 @@ import { test, expect, _electron as electron, type ElectronApplication, type Loc
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 import { clickKept, stripColour } from './helpers/launch-stall'
+import { hostPipeIo, hostSweepIo, identityOf, readPipeHolders, readSweepRows, runSweep, sameProcess, startIdentity, type HeldStart, type Identity } from './helpers/leftover-sweep'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 
 const IS_WIN = process.platform === 'win32'
@@ -138,6 +140,7 @@ async function launchAt(dataDir: string, tag: string, env: Record<string, string
     args: [APP_PATH, `--user-data-dir=${path.join(dataDir, `electron-userdata-${tag}`)}`],
     env: isolatedLaunchEnv(dataDir, env),
   })
+  noteStart(app)
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   await page.waitForSelector('[data-tour="new-config"]', { timeout: 30_000 })
@@ -191,13 +194,25 @@ function fakeCliBin(dataDir: string): string {
 
 /** What the stand-in for Claude Code ends as: it execs this, so it is the process under a resume list's picker whose command line is this. */
 const STAND_IN_SLEEP = 'sleep 3600'
-/** macOS and Linux: a stand-in for Claude Code that answers its version and waits. */
+/**
+ * What the stand-in answers to `claude auth status`: the form a signed-out Claude Code gives (JSON with `loggedIn: false`, and exit 1), which
+ * the app's sign-in check reads (src/main/account-web/claude-cli-auth.ts parseAuthStatus; on an exit 1 it goes on to the credential file, and
+ * these accounts have none, which is the answer it reached when the stand-in did not answer at all).
+ */
+const STAND_IN_AUTH_STATUS = '{"loggedIn":false}'
+/**
+ * macOS and Linux: a stand-in for Claude Code that answers its version and its sign-in check, and otherwise waits. The app runs the sign-in check
+ * at its start through `sh -c claude auth status`, and the stand-in used to wait there for good: the test ends the app with SIGKILL, so nobody ended
+ * that `sh` or the `sleep` under it, and both held the app's output (Playwright's pipes 3 and 4), which the worker teardown waits for past its 30 s
+ * (CI runs 50511914191 and 50515915012). The real CLI answers and exits; so does this.
+ */
 function standInBin(dataDir: string): string {
   const bin = path.join(dataDir, 'bin')
   fs.mkdirSync(bin, { recursive: true })
   fs.writeFileSync(path.join(bin, 'claude'), [
     '#!/bin/sh',
     `case "$1" in --version|-v) echo "${VERSION_LINE}"; exit 0;; esac`,
+    `case "$1 $2" in 'auth status') echo '${STAND_IN_AUTH_STATUS}'; exit 1;; esac`,
     'echo "Crash keepers stand-in: ready"',
     `exec ${STAND_IN_SLEEP}`,
     '',
@@ -224,8 +239,8 @@ const REPO_ROOT = path.resolve(__dirname, '../..')
  * One click in the app the spec started (2.1.3-beta.39, lane SNAP39), through clickKept (launch-stall.ts): bounded at 10 s, and a click
  * Playwright cannot finish (Input.dispatchMouseEvent never acknowledged: CI run 49615652130 stopped here, at the Don't open click after
  * launchAt's relaunch, with the element visible, enabled and stable and then 30 s of nothing) is read once, logged as one `[click-stall]`
- * line, and made through the DOM. `effect` fails unless the click did what it is for, so a click that did nothing still fails. Every click of
- * this spec goes through it; none is made with a bare locator.click.
+ * line, and made through the DOM, its readings kept, and then the test fails (issue #816: the window took no input). `effect` fails unless the
+ * click did what it is for, so a click that did nothing still fails. Every click of this spec goes through it; none is made with a bare locator.click.
  */
 async function click(locator: Locator, label: string, effect: () => Promise<unknown>): Promise<void> {
   await clickKept(locator, label, effect, {
@@ -349,7 +364,10 @@ async function endStart(app: ElectronApplication | undefined): Promise<void> {
 // this run's port, detached, so ending the app leaves it, and it keeps the
 // app's output open: Playwright waits for that at its worker teardown, past
 // 30 s (runs 49159210874 and 49160790931, once the next start lived through
-// its Resume long enough to start one).
+// its Resume long enough to start one). What the browser started itself was left
+// running too (run 50511914191: '[chrome]' with two cat programs under it), so
+// the sweep takes every program under a leftover as well, and it is made
+// by helpers/leftover-sweep.ts, as paste-unix.spec.ts makes it.
 const ELECTRON_DIST = path.resolve(__dirname, '../../node_modules/electron/dist')
 /** The vision browser's debug port here: the app is not packaged (out/main/index.js). */
 const VISION_PORT = resolveCdpPort(false)
@@ -365,30 +383,59 @@ function processes(): Proc[] {
 }
 /** Processes as a reading shows them: the data folder written <data>, each command line cut at 160. */
 const shownProcesses = (dataDir: string, ps: Array<{ pid: number; args: string }>) => ps.map((p) => ({ pid: p.pid, args: p.args.split(dataDir).join('<data>').slice(0, 160) }))
-const processKey = (p: { pid: number; args: string }) => `${p.pid} ${p.args}`
-/** Those of the kinds the sweep takes that ran before this test's first start: never swept (a developer's own). */
-let runningBefore = new Set<string>()
+/** Every program that ran before this test's first start (a developer's own, an earlier test's), by pid and start time: never swept (what is under it: helpers/leftover-sweep.ts). */
+let runningBefore: Identity[] = []
+/**
+ * Each start of the app in this test (its pid and start time), noted when the start was made. Playwright starts the app as a group of its own,
+ * so its pid is the id of its program group, and what the app starts without a group of its own stays in it when the test ends the app with
+ * SIGKILL: the sign-in check's `sh -c claude auth status` and the stand-in's sleep under it (CI run 50515915012), which no command line names.
+ * The sweep takes what still runs in each of those groups, the app itself ended or not (helpers/leftover-sweep.ts PickOf.starts).
+ */
+let starts: Identity[] = []
+/** The process of each of those starts as Playwright holds it, for the reading of who holds its pipes (helpers/leftover-sweep.ts readPipeHolders). */
+let startChildren: HeldStart[] = []
 function noteRunningBefore(): void {
-  runningBefore = new Set(processes().filter((p) => p.args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(p.args)).map(processKey))
+  runningBefore = readSweepRows().map(identityOf)
+  starts = []
+  startChildren = []
+}
+/** A start of the app, noted (off Windows, where the sweep is). */
+function noteStart(app: ElectronApplication | undefined): void {
+  const pid = pidOf(app)
+  if (IS_WIN || !pid) return
+  starts.push(startIdentity(pid))
+  try { if (app) startChildren.push(app.process()) } catch { /* the process is gone */ }
 }
 
-/** This test's processes still running: its data folder, this checkout's Electron, or the vision browser on this run's port. */
-function leftovers(dataDir: string): Array<{ pid: number; args: string }> {
-  const ours = (args: string) => args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args)
-  return processes().filter((p) => p.pid !== process.pid && !runningBefore.has(processKey(p)) && ours(p.args))
-}
-
-/** Each leftover stopped while it is still listed as one; what was found, refused and left after is recorded. Answers what was found. */
+/**
+ * This test's leftovers: a program of its data folder, of this checkout's Electron, or the vision browser on this run's port, and every program under
+ * one of them (helpers/leftover-sweep.ts pickLeftovers). Stopped, then ended, by pid and start time (runSweep); what was found, refused and left
+ * after is recorded as it always was, with the programs taken for running under another (under) and the rounds that took something. Answers what was found.
+ */
 async function sweepLeftovers(dataDir: string, tag: string): Promise<Array<{ pid: number; args: string }>> {
-  const left = leftovers(dataDir)
-  const refused: string[] = []
-  for (const p of left) {
-    if (!leftovers(dataDir).some((q) => q.pid === p.pid && q.args === p.args)) continue
-    try { process.kill(p.pid, 'SIGKILL') } catch (e) { const code = (e as NodeJS.ErrnoException).code; if (code !== 'ESRCH') refused.push(`${p.pid} ${code}`) }
+  const swept = await runSweep(hostSweepIo, {
+    self: process.pid,
+    ours: (args) => args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args),
+    before: runningBefore,
+    starts,
+  })
+  record(`teardown-${tag}`, {
+    leftovers: shownProcesses(dataDir, swept.found),
+    refused: swept.refused,
+    after: shownProcesses(dataDir, swept.after),
+    under: swept.under.map((p) => ({ ppid: p.ppid, ...shownProcesses(dataDir, [p])[0] })),
+    rounds: swept.rounds,
+    grouped: swept.grouped.map((p) => ({ ppid: p.ppid, pgid: p.pgid, ...shownProcesses(dataDir, [p])[0] })),
+    starts: starts.map((s) => s.pid),
+  })
+  // Linux: a start that has not closed 5 s after the sweep is read for who holds its pipes (nothing is ended by it; a start that closed in time says nothing).
+  if (process.platform === 'linux') {
+    for (const [i, child] of startChildren.entries()) {
+      const held = await readPipeHolders(child, hostPipeIo, (args) => args.split(dataDir).join('<data>').slice(0, 160))
+      if (held) record(`pipe-holders-${tag}-start-${i + 1}`, held)
+    }
   }
-  await sleep(500)
-  record(`teardown-${tag}`, { leftovers: shownProcesses(dataDir, left), refused, after: shownProcesses(dataDir, leftovers(dataDir)) })
-  return left
+  return swept.found
 }
 
 // Linux (2.1.3-beta.38, #791): a terminal must close with the app. Its
@@ -513,9 +560,9 @@ async function recordNoResumeList(ctx: IsolatedApp, tag: string, missing: string
 const VISION_WAIT_MS = 30_000
 /** Linux: the terminal masters the vision browser on this run's port holds: each link under /proc/<its pid>/fd that is a ptmx. */
 async function visionBrowserMasters(): Promise<{ browser: number | null; fds?: number; ptmx?: number; error?: string }> {
-  let browser: Proc
+  let browser: { pid: number }
   try {
-    browser = await until('the vision browser on this run\'s port', VISION_WAIT_MS, () => processes().find((p) => visionBrowserOfThisPort(p.args) && !runningBefore.has(processKey(p))))
+    browser = await until('the vision browser on this run\'s port', VISION_WAIT_MS, () => readSweepRows().find((p) => visionBrowserOfThisPort(p.args) && !runningBefore.some((b) => sameProcess(b, p))))
   } catch {
     return { browser: null }
   }
@@ -683,6 +730,7 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
           seedExtra: (dir) => seed(dir, route),
           env: (dir) => { env = { PATH: `${standInBin(dir)}${path.delimiter}${process.env.PATH ?? ''}` }; return env },
         })
+        noteStart(ctx.app)
         current.ctx = ctx
         await resumeAndShow(ctx.page)
         if (route === 'default') {

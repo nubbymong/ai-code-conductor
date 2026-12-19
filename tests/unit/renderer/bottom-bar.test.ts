@@ -89,6 +89,19 @@ function buttonByText(text: string): HTMLButtonElement | undefined {
   )
 }
 
+// CLIC40 (2.1.3-beta.40): the CLI dot is red only once a first "not found" has
+// been asked about again, CLI_CONFIRM_MS later (tests/unit/renderer/
+// bottom-bar-cli-dot.test.ts holds the three states). The tests below that open
+// the help by pressing the red dot run on fake timers and settle it first.
+const CLI_CONFIRM_MS = 2000
+async function settleRed(): Promise<void> {
+  await act(async () => { await vi.advanceTimersByTimeAsync(CLI_CONFIRM_MS) })
+}
+function onFakeTimers(): void {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+}
+
 describe('BottomBar -- slim runtime footer', () => {
   // 2.1.3-beta.33 (lane V3; the Fable review of beta.32, finding 15): the bar
   // is one fixed height. It grew to fit a wrapped second row of accounts
@@ -209,6 +222,7 @@ describe('BottomBar with Claude Code switched off', () => {
     const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
     const st = (useSettingsStore as any).getState()
     st.settings.claudeEnabled = false
+    vi.useFakeTimers()
     try {
       await render()
       expect(container.querySelector('[data-testid="bottom-bar-cli"]')).toBeNull()
@@ -217,9 +231,11 @@ describe('BottomBar with Claude Code switched off', () => {
       act(() => { root.unmount() })
       root = createRoot(container)
       await render()
+      await settleRed()
       expect(cliCheck).toHaveBeenCalled()
       expect(container.querySelector('[data-testid="bottom-bar-cli"]')!.getAttribute('title')).toBe('Claude CLI not found -- click for help')
     } finally {
+      vi.useRealTimers()
       st.settings.claudeEnabled = undefined
       api.cli = before
     }
@@ -229,6 +245,7 @@ describe('BottomBar with Claude Code switched off', () => {
 // PowerShell runs npm.ps1 for a bare `npm`, and its default script policy
 // refuses to load it; npm.cmd is not subject to that policy.
 describe('BottomBar: the Claude CLI help', () => {
+  onFakeTimers()
   it('on Windows its npm option names npm.cmd; on macOS and Linux it names npm', async () => {
     const api = (globalThis as any).window.electronAPI
     const before = api.cli
@@ -243,6 +260,7 @@ describe('BottomBar: the Claude CLI help', () => {
       ] as const) {
         w.electronPlatform = platform
         await render()
+        await settleRed()
         await act(async () => { (container.querySelector('[data-testid="bottom-bar-cli"]') as HTMLElement).click() })
         expect(document.querySelector('[data-testid="bottombar-cli-npm-install-command"]')?.textContent, platform).toBe(command)
         act(() => { root.unmount() })
@@ -271,6 +289,7 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { GO_TO_SESSION_EVENT } = await import('../../../src/renderer/lib/goToSession')
 
 describe('BottomBar: installing Claude Code from the CLI help', () => {
+  onFakeTimers()
   const RECIPES = claudeInstallRecipes('win32').map((r) => installRecipeView(r, 'win32'))
   const byTest = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
   const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() }) }
@@ -281,6 +300,7 @@ describe('BottomBar: installing Claude Code from the CLI help', () => {
     api.providerAccounts = providerAccounts
     useSessionStore.setState({ sessions: [], activeSessionId: null })
     await render()
+    await settleRed()
     await act(async () => { (container.querySelector('[data-testid="bottom-bar-cli"]') as HTMLElement).click() })
     await flush()
   }
@@ -377,6 +397,7 @@ describe('BottomBar: installing Claude Code from the CLI help', () => {
 })
 
 describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', () => {
+  onFakeTimers()
   const RECIPES = claudeInstallRecipes('win32').map((r) => installRecipeView(r, 'win32'))
   const byTest = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
   const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() }) }
@@ -392,6 +413,7 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
       api.providerAccounts = { installRecipes: vi.fn(async () => RECIPES), discover: vi.fn(async () => ({ ok: true, installation: {}, pathHint: HINT })), addToPath }
       useSessionStore.setState({ sessions: [], activeSessionId: null })
       await render()
+      await settleRed()
       await act(async () => { (container.querySelector('[data-testid="bottom-bar-cli"]') as HTMLElement).click() })
       await flush()
       await act(async () => { byTest('bottombar-cli-recheck')!.click() })
@@ -425,6 +447,7 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
       api.providerAccounts = { installRecipes: vi.fn(async () => RECIPES), discover: vi.fn(async () => ({ ok: true, installation: {}, pathHint: hint })), addToPath: vi.fn() }
       useSessionStore.setState({ sessions: [], activeSessionId: null })
       await render()
+      await settleRed()
       await act(async () => { (container.querySelector('[data-testid="bottom-bar-cli"]') as HTMLElement).click() })
       await flush()
       await act(async () => { byTest('bottombar-cli-recheck')!.click() })

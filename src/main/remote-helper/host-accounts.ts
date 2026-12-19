@@ -420,6 +420,13 @@ export function accountNamer(profiles: readonly HostProfile[], aliases?: Readonl
 }
 
 /**
+ * 2.1.3-beta.40: the control a note in a tab's terminal tells the user to press. RemoteDriver.press (session.ts) is the one
+ * place that decides it; a refusal below takes it and never names a control of its own. Restart where nothing is given:
+ * a tab its machine does not keep draws no Reconnect.
+ */
+export type NotePress = 'Restart' | 'Reconnect'
+
+/**
  * Plan phase 4 fix round 2: why a tab on account `profileId` starts nothing
  * on its machine, on this computer's own word, before the machine is read:
  * its provider lists it `stopped` (Codex: made inactive, or blocked until its
@@ -427,10 +434,10 @@ export function accountNamer(profiles: readonly HostProfile[], aliases?: Readonl
  * Switch Account and the notice's list never offer it. Null otherwise. Said
  * in the tab only: no notice, since signing it in there does not help.
  */
-export function stoppedAccountText(profiles: readonly HostProfile[] | null, profileId: string, aliases?: Readonly<Record<string, string>>): string | null {
+export function stoppedAccountText(profiles: readonly HostProfile[] | null, profileId: string, aliases?: Readonly<Record<string, string>>, press: NotePress = 'Restart'): string | null {
   if (!profiles?.some((p) => p.id === profileId && p.stopped === true)) return null
   const who = sentenceStart(accountNamer(profiles, aliases)(profileId))
-  return `${who} needs attention on this computer, so this tab started nothing. Open the Accounts page to make it active again or confirm its sign-in, then Restart, or start this tab on another account.`
+  return `${who} needs attention on this computer, so this tab started nothing. Open the Accounts page to make it active again or confirm its sign-in, then ${press}, or start this tab on another account.`
 }
 
 /**
@@ -442,9 +449,10 @@ export function stoppedAccountText(profiles: readonly HostProfile[] | null, prof
  * computer's accounts did not read, which the refusal says as such
  * (2.1.3-beta.20 fix round, NIT-11), never as an account gone. `aliases`:
  * the app's account aliases (accountAliasesOf), so the account is named as
- * the renderer names it (final review round 2, F2-1).
+ * the renderer names it (final review round 2, F2-1). `press`: the control
+ * a refusal that a new start may mend names (NotePress).
  */
-export function accountBinding(accounts: HostMachineAccounts, profileId: string, m: Pick<RemoteMachineRecord, 'home' | 'did' | 'flavour'>, name: string, profiles: readonly HostProfile[] | null, aliases?: Readonly<Record<string, string>>): AccountBinding {
+export function accountBinding(accounts: HostMachineAccounts, profileId: string, m: Pick<RemoteMachineRecord, 'home' | 'did' | 'flavour'>, name: string, profiles: readonly HostProfile[] | null, aliases?: Readonly<Record<string, string>>, press: NotePress = 'Restart'): AccountBinding {
   const a = accounts.accounts.find((x) => x.profileId === profileId)
   if (a?.state === 'signed-in-here') return { via: 'folder', configDir: accountFolder(m, profileId) }
   if (a?.state === 'machine-own') return { via: 'own' }
@@ -456,10 +464,10 @@ export function accountBinding(accounts: HostMachineAccounts, profileId: string,
   // 2.1.3-beta.25 phase 4: whose tab it is, for any provider but the default.
   const base = { did: m.did, machineName: name, ...(accounts.provider ? { provider: accounts.provider } : {}), profileId, signedInThere }
   if (profiles === null) {
-    return { refused: { ...base, state: 'not-read', text: 'This computer\'s accounts could not be read, so this tab started nothing. Restart it to try again.' } }
+    return { refused: { ...base, state: 'not-read', text: `This computer's accounts could not be read, so this tab started nothing. ${press} it to try again.` } }
   }
   if (!accounts.ok) {
-    return { refused: { ...base, state: 'not-read', text: `The accounts on ${name} could not be read (${accounts.why ?? 'no answer'}), so this tab started nothing. Press Check on the Machines page, then Restart.` } }
+    return { refused: { ...base, state: 'not-read', text: `The accounts on ${name} could not be read (${accounts.why ?? 'no answer'}), so this tab started nothing. Press Check on the Machines page, then ${press}.` } }
   }
   // Final review round 3 (F3-1): named as every surface names an account this
   // computer does not hold, never by its profile id; nothing here signs it in.

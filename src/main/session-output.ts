@@ -11,7 +11,7 @@
  * the Watchdog and the run screen, send", and the copies had drifted apart
  * (the lane's CONTEXT.d fragment lists every difference and what was decided
  * for it). Now every tab kind (a local session, a provider's own local
- * launch, a kept session taken over, the usual SSH path, a tab through the
+ * launch, a kept session taken over, a tab through the
  * session helper and its notes, the setup terminal) goes through the same
  * steps, in this order, once per chunk:
  *

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useStoreWithEqualityFn } from 'zustand/traditional'
 import { useSessionStore } from '../../stores/sessionStore'
+import { ENDED_TAB_SESSION_FIELDS, sessionsEqualOn } from '../../lib/sessionsOn'
 import { HELPER_HEALTH_CLOSED_EVERY_MS, HELPER_HEALTH_READ_EVERY_MS } from '../../../shared/service-health'
 import type { HelperHealthSnapshot, ServiceHealth } from '../../../shared/service-health'
 import type { MachineStatus } from '../../../shared/machines'
@@ -8,10 +10,15 @@ import { SERVICES_MACHINES_EVERY_READS, endedTabsByMachine, helperCards, waitSta
 import type { HelperCardModel } from './servicesModel'
 import { useLatestHelperCards } from './latestHelperCards'
 
+// The sessions are read through the fields the cards read of them (lib/sessionsOn.ts), not whole: a status line replaces the
+// list on every tick, and the cards, which feed the title bar's parts, are not worked out again for one that changes none.
+const SAME_ENDED_TABS = sessionsEqualOn(ENDED_TAB_SESSION_FIELDS)
+
 /**
  * 2.1.3-beta.32 (round F5n): the helper cards the Services
- * overlay draws, for the title bar's Services cap, which has to say when one
- * needs you with the overlay shut. The cards are servicesModel's own
+ * overlay draws, for the title bar, whose machine part has to say when the
+ * machine of a session that is open is lost with the overlay shut (2.1.3-beta.40:
+ * the Services part itself no longer reads them). The cards are servicesModel's own
  * (helperCards: the one rule for each state); only the reads are this
  * hook's, taken from the same sources the overlay reads: the helpers'
  * reports as main holds them (no wait, and not as the overlay's watch, so
@@ -34,7 +41,7 @@ export function useHelperCards(open: boolean, helperRow: ServiceHealth | undefin
   const [helpers, setHelpers] = useState<HelperHealthSnapshot | null>(null)
   const [status, setStatus] = useState<MachineStatus | null>(null)
   const [machines, setMachines] = useState<RemoteMachineView[]>([])
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useStoreWithEqualityFn(useSessionStore, (s) => s.sessions, SAME_ENDED_TABS)
   // When each machine was first read with tabs open and no link (waitStarts), as the overlay keeps it.
   const waits = useRef<ReadonlyMap<string, number>>(new Map())
 

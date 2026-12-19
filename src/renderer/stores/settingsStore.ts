@@ -7,6 +7,7 @@ import { isProviderId } from '../../shared/providers/ids'
 import type { AccountContext, AccountView } from '../../shared/account-views'
 import type { AskConductorProvider } from '../../shared/ask-conductor-provider'
 import { effectiveUpdateChannel } from '../../shared/build-identity'
+import { pinsOfChoice, type PinsChoice } from '../lib/titleStatus'
 
 // Baked at build time by electron-vite's `define`; absent under vitest unless a
 // test sets it, hence the typeof guard.
@@ -111,27 +112,23 @@ export const DEFAULT_TYPOGRAPHY: TypographySettings = {
 }
 
 /** Conductor MCP built-in tool toggles (onboarding / the Agent tools page). Each
- *  key filters a tool group on the conductor MCP server's tool list. 2.1.3-beta.38:
- *  hostTransfer (Host screenshots) has its switch on the Agent tools page
- *  alone (a row of its own since 2.1.3-beta.39), no longer in Settings or
- *  onboarding; main reads it, so an off saved there before is kept. 2.1.3-beta.39: Agent Canvas has no switch
- *  (always on under the master); migrateCanvasAlwaysOn drops one saved before. */
+ *  key filters a tool group on the conductor MCP server's tool list.
+ *  2.1.3-beta.39: Agent Canvas has no switch (always on under the master);
+ *  migrateCanvasAlwaysOn drops one saved before. 2.1.3-beta.40: Host
+ *  screenshots (hostTransfer) is gone with its tool; a value saved for it is
+ *  left in the file and read by nothing. */
 export interface ConductorToolsSettings {
   vision: boolean
   /** Claude sessions may ask Codex for a review (codex_review). */
   codexReview: boolean
   /** Codex sessions may ask Claude for a review (claude_review). */
   claudeReview: boolean
-  /** Sessions may fetch an image from this computer's screenshots folder
-   *  (fetch_host_screenshot). */
-  hostTransfer: boolean
 }
 
 export const DEFAULT_CONDUCTOR_TOOLS: ConductorToolsSettings = {
   vision: true,
   codexReview: true,
   claudeReview: true,
-  hostTransfer: true,
 }
 
 export type UpdateChannel = 'stable' | 'beta'
@@ -385,6 +382,17 @@ export interface AppSettings {
    *  servicesViewOf: absent (a file from before this field, beta.31 or stable)
    *  and any other value read Simple. */
   servicesView?: 'simple' | 'advanced'
+  /** 2.1.3-beta.40 (FRZ40 PR 4): the repeated causes the Services part of the title bar has said
+   *  Slow for and Services was opened on, kept so a restart does not say them again. A cause is
+   *  dropped when it leaves the week's raise, so a return says Slow again (lib/week-raise.ts
+   *  seenOf and nextSeen). Absent = none seen. */
+  servicesWeekSeen?: string[]
+  /** 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): which title bar groups sit on the bar (are
+   *  pinned), per group, with `'*'` for every group that has no pin of its own. A group that is not pinned shows a part on
+   *  the bar only while it is news. Read through isPinned (lib/titleStatus.ts): the group's own key, else `'*'`, else
+   *  hidden. migrateStatusPins writes it once at the first start of a build that has it: `{'*': true}` for someone who
+   *  already had the bar (the bar they know), `{'*': false}` for a new install. */
+  statusPins?: Record<string, boolean>
   fontMigratedV2?: boolean  // one-time guard: existing installs moved off the old Cascadia Code/14 default
   gpuDefaultOnMigrated?: boolean  // one-time guard (#374): existing installs that had GPU rendering off (incl. the value auto-persisted while it was opt-in) moved to the new default-on
   /** 2.1.3-beta.38 (crash recovery phase 7, moved into beta.38): one-time
@@ -427,6 +435,22 @@ export interface AppSettings {
    *  capture. The main process capture gate reads this key from the shared
    *  settings config (readConfig('settings').loggingEnabled). */
   loggingEnabled?: boolean
+  /** LOGS40 PR 4: the assistants whose conversations are NOT indexed (provider ids), set by the Index rows of the
+   *  Settings Logs group. Absent or empty = every assistant is indexed. Main reads this key from the saved settings
+   *  (readConfig('settings').loggingOffProviders); an id it does not know is kept and does nothing. */
+  loggingOffProviders?: string[]
+  /** LOGS40 PR 4: index a conversation's subagents (the sidechain messages). Absent = on; false applies to
+   *  sessions started after the change (a run already going keeps what it started with, even if a new tab resumes
+   *  its conversation). */
+  loggingSubagents?: boolean
+  /** LOGS40 PR 4: Keep for. The conversations older than this many days (365, 90 or 30) are deleted from the index,
+   *  in steps, when the app starts and when this is changed; null or absent = Forever. Only the app's own index rows
+   *  go; the assistant's own transcript files stay. Never applied to a conversation that is live. */
+  loggingKeepDays?: number | null
+  /** LOGS40: how the Logs page and a tab's conversation pane draw a conversation's
+   *  messages: Chat (raised prompts, folds between messages) or Plain (one line a
+   *  row, as text). Chosen with the page's view switch and kept; Chat when unset. */
+  logsView?: 'chat' | 'plain'
   /** v1.5.31: one-time first-run consent notice has been shown. Falsy = show
    *  the notice on the next boot so the user can opt out before any data is
    *  written. Set true (with or without disabling logging) to suppress the
@@ -538,7 +562,9 @@ export interface AppSettings {
 interface SettingsState {
   settings: AppSettings
   isLoaded: boolean
-  hydrate: (settings: AppSettings) => void
+  /** `options.upgrader`: whether this install is one that has run a build before (appMeta.lastSeenVersion is text), told by
+   *  the config hydration (2.1.3-beta.40, the title bar's pins). Not told: nothing is migrated that needs to know. */
+  hydrate: (settings: AppSettings, options?: { upgrader?: boolean }) => void
   updateSettings: (updates: Partial<AppSettings>) => Promise<unknown>
 }
 
@@ -568,6 +594,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hooksPort: 19334,
   theme: 'dark',
   loggingEnabled: true,
+  logsView: 'chat',
   tokenomicsEnabled: true,
   classicTerminalCopyPaste: true,
   clickableQuestions: false,
@@ -643,6 +670,16 @@ export function migrateCanvasAlwaysOn(settings: AppSettings): { settings: AppSet
   if (!tools || !Object.hasOwn(tools, 'canvas')) return { settings, changed: false }
   const { canvas: _dropped, ...rest } = tools
   return { settings: { ...settings, conductorTools: rest as unknown as ConductorToolsSettings }, changed: true }
+}
+
+// 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): the pins an install starts with, decided once.
+// Someone who updates already had the bar (every group on it), so their pins are {'*': true}, the bar they know; a new
+// install gets {'*': false}, the fold. A saved pin is kept, whatever kind of install this is, and a saved value that is not
+// a map of pins reads as absent. The key itself is its own guard (no flag): the second start finds it and changes nothing.
+export function migrateStatusPins(settings: AppSettings, install: { upgrader: boolean }): { settings: AppSettings; changed: boolean } {
+  const saved: unknown = settings.statusPins
+  if (typeof saved === 'object' && saved !== null && !Array.isArray(saved)) return { settings, changed: false }
+  return { settings: { ...settings, statusPins: { '*': install.upgrader } }, changed: true }
 }
 
 // Owner decision 2026-09-26: every user who updates chooses again whether they
@@ -731,7 +768,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   settings: { ...DEFAULT_SETTINGS },
   isLoaded: false,
 
-  hydrate: (settings) => {
+  hydrate: (settings, options) => {
     const merged: AppSettings = {
       ...DEFAULT_SETTINGS,
       ...settings,
@@ -765,8 +802,11 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     const views = migrateAccountViews(footer.settings)
     const agents = migrateAgentHelperDefaultOn(views.settings)
     const canvas = migrateCanvasAlwaysOn(agents.settings)
-    const migrated = canvas.settings
-    if (font.changed || gpu.changed || codex.changed || footer.changed || views.changed || agents.changed || canvas.changed) {
+    // Told which kind of install this is (the config hydration does), or it is left as it is: a caller from before the fold, or
+    // a test, does not decide a user's pins.
+    const pins = options?.upgrader === undefined ? { settings: canvas.settings, changed: false } : migrateStatusPins(canvas.settings, { upgrader: options.upgrader })
+    const migrated = pins.settings
+    if (font.changed || gpu.changed || codex.changed || footer.changed || views.changed || agents.changed || canvas.changed || pins.changed) {
       // Persist the one-time migrations (including their guard flags) so they run once.
       saveConfigNow('settings', migrated).catch(() => {})
     }
@@ -783,6 +823,12 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     return savePromise
   }
 }))
+
+/** The title bar statuses choice (2.1.3-beta.40, PR 3): the setup page and the Settings row both write it through this one
+ *  call, the default alone, so the pin of every group is replaced and none is left over (lib/titleStatus.ts pinsOfChoice). */
+export function writePinsChoice(choice: PinsChoice): Promise<unknown> {
+  return useSettingsStore.getState().updateSettings({ statusPins: pinsOfChoice(choice) })
+}
 
 /** One built-in tool's switch, written over the defaults from the store's
  *  settings as they are now, never as a page last drew them (2.1.3-beta.38):

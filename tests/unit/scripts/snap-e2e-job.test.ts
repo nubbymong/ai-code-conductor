@@ -219,15 +219,20 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const MIN = 60_000
     const config = Number(/^\s*timeout:\s*(\d[\d_]*)/m.exec(read('playwright.config.ts'))?.[1]?.replace(/_/g, ''))
     expect(config, 'the project timeout in playwright.config.ts').toBe(30_000)
-    // One spec file: its hooks and tests, and the bounds they set themselves.
+    // One spec file: its hooks and tests, and the bounds they set themselves. A spec may also bound its whole describe
+    // (`test.describe.configure({ mode: 'serial', timeout })`, once): that is the bound of every slot of the file with none
+    // of its own, a close hook included (a ceiling: a hook that sets none may take the project's, which is shorter).
     const slots = (file: string) => {
       const src = read(file)
-      expect(src, `${file}: a shape this count does not hold for`).not.toMatch(/test\.(beforeEach|afterEach|slow)\(|\.configure\(\{[^}]*timeout/)
+      expect(src, `${file}: a shape this count does not hold for`).not.toMatch(/test\.(beforeEach|afterEach|slow)\(/)
+      const described = [...src.matchAll(/\.configure\(\{[^}]*\btimeout:\s*(\d[\d_]*)/g)].map((m) => Number(m[1].replace(/_/g, '')))
+      expect(described.length, `${file}: more than one describe bound`).toBeLessThanOrEqual(1)
       const hooks = (src.match(/^\s*test\.(beforeAll|afterAll)\(/gm) ?? []).length
       const tests = (src.match(/^\s*test\(/gm) ?? []).length
       const own = [...src.matchAll(/test\.setTimeout\((\d[\d_]*)\)/g)].map((m) => Number(m[1].replace(/_/g, '')))
       expect(own.length, `${file}: more bounds than slots`).toBeLessThanOrEqual(hooks + tests)
-      return { hooks, tests, own, ms: own.reduce((a, b) => a + b, 0) + (hooks + tests - own.length) * config }
+      const described0 = described[0]
+      return { hooks, tests, own, described: described0, ms: own.reduce((a, b) => a + b, 0) + (hooks + tests - own.length) * (described0 ?? config) }
     }
     const accounts = slots('tests/e2e/accounts-page.spec.ts')
     expect({ hooks: accounts.hooks, tests: accounts.tests, own: accounts.own }, 'the Accounts spec: two hooks and three tests, all at the config\'s timeout').toEqual({ hooks: 2, tests: 3, own: [] })
@@ -246,13 +251,24 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     // 2.1.3-beta.36 lane SVB: the Services usage shots, its start hook and
     // one test with bounds of their own.
     const services = slots('tests/e2e/services-sentinel-v4.spec.ts')
-    expect({ hooks: services.hooks, tests: services.tests, own: services.own }, 'the Services usage spec: its start hook, then its five tests, one with a bound of its own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 5, own: [150_000, 60_000] })
-    expect(services.ms / MIN).toBe(6)
+    // Moved (STAT40, 2.1.3-beta.40): two tests more, the Slow shots (dark and light of This week and
+    // of Freezes today), each with a bound of its own: 8 min, where it was 6; then a third, the lost-session
+    // part's shots in each state (dark and light, at 1600 and 1280) with a bound of 90 s: 9.5 min; then (third review round) a
+    // ninth, the same part on a folded bar, bound 90 s too: 11 min; then (QUITTIME40, 2.1.3-beta.40) a tenth, the user's Close all in a second
+    // app with the first closed by the e2e quit, bound 120 s: 13 min.
+    expect({ hooks: services.hooks, tests: services.tests, own: services.own }, 'the Services usage spec: its start hook, then its ten tests, six with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 10, own: [150_000, 60_000, 60_000, 60_000, 90_000, 90_000, 120_000] })
+    expect(services.ms / MIN).toBe(13)
     // 2.1.3-beta.36 lane SVS: the Sentinel shots, its start hook bound and
     // five tests at the config timeout.
     const sentinel = slots('tests/e2e/sentinel-v4.spec.ts')
     expect({ hooks: sentinel.hooks, tests: sentinel.tests, own: sentinel.own }, 'the Sentinel spec: its start hook, then its five tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 5, own: [150_000] })
     expect(sentinel.ms / MIN).toBe(5.5)
+    // 2.1.3-beta.40, lane LOGS40 PR 1: the Logs shots, its start hook bound
+    // and three tests at the config timeout, as its close hook is; PR 4 adds a
+    // fourth, the Settings Logs group and its Keep for dialog, at the config timeout too.
+    const logs = slots('tests/e2e/logs-page.spec.ts')
+    expect({ hooks: logs.hooks, tests: logs.tests, own: logs.own }, 'the Logs spec: its start hook, then its four tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 4, own: [150_000] })
+    expect(logs.ms / MIN).toBe(5)
     // 2.1.3-beta.36, Command buttons v1 PR 2: the command button shots, its
     // start hook bound and three tests at the config timeout; 2.1.3-beta.38
     // adds a fourth, the notes list, at the config timeout too.
@@ -291,6 +307,21 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const crashKeepers = slots('tests/e2e/crash-keepers.spec.ts')
     expect({ hooks: crashKeepers.hooks, tests: crashKeepers.tests, own: crashKeepers.own }, 'the crash keepers spec: four tests, each with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 4, own: [480_000, 480_000, 480_000, 240_000] })
     expect(crashKeepers.ms / MIN).toBe(28)
+    // Three more specs the job runs, which the sum left out (found by the merge check of the title bar statuses fold):
+    // the title bar statuses shots (2.1.3-beta.40, STAT40 PR 2: a start hook of 150 s, eight tests and a close hook, the
+    // last ten at the describe's bound of 90 s; PR 3 adds two tests, the setup page's second start of the app with 240 s and
+    // the Settings row with 120 s, so ten tests, three bounds of its own and nine slots at the describe's), the Agent tools page shots (a start hook of 180 s, a close hook of
+    // 120 s, five tests of 120 s) and the strip layout check at 1280 (two hooks and nine tests, seven of them
+    // with a bound of their own: six of 60 s and one of 120 s; the other four slots take the config's).
+    const statuses = slots('tests/e2e/title-bar-statuses.spec.ts')
+    expect({ hooks: statuses.hooks, tests: statuses.tests, own: statuses.own, described: statuses.described }, 'the title bar statuses spec: its start hook with a bound of its own, ten tests (two of them with a bound of their own) and its close hook at the describe\'s bound').toEqual({ hooks: 2, tests: 10, own: [150_000, 240_000, 120_000], described: 90_000 })
+    expect(statuses.ms / MIN).toBe(22)
+    const agentTools = slots('tests/e2e/agent-tools.spec.ts')
+    expect({ hooks: agentTools.hooks, tests: agentTools.tests, own: agentTools.own }, 'the Agent tools spec: both hooks and its five tests, each with a bound of its own').toEqual({ hooks: 2, tests: 5, own: [180_000, 120_000, 120_000, 120_000, 120_000, 120_000, 120_000] })
+    expect(agentTools.ms / MIN).toBe(15)
+    const strip = slots('tests/e2e/session-strip-1280.spec.ts')
+    expect({ hooks: strip.hooks, tests: strip.tests, own: strip.own }, 'the strip layout spec: both hooks and nine tests, seven slots with a bound of their own').toEqual({ hooks: 2, tests: 9, own: [60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 120_000] })
+    expect(strip.ms / MIN).toBe(10)
 
     // Part three (the paste part) is read from snap-windows.spec.ts: its
     // constants, and the expressions that use them, which must still be there.
@@ -325,12 +356,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 2_810_000])
 
     const build = 45 * MIN
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms
-    expect(checks / MIN).toBe(105)
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms
+    expect(checks / MIN).toBe(164)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([150, 183, 197])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([209, 242, 256])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -714,6 +745,152 @@ describe('ci.yml: the Snap e2e dispatch also runs the Sentinel spec', () => {
   })
 })
 
+// 2.1.3-beta.40, lane LOGS40 PR 1: after the Sentinel shots, the same dispatch
+// runs the Logs page spec against the built app, with retries off, failing on a
+// retried or flaky test as they do; its readings, its three shots and its
+// report go into the folder that is uploaded.
+describe('ci.yml: the Snap e2e dispatch also runs the Logs page spec', () => {
+  const LOGS_SPEC = 'tests/e2e/logs-page.spec.ts'
+  const RUN = 'Run the Logs shots'
+  const CHECK = 'Fail a Logs run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the Sentinel shots, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${LOGS_SPEC} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a Sentinel run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('hands the spec a readings folder inside the uploaded one, and the spec writes its readings and its shots there', () => {
+    const run = step(RUN)
+    const out = String(run.env?.LOGS_E2E_OUT ?? '')
+    expect(out, 'LOGS_E2E_OUT is not set').not.toBe('')
+    expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const spec = read(LOGS_SPEC)
+    expect(spec).toContain('process.env.LOGS_E2E_OUT')
+    for (const file of ['logs-readings.json', 'logs-list.png', 'logs-dates.png', 'logs-search.png', 'logs-outline.png', 'logs-chat.png', 'logs-plain.png', 'logs-tools.png', 'logs-head.png', 'logs-conversation-more.png', 'logs-more.png', 'logs-resume-off.png', 'logs-resume-start.png', 'logs-rename.png', 'settings-logs.png', 'settings-logs-keep.png', 'settings-logs-noroom.png']) expect(spec, file).toContain(`'${file}'`)
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('Logs shots')
+  })
+})
+
+// 2.1.3-beta.40 lane STAT40 (PR 2): after the Sentinel shots, the same dispatch
+// runs the title bar statuses spec against the built app, with retries off,
+// failing on a retried or flaky test as they do; its readings, its shots and
+// its report go into the folder that is uploaded.
+describe('ci.yml: the Snap e2e dispatch also runs the title bar statuses spec', () => {
+  const STATUSES_SPEC = 'tests/e2e/title-bar-statuses.spec.ts'
+  const RUN = 'Run the title bar statuses shots'
+  const CHECK = 'Fail a title bar statuses run Playwright retried or reported flaky'
+
+  /** The spec's code: its block comments and its whole-line comments dropped, so a phrase they hold stands for no step. */
+  const codeOf = (spec: string) => spec.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
+  /**
+   * Whether the spec drives the Settings row with every group un-pinned in the fly-out and with every group pinned: its code
+   * waits for the saved pins to be each group's own pin over the default (an expect.poll that cannot pass without the steps).
+   */
+  const rowDrivesAllPins = (spec: string) => {
+    const code = codeOf(spec)
+    return {
+      unPinAll: /\.toEqual\(\{ '\*': true, aicc: false, \[A\]: false, \[B\]: false \}\)/.test(code),
+      pinAll: /\.toEqual\(\{ '\*': false, aicc: true, \[A\]: true, \[B\]: true \}\)/.test(code),
+    }
+  }
+  /** The spec with every line of code between the line holding `from` and the line holding `to` taken out; the comments stay. */
+  const codeBetweenRemoved = (spec: string, from: string, to: string) => {
+    const lines = spec.split('\n')
+    const a = lines.findIndex((l) => l.includes(from))
+    const b = lines.findIndex((l, i) => i > a && l.includes(to))
+    expect(a, `a line holds "${from}"`).toBeGreaterThan(-1)
+    expect(b, `a line after it holds "${to}"`).toBeGreaterThan(a)
+    return lines.filter((l, i) => i <= a || i >= b || /^\s*\/\//.test(l)).join('\n')
+  }
+
+  it('runs that one spec with retries off and one worker, after the Sentinel shots, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${STATUSES_SPEC} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a Sentinel run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('hands the spec a readings folder inside the uploaded one, and the spec writes its readings and its shots there', () => {
+    const run = step(RUN)
+    const out = String(run.env?.STATUSES_E2E_OUT ?? '')
+    expect(out, 'STATUSES_E2E_OUT is not set').not.toBe('')
+    expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const spec = read(STATUSES_SPEC)
+    expect(spec).toContain('process.env.STATUSES_E2E_OUT')
+    expect(spec).toContain("'title-bar-statuses-readings.json'")
+    expect(spec).toContain("'title-bar-statuses-1600.png'")
+    for (const prefix of ['statuses-rest', 'statuses-flyout', 'statuses-pinned', 'statuses-provider', 'statuses-sentinel']) expect(spec, prefix).toContain(`'${prefix}'`)
+    // PR 3: the setup page's frames and the Settings row's shots (dark, light, and with a mix of pins).
+    for (const shot of ['statuses-setup-in-1600.png', 'statuses-setup-out-1600.png', 'statuses-setup-out-light-1600.png', 'statuses-settings-row-1600.png', 'statuses-settings-row-light-1600.png', 'statuses-settings-row-mix-1600.png']) expect(spec, shot).toContain(`'${shot}'`)
+    // The row follows the groups the bar has: every group un-pinned over an Always shown default reads Hidden, every group pinned
+    // over a Hidden default reads Always shown (the built app's fly-out, not only the unit test's).
+    expect(rowDrivesAllPins(spec)).toEqual({ unPinAll: true, pinAll: true })
+  })
+
+  // The two steps are told apart from the words the spec's comments hold: a copy of the spec with the steps' code taken out
+  // (their comments left) must read as driving neither.
+  it('reads the un-pin all and pin all steps from the spec\'s code, not from the words its comments hold', () => {
+    const spec = read(STATUSES_SPEC)
+    const noUnPin = codeBetweenRemoved(spec, 'The row reads the groups the bar has, not the keys the pins hold', "// Hidden gives it up")
+    expect(rowDrivesAllPins(noUnPin)).toEqual({ unPinAll: false, pinAll: true })
+    const noPin = codeBetweenRemoved(spec, '// The other way: every group pinned in the fly-out', "record('settings-row'")
+    expect(rowDrivesAllPins(noPin)).toEqual({ unPinAll: true, pinAll: false })
+    expect(noUnPin, 'the comments of the removed steps are still there').toContain('every group un-pinned in the fly-out reads Hidden')
+    expect(noPin, 'the comments of the removed steps are still there').toContain('every group pinned in the fly-out reads Always shown')
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the Logs shots', 'Run the command button shots'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('title bar statuses shots')
+  })
+})
+
 // 2.1.3-beta.36, Command buttons v1 PR 2: after the Sentinel shots, the same
 // dispatch runs the command button spec against the built app, with retries
 // off, failing on a retried or flaky test as they do; its readings, its shots
@@ -1075,7 +1252,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the crash keepers spec', () =>
 // test-results, and each run after it writes its own folder inside the
 // uploaded one.
 describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s files', () => {
-  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check', 'Run the crash keepers check']
+  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check', 'Run the crash keepers check', 'Run the Logs shots', 'Run the title bar statuses shots', 'Run the config editor shots', 'Run the Agent tools page shots', 'Run the strip layout check at 1280']
   // The folder a run writes its Playwright files to: its --output, read
   // through the step's env (a shell line may not hold an expression), or the
   // default.
@@ -1112,6 +1289,8 @@ describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s
     expect(dirs).not.toContain(String(step(RUNS[9]).env?.GROUP_DRAG_E2E_OUT))
     expect(dirs).not.toContain(String(step(RUNS[10]).env?.HANG_E2E_OUT))
     expect(dirs).not.toContain(String(step(RUNS[11]).env?.CRASH_E2E_OUT))
+    expect(dirs).not.toContain(String(step(RUNS[12]).env?.LOGS_E2E_OUT))
+    expect(dirs).not.toContain(String(step(RUNS[13]).env?.STATUSES_E2E_OUT))
     for (const a of dirs.slice(1)) for (const b of dirs.slice(1)) if (a !== b) expect(a.startsWith(`${b}/`), `${a} in ${b}`).toBe(false)
   })
 
@@ -1119,5 +1298,100 @@ describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s
     const upload = String(step('Upload the readings').with?.path)
     expect(upload).toContain('test-results')
     expect(upload).toContain(String(step(RUNS[0]).env?.SNAP_E2E_OUT))
+  })
+})
+
+// 2.1.3-beta.40 (lane SNAPD740): Snap D7 lost the app twice to an exit of its
+// own (0xC0000374) and nothing was kept, as closeIsolatedApp deletes the data
+// dir. Windows Error Reporting keeps a dump of electron.exe, set on the runner
+// only, and the dumps are uploaded only when the job fails.
+describe('ci.yml: the Snap e2e job keeps a crash dump of the app, on the runner only', () => {
+  const arm = () => step('Keep a crash dump of the app')
+  const dumps = '${{ runner.temp }}/app-dumps'
+
+  it('sets LocalDumps for electron.exe before the first Playwright run, into a folder of the runner\'s own temp', () => {
+    expect(arm().shell).toBe('pwsh')
+    expect(arm().if, 'it runs whatever came before').toBeUndefined()
+    expect(arm().env?.APP_DUMPS).toBe(dumps)
+    const run = String(arm().run)
+    expect(run).toContain('$key = "$wer\\LocalDumps\\electron.exe"')
+    expect(run).toMatch(/-Name DumpFolder -PropertyType ExpandString -Value \$env:APP_DUMPS/)
+    expect(run).toMatch(/-Name DumpCount -PropertyType DWord -Value 3 /)
+    expect(run).toMatch(/-Name DumpType -PropertyType DWord -Value 0 /)
+    // Private read-write memory (0x200, the heaps) and no mapped files (0x2, full memory, is not asked for).
+    const flags = Number(/-Name CustomDumpFlags -PropertyType DWord -Value (0x[0-9A-Fa-f]+)/.exec(run)?.[1])
+    expect(flags & 0x200, 'the heaps').toBe(0x200)
+    expect(flags & 0x2, 'no full memory').toBe(0)
+    // No dialog to wait on, and no key that exists emptied by New-Item -Force.
+    expect(run).toContain('-Name DontShowUI -Type DWord -Value 1')
+    expect(run).not.toMatch(/New-Item -Path \$(wer|key) -Force/)
+    expect(names().indexOf(String(arm().name))).toBeLessThan(names().indexOf('Run the Snap end-to-end check'))
+  })
+
+  it('names and uploads the dumps only when the job failed, after the last check and before the readings\' upload', () => {
+    const name = step('Name the app\'s crash dumps')
+    const upload = step('Upload the app\'s crash dumps')
+    for (const s of [name, upload]) expect(s.if, String(s.name)).toBe('failure()')
+    expect(name.env?.APP_DUMPS).toBe(dumps)
+    expect(String(upload.uses)).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/)
+    expect(upload.with?.path).toBe(dumps)
+    expect(upload.with?.name).toBe('app-dumps-${{ matrix.os }}')
+    expect(upload.with?.['if-no-files-found']).toBe('ignore')
+    const at = names().indexOf(String(upload.name))
+    expect(at).toBeGreaterThan(names().indexOf('Fail a strip layout run Playwright retried or reported flaky'))
+    expect(at).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is set nowhere else: not in another job, not in the app or its installer', () => {
+    const others = Object.entries(ci.jobs).filter(([id]) => id !== 'snap-e2e').map(([, j]) => JSON.stringify(j))
+    for (const j of others) expect(j).not.toContain('LocalDumps')
+    for (const f of ['src/main/index.ts', 'electron-builder.yml', 'build/installer.nsh']) {
+      if (existsSync(resolve(ROOT, f))) expect(read(f), f).not.toContain('LocalDumps')
+    }
+  })
+})
+
+// 2.1.3-beta.40 (lane QSTALL40, issue 808, round 2): the dumps above were looked at only when something else had failed the job, so a close that
+// crashed the app (the abort at Node's teardown, exit code c0000409, in 2 closes of one run and 1 of the next) passed when the tree kill ended it.
+// Any crash of electron.exe in the job, from the arm step on, is the job's own red now: a dump in the folder, or an Application Error event.
+describe('ci.yml: the Snap e2e job fails when the app crashed in it', () => {
+  const guard = () => step('Fail a run in which the app crashed')
+  const dumps = '${{ runner.temp }}/app-dumps'
+
+  it('is a step of its own, run whatever the checks before it answered, after the last check and before the dumps are named and uploaded', () => {
+    expect(guard().shell).toBe('pwsh')
+    expect(guard().if).toBe('${{ !cancelled() }}')
+    expect(guard().env?.APP_DUMPS).toBe(dumps)
+    expect(guard()['continue-on-error']).toBeUndefined()
+    const at = names().indexOf(String(guard().name))
+    expect(at).toBeGreaterThan(names().indexOf('Fail a strip layout run Playwright retried or reported flaky'))
+    expect(at, 'the dumps it names are the ones a failed job uploads').toBeLessThan(names().indexOf("Name the app's crash dumps"))
+    expect(at).toBeLessThan(names().indexOf("Upload the app's crash dumps"))
+  })
+
+  it('counts the dumps in the folder and the Application Error events of electron.exe since the arm step, and fails on either', () => {
+    const run = String(guard().run)
+    expect(run).toContain('Get-ChildItem -Path $env:APP_DUMPS -Filter *.dmp')
+    expect(run).toContain('Get-WinEvent')
+    expect(run).toContain("ProviderName = 'Application Error'")
+    expect(run).toMatch(/Id\s*=\s*1000/)
+    expect(run).toContain('StartTime = $since')
+    expect(run).toMatch(/electron\\\.exe/)
+    expect(run).toContain('$env:SNAP_E2E_CRASH_SINCE')
+    expect(run).toMatch(/if \(\$events\.Count -gt 0 -or \$dumps\.Count -gt 0\)/)
+    expect(run, 'a crash is the job\'s red').toMatch(/exit 1/)
+  })
+
+  it('is told when to start counting by the arm step, which writes it into the job\'s env, and counts nothing before it', () => {
+    const arm = String(step('Keep a crash dump of the app').run)
+    expect(arm).toContain('SNAP_E2E_CRASH_SINCE=')
+    expect(arm).toContain('$env:GITHUB_ENV')
+    expect(arm).toContain("ToString('o')")
+  })
+
+  it('names what it found in one line each, without a path, a user or a host', () => {
+    const run = String(guard().run)
+    expect(run).toContain('app crashes since the arm step')
+    expect(run).not.toMatch(/\$env:(USERNAME|COMPUTERNAME|USERPROFILE)/)
   })
 })
