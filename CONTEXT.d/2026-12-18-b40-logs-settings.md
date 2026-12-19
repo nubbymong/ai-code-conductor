@@ -20,7 +20,8 @@ the changelog. The decision is ADR-063 (Keep for deletes index rows in steps, in
   `built` notice (a build or a Keep for ended). Never at start, never on a timer. The count the dialog names is
   read again at the moment of the choice.
 - **Keep for** (a shorter choice): dialog with the count, Export first, Delete, Cancel; a longer choice or Forever
-  saves at once; a shorter one ALWAYS asks (the count can read "0 conversations"), and Keep for is off until the
+  saves at once; after an export that left some out the dialog says how many were not exported and Delete reads
+  Delete anyway; a shorter one ALWAYS asks (the count can read "0 conversations"), and Keep for is off until the
   counts are known (see the review round). Export first is the
   existing Export all with `olderThanDays` (the same rule as the count and the delete: shown on the page, last
   time before the cutoff, not live). The delete is `pruneOlderThan` in the worker: four conversations a step,
@@ -116,7 +117,7 @@ surfaces (ebe165537).
   read is a red Unavailable with Logging off too.
 - **Words.** One status place (`role="status"`) always on the page says Reclaiming, then Freed X (the size before
   and after is not said twice) or Not enough room, needs X / Failed in the danger colour; the dialog says the age
-  once (its title) and the count once ("412 conversations older"); Export first's Failed is in the danger colour
+  once (its title) and the count once ("412 conversations older"); what Export first left out ("3 saved, 2 not exported") is in the danger colour
   (`isBadWord`, exported from `useConversationActions`); buttons do not wrap their words; the link to the group
   puts focus on the Logging switch. "Index subagents off applies to conversations started after" is now "sessions
   started after" (a run keeps what it began with, even when a new tab resumes its conversation), on every surface.

@@ -1427,6 +1427,8 @@ or 30 days from the index; **Forever**, the default, removes none. Choosing a
 shorter time always opens a dialog that says how many conversations it takes
 (it can be none), with **Export first** (those conversations as Markdown files,
 in a folder you pick), **Delete** and **Cancel**; a longer time saves at once.
+When an export left some out, the dialog says how many were not exported and
+the button reads **Delete anyway**.
 **Keep for** is off until the conversations are built (the first start after an
 update), as they cannot be counted before then. It never touches a
 conversation you are in now and never runs on a timer: it works in small steps

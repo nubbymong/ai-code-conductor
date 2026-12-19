@@ -130,6 +130,8 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
         first = false
         await fh.write(text)
       }, true)
+      // Nothing of it was there to write (it was deleted since it was listed): a file with only its heading is no export.
+      if (first) throw new Error('nothing to export')
       if (format === 'json') await fh.write(JSON_TAIL)
       open = false
       await fh.close()

@@ -89,15 +89,18 @@ function wordOfExport(res: ExportResult | null | undefined, all: boolean): { wor
   return { word: 'Gone' }
 }
 
-/** An export asked of main, and what it did said in a word. An Export all says it is under way at once, and the count when it ends. */
-export async function runExport(req: ExportRequest, say: (word: string, how?: SayHow) => void): Promise<void> {
+/** An export asked of main, and what it did said in a word. An Export all says it is under way at once, and the count when it ends. Answers main's answer, null where it failed. */
+export async function runExport(req: ExportRequest, say: (word: string, how?: SayHow) => void): Promise<ExportResult | null> {
   const all = 'all' in req
   if (all) say('Exporting', { keep: true, bad: false })
   try {
-    const w = wordOfExport(await window.electronAPI.logs2.exportConversation(req), all)
+    const res = (await window.electronAPI.logs2.exportConversation(req)) ?? null
+    const w = wordOfExport(res, all)
     say(w.word, w)
+    return res
   } catch {
     say('Failed')
+    return null
   }
 }
 

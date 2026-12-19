@@ -37,7 +37,7 @@ import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogOverlay, Di
 import { PagePortal } from '../ui/PagePortal'
 import { DeleteDialog, type DeleteRefusal } from '../logs/DeleteDialog'
 import { exportNames, isBadWord, runExport } from '../logs/useConversationActions'
-import { countOf } from '../logs/list-words'
+import { countOf, numOf } from '../logs/list-words'
 import { PROVIDER_NAMES } from '../../provider-names'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { useOnChange, useOnChangeLayout } from '../../stores/paneOcclusionStore'
@@ -268,10 +268,12 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
   )
 }
 
-/** Keep for a shorter time: how many conversations it takes, Export first, Delete, Cancel. */
+/** Keep for a shorter time: how many conversations it takes, Export first, Delete (Delete anyway after an export that left some out), Cancel. */
 function KeepDialog({ days, count, onDelete, onCancel }: { days: KeepDays; count: number; onDelete: () => void; onCancel: () => void }) {
   const [said, setSaid] = useState<Said>(NOTHING)
   const [exporting, setExporting] = useState(false)
+  /** What the last export that ran to its end left out, said: '' when nothing. */
+  const [missed, setMissed] = useState('')
   const panelRef = useRef<HTMLDivElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   // Modal: Escape and Cancel are off while an export runs (its word would be lost), Tab stays inside, and focus goes back to Keep for.
@@ -285,7 +287,13 @@ function KeepDialog({ days, count, onDelete, onCancel }: { days: KeepDays; count
     void runExport(
       { all: true, format: 'markdown', names: exportNames(), olderThanDays: days },
       (word, how) => setSaid({ word, bad: how?.bad ?? isBadWord(word) }),
-    ).finally(() => setExporting(false))
+    ).then((res) => {
+      if (res && !('written' in res)) { if (missed) setSaid({ word: missed, bad: true }); return } // cancelled, or another one runs: what the last one left out stands
+      const n = res ? res.failed ?? 0 : count
+      const word = n === 0 ? '' : `${res ? `${numOf(res.written)} saved, ` : ''}${numOf(n)} not exported`
+      setMissed(word)
+      if (word) setSaid({ word, bad: true })
+    }).finally(() => setExporting(false))
   }
   return (
     <DialogOverlay testId="settings-logs-keep-overlay">
@@ -303,7 +311,7 @@ function KeepDialog({ days, count, onDelete, onCancel }: { days: KeepDays; count
           )}
         >
           <DialogButton ref={cancelRef} onClick={onCancel} disabled={exporting}>Cancel</DialogButton>
-          <DialogButton variant="danger-solid" onClick={onDelete} disabled={exporting} testId="settings-logs-keep-delete">Delete</DialogButton>
+          <DialogButton variant="danger-solid" onClick={onDelete} disabled={exporting} testId="settings-logs-keep-delete">{missed ? 'Delete anyway' : 'Delete'}</DialogButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>

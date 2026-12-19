@@ -753,16 +753,48 @@ describe('Settings, General: the Logs group', () => {
     await choose('90')
     await press(dialogButton('Export first')!)
     const word = () => dialog()!.querySelector('[data-testid="settings-logs-keep-word"]') as HTMLElement
-    expect(word().textContent).toBe('3 saved, 2 failed')
+    expect(word().textContent).toBe('3 saved, 2 not exported')
     expect(word().getAttribute('data-tone')).toBe('bad')
     api.exportConversation.mockRejectedValue(new Error('x'))
     await press(dialogButton('Export first')!)
-    expect(word().textContent).toBe('Failed')
+    expect(word().textContent, 'all of them').toMatch(/^\d[\d,]* not exported$/)
     expect(word().getAttribute('data-tone')).toBe('bad')
     api.exportConversation.mockResolvedValue({ written: 412, failed: 0 })
     await press(dialogButton('Export first')!)
     expect(word().textContent).toBe('412 saved')
     expect(word().getAttribute('data-tone')).toBeNull()
+  })
+
+  it('Delete cannot be pressed while the export runs, and reads Delete anyway after one that did not export them all', async () => {
+    const del = () => dialog()!.querySelector('[data-testid="settings-logs-keep-delete"]') as HTMLButtonElement
+    let done: (v: unknown) => void = () => {}
+    api.exportConversation.mockReturnValueOnce(new Promise((r) => { done = r }))
+    await render()
+    await choose('90')
+    expect(del().textContent).toBe('Delete')
+    await press(dialogButton('Export first')!)
+    expect(del().disabled).toBe(true)
+    await press(del())
+    expect(store.saved).toEqual([])
+    await act(async () => { done({ written: 3, failed: 2 }); await Promise.resolve() })
+    await flush()
+    expect([del().disabled, del().textContent]).toEqual([false, 'Delete anyway'])
+    // One that was not made at all, then one cancelled (nothing changed since), then one that did it all.
+    api.exportConversation.mockRejectedValueOnce(new Error('x'))
+    await press(dialogButton('Export first')!)
+    expect(del().textContent).toBe('Delete anyway')
+    api.exportConversation.mockResolvedValueOnce({ cancelled: true })
+    await press(dialogButton('Export first')!)
+    expect(del().textContent, 'cancelled: what is said of the last one stands').toBe('Delete anyway')
+    expect(dialog()!.querySelector('[data-testid="settings-logs-keep-word"]')!.textContent).toMatch(/not exported$/)
+    api.exportConversation.mockResolvedValueOnce({ written: 5 })
+    await press(dialogButton('Export first')!)
+    expect(del().textContent).toBe('Delete')
+    // Pressed after a failure it deletes as before: the setting is saved.
+    api.exportConversation.mockResolvedValueOnce({ written: 3, failed: 2 })
+    await press(dialogButton('Export first')!)
+    await press(del())
+    expect(store.saved).toEqual([{ loggingKeepDays: 90 }])
   })
 
   // ---- the closed select: an arrow must not commit ----

@@ -49,7 +49,7 @@ changelog. The decision stays ADR-060; no new ADR is needed (nothing here change
   saw), and a day heading in a FILE names its year (Copy text does not: it is exactly what Plain shows). Export
   all: one Markdown file per conversation in a NEW folder `Logs YYYY-MM-DD` (` (2)` on a clash) inside the folder
   the open dialog gives; one at a time in main (`{ busy: true }` for a second); a conversation that cannot be
-  written is skipped and counted (`{ written, failed? }`, the word says both), and nothing to export is `{ written: 0 }`.
+  written, or that has no rows any more, is skipped, leaves no file and is counted (`{ written, failed? }`, the word says both), and nothing to export is `{ written: 0 }`.
 - **More**, in the order of the mockup: Rename (an inline field on the title; Enter or leaving the field sets it,
   Escape puts it back, a title left as it was asks nothing, an empty name clears; the last name asked wins),
   Open project folder (only the folder the index holds, only on this computer, only while it is a folder;

@@ -416,6 +416,17 @@ describe('Export of one conversation', () => {
     })
   })
 
+  it('a conversation with no rows is no export: it fails, leaves no file, and the file picked to be replaced stays', async () => {
+    for (const rows of [[], rowsOf(0)]) for (const format of ['markdown', 'json'] as const) {
+      fake.rows.set(1, rows)
+      writeFileSync(join(dir, 'notes.md'), 'OLD TEXT')
+      chosen('notes.md')
+      await expect(invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format })).rejects.toThrow()
+      expect(readFileSync(join(dir, 'notes.md'), 'utf8')).toBe('OLD TEXT')
+      expect(readdirSync(dir).sort()).toEqual(['notes.md', 'project'])
+    }
+  })
+
   it('a conversation that is not there is not exported', async () => {
     expect(await invoke(IPC.LOGS2_EXPORT, { conversationId: 9, format: 'markdown' })).toEqual({ missing: true })
     expect(ui.dialog.showSaveDialog).not.toHaveBeenCalled()
@@ -543,6 +554,13 @@ describe('Export all', () => {
     expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length - 1, failed: 1 })
     expect(readdirSync(inside())).toHaveLength(TITLES.length - 1)
     expect(readdirSync(inside()).every((f) => readFileSync(join(inside(), f), 'utf8').startsWith('# '))).toBe(true)
+  })
+
+  it('one that went after the list was read has no rows: it is counted as failed and leaves no file', async () => {
+    fake.rows.set(3, [])
+    fake.rows.delete(5)
+    expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length - 2, failed: 2 })
+    expect(readdirSync(inside())).toHaveLength(TITLES.length - 2)
   })
 
   it('no name is given to a file before it is whole, and one that cannot get its name leaves nothing', async () => {
