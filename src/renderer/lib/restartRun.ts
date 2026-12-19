@@ -103,6 +103,8 @@ export interface RestartRunDeps {
   /** Calls back once the tab's restart is over (its first output). */
   whenRestarted: (sessionId: string, done: () => void) => void
   notify: (sessionId: string, notice: TabNoticeInput) => void
+  /** What `origin` raised is over (an earlier refusal, once a Restart goes through). */
+  resolve: (sessionId: string, origin: string) => void
   setUpdating: (sessionId: string, on: boolean) => void
   /** The tmux end before a restart runs (the control reads Restarting). */
   setEnding: (sessionId: string, on: boolean) => void
@@ -172,6 +174,7 @@ export const defaultRestartDeps: RestartRunDeps = {
   },
   whenRestarted: whenRestartedByLink,
   notify: (sessionId, notice) => usePasteHintStore.getState().notify(sessionId, notice),
+  resolve: (sessionId, origin) => usePasteHintStore.getState().resolve(sessionId, origin),
   setUpdating: (sessionId, on) => useRestartFlowStore.getState().setUpdating(sessionId, on),
   setEnding: (sessionId, on) => useRestartFlowStore.getState().setEnding(sessionId, on),
   neverInstalls: (key) => useRestartFlowStore.getState().setNoInstall(key),
@@ -193,7 +196,9 @@ async function restartNow(input: RestartRunInput, d: RestartRunDeps): Promise<{ 
     let r: RestartOnMachineResult
     try { r = await d.restartOnMachine(session, pick) } catch (err) { r = { ok: false, message: (err as Error).message } }
     if (!r.ok) {
-      d.notify(input.sessionId, { text: RESTART_WORDS.notRestarted, tone: 'error', title: r.message, copy: r.message, ms: null, origin: RESTART_ORIGIN, ...(input.machine ? { where: input.machine } : {}) })
+      // 2.1.3-beta.40 (issue 811): said on the tab's run, so a tab that starts again takes it with it, as the
+      // Updating and Update failed notices below do; without one it stayed until the user dismissed it.
+      d.notify(input.sessionId, { text: RESTART_WORDS.notRestarted, tone: 'error', title: r.message, copy: r.message, ms: null, origin: RESTART_ORIGIN, run: d.runStamp(input.sessionId), ...(input.machine ? { where: input.machine } : {}) })
       return refused
     }
     d.markRestarting(input.sessionId)
@@ -295,6 +300,11 @@ export async function runRestart(input: RestartRunInput, d: RestartRunDeps = def
   }
   const { went, plain } = await restartNow(input, d)
   if (!went) return false
+  // 2.1.3-beta.40 (issue 811): a Restart that went through ends an earlier refusal's notice, also when the tab's
+  // run did not move (the CLI restarted on its machine, with no new generation of the tab's own). Not where an
+  // update installed first: its Updating notice (same giver, raised above, on the run) replaced the refusal
+  // already, and it stays until the tab's restart or the Updated word takes it.
+  if (!update?.installs) d.resolve(id, RESTART_ORIGIN)
   // 2.1.3-beta.40 (issue 805): a plain restart of a far tab that was not running ended no CLI on
   // its machine, so its start may attach to the one still kept there, which the update did not
   // reach: the update is installed, but nothing says it is applied.

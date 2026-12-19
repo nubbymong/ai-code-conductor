@@ -15,18 +15,20 @@
  *   (the CLI restarted on its machine, no new generation): the notice of an
  *   earlier refusal is not true any more.
  * - A refusal again replaces the earlier one (one notice, the newest words).
- * - What the other notices of this file keep: Updating and Update failed carry
- *   the run, and a time-limited refusal goes by its time.
+ * - Only a Restart that went resolves, and only what its own giver raised: a
+ *   refusal resolves nothing.
  *
- * Harness: the real paste hint store and the real TabToast, the session store
- * a stand-in holding the tab, the run's deps stubs (tab-toast.test.tsx's way).
+ * Harness: the real paste hint store, the session store a stand-in holding
+ * the tab, the run's deps stubs. That the toast ends a notice raised with a
+ * run once the tab's run moves on is tab-toast.test.tsx's (here: the rule it
+ * reads, runHolds, and the toast of this notice in the same harness).
+ *
+ * Mutants this must catch: the refusal raised with no run, or with the run
+ * of another tab; a run that is the session's alone (a partner's restart
+ * would leave it); no resolve after a Restart that went; a resolve after a
+ * refusal; a resolve of another giver's notice.
  */
-import React from 'react'
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { createRoot, type Root } from 'react-dom/client'
-import { act } from 'react'
-
-;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 const S = vi.hoisted(() => ({ sessions: [] as Array<Record<string, unknown>> }))
 vi.mock('../../../src/renderer/stores/sessionStore', async () => {
@@ -34,12 +36,8 @@ vi.mock('../../../src/renderer/stores/sessionStore', async () => {
   const useSessionStore = make(() => ({ sessions: S.sessions }))
   return { useSessionStore }
 })
-vi.mock('../../../src/renderer/stores/paneOcclusionStore', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/renderer/stores/paneOcclusionStore')>()),
-  useMenuOccludesNativePanes: () => {},
-}))
 
-const { TabToast, tabRunStamp } = await import('../../../src/renderer/components/TabToast')
+const { tabRunStamp, runHolds } = await import('../../../src/renderer/components/TabToast')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { runRestart, RESTART_ORIGIN } = await import('../../../src/renderer/lib/restartRun')
@@ -49,7 +47,6 @@ import type { RestartRunDeps, RestartRunInput } from '../../../src/renderer/lib/
 const TAB = { id: 's1', createdAt: 1, sessionGeneration: 1, provider: 'claude', status: 'idle' }
 const sessionsNow = () => useSessionStore.getState().sessions as Array<Record<string, unknown>>
 const st = () => usePasteHintStore.getState()
-const q = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 
 /** The run's deps: the real hint store, the tab read from the stand-in store, every other door a stub. */
 function deps(over: Partial<RestartRunDeps> = {}): RestartRunDeps {
@@ -79,19 +76,10 @@ const refused = (message = 'Claude Code was not restarted on its machine: nothin
 const noticeOf = () => st().notices.s1
 const heldOf = () => st().held.s1
 
-let container: HTMLDivElement
-let root: Root
 beforeEach(() => {
   S.sessions = [{ ...TAB }]
   useSessionStore.setState({ sessions: S.sessions } as never)
   usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} } as never)
-  container = document.createElement('div')
-  document.body.appendChild(container)
-  root = createRoot(container)
-})
-afterEach(() => {
-  act(() => { root.unmount() })
-  container.remove()
 })
 
 describe('the Not restarted notice of a far tab (issue 811)', () => {
@@ -104,28 +92,13 @@ describe('the Not restarted notice of a far tab (issue 811)', () => {
     expect(n!.run).toBe('1/1/0')
   })
 
-  it('goes once the tab starts again: its generation moves on, and the toast no longer draws it', async () => {
-    act(() => { root.render(React.createElement(TabToast, { sessionId: 's1' })) })
+  it('is of the tab\'s whole run: a restart of the tab (a new createdAt), of its session\'s view or of either partner ends it, and nothing else does (the rule the toast reads)', async () => {
     await runRestart(input(), deps({ restartOnMachine: refused() }))
-    expect(noticeOf()).toBeDefined()
-    expect(q('tab-toast')!.hasAttribute('data-open')).toBe(true)
-    // The tab starts again (a Reconnect, a restart of its own view): its session generation moves on.
-    act(() => { useSessionStore.setState({ sessions: [{ ...TAB, sessionGeneration: 2 }] } as never) })
-    expect(noticeOf()).toBeUndefined()
-    expect(heldOf()).toBeUndefined()
-    expect(q('tab-toast')!.hasAttribute('data-open')).toBe(false)
-  })
-
-  it('goes with a restart of the tab (a new createdAt) or of its partner terminal, as every notice of the tab\'s run does', async () => {
-    act(() => { root.render(React.createElement(TabToast, { sessionId: 's1' })) })
-    for (const next of [{ createdAt: 2 }, { partnerGeneration: 1 }]) {
-      useSessionStore.setState({ sessions: [{ ...TAB }] } as never)
-      await runRestart(input(), deps({ restartOnMachine: refused() }))
-      expect(noticeOf(), JSON.stringify(next)).toBeDefined()
-      act(() => { useSessionStore.setState({ sessions: [{ ...TAB, ...next }] } as never) })
-      expect(noticeOf(), JSON.stringify(next)).toBeUndefined()
-      expect(heldOf(), JSON.stringify(next)).toBeUndefined()
-    }
+    const run = noticeOf()!.run
+    expect(run).toBe('1/1/0')
+    const stampOf = (over: Record<string, unknown>) => tabRunStamp({ ...TAB, ...over } as never)
+    expect(runHolds(run, stampOf({}))).toBe(true)
+    for (const over of [{ createdAt: 2 }, { sessionGeneration: 2 }, { partnerGeneration: 1 }, { herePartnerGeneration: 1 }]) expect(runHolds(run, stampOf(over)), JSON.stringify(over)).toBe(false)
   })
 
   it('goes when a later Restart goes through with no new run (the CLI restarted on its machine, the tab\'s generation did not move)', async () => {
