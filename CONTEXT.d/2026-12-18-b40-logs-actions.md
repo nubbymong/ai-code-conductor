@@ -134,7 +134,8 @@ the dialogs (save and open); the pty spawn schema gains `startFrom` (a boolean) 
 `src/main/pty-manager.ts`, and the other harness's launch file under `src/main/providers/`; the last two are PTY spawn, which
 the policy names);
 `Open project folder` refuses a network path (`\\host\share`, `//host/share`), a relative path and a remote
-conversation. Every handler is behind the trusted-sender check, takes a strict schema, and takes an id, never
+conversation, and on macOS shows a folder that may be a bundle (its name has an extension, or it holds `Contents/Info.plist`
+or `Contents/PkgInfo`) in Finder instead of opening it. Every handler is behind the trusted-sender check, takes a strict schema, and takes an id, never
 a path. One value does travel main to renderer and back to a spawn: Resume's `{ uuid, cwd }` (the newest file's
 session id and project folder, from the index) goes into the pty spawn's existing `resume` field, whose schema
 (`pty-handlers.ts`, `resume`) takes the uuid only in the canonical UUID form (it is put into the spawn command

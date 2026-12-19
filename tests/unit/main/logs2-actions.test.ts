@@ -13,7 +13,7 @@ import { EXPORT_STEP_ROWS, START_FROM_MAX, exportFileName } from '../../../src/s
 const handlers = new Map<string, (...a: any[]) => any>()
 const ui = vi.hoisted(() => ({
   dialog: { showSaveDialog: vi.fn(), showOpenDialog: vi.fn() },
-  shell: { openPath: vi.fn() },
+  shell: { openPath: vi.fn(), showItemInFolder: vi.fn() },
   clipboard: { writeText: vi.fn() },
 }))
 vi.mock('electron', () => ({
@@ -635,6 +635,59 @@ describe('Open project folder', () => {
     expect(await invoke(IPC.LOGS2_OPEN_PROJECT_FOLDER, { conversationId: 1 })).toEqual({ opened: true })
     expect(ui.shell.openPath).toHaveBeenCalledTimes(1)
     expect(ui.shell.openPath).toHaveBeenCalledWith(project)
+  })
+
+  describe('on macOS, where a folder can be a bundle', () => {
+    const real = process.platform
+    const on = (platform: string) => Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+    afterEach(() => on(real))
+    /** The whole path as macOS writes one, so the check for a path of this computer holds on a Windows test run too. */
+    const posix = (p: string) => (real === 'win32' ? p.slice(2).replace(/\\/g, '/') : p)
+    const open = async (cwd: string, platform = 'darwin') => {
+      ui.shell.openPath.mockClear(); ui.shell.showItemInFolder.mockClear()
+      fake.places.set(1, place({ projectCwd: posix(cwd) }))
+      const was = process.cwd()
+      process.chdir(dir) // (on Windows a path with no drive is the current drive's)
+      on(platform)
+      try { return await invoke(IPC.LOGS2_OPEN_PROJECT_FOLDER, { conversationId: 1 }) } finally { on(real); process.chdir(was) }
+    }
+
+    it('one whose name has an extension, in any case, or that holds what a bundle holds, is shown in Finder and never opened', async () => {
+      for (const name of ['Thing.app', 'Thing.APP', 'a b.workflow', 'x.prefPane']) mkdirSync(join(dir, name), { recursive: true })
+      mkdirSync(join(dir, 'plain-name', 'Contents'), { recursive: true })
+      writeFileSync(join(dir, 'plain-name', 'Contents', 'Info.plist'), '')
+      mkdirSync(join(dir, 'old-one', 'Contents'), { recursive: true })
+      writeFileSync(join(dir, 'old-one', 'Contents', 'PkgInfo'), 'APPL')
+      for (const name of ['Thing.app', 'Thing.APP', 'a b.workflow', 'x.prefPane', 'plain-name', 'old-one', 'Thing.app/', 'Thing.app/.', 'project/../Thing.app']) {
+        expect(await open(`${dir}/${name}`), name).toEqual({ opened: true })
+        expect(ui.shell.openPath, name).not.toHaveBeenCalled()
+        expect(ui.shell.showItemInFolder, name).toHaveBeenCalledTimes(1)
+      }
+    })
+
+    it('one reached by a link under another name is shown too', async () => {
+      mkdirSync(join(dir, 'Thing.app'))
+      symlinkSync(join(dir, 'Thing.app'), join(dir, 'innocent'), 'junction')
+      expect(await open(join(dir, 'innocent'))).toEqual({ opened: true })
+      expect(ui.shell.openPath).not.toHaveBeenCalled()
+      expect(ui.shell.showItemInFolder).toHaveBeenCalledTimes(1)
+    })
+
+    it('control: any other folder opens as before, one in a bundle and a dot folder among them; and other systems have no bundles', async () => {
+      mkdirSync(join(dir, 'Thing.app', 'src'), { recursive: true })
+      mkdirSync(join(dir, '.config'))
+      for (const name of ['project', join('Thing.app', 'src'), '.config']) {
+        expect(await open(join(dir, name)), name).toEqual({ opened: true })
+        expect(ui.shell.openPath, name).toHaveBeenCalledTimes(1)
+        expect(ui.shell.showItemInFolder, name).not.toHaveBeenCalled()
+      }
+      if (real !== 'darwin') {
+        fake.places.set(1, place({ projectCwd: join(dir, 'Thing.app') }))
+        ui.shell.openPath.mockClear()
+        expect(await invoke(IPC.LOGS2_OPEN_PROJECT_FOLDER, { conversationId: 1 })).toEqual({ opened: true })
+        expect(ui.shell.openPath).toHaveBeenCalledTimes(1)
+      }
+    })
   })
 
   it('a folder that is gone, or is a file, is missing: nothing is opened', async () => {

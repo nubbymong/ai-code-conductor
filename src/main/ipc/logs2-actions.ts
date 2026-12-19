@@ -6,7 +6,7 @@
  * the config from the index (the log worker's conversation-place), and never takes a path, a folder
  * or a command from the page: every request here is a strict schema that has no such field. A file is
  * written only where main's own dialog says; the folder opened is only the one the index holds, and
- * only while it is still a folder on this computer.
+ * only while it is still a folder on this computer; one that macOS may take for a bundle is shown in Finder instead.
  *
  * An export is read in steps (EXPORT_STEP_ROWS rows a step) with a pause between, because the worker
  * answers one question at a time: a page read waits behind one step, never behind a whole export.
@@ -20,7 +20,7 @@ import { dialog, shell, clipboard, type BrowserWindow, type IpcMainInvokeEvent }
 import { z } from 'zod'
 import { randomBytes } from 'crypto'
 import { constants, promises as fsp } from 'fs'
-import { dirname, join, relative, resolve, isAbsolute } from 'path'
+import { basename, dirname, extname, join, relative, resolve, isAbsolute } from 'path'
 import { renameWithRetryAsync } from '../atomic-write'
 import { IPC } from '../../shared/ipc-channels'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
@@ -65,6 +65,17 @@ function isLocalAbsolute(path: string): boolean {
 function isInside(folder: string, child: string): boolean {
   const rel = relative(folder, child)
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+}
+
+/**
+ * Whether macOS may take `folder` for a bundle (an app, a workflow), which opening would start: its real name has an
+ * extension (what each one stands for is the system's own list, so any counts), or it holds a bundle's own files.
+ */
+async function mayBeBundle(folder: string): Promise<boolean> {
+  if (process.platform !== 'darwin') return false
+  if (extname(basename(resolve(folder))) !== '' || extname(basename(await fsp.realpath(folder))) !== '') return true
+  for (const name of ['Info.plist', 'PkgInfo']) if (await fsp.stat(join(folder, 'Contents', name)).then(() => true, () => false)) return true
+  return false
 }
 
 const isDivider = (r: LogRow): boolean => r.kind === 'relaunch' && r.idx < 0
@@ -295,6 +306,10 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     if (!place || !cwd || !isLocalAbsolute(cwd)) return { missing: true }
     try {
       if (!(await fsp.stat(cwd)).isDirectory()) return { missing: true }
+      if (await mayBeBundle(cwd)) {
+        shell.showItemInFolder(cwd)
+        return { opened: true }
+      }
     } catch {
       return { missing: true }
     }
