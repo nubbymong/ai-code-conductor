@@ -21,6 +21,9 @@
 //     status and choice lists its states; no two key elements of a layer share
 //     a key, nor repeat another action's app-wide shortcut.
 //
+// A name, a does, a hover, a where or a meaning that is still a <...> slot of the
+// printed entry counts as blank: the entry the judge prints is refused until filled.
+//
 // The mutants at the end are the judge's own check: each is a map or a source
 // a rule exists to refuse, and the rule must refuse it. To add an element, see
 // docs/agent-conventions.md ("Feature map"): the judge prints the entry.
@@ -58,8 +61,10 @@ const LONG_NAMES: readonly string[] = []
 // --- rule 1: shape ------------------------------------------------------------------------
 
 const SLUG = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
-/** Nothing, or only blanks. */
-const blank = (s: string | undefined): boolean => s === undefined || s.trim() === ''
+/** A slot the judge's own printed entry carries (<as seen>, <what it does>): the whole text is one <...>, and no one filled it. */
+const SLOT = /^<[^>]*>$/
+/** Nothing, only blanks, or an unfilled slot. */
+const blank = (s: string | undefined): boolean => s === undefined || s.trim() === '' || SLOT.test(s.trim())
 function shape(w: World): string[] {
   const out: string[] = []
   const seen = new Set<string>()
@@ -322,7 +327,7 @@ function consistency(w: World): string[] {
   const elements = everyElement(w)
   for (const { el } of elements) {
     const k = el.kinds as readonly string[]
-    if (k.includes('hover') && !el.hover?.trim()) out.push(`${el.id}: a hover that says nothing of what it shows`)
+    if (k.includes('hover') && blank(el.hover)) out.push(`${el.id}: a hover that says nothing of what it shows`)
     if (k.includes('action')) {
       const words = el.name.replace(/(…|\.\.\.)$/, '').trim().split(/\s+/).filter((x) => x !== '')
       if (!el.name.startsWith('[') && (words.length < 1 || words.length > 3) && !LONG_NAMES.includes(el.id)) out.push(`${el.id}: the action "${el.name}" is ${words.length} words, not one to three`)
