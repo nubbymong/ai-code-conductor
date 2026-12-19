@@ -38,9 +38,13 @@ changelog. The decision stays ADR-060; no new ADR is needed (nothing here change
 - **Export** (Markdown, JSON, Copy text; `shared/logs-export.ts`, `shared/logs-plain.ts`): Copy text is the clipboard
   written by main, exactly the lines Plain shows (`plainText`). An export reads the conversation in steps of 500
   rows (`EXPORT_STEP_ROWS`) with a `setImmediate` pause between them, so a page read waits behind at most one
-  step; the file is written as it goes (partial file removed on failure). The file name is the day, then the
+  step; it is written as it goes to a new file beside the one it becomes (`.export-<hex>.part`, made with `wx`), which
+  gets its name by a rename only when it is whole, so a failure removes that new file and nothing else: the file the
+  user picked to replace stays as it was (one that is read-only is refused before anything is read, and one in use on
+  Windows fails at the rename, after the same short waits the app's other writes take; the press says Failed). The file
+  name is the day, then the
   title cleaned of every separator and reserved character, cut at 80 characters, with ` (2)` on a clash, never
-  over a file that is there (Export all opens each file with `wx` and takes the next number on EEXIST, so a clash
+  over a file that is there (Export all takes each name with `wx` and the next number on EEXIST, so a clash
   made after the check is not an overwrite either). JSON holds the stored messages only (no row the reader never
   saw), and a day heading in a FILE names its year (Copy text does not: it is exactly what Plain shows). Export
   all: one Markdown file per conversation in a NEW folder `Logs YYYY-MM-DD` (` (2)` on a clash) inside the folder

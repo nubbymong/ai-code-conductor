@@ -146,6 +146,18 @@ export function renameWithRetry(from: string, to: string, retry: boolean = true)
   }
 }
 
+/** renameWithRetry for a caller that can wait: the same errors and the same waits, with nothing blocked. */
+export async function renameWithRetryAsync(from: string, to: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fsp.rename(from, to)
+    } catch (err: any) {
+      if (!isTransientRenameError(err?.code) || attempt >= RENAME_RETRY_DELAYS_MS.length) throw err
+      await new Promise((r) => setTimeout(r, RENAME_RETRY_DELAYS_MS[attempt]))
+    }
+  }
+}
+
 /**
  * Record which stage failed on the error itself.
  *

@@ -18,8 +18,10 @@
  */
 import { dialog, shell, clipboard, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
-import { promises as fsp } from 'fs'
-import { relative, resolve, isAbsolute } from 'path'
+import { randomBytes } from 'crypto'
+import { constants, promises as fsp } from 'fs'
+import { dirname, join, relative, resolve, isAbsolute } from 'path'
+import { renameWithRetryAsync } from '../atomic-write'
 import { IPC } from '../../shared/ipc-channels'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import type { ConversationPlace, ExportFormat, ExportListEntry, ExportResult, OpenFolderResult, ResumeTarget } from '../../shared/logs-conversations'
@@ -111,12 +113,13 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
   }
 
   /**
-   * One conversation, written to `file` in steps; a file that could not be finished is not left behind. `exclusive`:
-   * the file is made by the open itself and never over one that is there (EEXIST, before anything is written or removed).
-   * A file names the year of each day: it is read years later.
+   * One conversation, written in steps to a new file in `folder` that `place` gives its name once it is whole: until then
+   * nothing that was there is touched, and a failure, also of `place`, removes the new file only. Its own name is short (a
+   * long folder has room for it) and made by the open itself. A file names the year of each day: it is read years later.
    */
-  async function writeFile(file: string, format: 'markdown' | 'json', target: { conversationId: number; title: string; provider?: string }, harnessName: (p: string | undefined) => string, exclusive = false): Promise<void> {
-    const fh = await fsp.open(file, exclusive ? 'wx' : 'w')
+  async function writeFile(folder: string, format: 'markdown' | 'json', target: { conversationId: number; title: string; provider?: string }, harnessName: (p: string | undefined) => string, place: (part: string) => Promise<void>, mode = 0o666): Promise<void> {
+    const part = join(folder, `.export-${randomBytes(6).toString('hex')}.part`)
+    const fh = await fsp.open(part, 'wx', mode)
     let open = true
     try {
       let first = true
@@ -130,10 +133,44 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
       if (format === 'json') await fh.write(JSON_TAIL)
       open = false
       await fh.close()
+      await place(part)
     } catch (err) {
       if (open) await fh.close().catch(() => undefined)
-      await fsp.unlink(file).catch(() => undefined)
+      await fsp.unlink(part).catch(() => undefined)
       throw err
+    }
+  }
+
+  /**
+   * Where an export to the file the user picked goes: that file, or the one a link of that name leads to, and the mode it
+   * has. One that may not be written is refused here, before anything is read: a rename would go over it on macOS and Linux.
+   */
+  async function pickedFile(file: string): Promise<{ file: string; mode?: number }> {
+    const there = await fsp.lstat(file).catch(() => null)
+    if (!there) return { file }
+    const real = there.isSymbolicLink() ? await fsp.realpath(file).catch(() => null) : file
+    if (real === null) return { file }
+    await fsp.access(real, constants.W_OK)
+    return { file: real, mode: (await fsp.stat(real)).mode & 0o777 }
+  }
+
+  /** The finished `part` gets its name in `folder`: the first that is free, taken by an empty file of ours (wx), so none is gone over, whoever made it and when. */
+  async function placeNew(part: string, folder: string, stem: string): Promise<void> {
+    for (let n = 1; ; n++) {
+      const file = resolve(folder, n === 1 ? `${stem}.md` : `${stem} (${n}).md`)
+      if (!isInside(folder, file)) throw new Error('export file outside the folder') // the name is cleaned of every separator; this is the guard behind it
+      try {
+        await (await fsp.open(file, 'wx')).close()
+      } catch (err) {
+        if (isExists(err)) continue
+        throw err
+      }
+      try {
+        return await renameWithRetryAsync(part, file)
+      } catch (err) {
+        await fsp.unlink(file).catch(() => undefined)
+        throw err
+      }
     }
   }
 
@@ -165,7 +202,8 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
       filters: [format === 'json' ? { name: 'JSON', extensions: ['json'] } : { name: 'Markdown', extensions: ['md'] }],
     })
     if (picked.canceled || !picked.filePath) return { cancelled: true }
-    await writeFile(picked.filePath, format, { conversationId, title: place.title, provider: place.provider }, harnessName)
+    const to = await pickedFile(picked.filePath)
+    await writeFile(dirname(to.file), format, { conversationId, title: place.title, provider: place.provider }, harnessName, (part) => renameWithRetryAsync(part, to.file), to.mode)
     return { written: 1 }
   }
 
@@ -209,20 +247,9 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     let written = 0
     let failed = 0
     for (const c of list) {
-      // a name that is taken gets a number: the file is made by the open itself (wx), so none is written over, whoever made it and when
-      const stem = exportFileName(c.firstTs, c.title)
       try {
-        for (let n = 1; ; n++) {
-          const file = resolve(folder, n === 1 ? `${stem}.md` : `${stem} (${n}).md`)
-          if (!isInside(folder, file)) throw new Error('export file outside the folder') // the name is cleaned of every separator; this is the guard behind it
-          try {
-            await writeFile(file, 'markdown', { conversationId: c.conversationId, title: c.title }, harnessName, true)
-            written++
-            break
-          } catch (err) {
-            if (!isExists(err)) throw err
-          }
-        }
+        await writeFile(folder, 'markdown', { conversationId: c.conversationId, title: c.title }, harnessName, (part) => placeNew(part, folder, exportFileName(c.firstTs, c.title)))
+        written++
       } catch {
         // one that cannot be written (the worker, the drive) does not stop the rest; it is counted
         failed++

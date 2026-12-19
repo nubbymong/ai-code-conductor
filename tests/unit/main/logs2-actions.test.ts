@@ -3,7 +3,7 @@
 // main finds the files, the folder and the config from the index, and writes only where its own dialog says.
 // The worker is a fake that answers one macrotask later, as the forked process does; the folders are made up under this test's own temp dir.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, promises as fsPromises } from 'fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, chmodSync, statSync, symlinkSync, promises as fsPromises } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 import { IPC } from '../../../src/shared/ipc-channels'
@@ -345,6 +345,75 @@ describe('Export of one conversation', () => {
     fake.onRead = () => { if (++n === 2) throw new Error('worker gone') }
     await expect(invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'markdown' })).rejects.toThrow()
     expect(existsSync(join(dir, 'out.md'))).toBe(false)
+    expect(readdirSync(dir).sort()).toEqual(['project'])
+  })
+
+  // The file the save dialog answers with is one the user agreed to REPLACE with an export, never to lose to a failed one.
+  describe('over a file that is there', () => {
+    const old = () => join(dir, 'notes.md')
+    const ask = () => invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'markdown' })
+    beforeEach(() => { writeFileSync(old(), 'OLD TEXT'); chosen('notes.md') })
+    afterEach(() => { try { chmodSync(old(), 0o666) } catch { /* not there */ } })
+    const only = () => expect(readdirSync(dir).sort(), 'nothing else is left in the folder').toEqual(['notes.md', 'project'])
+
+    it('an export that finishes takes its place, and is the only file there', async () => {
+      expect(await ask()).toEqual({ written: 1 })
+      expect(readFileSync(old(), 'utf8').startsWith('# Add a login form')).toBe(true)
+      only()
+    })
+
+    it('it is untouched until then: the first read failing, a later one, the write and the place itself', async () => {
+      fake.rows.set(1, rowsOf(1300))
+      for (const failAt of [1, 2]) {
+        let n = 0
+        fake.onRead = () => { expect(readFileSync(old(), 'utf8'), 'while it is written').toBe('OLD TEXT'); if (++n === failAt) throw new Error('worker gone') }
+        await expect(ask()).rejects.toThrow('worker gone')
+        expect(readFileSync(old(), 'utf8'), `read ${failAt}`).toBe('OLD TEXT')
+        only()
+      }
+      fake.onRead = null
+      const spy = vi.spyOn(fsPromises, 'rename').mockRejectedValue(Object.assign(new Error('in use'), { code: 'EXDEV' }))
+      try { await expect(ask()).rejects.toThrow('in use') } finally { spy.mockRestore() }
+      expect(readFileSync(old(), 'utf8')).toBe('OLD TEXT')
+      only()
+    })
+
+    it('a place refused for a moment (a scanner holding the file) is asked again, and one refused for good fails with the old file as it was', async () => {
+      const real = fsPromises.rename
+      let n = 0
+      const spy = vi.spyOn(fsPromises, 'rename').mockImplementation(async (a, b) => { if (++n === 1) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return real.call(fsPromises, a, b) })
+      try {
+        expect(await ask()).toEqual({ written: 1 })
+        expect(n).toBe(2)
+        writeFileSync(old(), 'OLD TEXT')
+        spy.mockImplementation(async () => { n++; throw Object.assign(new Error('busy'), { code: 'EBUSY' }) })
+        await expect(ask()).rejects.toThrow('busy')
+      } finally { spy.mockRestore() }
+      expect(n, 'a bound on the tries').toBeLessThan(12)
+      expect(readFileSync(old(), 'utf8')).toBe('OLD TEXT')
+      only()
+    })
+
+    it.skipIf(process.getuid?.() === 0)('a read-only file is refused as it was (a rename would go over it on macOS and Linux), and nothing is read for it', async () => {
+      chmodSync(old(), 0o444)
+      await expect(ask()).rejects.toThrow()
+      expect(readFileSync(old(), 'utf8')).toBe('OLD TEXT')
+      expect(reads()).toEqual([])
+      only()
+    })
+
+    it.skipIf(process.platform === 'win32')('the new file has the mode of the one it replaces, and a link keeps leading to its file', async () => {
+      chmodSync(old(), 0o600)
+      expect(await ask()).toEqual({ written: 1 })
+      expect(statSync(old()).mode & 0o777).toBe(0o600)
+      const there = join(dir, 'project', 'real.md')
+      writeFileSync(there, 'OLD TEXT')
+      symlinkSync(there, join(dir, 'link.md'))
+      chosen('link.md')
+      expect(await ask()).toEqual({ written: 1 })
+      expect(readFileSync(there, 'utf8').startsWith('# ')).toBe(true)
+      expect(readdirSync(join(dir, 'project'))).toEqual(['real.md'])
+    })
   })
 
   it('a conversation that is not there is not exported', async () => {
@@ -474,6 +543,20 @@ describe('Export all', () => {
     expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length - 1, failed: 1 })
     expect(readdirSync(inside())).toHaveLength(TITLES.length - 1)
     expect(readdirSync(inside()).every((f) => readFileSync(join(inside(), f), 'utf8').startsWith('# '))).toBe(true)
+  })
+
+  it('no name is given to a file before it is whole, and one that cannot get its name leaves nothing', async () => {
+    const names: string[][] = []
+    fake.onRead = () => { names.push(readdirSync(inside()).filter((f) => f.endsWith('.md'))) }
+    const real = fsPromises.rename
+    const spy = vi.spyOn(fsPromises, 'rename').mockImplementation(async (a, b) => { if (String(b).endsWith('con.md')) throw Object.assign(new Error('no'), { code: 'EXDEV' }); return real.call(fsPromises, a, b) })
+    try {
+      expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length - 1, failed: 1 })
+    } finally { spy.mockRestore() }
+    expect(names[0], 'while the first is written').toEqual([])
+    expect(names.map((l) => l.length)).toEqual([0, 1, 2, 3, 3, 4, 5, 6])
+    expect(readdirSync(inside())).toHaveLength(TITLES.length - 1)
+    expect(readdirSync(inside()).every((f) => f.endsWith('.md') && readFileSync(join(inside(), f), 'utf8').startsWith('# '))).toBe(true)
   })
 
   it('one Export all at a time: a second while one runs is told so and starts nothing; the next after it is let in', async () => {
