@@ -483,7 +483,7 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
     /* no log to read: the quit's reading stands alone */
   }
   // What the will-quit hold did, at every close (app-end.ts quitHoldLines): that it ended because the terminals had, or at its bound, is in the run's log.
-  for (const line of quitHoldLines(quitLines.get(a.app)?.lines() ?? [], log)) console.warn(scrubEvidence(line, scrub))
+  for (const line of quitHoldLines(quitLines.get(a.app)?.lines() ?? null, log)) console.warn(scrubEvidence(line, scrub))
   // A close nothing ended (neither quit): where the teardown got to, once, so the next run names the step it stopped at.
   if (quit.how === 'no end') for (const line of noEndLines(log)) console.warn(line)
   // Remove ONLY the unique mkdtemp dir we created — never a parent/shared path.
@@ -548,11 +548,13 @@ const quitLines = new WeakMap<ElectronApplication, ReturnType<typeof lineKeeper>
 
 function keepQuitLines(app: ElectronApplication): void {
   try {
+    const stdout = app.process().stdout
+    if (!stdout) return // no output to read: no keeper, so the close says it was not read (a keeper never fed would read as a hold of none)
     const keeper = lineKeeper(QUIT_LINE)
-    app.process().stdout?.on('data', (b: Buffer) => keeper.add(b.toString('utf8')))
+    stdout.on('data', (b: Buffer) => keeper.add(b.toString('utf8')))
     quitLines.set(app, keeper)
   } catch {
-    /* no output to read: the close says the hold was none */
+    /* no output to read: the close says it was not read, never that the hold was none */
   }
 }
 
