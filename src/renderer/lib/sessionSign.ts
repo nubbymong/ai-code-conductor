@@ -108,8 +108,13 @@ export function readSign(tab: SignTab & { id: string }, opts: SignReadOptions = 
   const active = useActiveStore.getState()
   const moving = active.activeIds.has(tab.id)
   if (useTabLinkStore.getState().links[tab.id]) return signOf(tab, { lines: null, title: null, moving, subflow: false })
-  const lines = opts.lines !== undefined ? opts.lines : quietScreenRead(() => readSessionScreen(tab.id))
   const prev = opts.prev
-  if ((!lines || lines.length === 0) && prev?.kind === 'live' && prev.screen) return prev
-  return signOf(tab, { lines, title: readSessionTitle(tab.id), moving, subflow: active.subflowIds.has(tab.id) })
+  // The screen and the title are read in ONE quiet scope: the terminal's title reader asks for a screen read too
+  // (components/TerminalView.tsx), so a title read outside it wrote a hidden tab's queued output and opened its live
+  // window, which kept every hidden agent tab from batching while the dialog was open.
+  return quietScreenRead(() => {
+    const lines = opts.lines !== undefined ? opts.lines : readSessionScreen(tab.id)
+    if ((!lines || lines.length === 0) && prev?.kind === 'live' && prev.screen) return prev
+    return signOf(tab, { lines, title: readSessionTitle(tab.id), moving, subflow: active.subflowIds.has(tab.id) })
+  })
 }
