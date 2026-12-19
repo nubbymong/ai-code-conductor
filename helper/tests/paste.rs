@@ -1228,10 +1228,15 @@ mod mac {
         // The writer sleeps 1.5 s: the link is cut while it is seen alive.
         let writer = the_writer_of(a.0.pid);
         drop(app_a);
+        let cut = Instant::now();
         assert!(is_busy(&mut app_b, "paste-1.png"), "the turn was free under a writer that was still alive");
         // Then B's own, once A's writer has gone; the pasteboard ends with B's.
+        // The app never got file.stored, so it will press no key and send no
+        // file.done: the turn is not kept for TURN_AFTER_STORED after the
+        // writer, it ends when the writer has gone (the answer could not be written).
         let png_b = picture(2_000);
-        b_gets_the_turn(&mut app_b, Instant::now(), "paste-1.png", &png_b);
+        let waited = b_gets_the_turn(&mut app_b, cut, "paste-1.png", &png_b);
+        assert!(waited < picture::TURN_AFTER_STORED - Duration::from_secs(1), "the turn was kept {waited:?} after the link was cut, a whole turn after the writer");
         assert!(!pids::alive(writer), "B was given the turn while A's writer was alive");
         assert!(pasteboard_is("public.png", &png_b, WAIT));
         assert_eq!(pasteboard("public.png").as_deref(), Some(&png_b[..]), "a late writer replaced the newer picture");
