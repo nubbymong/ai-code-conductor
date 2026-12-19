@@ -25,13 +25,21 @@ The ways out were:
 - **Go back to 44.** 2.1.2, the stable release, runs on 44.5.1. The risk is the other one: a newer
   Chromium has written the user's data folder, and an older one has to open it.
 
+The choice was made on those numbers. The proof run on the finished change then showed that 44 is not free
+of the fault: with no test tool attached, 1 of 3,228 starts of 44.13.3 gave such a window, with the same
+readings as on 45 (the browser process sends the input, the page gets none, only a reload frees it). In the
+loop that tells the builds apart it was 45.6.1 24 of 2,428 and 44.13.3 0 of 2,428. All starts of 44.13.3 on
+Windows x64 together: 1 of 7,159.
+
 ## Decision
 
 1. **The app runs on Electron 44.13.3, one exact version.** package.json holds no range, so nothing
    but a commit can move it.
 2. **No Electron 45 is taken.** tests/unit/meta/dependency-floors.test.ts refuses the major in
    package.json and in the lockfile, and Dependabot ignores 45.x. 46 and later are proposed as before.
-3. **The app gets no check for a window without input.** The cause is taken out instead of covered.
+3. **The app gets no check for a window without input in this change.** That was decided while 44 had shown
+   none. 44 makes the fault far rarer and does not take it out, so whether the app should look for such a
+   window is open again, and is not decided here. Until then the known issues name the way out.
 4. **What was written for 45 stays**, because 46 needs it and 44 is not changed by it: the Buffer
    given to the previous Snap's page, and the trace reader that takes both formats.
 5. **A press that only works through the page's own code fails the end-to-end checks.** They used to
@@ -39,10 +47,15 @@ The ways out were:
    the test then fails (tests/e2e/helpers/launch-stall.ts, `clickKept`).
 
 A move to 46 is made by showing the same two things again: the rate of windows without input over at
-least 1,500 starts of each build on the same runners, and a data folder opened both ways.
+least 1,500 starts of each build on the same runners, and a data folder opened both ways. A rate as low
+as 44's needs several thousand starts to be seen at all.
 
 ## Consequences
 
+- A user can still meet a window without input, on Windows, about once in some thousands of starts instead of
+  a few times in a thousand. 2.1.2, on 44.5.1, was not measured.
+- The end-to-end checks that now fail on it can, very rarely, go red for this cause and no other. Their
+  message names it.
 - A data folder of beta.33 to beta.39 opens on 44.13.3 with everything in it, on Windows, macOS and
   Linux, and opens on 45 again afterwards (the fragment has the table). No migration is needed.
 - 44.13.3 is past every Electron advisory the move to 45 closed, and every one Electron has published
