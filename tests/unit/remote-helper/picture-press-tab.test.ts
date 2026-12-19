@@ -107,6 +107,49 @@ describe('the key goes through the press of the picture just stored', () => {
   })
 })
 
+// Review of stage 2, finding 4(c): the rule "the same connection, attached, and the program not ended" (HelperPty's
+// `current`) had no test of its own. A program that has ended is not a session to paste into, though its connection is
+// still open for the few moments the holder takes to hear the app end it (and for as long as a slow link keeps a pong).
+describe('the program has ended: the key is not written, though the connection is still open', () => {
+  it('a press made once the exit is seen says the link changed, and writes nothing', async () => {
+    const t = tab('press-exited', NEW)
+    await until('attached', () => t.holder.attached !== null)
+    const stored = await t.pty.putPicture(PNG, 'png')
+    // The press is made inside the exit event itself: the app has seen the program end, and has not yet closed the connection.
+    let said: Promise<string> | undefined
+    t.pty.onExit(() => { said = stored.press.press(KEY) })
+    t.holder.exitChild(0)
+    await until('the exit', () => said !== undefined)
+    await expect(said).resolves.toBe('link-changed')
+    await tick(80)
+    expect(typed(t.holder)).toEqual([])
+    t.pty.kill()
+    await t.pty.ended
+  })
+
+  it('a key waiting behind a ping when the program ends is not written when the pong comes', async () => {
+    const t = tab('press-exited-waiting', NEW)
+    await until('attached', () => t.holder.attached !== null)
+    const stored = await t.pty.putPicture(PNG, 'png')
+    // A window of typed input whose ping is left unanswered; the key waits behind it.
+    t.holder.answerPing = false
+    for (let i = 0; i < 16; i++) t.pty.write('a')
+    await until('the ping', () => t.holder.requests.some((m) => m.t === 'ping'))
+    const said = stored.press.press(KEY)
+    await tick(40)
+    // The program ends, and in the same breath the pong arrives: the app reads the exit first, then the pong that would let the key out.
+    const ping = t.holder.requests.filter((m) => m.t === 'ping').at(-1)!
+    const link = t.holder.attached!
+    link.sendJson({ t: 'term.exit', code: 0 })
+    link.sendJson({ t: 'pong', re: ping.id })
+    await expect(said).resolves.toBe('link-changed')
+    await tick(80)
+    expect(typed(t.holder)).toEqual([])
+    t.pty.kill()
+    await t.pty.ended
+  })
+})
+
 describe('file.done: from the connection that sent the picture, to a holder that offers picture', () => {
   it('goes once, naming the put', async () => {
     const t = tab('done-new', NEW)
