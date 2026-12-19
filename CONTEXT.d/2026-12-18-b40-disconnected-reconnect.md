@@ -29,7 +29,8 @@ States of a kept far tab after a loss, before and after:
 | Gave up, session kept | main's "...: Restart attaches to it again, and the Machines page lists it, with End." line, `[Process exited with code -1]`, no toast; both pills, Restart refused | Disconnected toast with Reconnect; link off; Reconnect raised and live, Restart held; main's line "...: Reconnect attaches to it again, and the Machines page lists it, with End." and nothing after it |
 | Gave up, holder gone (machine answered) | "Restart starts a new session" line, exit line; Restart refused | same lines (no link lost, `back` not `gaveup`); Restart now starts the tab again |
 | Not kept (away or clock) tab | exit line; Restart refused | exit line; Restart now starts the tab again |
-| Reconnect while the machine is still down | main said `gaveup`, then "[This tab could not start through the session helper on <host>: <why>. Press Check on the Machines page, then Restart; a session it keeps there is listed on that page, with End.]", then `[Process exited with code 1]`; no toast | Disconnected again, Reconnect live; the same note ending "then Reconnect; a session it keeps there is listed on that page, with End.]" and no exit line |
+| Reconnect while the machine is still down | main said `gaveup`, then "[This tab could not start through the session helper on <host>: <why>. Press Check on the Machines page, then Restart; a session it keeps there is listed on that page, with End.]", then `[Process exited with code 1]`; no toast | Disconnected again, Reconnect live; the same note ending "then Reconnect; a session it keeps there is listed on that page, with End.]" and no exit line. A tab tied to an account ends on its account's note instead, which names Reconnect too (it still said Restart when this lane was merged: After the merge check, below) |
+| Reconnect, and the machine answers but refuses the start | the generic note said "then Restart" | no link is lost (`back`), so Restart and Reconnect both take a press; a note that names a control says Restart |
 | Disconnected, its partner terminal restarted | (toast raised on the whole run) the toast went, the tab stayed off | the toast stays; only a restart of the tab's own session, or a press, ends it |
 | Tab on this computer held by the helper | already Disconnected | unchanged, but its toast also stays through a partner's restart |
 
@@ -159,6 +160,9 @@ reports 811 and 813):
   - TerminalView, Disconnected of a terminal lost again: its run (session run for the tab's own terminal,
     whole run for a partner terminal), the Reconnect press, or Dismiss.
   - heldLink.ts and keptLink.ts: the session run, the words `up`, `none`, `back`, `retrying`, or a press.
+  - routeStateToast.ts, a tab that started nothing (Needs helper, Update ssh and the rest; written
+    `ms: started ? LAUNCH_NOTE_MS : null`, so a search for `ms: null` missed it): the tab's whole run, a newer
+    start note of the same terminal, or its action's press. Nothing to fix.
   - useSandboxNotice.ts: its effect's cleanup resolves it when the state changes or the tab unmounts; a
     restart clears the state.
   - restartRun.ts, Updating and Update failed: the run, replaced by the same giver; Update failed has Retry,
@@ -188,8 +192,48 @@ Surfaces, for the carries: `src/renderer/changelog.ts` (the Not restarted line, 
 the Mac paste line and warning; `CHANGELOG.md` regenerated), `src/shared/app-knowledge.ts` (the 806 entry; the
 Mac paste entry names the notice), no tip, no tour or card change, no README change.
 
-SSH statusline gate: not touched. The files changed are `remote-helper/session.ts` (two sentences and
-comments), `remote-helper/signals.ts` and `session-signals/helper-status.ts` (comments), and renderer files.
+After the merge check (its MAJOR): a kept tab tied to an account still said "then Restart" while Restart was held.
+
+- `RemoteDriver.direct()` returns the account's own note before it reaches the sentence round 2 corrected. With no answer
+  from the machine `gaveup` is said, so Restart is held back, and the note said Restart in three texts: the machine's
+  accounts could not be read; the account needs attention on this computer (stopped or archived); and this computer's own
+  accounts could not be read either.
+- One rule now: `RemoteDriver.press(answered)` is Reconnect for a tab its machine keeps whose start got no answer, else
+  Restart. `answered` is the value the start's error carries to `HelperPty.fallBack`, which says `back` or `gaveup` with it
+  and hands it to `direct(answered)`. The account refusals take the word (`NotePress`) and name none of their own. So a kept
+  tab whose machine answered reads Restart in the generic note too, where it read Reconnect; both take a press there.
+- Red first (link-retry-start-words.test.ts reads the word and the note together; host-accounts-codex.test.ts, the archived
+  account): 5 failed and 43 passed, then 48 passed. A tab that is not kept, and an answered account refusal, read as they did.
+  Five mutants (the rule without `answered`, the rule without the keeping, each account note with its own word, `answered` not
+  handed on) each turned a test red.
+
+Every text that can reach a kept tab between `gaveup` and its next attach, read in the code. Held means Restart is held back
+and Reconnect is the one live control; live means both take a press.
+
+| Text | Names | Why it is right |
+|---|---|---|
+| The link stayed down, or another connection took the tab (`session.ts` onExit) | Reconnect | `gaveup`: held |
+| No helper holds the session any more (the same place) | Restart | the machine answered, `back`: live |
+| A start that failed, the generic note (`direct()`) | by `press` | Reconnect while held, Restart once the machine answered |
+| The three account notes above | by `press` | the same value, the same rule |
+| The other account refusals (not signed in there, another account, another install's folder, an account not held here) | neither | they name their own steps; the machine answered them |
+| A route refusal of a kept tab (`route.ts` MARKED_STEP: Check, then Restart; End it on the Machines page; close this tab) | Restart or neither | it is a start that says no link word, and its note ends the tab's re-attaching: live |
+| A start refused or not confirmed in the window (a provider that is off, a copy of a running config, a launch not confirmed) | Restart | nothing started, so the link is cleared: live |
+| Disconnected, its toast, and the title bar's Unreachable | Reconnect | the live control |
+| Update failed, the helper update's toast | neither | its action is Retry; nothing is written in the terminal |
+| Not restarted, its hover "Use Restart." | Restart | only for a press on a tab that runs; Disconnected takes its place, as a tab holds one such notice |
+| After Adopt: "Restart the tab to start it there" | Restart | follows a refusal the machine answered: live |
+| The paste refusals that say "then Restart this tab" (an older helper there) | Restart | only while the tab is attached; a Disconnected tab has no open terminal to paste into |
+
+Not on a kept tab: an anchored tab's "Restart starts it again", a container's notes, a sign-in tab's, the notes of a terminal
+this computer's helper lost, and the toasts of `routeStateToast.ts` (a kept tab says its step instead). The plain shell a
+failed command leaves ("or Restart it to try again") is the tab's own output while it is attached.
+
+SSH statusline gate: not touched. The files changed are `remote-helper/session.ts` (the sentences and comments of the lane;
+for issue 813 the reason `HOST_CLIPBOARD_MAC` and a condition in the `pasteNotAvailable` getter; after the merge check the rule
+`press`), `remote-helper/host-accounts.ts` and `session-helper/helper-pty.ts` (that rule's word and value handed on),
+`remote-helper/signals.ts` and `session-signals/helper-status.ts` (comments), `src/shared/app-knowledge.ts` (the far-tab
+Reconnect sentence, the 806 entry, the Mac paste entry), and renderer files.
 None is `pty-manager.ts`, `ssh-shim.ts`, `ui-detection.ts`, `ssh-tmux*.ts`, `ansi-strip.ts` or
 `statusline-watcher.ts`, so no live SSH matrix is needed. No IPC, preload, argv, credential, updater or
 webPreferences change, so ADR-009's path table is not triggered.
