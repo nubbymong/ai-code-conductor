@@ -230,6 +230,24 @@ impl Delivery {
     }
 }
 
+/// The answer for the end of the writer, from its exit code (`None` when a
+/// signal ended it): a success, a picture that is not its type, or no
+/// pasteboard for the account, as the writer says; anything else is `io` with
+/// the fixed text of its code. `desktop_now` looks the pasteboard service up
+/// again; this version does not ask it.
+pub fn delivery_for(code: Option<i32>, _desktop_now: impl FnOnce() -> bool) -> Result<(), Delivery> {
+    let text = match code {
+        Some(c) if c == i32::from(EXIT_PUT) => return Ok(()),
+        Some(c) if c == i32::from(EXIT_NOT_ITS_TYPE) => return Err(Delivery::WrongType),
+        Some(c) if c == i32::from(EXIT_NO_PASTEBOARD) => return Err(Delivery::SignedOut),
+        Some(c) if c == i32::from(EXIT_HOLDER_GONE) => "the clipboard mode found its holder gone",
+        Some(c) if c == i32::from(EXIT_NO_APPKIT) => "the clipboard mode could not load the system's pasteboard code",
+        Some(c) if c == i32::from(EXIT_REFUSED) => "the pasteboard refused the picture",
+        _ => "the clipboard mode did not put the picture",
+    };
+    Err(Delivery::Failed(text))
+}
+
 /// What a named upload does once its file is in place, for the system's own
 /// way: Windows puts the file on the clipboard of its window station through
 /// `hostclip` when its first bytes begin as its type; Linux does nothing,
@@ -770,15 +788,7 @@ mod mac {
             }
             std::thread::sleep(Duration::from_millis(5));
         };
-        match code {
-            Some(0) => Ok(()),
-            Some(c) if c == i32::from(EXIT_NO_PASTEBOARD) => Err(Delivery::SignedOut),
-            Some(c) if c == i32::from(EXIT_NOT_ITS_TYPE) => Err(Delivery::WrongType),
-            Some(c) if c == i32::from(EXIT_HOLDER_GONE) => Err(Delivery::Failed("the clipboard mode found its holder gone")),
-            Some(c) if c == i32::from(EXIT_NO_APPKIT) => Err(Delivery::Failed("the clipboard mode could not load the system's pasteboard code")),
-            Some(c) if c == i32::from(EXIT_REFUSED) => Err(Delivery::Failed("the pasteboard refused the picture")),
-            _ => Err(Delivery::Failed("the clipboard mode did not put the picture")),
-        }
+        super::delivery_for(code, pasteboard_answers)
     }
 
     /// The Objective-C runtime and AppKit, loaded by their full system paths,
@@ -1031,6 +1041,47 @@ mod tests {
         assert_eq!(Delivery::WrongType.refusal(None).code, CODE_WRONG_TYPE);
         let r = Delivery::Failed("a fixed text").refusal(Some(8));
         assert_eq!((r.code, r.text.as_str()), (CODE_IO, "a fixed text"));
+    }
+
+    #[test]
+    fn a_success_a_wrong_type_and_no_pasteboard_are_what_the_writer_says_and_ask_nothing() {
+        let asked = std::cell::Cell::new(0u32);
+        let look = || {
+            asked.set(asked.get() + 1);
+            false
+        };
+        assert_eq!(delivery_for(Some(i32::from(EXIT_PUT)), &look), Ok(()));
+        assert_eq!(delivery_for(Some(i32::from(EXIT_NOT_ITS_TYPE)), &look), Err(Delivery::WrongType));
+        assert_eq!(delivery_for(Some(i32::from(EXIT_NO_PASTEBOARD)), &look), Err(Delivery::SignedOut));
+        assert_eq!(asked.get(), 0, "the service was looked up again for an end that says what it is");
+    }
+
+    #[test]
+    fn any_other_end_is_read_again_signed_out_when_nobody_is_signed_in_any_more_else_io_with_its_fixed_text() {
+        let texts = [
+            (Some(i32::from(EXIT_FILE)), "the clipboard mode did not put the picture"),
+            (Some(i32::from(EXIT_NO_APPKIT)), "the clipboard mode could not load the system's pasteboard code"),
+            (Some(i32::from(EXIT_HOLDER_GONE)), "the clipboard mode found its holder gone"),
+            (Some(i32::from(EXIT_REFUSED)), "the pasteboard refused the picture"),
+            (Some(1), "the clipboard mode did not put the picture"),
+            (None, "the clipboard mode did not put the picture"),
+        ];
+        for (code, text) in texts {
+            let asked = std::cell::Cell::new(0u32);
+            let gone = || {
+                asked.set(asked.get() + 1);
+                false
+            };
+            assert_eq!(delivery_for(code, &gone), Err(Delivery::SignedOut), "{code:?}: the service was gone");
+            assert_eq!(asked.get(), 1, "{code:?}: the look-up was made {} times", asked.get());
+            let asked = std::cell::Cell::new(0u32);
+            let there = || {
+                asked.set(asked.get() + 1);
+                true
+            };
+            assert_eq!(delivery_for(code, &there), Err(Delivery::Failed(text)), "{code:?}");
+            assert_eq!(asked.get(), 1, "{code:?}: the look-up was made {} times", asked.get());
+        }
     }
 
     #[test]
