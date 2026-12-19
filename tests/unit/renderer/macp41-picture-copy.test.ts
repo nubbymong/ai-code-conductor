@@ -52,6 +52,18 @@ describe('the 2.1.3-beta.41 changelog entry for a picture into a tab on another 
     expect(l).toMatch(/Claude Code and Codex/)
   })
 
+  // Review of stage 2, finding 2: the line said an older holder's tab says the same words "on every system". A kept
+  // Linux holder that offers `wayland` (since beta.25) and a kept Windows holder that offers `clipboard` (since
+  // beta.30) paste as before, by design section 5, and an older Windows holder keeps its own words ("update
+  // helper"). In practice the new words reach a Mac tab kept from before the update, and the line says so.
+  it('says the new words reach a Mac tab kept from before the update, and that Linux and Windows tabs go on as before', () => {
+    const l = lines.find((x) => x.startsWith('A tab on a Mac that was kept running from before this update'))!
+    expect(l).toBeTruthy()
+    expect(l).toMatch(/Image paste not available here, with restart tab under it/)
+    expect(l).toMatch(/Tabs kept on Linux and Windows machines go on taking pictures as before/)
+    expect(lines.join('\n')).not.toMatch(/same words on every system/)
+  })
+
   it('uses no em dash and names no machine, address or user', () => {
     for (const l of [...lines, ...warnings, entry.highlights ?? '']) {
       expect(l).not.toContain('\u2014')
