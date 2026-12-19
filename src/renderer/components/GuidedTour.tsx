@@ -96,7 +96,7 @@ const STEPS: TourStep[] = [
     // steps on the left rail first, then the title bar, then the hand-off.
     selector: '[data-tour="statuses"]',
     title: 'Statuses fold into one button',
-    body: (only) => `The app's own status and ${assistantsInUse(only)}'s sit behind this button. Anything that needs you slides out beside it, and goes back when it clears. Open it to pin a group to the bar.`,
+    body: (only) => `The app's own status and ${assistantsInUse(only)}'s are behind this button. Open it to pin a group to the bar. A group you have not pinned slides out beside the button only when it has news, and goes back when that clears.`,
   },
   {
     selector: null,

@@ -153,6 +153,11 @@ describe('the tips, the cards and the Feature Guide', () => {
   it('the Machines card does not show the old Machines page', () => {
     expect(trainingSteps.find((s) => s.id === 'machines')!.screenshotFilename).not.toBe('step-machines.jpg')
   })
+
+  // 2.1.3-beta.40: its picture showed the page before the conversations list ("0 slots indexed", "Clear all").
+  it('the Logs card does not show the old Logs page', () => {
+    expect(trainingSteps.find((s) => s.id === 'logs')!.screenshotFilename).not.toBe('step-logs.jpg')
+  })
 })
 
 describe('the Machines and Accounts pages as merged, in the tips, the cards and the Feature Guide', () => {

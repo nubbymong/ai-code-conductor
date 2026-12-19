@@ -259,6 +259,10 @@ const SECTIONS_213: WhatsNewSection[] = [
       // 2.1.3-beta.39 (the release sweep before the cut), worded from the changelog highlights.
       { since: '2.1.3-beta.39', upgradeOnly: true, title: 'Orchestration preview.', desc: 'The first page on the rail walks an orchestrated project in eight chapters, drawn from sample data.' },
       { since: '2.1.3-beta.39', upgradeOnly: true, title: 'Logs open at once.', desc: 'A long conversation opens on its newest page, and unsupported entry rows are gone.' },
+      // 2.1.3-beta.40 (the release sweep before the cut), worded from the changelog highlights.
+      { since: '2.1.3-beta.40', upgradeOnly: true, title: 'One Statuses button.', desc: 'The title bar\'s statuses fold into one button; a part slides out beside it only for news.' },
+      { since: '2.1.3-beta.40', upgradeOnly: true, title: 'One page tab.', desc: 'A page from the left rail opens in one tab at the right of the strip; right-click it for Pin tab.' },
+      { since: '2.1.3-beta.40', upgradeOnly: true, title: 'Logs by conversation.', desc: 'Logs lists your conversations, each one to read, search, resume in a tab or export.' },
     ],
   },
   // 2.1.3-beta.33 (the VM review of the candidate, finding 1): the release's
@@ -305,6 +309,8 @@ const SECTIONS_213: WhatsNewSection[] = [
       // 2.1.3-beta.39 (the release sweep before the cut), worded from the changelog highlights.
       { since: '2.1.3-beta.39', upgradeOnly: true, title: 'One config editor.', desc: 'New config and Edit config open one editor; pick the machine and type none of its address.' },
       { since: '2.1.3-beta.39', upgradeOnly: true, title: 'Containers on the helper.', desc: 'A tab in a container runs through the session helper, and each machine keeps its containers.' },
+      // 2.1.3-beta.40 (the release sweep before the cut), worded from the changelog highlights.
+      { since: '2.1.3-beta.40', upgradeOnly: true, title: 'A list before you close.', desc: 'Closing or updating lists each session still working, with Tell session and Go to tab.' },
     ],
   },
 ]

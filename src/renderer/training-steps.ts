@@ -76,6 +76,7 @@ export const trainingSteps: TrainingStep[] = [
       '**Terminal only over SSH** is a terminal and nothing more: an **After connecting** command runs first, in the machine\'s login shell, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
       '**Multi spawn**, in the config\'s **Session behaviour** group, decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
       '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation, on this computer or on a machine; every press asks first, with **Tell session** for a busy one, and a tab its machine keeps has **Reconnect** beside it',
+      'Closing or updating the app lists each session it would end that is still working, with **Tell session** (asks it to stop and write a resume prompt) and **Go to tab**',
       'After an update where you chose **Keep running**, a notice at the top right of the tabs says what came back; **Start the rest** starts every tab still waiting. The tab\'s name is the session\'s name: **/rename** in Claude Code renames the tab',
     ],
     howToTrigger: [
@@ -103,6 +104,7 @@ export const trainingSteps: TrainingStep[] = [
         '**Terminal only over SSH** is a terminal and nothing more: an **After connecting** command runs first, in the machine\'s login shell, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
         '**Multi spawn**, in the config\'s **Session behaviour** group, decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
         '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation; every press asks first, with **Tell session** for a busy one',
+        'Closing or updating the app lists each session it would end that is still working, with **Tell session** and **Go to tab**',
         'After an update where you chose **Keep running**, a notice at the top right of the tabs says what came back; **Start the rest** starts every tab still waiting',
       ],
       bullets: [
@@ -216,7 +218,7 @@ export const trainingSteps: TrainingStep[] = [
     highlights: [
       'Cards in two columns, each with one pie of its week and the share used beside it (a red **5h** mark beside it only while the 5-hour window is used up and the week is not), the hours to its reset as one number (**Resets 100 h**) and its sign-in, with a **sign in** button when that sign-in has ended',
       'Three groups: **In use** (a session is open on the account now, here or over SSH), **Available** (free to start on) and **Not usable now** (out of a limit until a time, to sign in again, or inactive). In each, accounts are in the order of their week; the 5-hour window counts only while it is used up and the week is not',
-      '**Availability** (with **Hide in use**), **All** and your own saved views choose what is listed; **New view** builds one from rules such as **Weekly left**, **Throwaway** or **Expires within**',
+      '**Availability** (with **Hide in use**), **All** and your own saved views choose what is listed, and while you have accounts of both, the chips **Claude** and **Codex** list one assistant\'s; **New view** builds one from rules such as **Weekly left**, **Throwaway** or **Expires within**',
       'Click a card for its **details** in the right bar: its name and colour, the **Active** switch, its usage, how it signs in, with **Sign in again** or **Check sign-in**, its claude.ai or chatgpt.com sign-in, the **Machines** it is signed in on, the tabs **Running** on it, and **Throwaway**; the details\' menu (the three dots) holds the rest',
       'Most sign-in links open in a **private window** of your default browser: a Claude account\'s own link from a sign-in tab on another machine opens in that account\'s window in the app (when this computer holds the account and it does not sign in with SSO), and a Codex browser sign-in on Windows and macOS opens your normal browser; where no private window could open, the tab or dialog says **Normal window**, with the reason on hover',
       '**Machines**: how many machines the account is signed in on (**2 signed in**), each with **Open**. Its menu signs the account in on a machine (**Sign in on** the machine). **Adopt** makes an account\'s folder on another machine this computer\'s own again, where that folder carries the mark of an earlier install on this computer (**Earlier install**); use it only when the folder is yours, and the app asks first',
@@ -849,7 +851,7 @@ export const trainingSteps: TrainingStep[] = [
       'Resume opens a tab on the config the conversation last ran on, and says beside itself why it is off when it cannot; Export saves it as Markdown or JSON, or copies it as text',
       'Its head says where it ran, and lists the tools it ran and the files its edits touched',
       'Full-text search across all conversations; its matches stay in the list, and a click opens one at that turn',
-      'Per-session Conversation tab that live-follows the running session while it is on screen',
+      'Logs in a session\'s command bar opens that session\'s conversation beside its terminal, and follows it live while it is on screen',
       "Deleting an index never touches your conversations -- those stay in ~/.claude/projects, and in each Codex account's sessions folder",
       'Logging, in Settings, General, Logs, or in a config, turns indexing off at once (an Index row there leaves one assistant out; Index subagents leaves out a conversation\'s subagents); what a session writes while it is off is never indexed, Claude or Codex',
       'Keep for, in the same group, removes conversations older than 1 year, 90 days or 30 days from the index, after a dialog with Export first; the page\'s More has Logging settings, and Delete all is there and in that group (with Logging off, the group keeps Size and Delete all)',
@@ -867,9 +869,11 @@ export const trainingSteps: TrainingStep[] = [
       "**Chat-transcript viewer** -- Claude's and Codex's own transcripts, rendered as readable chat",
       '**Grouped** by Recent, Projects, Machines, Accounts or Dates; conversations live in ~/.claude/projects and each Codex account\'s sessions folder',
       '**Full-text search** across all conversations; jump straight to the matching turn',
-      '**Outline** beside the open conversation, plus a per-session **Conversation** tab',
+      '**Outline** beside the open conversation, and **Logs** in each session\'s command bar',
     ],
-    screenshotFilename: 'step-logs.jpg',
+    // 2.1.3-beta.40 sweep: step-logs.jpg showed the page before the conversations list, and it is gone. The shell shot
+    // stands in until a shot of the new page with no account, no assistant's mark and no version in it.
+    screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
     id: 'settings',
