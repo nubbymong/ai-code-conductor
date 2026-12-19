@@ -12,7 +12,7 @@
  *   - no error carries a path.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readdirSync, symlinkSync } from 'fs'
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readdirSync } from 'fs'
 import { lstat as realLstat, realpath as realRealpath, unlink as realUnlink } from 'fs/promises'
 import { basename, join } from 'path'
 import { tmpdir } from 'os'
@@ -235,11 +235,12 @@ describe('closed-index: Size and Delete all with no log service (LOGSDEL40)', ()
     expect((await deleteClosedIndex(join(home, 'notes', DB), deps())).removed).toEqual([DB])
   })
 
+  // (The same with REAL links is in closed-index-links.test.ts, which plants them and so runs in CI only: here the real path is what the test says it is.)
   describe('the folder is compared by its real path', () => {
-    const refusedBoth = async (p: string): Promise<void> => {
+    const refusedBoth = async (p: string, d = deps()): Promise<void> => {
       const before = readdirSync(inClaude).sort()
-      await expect(closedIndexBytes(p, deps())).rejects.toMatchObject({ reason: 'refused' })
-      await expect(deleteClosedIndex(p, deps())).rejects.toMatchObject({ reason: 'refused' })
+      await expect(closedIndexBytes(p, d)).rejects.toMatchObject({ reason: 'refused' })
+      await expect(deleteClosedIndex(p, d)).rejects.toMatchObject({ reason: 'refused' })
       expect(readdirSync(inClaude).sort()).toEqual(before)
     }
     let inClaude: string
@@ -249,19 +250,18 @@ describe('closed-index: Size and Delete all with no log service (LOGSDEL40)', ()
       bytes(join(inClaude, DB), 10)
     })
 
-    it('reached through a folder above it that is a link, it is still the one under <home>/.claude', async () => {
-      symlinkSync(home, join(root, 'alias'), 'junction')
-      await refusedBoth(join(root, 'alias', '.claude', 'data', DB))
+    it('one whose real path is under <home>/.claude is refused, whatever folder it is reached through', async () => {
+      const alias = join(root, 'alias')
+      const at = (p: string): string => p.replace(alias, home)
+      await refusedBoth(join(alias, '.claude', 'data', DB), deps({ lstat: ((p: string) => realLstat(at(p))) as never, realpath: async (p) => at(p) }))
     })
 
-    it('and so is one whose own <home>/.claude is a link to another place', async () => {
-      rmSync(join(home, '.claude'), { recursive: true })
-      const other = join(root, 'dotfiles')
-      inClaude = join(other, 'data')
+    it('and so is one in the place <home>/.claude really is', async () => {
+      const claude = join(home, '.claude')
+      inClaude = join(root, 'dotfiles', 'data')
       mkdirSync(inClaude, { recursive: true })
       bytes(join(inClaude, DB), 10)
-      symlinkSync(other, join(home, '.claude'), 'junction')
-      await refusedBoth(join(inClaude, DB))
+      await refusedBoth(join(inClaude, DB), deps({ realpath: async (p) => p.replace(claude, join(root, 'dotfiles')) }))
     })
 
     it.skipIf(process.platform !== 'win32')('on Windows the other spellings of a path are read as the path they name', async () => {

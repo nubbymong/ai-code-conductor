@@ -3,7 +3,7 @@
 // main finds the files, the folder and the config from the index, and writes only where its own dialog says.
 // The worker is a fake that answers one macrotask later, as the forked process does; the folders are made up under this test's own temp dir.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, chmodSync, statSync, symlinkSync, promises as fsPromises } from 'fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, chmodSync, statSync, promises as fsPromises } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 import { IPC } from '../../../src/shared/ipc-channels'
@@ -402,17 +402,11 @@ describe('Export of one conversation', () => {
       only()
     })
 
-    it.skipIf(process.platform === 'win32')('the new file has the mode of the one it replaces, and a link keeps leading to its file', async () => {
+    // (A file picked that is a link: logs2-actions-links.test.ts, which plants one and so runs in CI only.)
+    it.skipIf(process.platform === 'win32')('the new file has the mode of the one it replaces', async () => {
       chmodSync(old(), 0o600)
       expect(await ask()).toEqual({ written: 1 })
       expect(statSync(old()).mode & 0o777).toBe(0o600)
-      const there = join(dir, 'project', 'real.md')
-      writeFileSync(there, 'OLD TEXT')
-      symlinkSync(there, join(dir, 'link.md'))
-      chosen('link.md')
-      expect(await ask()).toEqual({ written: 1 })
-      expect(readFileSync(there, 'utf8').startsWith('# ')).toBe(true)
-      expect(readdirSync(join(dir, 'project'))).toEqual(['real.md'])
     })
   })
 
@@ -665,10 +659,11 @@ describe('Open project folder', () => {
       }
     })
 
-    it('one reached by a link under another name is shown too', async () => {
-      mkdirSync(join(dir, 'Thing.app'))
-      symlinkSync(join(dir, 'Thing.app'), join(dir, 'innocent'), 'junction')
-      expect(await open(join(dir, 'innocent'))).toEqual({ opened: true })
+    // (With a REAL link: logs2-actions-links.test.ts, which runs in CI only.)
+    it('one whose real name has an extension is shown too, whatever name it is reached by', async () => {
+      mkdirSync(join(dir, 'innocent'))
+      const spy = vi.spyOn(fsPromises, 'realpath').mockResolvedValue(join(dir, 'Thing.app'))
+      try { expect(await open(join(dir, 'innocent'))).toEqual({ opened: true }) } finally { spy.mockRestore() }
       expect(ui.shell.openPath).not.toHaveBeenCalled()
       expect(ui.shell.showItemInFolder).toHaveBeenCalledTimes(1)
     })
