@@ -130,6 +130,13 @@ describe('props spread onto an element, and the disclosure toggle', () => {
     expect(lines('const common = { className: \'x\' }\nconst A = () => {\n  const common = { onClick: go }\n  return <div {...common} />\n}')).toEqual([4])
   })
 
+  it('a method is a scope of its own, and what it returns is its own: two methods hold two consts, and a returned object\'s method is not the function\'s return', () => {
+    expect(lines('class A {\n  one() {\n    const common = { onClick: go }\n    return <div {...common} />\n  }\n  two() {\n    const common = { className: \'x\' }\n    return <div {...common} />\n  }\n}')).toEqual([4])
+    expect(lines('const o = {\n  one() {\n    const common = { onClick: go }\n    return <div {...common} />\n  },\n  two() {\n    const common = { className: \'x\' }\n    return <div {...common} />\n  },\n}')).toEqual([4])
+    expect(sites(`function handlers(x) {\n  return { className: 'a', render() { return { onClick: x } } }\n}\nconst A = () => <div {...handlers(go)} />`)).toEqual([])
+    expect(only(`function handlers(x) {\n  return { render() { return { className: 'a' } }, onClick: x }\n}\nconst A = () => <div {...handlers(go)} />`).kinds).toEqual(['action'])
+  })
+
   it('what a function returns is its own return, not a function nested inside it', () => {
     // The inner arrow's onClick is the inner function's: handlers() itself returns only a class.
     expect(sites(`function handlers(open) {\n  const inner = () => { return { onClick: open } }\n  return { className: 'x' }\n}\nconst A = () => <div {...handlers(go)} />`)).toEqual([])
