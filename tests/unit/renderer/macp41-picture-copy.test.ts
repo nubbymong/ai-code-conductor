@@ -1,0 +1,107 @@
+// 2.1.3-beta.41 lane MACP41 (stage 2, issue 813): what the user-facing surfaces say of a picture into a tab on another
+// machine, a Mac you added included. The changelog guard checks only that CHANGELOG.md is in sync; the known issues Ask
+// Conductor reads, the tips, the user guide and the README have no guard and drift silently. This pins:
+//   - the changelog entry (beta.41) and its warning, which replaces beta.40's "Not on Macs yet" one;
+//   - the known issues (a Mac takes pictures; how far it was tried; what an old holder says; the workaround);
+//   - the tip, the user guide and the README line about what is kept on disk;
+//   - the running log's fragment, with the ADR-009 surfaces for the pass.
+// A Mac is claimed to work only as far as a run showed: the helper's part was run on Macs (CI), the app's part against a
+// stand-in helper, and a whole paste into Claude Code or Codex on a Mac is stage 3's live job, so nothing here says it was.
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { changelog } from '../../../src/renderer/changelog'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
+
+const ROOT = resolve(__dirname, '../../..')
+const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
+const read = (file: string): string => flat(readFileSync(resolve(ROOT, file), 'utf8'))
+const section = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
+const entry = changelog.find((e) => e.version === '2.1.3-beta.41')!
+const lines = (entry?.changes ?? []).map((c) => c.description)
+const warnings = entry?.warnings ?? []
+
+describe('the 2.1.3-beta.41 changelog entry for a picture into a tab on another machine', () => {
+  it('is the top entry, above beta.40', () => {
+    expect(entry).toBeDefined()
+    expect(changelog[0].version).toBe('2.1.3-beta.41')
+    expect(changelog[1].version).toBe('2.1.3-beta.40')
+  })
+
+  it('warns that a Mac takes pictures now but a whole paste there was not tried, what an old holder says, and the workaround', () => {
+    const w = warnings.find((x) => x.startsWith('Image paste and Snap into a tab through the session helper on a Mac you added now take pictures'))!
+    expect(w).toBeTruthy()
+    expect(w).toMatch(/has not been tried on a real Mac yet/)
+    expect(w).toMatch(/Image paste not available here, with restart tab under it/)
+    expect(w).toMatch(/AirDrop or scp/)
+    expect(w).toMatch(/type its path in the prompt/)
+    expect(warnings.join('\n')).not.toMatch(/Not on Macs yet/)
+  })
+
+  it('carries beta.40\'s other warnings in one line that names it, last, and says which one this release replaces', () => {
+    expect(warnings.at(-1)).toMatch(/^The warnings of 2\.1\.3-beta\.40 still apply, except the one about image paste on a Mac/)
+  })
+
+  it('says the one request for a picture into a tab on another machine, with the notices it adds, as a feature', () => {
+    const l = lines.find((x) => x.startsWith('Alt+V, Ctrl+V with only a picture on the clipboard, and Snap into a tab on another machine'))!
+    expect(l).toBeTruthy()
+    expect(l).toMatch(/Not pasted: machine busy/)
+    expect(l).toMatch(/Nobody signed in there/)
+    expect(l).toMatch(/15 seconds/)
+    expect(l).toMatch(/Claude Code and Codex/)
+  })
+
+  it('uses no em dash and names no machine, address or user', () => {
+    for (const l of [...lines, ...warnings, entry.highlights ?? '']) {
+      expect(l).not.toContain('\u2014')
+      expect(l).not.toMatch(/\b\d{1,3}(?:\.\d{1,3}){3}\b/)
+    }
+  })
+})
+
+describe('the known issues, the guide, the tip, the README and the log say the same', () => {
+  const known = section('known-issues')
+
+  it('a Mac takes pictures; how far it was tried; an old holder; the workaround; what stays on that Mac', () => {
+    const k = known.split('\n\n').join(' ')
+    expect(k).toMatch(/Image paste into a tab on a Mac you added has not been tried whole yet\./)
+    expect(k).toMatch(/from 2\.1\.3-beta\.41/)
+    expect(k).toMatch(/the session helper's part was tried on Macs, and the app's part against a stand-in for it/)
+    expect(k).toMatch(/Image paste not available here, with restart tab under it/)
+    expect(k).toMatch(/Workaround: restart the tab; if a paste still does not work, copy the picture to that Mac another way/)
+    expect(k).toMatch(/stays on that Mac's clipboard until something else is copied there/)
+    expect(k).not.toMatch(/Not on Macs yet|is not available yet\. Alt\+V and Snap/)
+  })
+
+  it('the Feature Guide\'s pictures paragraph names the Mac, and what each system keeps', () => {
+    const m = section('machines')
+    expect(m).toContain('pictures to Linux, Windows and Mac machines')
+    expect(m).toContain('On a Mac you added the session helper puts the picture on that Mac\'s clipboard')
+  })
+
+  it('the tip says a Mac is taken, and from when', () => {
+    const t = TIPS_LIBRARY.find((x) => x.id === 'tip.paste-image')!
+    expect(t.variants.primary.body).toContain('A Mac you added is taken too, from 2.1.3-beta.41')
+    expect(t.variants.primary.body).toContain('over the tab\'s own connection')
+  })
+
+  it('the user guide and the README say what is kept on disk, true for all three systems', () => {
+    const g = read('docs/USER_GUIDE.md')
+    expect(g).toContain('Snap and image paste keep no copy of the picture on disk.')
+    expect(g).toContain('a Linux or Windows machine you added keeps the last picture in that session\'s private folder until the next one or the session\'s end')
+    expect(g).toContain('a Mac keeps none on disk')
+    const r = read('README.md')
+    expect(r).toContain('capped at 1920px, with no copy kept on disk.')
+    expect(r).toContain('a Linux or Windows machine you added keeps the last picture in that session\'s private folder until the next one or the session\'s end')
+    expect(r).toContain('a Mac keeps none on disk')
+  })
+
+  it('the running log names what was built, what was run, what is not shown, and the surfaces for the ADR-009 pass', () => {
+    const f = read('CONTEXT.d/2026-12-19-macp41-stage2-picture-app.md')
+    expect(f).toContain('ADR-009')
+    for (const surface of ['connection input queue', 'PTY key path', 'paste route', 'IPC door', 'file.done', 'pictures']) expect(f, surface).toContain(surface)
+    expect(f).toMatch(/not shown|Not shown/)
+    expect(f).toMatch(/live (paste )?job on a Mac is stage 3/)
+  })
+})

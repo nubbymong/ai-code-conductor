@@ -48,9 +48,13 @@ describe('the known issues that ship with a workaround', () => {
     expect(known).toMatch(/once the tab runs again, press Restart on it/)
   })
 
-  it('image paste into a tab on a Mac names the notice the tab shows (issue 813), and still the workaround', () => {
-    expect(known).toMatch(/Image paste into a tab on a Mac you added is not available yet\./)
-    expect(known).toMatch(/Image paste not available here, with Not on Macs yet under it \(from 2\.1\.3-beta\.40/)
+  // Lane MACP41 (2.1.3-beta.41, issue 813): the Mac took no picture in beta.40 and said so with Not on Macs yet. Now it
+  // takes pictures, and the known issue says how far that was tried; the beta.40 warning above stays as that release said it.
+  it('image paste into a tab on a Mac says how far it was tried, what an old holder says, and the workaround (issue 813)', () => {
+    expect(known).toMatch(/Image paste into a tab on a Mac you added has not been tried whole yet\./)
+    expect(known).not.toMatch(/Not on Macs yet/)
+    expect(known).toMatch(/Image paste not available here, with restart tab under it/)
+    expect(known).toMatch(/the session helper's part was tried on Macs/)
     expect(known).toMatch(/copy the picture to that Mac another way/)
   })
 })

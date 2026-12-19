@@ -2635,7 +2635,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
   // What's New say so in the same words.
   it('the Feature Guide and What\'s New say that a close asks the sessions on this computer to exit, and disconnects an SSH session its host does not keep at once', () => {
     const sessions = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'sessions')!.body
-    const said = changelog[0].changes.find((c) => c.description.startsWith('Closing or updating the app now lists'))!.description
+    const said = changelog.find((e) => e.version === '2.1.3-beta.40')!.changes.find((c) => c.description.startsWith('Closing or updating the app now lists'))!.description
     const WORDS = 'Closing asks each session on this computer to exit and stops what still runs after 5 seconds; an SSH session its host does not keep is disconnected at once; an update ends the sessions it does not keep at once.'
     expect(sessions).toContain(WORDS)
     expect(said).toContain(WORDS)
@@ -3265,9 +3265,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   it('the helper-tab image paste known issue says what takes no picture through the helper, and the usual SSH path workaround', () => {
     const k = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')!
     // 2.1.3-beta.25 plan phase 5: a Codex session there takes pictures now.
-    // 2.1.3-beta.30 (plan section 7, L9): from the app on every system, and to a Windows machine through its clipboard; a Mac still takes none.
+    // 2.1.3-beta.30 (plan section 7, L9): from the app on every system, and to a Windows machine through its clipboard; a Mac took none then, and takes pictures from 2.1.3-beta.41 (lane MACP41).
     expect(k).toContain('Alt+V and Snap into a Claude Code tab through the session helper, and into a Codex session there, work from the app on Windows, macOS or Linux to a Linux machine, and to a Windows machine, where the session helper puts the picture on that machine\'s clipboard.')
-    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper says image paste is not available and sends nothing.')
+    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper goes the same way from 2.1.3-beta.41, with the session helper putting the picture on that Mac\'s clipboard; a whole paste into Claude Code or Codex on a Mac has not been tried yet (see Image paste into a tab on a Mac you added).')
     expect(k).toContain('but a whole paste from the app over SSH to a Windows machine has not been tried yet. A paste from the app on a Mac or a Linux computer, to any machine, has not been tried yet either.')
     expect(k).not.toContain('from the Windows app to a Linux machine only')
     expect(k).not.toContain('takes no picture yet')
@@ -4450,7 +4450,7 @@ describe('image paste and the Accounts entry after the lanes merged after L11', 
     const k = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')
     expect(k).not.toContain('An arm64 machine, such as a Raspberry Pi, has not been tried yet.')
     expect(k).toContain('On an arm64 machine, a paste into a Claude Code tab through the session helper was tried by hand on a Raspberry Pi 5 with 2.1.3-beta.30, not by the app\'s tests;')
-    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper says image paste is not available and sends nothing.')
+    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper goes the same way from 2.1.3-beta.41, with the session helper putting the picture on that Mac\'s clipboard; a whole paste into Claude Code or Codex on a Mac has not been tried yet (see Image paste into a tab on a Mac you added).')
     expect(k).toContain('but a whole paste from the app over SSH to a Windows machine has not been tried yet.')
   })
 
