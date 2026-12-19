@@ -185,11 +185,13 @@ function TickMark(): React.ReactElement {
 /** A session the close would end that works or holds background tasks: its name and machine, its state chip, and
  *  Tell session and Go to tab. Tell types the closing heads-up into the session and does nothing else. `kept`: Keep
  *  running keeps it (an update's held session, which Close all ends): said in its title and label and drawn as the kept
- *  chip's mark, with no word of its own. */
-function SessionRow({ tab, machine, kept, sign, theme, tellRef, autoFocusTell, onGoTo }: {
+ *  chip's mark, with no word of its own. `quiet`: Close all is pointed at or has the keyboard, so the mark fades as the
+ *  chip's does (0.28 opacity): Close all ends the session. */
+function SessionRow({ tab, machine, kept, quiet, sign, theme, tellRef, autoFocusTell, onGoTo }: {
   tab: KeepRunningTab
   machine: string
   kept: boolean
+  quiet: boolean
   sign: SessionSign | undefined
   theme: 'dark' | 'light'
   tellRef?: React.Ref<HTMLButtonElement>
@@ -249,7 +251,7 @@ function SessionRow({ tab, machine, kept, sign, theme, tellRef, autoFocusTell, o
       <span className="truncate text-xs font-semibold" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 96, minWidth: 0, lineHeight: '18px', color: 'var(--text-primary)' }} data-testid="keep-running-row-name">{name}</span>
       <span className="truncate text-[10.5px]" style={{ flexGrow: 0, flexShrink: 1000, flexBasis: 'auto', minWidth: 0, maxWidth: 84, color: 'var(--text-secondary)' }} data-testid="keep-running-row-machine">{machine}</span>
       {kept && (
-        <span role="img" aria-label={KEEP_RUNNING_WORDS.kept} className="shrink-0 grid place-items-center rounded-full" style={{ width: 16, height: 16, color: 'var(--status-success)', background: 'color-mix(in srgb, var(--status-success) 15%, transparent)' }} data-testid="keep-running-row-kept">
+        <span role="img" aria-label={KEEP_RUNNING_WORDS.kept} className="shrink-0 grid place-items-center rounded-full" style={{ width: 16, height: 16, color: 'var(--status-success)', background: 'color-mix(in srgb, var(--status-success) 15%, transparent)', opacity: quiet ? 0.28 : 1 }} data-testid="keep-running-row-kept">
           <LinkMark />
         </span>
       )}
@@ -464,6 +466,7 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
                     tab={t}
                     machine={machineOf(t)}
                     kept={kept.has(t.id)}
+                    quiet={closingAll}
                     sign={watch.signs[t.id]}
                     theme={theme}
                     tellRef={i === 0 ? firstTell : undefined}
