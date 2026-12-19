@@ -199,7 +199,7 @@ export const QUIT_LINE = /^\[quit\] /
 /**
  * What one close's will-quit hold did, as lines to print for EVERY close (2.1.3-beta.40, lane QSTALL40, issue 808): how many terminals it waited for, how
  * long, and whether it ran to its bound. `said` is the app's '[quit]' lines from its own output (its last is written as the process ends), `log` its log from
- * the quit on. A hold that ran to its bound is followed by that log: which terminal ended late is in it.
+ * the quit on. A hold that ran to its bound is followed by that log, the teardown's steps with their times: it names no terminal, the spec's own tabs say which.
  */
 export function quitHoldLines(said: readonly string[], log: { fromQuit: boolean; lines: readonly string[] }): string[] {
   const killed = log.lines.map((l) => /Killing all PTYs \((\d+) active/.exec(l)?.[1]).find((n) => n !== undefined)

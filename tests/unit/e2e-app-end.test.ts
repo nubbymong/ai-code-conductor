@@ -484,7 +484,7 @@ describe('quitHoldLines: what the app said of its will-quit hold, for every clos
     expect(quitHoldLines([], { fromQuit: false, lines: ['t last line'] })).toEqual(['[app-end] quit hold: not read, the app wrote no App quitting... line'])
   })
 
-  it('one that reached its bound is followed by the app\'s log from its quit, so the run says which terminal ended late', () => {
+  it('one that reached its bound is followed by the app\'s log from its quit, the teardown\'s steps with their times', () => {
     const log = killing(2)
     expect(quitHoldLines([HOLD, BOUND], log)).toEqual([
       '[app-end] quit hold (2 terminals killed at the teardown): holding the quit for 2 killed terminal(s) to report their ends (at most 1000 ms)',

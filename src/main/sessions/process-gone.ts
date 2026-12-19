@@ -305,8 +305,9 @@ function exitCallOver(end: ProcessEnd): boolean { return exitCallRan(end.proc) ?
 
 /**
  * What the will-quit hold waits on, and the update install before its own exit: node-pty's exit calls still to come, of the terminals just killed (their
- * runs are `ending`, or they are the app's own outside the directory) and of those that reported an exit with no known code a moment ago. Null when none is left, so a quit with nothing to wait for is not held. Otherwise a promise that
- * settles when every call has run, or `limitMs` after the call, never rejecting.
+ * runs are `ending`, or they are the app's own outside the directory) and of those that reported an exit with no known code a moment ago. Null when none
+ * is left, so a quit with nothing to wait for is not held. Otherwise a promise that settles when every call has run, or `limitMs` from now, never
+ * rejecting.
  *
  * Why: node-pty reports a Windows process's end from a thread of its own, queued as a call into JS. A shell that ends just as the app quits has its
  * call run while Node frees its environment, when JS can no longer run; the call fails, node-addon-api's rethrow fails too, and the process aborts
