@@ -137,6 +137,18 @@ describe('every sentence the paste hint store is handed is a state and at most t
     }
   })
 
+  // 2.1.3-beta.40 (issue 813): a tab on a Mac says why, in the words the toast shows without a hover.
+  it('a Mac tab\'s "not available in this tab" is the same words with the hint Not on Macs yet (HOST_CLIPBOARD_MAC)', () => {
+    const src = read('src', 'main', 'remote-helper', 'session.ts')
+    const mac = unquote(/HOST_CLIPBOARD_MAC = '((?:[^'\\]|\\.)*)'/.exec(src)![1])
+    const note = `Image paste is not available in this tab: ${mac}.`
+    const w = wordsOfNote(note)
+    expect(plain(w)).toEqual({ text: 'Image paste not available here', hint: 'Not on Macs yet' })
+    expect(w.title).toBe(note)
+    // The Windows old-helper and the restart reasons keep their own hints.
+    expect(plain(wordsOfNote(`Image paste is not available in this tab: the session helper there is old. Press Check on the Machines page.`)).hint).toBe('update helper')
+  })
+
   it('Snap\'s and the terminal\'s', () => {
     const imagePaste = read('src', 'renderer', 'utils', 'imagePaste.ts')
     const notRunning = unquote(/NOT_RUNNING_NOTE = '((?:[^'\\]|\\.)*)'/.exec(imagePaste)![1])
