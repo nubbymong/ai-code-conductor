@@ -262,7 +262,7 @@ function objectsIn(n: N | null | undefined): N[] {
   if (WRAPPERS.has(n.type)) return objectsIn(n.expression)
   return []
 }
-/** The object expressions a function returns (its own returns: a nested function's are its own). */
+/** The object expressions a function returns (its own returns: a nested function's, or a method's, are its own). */
 function returnedObjects(fn: N): N[] {
   if (fn.body?.type !== 'BlockStatement') return objectsIn(fn.body)
   const out: N[] = []
@@ -272,7 +272,7 @@ function returnedObjects(fn: N): N[] {
       if (SKIP_KEYS.has(key)) continue
       const v = n[key]
       const kids: N[] = Array.isArray(v) ? v : v && typeof v === 'object' ? [v] : []
-      for (const c of kids) if (c && typeof c.type === 'string' && !isFunction(c)) visit(c)
+      for (const c of kids) if (c && typeof c.type === 'string' && !isScope(c)) visit(c)
     }
   }
   visit(fn.body)
