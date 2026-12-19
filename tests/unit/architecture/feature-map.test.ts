@@ -218,7 +218,8 @@ function links(w: World): string[] {
       else if (!f.files.some((file) => (w.texts[file] ?? '').includes(`.${a.shortcut}`))) out.push(`${at}: none of its feature's files handles shortcut ${a.shortcut}`)
     }
     if ('chord' in a) {
-      if (!f.files.includes(a.file)) out.push(`${at}: chord file ${a.file} is not one of its feature's files`)
+      if (blank(a.chord)) out.push(`${at}: a chord with no keys`)
+      else if (!f.files.includes(a.file)) out.push(`${at}: chord file ${a.file} is not one of its feature's files`)
       else if (!(w.texts[a.file] ?? '').includes(a.chord)) out.push(`${at}: ${a.file} does not mention the chord ${a.chord}`)
     }
     if ('page' in a && !w.all.pages.includes(a.page)) out.push(`${at}: page ${a.page} is not a ViewType`)
@@ -280,6 +281,7 @@ function explainersProblems(w: World, at: string, e: { guide?: readonly string[]
     const section = typeof k === 'string' ? k : k.section
     const body = w.all.knowledge[section]
     if (body === undefined) out.push(`${at}: knowledge section ${section} does not exist`)
+    else if (typeof k !== 'string' && blank(k.starts)) out.push(`${at}: a paragraph link of ${section} with no opening words`)
     else if (typeof k !== 'string') {
       const paragraph = body.split(/\n\s*\n/).find((p) => p.trimStart().startsWith(k.starts))
       if (paragraph === undefined) out.push(`${at}: no paragraph of ${section} begins "${k.starts}"`)
