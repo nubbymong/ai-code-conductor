@@ -446,6 +446,11 @@ const counted = (w: World, sites: number, says: number): void => {
   w.scan.set(FIXTURE, { sites: Array.from({ length: sites }, (_, i) => site(FIXTURE, 10 + i)), testIds: [], functions: [] })
   w.notYet = { elements: { ...w.notYet.elements, [FIXTURE]: says } }
 }
+/** The same screen file, with n sites that each have a test id of their own (fixture-id-0 ...), and NOT_YET saying how many. */
+const countedWithIds = (w: World, sites: number, says: number): void => {
+  w.scan.set(FIXTURE, { sites: Array.from({ length: sites }, (_, i) => site(FIXTURE, 10 + i, { anchors: [{ value: `fixture-id-${i}`, prefix: false }], loose: false })), testIds: [], functions: [] })
+  w.notYet = { elements: { ...w.notYet.elements, [FIXTURE]: says } }
+}
 const site = (file: string, line: number, extra: Partial<Site> = {}): Site => ({ file, line, tag: 'button', part: false, anchors: [], loose: true, kinds: ['action'], emptyTitle: false, ...extra })
 
 const MUTANTS: Mutant[] = [
@@ -494,6 +499,20 @@ const MUTANTS: Mutant[] = [
     says: [`${FIXTURE}: 4 site(s) not on the map, NOT_YET says 3`, 'the count never rises', '9003:button', 'data-testid'],
     notSays: [`set '${FIXTURE}': 4`],
     mutate: (w) => { counted(w, 3, 3); w.scan.get(FIXTURE)!.sites.push(site(FIXTURE, 9003)) },
+  },
+  {
+    name: 'a new button with a test id after twelve others in a counted file: every entry is printed, the new one last, and none is left as "and N more"',
+    rule: 'coverage',
+    says: [`${FIXTURE}: 13 site(s) not on the map, NOT_YET says 12`, "anchor: { testid: 'fixture-id-0' }", "anchor: { testid: 'fixture-id-11' }", "anchor: { testid: 'fixture-new-last' }"],
+    notSays: [' more'],
+    mutate: (w) => { countedWithIds(w, 12, 12); w.scan.get(FIXTURE)!.sites.push(site(FIXTURE, 9004, { anchors: [{ value: 'fixture-new-last', prefix: false }], loose: false })) },
+  },
+  {
+    name: 'a new button with no test id after forty-five others in a counted file: every line is listed, the new one last, and the list is not cut',
+    rule: 'coverage',
+    says: [`${FIXTURE}: 46 site(s) not on the map, NOT_YET says 45`, '10:button', '54:button', '9005:button'],
+    notSays: ['...', ' more'],
+    mutate: (w) => { counted(w, 45, 45); w.scan.get(FIXTURE)!.sites.push(site(FIXTURE, 9005)) },
   },
   {
     name: 'a count that falls: it is lowered to what the scan finds',
