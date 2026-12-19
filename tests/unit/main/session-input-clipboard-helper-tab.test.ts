@@ -181,7 +181,7 @@ describe('a tab on another machine: the key through the press of the picture jus
   // Review of stage 2, finding 3 (recheck item 1): the 10 s wait for the placeholder runs from the moment the key is
   // WRITTEN, not from the moment the door handed it over. A key that waits 11 s behind a ping (inside its 15 s
   // window) and then shows its placeholder a moment after it is written is a placeholder; a wait counted from the
-  // handover would be over before the first reading after the key. Like the Codex rule's test of the same name.
+  // handover would be over before the first reading after the key. The other assistant's rule has the same test.
   it('the placeholder wait runs from the key being written, not from its being handed over', async () => {
     const { id, run } = helperTab()
     h.screens.set(id, [prompt(0), prompt(0), prompt(0), prompt(0), prompt(1)])
