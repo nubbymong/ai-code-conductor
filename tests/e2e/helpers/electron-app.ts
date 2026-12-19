@@ -425,7 +425,9 @@ export interface AppClosed {
   log: { fromQuit: boolean; lines: string[] }
 }
 
-export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> & Partial<IsolatedApp>) | undefined): Promise<AppClosed | undefined> {
+/** `keepDataDir`: the app ends as any does, with its readings, and its data dir stays: for a spec that starts the app again on the same folder
+ *  and removes it itself (upgrade-migration.spec.ts). */
+export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> & Partial<IsolatedApp>) | undefined, opts: { keepDataDir?: boolean } = {}): Promise<AppClosed | undefined> {
   if (!a) return undefined
   // A graceful close can hang indefinitely when the test left a live PTY session
   // running (the shell keeps the app alive), which blows the afterAll hook
@@ -486,6 +488,7 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
   for (const line of quitHoldLines(quitLines.get(a.app)?.lines() ?? null, log)) console.warn(scrubEvidence(line, scrub))
   // A close nothing ended (neither quit): where the teardown got to, once, so the next run names the step it stopped at.
   if (quit.how === 'no end') for (const line of noEndLines(log)) console.warn(line)
+  if (opts.keepDataDir) return { quit, log }
   // Remove ONLY the unique mkdtemp dir we created — never a parent/shared path.
   // Retry across the brief window where a just-killed shell's handle (or
   // Windows' own conhost teardown) hasn't released the directory yet; on final
@@ -556,6 +559,13 @@ function keepQuitLines(app: ElectronApplication): void {
   } catch {
     /* no output to read: the close says it was not read, never that the hold was none */
   }
+}
+
+/** For a spec that launches its app itself (electron.launch): the lines its close reads, kept from its launch on as launchIsolatedApp keeps them.
+ *  Called right after the launch; without it the close says the will-quit hold was not read. */
+export function keepAppLines(app: ElectronApplication): void {
+  keepVisionLines(app)
+  keepQuitLines(app)
 }
 
 /** The one process list the close reads (app-end.ts readAppEnd), kept for the end of the app's own vision browser. */
