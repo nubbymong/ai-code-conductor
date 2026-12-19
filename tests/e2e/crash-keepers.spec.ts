@@ -193,13 +193,25 @@ function fakeCliBin(dataDir: string): string {
 
 /** What the stand-in for Claude Code ends as: it execs this, so it is the process under a resume list's picker whose command line is this. */
 const STAND_IN_SLEEP = 'sleep 3600'
-/** macOS and Linux: a stand-in for Claude Code that answers its version and waits. */
+/**
+ * What the stand-in answers to `claude auth status`: the form a signed-out Claude Code gives (JSON with `loggedIn: false`, and exit 1), which
+ * the app's sign-in check reads (src/main/account-web/claude-cli-auth.ts parseAuthStatus; on an exit 1 it goes on to the credential file, and
+ * these accounts have none, which is the answer it reached when the stand-in did not answer at all).
+ */
+const STAND_IN_AUTH_STATUS = '{"loggedIn":false}'
+/**
+ * macOS and Linux: a stand-in for Claude Code that answers its version and its sign-in check, and otherwise waits. The app runs the sign-in check
+ * at its start through `sh -c claude auth status`, and the stand-in used to wait there for good: the test ends the app with SIGKILL, so nobody ended
+ * that `sh` or the `sleep` under it, and both held the app's output (Playwright's pipes 3 and 4), which the worker teardown waits for past its 30 s
+ * (CI runs 50511914191 and 50515915012). The real CLI answers and exits; so does this.
+ */
 function standInBin(dataDir: string): string {
   const bin = path.join(dataDir, 'bin')
   fs.mkdirSync(bin, { recursive: true })
   fs.writeFileSync(path.join(bin, 'claude'), [
     '#!/bin/sh',
     `case "$1" in --version|-v) echo "${VERSION_LINE}"; exit 0;; esac`,
+    `case "$1 $2" in 'auth status') echo '${STAND_IN_AUTH_STATUS}'; exit 1;; esac`,
     'echo "Crash keepers stand-in: ready"',
     `exec ${STAND_IN_SLEEP}`,
     '',

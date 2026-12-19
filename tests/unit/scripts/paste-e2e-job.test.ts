@@ -397,6 +397,24 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(spec).not.toMatch(/id: ACCOUNT_B, name: 'Account B'[^\n]*isPrimary/)
   })
 
+  // 2.1.3-beta.40, CI runs 50511914191 and 50515915012 (Paste e2e, ubuntu-latest, the crash resume check): the app runs `sh -c claude auth status` at
+  // its start, and the stand-in used to wait there (exec sleep 3600). The test ends the app with SIGKILL, so nobody ended that sh or its sleep; each held
+  // Playwright's pipes 3 and 4 (the app's output) and the worker teardown waited for them past its 30 s. The real CLI answers and exits, so the stand-in does.
+  it('the CLI stand-in answers `auth status` at once as a signed-out Claude Code does, and exits, before it waits', () => {
+    const spec = read(CRASH_SPEC)
+    const stand = spec.slice(spec.indexOf('function standInBin('), spec.indexOf('const resumePrompt'))
+    expect(spec).toContain(`const STAND_IN_AUTH_STATUS = '{"loggedIn":false}'`)
+    // The form claude-cli-auth.ts parseAuthStatus reads: JSON with a boolean `loggedIn` (the answer a signed-out CLI gives, with exit 1, as the repository's other stand-ins give it).
+    expect(JSON.parse(/const STAND_IN_AUTH_STATUS = '([^']+)'/.exec(spec)?.[1] ?? 'null')).toEqual({ loggedIn: false })
+    expect(read('src/main/account-web/claude-cli-auth.ts')).toContain("typeof j?.loggedIn !== 'boolean'")
+    expect(stand).toContain('`case "$1 $2" in \'auth status\') echo \'${STAND_IN_AUTH_STATUS}\'; exit 1;; esac`')
+    // It answers before the stand-in prints its ready line and waits, and the resume lists are still told by the wait.
+    expect(stand.indexOf("'auth status'")).toBeGreaterThan(-1)
+    expect(stand.indexOf("'auth status'")).toBeLessThan(stand.indexOf('Crash keepers stand-in: ready'))
+    expect(stand.indexOf('Crash keepers stand-in: ready')).toBeLessThan(stand.indexOf('exec ${STAND_IN_SLEEP}'))
+    expect(stand).toContain('`case "$1" in --version|-v) echo "${VERSION_LINE}"; exit 0;; esac`')
+  })
+
   // 2.1.3-beta.38, #791, the lane recheck's MINOR: nothing makes tab B's
   // refusal reach the log before the Mac check reads it. Tab B's start begins
   // when it is shown (the last step of showEach), and the refusal follows the
