@@ -30,8 +30,11 @@
  * One answer comes from this machine rather than the caller: whether Windows
  * finds node, which runs the resume list, at a path the line can start it by
  * (pickerNodeFor, which reads pickerNodeOnWindows; pickerNodeFound gives the
- * same answer as a yes or no). Without it a fresh session starts Claude Code
- * directly, and the log says why. On macOS
+ * same answer as a yes or no). A launch asks it once and hands the answer to
+ * everything that reads it (`pickerAnswer`: the program the agent templates are
+ * written for, the line or the direct start, and the word a tab whose
+ * conversation is nowhere is told, resumeNotFoundWord). Without it a fresh
+ * session starts Claude Code directly, and the log says why. On macOS
  * and Linux the session's own shell is asked instead, on the line itself, and
  * the session says why (RESUME_LIST_SKIPPED_NOTICE).
  */
@@ -45,6 +48,7 @@ import { sessionNameRef } from './session-name-launch'
 import { findOnWindowsPath, findOnWindowsPathAsync, folderFileTest, pathWalkDeadline, windowsEnvValue, withPathWalkDeadline, type PathWalkInFlight } from './windows-programs'
 import { logInfo } from './debug-logger'
 import { launchLookupsArmed } from './launch-lookups-armed'
+import { RESUME_NOT_FOUND_NOTE, RESUME_NOT_FOUND_NO_LIST_NOTE, type ResumeNotFoundNote } from '../shared/resume-not-found'
 
 export interface BuildClaudeLaunchCommandOptions {
   /** 'win32' produces a PowerShell command; anything else produces a POSIX sh command. */
@@ -85,6 +89,14 @@ export interface BuildClaudeLaunchCommandOptions {
   useResumePicker: boolean
   /** Resolved resume-picker.js path, or null when not deployed. */
   pickerScript: string | null
+  /**
+   * The answer to the one question the resume list asks of this computer (pickerNodeFor),
+   * when the caller already asked it for this launch: used as it is, so the line, the
+   * program the agent templates are written for and whatever else the caller decides
+   * from it (a tab's note) cannot disagree. Absent: this builder asks, as it did.
+   * Ignored where no list is asked for, has no script, or an exact resume bypasses it.
+   */
+  pickerAnswer?: PickerAnswer
   /**
    * When set, BYPASS the picker and launch `claude --resume <uuid>` directly.
    * The caller has already validated the uuid + transcript/companion/cwd
@@ -800,13 +812,17 @@ export function pickerNodeAnswerKept(env: NodeJS.ProcessEnv = process.env): bool
  * PATH walked here, on the main process (findOnWindowsPath), and that answer
  * kept in turn.
  *
- * One launch asks twice: for the program its agent templates' value is
- * written for (claudeLaunchProgram), then for the line
- * (buildClaudeLaunchCommand), in one synchronous run with no await between,
- * so no look off the event loop can land between them. Both get the same
- * answer unless the kept one runs out in the milliseconds between the two
- * questions and node.exe appeared or went in those same milliseconds. A
- * changed PATH is asked again at once.
+ * A Claude launch asks once (providers/claude/local-launch.ts) and hands that
+ * answer on (`pickerAnswer`) to the program its agent templates' value is
+ * written for (claudeLaunchProgram), to the line or the direct start, and to
+ * the word a tab whose conversation is nowhere is told (resumeNotFoundWord),
+ * so none of them can disagree, whatever the kept answer does meanwhile. A
+ * builder driven alone, with no answer handed in, asks for itself, and
+ * claudeLaunchProgram and the line then ask one after the other in one
+ * synchronous run with no await between, so no look off the event loop can
+ * land between them; they get the same answer unless the kept one runs out in
+ * the milliseconds between the two questions and node.exe appeared or went in
+ * those same milliseconds. A changed PATH is asked again at once.
  *
  * What is seen while the app runs: node.exe removed, or put into a folder
  * this process's PATH already names, within a minute. Not a fresh install of
@@ -884,7 +900,11 @@ export function _resetPickerNodeFoundForTest(): void {
 /** What decides whether a launch line starts the resume picker, and the
  *  platform the line is for (this machine's when not given; the builder
  *  always gives its own). */
-type PickerLaunchOptions = Pick<BuildClaudeLaunchCommandOptions, 'useResumePicker' | 'pickerScript' | 'resumeUuid'> & { platform?: string }
+type PickerLaunchOptions = Pick<BuildClaudeLaunchCommandOptions, 'useResumePicker' | 'pickerScript' | 'resumeUuid' | 'pickerAnswer'> & { platform?: string }
+
+/** The answer to what the resume list asks of this computer: the node a launch
+ *  line starts it with (`node`), or none with what the log says (`skipped`). */
+export interface PickerAnswer { node: string | null; skipped: string | null }
 
 /** The node a launch line starts the resume picker with (`node`), or null
  *  when the line starts Claude Code itself (no picker asked for or deployed,
@@ -895,8 +915,10 @@ type PickerLaunchOptions = Pick<BuildClaudeLaunchCommandOptions, 'useResumePicke
  *  up. A direct start (claude-direct-launch.ts, #556) asks the same, with
  *  `direct`: the PTY starts the program by its path and no PowerShell reads
  *  it, so a path holding [ or ] is started too. */
-export function pickerNodeFor(opts: PickerLaunchOptions & { direct?: boolean }): { node: string | null; skipped: string | null } {
+export function pickerNodeFor(opts: PickerLaunchOptions & { direct?: boolean }): PickerAnswer {
   if (opts.resumeUuid || !opts.useResumePicker || !opts.pickerScript) return { node: null, skipped: null }
+  // Asked already, once, by the launch (`pickerAnswer`): the same answer for everything built from it.
+  if (opts.pickerAnswer) return opts.pickerAnswer
   if ((opts.platform ?? process.platform) !== 'win32') return { node: 'node', skipped: null }
   const found = windowsPickerNode(opts.direct === true)
   return { node: found.exe, skipped: found.skipped }
@@ -910,6 +932,31 @@ export function pickerNodeFor(opts: PickerLaunchOptions & { direct?: boolean }):
  *  the line can start it with. */
 export function launchStartsPicker(opts: PickerLaunchOptions & { direct?: boolean }): boolean {
   return pickerNodeFor(opts).node !== null
+}
+
+/**
+ * What a Claude Code tab is told when it was asked to resume a conversation whose
+ * transcript is nowhere, so it started a new one, decided from the ONE answer its
+ * launch asked of this computer about the resume list (`answer`, asked as if the
+ * list were asked for, so a restored tab, which does not ask for it, is judged by
+ * the same rule as a restarted one):
+ *  - null: nothing. The list is asked for and its node is found, so the list is what
+ *    starts and is the answer;
+ *  - the first word (the tab's toast offers Pick one, a Restart that opens the list):
+ *    the list can start here but this launch does not open it, or the check for node
+ *    has not answered yet (a slow check counts as can start, so a press is never
+ *    withheld for it);
+ *  - the second (no action): it cannot start here. Its script is not deployed; or, on
+ *    Windows, there is no node.exe to run it, it is at a path the line does not start,
+ *    or a PATH folder did not answer in time. The press of Pick one could only start
+ *    another empty conversation.
+ * macOS and Linux: the session's own shell finds node and says so in the terminal when
+ * it cannot, so there only the script missing counts.
+ */
+export function resumeNotFoundWord(o: { asked: boolean; answer: PickerAnswer }): ResumeNotFoundNote | null {
+  if (o.asked && o.answer.node !== null) return null
+  const canStart = o.answer.node !== null || o.answer.skipped === CLAUDE_RESUME_LIST_SKIPPED_LOOKING
+  return canStart ? RESUME_NOT_FOUND_NOTE : RESUME_NOT_FOUND_NO_LIST_NOTE
 }
 
 /** The program a Claude launch line starts: `node` when it runs the resume

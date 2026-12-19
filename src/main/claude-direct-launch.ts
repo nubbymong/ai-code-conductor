@@ -34,7 +34,7 @@
 // never through cmd.exe. node-pty (and the session helper, manager.ts
 // nodePtyCommandLine) put the program's own path in front, quoted the same
 // way; the whole must fit Windows' 32766 characters.
-import { CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, FULLY_QUALIFIED_FOLDER_PATTERN, AGENTS_LAUNCHER_ROOM, agentsTooLongRefusal, buildClaudeLaunchCommand, pickerNodeFor, powerShellWords } from './spawn-claude-command'
+import { CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, FULLY_QUALIFIED_FOLDER_PATTERN, AGENTS_LAUNCHER_ROOM, agentsTooLongRefusal, buildClaudeLaunchCommand, pickerNodeFor, powerShellWords, type PickerAnswer } from './spawn-claude-command'
 import { UUID_RE } from './logging/transcript-discovery'
 import { AGENTS_ENV, startsAsExe } from './terminal-launch-line'
 import { SESSION_NAME_ENV } from './session-name-launch'
@@ -170,6 +170,8 @@ export interface ClaudeDirectLaunchOptions {
   name?: string | null
   useResumePicker: boolean
   pickerScript: string | null
+  /** The answer to what the resume list asks of this computer, when the launch already asked it (pickerNodeFor, with `direct`): used as it is. Absent: asked here. */
+  pickerAnswer?: PickerAnswer
   /** An exact resume (checked again here). */
   resumeUuid?: string
   /** Ask Conductor's opening question as the session's environment holds it
@@ -222,7 +224,7 @@ export function buildClaudeDirectLaunch(o: ClaudeDirectLaunchOptions): ClaudeDir
     if (!UUID_RE.test(o.resumeUuid)) throw new Error('buildClaudeDirectLaunch: resumeUuid is not a uuid')
     args = ['--resume', o.resumeUuid, ...rest]
   } else {
-    const picker = o.useResumePicker && o.pickerScript ? pickerNodeFor({ useResumePicker: true, pickerScript: o.pickerScript, platform: 'win32', direct: true }) : { node: null, skipped: null }
+    const picker = o.useResumePicker && o.pickerScript ? pickerNodeFor({ useResumePicker: true, pickerScript: o.pickerScript, platform: 'win32', direct: true, pickerAnswer: o.pickerAnswer }) : { node: null, skipped: null }
     if (picker.node !== null && o.pickerScript) {
       file = picker.node
       args = [o.pickerScript, ...rest]
@@ -331,6 +333,8 @@ export function claudeShellLine(i: {
   userArgs?: string
   useResumePicker: boolean
   pickerScript: string | null
+  /** The answer the launch already asked about the resume list's node (pickerNodeFor), or none: then the line asks. */
+  pickerAnswer?: PickerAnswer
   resumeUuid?: string
   sessionId: string
 }): string {
@@ -345,6 +349,7 @@ export function claudeShellLine(i: {
     userArgs: i.userArgs,
     useResumePicker: i.useResumePicker,
     pickerScript: i.pickerScript,
+    pickerAnswer: i.pickerAnswer,
     resumeUuid: i.resumeUuid,
     askPrompt: i.env.CCC_ASK_PROMPT !== undefined,
     // 2.1.3-beta.34 (lane NS): the tab's name, read off the same environment,
