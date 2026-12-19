@@ -86,6 +86,9 @@ program form from a CLI that does not know `args`. The events are then lost and 
 started with no mode ends with 1 (it ended with 2 until this beta), and on Windows the path fails in bash with 127. The
 version is also read only from Claude Code's own line of `--version` (`parseClaudeCliVersion`), so a version another
 program printed first is not taken for it, and a text with no such line is a version not known: the shell form.
+That strict reading is this computer's only. Another machine's version comes from that machine's record, which
+`parseClaudeVersion` (`src/main/providers/claude/discovery.ts`) fills more loosely: it takes any version number the
+text starts with, whether or not `(Claude Code)` follows it.
 **Decided at the merge (the orchestrator):** `HOOK_ARGS_MIN_CLAUDE` is the larger of 2.1.139 and the app's
 proved minimum (`CLAUDE_MIN_MANAGED_CLI_VERSION`, 2.1.278: the app's preflight blocks versions under it and the
 real CLI is run in CI at 2.1.278 and at the newest only), so a Claude Code between the two, which knows `args` by
