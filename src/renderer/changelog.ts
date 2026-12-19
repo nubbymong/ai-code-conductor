@@ -52,7 +52,7 @@ export const changelog: ChangelogEntry[] = [
     ],
     changes: [
       { type: 'feature', description: 'Alt+V, Ctrl+V with only a picture on the clipboard, and Snap into a tab on another machine take one path on every system, in Claude Code and Codex alike: the app sends the picture over the tab\'s own connection, presses the assistant\'s own paste key once it is there, and, on a Mac, tells that Mac when the picture\'s turn is over. A Mac you added takes pictures now; before, it sent nothing. When another picture is still being pasted on that machine the tab waits up to 10 seconds and then says Not pasted: machine busy, with try again under it; when the account is not signed in on that machine\'s own screen it says Nobody signed in there, with sign in there under it. The key waits at most 15 seconds after the picture is stored, and it is never sent after the connection was lost and came back: the tab says Not pasted: not connected instead.' },
-      { type: 'improvement', description: 'A tab whose session helper is from an earlier version of the app now says Image paste not available here, with restart tab under it, in the same words on every system; the sentence for a Mac and its Not on Macs yet are gone.' },
+      { type: 'improvement', description: 'A tab on a Mac that was kept running from before this update now says Image paste not available here, with restart tab under it, in place of Not on Macs yet. Tabs kept on Linux and Windows machines go on taking pictures as before.' },
     ],
   },
   {
