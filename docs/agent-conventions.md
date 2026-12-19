@@ -232,8 +232,9 @@ shortcut, a drag handle.
   `src/renderer` (`tests/unit/architecture/renderer-scan.ts`). A file's count of sites not on the map is in
   `NOT_YET.elements`; it is exact and only goes down. A new site fails, and the judge says so: the count
   never rises, so map the new element. It names the features that list the file, prints an entry per site that
-  has a test id (an id stub, the anchor, the kinds the scan derived, a slot for states and hover) and lists
-  the lines of those that have none, which want a `data-testid` first. A count that falls is lowered to the
+  has a test id (an id stub, the anchor, the kinds the scan derived, a slot for what an action does, for
+  states and for the hover), every one of them, and lists the line of every site that has none, which wants a
+  `data-testid` first. A count that falls is lowered to the
   number the judge gives. A new screen file starts at zero. A lane that adds a menu, setting, page, shortcut, tip, guide card,
   tour step or knowledge section adds its node, or the rest of that list rises above its ceiling
   (`CEILINGS` in the judge). A ceiling is lowered by the PR that maps something, and never raised.
@@ -268,6 +269,7 @@ shortcut, a drag handle.
 - **What the scan sees.** A site is an intrinsic element a user can touch or read, with the props it writes and
   the ones it spreads from an object the same file holds (`{...common}`, `{...handlers(x)}`, an inline
   object); a role or type a condition decides is read in every value it can result in. A `summary` is a site.
+  A spread name is read in the function the element is in first, then those around it, then the file.
   One gap is known: a spread of a prop the file receives (`{...rest}`) cannot be read from here. No site is
   missed because of it today: `ColourChip` (rows/RowParts.tsx) takes only `aria-hidden` and `aria-label` in its
   rest, and the callers of `TrayRow` (machines/parts.tsx) pass only `style` and `data-` attributes. `TrayRow`

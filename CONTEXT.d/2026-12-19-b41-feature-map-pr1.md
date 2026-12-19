@@ -13,14 +13,15 @@ strip, as beta.40 left it) and the page; the other layers are later PRs.
   and the kinds the code shows. A role or type a condition decides is read in every value it can be. One
   gap is named: a spread of a received prop (`{...rest}`) cannot be read; no site is missed because of
   it today, one element (TrayRow) would become one if a caller passed it a handler, and 5 sites spread a
-  received prop that may add a kind. The menu inventory moved out of
+  received prop that may add a kind. A spread name is read in the function the element is in first, then those
+  around it, then the file. The menu inventory moved out of
   `one-menu.test.ts` into `menu-inventory.ts` (45 live menus, each with the function that writes its
   entries); `one-menu.test.ts` passes on the same rules and mutants.
 - `src/shared/feature-map`: types, the state vocabulary (17 words, each once), the tab strip layer, and
   `NOT_YET` (per-file counts of sites not on the map). Tips have an optional `map` field; three tips name
   their node. No tip id changed.
 - `tests/unit/architecture/feature-map.test.ts`: five rules (shape, coverage, links, kinds, consistency)
-  and 59 mutants, each a mutated copy of the whole world that a rule must refuse with its message. A
+  and 65 mutants, each a mutated copy of the whole world that a rule must refuse with its message. A
   rising count of unmapped sites is refused with the element to paste, never with a higher number.
   `feature-map-world.ts` reads the world for the judge and the page.
 - `tests/release/feature-map-page.ts` and `scripts/feature-map.mjs`: `npm run feature-map:page` writes
