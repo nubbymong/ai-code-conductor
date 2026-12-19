@@ -627,8 +627,12 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
   // one-use press (written to the connection that got file.stored, or not at all); the wait runs from the write.
   if (opts.pressKey) {
     const pressed = await opts.pressKey(key)
-    if (pressed === 'expired') return { outcome: 'busy' }
-    if (pressed === 'link-changed') return { outcome: 'not-connected' }
+    if (pressed !== 'sent') {
+      // A program that ended while its key waited ends the link too: that session will not come back,
+      // so it says so, not "not connected, retry once back" (as the write port said before this stage).
+      if (!deps.live()) return { outcome: 'session-gone' }
+      return pressed === 'expired' ? { outcome: 'busy' } : { outcome: 'not-connected' }
+    }
   } else {
     deps.write(key)
   }
