@@ -3835,11 +3835,11 @@ index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
 - **What no lock can stop.** A person, a clipboard manager or a local session
   on that Mac copying something in the one to four seconds between
   `file.stored` and the assistant's read: the assistant then shows that
-  instead. An assistant that does not read for more than the turn's 30 s, then
-  takes the key.
+  instead. An assistant that does not read its terminal for 15 to 30 s (the
+  key may go up to 15 s after `file.stored`, and the turn ends 30 s after
+  it), and then takes the key, may read another picture.
 
 Code: `helper/src/picture.rs`, `helper/src/paste.rs`, `helper/src/serve.rs`,
 `helper/src/request.rs`; tests: the unit tests in `helper/src/picture.rs` and
 `helper/src/paste.rs`, the vectors in `helper/tests/fixtures.rs`, and
 `helper/tests/paste.rs` (module `mac`) on the hosted Mac runners.
-

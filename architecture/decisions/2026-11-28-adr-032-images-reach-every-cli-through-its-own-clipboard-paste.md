@@ -487,8 +487,11 @@ in the app.
   `signed-out`. The writer takes a type word and its input, never a path;
   loads system libraries by their full paths with a cleared environment; checks
   size and first bytes itself. Another program of the same account can hold
-  the lock and block image paste, which it could already do far more; the turn
-  ends by itself after 30 s.
+  the lock and block image paste; it could already do far more than that, and
+  the turn ends by itself after 30 s. An assistant that does not read its
+  terminal for 15 to 30 s (the key may go up to 15 s after `file.stored`, and
+  the turn ends 30 s after it), and then takes the key, may read another
+  picture.
 - **Nobody signed in at the Mac's desktop: the ruling.** The helper does not
   load the pasteboard service to make a clipboard where there is none. The tab
   says "Nobody signed in there", and a later stage of the machine-setup
@@ -516,4 +519,3 @@ in the app.
   function in `helper/src/picture.rs`, so looking again is cheap.
 - **The stand-in section** (the holder writes the scripts, not the app) is
   unchanged until its own stage.
-
