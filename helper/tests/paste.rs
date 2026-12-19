@@ -550,7 +550,7 @@ fn every_refusal_comes_before_a_byte_and_the_connection_goes_on() {
         fs::remove_file(dir.join("paste-9.png")).expect("remove the big file");
     }
     // One at a time: a second picture while one is being sent is busy, from any connection.
-    let open = app.put("paste-4.png", 10, &sha).expect("taken");
+    let open = app.put("paste-4.png", small.len() as u64, &sha).expect("taken");
     assert_eq!(code_of(&app.put("paste-5.png", 10, &sha).unwrap_err()), "busy");
     app.chunks(&small);
     assert_eq!(t_of(&app.answer_to(open, WAIT)), "file.stored");
