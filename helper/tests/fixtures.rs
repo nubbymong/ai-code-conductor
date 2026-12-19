@@ -13,7 +13,7 @@ use aicc_helper::request::{self, Allowed, Request};
 use aicc_helper::ring::DEFAULT_RING_BYTES;
 use aicc_helper::screen::{self, Screen};
 use aicc_helper::store::{self, Listing, Record};
-use aicc_helper::{inbox, paste, relay, serve, transport};
+use aicc_helper::{inbox, paste, picture, relay, serve, transport};
 use std::fs;
 
 fn load(name: &str) -> Value {
@@ -215,6 +215,10 @@ fn described(req: &Request) -> Value {
             // The session's inbox (2.1.3-beta.31), only when the launch asked for it.
             if l.inbox {
                 m.push(("inbox", Value::Bool(true)));
+            }
+            // How the assistant reads a picture (helper 0.5.0), only when it was named.
+            if let Some(reader) = l.pictures {
+                m.push(("pictures", Value::str(reader.word())));
             }
             Value::obj(m)
         }
@@ -847,6 +851,119 @@ fn paste_vectors_read_as_the_fixtures_say() {
     let stored = part.get("stored").expect("stored");
     let re = stored.get("re").and_then(Value::as_u64).expect("re");
     assert_eq!(paste::stored_message(re, text(stored, "sha256")).to_json(), text(stored, "json"));
+}
+
+// ── local.json `picture`: the session's picture, one request for every system
+// (capability `picture`, from helper 0.5.0, lane MACP41). The app reads the
+// same vectors in tests/unit/main/session-helper-protocol.test.ts ─────────────
+
+#[test]
+fn the_picture_vectors_read_as_the_fixtures_say() {
+    let doc = load("local.json");
+    let part = doc.get("picture").expect("picture");
+    assert_eq!(text(part, "cap"), picture::CAP);
+    assert_eq!(serve::PICTURE_CAP, picture::CAP);
+    // One list for every system, the system's own capability at index 10.
+    let offered = part.get("offered").expect("offered");
+    for key in ["linux", "windows", "macos"] {
+        let list = strings(offered, key);
+        assert_eq!(list.len(), serve::HOLDER_CAPS.len(), "{key}");
+        assert_eq!(list[..10].to_vec(), serve::HOLDER_CAPS[..10].to_vec(), "{key}");
+        assert_eq!(list[11..].to_vec(), serve::HOLDER_CAPS[11..].to_vec(), "{key}");
+    }
+    let mine = if cfg!(target_os = "linux") {
+        Some("linux")
+    } else if cfg!(windows) {
+        Some("windows")
+    } else if cfg!(target_os = "macos") {
+        Some("macos")
+    } else {
+        None
+    };
+    if let Some(key) = mine {
+        assert_eq!(strings(offered, key), serve::HOLDER_CAPS.to_vec(), "what this system offers");
+    }
+    assert_eq!(serve::HOLDER_CAPS[10], serve::SYSTEM_CAP);
+    // Only a Mac offers `picture` in this build.
+    assert_eq!(strings(part, "offered_picture"), vec!["macos"]);
+    assert_eq!(picture::OFFERED, cfg!(target_os = "macos"));
+    assert_eq!(serve::HOLDER_CAPS.contains(&picture::CAP), picture::OFFERED);
+    let l = part.get("limits").expect("limits");
+    let n = |k: &str| l.get(k).and_then(Value::as_u64).unwrap_or_else(|| panic!("missing number {k}"));
+    assert_eq!(n("turn_ms"), picture::TURN_RELEASE.as_millis() as u64);
+    assert_eq!(n("writer_ms"), picture::WRITER_WAIT_RELEASE.as_millis() as u64);
+    assert_eq!(text(l, "lock_file"), picture::LOCK_FILE);
+    let readers: Vec<&str> = [picture::Reader::Programs, picture::Reader::ProgramsPath, picture::Reader::Clipboard].iter().map(|r| r.word()).collect();
+    assert_eq!(strings(part, "readers"), readers);
+    let whys: Vec<&str> = picture::Why::ALL.iter().map(|w| w.word()).collect();
+    assert_eq!(strings(part, "whys"), whys);
+
+    // term.launch with the pictures member.
+    let launch = part.get("launch").expect("launch");
+    let mut ran = 0;
+    for case in items(launch, "valid").iter().filter(|c| applies(c)) {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let req = local_only(&value, true).unwrap_or_else(|r| panic!("{name}: refused with {}: {}", r.code, r.text));
+        let expect = case.get("expect").expect("expect");
+        assert_eq!(described(&req).to_json(), expect.to_json(), "{name}");
+        ran += 1;
+    }
+    for case in items(launch, "invalid").iter().filter(|c| applies(c)) {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let refusal = local_only(&value, true).expect_err(name);
+        assert_eq!(refusal.code, text(case, "error"), "{name}: {}", refusal.text);
+        // Refused for its pictures member alone: without it the launch reads.
+        let rest = match &value {
+            Value::Obj(members) => Value::Obj(members.iter().filter(|(k, _)| k != "pictures").cloned().collect()),
+            other => panic!("{name}: not an object: {other:?}"),
+        };
+        assert!(local_only(&rest, true).is_ok(), "{name}: refused for more than its pictures member");
+        ran += 1;
+    }
+    assert!(ran >= 10, "only {ran} launch vectors for pictures");
+
+    // file.done: from the app, no answer.
+    let done = part.get("done").expect("done");
+    for case in items(done, "valid") {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let put = picture::parse_done(&value).unwrap_or_else(|r| panic!("{name}: refused with {}: {}", r.code, r.text));
+        assert_eq!(Some(put), case.get("put").and_then(Value::as_u64), "{name}");
+        ran += 1;
+    }
+    for case in items(done, "invalid") {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let refusal = picture::parse_done(&value).expect_err(name);
+        assert_eq!(refusal.code, text(case, "error"), "{name}: {}", refusal.text);
+        ran += 1;
+    }
+
+    // The closed answers, each exactly as the holder writes it.
+    let mut kinds: Vec<&str> = Vec::new();
+    for case in items(part, "answers") {
+        let name = text(case, "name");
+        let re = case.get("re").and_then(Value::as_u64).expect("re");
+        let kind = text(case, "kind");
+        let refusal = match kind {
+            "signed-out" => picture::Delivery::SignedOut.refusal(Some(re)),
+            "wrong-type" => picture::Delivery::WrongType.refusal(Some(re)),
+            "no-reader" => {
+                let word = text(case, "why");
+                let why = picture::Why::ALL.iter().copied().find(|w| w.word() == word).unwrap_or_else(|| panic!("{name}: a why that is not in the list: {word}"));
+                picture::ready(Some(re), Some(why)).expect_err(name)
+            }
+            other => panic!("{name}: an answer kind this test does not know: {other}"),
+        };
+        assert_eq!(refusal.code, kind, "{name}");
+        assert_eq!(hello::error_message_why(refusal.re, refusal.code, &refusal.text, refusal.why).to_json(), text(case, "json"), "{name}");
+        kinds.push(kind);
+    }
+    for kind in ["signed-out", "no-reader", "wrong-type"] {
+        assert!(kinds.contains(&kind), "no vector for {kind}");
+    }
 }
 
 // ── local.json `inbox`: the session's canvas decisions (capability `inbox`,
