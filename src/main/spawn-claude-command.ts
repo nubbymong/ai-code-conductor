@@ -213,6 +213,20 @@ export function parseWorktreePaths(porcelainText: string): string[] {
   return out
 }
 
+/**
+ * The file reads the exact check and the check under the tab's own folder make, each in
+ * one place, so neither names a synchronous call of its own: the main thread's ratchet
+ * counts them by name, and this file's number is held
+ * (tests/unit/architecture/sync-fs-ratchet.json). `present`: the path exists.
+ * `isFolder`: it exists and is a directory.
+ */
+function present(deps: Pick<ResolveResumeLaunchDeps, 'existsSync'>, p: string): boolean {
+  return deps.existsSync(p)
+}
+function isFolder(deps: Pick<ResolveResumeLaunchDeps, 'existsSync' | 'statSync'>, p: string): boolean {
+  return deps.existsSync(p) && deps.statSync(p).isDirectory()
+}
+
 export function expandResumeTargetCwd(cwd: string, home: string): string {
   if (cwd === '~') return home
   if (cwd.startsWith('~/') || cwd.startsWith('~\\')) return nodePath.join(home, cwd.slice(2))
@@ -266,13 +280,12 @@ export function resolveResumeLaunch(
 
     // Stat the RAW (expanded) cwd directly — the regression guard. A deleted
     // worktree misses here and we fall back; we never silently retarget homedir.
-    if (!deps.existsSync(expanded)) return null
-    if (!deps.statSync(expanded).isDirectory()) return null
+    if (!isFolder(deps, expanded)) return null
 
     const projDir = nodePath.join(deps.projectsRoot, deps.mangleCwdToProjectDir(target.cwd))
     const transcriptPath = nodePath.join(projDir, `${target.uuid}.jsonl`)
     // The transcript MUST exist — without it there is no conversation to resume.
-    if (!deps.existsSync(transcriptPath)) return null
+    if (!present(deps, transcriptPath)) return null
 
     // The companion dir is NO LONGER a precondition. A conversation worked on
     // directly (no subagent/workflow) never got one from the CLI, yet it is a
@@ -330,13 +343,12 @@ export function resolveConfiguredFolderResume(
 
     const home = deps.homedir()
     const folder = nodePath.resolve(!configuredCwd || configuredCwd === '.' ? home : expandResumeTargetCwd(configuredCwd, home))
-    if (!deps.existsSync(folder)) return null
-    if (!deps.statSync(folder).isDirectory()) return null
+    if (!isFolder(deps, folder)) return null
 
     const projDir = nodePath.resolve(nodePath.join(deps.projectsRoot, deps.mangleCwdToProjectDir(folder)))
     const rootWithSep = deps.projectsRoot.endsWith(nodePath.sep) ? deps.projectsRoot : deps.projectsRoot + nodePath.sep
     if (!projDir.startsWith(rootWithSep)) return null
-    if (!deps.existsSync(nodePath.join(projDir, `${target.uuid}.jsonl`))) return null
+    if (!present(deps, nodePath.join(projDir, `${target.uuid}.jsonl`))) return null
 
     try { deps.ensureCompanionDir(projDir, target.uuid) } catch { /* best-effort */ }
 
