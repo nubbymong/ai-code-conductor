@@ -60,6 +60,8 @@ async function settled(p: Promise<unknown>): Promise<boolean> {
 }
 
 afterEach(() => {
+  // An exit with no code is remembered for the bound's length: let the fake clock run it out, so none is left for the next test.
+  if (vi.isFakeTimers()) vi.advanceTimersByTime(gone.KILLED_END_WAIT_MS)
   vi.useRealTimers()
   for (const exit of made.splice(0)) { try { exit() } catch { /* already ended */ } }
   h.lines.length = 0

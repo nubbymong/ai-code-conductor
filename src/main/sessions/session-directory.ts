@@ -151,6 +151,8 @@ export interface ProcessEnd {
   gone: boolean
   /** Its one exit listener is on the process. */
   listening: boolean
+  /** When its run was killed (Date.now()), for the line a quit's wait ends with; null when no kill was noted. */
+  killedAt: number | null
   /** The session's own exit point, once armed (pty-manager.ts, right after
    *  the adoption since S2.6 H3): only then does an exit reach the session's
    *  end, and the window closer at an exit. */
@@ -678,7 +680,7 @@ export function processEnd(proc: IPty): ProcessEnd {
   if (!end) {
     let exitedNow!: () => void
     const exited = new Promise<void>((resolve) => { exitedNow = resolve })
-    end = { proc, sessionId: null, run: null, gone: false, listening: false, sessionExit: null, sessionEnded: false, recheck: null, folder: null, exited, exitedNow, early: null, closer: null, leases: [], carry: null, quitWaits: [], grace: null }
+    end = { proc, sessionId: null, run: null, gone: false, listening: false, killedAt: null, sessionExit: null, sessionEnded: false, recheck: null, folder: null, exited, exitedNow, early: null, closer: null, leases: [], carry: null, quitWaits: [], grace: null }
     ends.set(proc, end)
   }
   return end
