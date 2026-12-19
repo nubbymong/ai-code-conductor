@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-19T15:02:02.570Z",
-  "head": "e5ddfb742bcc2c2beed930c33f98bc3b0bf523fa",
-  "tree": "f8307b1b01bf5b1d8892ee18ac2cffeb42792793",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-19T22:10:07.535Z",
+  "head": "3f86b2bc3bede941678a7a634a636db1c83f8531",
+  "tree": "e861203463b4466d600a98550d0ccc269deb8bc6",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5779,
-  "excludedFileCount": 1073,
-  "scannedFileCount": 4706,
+  "trackedFileCount": 5800,
+  "excludedFileCount": 1074,
+  "scannedFileCount": 4726,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1271,
-  "pathDigest": "811e5e9af2f0f8ba4961da57268b33fe579b0b8f6bb63223208d7168a24c7001",
+  "matchedPathCount": 1272,
+  "pathDigest": "cc827af80fca4311e3e38164de07df974b61deecab9ef9ddb8e8cc3cc5491638",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 235
+      "lineCount": 236
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -3952,14 +3952,14 @@
         "P11",
         "P12"
       ],
-      "lineCount": 322
+      "lineCount": 324
     },
     {
       "path": "src/renderer/training-steps.ts",
       "predicates": [
         "P11"
       ],
-      "lineCount": 126
+      "lineCount": 128
     },
     {
       "path": "src/renderer/types/electron.d.ts",
@@ -4089,7 +4089,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 289
+      "lineCount": 293
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -4150,6 +4150,13 @@
         "P14"
       ],
       "lineCount": 37
+    },
+    {
+      "path": "src/shared/feature-map/index.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 6
     },
     {
       "path": "src/shared/github-types.ts",
@@ -9644,7 +9651,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 134
+      "lineCount": 135
     },
     {
       "path": "tests/unit/renderer/window-close-dialogs.test.tsx",
@@ -9918,7 +9925,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 753,
+      "lineCount": 755,
       "truncated": true
     },
     {

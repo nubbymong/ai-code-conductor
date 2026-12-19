@@ -9,6 +9,8 @@ import { onlyAssistantInUse, type OnlyAssistant } from '../onboarding/provider-c
 // getBoundingClientRect + a light rAF re-measure so the spotlight tracks layout.
 
 interface TourStep {
+  /** The step's name in the feature map (src/shared/feature-map): never shown, never reused. */
+  id: string
   selector: string | null // null => centered welcome/handoff card
   title: string
   /** A function where the copy names the assistants in use (P3.4, row 14):
@@ -50,11 +52,13 @@ function helpCard(only: OnlyAssistant): string {
 
 const STEPS: TourStep[] = [
   {
+    id: 'welcome',
     selector: null,
     title: 'This is your workbench',
     body: (only) => `AI Code Conductor runs your ${assistantsInUse(only)} sessions side by side. A quick look at where things live, then we’ll start your first session.`,
   },
   {
+    id: 'rail',
     selector: '[data-tour="nav-rail"]',
     title: 'Everything has a home',
     body: 'The Orchestration preview, Insights, Tokenomics, Machines, Accounts, Memory, Logs and Agent tools all live on this rail. Accounts holds every account, with its usage and its sign-ins. Each opens a full page, in the page tab beside your sessions.',
@@ -64,6 +68,7 @@ const STEPS: TourStep[] = [
     // inside it: the panel defaults to the Running tab, so a selector into the
     // Saved body would be unresolvable at tour time and available() would
     // silently skip the step that explains the app's core concept.
+    id: 'saved-configs',
     selector: '[data-tour="new-config"]',
     title: 'Saved configs live here',
     body: (only) => `The left panel has two modes — Saved is your launcher, Running is your live sessions. A saved config is a reusable launcher: project folder, model, account. Open the Saved tab, press "+ New" and pick Config to create one, then start a session from it whenever you want (${whereSessionsRun(only)}).`,
@@ -74,6 +79,7 @@ const STEPS: TourStep[] = [
     // bar, so on a first run (no session yet) the anchor is unmounted and
     // available() skips this step -- the same graceful degradation every
     // anchored step relies on. It earns its place the moment a session exists.
+    id: 'canvas-button',
     selector: '[data-tour="canvas-button"]',
     title: 'Review what your agent builds',
     body: CANVAS_CARD,
@@ -82,11 +88,13 @@ const STEPS: TourStep[] = [
     // Anchored on data-tour, not aria-label: the nav button's label is dynamic
     // (collapsed state, logs-disabled, running jobs), so an aria-label selector
     // silently missed and the tour skipped this step with no visible error.
+    id: 'settings',
     selector: '[data-tour="nav-settings"]',
     title: 'Change anything, anytime',
     body: 'Most of what you just set up lives in Settings: your assistants under Accounts, GitHub and the status line. Your accounts themselves are on the Accounts page.',
   },
   {
+    id: 'help',
     selector: '[data-tour="help-button"]',
     title: 'Help lives here',
     body: helpCard,
@@ -94,11 +102,13 @@ const STEPS: TourStep[] = [
   {
     // 2.1.3-beta.40 (lane STAT40, PR 2): the one button the bar's statuses fold into. After Help, as the plan has it: the
     // steps on the left rail first, then the title bar, then the hand-off.
+    id: 'statuses',
     selector: '[data-tour="statuses"]',
     title: 'Statuses fold into one button',
     body: (only) => `The app's own status and ${assistantsInUse(only)}'s are behind this button. Open it to pin a group to the bar. A group you have not pinned slides out beside the button only when it has news, and goes back when that clears.`,
   },
   {
+    id: 'ready',
     selector: null,
     title: 'Ready to go',
     body: 'Let’s create your first saved config: pick a name, model and account. Saving it launches your first session, and the config stays in the sidebar so you can come back to it anytime.',

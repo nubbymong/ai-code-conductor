@@ -1,0 +1,118 @@
+// The feature map's types (2.1.3-beta.41, lane FMAP): the app as layer >
+// feature > element, where an element is one thing a user can see or touch.
+// The map is data and these types; tests/unit/architecture/feature-map.test.ts
+// is its judge (every field below is read by it, none is decoration).
+// Nothing here imports the screens: a table of words is named as
+// "<file>#<TABLE>" and read by the judge, so this file compiles for the main
+// process and the renderer alike.
+import type { StateId } from './states'
+
+/** How a user uses an element: a closed list, and an element may carry several.
+ *  action: a click or press runs something (a button, a link, a menu item, a tab; a
+ *    double-click is a second gesture of the same element, written in its does).
+ *  choice: picks or flips a value (a switch, a checkbox, a radio or option, a select, a ticked menu item).
+ *  input: takes typed text (a field, a search, a number, a text area, the terminal).
+ *  hover: shows information when pointed at (the title text, or a hover card).
+ *  status: shows a state by itself and changes without the user (a dot, a pill, a count, a mark).
+ *  context: a right-click.
+ *  drag: reorder, resize, select, drop, move the window by the title bar.
+ *  key: a keyboard shortcut.
+ *  notice: appears unasked (a toast, a tab notice, a banner, a dialog that opens by itself). */
+export const KINDS = ['action', 'choice', 'input', 'hover', 'status', 'context', 'drag', 'key', 'notice'] as const
+export type Kind = (typeof KINDS)[number]
+
+/** Where a session runs: this computer; this computer through the session helper; another machine; a container. */
+export const PLACES = ['local', 'local-helper', 'machine', 'container'] as const
+export type Place = (typeof PLACES)[number]
+
+/** What the element is found by in the code. A test id is the app's own (a
+ *  literal, or a prefix ending in *): no attribute is added beside it. */
+export type Anchor =
+  | { testid: string }
+  /** A whole menu, by its number in the menu inventory; testid: its mount's own. */
+  | { menu: number; testid?: string }
+  /** One menu entry, by its menu and its entry id; item "*" for rows the data draws. */
+  | { menu: number; item: string }
+  /** A rebindable shortcut (a DEFAULT_SHORTCUTS action). */
+  | { shortcut: string }
+  /** A fixed key and the file that handles it. */
+  | { chord: string; file: string }
+  /** A page's own surface (a ViewType). */
+  | { page: string }
+  /** A Settings row (an AppSettings key). */
+  | { setting: string }
+
+/** Where an element shows. Absent means everywhere. */
+export interface Where {
+  /** PROVIDER_IDS, and "terminal" for a plain terminal. */
+  harness?: readonly string[]
+  place?: readonly Place[]
+  /** AppSettings keys it depends on. */
+  setting?: readonly string[]
+  /** TerminalConfig keys it depends on. */
+  config?: readonly string[]
+}
+
+/** A link to what the Feature Guide and Ask Conductor read: a whole section, or one paragraph of it (its opening words)
+ *  with the words of that paragraph that explain this feature. The link quotes those words so a reader can see whether
+ *  they do explain it; the judge fails the link when the paragraph no longer begins with the opening words or says the
+ *  quoted ones. It cannot tell whether the words chosen are about the feature: that is for the author and the reviewer. */
+export type KnowledgeLink = string | { section: string; starts: string; covers: string }
+
+export interface Explainers {
+  knowledge?: readonly KnowledgeLink[]
+  /** Feature Guide card ids (training-steps.ts). */
+  guide?: readonly string[]
+  /** Tour step ids (GuidedTour.tsx). */
+  tour?: readonly string[]
+}
+
+export interface MapElement {
+  /** "<layer>.<feature>.<element>"; an item's id continues its parent's. */
+  id: string
+  /** As the user sees it; [data] where the name is the user's own (a tab's name). */
+  name: string
+  anchor: Anchor
+  kinds: readonly Kind[]
+  /** State ids of the vocabulary (states.ts). Every status and choice lists its states. */
+  states?: readonly StateId[]
+  /** Where a table of the app draws these states' words: "<file>#<TABLE>", and each state's key in it; null for a state
+   *  the table has no word for (the element draws it by its own means, such as the tab in front). */
+  says?: { table: string; keys: Readonly<Partial<Record<StateId, string | null>>> }
+  /** What it does, in a few words. */
+  does?: string
+  /** What its hover shows: a literal, "<file>#<TABLE>.<key>", or [data]. */
+  hover?: string
+  /** A map id (a menu, a dialog, a page) it opens. */
+  opens?: string
+  /** What it calls: an ipc-channels.ts key, or "<file>#<name>". */
+  calls?: readonly string[]
+  when?: Where
+  /** The key elements (map ids) whose keys it shows or answers to. */
+  keys?: readonly string[]
+  /** Its children, one level deep (a menu's items). */
+  items?: readonly MapElement[]
+  /** Its own explainers, where it has any beyond its feature's. */
+  explainedBy?: Explainers
+}
+
+export interface MapFeature extends Explainers {
+  /** "<layer>.<feature>" */
+  id: string
+  name: string
+  /** The source files it lives in (repository paths). The release's change report reads them. */
+  files: readonly string[]
+  elements: readonly MapElement[]
+  /** The tipsStore usage ids it records. */
+  usage?: readonly string[]
+  /** HARNESS_ITEMS ids it draws. */
+  harnessItems?: readonly string[]
+}
+
+export interface MapLayer {
+  id: string
+  name: string
+  /** A few words saying where on screen it is. */
+  where: string
+  features: readonly MapFeature[]
+}

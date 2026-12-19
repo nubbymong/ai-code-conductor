@@ -25,6 +25,7 @@
     "promote": "node scripts/promote.js",
     "changelog": "node scripts/gen-changelog.js",
     "changelog:check": "node scripts/gen-changelog.js --check",
+    "feature-map:page": "node scripts/feature-map.mjs page",
     "prepare": "husky",
     "update-server": "node scripts/update-server.js",
     "postinstall": "node scripts/postinstall-native.mjs",

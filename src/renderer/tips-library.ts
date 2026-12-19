@@ -63,6 +63,8 @@ export interface TipContent {
 
 export interface Tip {
   id: string
+  /** The feature map node the tip explains (a feature or an element id: src/shared/feature-map). Its layer is the id's first word. */
+  map?: string
   category: TipCategory
   complexity: TipComplexity
   /** Higher = more important, shown sooner */
@@ -506,6 +508,7 @@ export const TIPS_LIBRARY: Tip[] = [
 
   {
     id: 'tip.cycle-sessions',
+    map: 'tab-strip.tab-keys',
     category: 'productivity',
     complexity: 'simple',
     priority: 50,
@@ -1088,6 +1091,7 @@ export const TIPS_LIBRARY: Tip[] = [
 
   {
     id: 'tip.pages-as-tabs',
+    map: 'tab-strip.page-tab',
     category: 'ui-navigation',
     complexity: 'simple',
     priority: 66,
@@ -2414,6 +2418,7 @@ export const TIPS_LIBRARY: Tip[] = [
   // 2.1.3-beta.34 (lane NS): the tab's name is Claude Code's session name.
   {
     id: 'tip.session-name',
+    map: 'tab-strip.session-tab',
     category: 'sessions',
     complexity: 'simple',
     priority: 38,
