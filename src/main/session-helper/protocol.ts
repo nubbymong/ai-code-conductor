@@ -519,12 +519,17 @@ export type PictureReader = (typeof PICTURE_READERS)[number]
 /** The closed words `no-reader` carries as `why` (those `term.launched`
  *  carries for a socket that could not be made, `WAYLAND_ANSWERS`). */
 export const PICTURE_NO_READER_WHYS = ['path-too-long', 'not-private', 'in-the-way', 'io'] as const
+export type PictureNoReaderWhy = (typeof PICTURE_NO_READER_WHYS)[number]
 /** The closed answers a holder gives a `file.put` besides today's, helper 0.5.0. */
 export const PICTURE_ANSWERS = ['signed-out', 'no-reader', 'wrong-type'] as const
 /** The turn on a shared clipboard lasts this long after `file.stored` unless
  *  `file.done` ends it, and the holder waits this long for its writer. */
 export const PICTURE_TURN_MS = 30_000
 export const PICTURE_WRITER_MS = 8_000
+/** How long after `file.stored` the app may still press the paste key (lane
+ *  MACP41, stage 2): half the holder's turn, so a key that is late is dropped
+ *  here long before the holder gives the clipboard to another session. */
+export const PICTURE_KEY_WINDOW_MS = 15_000
 /** `file.done`: the app's word that the turn of the picture whose `file.put`
  *  had id `put` may end. From the connection that sent the picture only; no
  *  answer. */
