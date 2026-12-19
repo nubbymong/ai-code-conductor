@@ -23,7 +23,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/AccountLaunchGate.tsx': 3,
     'src/renderer/components/accounts/AccountCard.tsx': 14,
     'src/renderer/components/accounts/AccountsPage.tsx': 10,
-    'src/renderer/components/accounts/bar/AccountDetails.tsx': 11,
+    'src/renderer/components/accounts/bar/AccountDetails.tsx': 12,
     'src/renderer/components/accounts/bar/AddAccount.tsx': 7,
     'src/renderer/components/accounts/bar/MachinesRow.tsx': 5,
     'src/renderer/components/accounts/bar/ViewEditor.tsx': 13,

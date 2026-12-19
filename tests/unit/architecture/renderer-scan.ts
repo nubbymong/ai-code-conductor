@@ -50,6 +50,22 @@ export function stringsOf(node: N | null | undefined): string[] {
   })
   return out
 }
+/** The strings a value can result in: a literal, a plain template, each branch of a condition, each side of || and ??, the right side of &&.
+ *  A comparison's operands are not results: role={tone === 'danger' ? 'alert' : 'status'} is 'alert' or 'status', never 'danger'. */
+export function valuesOf(node: N | null | undefined): string[] {
+  const out: string[] = []
+  const read = (n: N | null | undefined): void => {
+    if (!n) return
+    if (n.type === 'JSXExpressionContainer') read(n.expression)
+    else if (n.type === 'StringLiteral') out.push(n.value)
+    else if (n.type === 'TemplateLiteral') { if (n.expressions.length === 0) out.push(n.quasis[0].value.cooked) }
+    else if (n.type === 'ConditionalExpression') { read(n.consequent); read(n.alternate) }
+    else if (n.type === 'LogicalExpression') { if (n.operator !== '&&') read(n.left); read(n.right) }
+    else if (n.type === 'TSAsExpression' || n.type === 'TSSatisfiesExpression' || n.type === 'TSNonNullExpression' || n.type === 'ParenthesizedExpression') read(n.expression)
+  }
+  read(node)
+  return out
+}
 export const keyName = (k: N): string | undefined => (k.type === 'Identifier' ? k.name : k.type === 'StringLiteral' ? k.value : undefined)
 const isMenuRole = (values: string[]) => values.some((s) => /^menu/.test(s))
 /** "menu", or "true" (which a browser reads as menu), or the literal true. */
@@ -173,17 +189,21 @@ function anchorsOf(value: N | null | undefined): { anchors: Anchor[]; loose: boo
 /** The kinds an intrinsic element's props and role derive. */
 function kindsOf(tag: string, attrs: Map<string, N | null>): SiteKind[] {
   const kinds = new Set<SiteKind>()
-  const role = stringsOf(attrs.get('role') ?? null)[0]
-  const type = stringsOf(attrs.get('type') ?? null)[0]
+  // Every value a role or a type can result in: a condition's two branches are both read.
+  const roles = valuesOf(attrs.get('role'))
+  const types = valuesOf(attrs.get('type'))
+  const roleIs = (...of: string[]) => roles.some((r) => of.includes(r))
+  const typeIs = (...of: string[]) => types.some((t) => of.includes(t))
   // A field's own click handler is nearly always a stopPropagation: the field is typed into, not pressed.
   const field = tag === 'input' || tag === 'textarea' || tag === 'select'
-  if (tag === 'button' || (tag === 'a' && attrs.has('href')) || (!field && (attrs.has('onClick') || attrs.has('onDoubleClick'))) || (tag === 'input' && (type === 'button' || type === 'submit')) || role === 'button' || role === 'link' || role === 'tab') kinds.add('action')
-  if (tag === 'select' || role === 'switch' || role === 'checkbox' || role === 'radio' || role === 'slider' || attrs.has('aria-checked') || attrs.has('aria-pressed')) kinds.add('choice')
-  if (tag === 'input' && type !== 'checkbox' && type !== 'radio' && type !== 'range' && type !== 'button' && type !== 'submit') kinds.add('input')
-  if (tag === 'input' && (type === 'checkbox' || type === 'radio' || type === 'range')) kinds.add('choice')
+  if (tag === 'button' || (tag === 'a' && attrs.has('href')) || (!field && (attrs.has('onClick') || attrs.has('onDoubleClick'))) || (tag === 'input' && typeIs('button', 'submit')) || roleIs('button', 'link', 'tab')) kinds.add('action')
+  if (tag === 'select' || roleIs('switch', 'checkbox', 'radio', 'slider') || attrs.has('aria-checked') || attrs.has('aria-pressed')) kinds.add('choice')
+  // A type that is not written is a text field; every type written is read.
+  if (tag === 'input' && (types.length === 0 || types.some((t) => !['checkbox', 'radio', 'range', 'button', 'submit', 'hidden'].includes(t)))) kinds.add('input')
+  if (tag === 'input' && typeIs('checkbox', 'radio', 'range')) kinds.add('choice')
   if (tag === 'textarea') kinds.add('input')
   if (attrs.has('title') || attrs.has('onMouseEnter') || attrs.has('onPointerEnter')) kinds.add('hover')
-  if (role === 'status' || role === 'progressbar' || role === 'meter' || (role === 'img' && attrs.has('data-state'))) kinds.add('status')
+  if (roleIs('status', 'progressbar', 'meter') || (roleIs('img') && attrs.has('data-state'))) kinds.add('status')
   if (attrs.has('onContextMenu')) kinds.add('context')
   if (attrs.has('draggable') || attrs.has('onDragStart') || attrs.has('onDrop')) kinds.add('drag')
   // A checkbox, switch or radio is a choice first: its press is the flip.
@@ -204,12 +224,12 @@ function siteOf(el: N, file: string): Site | null {
     return { file, line, tag: name, part: true, ...found, loose: found.loose || (anchor === undefined), kinds: [...PARTS[name]] }
   }
   if (!/^[a-z]/.test(name)) return null
-  const role = stringsOf(attrs.get('role') ?? null)[0]
-  const type = stringsOf(attrs.get('type') ?? null)[0]
+  const roles = valuesOf(attrs.get('role'))
+  const types = valuesOf(attrs.get('type'))
   const isSite =
-    name === 'button' || name === 'select' || name === 'textarea' || (name === 'input' && type !== 'hidden') || (name === 'a' && attrs.has('href')) ||
+    name === 'button' || name === 'select' || name === 'textarea' || (name === 'input' && !(types.length > 0 && types.every((t) => t === 'hidden'))) || (name === 'a' && attrs.has('href')) ||
     [...attrs.keys()].some((k) => SITE_ATTRS.has(k)) ||
-    (role !== undefined && SITE_ROLES.has(role)) || (role === 'img' && attrs.has('data-state'))
+    roles.some((r) => SITE_ROLES.has(r)) || (roles.includes('img') && attrs.has('data-state'))
   if (!isSite) return null
   return { file, line, tag: name, part: false, ...found, loose: found.loose || (anchor === undefined), kinds: kindsOf(name, attrs) }
 }
