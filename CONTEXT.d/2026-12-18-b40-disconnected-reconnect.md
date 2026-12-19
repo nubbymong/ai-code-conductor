@@ -235,5 +235,7 @@ for issue 813 the reason `HOST_CLIPBOARD_MAC` and a condition in the `pasteNotAv
 `remote-helper/signals.ts` and `session-signals/helper-status.ts` (comments), `src/shared/app-knowledge.ts` (the far-tab
 Reconnect sentence, the 806 entry, the Mac paste entry), and renderer files.
 None is `pty-manager.ts`, `ssh-shim.ts`, `ui-detection.ts`, `ssh-tmux*.ts`, `ansi-strip.ts` or
-`statusline-watcher.ts`, so no live SSH matrix is needed. No IPC, preload, argv, credential, updater or
-webPreferences change, so ADR-009's path table is not triggered.
+`statusline-watcher.ts`, so no live SSH matrix is needed. No IPC, preload, argv, credential or updater change and no
+webPreferences change. One file is account-profile code, which ADR-009's path table lists: `remote-helper/host-accounts.ts`
+changes only the wording of a note (which account is bound is unchanged), and it is in the scope of the adversarial pass owed
+on the aggregate, with `remote-helper/session.ts` and `session-helper/helper-pty.ts`.
