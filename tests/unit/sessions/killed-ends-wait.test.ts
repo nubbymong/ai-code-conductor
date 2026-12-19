@@ -399,4 +399,22 @@ describe('a terminal whose exit call has run holds nothing, whether or not its e
     const [l1, l2] = [100 + gone.KILLED_END_LOOK_MS, 100 + 2 * gone.KILLED_END_LOOK_MS]
     expect(h.lines.filter((l) => l.includes('[quit]')).pop()).toBe(`[quit] all 2 reported their ends after ${l2 - 100} ms (${l1} to ${l2} ms after their kills)`)
   })
+
+  // Run 50449139111 printed "132 to 126 ms": the terminals are killed at different times, so the first to end is not the one that took least.
+  it('and gives the shortest and the longest, not the first and the last to end, when they were killed at different times', async () => {
+    vi.useFakeTimers()
+    const [early, late] = [agentOf(), agentOf()]
+    const a = run(undefined, true, { _agent: early })
+    const b = run(undefined, true, { _agent: late })
+    a.kill(); gone.confirmEndAtGrace(a.run)
+    await vi.advanceTimersByTimeAsync(50)
+    b.kill(); gone.confirmEndAtGrace(b.run)
+    expect(gone.killedEndsWait()).not.toBeNull()
+    await vi.advanceTimersByTimeAsync(50)
+    early.exitCode = 1
+    await vi.advanceTimersByTimeAsync(gone.KILLED_END_LOOK_MS)
+    late.exitCode = 1
+    await vi.advanceTimersByTimeAsync(gone.KILLED_END_LOOK_MS)
+    expect(h.lines.filter((l) => l.includes('[quit]')).pop()).toBe('[quit] all 2 reported their ends after 70 ms (70 to 110 ms after their kills)')
+  })
 })
