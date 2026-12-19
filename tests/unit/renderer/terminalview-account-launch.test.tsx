@@ -643,11 +643,13 @@ describe('an SSH tab told it took the usual SSH path', () => {
     expect(switchNote()?.startsWith(LINE)).toBe(true)
   })
 
-  it('a tab on this computer listens for no such line', async () => {
+  it('a tab on this computer shows no such line: its listener takes one word only (a conversation not found), never an SSH route note', async () => {
     usualNotes.clear()
     mountView({ cwd: 'C:/proj' })
     await settle()
-    expect(usualNotes.size).toBe(0)
+    await act(async () => { usualNotes.get('s-1')?.(LINE) })
+    expect(switchNote()).toBeNull()
+    noBar()
   })
 })
 
