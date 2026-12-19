@@ -19,6 +19,7 @@ import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { hasSpawned } from '../ptyTracker'
+import { whenPromptSent } from './promptSent'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import { PASTE_SENTENCE, type PasteKeyResult, type PasteNotPastedReason, type SnapItem } from '../../shared/clipboard-paste'
 import type { Session } from '../stores/sessionStore'
@@ -72,27 +73,23 @@ const PROMPT_PICTURE_HINTS: ReadonlySet<PasteNotPastedReason> = new Set<PasteNot
  * agent's, with an agent id, is not the user's prompt), while `note` is still
  * the hint shown. The watch ends when the hint goes, by its own timer or a
  * newer hint. With no hook feed (the hooks switch off) the hint keeps its few
- * seconds, as before.
+ * seconds, as before. The one-shot listener for the prompt is
+ * utils/promptSent.ts (2.1.3-beta.40: shared with a tab's Conversation not
+ * found toast).
  */
 export function clearHintWhenPromptSent(sessionId: string, note: string): void {
-  const hooks = window.electronAPI?.hooks
-  if (typeof hooks?.onEvent !== 'function') return
   if (usePasteHintStore.getState().hints[sessionId] !== note) return
-  let done = false
-  let offEvents: (() => void) | undefined
+  let stopFeed: (() => void) | null = null
   const offHint = usePasteHintStore.subscribe((s) => { if (s.hints[sessionId] !== note) stop() })
   function stop(): void {
-    if (done) return
-    done = true
     offHint()
-    offEvents?.()
+    stopFeed?.()
   }
-  offEvents = hooks.onEvent((e) => {
-    if (done || !e || e.sessionId !== sessionId || e.event !== 'UserPromptSubmit') return
-    if (typeof e.agentId === 'string' && e.agentId !== '') return
+  stopFeed = whenPromptSent(sessionId, () => {
     if (usePasteHintStore.getState().hints[sessionId] === note) usePasteHintStore.getState().clear(sessionId)
-    stop()
+    offHint()
   })
+  if (!stopFeed) offHint()
 }
 
 /**

@@ -22,6 +22,11 @@ function deps(over: Partial<ConversationNotFoundDeps> = {}): { d: ConversationNo
     getSession: (id) => (id === 'tab-1' ? TAB : undefined),
     notify: (id, n) => { notices.push([id, n as unknown as Notice]) },
     pick,
+    // Nothing is kept up here, so there is no first prompt to wait for (conversation-not-found-first-prompt.test.ts runs it on the real stores).
+    up: () => [],
+    dismiss: () => {},
+    watch: () => () => {},
+    onPrompt: () => null,
     ...over,
   }
   return { d, notices, pick }
