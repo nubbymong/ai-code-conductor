@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import http from 'node:http'
 import { HooksGateway } from '../../../src/main/hooks/hooks-gateway'
+import type { HookEvent } from '../../../src/shared/hook-types'
 
 // The gateway answers every hook request at once with an empty {} (no
 // decision). Its permission hold, dormant since v1.5.17 (nothing set its flag
@@ -29,12 +30,14 @@ describe('pre-buffer auth', () => {
   // a wrong token returns 404 and the (large) body is never ingested.
   it('rejects a wrong token with 404 and never ingests the body', async () => {
     gw = new HooksGateway({ emit: () => {}, defaultPort: 0 })
+    const seen: HookEvent[] = []
+    gw.subscribe((e) => seen.push(e))
     const { port } = await gw.start()
     gw.registerSession('auth1')
     const big = { session_id: 'auth1', hook_event_name: 'PostToolUse', tool_name: 'Read', filler: 'x'.repeat(100_000) }
     const res = await post(port!, 'auth1', 'WRONG-TOKEN', big)
     expect(res.status).toBe(404)
-    expect(gw.getBuffer('auth1')).toHaveLength(0)   // body never reached ingest
+    expect(seen).toHaveLength(0)   // body never reached ingest
   })
 
   it('rejects an unknown session id with 404 before buffering', async () => {
@@ -65,12 +68,14 @@ describe('every request answered at once', () => {
   // post would hang).
   it('a Bash PreToolUse is ALSO fire-and-forget (no hold)', async () => {
     gw = new HooksGateway({ emit: () => {}, defaultPort: 0 })
+    const seen: HookEvent[] = []
+    gw.subscribe((e) => seen.push(e))
     const { port } = await gw.start()
     const secret = gw.registerSession('s2b')
     const res = await post(port!, 's2b', secret, { event: 'PreToolUse', tool_name: 'Bash', payload: { requestId: 'b1', tool_input: { command: 'git status' } } })
     expect(res.status).toBe(200)
     expect(res.body).toBe('{}')
-    expect(gw.getBuffer('s2b')).toHaveLength(1)   // ingested, and answered at once
+    expect(seen).toHaveLength(1)   // ingested, and answered at once
   })
 
   // Claude Code's real hook POST uses `hook_event_name` (not `event`) and
@@ -79,6 +84,8 @@ describe('every request answered at once', () => {
   // the real-Claude integration test is opt-in and skipped in CI.
   it('ingests Claude real-shape payloads (hook_event_name + tool_name)', async () => {
     gw = new HooksGateway({ emit: () => {}, defaultPort: 0 })
+    const buf: HookEvent[] = []
+    gw.subscribe((e) => buf.push(e))
     const { port } = await gw.start()
     const secret = gw.registerSession('s5')
     const res = await post(port!, 's5', secret, {
@@ -86,7 +93,6 @@ describe('every request answered at once', () => {
       tool_input: { file_path: 'F:/x/package.json' }, tool_use_id: 'toolu_abc',
     })
     expect(res.status).toBe(200)   // PostToolUse is fire-and-forget
-    const buf = gw.getBuffer('s5')
     expect(buf).toHaveLength(1)
     expect(buf[0].event).toBe('PostToolUse')
     expect(buf[0].toolName).toBe('Read')
@@ -122,10 +128,11 @@ describe('hooks gateway transcript discovery', () => {
     const calls: Array<{ sid: string; path: string }> = []
     let emitted: { payload?: Record<string, unknown> } = {}
     gw = new HooksGateway({
-      emit: (_ch, payload) => { emitted = { payload: (payload as { payload?: Record<string, unknown> }).payload } },
+      emit: () => {},
       defaultPort: 0,
       onTranscriptPath: (sid, path) => calls.push({ sid, path }),
     })
+    gw.subscribe((e) => { emitted = { payload: e.payload } })
     const { port } = await gw.start()
     const secret = gw.registerSession('t2')
     const res = await post(port!, 't2', secret, {

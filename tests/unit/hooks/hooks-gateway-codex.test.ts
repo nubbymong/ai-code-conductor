@@ -58,6 +58,8 @@ describe('HooksGateway: a Codex session\'s events', () => {
 
   it('a PermissionRequest in Claude Code\'s shape is answered at once too, and its payload is ingested as sent: the gateway holds no request open', async () => {
     gw = new HooksGateway({ emit: () => {}, defaultPort: 0 })
+    const buf: HookEvent[] = []
+    gw.subscribe((e) => buf.push(e))
     const { port } = await gw.start()
     const secret = gw.registerSession('claude-1')
     const spec = await post(port!, 'claude-1', secret, { event: 'PermissionRequest', sessionId: 'claude-1', tool_name: 'Bash', payload: { tool_input: { command: 'rm -rf build' } } })
@@ -66,7 +68,6 @@ describe('HooksGateway: a Codex session\'s events', () => {
     const real = await post(port!, 'claude-1', secret, { session_id: 'claude-1', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'rm -rf build' } })
     expect(real.status).toBe(200)
     expect(real.body).toBe('{}')
-    const buf = gw.getBuffer('claude-1')
     expect(buf.map((e) => e.event)).toEqual(['PermissionRequest', 'PermissionRequest'])
     // No request id is made up and added to what was sent.
     for (const e of buf) expect((e.payload as { requestId?: unknown }).requestId).toBeUndefined()

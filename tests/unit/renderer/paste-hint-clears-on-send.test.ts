@@ -22,14 +22,14 @@ vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ wr
 const { applyPasteResult } = await import('../../../src/renderer/utils/imagePaste')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { PASTE_NOTES, PASTE_MAY_BE_SENT_NOTE, PASTE_SENTENCE } = await import('../../../src/shared/clipboard-paste')
-import type { HookEvent } from '../../../src/shared/hook-types'
+import type { HookEventSignal } from '../../../src/shared/hook-types'
 import type { PasteKeyResult } from '../../../src/shared/clipboard-paste'
 
 /** The hook feed the renderer hears (window.electronAPI.hooks.onEvent). */
-const listeners = new Set<(e: HookEvent) => void>()
-const onEvent = vi.fn((cb: (e: HookEvent) => void) => { listeners.add(cb); return () => { listeners.delete(cb) } })
+const listeners = new Set<(e: HookEventSignal) => void>()
+const onEvent = vi.fn((cb: (e: HookEventSignal) => void) => { listeners.add(cb); return () => { listeners.delete(cb) } })
 const hookEvent = (sessionId: string, event: string, agentId?: string): void => {
-  for (const cb of [...listeners]) cb({ sessionId, event, ...(agentId ? { agentId } : {}), payload: {}, ts: Date.now() })
+  for (const cb of [...listeners]) cb({ sessionId, event, ...(agentId ? { agentId } : {}), ts: Date.now() })
 }
 const HOW = { focused: true, textChord: false, sentence: PASTE_SENTENCE }
 const hint = (id: string): string | undefined => usePasteHintStore.getState().hints[id]

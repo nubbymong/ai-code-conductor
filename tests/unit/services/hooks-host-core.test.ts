@@ -13,8 +13,9 @@ function stubGateway(start: HooksGatewayHostFace['start']): HooksGatewayHostFace
     unregisterSession: () => {},
     start,
     stop: async () => {},
-    metrics: () => ({ inFlight: 0, eventsTotal: 0, dropsTotal: 0 }),
+    metrics: () => ({ inFlight: 0, eventsTotal: 0 }),
     hasSecret: () => false,
+    subscribe: () => () => {},
     _handleRequestForTest: async () => ({ status: 200, body: '' }),
   }
 }
@@ -33,6 +34,17 @@ describe('createHooksHost', () => {
     t.post({ type: 'register', sid: 's1', secret: 'sekret' })
     await host._ingestForTest('s1', 'sekret')
     expect(t.parentMessages.some((m) => m.type === 'event')).toBe(true)
+  })
+
+  it('posts each event whole and once, and keeps none of them (the child has no window and no history)', async () => {
+    const t = new FakeChildTransport()
+    const host = createHooksHost(t.asHostTransport(), { healthBeat: false })
+    t.post({ type: 'register', sid: 's1', secret: 'sekret' })
+    await host._ingestForTest('s1', 'sekret', { session_id: 's1', hook_event_name: 'Notification', notification_type: 'permission_prompt' })
+    const events = t.parentMessages.filter((m): m is Extract<FromChildMessage, { type: 'event' }> => m.type === 'event')
+    expect(events).toHaveLength(1)
+    expect(events[0].entry).toMatchObject({ sessionId: 's1', event: 'Notification', payload: { notification_type: 'permission_prompt' } })
+    expect(t.parentMessages.filter((m) => (m as { type: string }).type === 'dropped')).toEqual([])
   })
 
   it('posts a transcript-path message to the parent when a hook POST carries transcript_path (Logs v2 T8)', async () => {
@@ -102,7 +114,7 @@ describe('createHooksHost: the heartbeat across a stop and a start', () => {
 
   function beatingHost() {
     const t = new FakeChildTransport()
-    const counters = { inFlight: 0, eventsTotal: 0, dropsTotal: 0 }
+    const counters = { inFlight: 0, eventsTotal: 0 }
     const gw = stubGateway(async () => ({ enabled: true, listening: true, port: 19430 }))
     gw.metrics = () => ({ ...counters })
     createHooksHost(t.asHostTransport(), { createGateway: () => gw })
@@ -123,7 +135,9 @@ describe('createHooksHost: the heartbeat across a stop and a start', () => {
     counters.eventsTotal = 30
     vi.advanceTimersByTime(2000)
     expect(beats()).toHaveLength(3)            // one a second again
-    expect(beats().at(-1)).toMatchObject({ inFlight: 2, eventsTotal: 30, dropsTotal: 0 })
+    expect(beats().at(-1)).toMatchObject({ inFlight: 2, eventsTotal: 30 })
+    // The beat carries no figure of trimmed events: nothing trims one (2.1.3-beta.40).
+    expect(beats().at(-1)).not.toHaveProperty('dropsTotal')
     t.post({ type: 'stop' })
   })
 

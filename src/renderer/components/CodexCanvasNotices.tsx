@@ -131,8 +131,8 @@ export default function CodexCanvasNotices({ sessionId, canvasId }: { sessionId:
     if (!isCodex) return
     let live = true
     const hooks = window.electronAPI?.hooks
-    void Promise.resolve(hooks?.getBuffer?.(sessionId))
-      .then((events) => { if (live) setTurnEvents((seen) => seen === true || (Array.isArray(events) && events.length > 0)) })
+    void Promise.resolve(hooks?.heard?.(sessionId))
+      .then((heard) => { if (live) setTurnEvents((seen) => seen === true || heard === true) })
       .catch(() => { if (live) setTurnEvents((seen) => seen === true) })
     const off = hooks?.onEvent?.((e) => { if (e?.sessionId === sessionId) setTurnEvents(true) })
     return () => {

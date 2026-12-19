@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { IPC } from '../../shared/ipc-channels'
-import { RING_BUFFER_CAP } from '../hooks/hooks-types'
 import { HooksGateway } from '../hooks/hooks-gateway'
-import type { RingBufferEntry } from '../hooks/hooks-types'
+import { hookEventSignal } from '../../shared/hook-types'
 import type { HookEvent, HooksGatewayStatus } from '../../shared/hook-types'
 import type { HooksGatewayLike } from '../hooks'
 import type { ChildTransport, FromChildMessage } from './service-transport'
@@ -33,7 +32,10 @@ export class HooksGatewayProxy implements HooksGatewayLike {
   private onTranscriptPath?: (sessionId: string, path: string) => void
   private onDesiredState?: (on: boolean) => boolean
   private secrets = new Map<string, string>()
-  private buffers = new Map<string, RingBufferEntry[]>()
+  /** Told once per session when its run ends (unregisterSession), here or, after
+   *  the fall-back, in the in-process gateway: the session signals module forgets
+   *  that it heard the session. */
+  private sessionEnded: ((sessionId: string) => void) | null = null
   private subscribers = new Set<(e: HookEvent) => void>()
   // The unsubscribe the in-process gateway returned for each callback
   // failOpen() copied into it, so an unsubscribe taken before the fall-back
@@ -64,6 +66,11 @@ export class HooksGatewayProxy implements HooksGatewayLike {
     if (opts.selfSubscribe !== false) this.transport.onMessage((m) => this.onChildMessage(m))
   }
 
+  setSessionEndedSink(sink: ((sessionId: string) => void) | null): void {
+    this.sessionEnded = sink
+    this.inProcess?.setSessionEndedSink(sink)
+  }
+
   subscribe(cb: (e: HookEvent) => void): () => void {
     // After fail-open the in-process gateway owns fan-out, so a new subscriber goes
     // straight there. this.subscribers stays dormant once inProcess is set (the
@@ -92,14 +99,10 @@ export class HooksGatewayProxy implements HooksGatewayLike {
 
   unregisterSession(sessionId: string): void {
     if (this.inProcess) { this.inProcess.unregisterSession(sessionId); return }
-    this.secrets.delete(sessionId); this.buffers.delete(sessionId)
+    const held = this.secrets.delete(sessionId)
     this.transport.post({ type: 'unregister', sid: sessionId })
-    try { this.emit(IPC.HOOKS_SESSION_ENDED, sessionId) } catch { /* webContents destroyed */ }
-  }
-
-  getBuffer(sessionId: string): RingBufferEntry[] {
-    if (this.inProcess) return this.inProcess.getBuffer(sessionId)
-    return [...(this.buffers.get(sessionId) ?? [])]
+    // Only the end of a run this gateway held a token for (see HooksGateway.unregisterSession).
+    if (held) try { this.sessionEnded?.(sessionId) } catch { /* the sink must not break the teardown */ }
   }
 
   status(): HooksGatewayStatus {
@@ -129,20 +132,13 @@ export class HooksGatewayProxy implements HooksGatewayLike {
         this.resolveBoundWaiters()
         break
       case 'event': {
+        // Nothing keeps it: the consumers in main get the whole entry, the window
+        // its four fields.
         const entry = m.entry
-        const buf = this.buffers.get(entry.sessionId) ?? []
-        buf.push(entry as RingBufferEntry)
-        if (buf.length > RING_BUFFER_CAP) buf.splice(0, buf.length - RING_BUFFER_CAP)
-        this.buffers.set(entry.sessionId, buf)
         this.fanOut(entry)
-        try { this.emit(IPC.HOOKS_EVENT, entry) } catch { /* destroyed */ }
+        try { this.emit(IPC.HOOKS_EVENT, hookEventSignal(entry)) } catch { /* destroyed */ }
         break
       }
-      case 'dropped':
-        // The child's gateway latches HOOKS_DROPPED once per session (overflowLatched),
-        // so we receive at most one 'dropped' per session and don't need a local latch.
-        try { this.emit(IPC.HOOKS_DROPPED, { sessionId: m.sessionId }) } catch { /* destroyed */ }
-        break
       case 'transcript-path':
         // Logs v2 (Task 8): only reached on the self-subscribe path. In production
         // the supervisor owns the subscription and routes this itself; this keeps
@@ -195,16 +191,15 @@ export class HooksGatewayProxy implements HooksGatewayLike {
   /** Tear down the child path and run the gateway in-process (today's exact code).
    *  Replays known secrets + current subscribers so live sessions keep working
    *  (keeping each copied subscriber's unsubscribe, so one taken earlier still
-   *  works), and hands over the mirror of the child's per-session rings, so getBuffer
-   *  still answers what came before the fail-open (the history read of a session
-   *  held by the session helper merges these with its own ring: both or neither,
-   *  session-signals/hooks.ts dropHelperRings).
+   *  works) and the end-of-run sink. No event was kept by the child path, so there
+   *  is no history to hand over: the session signals module's own set of the
+   *  sessions heard goes on across the fall-back.
    *  PRECONDITION: the supervisor has already killed the child (no double bind). */
   failOpen(): void {
     if (this.inProcess) return
     const gw = new HooksGateway({ defaultPort: this.port, emit: this.emit, onTranscriptPath: this.onTranscriptPath })
     for (const [sid, secret] of this.secrets) gw.registerSessionWithSecret(sid, secret)
-    gw.seedBuffers(this.buffers)
+    gw.setSessionEndedSink(this.sessionEnded)
     for (const cb of this.subscribers) this.copiedUnsubscribes.set(cb, gw.subscribe(cb))
     this.inProcess = gw
     // Tracked so stop() can await it (no socket leak / race). Draining the bound
@@ -228,8 +223,8 @@ export class HooksGatewayProxy implements HooksGatewayLike {
     for (const [sid, secret] of this.secrets) t.post({ type: 'register', sid, secret })
   }
 
-  /** Test-only: reflects whichever store currently owns the session secret. */
-  hasSecretForTest(sid: string): boolean {
+  /** Whether the session's run holds a token: whichever store currently owns it. */
+  hasSecret(sid: string): boolean {
     return this.inProcess ? this.inProcess.hasSecret(sid) : this.secrets.has(sid)
   }
 }

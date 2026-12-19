@@ -223,9 +223,8 @@ const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/
 const { ptyDataChannel } = await import('../../../src/shared/ipc-channels')
 const { setRemoteHelperDeps, remoteTabStoresForTest } = await import('../../../src/main/remote-helper')
 const { remoteSessionId, remoteEndingForTest } = await import('../../../src/main/remote-helper/session')
-const { helperHookStoresForTest, helperHookEvent, endHelperHooks, startHookSignals } = await import('../../../src/main/session-signals/hooks')
+const { hookSignalStoresForTest, helperHookEvent, endHelperHooks, startHookSignals } = await import('../../../src/main/session-signals/hooks')
 const { setGateway } = await import('../../../src/main/hooks')
-const { RING_BUFFER_CAP } = await import('../../../src/main/hooks/hooks-types')
 const { identityStoresForTest, noteRemoteSessionProfile } = await import('../../../src/main/claude-account-identity')
 const { remoteReviewTarget } = await import('../../../src/main/remote-helper/review-sessions')
 const { dropResumeAtFreshStart } = await import('../../../src/main/fresh-conversation')
@@ -288,7 +287,7 @@ const MANAGER: Fam = {
 const REMOTE: Fam = {
   name: 'remote',
   read: (id) => ({
-    ...remoteTabStoresForTest(id), sessionEndings: remoteEndingForTest(remoteSessionId(id)), ...prefixed('hooks ', helperHookStoresForTest(id)),
+    ...remoteTabStoresForTest(id), sessionEndings: remoteEndingForTest(remoteSessionId(id)), ...prefixed('hooks ', hookSignalStoresForTest(id)),
     'identity remoteProfileBySession': identityStoresForTest(id).remoteProfileBySession, 'review target': remoteReviewTarget(id) !== null,
   }),
   klass: {
@@ -299,7 +298,7 @@ const REMOTE: Fam = {
     // How the helper holds it: T1's forgetRemoteHelperTab only (a close or a Restart, never a sweep), or the next start.
     heldAs: 't1',
     // Until the helper session's process ends; and the hook feed, which the holder's end lets go (signals.ended).
-    sessionEndings: 'gone', 'hooks helperRings': 'gone', 'hooks helperOverflowed': 'gone', 'hooks helperLostLogged': 'gone',
+    sessionEndings: 'gone', 'hooks heard': 'gone', 'hooks helperLostLogged': 'gone',
     // The tab's: forgetRemoteHelperTab, a close only.
     signInTabs: 'close', freshAsked: 'close', programRestarts: 'close', statusModels: 'close', promptsSeen: 'close',
     lastPath: 'close', restoredTabs: 'close', keptOn: 'close', keptShown: 'close', clockShown: 'close', conversations: 'close',
@@ -645,7 +644,7 @@ function remoteKinds(): Kind[] {
   const kind = (name: string, extra: Record<string, unknown>, o: Seeds): Kind => ({
     name, fam: REMOTE, family: 'remote',
     holds: ['ptySessions', 'livePtySessions', 'sessionMeta', 'remote openTabs', 'remote startedThroughHelper', 'remote lastPath', 'remote restoredTabs',
-      ...(o.hooks ? ['remote hooks helperRings', 'remote hooks helperOverflowed', 'remote hooks helperLostLogged', 'remote promptsSeen', 'remote identity remoteProfileBySession', 'remote review target'] : []),
+      ...(o.hooks ? ['remote hooks heard', 'remote hooks helperLostLogged', 'remote promptsSeen', 'remote identity remoteProfileBySession', 'remote review target'] : []),
       ...(o.conversation ? ['remote conversations', 'remote statusModels'] : []),
       ...(o.fresh ? ['remote freshAsked'] : [])],
     options: () => ({ ssh: SSH_TAB, cols: 100, rows: 30, ...extra }),
@@ -659,7 +658,7 @@ function remoteKinds(): Kind[] {
       // The renderer's restore names the tab; the helper's hook feed carries one of its events.
       handlers.get('pty:tabsRestored')!(fromWindow, [{ id }])
       // An agent tab's hook feed (a terminal has none: remote-helper/index.ts plainTerminalPty): a prompt from its holder,
-      // then through the feed's own door one event saying the holder dropped some, and enough to overflow its ring.
+      // then through the feed's own door one event saying the holder dropped some, and more (each marks the tab as heard).
       if (o.hooks) {
         held.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', ...(o.conversation ? { session_id: '0123abcd-0123-4abc-8def-0123456789ab' } : {}) })
         await until(() => remoteTabStoresForTest(id).promptsSeen, `${id}: its prompt seen`)
@@ -672,7 +671,7 @@ function remoteKinds(): Kind[] {
         // The account its session is open on, through the identity module's own door (session-signals/helper-status.ts's account path).
         noteRemoteSessionProfile(id, 'ledgerprofile')
         helperHookEvent(id, { kind: 'Notification', payload: { hook_event_name: 'Notification' }, lost: 1 }, { remote: true })
-        for (let i = 0; i < RING_BUFFER_CAP; i++) helperHookEvent(id, { kind: 'Notification', payload: { hook_event_name: 'Notification' } }, { remote: true })
+        for (let i = 0; i < 5; i++) helperHookEvent(id, { kind: 'Notification', payload: { hook_event_name: 'Notification' } }, { remote: true })
       }
       return runOf(id, held, REMOTE_KEYS)
     },

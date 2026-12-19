@@ -1,5 +1,4 @@
 import type { HookEvent, HooksGatewayStatus } from '../../shared/hook-types'
-import type { RingBufferEntry } from './hooks-types'
 import { readConfig } from '../config-manager'
 
 /** The gateway surface consumers use via getGateway(). Implemented by both the
@@ -8,7 +7,10 @@ import { readConfig } from '../config-manager'
 export interface HooksGatewayLike {
   registerSession(sessionId: string): string
   unregisterSession(sessionId: string): void
-  getBuffer(sessionId: string): RingBufferEntry[]
+  /** Whether the session's run holds a token here now (its run is not over). */
+  hasSecret(sessionId: string): boolean
+  /** Where the end of a session's run (unregisterSession) is told, or null. */
+  setSessionEndedSink(sink: ((sessionId: string) => void) | null): void
   status(): HooksGatewayStatus
   start(): Promise<HooksGatewayStatus>
   stop(): Promise<void>

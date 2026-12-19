@@ -34,7 +34,8 @@ const { emitInternal } = await import('../../src/main/internal-events')
 const { startRulesEngine } = await import('../../src/main/channel-rules')
 const { startHookSignals } = await import('../../src/main/session-signals/hooks')
 
-/** A gateway as the rules engine uses it: subscribe, and the events it delivers. */
+/** A gateway as the rules engine uses it: subscribe, and the events it delivers
+ *  (and the two calls the session signals module makes of it for "heard"). */
 function fakeGateway() {
   const subs = new Set<(e: HookEvent) => void>()
   return {
@@ -42,6 +43,8 @@ function fakeGateway() {
       subs.add(cb)
       return () => { subs.delete(cb) }
     },
+    hasSecret(): boolean { return true },
+    setSessionEndedSink(): void {},
     emit(sessionId: string, event: string, ts: number, payload: Record<string, unknown> = {}): void {
       for (const cb of [...subs]) cb({ sessionId, event, payload: { hook_event_name: event, ...payload }, ts })
     },

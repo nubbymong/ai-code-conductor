@@ -106,7 +106,7 @@ describe('HooksGatewayProxy fail-open', () => {
     const secret = p.registerSession('s1') // minted while in utility-process mode
     p.failOpen()
     // the in-process gateway must know this session's secret so the live session keeps working
-    expect(p.hasSecretForTest('s1')).toBe(true)
+    expect(p.hasSecret('s1')).toBe(true)
     expect(secret.length).toBeGreaterThan(0)
   })
 

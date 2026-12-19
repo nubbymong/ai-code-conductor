@@ -21,7 +21,7 @@ import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import CodexCanvasNotices from '../../../src/renderer/components/CodexCanvasNotices'
 import { useCodexMarkerNoticeStore, setupCodexMarkerNoticeListener, parseMarkerUndelivered, _resetCodexMarkerNoticesForTest, MARKER_NOTICES_PER_CANVAS, MARKER_NOTICE_CANVASES } from '../../../src/renderer/stores/codexMarkerNoticeStore'
 import type { CanvasMarkerUndelivered, CanvasSessionGuidance } from '../../../src/shared/types'
-import type { HookEvent } from '../../../src/shared/hook-types'
+import type { HookEventSignal } from '../../../src/shared/hook-types'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -29,8 +29,9 @@ const SID = 'ntc11111ntc11111ntc11111'
 let host: HTMLDivElement
 let root: Root
 let guidance: CanvasSessionGuidance | null
-let buffer: HookEvent[]
-let hookListeners: Array<(e: HookEvent) => void>
+/** What main answers to hooks.heard: has the session sent any event in its run. */
+let heardNow: boolean
+let hookListeners: Array<(e: HookEventSignal) => void>
 let undeliveredListeners: Array<(u: CanvasMarkerUndelivered) => void>
 
 function setProvider(provider: 'claude' | 'codex'): void {
@@ -47,7 +48,7 @@ const push = async (u: unknown): Promise<void> => {
 
 beforeEach(() => {
   guidance = null
-  buffer = []
+  heardNow = false
   hookListeners = []
   undeliveredListeners = []
   ;(window as any).electronAPI = {
@@ -56,8 +57,8 @@ beforeEach(() => {
       onAgentMarkerUndelivered: (cb: (u: CanvasMarkerUndelivered) => void) => { undeliveredListeners.push(cb); return () => {} },
     },
     hooks: {
-      getBuffer: async () => buffer,
-      onEvent: (cb: (e: HookEvent) => void) => { hookListeners.push(cb); return () => {} },
+      heard: async () => heardNow,
+      onEvent: (cb: (e: HookEventSignal) => void) => { hookListeners.push(cb); return () => {} },
     },
   }
   _resetCodexMarkerNoticesForTest()
@@ -81,7 +82,7 @@ describe('a Codex session\'s canvas notices', () => {
   ] as const)('[host] says which skill is missing and why (%s), question 5 answered C', async (_name, reason, skills, line) => {
     setProvider('codex')
     guidance = { guidance: 'tools-only', reason, skills: [...skills] }
-    buffer = [{ sessionId: SID, event: 'SessionStart', payload: {}, ts: 1 }]
+    heardNow = true
     await mount()
     expect(text('codex-canvas-guidance')).toBe(line)
   })
@@ -89,7 +90,7 @@ describe('a Codex session\'s canvas notices', () => {
   it('[host] a skill name that is not a plain name is never shown (the record is main\'s, still read as data)', async () => {
     setProvider('codex')
     guidance = { guidance: 'tools-only', reason: 'own-skill', skills: ['agent-canvas', '<b>x</b>', 'a'.repeat(200)] }
-    buffer = [{ sessionId: SID, event: 'SessionStart', payload: {}, ts: 1 }]
+    heardNow = true
     await mount()
     expect(text('codex-canvas-guidance')).toBe('This Codex session has the canvas tools without the app\'s agent-canvas skill: a skill or link of that name in this account\'s Codex skills folder is not the app\'s, and the app never replaces it.')
   })
@@ -97,7 +98,7 @@ describe('a Codex session\'s canvas notices', () => {
   it('[host] a copy of the app\'s that could not be removed or rebuilt is never said to be the user\'s: the line says the app could not put it in (review B-Q1)', async () => {
     setProvider('codex')
     guidance = { guidance: 'tools-only', reason: 'skills-not-staged', skills: ['agent-canvas'] }
-    buffer = [{ sessionId: SID, event: 'SessionStart', payload: {}, ts: 1 }]
+    heardNow = true
     await mount()
     expect(text('codex-canvas-guidance')).toMatch(/the app could not put it in/)
     expect(text('codex-canvas-guidance')).not.toMatch(/not the app's|never replaces/)
@@ -106,7 +107,7 @@ describe('a Codex session\'s canvas notices', () => {
   it('[host] no line while every skill is in place, however the session was started (the picker included): the skills reach every conversation of the account', async () => {
     setProvider('codex')
     guidance = { guidance: 'full' }
-    buffer = [{ sessionId: SID, event: 'SessionStart', payload: {}, ts: 1 }]
+    heardNow = true
     await mount()
     expect(text('codex-canvas-guidance')).toBeNull()
     expect(host.innerHTML).not.toMatch(/resume picker|developer instructions/)
@@ -115,7 +116,7 @@ describe('a Codex session\'s canvas notices', () => {
   it('[host] a marker not confirmed in the prompt: may still be there, unsent, never said to be taken back (review R-1)', async () => {
     setProvider('codex')
     guidance = { guidance: 'full' }
-    buffer = [{ sessionId: SID, event: 'Stop', payload: {}, ts: 1 }]
+    heardNow = true
     await mount()
     await push({ sessionId: SID, canvasId: 'c', line: 'Approved v2 on the canvas', reason: 'not-drawn' })
     expect(text('codex-canvas-undelivered')).toBe('The agent did not get "Approved v2 on the canvas": the app could not confirm it in the agent\'s prompt. If it is still there, send it or clear it in the session.')
@@ -125,7 +126,7 @@ describe('a Codex session\'s canvas notices', () => {
   it('nothing when the guidance came with the tools and turn events arrive', async () => {
     setProvider('codex')
     guidance = { guidance: 'full' }
-    buffer = [{ sessionId: SID, event: 'UserPromptSubmit', payload: {}, ts: 1 }]
+    heardNow = true
     await mount()
     expect(host.querySelector('[data-testid="codex-canvas-notices"]')).toBeNull()
   })
@@ -138,16 +139,16 @@ describe('a Codex session\'s canvas notices', () => {
     // the strip promises no delivery after the wait.
     expect(text('codex-canvas-no-turn-events')).toMatch(/no turn events yet .* goes in only if its prompt is ready on screen within two minutes\.$/)
     expect(text('codex-canvas-no-turn-events')).not.toMatch(/reaches it once/)
-    await act(async () => { hookListeners.forEach((cb) => cb({ sessionId: 'another', event: 'Stop', payload: {}, ts: 2 })) })
+    await act(async () => { hookListeners.forEach((cb) => cb({ sessionId: 'another', event: 'Stop', ts: 2 })) })
     expect(text('codex-canvas-no-turn-events')).not.toBeNull()
-    await act(async () => { hookListeners.forEach((cb) => cb({ sessionId: SID, event: 'Stop', payload: {}, ts: 3 })) })
+    await act(async () => { hookListeners.forEach((cb) => cb({ sessionId: SID, event: 'Stop', ts: 3 })) })
     expect(text('codex-canvas-no-turn-events')).toBeNull()
   })
 
   it('a marker Codex did not get: the line and why, until dismissed', async () => {
     setProvider('codex')
     guidance = { guidance: 'full' }
-    buffer = [{ sessionId: SID, event: 'Stop', payload: {}, ts: 1 }]
+    heardNow = true
     await mount()
     const line = `Review #3 ${String.fromCharCode(0x2014)} 5 notes ${String.fromCharCode(0xb7)} canvas_review R3`
     await push({ sessionId: 'another', canvasId: 'c', line: 'x', reason: 'busy-timeout' })
@@ -162,7 +163,7 @@ describe('a Codex session\'s canvas notices', () => {
   it('[host] one that fails while the page is closed is kept, and shown when the canvas is open again', async () => {
     setProvider('codex')
     guidance = { guidance: 'full' }
-    buffer = [{ sessionId: SID, event: 'Stop', payload: {}, ts: 1 }]
+    heardNow = true
     setupCodexMarkerNoticeListener()
     await push({ sessionId: SID, canvasId: 'c', line: 'Approved v4 on the canvas', reason: 'busy-timeout' })
     expect(host.innerHTML).toBe('')
@@ -178,7 +179,7 @@ describe('a Codex session\'s canvas notices', () => {
   it('[host] shown on the canvas it was filed on, not on another one the page has open', async () => {
     setProvider('codex')
     guidance = { guidance: 'full' }
-    buffer = [{ sessionId: SID, event: 'Stop', payload: {}, ts: 1 }]
+    heardNow = true
     await mount('other-canvas')
     await push({ sessionId: SID, canvasId: 'c', line: 'Review #2 filed', reason: 'prompt-on-screen' })
     expect(text('codex-canvas-undelivered')).toBeNull()
@@ -191,7 +192,7 @@ describe('a Codex session\'s canvas notices', () => {
   it('[host] dismissed stays dismissed when the page is opened again', async () => {
     setProvider('codex')
     guidance = { guidance: 'full' }
-    buffer = [{ sessionId: SID, event: 'Stop', payload: {}, ts: 1 }]
+    heardNow = true
     await mount('c')
     await push({ sessionId: SID, canvasId: 'c', line: 'Approved v5 on the canvas', reason: 'not-drawn' })
     await act(async () => { (host.querySelector('[data-testid="codex-canvas-undelivered-dismiss"]') as HTMLButtonElement).click() })

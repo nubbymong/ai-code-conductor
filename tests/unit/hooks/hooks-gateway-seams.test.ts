@@ -21,6 +21,7 @@ describe('HooksGateway seams', () => {
       body: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Glob' }),
     })
     expect(gw.metrics().eventsTotal).toBe(1)
-    expect(gw.metrics().dropsTotal).toBe(0)
+    // Nothing is trimmed since 2.1.3-beta.40 (no event is kept), so nothing counts it: the figure is not in the answer.
+    expect(Object.keys(gw.metrics()).sort()).toEqual(['eventsTotal', 'inFlight'])
   })
 })
