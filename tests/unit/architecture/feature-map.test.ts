@@ -92,7 +92,8 @@ function shape(w: World): string[] {
 
 // --- rule 2: coverage ------------------------------------------------------------------------
 
-/** The ids of the items one menu's function writes, deduplicated; null where the menu's entries are written in its mount. */
+/** The ids of the items one menu's function writes, deduplicated; null where the menu's entries are written in its mount
+ *  (a function the inventory names and the scan cannot find is its own problem, reported by coverage). */
 function menuEntries(w: World, n: number): string[] | null {
   const def = MENUS.find((m) => m.n === n)
   if (!def || !def.fn) return null
@@ -137,6 +138,13 @@ function coverage(w: World): string[] {
   }
   once('harness item', byFeature((f) => f.harnessItems))
   once('usage id', byFeature((f) => f.usage))
+  // Every menu the inventory names a function for has that function in the scan, mapped or not: a renamed or moved
+  // function must not switch its menu's items off silently (fn: null, a menu written in its mount, is the one exception).
+  for (const def of MENUS) {
+    if (def.fn === null) continue
+    const [file, name] = def.fn.split('#')
+    if (!w.scan.get(file)?.functions.some((f) => f.name === name)) out.push(`menu ${def.n} (${def.name}): the inventory names ${def.fn}, and the scan finds no such function`)
+  }
   // A mapped menu holds exactly the items its function writes.
   for (const e of elements) {
     if (!('menu' in e.el.anchor) || 'item' in e.el.anchor) continue
