@@ -22,11 +22,13 @@
 // the file, {...handlers(x)} where handlers is a function of the file that
 // returns an object, or an inline object. A spread of a prop the file receives
 // ({...rest}) cannot be seen from here, and stays unseen: that one gap is named
-// in docs/agent-conventions.md and ADR-065. A name is read where the element is
-// written: in its own function first, then each function around it, then the file,
-// so two consts of one name in two components are two, and a received prop is not
-// another function's const (a parameter that shares its name with a const of an
-// outer function is read as that const).
+// in docs/agent-conventions.md and ADR-065. A name is read where the code that uses
+// it is written: in its own function first, then each function around it, then the
+// file, so two consts of one name in two components are two, and a received prop is
+// not another function's const (a parameter that shares its name with a const of an
+// outer function is read as that const). A name inside an object a spread reaches is
+// read from where that object is written (the function that returns it, or the file),
+// not from where the element is.
 // Its ANCHOR is the test id the app already gives it: a literal, or the
 // literal start of a template (a prefix). A test id that comes from a prop
 // (loose) or no test id at all is an unanchored site: the map cannot hold it
@@ -226,11 +228,14 @@ function kindsOf(tag: string, attrs: Map<string, N | null>): SiteKind[] {
 
 // --- the objects a file spreads onto its elements ---------------------------------
 
-/** Each name of a file, and what it can hold: a const object, or (as "name()") what a function of the file returns, with the
- *  function it is declared in (null: the file itself). */
-type Objects = Map<string, Array<{ scope: N | null; objs: N[] }>>
-/** What a name stands for where one element is written. */
-type Lookup = (name: string) => N[]
+/** Each name of a file, and what it can hold: a const object, or (as "name()") what a function of the file returns. With each:
+ *  the function it is declared in (scope; null: the file itself), and the functions around the objects themselves (chain, the
+ *  innermost last; for "name()" it ends with the function itself), where the names written inside those objects are read from. */
+type Objects = Map<string, Array<{ scope: N | null; objs: N[]; chain: readonly N[] }>>
+/** One object a spread can be, with how the names written inside it are read: from where it is written, not from where the element is. */
+type Located = { obj: N; lookup: Lookup }
+/** What a name stands for, in the objects it can be. */
+type Lookup = (name: string) => Located[]
 const WRAPPERS = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'ParenthesizedExpression'])
 const isFunction = (n: N | null | undefined): n is N => !!n && (n.type === 'ArrowFunctionExpression' || n.type === 'FunctionExpression' || n.type === 'FunctionDeclaration')
 /** A node that holds names of its own: a function, or a method. */
@@ -276,35 +281,38 @@ function returnedObjects(fn: N): N[] {
 function objectsOfFile(program: N): Objects {
   const out: Objects = new Map()
   walkWithin(program, (n, within) => {
-    const add = (name: string, objs: N[]): void => {
-      if (objs.length > 0) out.set(name, [...(out.get(name) ?? []), { scope: within.length > 0 ? within[within.length - 1] : null, objs }])
+    const add = (name: string, objs: N[], chain: readonly N[]): void => {
+      if (objs.length > 0) out.set(name, [...(out.get(name) ?? []), { scope: within.length > 0 ? within[within.length - 1] : null, objs, chain }])
     }
-    if (n.type === 'FunctionDeclaration' && n.id) add(n.id.name + '()', returnedObjects(n))
+    // A const object is written where it is declared; what a function returns is written inside the function.
+    if (n.type === 'FunctionDeclaration' && n.id) add(n.id.name + '()', returnedObjects(n), [...within, n])
     else if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init) {
-      if (isFunction(n.init)) add(n.id.name + '()', returnedObjects(n.init))
-      else add(n.id.name, objectsIn(n.init))
+      if (isFunction(n.init)) add(n.id.name + '()', returnedObjects(n.init), [...within, n.init])
+      else add(n.id.name, objectsIn(n.init), within)
     }
   })
   return out
 }
-/** A name is read where the element is written: in its own function first, then each function around it, then the file.
- *  Two objects of one name in two functions are two. A prop the function receives is never looked up, so it is not read as
- *  a const of that name in another function (a parameter that shares its name with a const of an outer function is read as the const). */
+/** A name is read where the code that uses it is written: in its own function first, then each function around it, then the
+ *  file. Two objects of one name in two functions are two. A prop the function receives is never looked up, so it is not read
+ *  as a const of that name in another function (a parameter that shares its name with a const of an outer function is read as
+ *  the const). Each object found brings its own way of reading: a name inside it is read from where the object is written, not
+ *  from where the element that spreads it is. */
 function lookupIn(objects: Objects, within: readonly N[]): Lookup {
   return (name) => {
     const declared = objects.get(name)
     if (!declared) return []
     for (let i = within.length; i >= 0; i--) {
       const here = declared.filter((d) => d.scope === (i === 0 ? null : within[i - 1]))
-      if (here.length > 0) return here.flatMap((d) => d.objs)
+      if (here.length > 0) return here.flatMap((d) => { const inner = lookupIn(objects, d.chain); return d.objs.map((obj) => ({ obj, lookup: inner })) })
     }
     return []
   }
 }
 /** The object expressions a spread's argument can be, in this file (depth-limited: a spread inside a spread is followed a few times). */
-function spreadObjects(arg: N | null | undefined, lookup: Lookup, depth = 0): N[] {
+function spreadObjects(arg: N | null | undefined, lookup: Lookup, depth = 0): Located[] {
   if (!arg || depth > 4) return []
-  if (arg.type === 'ObjectExpression') return [arg]
+  if (arg.type === 'ObjectExpression') return [{ obj: arg, lookup }]
   if (arg.type === 'Identifier') return lookup(arg.name)
   if (arg.type === 'CallExpression' && arg.callee?.type === 'Identifier') return lookup(arg.callee.name + '()')
   if (arg.type === 'ConditionalExpression') return [...spreadObjects(arg.consequent, lookup, depth + 1), ...spreadObjects(arg.alternate, lookup, depth + 1)]
@@ -312,13 +320,13 @@ function spreadObjects(arg: N | null | undefined, lookup: Lookup, depth = 0): N[
   if (WRAPPERS.has(arg.type)) return spreadObjects(arg.expression, lookup, depth + 1)
   return []
 }
-/** The props one object holds, as a prop map (its own, then what it spreads). */
-function propsOfObject(obj: N, lookup: Lookup, into: Map<string, N | null>, depth = 0): void {
+/** The props one object holds, as a prop map (its own, then what it spreads: read the way that object reads its names). */
+function propsOfObject({ obj, lookup }: Located, into: Map<string, N | null>, depth = 0): void {
   for (const m of obj.properties ?? []) {
     if (m.type === 'ObjectProperty' || m.type === 'ObjectMethod') {
       const k = keyName(m.key)
       if (k !== undefined) into.set(k, m.type === 'ObjectProperty' ? m.value : null)
-    } else if (m.type === 'SpreadElement' && depth <= 4) for (const o of spreadObjects(m.argument, lookup, depth + 1)) propsOfObject(o, lookup, into, depth + 1)
+    } else if (m.type === 'SpreadElement' && depth <= 4) for (const o of spreadObjects(m.argument, lookup, depth + 1)) propsOfObject(o, into, depth + 1)
   }
 }
 
@@ -329,7 +337,7 @@ function siteOf(el: N, file: string, lookup: Lookup): Site | null {
   // In the order written: a prop written after a spread wins over the spread's.
   for (const a of el.attributes ?? []) {
     if (a.type === 'JSXAttribute' && a.name?.type === 'JSXIdentifier') attrs.set(a.name.name, a.value ?? null)
-    else if (a.type === 'JSXSpreadAttribute') for (const o of spreadObjects(a.argument, lookup)) propsOfObject(o, lookup, attrs)
+    else if (a.type === 'JSXSpreadAttribute') for (const o of spreadObjects(a.argument, lookup)) propsOfObject(o, attrs)
   }
   let anchor: N | null | undefined
   for (const k of TEST_ID_ATTRS) if (attrs.has(k)) anchor = attrs.get(k)
