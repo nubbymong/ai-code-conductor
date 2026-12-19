@@ -1210,11 +1210,10 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
   // writes for this program, nor the resume id, a checked uuid), must be
   // read by cmd.exe as text. Otherwise the launch is refused, with the
   // reason, before anything starts. The opening question's reference
-  // (askPromptRef) is not checked here either: its value is the user's own
-  // question, in which cmd.exe may still expand a `%` (askPromptEnvValue
-  // says why it is left so). Nor is the tab name's reference (sessionNameRef):
-  // its value is written for cmd.exe to read as text (sessionNameEnvValue:
-  // in double quotes, no `"` or `%` in it, no backslash at its end). The
+  // (askPromptRef) is not checked here either, nor is the tab name's
+  // (sessionNameRef): each value is written for cmd.exe to read as text
+  // (askPromptEnvValue, sessionNameEnvValue: in double quotes, no `"` or `%`
+  // in it, no backslash at its end). The
   // picker's line starts node.exe by its full path, an `.exe` cmd.exe never
   // reads, and is not checked here.
   // opts.agentsFlag is '' whenever the templates ride the environment.

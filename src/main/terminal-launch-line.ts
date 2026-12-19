@@ -89,8 +89,8 @@ const QUESTION_CONTROLS_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
  *   `how do I fix this" --dangerously-skip-permissions "thanks`
  *      →  `--dangerously-skip-permissions` as an argument of its own
  *
- * THE RULE, which the tests pin: on Windows the value carries no `"` and always
- * ends in a space.
+ * THE RULE, which the tests pin: on Windows the value carries no `"` and no `%`,
+ * and always ends in a space.
  *
  *  - no `"` → quote parity can never flip, so the binder's decision is a pure
  *    function of "does it contain whitespace";
@@ -102,17 +102,15 @@ const QUESTION_CONTROLS_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
  * Always-quoted buys the `claude.cmd` case too: an npm-installed CLI is a batch
  * shim, so cmd.exe re-parses the line before forwarding `%*`, and `&`/`|`/`^`
  * are live in an UNQUOTED token (`foo&whoami` ran whoami). Inside quotes they
- * are inert. `%VAR%` is still expanded by cmd.exe there — cmd expands inside
- * quotes too — so a question naming a variable substitutes the user's own
- * environment into their own prompt. Left alone rather than mangling every `%`
- * in ordinary English: the question can only NAME a variable, never set one.
- * (If a variable's VALUE contained a `"`, that expansion would reopen cmd's
- * quoting — but writing such a value into the session's environment is already
- * the same-user local-trust boundary this app accepts elsewhere, and it is not
- * reachable from the question text.)
+ * are inert.
  *
- * The `"` → `”` substitution is deliberate and visible: a typographic quote
- * reads identically in the question, and keeping the user's words is worth more
+ * No `%`: each goes as U+FF05, as a session name's does
+ * (sessionNameForWindowsShell), so a percent sign stays as written instead of
+ * being read as a variable's name. Every text that opens a session this way
+ * goes through here, so this is the one place.
+ *
+ * The `"` → `”` substitution is deliberate and visible, and so is the `%`
+ * one: each reads the same in the text, and keeping the words is worth more
  * than a straight quote. Escaping as `\"` also parses correctly on this host,
  * but it depends on the binder's backslash handling, which differs across
  * PowerShell versions — this rule depends on nothing.
@@ -128,7 +126,7 @@ export function askPromptEnvValue(question: string, isWindows: boolean): string 
   const clean = question.replace(QUESTION_CONTROLS_RE, ' ').replace(/ {2,}/g, ' ').trim()
   if (!clean) return ''
   if (!isWindows) return clean
-  return `${clean.replace(/"/g, '\u201d')} `
+  return `${clean.replace(/"/g, '\u201d').replace(/%/g, '\uff05')} `
 }
 
 /** The variable a Windows Claude session's agent templates ride in. The

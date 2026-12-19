@@ -19,12 +19,13 @@
  * embedded `"`, and CommandLineToArgvW in the child re-splits the result. So a
  * question containing a quote became several arguments, one of which could be a
  * flag. askPromptEnvValue is the control for that, and these tests pin its rule:
- * on Windows the value carries no `"` and always ends in a space.
+ * on Windows the value carries no `"` and no `%`, and always ends in a space.
  */
 import { describe, it, expect } from 'vitest'
 import { LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand } from '../../../src/main/spawn-claude-command'
 import { askPromptEnvValue, askPromptRef, secretRef } from '../../../src/main/terminal-launch-line'
 import { buildClaudeLocalSpawn } from '../../../src/main/providers/claude/spawn'
+import { sessionNameForWindowsShell } from '../../../src/shared/session-name'
 
 const BASE = {
   cwd: 'C:/work',
@@ -203,6 +204,21 @@ describe('askPromptEnvValue — the value the reference expands to', () => {
     // The flag is still THERE as text — that is fine and deliberate. What must
     // not happen is it becoming an argument of its own, which needs the quote.
     expect(value).toContain('--dangerously-skip-permissions')
+  })
+
+  it('holds no percent sign on Windows: each goes as U+FF05, as a session name\'s does', () => {
+    for (const q of ['100% of it', 'what is %PATH%?', '%', 'a %% b', '%USERNAME% and %TEMP%']) {
+      const value = askPromptEnvValue(q, true)
+      expectWindowsSafe(value)
+      expect(value).not.toContain('%')
+      // Every other character is as it was written.
+      expect(value.replace(/\uff05/g, '%')).toBe(`${q} `)
+      expect(value).toBe(`${sessionNameForWindowsShell(q)} `)
+    }
+  })
+
+  it('leaves a percent sign as it is on macOS and Linux', () => {
+    for (const q of ['100% of it', 'what is %PATH%?', 'a %% b']) expect(askPromptEnvValue(q, false)).toBe(q)
   })
 
   it('never ends in a backslash on Windows (it would escape the closing quote)', () => {

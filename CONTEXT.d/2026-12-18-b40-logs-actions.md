@@ -156,19 +156,16 @@ character, no lone surrogate, at most 8,000 characters) and travels as the exist
   on POSIX: by environment reference only. The line names `$env:CCC_ASK_PROMPT` (PowerShell) or `"$CCC_ASK_PROMPT"` (POSIX)
   after the config's own arguments (`askPromptRef`); the text is never in the command string, and
   `askPromptEnvValue` makes the PowerShell value one quoted argument.
-- Claude's npm `claude.cmd` shim, which is the PowerShell route: cmd.exe re-reads the line and still expands `%NAME%` inside
-  the quoted value. `askPromptEnvValue`'s comment (`terminal-launch-line.ts`) leaves that on purpose because the value was
-  the user's own question, which can only NAME a variable. That premise does not hold for transcript text: a `%NAME%` in it
-  puts the session's environment value into the new conversation's first prompt, and so before the model and into the new
-  transcript.
+- Claude's npm `claude.cmd` shim, which is the PowerShell route: the value is one quoted argument there too, and a percent
+  sign in it stays as written instead of being read as a variable's name (`askPromptEnvValue` writes it as U+FF05 on
+  Windows, as a session's name has it).
 
 The text reached argv on the second harness's direct route only after the one-line rule (before it, it always held line
 breaks and was only ever typed). The guards on every route are the existing Ask ones. Tests: `claude-direct-launch.test.ts`
 pins an opening question as one argument after `--` for the direct builder, and `codex-ask-carrier.test.ts` and
 `pty-extra-args-order.test.ts` pin the builder's input and the PowerShell line; no test runs a Start from this launch through
-pty-manager's direct route. This is the item for the pre-stable adversarial round, in two parts: untrusted transcript text as
-claude.exe's argument on the Windows direct route (and the second harness's), and cmd.exe expanding `%NAME%` in it on the
-`claude.cmd` route.
+pty-manager's direct route. This is the item for the pre-stable adversarial round: untrusted transcript text as
+claude.exe's argument on the Windows direct route (and the second harness's).
 
 ### The user-facing surfaces
 
