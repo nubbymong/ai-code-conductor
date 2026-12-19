@@ -837,6 +837,21 @@ describe('Keep for: the worker prunes in steps and never on a timer (LOGS40 PR 4
       expect(life(NOW + 31 * DAY)).toMatchObject({ start: 1, said: 0 })
     })
 
+    it('starts 8, 14 or 30 days apart: every second one deletes, and so does a choice made at it', () => {
+      for (const days of [8, 14, 30]) {
+        settled()
+        for (let n = 1; n <= 6; n++) {
+          const deletes = n % 2 === 0 ? 1 : 0
+          expect(life(NOW + n * days * DAY, { then: choose }), `${days} days apart, start ${n}`).toMatchObject({ start: deletes, asked: deletes })
+        }
+      }
+    })
+
+    it('a clock a few minutes behind the last start is no jump: the start deletes, and so does a choice', () => {
+      settled()
+      expect(life(NOW - 9 * 60_000, { then: choose })).toMatchObject({ start: 1, asked: 1, said: 0 })
+    })
+
     it('a choice just confirmed deletes at once, also on the first day, but waits as a start does after a jump', () => {
       settled()
       expect(life(NOW + HOUR, { then: choose })).toMatchObject({ start: 1, asked: 1, said: 0 })

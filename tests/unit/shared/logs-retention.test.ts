@@ -5,6 +5,7 @@ import { KEEP_DAYS, DAY_MS, isKeepDays, keepCutoff, keepMayDelete, nextIndexCloc
 // value is read. One module, read by the worker, the main process and the Settings group, so the dialog's
 // count, Export first and the delete name the same set.
 describe('Keep for: the rules every part shares', () => {
+  const MIN = 60_000
   it('offers 1 year, 90 days and 30 days; anything else is no choice', () => {
     expect([...KEEP_DAYS]).toEqual([365, 90, 30])
     for (const d of [365, 90, 30]) expect(isKeepDays(d)).toBe(true)
@@ -26,11 +27,11 @@ describe('Keep for: the rules every part shares', () => {
     for (const v of [0, 7, 45, -90, '90', NaN, 1e9, true, [], {}]) expect(savedKeepDays({ loggingKeepDays: v })).toBeNull()
   })
 
-  it('a clock agrees up to 7 days after the index was last open, the time its worker ran counted as open, and never before it', () => {
+  it('a clock agrees up to 7 days after the index was last open, the time its worker ran counted as open, and up to 10 minutes before it', () => {
     const at = Date.UTC(2026, 11, 18, 12, 0, 0)
     const was = { seen: at, heldAt: null, jumped: false }
-    for (const now of [at, at + 1, at + 7 * DAY_MS]) expect(nextIndexClock(was, now), String(now - at)).toEqual({ seen: now, heldAt: null, jumped: false })
-    for (const now of [at - 1, at - 400 * DAY_MS, at + 7 * DAY_MS + 1]) expect(nextIndexClock(was, now), String(now - at)).toEqual({ seen: now, heldAt: now, jumped: true })
+    for (const now of [at - 10 * MIN, at - 1000, at, at + 1, at + 7 * DAY_MS]) expect(nextIndexClock(was, now), String(now - at)).toEqual({ seen: now, heldAt: null, jumped: false })
+    for (const now of [at - 10 * MIN - 1, at - 400 * DAY_MS, at + 7 * DAY_MS + 1]) expect(nextIndexClock(was, now), String(now - at)).toEqual({ seen: now, heldAt: now, jumped: true })
     expect(nextIndexClock(was, at + 20 * DAY_MS, 14 * DAY_MS)).toEqual({ seen: at + 20 * DAY_MS, heldAt: null, jumped: false })
     expect(nextIndexClock(was, at + 20 * DAY_MS, 12 * DAY_MS).jumped).toBe(true)
   })
@@ -45,6 +46,43 @@ describe('Keep for: the rules every part shares', () => {
     }
     expect(keepMayDelete({ seen: at, heldAt: null, jumped: false }, false)).toBe(true)
     expect(nextIndexClock(null, at)).toEqual({ seen: at, heldAt: at, jumped: false })
+  })
+
+  it('a wait ends at a later start up to 60 days on, and begins again past that or at a step back of more than 10 minutes', () => {
+    const at = Date.UTC(2026, 11, 18, 12, 0, 0)
+    const held = { seen: at, heldAt: at, jumped: true }
+    for (const now of [at + 8 * DAY_MS, at + 60 * DAY_MS]) expect(nextIndexClock(held, now), String(now - at)).toEqual({ seen: now, heldAt: null, jumped: false })
+    for (const now of [at + 60 * DAY_MS + 1, at + 400 * DAY_MS, at - 10 * MIN - 1]) expect(nextIndexClock(held, now), String(now - at)).toEqual({ seen: now, heldAt: now, jumped: true })
+    // the gap is from the last start, not from when the wait began
+    expect(nextIndexClock({ seen: at + DAY_MS / 2, heldAt: at, jumped: true }, at + 60 * DAY_MS + DAY_MS / 2).heldAt).toBeNull()
+    // a step back of a few minutes neither ends the wait nor begins it again
+    expect(nextIndexClock(held, at - 10 * MIN)).toEqual({ seen: at - 10 * MIN, heldAt: at, jumped: true })
+  })
+
+  /** What each start over a year may delete, the clock read through `off`; the index keeps the clock between two starts as text. */
+  const starts = (everyDays: number, off: (day: number) => number = () => 0): boolean[] => {
+    let stored: string | undefined
+    const may: boolean[] = []
+    for (let day = 0; day <= 365; day += everyDays) {
+      const clock = nextIndexClock(readIndexClock(stored), Date.UTC(2026, 0, 3, 10) + day * DAY_MS + off(day))
+      stored = JSON.stringify(clock)
+      may.push(keepMayDelete(clock, false))
+    }
+    return may
+  }
+
+  it('a year of starts every day, 8, 14, 30 or 60 days: after the first, one of every two deletes', () => {
+    for (const everyDays of [1, 8, 14, 30, 60]) {
+      const may = starts(everyDays)
+      expect(may[0]).toBe(false)
+      for (let i = 2; i < may.length; i++) expect(may[i - 1] || may[i], `every ${everyDays} days, start ${i}`).toBe(true)
+    }
+    expect(starts(1).slice(1).every(Boolean), 'every day: each start').toBe(true)
+  })
+
+  it('a clock 400 days ahead for one start, then right again: neither start deletes, and the right clock does from the day after', () => {
+    const may = starts(1, (day) => (day === 20 ? 400 * DAY_MS : 0))
+    expect(may.map((m, day) => (m ? null : day)).filter((day) => day !== null)).toEqual([0, 20, 21])
   })
 
   it('a stored clock that does not read is none', () => {

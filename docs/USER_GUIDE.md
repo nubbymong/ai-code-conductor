@@ -1432,9 +1432,11 @@ the button reads **Delete anyway**.
 **Keep for** is off until the conversations are built (the first start after an
 update), as they cannot be counted before then. It never touches a
 conversation you are in now and never runs on a timer: it works in small steps
-when you choose it and when the app starts. After a week or more away, or when
-the computer's clock has jumped, it deletes nothing until a start at least a
-day later. It deletes the app's index only. A
+when you choose it and when the app starts. When the last start was more than a
+week ago, or the computer's clock has gone back, it deletes nothing at that
+start and deletes at the next one that is at least a day later; after more than
+60 days between two starts it waits once more. A choice you make meanwhile
+waits with it. It deletes the app's index only. A
 conversation that Claude Code's or Codex's own files no longer hold exists
 nowhere else once it is gone from the index, which is what **Export first** is
 for.

@@ -53,15 +53,24 @@ export function savedKeepDays(settings: { loggingKeepDays?: unknown }): KeepDays
  */
 export interface IndexClock { seen: number; heldAt: number | null; jumped: boolean }
 
-/** More than this after the index was last open, or any time before it, is a jump: a wrong clock, or a user who was away. */
+/** More than this after the index was last open is a jump: a wrong clock, or a user who was away. */
 export const CLOCK_JUMP_MS = 7 * DAY_MS
+/** So is more than this before it: a clock put right by a few minutes is none. */
+export const CLOCK_BACK_MS = 10 * 60_000
 /** How long Keep for waits then. */
 export const CLOCK_WAIT_MS = DAY_MS
+/** While it waits, a start is believed up to this after the last one, so a user who opens the app every few weeks is not away each time. */
+export const CLOCK_AWAY_MS = 60 * DAY_MS
 
-/** The clock at `now`, with the index open. `ranMs`: how long this process has had it open since the time that is stored, by a clock that never jumps. */
+/**
+ * The clock at `now`, with the index open: a jump begins a wait, and a wait ends at a later start at least CLOCK_WAIT_MS on
+ * whose own gap is believed (CLOCK_AWAY_MS); one whose gap is not begins it again. `ranMs`: how long this process has had the
+ * index open since the time that is stored, by a clock that never jumps.
+ */
 export function nextIndexClock(was: IndexClock | null, now: number, ranMs = 0): IndexClock {
   if (was === null) return { seen: now, heldAt: now, jumped: false }
-  if (now < was.seen || now - was.seen - ranMs > CLOCK_JUMP_MS) return { seen: now, heldAt: now, jumped: true }
+  const away = now - was.seen - ranMs
+  if (was.seen - now > CLOCK_BACK_MS || away > (was.heldAt === null ? CLOCK_JUMP_MS : CLOCK_AWAY_MS)) return { seen: now, heldAt: now, jumped: true }
   if (was.heldAt !== null && now - was.heldAt < CLOCK_WAIT_MS) return { ...was, seen: now }
   return { seen: now, heldAt: null, jumped: false }
 }
