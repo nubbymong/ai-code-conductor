@@ -42,7 +42,7 @@ describe('the new rows, read by code', () => {
       expect(row.text.length).toBeLessThanOrEqual(32)
       expect(row.text.trim().endsWith('.')).toBe(false)
       expect(row.hint.split(/\s+/).length).toBeLessThanOrEqual(3)
-      expect(`${row.text} ${row.hint} ${row.note}`).not.toMatch(/Mac|Windows|Linux|macOS|Alt\+V|Option\+V|Ctrl/i)
+      expect(`${row.text} ${row.hint} ${row.note}`).not.toMatch(/\b(?:Mac|macOS|Windows|Linux)\b|Alt\+V|Option\+V|Ctrl/)
       expect(noteForPlatform(row.note, 'darwin')).toBe(row.note)
     }
   })

@@ -484,6 +484,14 @@ export interface RemoteLaunch {
    *  with the clipboard stand-in reads the holder's screen (Claude Code's
    *  paste placeholder), as before. */
   readonly readsScreen?: boolean
+  /** Lane MACP41 (stage 2, issue 813; docs/remote/helper-protocol.md section 15, "The session's picture"):
+   *  how the CLI reads a picture, said once for every system: `programs` (it runs clipboard programs: Claude
+   *  Code), `programs-path` (the same, and this launch runs no shell text, so the holder puts `bin` first on
+   *  PATH) or `clipboard` (it reads the system's clipboard itself: Codex). The launch sends it to a holder
+   *  that offers `picture` only (an older holder refuses the field), and a launch that names it asks for
+   *  `screen` and `title` too, as `readsScreen` does: the paste reads the CLI's placeholder on the holder's
+   *  screen. Absent: the CLI reads no picture this way. */
+  readonly pictures?: 'programs' | 'programs-path' | 'clipboard'
   /** 2.1.3-beta.21 (ADR-032, row 14; plan block 5.1): the key the app sends
    *  for the CLI's own image paste in this session, from the provider's
    *  table and what its host reads found (Claude Code: `chat:imagePaste` in

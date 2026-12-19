@@ -583,6 +583,8 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
     statusKeep: CLAUDE_STATUS_KEEP,
     hookKeep: CLAUDE_HOOK_KEEP,
     clipStandIn: true,
+    // Lane MACP41: how it reads a picture, for a holder that offers `picture` (a Mac's first).
+    pictures: 'programs',
     imagePasteKey: claudeRemotePasteKey(o, m, reads),
   }),
   statusLine: claudeRemoteStatusLine,

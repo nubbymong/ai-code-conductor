@@ -102,12 +102,18 @@ export const PASTE_SENTENCE = 'I just pasted an image, please view it.'
 export const SNAP_RECTANGLE_SENTENCE = 'I just snapped a region of my screen, please view it.'
 export const SNAP_WINDOW_SENTENCE = 'I just captured a window from my screen, please view it.'
 
+/** The most a copied image file may be, in bytes (a format-preserving copy skips the bitmap path's clamp): 10 MB,
+ *  for a paste into any tab. A picture into a tab on another machine may be 20 MB (session-helper/protocol.ts
+ *  PASTE_PICTURE_MAX), whichever it is: the "too large" row's hint reads its limit from the sentence, and each
+ *  sentence reads its limit from its own constant. */
+export const PASTE_COPIED_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+
 /** The paste hint's lines (ADR-032 decision 6: what a CLI does not take is
  *  reported, never typed; no path), as Windows and Linux name the image paste
  *  key (Alt+V); noteForPlatform gives a Mac's spelling. */
 export const PASTE_NOTES: Readonly<Record<PasteNotPastedReason, string>> = {
   'no-picture': 'No image in clipboard: copy an image or an image file, then press Alt+V.',
-  'too-large': 'Image too large to paste (max 10 MB).',
+  'too-large': `Image too large to paste (max ${PASTE_COPIED_IMAGE_MAX_BYTES / (1024 * 1024)} MB).`,
   'no-placeholder': 'The picture is on the clipboard, but the session did not show it. Press Alt+V in the session to paste it.',
   'sentence-not-sent': 'The picture is at the prompt and was not sent. Press Enter in the session to send it.',
   'prompt-on-screen': 'The session is asking a question, so the picture was not sent. Answer the question in the session first; the picture may still be at its prompt.',
