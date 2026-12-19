@@ -235,12 +235,25 @@ impl Delivery {
     }
 }
 
+/// The answer for a writer that did not put the picture: `io` with the fixed
+/// `text`, unless nobody is signed in at the desktop any more (`desktop_now`
+/// looks the pasteboard service up again, once), which is `signed-out`: a
+/// sign-out between the look-up and the write, or a writer that hung because
+/// the service went away, is the same state as none at the start, and the tab
+/// should say so, not "try again".
+fn failed(text: &'static str, desktop_now: impl FnOnce() -> bool) -> Delivery {
+    if desktop_now() {
+        Delivery::Failed(text)
+    } else {
+        Delivery::SignedOut
+    }
+}
+
 /// The answer for the end of the writer, from its exit code (`None` when a
 /// signal ended it): a success, a picture that is not its type, or no
-/// pasteboard for the account, as the writer says; anything else is `io` with
-/// the fixed text of its code. `desktop_now` looks the pasteboard service up
-/// again; this version does not ask it.
-pub fn delivery_for(code: Option<i32>, _desktop_now: impl FnOnce() -> bool) -> Result<(), Delivery> {
+/// pasteboard for the account, as the writer says; any other end is read
+/// again (`failed`): `io` with the fixed text of its code, or `signed-out`.
+pub fn delivery_for(code: Option<i32>, desktop_now: impl FnOnce() -> bool) -> Result<(), Delivery> {
     let text = match code {
         Some(c) if c == i32::from(EXIT_PUT) => return Ok(()),
         Some(c) if c == i32::from(EXIT_NOT_ITS_TYPE) => return Err(Delivery::WrongType),
@@ -250,7 +263,7 @@ pub fn delivery_for(code: Option<i32>, _desktop_now: impl FnOnce() -> bool) -> R
         Some(c) if c == i32::from(EXIT_REFUSED) => "the pasteboard refused the picture",
         _ => "the clipboard mode did not put the picture",
     };
-    Err(Delivery::Failed(text))
+    Err(failed(text, desktop_now))
 }
 
 /// What a named upload does once its file is in place, for the system's own
@@ -819,13 +832,13 @@ mod mac {
                 Err(_) => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(Delivery::Failed("the clipboard mode could not be waited for"));
+                    return Err(super::failed("the clipboard mode could not be waited for", pasteboard_answers));
                 }
             }
             if guard.stopping() || started.elapsed() >= WRITER_WAIT {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(Delivery::Failed("the clipboard mode did not end in time"));
+                return Err(super::failed("the clipboard mode did not end in time", pasteboard_answers));
             }
             std::thread::sleep(Duration::from_millis(5));
         };

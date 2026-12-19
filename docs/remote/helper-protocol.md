@@ -3801,7 +3801,10 @@ index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
   (else it writes nothing), clears the pasteboard for this computer only, and
   writes the bytes as `public.png` or `public.jpeg`. What was copied there
   before is replaced. Its exit status says why it did not: 4 not its type
-  (`wrong-type`), 7 no pasteboard (`signed-out`), anything else `io`.
+  (`wrong-type`), 7 no pasteboard (`signed-out`); any other end, and a writer
+  that has to be ended for taking too long, is read again: `signed-out` when
+  the pasteboard service is gone by then (somebody signed out after the
+  look-up), else `io`.
 - **The turn.** A Mac's clipboard is shared by every session of the account, so
   the helper, not the app, keeps one picture at a time per account: an
   exclusive, non-waiting lock (`flock`) on the helper's own run folder
