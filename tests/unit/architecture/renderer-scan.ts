@@ -11,11 +11,18 @@
 //  - any intrinsic element with onClick, onDoubleClick, onContextMenu,
 //    draggable, onDragStart, onDrop, title, onMouseEnter, onPointerEnter,
 //    aria-checked or aria-pressed;
+//  - a summary (a disclosure toggle);
 //  - any intrinsic element with a role of button, link, tab, switch,
 //    checkbox, radio, slider, status, progressbar, meter, alert, alertdialog
 //    or dialog, or role img with a data-state;
 //  - a mount of ItemMenu, DotsButton, Cap, TabToast, Dialog, DismissButton,
 //    ToggleSwitch, MetricChip or IdentityChip.
+// The props of an element are the ones it writes AND the ones it spreads from an
+// object the file itself holds: {...common} where common is a const object of
+// the file, {...handlers(x)} where handlers is a function of the file that
+// returns an object, or an inline object. A spread of a prop the file receives
+// ({...rest}) cannot be seen from here, and stays unseen: that one gap is named
+// in docs/agent-conventions.md and ADR-065.
 // Its ANCHOR is the test id the app already gives it: a literal, or the
 // literal start of a template (a prefix). A test id that comes from a prop
 // (loose) or no test id at all is an unanchored site: the map cannot hold it
@@ -196,7 +203,7 @@ function kindsOf(tag: string, attrs: Map<string, N | null>): SiteKind[] {
   const typeIs = (...of: string[]) => types.some((t) => of.includes(t))
   // A field's own click handler is nearly always a stopPropagation: the field is typed into, not pressed.
   const field = tag === 'input' || tag === 'textarea' || tag === 'select'
-  if (tag === 'button' || (tag === 'a' && attrs.has('href')) || (!field && (attrs.has('onClick') || attrs.has('onDoubleClick'))) || (tag === 'input' && typeIs('button', 'submit')) || roleIs('button', 'link', 'tab')) kinds.add('action')
+  if (tag === 'button' || tag === 'summary' || (tag === 'a' && attrs.has('href')) || (!field && (attrs.has('onClick') || attrs.has('onDoubleClick'))) || (tag === 'input' && typeIs('button', 'submit')) || roleIs('button', 'link', 'tab')) kinds.add('action')
   if (tag === 'select' || roleIs('switch', 'checkbox', 'radio', 'slider') || attrs.has('aria-checked') || attrs.has('aria-pressed')) kinds.add('choice')
   // A type that is not written is a text field; every type written is read.
   if (tag === 'input' && (types.length === 0 || types.some((t) => !['checkbox', 'radio', 'range', 'button', 'submit', 'hidden'].includes(t)))) kinds.add('input')
@@ -211,11 +218,80 @@ function kindsOf(tag: string, attrs: Map<string, N | null>): SiteKind[] {
   return [...kinds]
 }
 
-function siteOf(el: N, file: string): Site | null {
+// --- the objects a file spreads onto its elements ---------------------------------
+
+/** Each name of a file, and the object expressions it can hold: a const object, or (as "name()") what a function of the file returns. */
+type Objects = Map<string, N[]>
+const WRAPPERS = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'ParenthesizedExpression'])
+const isFunction = (n: N | null | undefined): n is N => !!n && (n.type === 'ArrowFunctionExpression' || n.type === 'FunctionExpression' || n.type === 'FunctionDeclaration')
+
+/** The object expressions a value can be. */
+function objectsIn(n: N | null | undefined): N[] {
+  if (!n) return []
+  if (n.type === 'ObjectExpression') return [n]
+  if (n.type === 'ConditionalExpression') return [...objectsIn(n.consequent), ...objectsIn(n.alternate)]
+  if (n.type === 'LogicalExpression') return [...objectsIn(n.left), ...objectsIn(n.right)]
+  if (WRAPPERS.has(n.type)) return objectsIn(n.expression)
+  return []
+}
+/** The object expressions a function returns (its own returns: a nested function's are its own). */
+function returnedObjects(fn: N): N[] {
+  if (fn.body?.type !== 'BlockStatement') return objectsIn(fn.body)
+  const out: N[] = []
+  const visit = (n: N): void => {
+    if (n.type === 'ReturnStatement') out.push(...objectsIn(n.argument))
+    for (const key of Object.keys(n)) {
+      if (SKIP_KEYS.has(key)) continue
+      const v = n[key]
+      const kids: N[] = Array.isArray(v) ? v : v && typeof v === 'object' ? [v] : []
+      for (const c of kids) if (c && typeof c.type === 'string' && !isFunction(c)) visit(c)
+    }
+  }
+  visit(fn.body)
+  return out
+}
+function objectsOfFile(program: N): Objects {
+  const out: Objects = new Map()
+  const add = (name: string, objs: N[]): void => { if (objs.length > 0) out.set(name, [...(out.get(name) ?? []), ...objs]) }
+  walk(program, (n) => {
+    if (n.type === 'FunctionDeclaration' && n.id) add(n.id.name + '()', returnedObjects(n))
+    else if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init) {
+      if (isFunction(n.init)) add(n.id.name + '()', returnedObjects(n.init))
+      else add(n.id.name, objectsIn(n.init))
+    }
+  })
+  return out
+}
+/** The object expressions a spread's argument can be, in this file (depth-limited: a spread inside a spread is followed a few times). */
+function spreadObjects(arg: N | null | undefined, objects: Objects, depth = 0): N[] {
+  if (!arg || depth > 4) return []
+  if (arg.type === 'ObjectExpression') return [arg]
+  if (arg.type === 'Identifier') return objects.get(arg.name) ?? []
+  if (arg.type === 'CallExpression' && arg.callee?.type === 'Identifier') return objects.get(arg.callee.name + '()') ?? []
+  if (arg.type === 'ConditionalExpression') return [...spreadObjects(arg.consequent, objects, depth + 1), ...spreadObjects(arg.alternate, objects, depth + 1)]
+  if (arg.type === 'LogicalExpression') return [...spreadObjects(arg.left, objects, depth + 1), ...spreadObjects(arg.right, objects, depth + 1)]
+  if (WRAPPERS.has(arg.type)) return spreadObjects(arg.expression, objects, depth + 1)
+  return []
+}
+/** The props one object holds, as a prop map (its own, then what it spreads). */
+function propsOfObject(obj: N, objects: Objects, into: Map<string, N | null>, depth = 0): void {
+  for (const m of obj.properties ?? []) {
+    if (m.type === 'ObjectProperty' || m.type === 'ObjectMethod') {
+      const k = keyName(m.key)
+      if (k !== undefined) into.set(k, m.type === 'ObjectProperty' ? m.value : null)
+    } else if (m.type === 'SpreadElement' && depth <= 4) for (const o of spreadObjects(m.argument, objects, depth + 1)) propsOfObject(o, objects, into, depth + 1)
+  }
+}
+
+function siteOf(el: N, file: string, objects: Objects): Site | null {
   const name = el.name?.type === 'JSXIdentifier' ? (el.name.name as string) : null
   if (!name) return null
   const attrs = new Map<string, N | null>()
-  for (const a of el.attributes ?? []) if (a.type === 'JSXAttribute' && a.name?.type === 'JSXIdentifier') attrs.set(a.name.name, a.value ?? null)
+  // In the order written: a prop written after a spread wins over the spread's.
+  for (const a of el.attributes ?? []) {
+    if (a.type === 'JSXAttribute' && a.name?.type === 'JSXIdentifier') attrs.set(a.name.name, a.value ?? null)
+    else if (a.type === 'JSXSpreadAttribute') for (const o of spreadObjects(a.argument, objects)) propsOfObject(o, objects, attrs)
+  }
   let anchor: N | null | undefined
   for (const k of TEST_ID_ATTRS) if (attrs.has(k)) anchor = attrs.get(k)
   const found = anchorsOf(anchor)
@@ -227,7 +303,7 @@ function siteOf(el: N, file: string): Site | null {
   const roles = valuesOf(attrs.get('role'))
   const types = valuesOf(attrs.get('type'))
   const isSite =
-    name === 'button' || name === 'select' || name === 'textarea' || (name === 'input' && !(types.length > 0 && types.every((t) => t === 'hidden'))) || (name === 'a' && attrs.has('href')) ||
+    name === 'button' || name === 'select' || name === 'textarea' || name === 'summary' || (name === 'input' && !(types.length > 0 && types.every((t) => t === 'hidden'))) || (name === 'a' && attrs.has('href')) ||
     [...attrs.keys()].some((k) => SITE_ATTRS.has(k)) ||
     roles.some((r) => SITE_ROLES.has(r)) || (roles.includes('img') && attrs.has('data-state'))
   if (!isSite) return null
@@ -286,9 +362,10 @@ export function parseSource(code: string, file: string): N {
 export function scanFile(code: string, file: string): FileScan {
   const program = parseSource(code, file)
   const sites: Site[] = []
+  const objects = objectsOfFile(program)
   walk(program, (n) => {
     if (n.type !== 'JSXOpeningElement') return
-    const site = siteOf(n, file)
+    const site = siteOf(n, file, objects)
     if (site) sites.push(site)
   })
   return { read: readMenus(program), sites, testIds: testIdsOf(program), functions: menuFunctions(program) }
