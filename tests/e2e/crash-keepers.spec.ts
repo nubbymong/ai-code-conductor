@@ -69,7 +69,7 @@ import { test, expect, _electron as electron, type ElectronApplication, type Loc
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 import { clickKept, stripColour } from './helpers/launch-stall'
-import { hostSweepIo, identityOf, readSweepRows, runSweep, sameProcess, type Identity } from './helpers/leftover-sweep'
+import { hostSweepIo, identityOf, readSweepRows, runSweep, sameProcess, startIdentity, type Identity } from './helpers/leftover-sweep'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 
 const IS_WIN = process.platform === 'win32'
@@ -140,6 +140,7 @@ async function launchAt(dataDir: string, tag: string, env: Record<string, string
     args: [APP_PATH, `--user-data-dir=${path.join(dataDir, `electron-userdata-${tag}`)}`],
     env: isolatedLaunchEnv(dataDir, env),
   })
+  noteStart(app)
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
   await page.waitForSelector('[data-tour="new-config"]', { timeout: 30_000 })
@@ -384,8 +385,21 @@ function processes(): Proc[] {
 const shownProcesses = (dataDir: string, ps: Array<{ pid: number; args: string }>) => ps.map((p) => ({ pid: p.pid, args: p.args.split(dataDir).join('<data>').slice(0, 160) }))
 /** Every program that ran before this test's first start (a developer's own, an earlier test's), by pid and start time: never swept, and nothing under it. */
 let runningBefore: Identity[] = []
+/**
+ * Each start of the app in this test (its pid and start time), noted when the start was made. Playwright starts the app as a group of its own,
+ * so its pid is the id of its program group, and what the app starts without a group of its own stays in it when the test ends the app with
+ * SIGKILL: the sign-in check's `sh -c claude auth status` and the stand-in's sleep under it (CI run 50515915012), which no command line names.
+ * The sweep takes what still runs in each of those groups, the app itself ended or not (helpers/leftover-sweep.ts PickOf.starts).
+ */
+let starts: Identity[] = []
 function noteRunningBefore(): void {
   runningBefore = readSweepRows().map(identityOf)
+  starts = []
+}
+/** A start of the app, noted (off Windows, where the sweep is). */
+function noteStart(app: ElectronApplication | undefined): void {
+  const pid = pidOf(app)
+  if (!IS_WIN && pid) starts.push(startIdentity(pid))
 }
 
 /**
@@ -398,6 +412,7 @@ async function sweepLeftovers(dataDir: string, tag: string): Promise<Array<{ pid
     self: process.pid,
     ours: (args) => args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args),
     before: runningBefore,
+    starts,
   })
   record(`teardown-${tag}`, {
     leftovers: shownProcesses(dataDir, swept.found),
@@ -405,6 +420,8 @@ async function sweepLeftovers(dataDir: string, tag: string): Promise<Array<{ pid
     after: shownProcesses(dataDir, swept.after),
     under: swept.under.map((p) => ({ ppid: p.ppid, ...shownProcesses(dataDir, [p])[0] })),
     rounds: swept.rounds,
+    grouped: swept.grouped.map((p) => ({ ppid: p.ppid, pgid: p.pgid, ...shownProcesses(dataDir, [p])[0] })),
+    starts: starts.map((s) => s.pid),
   })
   return swept.found
 }
@@ -701,6 +718,7 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
           seedExtra: (dir) => seed(dir, route),
           env: (dir) => { env = { PATH: `${standInBin(dir)}${path.delimiter}${process.env.PATH ?? ''}` }; return env },
         })
+        noteStart(ctx.app)
         current.ctx = ctx
         await resumeAndShow(ctx.page)
         if (route === 'default') {

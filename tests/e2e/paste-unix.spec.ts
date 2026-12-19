@@ -139,7 +139,7 @@ import { macPictureFormats, linuxPictureFormats, osClipboardFormat, type Picture
 import { pasteToastShown, readToast } from './helpers/paste-toast-words'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
-import { hostSweepIo, identityOf, readSweepRows, runSweep, type Identity } from './helpers/leftover-sweep'
+import { hostSweepIo, identityOf, readSweepRows, runSweep, startIdentity, type Identity } from './helpers/leftover-sweep'
 import { createLocalClaudeConfig } from './helpers/config-editor'
 
 /** GitHub compares the dispatch input without case (ci.yml), so it is read in lower case. */
@@ -308,6 +308,8 @@ async function launch(name: string): Promise<{ claudeProject: string; codexProje
       ...DEAD_PROXY,
     }),
   })
+  const appPid = ctx.app.process().pid
+  if (appPid) starts.push(startIdentity(appPid))
   ctx.app.on('console', (m) => { mainLines.push(m.text()) })
   const area = await ctx.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
   await (await ctx.app.browserWindow(ctx.page)).evaluate((w, b) => w.setBounds(b), { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(800, area.height) })
@@ -385,9 +387,15 @@ function visionBrowserOfThisPort(args: string): boolean {
  *  sweep's.) */
 let runningBefore: Identity[] = []
 
+/** The app's start in this run (its pid and start time), noted once it is up. Playwright starts the app as a group of its own, so its pid is
+ *  the id of its program group, and what the app starts without a group of its own (a shell, a CLI) is in it and no command line names it; the
+ *  sweep takes what still runs in that group, the app itself ended or not (helpers/leftover-sweep.ts PickOf.starts; CI run 50515915012). */
+let starts: Identity[] = []
+
 /** Record runningBefore; called just before the app starts. */
 function noteRunningBefore(): void {
   runningBefore = readSweepRows().map(identityOf)
+  starts = []
 }
 
 /** This run's leftovers (helpers/leftover-sweep.ts, shared with
@@ -398,12 +406,14 @@ function noteRunningBefore(): void {
  *  folder, not the run's, so stopping the app leaves it:
  *  src/main/vision-manager.ts launchBrowser), and every program under one of
  *  them (what the browser starts holds the app's output as well: CI run
- *  50511914191); never one that was running before this run's app started
- *  (runningBefore). */
+ *  50511914191), and every program in the program group of the app's start
+ *  (starts: a shell the app started and left, CI run 50515915012); never one
+ *  that was running before this run's app started (runningBefore). */
 const sweepOf = (dataDir: string) => ({
   self: process.pid,
   ours: (args: string) => args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args),
   before: runningBefore,
+  starts,
 })
 
 /** The end of a run: each CLI ended first (Ctrl+C twice), so no session's
@@ -428,10 +438,10 @@ async function closeAll(name: string): Promise<void> {
   await standIn?.close()
   standIn = undefined
   marks.standInClosed = Date.now() - t0
-  const swept = dataDir ? await runSweep(hostSweepIo, sweepOf(dataDir)) : { found: [], under: [], refused: [], after: [], rounds: 0 }
+  const swept = dataDir ? await runSweep(hostSweepIo, sweepOf(dataDir)) : { found: [], grouped: [], under: [], refused: [], after: [], rounds: 0 }
   marks.swept = Date.now() - t0
   const shown = (p: { pid: number; args: string }) => ({ pid: p.pid, args: p.args.slice(0, 160) })
-  save(`${name}-teardown`, { marks, leftovers: swept.found.map(shown), refused: swept.refused, after: swept.after.map(shown), under: swept.under.map((p) => ({ ppid: p.ppid, ...shown(p) })), rounds: swept.rounds })
+  save(`${name}-teardown`, { marks, leftovers: swept.found.map(shown), refused: swept.refused, after: swept.after.map(shown), under: swept.under.map((p) => ({ ppid: p.ppid, ...shown(p) })), rounds: swept.rounds, grouped: swept.grouped.map((p) => ({ ppid: p.ppid, pgid: p.pgid, ...shown(p) })), starts: starts.map((s) => s.pid) })
 }
 
 /** Which of Claude Code's two Linux programs are installed (command -v). */

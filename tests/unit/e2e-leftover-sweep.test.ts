@@ -14,16 +14,32 @@
  * log's, cut after the flags the sweep reads, with its <repo>, <data> and <home>
  * for the paths. The rows of the test runner's own chain and of an earlier app
  * are made up for these tests (the log has no line for them), and say so.
+ *
+ * CI run 50515915012 (the same step, once the sweep took what the browser
+ * started): still red, and the browser's tree was gone. What survived, in each
+ * of the three tests, was two '/bin/sh -c claude auth status' with a
+ * 'sleep 3600' under each: the app's own sign-in check, run against the spec's
+ * stand-in for claude. The test ends the app with SIGKILL, so nobody ends
+ * them; their parent is pid 1; their command lines name neither the data
+ * folder, Electron nor the port. They are in the PROCESS GROUP of the app
+ * (Playwright starts the app as a group of its own: the group id is the app's
+ * pid), which is how the sweep now knows them, whether or not the app itself
+ * still runs ('starts'). The log has no group column, so the groups of the
+ * rows below are the ones Playwright and the app give, and say so where they
+ * are set; the app's own pid is in no line of the log either (made up).
  */
 import { describe, expect, it } from 'vitest'
 import {
   SWEEP_ROUNDS,
+  chooseLeftovers,
   identityOf,
   parseSweepRows,
   pickLeftovers,
   runSweep,
   sameProcess,
+  startIdentity,
   type Identity,
+  type PickOf,
   type SweepIo,
   type SweepRow,
 } from '../e2e/helpers/leftover-sweep'
@@ -36,14 +52,28 @@ const visionBrowserOfThisPort = (args: string): boolean =>
   new RegExp(`--remote-debugging-port=${PORT}(?![0-9])`).test(args) && new RegExp(`(?:chrome|edge)-debug-${PORT}(?![0-9])`).test(args)
 const ours = (args: string): boolean => args.includes(DATA) || args.includes(DIST) || visionBrowserOfThisPort(args)
 
-const row = (pid: number, ppid: number, started: string, args: string, stat = 'S'): SweepRow => ({ pid, ppid, at: Date.parse(`2026-12-19T${started}.000Z`), stat, args })
+/** A row in a program group of its own (pgid = pid) unless one is given: `ps` lists the group, the log's readings do not. */
+const row = (pid: number, ppid: number, started: string, args: string, stat = 'S', pgid = pid): SweepRow => ({ pid, ppid, pgid, at: Date.parse(`2026-12-19T${started}.000Z`), stat, args })
 
 const CHROME = '/opt/google/chrome/chrome'
 const CHROME_FLAGS = '--crashpad-handler-pid=9855 --enable-crash-reporter=, --noerrdialogs --user-data-dir=/tmp/chrome-debug-9322 --change-stack-guard-on-fork=enable'
 const ELECTRON_FLAGS = `--no-sandbox --disable-dev-shm-usage --user-data-dir=${DATA}/electron-userdata`
 
+/**
+ * The program group of each real row. The end's reading has no group column, so these are what Playwright and the app give: the app is a group
+ * of its own (its pid is the group id, and everything it starts without a group of its own, the Electron programs and the sign-in check's sh and
+ * sleep, is in it); the vision browser is started detached, a group and session of its own, with what it starts in it; the crash reporters
+ * detach again. The app's own pid is in no line of the log (it had ended): APP is MADE UP, below the first of its children.
+ */
+const APP = 9020
+const IN_APP = [9051, 9082, 9103, 9104, 9152, 9195, 9196, 9229, 9230]
+const IN_BROWSER = [9848, 9852, 9853, 9863, 9864, 9866, 9889, 9891, 9892, 9903, 9928, 9937, 9940, 9967, 9979, 9983, 9984]
+const withGroups = (rows: SweepRow[]): SweepRow[] => rows.map((r) => ({ ...r, pgid: IN_APP.includes(r.pid) ? APP : IN_BROWSER.includes(r.pid) ? 9848 : r.pid }))
+/** The app's start, as the spec notes it when the app is up: its pid, and the second it started in (made up with the pid: before its first child). */
+const STARTS: Identity[] = [{ pid: APP, at: Date.parse('2026-12-19T16:39:08.000Z') }]
+
 /** The rows of the third test of the crash resume check, as the end's reading printed them (run 50511914191). */
-const REAL: SweepRow[] = [
+const REAL: SweepRow[] = withGroups([
   row(9051, 1, '16:39:09', `${DIST}/electron --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US ${ELECTRON_FLAGS}`),
   row(9082, 1, '16:39:09', `${DIST}/electron --type=renderer --enable-crash-reporter=71845ff7 ${ELECTRON_FLAGS} --app-path=<repo>/out/main`),
   row(9103, 1, '16:39:09', `${DIST}/electron --type=utility --utility-sub-type=node.mojom.NodeService --lang=en-US ${ELECTRON_FLAGS}`),
@@ -72,20 +102,21 @@ const REAL: SweepRow[] = [
   row(9979, 9848, '16:39:31', '[chrome]'),
   row(9983, 9979, '16:39:31', 'cat'),
   row(9984, 9979, '16:39:31', 'cat'),
-]
+])
 
 /** MADE UP (the log has no line for them): the test runner and what is above it, and an app from an earlier run. */
 const RUNNER = 7000
 const MADE_UP: SweepRow[] = [
-  row(6850, 1, '16:30:00', 'bash -e /home/runner/work/_temp/step.sh'),
-  row(6880, 6850, '16:30:00', 'xvfb-run -a --server-args=-screen 0 1920x1080x24 npx playwright test tests/e2e/crash-keepers.spec.ts'),
-  row(6890, 6880, '16:30:01', 'node <repo>/node_modules/playwright/cli.js test tests/e2e/crash-keepers.spec.ts'),
-  row(RUNNER, 6890, '16:38:50', 'node <repo>/node_modules/playwright/lib/common/process.js'),
-  row(7100, RUNNER, '16:39:50', 'ps -A -ww -o pid= -o ppid= -o stat= -o lstart= -o args='),
+  // The runner's chain is one group (the step's shell started it); an earlier app of this checkout is a group of its own.
+  row(6850, 1, '16:30:00', 'bash -e /home/runner/work/_temp/step.sh', 'S', 6850),
+  row(6880, 6850, '16:30:00', 'xvfb-run -a --server-args=-screen 0 1920x1080x24 npx playwright test tests/e2e/crash-keepers.spec.ts', 'S', 6850),
+  row(6890, 6880, '16:30:01', 'node <repo>/node_modules/playwright/cli.js test tests/e2e/crash-keepers.spec.ts', 'S', 6850),
+  row(RUNNER, 6890, '16:38:50', 'node <repo>/node_modules/playwright/lib/common/process.js', 'S', 6850),
+  row(7100, RUNNER, '16:39:50', 'ps -A -ww -o pid= -o ppid= -o pgid= -o stat= -o lstart= -o args=', 'S', 6850),
   // A developer's own app of this checkout, running before the test's first start, its sleep, and a program it started during the test.
   row(4000, 1, '16:30:10', `${DIST}/electron --type=zygote ${ELECTRON_FLAGS}`),
-  row(4001, 4000, '16:30:11', 'sleep 3600'),
-  row(4100, 4000, '16:39:20', 'sleep 5'),
+  row(4001, 4000, '16:30:11', 'sleep 3600', 'S', 4000),
+  row(4100, 4000, '16:39:20', 'sleep 5', 'S', 4000),
 ]
 const ALL: SweepRow[] = [...MADE_UP, ...REAL]
 /** What ran before the test's first start: the runner's chain and the earlier app, not the app of this test. */
@@ -96,18 +127,20 @@ const OLD_RULE = [9051, 9082, 9103, 9104, 9152, 9848, 9928, 9937, 9940, 9967]
 const pidsOf = (rows: readonly SweepRow[]): number[] => rows.map((r) => r.pid)
 
 describe('parseSweepRows', () => {
-  it('reads pid, parent, state, start and the whole command line of each ps line', () => {
+  it('reads pid, parent, program group, state, start and the whole command line of each ps line', () => {
     const text = [
-      ' 9848     1 Ssl  Sat Dec 19 16:39:28 2026 /opt/google/chrome/chrome --remote-debugging-port=9322 --user-data-dir=/tmp/chrome-debug-9322',
-      ' 9979  9848 S    Sat Dec  5 06:09:01 2026 [chrome]',
-      '   12     2 Z    Sat Dec 19 16:39:28 2026 [kworker] <defunct>',
+      ' 9848     1  9848 Ssl  Sat Dec 19 16:39:28 2026 /opt/google/chrome/chrome --remote-debugging-port=9322 --user-data-dir=/tmp/chrome-debug-9322',
+      ' 9979  9848  9848 S    Sat Dec  5 06:09:01 2026 [chrome]',
+      ' 9195     1  9020 S    Sat Dec 19 16:39:11 2026 /bin/sh -c claude auth status',
+      '   12     2     0 Z    Sat Dec 19 16:39:28 2026 [kworker] <defunct>',
       'not a process line',
       '',
     ].join('\n')
     expect(parseSweepRows(text)).toEqual([
-      { pid: 9848, ppid: 1, stat: 'Ssl', at: Date.parse('Sat Dec 19 16:39:28 2026'), args: '/opt/google/chrome/chrome --remote-debugging-port=9322 --user-data-dir=/tmp/chrome-debug-9322' },
-      { pid: 9979, ppid: 9848, stat: 'S', at: Date.parse('Sat Dec 5 06:09:01 2026'), args: '[chrome]' },
-      { pid: 12, ppid: 2, stat: 'Z', at: Date.parse('Sat Dec 19 16:39:28 2026'), args: '[kworker] <defunct>' },
+      { pid: 9848, ppid: 1, pgid: 9848, stat: 'Ssl', at: Date.parse('Sat Dec 19 16:39:28 2026'), args: '/opt/google/chrome/chrome --remote-debugging-port=9322 --user-data-dir=/tmp/chrome-debug-9322' },
+      { pid: 9979, ppid: 9848, pgid: 9848, stat: 'S', at: Date.parse('Sat Dec 5 06:09:01 2026'), args: '[chrome]' },
+      { pid: 9195, ppid: 1, pgid: 9020, stat: 'S', at: Date.parse('Sat Dec 19 16:39:11 2026'), args: '/bin/sh -c claude auth status' },
+      { pid: 12, ppid: 2, pgid: 0, stat: 'Z', at: Date.parse('Sat Dec 19 16:39:28 2026'), args: '[kworker] <defunct>' },
     ])
   })
 })
@@ -141,6 +174,142 @@ describe('pickLeftovers: the rows of run 50511914191 (the crash resume check, th
   it('leaves what is neither known nor under a known one: the sh and sleep whose parent is gone, the crash reporters, the runner, the earlier app', () => {
     const taken = pidsOf(pickLeftovers(ALL, { self: SELF, ours, before: BEFORE }))
     for (const pid of [9195, 9196, 9229, 9230, 9855, 9857, ...MADE_UP.map((r) => r.pid)]) expect(taken, `pid ${pid}`).not.toContain(pid)
+  })
+})
+
+describe('pickLeftovers: the program group of each start of the app (run 50515915012, and the rows above)', () => {
+  const taken = (starts: readonly Identity[] | undefined, rows: SweepRow[] = ALL, before: Identity[] = BEFORE) => pidsOf(chooseLeftovers(rows, { self: SELF, ours, before, starts }).taken)
+  const grouped = (starts: readonly Identity[] | undefined, rows: SweepRow[] = ALL, before: Identity[] = BEFORE) => pidsOf(chooseLeftovers(rows, { self: SELF, ours, before, starts }).grouped)
+  const SIGN_IN_CHECK = [9195, 9196, 9229, 9230]
+
+  it('BEFORE: with no start noted, the two sign-in checks (sh, and the sleep under each) are left running, as the red runs left them', () => {
+    expect(taken(undefined)).not.toContain(9195)
+    expect(taken([])).toEqual(taken(undefined))
+    expect(pidsOf(pickLeftovers(ALL, { self: SELF, ours, before: BEFORE }))).toEqual(taken(undefined))
+  })
+
+  it('AFTER: with the app\'s start noted, those four are taken though the app itself has ended (no row for it), and they are what the group added', () => {
+    const before = taken(undefined)
+    const after = taken(STARTS)
+    expect(ALL.some((r) => r.pid === APP)).toBe(false)
+    expect(after).toEqual(ALL.filter((r) => before.includes(r.pid) || SIGN_IN_CHECK.includes(r.pid)).map((r) => r.pid))
+    expect(grouped(STARTS)).toEqual(SIGN_IN_CHECK)
+  })
+
+  it('does not take the crash reporters (a group of their own each), the runner, its chain, or the earlier app, whose group is not a start\'s', () => {
+    const after = taken(STARTS)
+    for (const pid of [9855, 9857, ...MADE_UP.map((r) => r.pid)]) expect(after, `pid ${pid}`).not.toContain(pid)
+  })
+
+  it('the browser\'s own programs are in the browser\'s group, not the app\'s: the group rule alone does not take them, the rule of what runs under a leftover still does', () => {
+    const groupOnly = pidsOf(chooseLeftovers(ALL, { self: SELF, ours: () => false, before: BEFORE, starts: STARTS }).taken)
+    expect(groupOnly).toEqual([9051, 9082, 9103, 9104, 9152, ...SIGN_IN_CHECK])
+    // What neither the command line nor the group names, and only the rule of what runs under one finds: the two cat programs, the browser's own start, its zygotes, broker and helpers.
+    const underOnly = taken(STARTS).filter((pid) => !groupOnly.includes(pid) && !ours(ALL.find((r) => r.pid === pid)!.args))
+    expect(underOnly).toEqual([9852, 9853, 9863, 9864, 9866, 9889, 9891, 9892, 9903, 9979, 9983, 9984])
+  })
+
+  it('each start of a test is a group: the first app and the next one, noted one after the other', () => {
+    const rows = [
+      row(100, 1, '10:00:01', 'sh -c claude auth status', 'S', 90),
+      row(101, 100, '10:00:01', 'sleep 3600', 'S', 90),
+      row(200, 1, '10:00:30', 'sh -c claude auth status', 'S', 190),
+      row(201, 1, '10:00:31', 'sleep 3600', 'S', 190),
+      row(300, 1, '10:00:31', 'sleep 3600', 'S', 290),
+    ]
+    const first = { pid: 90, at: Date.parse('2026-12-19T10:00:00.000Z') }
+    const next = { pid: 190, at: Date.parse('2026-12-19T10:00:29.000Z') }
+    expect(taken([first], rows, [])).toEqual([100, 101])
+    expect(taken([first, next], rows, [])).toEqual([100, 101, 200, 201])
+  })
+
+  it('never a program that started before the app did (a start of a second, from ps\'s rounding, is allowed); a start that is not known is read by the group alone', () => {
+    const app = { pid: 90, at: Date.parse('2026-12-19T10:00:10.000Z') }
+    const rows = [
+      row(100, 1, '10:00:09', 'sleep 1', 'S', 90),
+      row(101, 1, '10:00:08', 'sleep 2', 'S', 90),
+      row(102, 1, '10:00:10', 'sleep 3', 'S', 90),
+    ]
+    expect(taken([app], rows, [])).toEqual([100, 102])
+    expect(taken([{ pid: 90, at: 0 }], rows, [])).toEqual([100, 101, 102])
+  })
+
+  it('never a group id that is now another program\'s (the pid was given again), though a member of the group listed lived on', () => {
+    const app = { pid: 90, at: Date.parse('2026-12-19T10:00:10.000Z') }
+    const another = [row(90, 1, '12:00:00', 'another leader', 'S', 90), row(91, 90, '12:00:01', 'its child', 'S', 90)]
+    expect(taken([app], another, [])).toEqual([])
+    // The same app, still listed as the leader of the group: taken with its members.
+    const itself = [row(90, 1, '10:00:10', 'electron', 'S', 90), row(91, 90, '10:00:11', 'sleep 5', 'S', 90)]
+    expect(taken([app], itself, [])).toEqual([90, 91])
+  })
+
+  it('never the test runner\'s own group, nor the group of what is above it, even if a start names it', () => {
+    expect(taken([{ pid: 6850, at: 0 }])).not.toContain(7100)
+    expect(taken([{ pid: 6850, at: 0 }])).toEqual(taken(undefined))
+    // The runner is in group 10 (its launcher's), whose leader is above it; its parent 15 leads group 5 with a program of its own in it.
+    const rows = [
+      row(10, 1, '10:00:00', 'launcher', 'S', 10),
+      row(15, 10, '10:00:01', 'runner parent', 'S', 5),
+      row(16, 15, '10:00:02', 'sibling of the runner, in the parent\'s group', 'S', 5),
+      row(20, 15, '10:00:03', 'runner', 'S', 10),
+      row(21, 20, '10:00:04', 'child of the runner', 'S', 10),
+    ]
+    for (const start of [10, 5]) expect(pidsOf(chooseLeftovers(rows, { self: 20, ours, before: [], starts: [{ pid: start, at: 0 }] }).taken), `group ${start}`).toEqual([])
+  })
+
+  it('never pid 1 or below as a group, a zombie, or a program that ran before the first start', () => {
+    const rows = [
+      row(100, 1, '10:00:01', 'init child', 'S', 1),
+      row(101, 1, '10:00:01', 'kernel child', 'S', 0),
+      row(102, 1, '10:00:02', '[sleep] <defunct>', 'Z', 90),
+      row(103, 1, '10:00:02', 'sleep 3600', 'S', 90),
+      row(104, 1, '10:00:03', 'sleep 3600', 'S', 90),
+    ]
+    const app = { pid: 90, at: Date.parse('2026-12-19T10:00:00.000Z') }
+    expect(taken([{ pid: 1, at: 0 }, { pid: 0, at: 0 }, app], rows, [identityOf(rows[3])])).toEqual([104])
+  })
+
+  it('what a program of the group starts in a group of its own is taken as running under it, and is not listed as one of the group', () => {
+    const rows = [
+      row(100, 1, '10:00:01', 'sh -c claude auth status', 'S', 90),
+      row(101, 100, '10:00:02', 'setsid helper', 'S', 101),
+      row(102, 101, '10:00:03', 'sleep 3600', 'S', 101),
+    ]
+    const app = { pid: 90, at: Date.parse('2026-12-19T10:00:00.000Z') }
+    const picked = chooseLeftovers(rows, { self: SELF, ours, before: [], starts: [app] })
+    expect(pidsOf(picked.taken)).toEqual([100, 101, 102])
+    expect(pidsOf(picked.grouped)).toEqual([100])
+  })
+
+  // The rows of the third test of run 50515915012, as the end's reading printed them, after the sweep ended the browser and what was under it.
+  describe('the rows of run 50515915012, third test (what the red run left)', () => {
+    const FLAGS = `--no-sandbox --disable-dev-shm-usage --user-data-dir=${DATA}/electron-userdata`
+    const APP2 = 8770
+    const RED: SweepRow[] = [
+      row(8791, 1, '17:17:18', `${DIST}/electron --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US ${FLAGS}`, 'S', APP2),
+      row(8819, 1, '17:17:18', `${DIST}/electron --type=renderer --enable-crash-reporter=b93f5328 ${FLAGS} --app-path=<repo>/out/main`, 'S', APP2),
+      row(8840, 1, '17:17:18', `${DIST}/electron --type=utility --utility-sub-type=node.mojom.NodeService --lang=en-US ${FLAGS}`, 'S', APP2),
+      row(8841, 1, '17:17:18', `${DIST}/electron --type=utility --utility-sub-type=node.mojom.NodeService --lang=en-US ${FLAGS}`, 'S', APP2),
+      row(8888, 1, '17:17:19', `${DIST}/electron --type=gpu-process ${FLAGS}`, 'S', APP2),
+      row(8930, 1, '17:17:20', '/bin/sh -c claude auth status', 'S', APP2),
+      row(8931, 8930, '17:17:20', 'sleep 3600', 'S', APP2),
+      row(8966, 1, '17:17:20', '/bin/sh -c claude auth status', 'S', APP2),
+      row(8967, 8966, '17:17:20', 'sleep 3600', 'S', APP2),
+    ]
+    const rows = [...MADE_UP, ...RED]
+    const app2 = { pid: APP2, at: Date.parse('2026-12-19T17:17:17.000Z') }
+    it('the sweep without the group left the four of the sign-in checks, which hold the app\'s output; with the app\'s start noted it takes them, and the Electron programs it took already', () => {
+      expect(taken(undefined, rows)).toEqual([8791, 8819, 8840, 8841, 8888])
+      expect(taken([app2], rows)).toEqual([8791, 8819, 8840, 8841, 8888, 8930, 8931, 8966, 8967])
+      expect(grouped([app2], rows)).toEqual([8930, 8931, 8966, 8967])
+    })
+  })
+})
+
+describe('startIdentity: a start of the app as the spec notes it', () => {
+  it('is the pid and the start the list shows for it; a pid the list does not show is noted by the pid alone', () => {
+    expect(startIdentity(9020, [row(9020, 7000, '16:39:08', 'electron')])).toEqual({ pid: 9020, at: Date.parse('2026-12-19T16:39:08.000Z') })
+    expect(startIdentity(9021, [row(9020, 7000, '16:39:08', 'electron')])).toEqual({ pid: 9021, at: 0 })
   })
 })
 
@@ -220,7 +389,7 @@ class Table {
     },
     sleep: async () => undefined,
   }
-  of = { self: SELF, ours, before: BEFORE }
+  of: PickOf = { self: SELF, ours, before: BEFORE }
   pids = (): number[] => this.rows.map((r) => r.pid)
   firstKill = (): number => this.signals.findIndex((s) => s.signal === 'SIGKILL')
 }
@@ -234,6 +403,40 @@ describe('runSweep: look, stop, look again, at most three rounds, then say what 
     expect(out.refused).toEqual([])
     expect(out.after).toEqual([])
     expect(t.pids()).toEqual([...MADE_UP.map((r) => r.pid), 9195, 9196, 9229, 9230, 9855, 9857])
+  })
+
+  it('with the app\'s start noted, also ends the sign-in checks (the app itself had ended), says they were taken for their group, and leaves the rest running', async () => {
+    const t = new Table(ALL)
+    t.of = { ...t.of, starts: STARTS }
+    const out = await runSweep(t.io, t.of)
+    expect(pidsOf(out.grouped)).toEqual([9195, 9196, 9229, 9230])
+    // Taken for running under another: what neither the command line nor the group names, as before.
+    expect(pidsOf(out.under)).toEqual([9852, 9853, 9863, 9864, 9866, 9889, 9891, 9892, 9903, 9979, 9983, 9984])
+    expect(pidsOf(out.found)).toEqual(pidsOf(ALL.filter((r) => pidsOf(pickLeftovers(ALL, { ...t.of })).includes(r.pid))))
+    expect(out.refused).toEqual([])
+    expect(out.after).toEqual([])
+    expect(t.pids()).toEqual([...MADE_UP.map((r) => r.pid), 9855, 9857])
+  })
+
+  it('sees a program the group starts in the moment of the stop (a fork in flight) by a second look, and ends it with the rest', async () => {
+    const t = new Table(ALL)
+    t.of = { ...t.of, starts: STARTS }
+    t.onStop = (r, table) => { if (r.pid === 9195) table.rows.push(row(9990, 9195, '16:39:52', 'sleep 3600', 'S', APP)) }
+    const out = await runSweep(t.io, t.of)
+    expect(pidsOf(out.found)).toContain(9990)
+    expect(pidsOf(out.grouped)).toContain(9990)
+    expect(t.pids()).not.toContain(9990)
+    expect(out.rounds).toBe(2)
+    expect(out.after).toEqual([])
+  })
+
+  it('does not end a program of the group whose pid was given to another between the look and the end', async () => {
+    const t = new Table(ALL)
+    t.of = { ...t.of, starts: STARTS }
+    t.onStop = (r, table) => { if (r.pid === 9196) table.rows = table.rows.map((x) => (x.pid === 9196 ? row(9196, 1, '17:50:00', 'an unrelated program') : x)) }
+    await runSweep(t.io, t.of)
+    expect(t.signals).not.toContainEqual({ pid: 9196, signal: 'SIGKILL' })
+    expect(t.pids()).toContain(9196)
   })
 
   it('stops every program before it ends any, so a parent that is ended first drops none of its children out of the list', async () => {
@@ -306,7 +509,7 @@ describe('runSweep: look, stop, look again, at most three rounds, then say what 
   it('does nothing when nothing is there, after one look', async () => {
     const t = new Table(MADE_UP)
     const out = await runSweep(t.io, t.of)
-    expect(out).toEqual({ found: [], under: [], refused: [], after: [], rounds: 0 })
+    expect(out).toEqual({ found: [], grouped: [], under: [], refused: [], after: [], rounds: 0 })
     expect(t.signals).toEqual([])
   })
 })

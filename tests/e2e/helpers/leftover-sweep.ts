@@ -17,11 +17,26 @@
  * and they held the app's output. So a leftover is now one of those, or any
  * program UNDER one of them when the sweep looks (pickLeftovers).
  *
- * Never taken, whatever its command line: this process and everything above it,
- * a program that ran before the test's first start (and nothing under it), a
- * zombie. A parent id that loops ends the walk, and a parent listed as started
- * after its child is another program that was given the old id, so it is not
- * the child's parent.
+ * A program of the app's own that no command line names is a leftover too, by
+ * its PROCESS GROUP (CI run 50515915012, the same step, once the browser's tree
+ * was ended and the step was red again): the app's sign-in check runs
+ * '/bin/sh -c claude auth status', and the spec's stand-in for claude waited
+ * there with a 'sleep 3600' under it. The test ends the app with SIGKILL, so
+ * those two lost their parent to pid 1 and ran on; neither names the data
+ * folder, Electron or the port; both held the app's output. Playwright starts
+ * the app as a group of its own (the group id is the app's pid, kept by
+ * everything the app starts without a group of its own), so the spec notes each
+ * start of the app (startIdentity) and the sweep takes what still runs in that
+ * group, whether or not the app itself has ended (PickOf.starts).
+ *
+ * Never taken, whatever its command line or group: this process and everything
+ * above it (nor their groups), a program that ran before the test's first start
+ * (and nothing under it), a zombie. A program of a start's group is taken only if it started
+ * no earlier than the app (ps rounds a start to the second), and only while the
+ * group's leader is that app, not another program that was given its pid. A
+ * parent id that loops ends the walk, and a parent listed as started after its
+ * child is another program that was given the old id, so it is not the child's
+ * parent.
  *
  * How it is ended (runSweep), because a program is not still when it is ended:
  *   - Every program is STOPPED (SIGSTOP) before any is ended, so a program the
@@ -42,8 +57,8 @@
  */
 import { spawnSync } from 'child_process'
 
-/** A running process as `ps` lists it. `at` is its start (ms since 1970, 0 when not known), `stat` its state (Z: a zombie). */
-export interface SweepRow { pid: number; ppid: number; at: number; stat: string; args: string }
+/** A running process as `ps` lists it. `pgid` is its program group, `at` its start (ms since 1970, 0 when not known), `stat` its state (Z: a zombie). */
+export interface SweepRow { pid: number; ppid: number; pgid: number; at: number; stat: string; args: string }
 
 /** What names a program for good: its pid and when it started. */
 export interface Identity { pid: number; at: number }
@@ -59,21 +74,21 @@ export function sameProcess(a: Identity, b: Identity): boolean {
   return a.at === 0 || b.at === 0 || Math.abs(a.at - b.at) <= START_JITTER_MS
 }
 
-const PS_ROW = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d{4})\s*(.*)$/
+const PS_ROW = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d{4})\s*(.*)$/
 
-/** ps's `pid ppid stat lstart args` lines (lstart in the C locale: `Sat Dec 19 16:39:28 2026`). */
+/** ps's `pid ppid pgid stat lstart args` lines (lstart in the C locale: `Sat Dec 19 16:39:28 2026`). */
 export function parseSweepRows(text: string): SweepRow[] {
   const rows: SweepRow[] = []
   for (const line of text.split('\n')) {
     const m = PS_ROW.exec(line)
-    if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), stat: m[3], at: Date.parse(m[4]) || 0, args: m[5].trimEnd() })
+    if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), stat: m[4], at: Date.parse(m[5]) || 0, args: m[6].trimEnd() })
   }
   return rows
 }
 
 /** Every process now. A list that cannot be read is none. */
 export function readSweepRows(limitMs = 30_000): SweepRow[] {
-  const r = spawnSync('/bin/ps', ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'stat=', '-o', 'lstart=', '-o', 'args='], {
+  const r = spawnSync('/bin/ps', ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'stat=', '-o', 'lstart=', '-o', 'args='], {
     env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' }, encoding: 'utf8', timeout: limitMs, maxBuffer: 16 * 1024 * 1024,
   })
   return parseSweepRows(String(r.stdout ?? ''))
@@ -86,19 +101,43 @@ export interface PickOf {
   ours: (args: string) => boolean
   /** What ran before the test's first start (identityOf each row of a list read then): never taken, and nothing under it. */
   before: readonly Identity[]
+  /**
+   * Each start of the app in this test, by its pid and start (startIdentity), noted when the start was made. Playwright starts the app as a group
+   * of its own, so the program group of a start is its pid, and what the app started without a group of its own (a shell of its sign-in check,
+   * and the sleep under it) is in that group, named by no command line, and stays in it when the app is ended by SIGKILL and its parent becomes
+   * pid 1. None when a spec notes no start.
+   */
+  starts?: readonly Identity[]
 }
 
-/**
- * The programs of a list to end: those whose command line is one the sweep knows, and every program under one of them (its parent chain reaches
- * it), in the list's order. Chosen on the whole list, so the order of the end is not a part of it. Never: pid 1 and below, this process and what is
- * above it, a program that ran before the first start (and nothing under it), a zombie. A walk that meets a program it has taken ends there, so a
- * ring in the parent ids ends.
- */
-export function pickLeftovers(rows: readonly SweepRow[], of: PickOf): SweepRow[] {
+/** What chooseLeftovers took: all of it, and the part of it taken for the program group of a start of the app and not for its command line. */
+export interface Chosen {
+  taken: SweepRow[]
+  grouped: SweepRow[]
+}
+
+/** The start a row's program group belongs to, among `starts` (see PickOf). Never what is above the test runner, nor its own group. */
+function startOfRow(r: SweepRow, starts: readonly Identity[], byPid: ReadonlyMap<number, SweepRow>, aboveGroups: ReadonlySet<number>): Identity | undefined {
+  return starts.find((s) => {
+    if (s.pid <= 1 || r.pgid !== s.pid || aboveGroups.has(s.pid)) return false
+    // The group's leader is listed: it must be that app (the pid may have been given to another program since); not listed (the app ended): the id cannot be given again while the group has members.
+    const leader = byPid.get(s.pid)
+    if (leader && !sameProcess(leader, s)) return false
+    // Not a program that started before the app did.
+    return s.at === 0 || r.at === 0 || r.at >= s.at - START_JITTER_MS
+  })
+}
+
+/** pickLeftovers, and which of what it took was taken for its program group. */
+export function chooseLeftovers(rows: readonly SweepRow[], of: PickOf): Chosen {
   const byPid = new Map(rows.map((r) => [r.pid, r]))
   const above = new Set<number>([of.self])
   for (let at = byPid.get(of.self); at && !above.has(at.ppid);) { above.add(at.ppid); at = byPid.get(at.ppid) }
+  // The program groups of this process and of everything above it.
+  const aboveGroups = new Set<number>()
+  for (const pid of above) { const a = byPid.get(pid); if (a) aboveGroups.add(a.pgid) }
   const usable = (r: SweepRow): boolean => r.pid > 1 && !above.has(r.pid) && !r.stat.startsWith('Z') && !of.before.some((b) => sameProcess(b, r))
+  const ofStart = (r: SweepRow): boolean => !!of.starts?.length && startOfRow(r, of.starts, byPid, aboveGroups) !== undefined
   const under = new Map<number, SweepRow[]>()
   for (const r of rows) {
     const parent = byPid.get(r.ppid)
@@ -109,7 +148,7 @@ export function pickLeftovers(rows: readonly SweepRow[], of: PickOf): SweepRow[]
     if (kids) kids.push(r)
     else under.set(parent.pid, [r])
   }
-  const queue = rows.filter((r) => usable(r) && of.ours(r.args))
+  const queue = rows.filter((r) => usable(r) && (of.ours(r.args) || ofStart(r)))
   const taken = new Set(queue.map((r) => r.pid))
   for (let i = 0; i < queue.length; i++) {
     for (const kid of under.get(queue[i].pid) ?? []) {
@@ -118,7 +157,24 @@ export function pickLeftovers(rows: readonly SweepRow[], of: PickOf): SweepRow[]
       queue.push(kid)
     }
   }
-  return rows.filter((r) => taken.has(r.pid))
+  const chosen = rows.filter((r) => taken.has(r.pid))
+  return { taken: chosen, grouped: chosen.filter((r) => !of.ours(r.args) && ofStart(r)) }
+}
+
+/**
+ * The programs of a list to end: those whose command line is one the sweep knows, those in the program group of a start of the app (PickOf.starts),
+ * and every program under one of them (its parent chain reaches it), in the list's order. Chosen on the whole list, so the order of the end is not a
+ * part of it. Never: pid 1 and below, this process and what is above it (nor their groups), a program that ran before the first start (and nothing
+ * under it), a program that started before the app of its group did, a group whose leader is another program that was given the id, a zombie. A
+ * walk that meets a program it has taken ends there, so a ring in the parent ids ends.
+ */
+export function pickLeftovers(rows: readonly SweepRow[], of: PickOf): SweepRow[] {
+  return chooseLeftovers(rows, of).taken
+}
+
+/** A start of the app as a spec notes it when the app is up: its pid and the start the list shows for it (0 when the list does not show it: the pid alone then names it). */
+export function startIdentity(pid: number, rows: readonly SweepRow[] = readSweepRows()): Identity {
+  return { pid, at: rows.find((r) => r.pid === pid)?.at ?? 0 }
 }
 
 /** What the sweep needs of the system (the specs give hostSweepIo; the unit suite gives a table of stand-in processes). */
@@ -143,7 +199,9 @@ export const SWEEP_SETTLE_MS = 500
 export interface SweepResult {
   /** Every program taken, in the order it was found, over all rounds. */
   found: SweepRow[]
-  /** Of those, the ones whose own command line is not one the sweep knows: taken for running under another. */
+  /** Of those, the ones whose own command line is not one the sweep knows, taken for being in the program group of a start of the app (PickOf.starts). */
+  grouped: SweepRow[]
+  /** Of those, the other ones whose own command line is not one the sweep knows: taken for running under another. */
   under: SweepRow[]
   /** An end the system refused, as `<pid> <code>` (an end of a program that was already gone is no refusal). */
   refused: string[]
@@ -161,12 +219,20 @@ const codeOf = (e: unknown): string | undefined => (e as NodeJS.ErrnoException |
  */
 export async function runSweep(io: SweepIo, of: PickOf): Promise<SweepResult> {
   const found: SweepRow[] = []
+  const inGroup: SweepRow[] = []
   const refused: string[] = []
   const known = (r: SweepRow): boolean => found.some((f) => sameProcess(f, r))
+  /** What a look chose that was not known yet, and which of it was chosen for its group. */
+  const choose = (look: readonly SweepRow[]): SweepRow[] => {
+    const chosen = chooseLeftovers(look, of)
+    const fresh = chosen.taken.filter((r) => !known(r))
+    for (const r of chosen.grouped) if (!inGroup.some((g) => sameProcess(g, r))) inGroup.push(r)
+    return fresh
+  }
   let rounds = 0
   try {
     for (let round = 1; round <= SWEEP_ROUNDS; round++) {
-      const fresh = pickLeftovers(io.look(), of).filter((r) => !known(r))
+      const fresh = choose(io.look())
       if (fresh.length === 0) break
       rounds = round
       // Stopped, not ended: a stopped program starts nothing, and keeps its children under it for the next look.
@@ -176,7 +242,7 @@ export async function runSweep(io: SweepIo, of: PickOf): Promise<SweepResult> {
   } finally {
     // The last look also names what the last round's stops let start (a program under a stopped parent): ended with the rest, though not stopped first.
     const now = io.look()
-    for (const r of pickLeftovers(now, of)) if (!known(r)) found.push(r)
+    found.push(...choose(now))
     for (const r of found) {
       if (!now.some((q) => sameProcess(q, r))) continue
       try { io.signal(r.pid, 'SIGKILL') } catch (e) { if (codeOf(e) !== 'ESRCH') refused.push(`${r.pid} ${codeOf(e)}`) }
@@ -186,5 +252,6 @@ export async function runSweep(io: SweepIo, of: PickOf): Promise<SweepResult> {
   const last = io.look()
   const fresh = new Set(pickLeftovers(last, of).map((r) => r.pid))
   const after = last.filter((r) => fresh.has(r.pid) || (!r.stat.startsWith('Z') && found.some((f) => sameProcess(f, r))))
-  return { found, under: found.filter((r) => !of.ours(r.args)), refused, after, rounds }
+  const grouped = found.filter((r) => inGroup.some((g) => sameProcess(g, r)))
+  return { found, grouped, under: found.filter((r) => !of.ours(r.args) && !grouped.includes(r)), refused, after, rounds }
 }
