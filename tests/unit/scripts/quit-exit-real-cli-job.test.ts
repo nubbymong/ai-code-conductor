@@ -8,8 +8,9 @@ import { evalIf, type GhaContext } from '../../helpers/gha-expr'
 import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 
 /**
- * The `quit-exit-real-cli` job of ci.yml (issue 803). It installs the real Claude
- * Code and runs it, so it must start ONLY on a dispatch that names it
+ * The `quit-exit-real-cli` job of ci.yml (issue 803; inverted by QWARN40: the quit no longer
+ * answers Claude Code's question about background work, and the job proves it types no key for
+ * it). It installs the real Claude Code and runs it, so it must start ONLY on a dispatch that names it
  * (`quit_exit_real_cli`), never on a pull request or a push, and must not be one
  * of the checks a PR waits for. Its condition is EVALUATED here for each event,
  * the way probe-p19-job.test.ts evaluates the Probe P19 job's.
@@ -85,6 +86,18 @@ describe('ci.yml: the quit-exit-real-cli job runs only on a dispatch that names 
   })
 })
 
+describe('ci.yml: what the quit-exit-real-cli job claims (QWARN40)', () => {
+  it('its input and its job say the new claim: three keys, no Enter, no screen read, the question still up, ended by the cap', () => {
+    const said = String(ci.on.workflow_dispatch.inputs.quit_exit_real_cli.description ?? '')
+    expect(said).toContain('three keys')
+    expect(said).toContain('no Enter')
+    expect(said).toContain('no screen read')
+    expect(said).toContain('cap')
+    expect(said).not.toMatch(/inside 2 s|SessionEnd hook|control with today/)
+    expect(String(job.name)).toMatch(/^Quit with background work, real Claude Code \(windows-2025\)$/)
+  })
+})
+
 describe('ci.yml: what the quit-exit-real-cli job runs', () => {
   it('installs Claude Code 2.1.351, the version the finding was made on, from its platform package with no install script', () => {
     const install = step('Install Claude Code 2.1.351 into its own prefix')
@@ -146,12 +159,32 @@ describe(`${TEST_FILE}: it starts a real CLI, so it is marked and skipped by def
     expect(src).toMatch(/out\.screenReads = screenReads/)
   })
 
-  it('holds the four cases of its header: idle, a background shell, a SessionEnd hook, and the control without Enter', () => {
+  it('holds the two cases of its header: idle, and a background shell whose question the quit leaves unanswered', () => {
     const titles = [...src.matchAll(/^ {2}it\('((?:[^'\\]|\\.)*)'/gm)].map((m) => m[1])
-    expect(titles).toHaveLength(4)
+    expect(titles).toHaveLength(2)
     expect(titles[0]).toMatch(/^idle:/)
     expect(titles[1]).toMatch(/^a background shell running:/)
-    expect(titles[2]).toMatch(/^with a SessionEnd hook/)
-    expect(titles[3]).toMatch(/^control, today/)
+  })
+
+  // QWARN40: the job proves the app types no key for the question. It imports no product reader of it (a reader
+  // that is gone cannot be what finds the question), writes the three keys of the package and nothing else, reads no
+  // screen, finds the question still up at 700 ms and at 4,900 ms, and ends the tab by the cap's kill.
+  // Mutations to prove these can fail: import the reader back, drop the three-keys assertion, the 4,900 ms read or
+  // the cap's wait.
+  it('imports no product reader of the question, asserts the three keys and no more, the question at 700 and 4,900 ms, and the cap\'s kill', () => {
+    expect(src).not.toMatch(/readClaudeExitQuestion|claudeExitQuestionTitleShown|shared\/claude-screen/)
+    expect(src).toMatch(/const THREE_KEYS = \['\\x1b', '\\x03', '\/exit\\r'\]/)
+    expect(src).toMatch(/expect\(r\.writes, [^\n]*\)\.toEqual\(THREE_KEYS\)/)
+    expect(src).toMatch(/expect\(r\.screenReads, [^\n]*\)\.toBe\(0\)/)
+    expect(src).toMatch(/expect\(r\.questionAt700, [^\n]*\)\.toBe\(true\)/)
+    expect(src).toMatch(/expect\(r\.questionAt4900, [^\n]*\)\.toBe\(true\)/)
+    expect(src).toMatch(/expect\(r\.upAt4990, [^\n]*\)\.toBe\(true\)/)
+    expect(src).toMatch(/const CAP_MS = 5000/)
+    expect(src).toMatch(/expect\(r\.killedGoneMs, [^\n]*\)\.not\.toBeNull\(\)/)
+    expect(src).toMatch(/expect\(r\.strayExit, [^\n]*\)\.toBe\(false\)/)
+    expect(src).toMatch(/expect\(r\.transcriptWhole, [^\n]*\)\.toBe\(true\)/)
+    // The leftovers are printed, not asserted: this job kills through node-pty, not through the helper's holder.
+    expect(src).not.toMatch(/expect\(r\.leftovers/)
+    expect(src).toMatch(/QUIT-EXIT leftovers/)
   })
 })

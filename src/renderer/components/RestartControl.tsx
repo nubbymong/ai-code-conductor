@@ -39,7 +39,8 @@ import { RESTART_RAISED_STYLE, RestartWord, isRestarting } from './RestartWord'
 import { tabRunStamp } from './TabToast'
 import { HeldReconnect, RemoteReconnect } from './RemoteRestartControl'
 import { useHeldLinkStore } from '../utils/heldLink'
-import { backgroundTasksOnScreen, remoteProgramName, updateInstalledOnScreen } from '../lib/remoteProgramRestart'
+import { remoteProgramName, updateInstalledOnScreen } from '../lib/remoteProgramRestart'
+import { readSign, type SessionSign, type SignReadOptions } from '../lib/sessionSign'
 import { machineCliVersion } from '../utils/hostProviderAccounts'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
@@ -76,19 +77,36 @@ const TICK_MARK = (
   </svg>
 )
 
+/** The tab's sign: the one reader of the close dialog's rows (lib/sessionSign.ts), never session.status, which nothing
+ *  sets to working (QWARN40). `opts`: the screen just read, and the last sign (readSign). */
+function tabSign(s: Session, opts?: SignReadOptions): SessionSign {
+  return readSign({ id: s.id, provider: s.provider, shellOnly: s.shellOnly, transient: s.transient, neverStarted: s.neverStarted, ptyExited: s.ptyExited }, opts)
+}
+
+/** Whether a sign says a turn runs now, and how many background tasks it holds. */
+function busyOf(sign: SessionSign): { working: boolean; background: number } {
+  return sign.kind === 'live' ? { working: sign.working, background: sign.background } : { working: false, background: 0 }
+}
+
 /** What the shown tab's screen says, read every SCREEN_READ_MS. */
-function useScreenSigns(sessionId: string, provider: Session['provider'], harness: boolean): { onScreen: boolean; background: number } {
-  const [signs, setSigns] = useState({ onScreen: false, background: 0 })
+function useScreenSigns(session: Session, provider: Session['provider'], harness: boolean): { onScreen: boolean; background: number; working: boolean } {
+  const sessionId = session.id
+  const [signs, setSigns] = useState({ onScreen: false, background: 0, working: false })
+  const latest = useRef(session)
+  latest.current = session
   useEffect(() => {
-    if (!harness) { setSigns({ onScreen: false, background: 0 }); return }
+    if (!harness) { setSigns({ onScreen: false, background: 0, working: false }); return }
+    let last: SessionSign | undefined
     const read = () => {
+      // One read of the screen a pass serves both readers: the update notice and the state (QWARN40 round 2).
       const lines = readSessionScreen(sessionId)
-      const next = { onScreen: updateInstalledOnScreen(provider, lines), background: backgroundTasksOnScreen(provider, lines) }
-      setSigns((prev) => (prev.onScreen === next.onScreen && prev.background === next.background ? prev : next))
+      last = tabSign(latest.current, { lines, prev: last })
+      const next = { onScreen: updateInstalledOnScreen(provider, lines), ...busyOf(last) }
+      setSigns((prev) => (prev.onScreen === next.onScreen && prev.background === next.background && prev.working === next.working ? prev : next))
     }
     read()
     const t = setInterval(read, SCREEN_READ_MS)
-    return () => { clearInterval(t); setSigns({ onScreen: false, background: 0 }) }
+    return () => { clearInterval(t); setSigns({ onScreen: false, background: 0, working: false }) }
   }, [sessionId, provider, harness])
   return signs
 }
@@ -131,7 +149,7 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   const machines = useHostAccountsStore((s) => s.machines)
   useEffect(() => { useRestartFlowStore.getState().load() }, [])
   useEffect(() => { if (far) void useHostAccountsStore.getState().load() }, [far])
-  const signs = useScreenSigns(sessionId, provider, harness)
+  const signs = useScreenSigns(session, provider, harness)
   // A warning open when the tab stops being live (it restarts, re-attaches
   // or its link is off) or its install step starts closes: its Restart would
   // end a CLI that is starting.
@@ -168,7 +186,7 @@ export function RestartControl({ session, viaHelper, pillClass }: {
     : null
   const phase = updating ? 'updating' : restarting || ending ? 'restarting' : 'idle'
   const face = restartFace(phase, update, told)
-  const working = session.status === 'working'
+  const working = signs.working
   // The warning of "Restart without update" (asked while busy) brings no
   // update: no update chip, a heads-up with none, a Restart without it.
   const asIs = warning?.asIs === true
@@ -180,6 +198,8 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   const keptOnMachine = session.sessionType === 'ssh' && !!session.sshConfig && session.sshConfig.detachable !== false
   const offerPick = harness && session.kind !== 'ask' && !restartPicksConversation(session.provider) && !keptOnMachine
   const btnRef = useRef<HTMLButtonElement>(null)
+  const latestSession = useRef(session)
+  latestSession.current = session
 
   const busyNow = () => isRestarting(sessionId) || !!useRestartFlowStore.getState().updating[sessionId] || !!useRestartFlowStore.getState().ending[sessionId]
   const open = () => {
@@ -203,11 +223,12 @@ export function RestartControl({ session, viaHelper, pillClass }: {
       endsFirst: reading.localEndsFirst.includes(provider),
       installKey: where,
       pick,
-      // Not idle, for a Retry: working, or background tasks on its screen
+      // Not idle, for a Retry: a turn on its screen, or background tasks on it
       // now (read afresh, as the warning's chip is).
       busy: () => {
-        const s = useSessionStore.getState().sessions.find((x) => x.id === sessionId)
-        return s?.status === 'working' || (harness && backgroundTasksOnScreen(provider, readSessionScreen(sessionId)) > 0)
+        if (!harness) return false
+        const now = busyOf(tabSign(latestSession.current))
+        return now.working || now.background > 0
       },
     })
   }

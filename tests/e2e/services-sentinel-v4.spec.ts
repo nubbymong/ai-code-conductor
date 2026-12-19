@@ -99,24 +99,83 @@ const TABS = [
 ] as const
 
 /** The CLI's stand-in: answers a version check and, in a tab, says it is ready and waits. A stubborn one ignores its exit keys (a CLI that does not end at
- *  once: the user's Close all then waits the 5 s cap), writes a held-<pid> file beside itself once it runs in a tab (the proof, for the test that presses
- *  Close all, that a tab holds a CLI at that moment: run 50289043411 pressed it with the tabs' CLIs not yet started, and the app ended in 281 ms), and
- *  ends itself after a minute, or when its terminal closes. */
+ *  once: the user's Close all then waits the 5 s cap), draws a Claude Code screen with a turn running and two background tasks (QWARN40: the close dialog
+ *  lists the tab as a row, which the test shoots), takes the dialog's Tell session (round 2: on its closing note it draws Claude Code idle with the same
+ *  two background tasks, once, so the row reaches a wider state the test measures), writes a held-<pid> file beside itself once it runs in a tab and has
+ *  drawn it (the proof, for the test that presses Close all, that a tab holds a CLI at that moment: run 50289043411 pressed it with the tabs' CLIs not yet
+ *  started, and the app ended in 281 ms), and ends itself after two and a half minutes (round 2: the Close all test, 19.4 s in run 50324104476, now
+ *  spends up to half a minute more on the dialog before it presses Close all; a stand-in gone by then would void that test's cap reading), or when its
+ *  terminal closes. */
 function standInScript(stubborn = false): string {
   return [
     'const argv = process.argv.slice(2)',
     "if (argv.includes('--version') || argv.includes('-v')) { process.stdout.write('2.1.332 (Claude Code)' + String.fromCharCode(10)); process.exit(0) }",
     'if (!process.stdin.isTTY) process.exit(0)',
     "process.stdout.write('Services stand-in: ready' + String.fromCharCode(13, 10))",
+    stubborn
+      ? "const rule = String.fromCharCode(0x2500).repeat(60); process.stdout.write(['', String.fromCharCode(0x273b) + ' Cogitating' + String.fromCharCode(0x2026) + ' (12s ' + String.fromCharCode(0xb7) + ' esc to interrupt)', '', rule, String.fromCharCode(0x276f) + String.fromCharCode(0xa0), rule, '  ? for shortcuts   2 background tasks', ''].join(String.fromCharCode(13, 10)))"
+      : '',
     'if (process.stdin.setRawMode) process.stdin.setRawMode(true)',
     "process.stdin.setEncoding('utf8')",
     stubborn
-      ? "require('fs').writeFileSync(require('path').join(__dirname, 'held-' + process.pid), ''); process.on('SIGINT', () => {}); process.stdin.on('data', () => {}); setTimeout(() => process.exit(0), 60000)"
+      ? "require('fs').writeFileSync(require('path').join(__dirname, 'held-' + process.pid), ''); process.on('SIGINT', () => {}); let heard = ''; process.stdin.on('data', (c) => { if (heard === null) return; heard += c; if (!heard.includes('Closing soon')) { heard = heard.slice(-16); return } heard = null; const esc = String.fromCharCode(27); process.stdout.write(esc + '[2J' + esc + '[H' + ['', rule, String.fromCharCode(0x276f) + String.fromCharCode(0xa0), rule, '  ? for shortcuts   2 background tasks', ''].join(String.fromCharCode(13, 10))) }); setTimeout(() => process.exit(0), 150000)"
       : "process.stdin.on('data', (c) => { if (c.includes(String.fromCharCode(3))) process.exit(0) })",
     "process.stdin.on('end', () => process.exit(0))",
     'setInterval(() => {}, 1000)',
     '',
   ].join('\n')
+}
+
+/** QWARN40 round 2 (the check's MINOR 3), run in the page: whether a close dialog row keeps its state chip, its told mark, Tell and Go to tab
+ *  whole, inside the row's border (the row hides what overflows), with the widths of its name and machine. */
+function measureCloseRow(row: Element): { row: number; name: number; machine: number; goto: number; problems: string[] } {
+  const r = row.getBoundingClientRect()
+  const part = (id: string): HTMLElement | null => row.querySelector(`[data-testid="keep-running-row-${id}"]`)
+  const width = (id: string): number => Math.round((part(id)?.getBoundingClientRect().width ?? -1) * 10) / 10
+  const problems: string[] = []
+  if (!part('goto')) problems.push('no Go to tab')
+  for (const id of ['state', 'told', 'tell', 'goto']) {
+    const el = part(id)
+    if (!el) continue
+    const b = el.getBoundingClientRect()
+    if (b.right > r.right - 1 + 0.5) problems.push(`${id} ends at ${b.right.toFixed(1)}, past the row's inner edge ${(r.right - 1).toFixed(1)}`)
+    if (b.width < 1) problems.push(`${id} has no width`)
+    if (el.scrollWidth > el.clientWidth + 1) problems.push(`${id} is cut: ${el.scrollWidth} of ${el.clientWidth}`)
+  }
+  return { row: Math.round(r.width * 10) / 10, name: width('name'), machine: width('machine'), goto: width('goto'), problems }
+}
+
+/** QWARN40 round 2, run in the page: the widest row. A copy of the real row (the same stylesheet and inline styles) given its widest words (Not
+ *  told, idle + 12 background tasks, Tell session, a long session name and a 23-character machine name) and the width a scroll bar leaves (the
+ *  list scrolls past 4 rows; styles.css draws the bar 6 px wide), put in the same list (keep-running-row-probe) to be measured there.
+ *  Self-contained: the page gets this function's source alone. removeWidestCopy takes it out. */
+function addWidestCopy(row: Element): void {
+  const copy = row.cloneNode(true) as HTMLElement
+  copy.setAttribute('data-testid', 'keep-running-row-probe')
+  copy.removeAttribute('data-session-id')
+  copy.style.flex = 'none'
+  copy.style.width = `${row.getBoundingClientRect().width - 6}px`
+  const part = (id: string): HTMLElement | null => copy.querySelector(`[data-testid="keep-running-row-${id}"]`)
+  const say = (id: string, text: string): void => { const el = part(id); if (el) el.textContent = text }
+  say('name', 'Release notes and changelog')
+  say('machine', 'build-server-eu-west-01')
+  say('state', 'idle + 12 background tasks')
+  say('tell', 'Tell session')
+  let told = part('told')
+  if (!told) {
+    told = document.createElement('span')
+    told.className = 'inline-flex items-center shrink-0 text-[10.5px] font-semibold'
+    told.setAttribute('data-testid', 'keep-running-row-told')
+    part('tell')?.before(told)
+  }
+  told.textContent = 'Not told'
+  told.style.gap = '3px'
+  told.style.color = 'var(--status-danger)'
+  row.parentElement?.append(copy)
+}
+
+function removeWidestCopy(row: Element): void {
+  row.parentElement?.querySelector('[data-testid="keep-running-row-probe"]')?.remove()
 }
 
 /** Writes the stand-in into `dir` behind npm's cmd shim; answers the folder to put first on PATH. */
@@ -835,6 +894,14 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   // installed app's own logs were. The window must be hidden at once (a hook in main reads isVisible at the hide) and off the screen for the wait, and the
   // time from the press to the process's end is the user's quit time with this code: it is printed. The first app is closed first, by the e2e quit (its
   // graceful close is held to account here), so two apps do not share the machine's ports.
+  //
+  // QWARN40 (issue 809): the tabs' stand-in draws a Claude Code screen with a turn running and two background tasks, so the dialog lists the tab as a
+  // row (state, Tell session, Go to tab) before Close all is pressed: shot as close-dialog-working-row.png. Nothing waits on the row and nothing is
+  // typed to answer for the user: Close all goes on at once, and no stand-in is left running when the app has ended (the cap's kill ended it).
+  // Round 2 (the check's MINOR 3): Tell session is pressed on the row; the stand-in takes the note and draws idle with its two tasks, so the row
+  // reaches a wider state (Told, Tell again, idle + 2 background tasks), measured and shot as close-dialog-told-row.png. Then a copy of the row
+  // with its widest words (Not told, idle + 12 background tasks, Tell session, a long machine name) at the width a scroll bar leaves is measured
+  // and shot as close-dialog-widest-row.png: in both, Go to tab (and the chip, the told mark and Tell) stay whole inside the row.
   test('Close all with a tab that does not end: the window goes off the screen at once and the app ends at the 5 s cap', async () => {
     test.setTimeout(120_000)
     holdToAGracefulClose(await closeIsolatedApp(ctx))
@@ -866,6 +933,47 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
       // The user's X on the window: the app asks the page, which opens Close the app (tabs are open).
       await second.app.evaluate(({ BrowserWindow }) => { setTimeout(() => BrowserWindow.getAllWindows()[0]?.close(), 0) })
       await expect(p.getByTestId('close-dialog')).toBeVisible({ timeout: 15_000 })
+      // The tab that works is a row: its state, Tell session and Go to tab. Read at the dialog's open and every 3 s after, so it may come a moment late.
+      const rows = p.getByTestId('keep-running-row')
+      await expect(rows.first(), 'the dialog lists a tab that works as a row').toBeVisible({ timeout: 20_000 })
+      await expect(rows.first().getByTestId('keep-running-row-state')).toHaveText('working')
+      await expect(rows.first().getByTestId('keep-running-row-tell')).toHaveText('Tell session')
+      await expect(rows.first().getByTestId('keep-running-row-goto')).toHaveText('Go to tab')
+      record('close-dialog-rows', { rows: await rows.count(), states: await rows.getByTestId('keep-running-row-state').allTextContents() })
+      await p.waitForTimeout(400)
+      await p.screenshot({ path: path.join(OUT, 'close-dialog-working-row.png') })
+      const row = rows.first()
+      const workingRow = await row.evaluate(measureCloseRow)
+      record('close-dialog-working-row', workingRow)
+      expect(workingRow.problems, 'the working row keeps its parts whole').toEqual([])
+      // Tell session: Told (or Not told, if the session refused it) comes back within a few seconds; nothing else happens.
+      await row.getByTestId('keep-running-row-tell').click()
+      const toldMark = row.getByTestId('keep-running-row-told')
+      await expect(toldMark, 'Tell session answers Told or Not told').toBeVisible({ timeout: 15_000 })
+      const toldSaid = (await toldMark.textContent()) ?? ''
+      let idleWithTasks = false
+      if (toldSaid === 'Told') {
+        await expect(row.getByTestId('keep-running-row-tell')).toHaveText('Tell again')
+        // The stand-in's redraw, read at the dialog's next read (every 3 s). Recorded, not required: the widest copy below is the layout's proof.
+        idleWithTasks = await row.getByTestId('keep-running-row-state').filter({ hasText: 'idle + 2 background tasks' }).waitFor({ timeout: 12_000 }).then(() => true, () => false)
+      }
+      await p.waitForTimeout(300)
+      const toldRow = await row.evaluate(measureCloseRow)
+      record('close-dialog-told-row', { told: toldSaid, state: await row.getByTestId('keep-running-row-state').textContent(), idleWithTasks, ...toldRow })
+      console.log(`[close-dialog] told row: ${toldSaid}, idle with tasks ${idleWithTasks}, ${JSON.stringify(toldRow)}`)
+      expect(toldRow.problems, 'the told row keeps its parts whole').toEqual([])
+      await p.screenshot({ path: path.join(OUT, 'close-dialog-told-row.png') })
+      await row.evaluate(addWidestCopy)
+      const widest = await p.getByTestId('keep-running-row-probe').evaluate(measureCloseRow)
+      record('close-dialog-widest-row', widest)
+      console.log(`[close-dialog] widest row: ${JSON.stringify(widest)}`)
+      await p.waitForTimeout(200)
+      await p.screenshot({ path: path.join(OUT, 'close-dialog-widest-row.png') })
+      await row.evaluate(removeWidestCopy)
+      expect(widest.problems, 'the widest row keeps Go to tab, Tell, the told mark and the chip whole').toEqual([])
+      // The order the row gives way in: the machine first, then the name below 96 px (a name under 96 px with a machine still drawn is wrong).
+      expect(widest.name >= 95.5 || widest.machine <= 1, `the machine gives way before the name goes below 96 px: ${JSON.stringify(widest)}`).toBe(true)
+      const heldPids = fs.readdirSync(standInDir).filter((name) => name.startsWith('held-')).map((name) => Number(name.slice('held-'.length))).filter((n) => Number.isInteger(n) && n > 0)
       const child = second.app.process()
       const end: { at: number | null } = { at: null }
       child.once('exit', () => { end.at = Date.now() })
@@ -878,6 +986,10 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
       console.log(userCloseLine(reading))
       record('user-close-all', reading)
       expect(userCloseProblems(reading), userCloseLine(reading)).toEqual([])
+      // What still ran at the cap was stopped: none of the stand-ins that held a CLI is left (the cap's kill ends the tab's whole terminal).
+      const running = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+      await expect.poll(() => heldPids.filter(running), { message: 'no stand-in is left running once the app has ended', timeout: 10_000, intervals: [250, 500, 1000] }).toEqual([])
+      record('close-all-stand-ins', { held: heldPids.length, left: heldPids.filter(running).length })
     } finally {
       await closeIsolatedApp(second)
     }

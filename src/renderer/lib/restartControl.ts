@@ -73,6 +73,11 @@ export function tellWords(updateName: string | null): string {
     : 'Restarting soon: stop background agents, write a resume prompt, then say ready.'
 }
 
+/** QWARN40: what Tell session types into a session from the close dialog (Close the
+ *  app, Update and restart): the approved heads-up of tellWords, with its one
+ *  word changed for what is about to happen. */
+export const CLOSE_TELL_WORDS = 'Closing soon: stop background agents, write a resume prompt, then say ready.'
+
 /**
  * Where a tab runs, for its restart:
  * - `local`: on this computer (node-pty, or held by the local session helper);

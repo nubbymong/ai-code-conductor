@@ -474,6 +474,17 @@ export function claudeBackgroundTasks(lines: readonly ScreenRow[] | null | undef
   return Math.max(counted ? Number(counted[1]) : 0, waited ? Number(waited[1]) : 0)
 }
 
+/**
+ * QWARN40: whether Claude Code's screen shows a turn running (the busy reading
+ * of readClaudeScreen: its busy row, or the dim pointer). The close dialog and
+ * the Restart warning say "working" by it (renderer/lib/sessionSign.ts, through
+ * the descriptor's turnOnScreen). False for a ready prompt, a question or a
+ * picker, and where no prompt box is drawn.
+ */
+export function claudeTurnOnScreen(lines: readonly ScreenRow[] | null | undefined): boolean {
+  return readClaudeScreen(lines).screen === 'busy'
+}
+
 /** How many of Claude Code's image placeholders ("[Image #N]") a prompt's
  *  text holds (ADR-032: the clipboard paste reads a new one after its key,
  *  from the session's terminal view on this computer and from the holder's
@@ -488,100 +499,4 @@ export function claudeImagePlaceholders(text: string): number {
 export function claudePromptImages(lines: readonly ScreenRow[] | null | undefined): number | null {
   const read = readClaudeScreen(lines)
   return read.screen === 'ready' || read.screen === 'busy' ? claudeImagePlaceholders(read.text) : null
-}
-
-// ---------------------------------------------------------------------------
-// Claude Code's exit question (issue 803).
-//
-// With background work running (a background shell, a Monitor, a background
-// agent or workflow, a scheduled task) `/exit` does not end Claude Code. It
-// replaces the prompt with a question and waits (2.1.351 on a headless pane,
-// CI run 50233665447; in the CLI since 2.1.203):
-//
-//   Background work is running
-//   The following will stop when you exit:
-//   shell . qx background
-//   > 1. Exit and stop tasks
-//     2. Move to background and exit
-//     3. Stay
-//   enter to confirm . esc to cancel
-//
-// The quit's keys stopped at `/exit`, so a tab with such work waited out the
-// 5 s cap and was killed. Answering it is Enter on choice 1, the only choice
-// that leaves nothing running (choice 2 hands the session to a background
-// worker that outlives the app), and Enter typed into anything else is a risk
-// (a permission question's "Yes"), so this reads the screen strictly and
-// fails closed: only this question, only with choice 1 marked, only as the
-// last thing drawn.
-// ---------------------------------------------------------------------------
-
-/** The question's title row, the whole row. */
-const EXIT_QUESTION_HEADER_RE = new RegExp(`^[ ${NO_BREAK_SPACE}]{0,4}Background work is running *$`)
-/** Its last row, the key hint: "enter to confirm", one mark (a middle dot), "esc to cancel". */
-const EXIT_QUESTION_HINT_RE = new RegExp(`^[ ${NO_BREAK_SPACE}]{0,4}enter to confirm [^\\w\\s]{1,2} esc to cancel *$`, 'i')
-/** A choice with the pointer on it: "> 1. Exit and stop tasks" (the pointer is U+276F, or ">"). */
-const EXIT_CHOICE_MARKED_RE = new RegExp(`^[ ${NO_BREAK_SPACE}]{0,4}[${POINTER}>][ ${NO_BREAK_SPACE}](\\d{1,2})\\. (\\S.*?) *$`)
-/** A choice without it: its number, drawn where the marked one's pointer is. */
-const EXIT_CHOICE_RE = new RegExp(`^[ ${NO_BREAK_SPACE}]{1,8}(\\d{1,2})\\. (\\S.*?) *$`)
-/** A row led by the pointer: a picker's focused row, never one of the tasks listed. */
-const POINTER_LED_RE = new RegExp(`^[ ${NO_BREAK_SPACE}]{0,4}[${POINTER}>]`)
-/** How many tasks it may list before its choices, and how many rows under its title in all. */
-const EXIT_QUESTION_MAX_TASK_ROWS = 24
-const EXIT_QUESTION_MAX_ROWS = EXIT_QUESTION_MAX_TASK_ROWS + 8
-/** The marked choice that is answered. */
-const EXIT_QUESTION_ANSWER = '1. Exit and stop tasks'
-
-/**
- * Whether the question's title row ("Background work is running", the whole
- * row) is anywhere on the screen, whatever else is drawn. Only for the one
- * line the quit logs when its cap kills a tab it did not answer (ExitKey's
- * titleOnScreen): with readClaudeExitQuestion false, a title seen is a reader
- * to look at, a title not seen is a screen that never showed the question.
- * A yes or no; never a row of the screen.
- */
-export function claudeExitQuestionTitleShown(lines: readonly ScreenRow[] | null | undefined): boolean {
-  if (!lines || lines.length === 0) return false
-  return lines.some((l) => EXIT_QUESTION_HEADER_RE.test(l.text))
-}
-
-/**
- * Whether Claude Code's screen shows its exit question ("Background work is
- * running") with "1. Exit and stop tasks" marked, so that Enter answers it.
- * True only when the LAST title row is followed, with nothing else drawn
- * below it but blank rows, by the tasks it lists (rows not led by a pointer),
- * two or more numbered choices of which exactly one is marked, that one being
- * "1. Exit and stop tasks", and the key hint as the last row. False for any
- * other marked choice, a prompt box, a permission question, an
- * AskUserQuestion dialog, a history view (tmux's copy mode), the words quoted
- * in the conversation with anything under them, and a screen cut before the
- * question is whole.
- */
-export function readClaudeExitQuestion(lines: readonly ScreenRow[] | null | undefined): boolean {
-  if (!lines || lines.length === 0) return false
-  if (lines.slice(0, 2).some((l) => COPY_MODE_POSITION_RE.test(l.text))) return false
-  let head = -1
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (EXIT_QUESTION_HEADER_RE.test(lines[i].text)) { head = i; break }
-  }
-  if (head < 0) return false
-  let end = lines.length
-  while (end > head + 1 && lines[end - 1].text.trim() === '') end--
-  const body = lines.slice(head + 1, end)
-  if (body.length < 3 || body.length > EXIT_QUESTION_MAX_ROWS) return false
-  if (!EXIT_QUESTION_HINT_RE.test(body[body.length - 1].text)) return false
-  const rows = body.slice(0, -1)
-  const first = rows.findIndex((l) => EXIT_CHOICE_MARKED_RE.test(l.text) || EXIT_CHOICE_RE.test(l.text))
-  if (first < 0 || first > EXIT_QUESTION_MAX_TASK_ROWS) return false
-  if (rows.slice(0, first).some((l) => POINTER_LED_RE.test(l.text))) return false
-  let choices = 0
-  let marked = 0
-  let answer = ''
-  for (const l of rows.slice(first)) {
-    if (l.text.trim() === '') continue
-    const m = EXIT_CHOICE_MARKED_RE.exec(l.text)
-    if (m) { marked++; choices++; answer = `${m[1]}. ${m[2]}`; continue }
-    if (!EXIT_CHOICE_RE.test(l.text)) return false
-    choices++
-  }
-  return choices >= 2 && marked === 1 && answer === EXIT_QUESTION_ANSWER
 }

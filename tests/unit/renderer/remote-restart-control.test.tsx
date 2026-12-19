@@ -22,6 +22,10 @@
  * - Reconnect (the re-attach a plain Restart did before) is drawn only for a
  *   tab its machine keeps, and asks main nothing.
  *
+ * QWARN40: "working" is what the tab's SCREEN says (a turn on it), the Restart
+ * warning's chip and its danger tint and its Retry's busy check alike (lib/sessionSign.ts):
+ * session.status is never working in the running app, so a warning built on it never said so.
+ *
  * Mutants this must catch: a restart before main's answer or on its refusal;
  * a restart that kills the partner too; a restart on the press itself; an
  * update with no install step on the machine; a failed install that restarts
@@ -34,6 +38,7 @@ import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { Session } from '../../../src/renderer/stores/sessionStore'
+import * as S from '../shared/claude-screens'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -45,9 +50,11 @@ vi.mock('../../../src/renderer/ptyTracker', () => ({
   markSpawned: vi.fn(),
 }))
 let screen: Array<{ text: string; typed: string }> | null = null
+// How many times a screen was read (QWARN40 round 2, the check's NIT 8: one read a pass serves the update notice and the state).
+let screenReads = 0
 vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({
   // Keyed by the tab's id: the control reads its own terminal's screen, never another's (a partner terminal's).
-  readSessionScreen: (id: string) => (id === 'rs1' ? screen : null),
+  readSessionScreen: (id: string) => { screenReads++; return id === 'rs1' ? screen : null },
   // 2.1.3-beta.38 (lane PICKM38): the harness packages' model controls bring
   // the composer door's module in, which names the title reader too.
   readSessionTitle: () => null,
@@ -74,6 +81,10 @@ const PROMPT = { text: String.fromCharCode(0x276f), typed: String.fromCharCode(0
 const footer = (t: string) => ({ text: t, typed: t })
 const WITH_NOTICE = [RULE, PROMPT, RULE, footer(`  ? for shortcuts      Update installed ${DOT} /restart to apply`)]
 const WITHOUT_NOTICE = [RULE, PROMPT, RULE, footer('  ? for shortcuts')]
+// Claude Code mid-turn: its busy row ("esc to interrupt") above the prompt box.
+const BUSY_SCREEN = S.BUSY
+// Codex mid-turn: its composer with the queue hint under it.
+const CODEX_BUSY_SCREEN = [footer('  Tip: New Build faster with Codex.'), footer(''), { text: `${String.fromCharCode(0x203a)} Ask Codex to do anything`, typed: String.fromCharCode(0x203a) }, footer(''), footer(`  gpt-5.5 medium ${DOT} ~/work`), footer('  tab to queue message')]
 const DID = 'a'.repeat(32)
 const MACHINE = { did: DID, label: 'Pi', name: 'Pi', target: 'dev@pi.lan:22', checked: true, lastCheck: { at: 1, ok: true }, claudeVersion: '2.1.300', codexVersion: '0.170.0' }
 
@@ -369,7 +380,7 @@ describe('the one Restart of a tab on another machine (2.1.3-beta.34)', () => {
       await restartFromWarning()
       const n = notice()!
       expect(n.text, notIdle).toBe('Update failed')
-      if (notIdle === 'working') useSessionStore.setState({ sessions: [{ ...s, status: 'working' }] })
+      if (notIdle === 'working') screen = BUSY_SCREEN
       else screen = [RULE, PROMPT, RULE, footer('  ? for shortcuts      2 background tasks')]
       await act(async () => { n.action!.run() })
       await settle()
@@ -399,7 +410,7 @@ describe('the one Restart of a tab on another machine (2.1.3-beta.34)', () => {
     const s = makeSession({ provider: 'codex' })
     renderWith(s)
     await restartFromWarning()
-    useSessionStore.setState({ sessions: [{ ...s, status: 'working' }] })
+    screen = CODEX_BUSY_SCREEN
     await act(async () => { notice()!.menu![0].run() })
     await settle()
     expect(warning()).not.toBeNull()
@@ -411,8 +422,49 @@ describe('the one Restart of a tab on another machine (2.1.3-beta.34)', () => {
     expect(restartProgram).toHaveBeenCalledTimes(1)
   })
 
-  it('Tell session types the heads-up; the control reads Told; nothing restarts until Restart is pressed', async () => {
+  it('the state chip is read from the screen: a status of working with an idle screen says idle, a turn on the screen says working', () => {
+    screen = WITHOUT_NOTICE
     renderWith(makeSession({ status: 'working' }))
+    act(() => { control().click() })
+    expect(chip('state')).toBe('idle')
+    expect(document.body.querySelector('[data-testid="restart-warning-restart"]')!.hasAttribute('data-danger')).toBe(false)
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    screen = BUSY_SCREEN
+    act(() => { root.render(<></>) })
+    renderWith(makeSession({ status: 'idle' }))
+    act(() => { control().click() })
+    expect(chip('state')).toBe('working')
+    expect(document.body.querySelector('[data-testid="restart-warning-restart"]')!.hasAttribute('data-danger')).toBe(true)
+  })
+
+  it('reads the tab\'s screen once a pass, for its update notice and its state alike', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      screen = [RULE, PROMPT, RULE, footer('  ? for shortcuts      2 background tasks')]
+      screenReads = 0
+      renderWith(makeSession())
+      expect(screenReads, 'the first pass, at mount').toBe(1)
+      await act(async () => { vi.advanceTimersByTime(3000) })
+      expect(screenReads, 'one more pass').toBe(2)
+      // The one read still says the state (the update notice's own tests above read it from the same pass).
+      act(() => { control().click() })
+      expect(chip('state')).toBe('idle + 2 background tasks')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('an idle screen with background tasks says idle + the count, and the danger tint is for working alone', () => {
+    screen = [RULE, PROMPT, RULE, footer('  ? for shortcuts      2 background tasks')]
+    renderWith(makeSession())
+    act(() => { control().click() })
+    expect(chip('state')).toBe('idle + 2 background tasks')
+    expect(document.body.querySelector('[data-testid="restart-warning-restart"]')!.hasAttribute('data-danger')).toBe(false)
+  })
+
+  it('Tell session types the heads-up; the control reads Told; nothing restarts until Restart is pressed', async () => {
+    screen = BUSY_SCREEN
+    renderWith(makeSession())
     act(() => { control().click() })
     expect(chip('state')).toBe('working')
     // Working: it opens on Tell session, and Restart is the danger colour.
@@ -436,7 +488,8 @@ describe('the warning, by keyboard and pointer (the approved mockup)', () => {
   const tab = (shiftKey = false) => act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true })) })
 
   it('Tab stays inside the warning, both ways', () => {
-    renderWith(makeSession({ status: 'working' }))
+    screen = BUSY_SCREEN
+    renderWith(makeSession())
     act(() => { control().click() })
     expect(focused()).toBe('restart-warning-tell')
     tab()

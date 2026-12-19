@@ -51,6 +51,7 @@ import { RESTART_WORDS, isFarKind, tellWords, updatingWords, type RestartTabKind
 import { NEVER_INSTALLS, UPDATE_FAILURE_WORDS, type ProgramUpdateRequest, type ProgramUpdateResult } from '../../shared/program-update'
 import type { RemoteActionResult } from '../../shared/remote-machines'
 import type { PromptButtonResult } from '../../shared/types'
+import { submitTell } from './submitTell'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 
 /** The Updated toast's time (the mockup's 3.2 s). */
@@ -301,10 +302,8 @@ export async function runRestart(input: RestartRunInput, d: RestartRunDeps = def
 
 /** Tell session: the heads-up typed into the session. True when it went
  *  (sent, or typed for the user to send). */
-export async function tellSession(sessionId: string, updateName: string | null, stamp: string, d: Pick<RestartRunDeps, 'notify' | 'setTold'> = defaultRestartDeps, submit: (args: { sessionId: string; text: string }) => Promise<PromptButtonResult> = (a) => window.electronAPI.pty.submitPrompt(a)): Promise<boolean> {
-  let r: PromptButtonResult | null = null
-  try { r = await submit({ sessionId, text: tellWords(updateName) }) } catch { r = null }
-  const went = !!r && (r.outcome === 'sent' || r.outcome === 'typed' || r.outcome === 'dropped')
+export async function tellSession(sessionId: string, updateName: string | null, stamp: string, d: Pick<RestartRunDeps, 'notify' | 'setTold'> = defaultRestartDeps, submit?: (args: { sessionId: string; text: string }) => Promise<PromptButtonResult>): Promise<boolean> {
+  const went = await submitTell(sessionId, tellWords(updateName), submit)
   if (went) d.setTold(sessionId, stamp)
   else d.notify(sessionId, { text: RESTART_WORDS.notTold, tone: 'error', ms: 5000, origin: RESTART_ORIGIN })
   return went
