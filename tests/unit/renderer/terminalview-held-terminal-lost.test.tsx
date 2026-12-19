@@ -405,6 +405,53 @@ describe('a terminal view and a held terminal that could not be attached again',
     expect(H.restartSessionNow).not.toHaveBeenCalled()
   })
 
+  /**
+   * Recheck NIT 3 (round 2): the toast of a tab's own terminal lost again is said on the tab's
+   * session run alone (created at, session generation), as the Disconnected of keptLink.ts and
+   * heldLink.ts is. A restart of its partner terminal does not resolve it while the tab's own
+   * terminal is still lost; a restart of the session itself does. A partner terminal's own
+   * Disconnected keeps the whole run: Reconnect restarts that partner, which must resolve it.
+   */
+  const lostAgain = async (props: Record<string, unknown>, id = 's-1') => {
+    await mounted(props)
+    lostNotice(id)
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+    H.spawned.clear()
+    await mounted(props)
+    lostNotice(id)
+    exitOf(-1)
+    await act(async () => { await microtasks() })
+  }
+  const tabOfRun = (over: Record<string, unknown> = {}) => ({ id: 's-1', label: 'shell', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude', shellOnly: true, createdAt: 1, sessionGeneration: 2, partnerGeneration: 5, ...over })
+
+  it('a session\'s own terminal lost again: the toast is raised on the session run alone, so a restart of its partner terminal leaves it', async () => {
+    H.sessionState.sessions = [tabOfRun()]
+    await lostAgain({ shellOnly: true })
+    expect(toast()).toMatchObject({ text: 'Disconnected', run: '1/2' })
+    expect(drawnToast().text).toBe('Disconnected')
+    // Its partner terminal restarts: the tab's whole run moves on, its own terminal is still lost.
+    H.sessionState.sessions = [tabOfRun({ partnerGeneration: 6, herePartnerGeneration: 1 })]
+    expect(drawnToast()).toEqual({ text: 'Disconnected', action: 'Reconnect', more: false })
+    expect(toast()).toBeDefined()
+  })
+
+  it('a restart of the session itself resolves it: the run it was raised in has moved on', async () => {
+    H.sessionState.sessions = [tabOfRun()]
+    await lostAgain({ shellOnly: true })
+    expect(drawnToast().text).toBe('Disconnected')
+    H.sessionState.sessions = [tabOfRun({ sessionGeneration: 3 })]
+    expect(drawnToast().text).toBeNull()
+  })
+
+  it('a partner terminal lost again keeps the tab\'s whole run: a restart of that partner resolves it', async () => {
+    H.sessionState.sessions = [tabOfRun()]
+    await lostAgain({ shellOnly: true, sessionId: 's-1-partner' }, 's-1-partner')
+    expect(toast()).toMatchObject({ text: 'Disconnected', run: '1/2/5' })
+    H.sessionState.sessions = [tabOfRun({ partnerGeneration: 6 })]
+    expect(drawnToast().text).toBeNull()
+  })
+
   it('a Claude Code session held by the helper lost again within a minute: the toast says Disconnected with the sentence as its hover (it was not restarted; Restart), and the line in the terminal says the same words, naming the session too', async () => {
     H.sessionState.sessions = [{ id: 's-1', label: 'agent', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude' }]
     const getResumeTarget = (globalThis as any).window.electronAPI.logsdb.getResumeTarget as ReturnType<typeof vi.fn>
