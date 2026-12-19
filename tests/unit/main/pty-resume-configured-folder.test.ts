@@ -278,3 +278,64 @@ describe('an Ask launch keeps its help folder', () => {
     expect(await launchLine()).not.toContain('--resume')
   })
 })
+
+describe('a conversation that still cannot be found is said to the tab', () => {
+  // The tab's start-note channel, and the word on it (src/shared/resume-not-found.ts); the tab turns it into a state and one action.
+  const CHANNEL = (): string => `pty:usualPathNote:${SID}`
+  const notes = (): unknown[] => h.sent.filter(([ch]) => ch === CHANNEL()).map(([, d]) => d)
+
+  it('the transcript is in neither place: the tab is told once', () => {
+    fs.mkdirSync(sub, { recursive: true })
+    claude({ resume: { uuid: X, cwd: sub } })
+    expect(lastResume()).toBe('none')
+    expect(notes()).toEqual(['conversation-not-found'])
+  })
+
+  it('a Restart whose captured conversation is nowhere: the tab is told once', () => {
+    h.exactPath = path.join(tmp, 'nowhere', `${X}.jsonl`)
+    fs.mkdirSync(path.dirname(h.exactPath), { recursive: true })
+    fs.writeFileSync(h.exactPath, `${JSON.stringify({ type: 'user', cwd: sub })}\n`)
+    claude({})
+    expect(lastResume()).toBe('none')
+    expect(notes()).toEqual(['conversation-not-found'])
+  })
+
+  it('a conversation found under the tab\'s own folder: nothing to say', () => {
+    fs.mkdirSync(sub, { recursive: true })
+    writeTranscript(project, sub)
+    claude({ resume: { uuid: X, cwd: sub } })
+    expect(notes()).toEqual([])
+  })
+
+  it('the exact route: nothing to say', () => {
+    fs.mkdirSync(sub, { recursive: true })
+    writeTranscript(sub, sub)
+    claude({ resume: { uuid: X, cwd: sub } })
+    expect(notes()).toEqual([])
+  })
+
+  it('a deleted worktree recovered: nothing to say', () => {
+    const dead = path.join(project, '.claude', 'worktrees', 'gone')
+    writeTranscript(dead, dead)
+    claude({ resume: { uuid: X, cwd: dead } })
+    expect(notes()).toEqual([])
+  })
+
+  it('a conversation another tab is live on starts without it: its own reason is in the log, no "not found" on the tab', () => {
+    writeTranscript(project, sub)
+    h.owners.set(X, 'tab-b')
+    claude({ resume: { uuid: X, cwd: sub } })
+    expect(notes()).toEqual([])
+  })
+
+  it('a tab that has no conversation to resume: nothing to say', () => {
+    claude({})
+    expect(notes()).toEqual([])
+  })
+
+  it('a launch that opens the resume list itself: nothing to say, the list is the answer', () => {
+    fs.mkdirSync(sub, { recursive: true })
+    claude({ resume: { uuid: X, cwd: sub }, useResumePicker: true })
+    expect(notes()).toEqual([])
+  })
+})
