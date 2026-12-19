@@ -119,6 +119,9 @@ async function stored(c: Connected, o: { current?: () => boolean; clock?: Return
 /** The connection's resend wait (the pong that sent a frame back has been read): a private of the connection, read here and nowhere else. */
 const resending = (c: Connected): boolean => (c.conn as unknown as { resendTimer?: unknown }).resendTimer !== undefined
 
+/** How many keys the connection still holds on to (a private of the connection, read here and nowhere else). */
+const keysHeld = (c: Connected): number => (c.conn as unknown as { pressKeys: Map<unknown, unknown> }).pressKeys.size
+
 /** A window of typed input sends a ping; with `pongs.manual` it stays out until answered. */
 function typeAWindow(c: Connected): void {
   for (let i = 0; i < INPUT_FRAMES_PER_PING; i++) c.conn.sendInput(Buffer.from('a'))
@@ -302,6 +305,41 @@ describe('the door gave its answer: a key that has not left is withdrawn', () =>
     await expect(s.press.press(KEY)).resolves.toBe('sent')
     await until(() => c.keys().length === 1, 'the key')
     expect(s.press.settle()).toBe(true)
+  })
+})
+
+// Review of stage 2, finding 4(b): a key the holder took stayed in the connection's table until the connection
+// closed, one small entry for every paste in a long session. The pong that counts it as taken lets it go; one the
+// holder sent back is kept for its resend, and let go once a pong counts it taken then.
+describe('a key the holder took is forgotten, not kept to the close', () => {
+  it('written, then counted as taken by the next pong: no longer held', async () => {
+    const c = await connected(NEW)
+    const s = await stored(c)
+    await expect(s.press.press(KEY)).resolves.toBe('sent')
+    await until(() => c.keys().length === 1, 'the key')
+    expect(keysHeld(c)).toBe(1)
+    // A window of typed input sends the ping whose pong counts the key as taken.
+    typeAWindow(c)
+    await until(() => keysHeld(c) === 0, 'the pong that counts the key')
+    expect(c.keys()).toHaveLength(1)
+  })
+
+  it('sent back as not taken, kept for its resend, and forgotten once it is taken then', async () => {
+    const c = await connected(NEW)
+    const s = await stored(c)
+    await expect(s.press.press(KEY)).resolves.toBe('sent')
+    await until(() => c.keys().length === 1, 'the key')
+    c.pongs.manual = true
+    c.refuseTyped()
+    await until(() => c.pongs.queued.length === 1, 'the ping after the refusal')
+    c.pongs.manual = false
+    c.answer()
+    await until(() => resending(c), 'the resend wait')
+    expect(keysHeld(c)).toBe(1)
+    await until(() => c.keys().length === 2, 'the key sent again')
+    typeAWindow(c)
+    await until(() => keysHeld(c) === 0, 'the pong that counts the key taken')
+    expect(c.keys()).toHaveLength(2)
   })
 })
 
