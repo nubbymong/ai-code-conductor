@@ -26,6 +26,23 @@ describe('2.1.3-beta.40: the window that took no click', () => {
     expect(first?.description).not.toMatch(/Chromium|DevTools|renderer|Playwright|#\d/)
   })
 
+  // Measured on 44.13.3 after the move (the lane's fragment): one start in 7,159 on Windows still did it. So no text says it is gone.
+  it('says the fault is rarer, not gone, and where the way out of it is', () => {
+    const d = entry!.changes[0].description
+    expect(d).toContain('much rarer but not gone')
+    expect(d).toContain('Known issues')
+    expect(d).not.toMatch(/was not seen|no longer|never|every started window/)
+  })
+
+  it('the known issues name it once, with a way out that needs no click in the window', () => {
+    const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body
+    const own = body.split('\n\n').filter((p) => p.includes('ignore every click and key'))
+    expect(own).toHaveLength(1)
+    expect(own[0]).toContain('Windows')
+    expect(own[0]).toMatch(/Workaround: right-click .* taskbar .* Close window, then do it once more/)
+    expect(own[0]).toContain('2.1.3-beta.33 to 2.1.3-beta.39')
+  })
+
   it('CHANGELOG.md carries the same sentence', () => {
     expect(read('CHANGELOG.md')).toContain(entry!.changes[0].description)
   })

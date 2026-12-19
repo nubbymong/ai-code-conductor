@@ -37,7 +37,7 @@
 //
 // Beta.40 (lane ELEC40) takes electron back from 45.6.1 to 44.13.3 and refuses
 // every 45 (issue #816: on 45 a few starts in a thousand give a window that
-// takes no click and no key, and 44.13.3 gave none). A floor alone would let 45
+// takes no click and no key; 44.13.3 gave 1 in 7,159). A floor alone would let 45
 // back in, so a refused major is read as well, in package.json, the lockfile and
 // Dependabot's settings. 46 is let through on purpose.
 //
