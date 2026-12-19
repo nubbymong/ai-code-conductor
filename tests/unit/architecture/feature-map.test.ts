@@ -27,7 +27,7 @@
 import { describe, it, expect } from 'vitest'
 import { KINDS, PLACES, type Anchor, type Kind, type MapElement, type MapFeature, type MapLayer } from '../../../src/shared/feature-map/types'
 import {
-  everyElement, everyFeature, loadWorld, norm, patternTakes, patternsOverlap, readFile, rests, testIdOf, unmappedSites,
+  elementStub, everyElement, everyFeature, loadWorld, norm, patternTakes, patternsOverlap, readFile, rests, testIdOf, unmappedSites,
   type ListName, type World,
 } from './feature-map-world'
 import { MENUS, MOUNTS } from './menu-inventory'
@@ -101,6 +101,19 @@ function menuEntries(w: World, n: number): string[] | null {
   return fn ? [...new Set(fn.entries)] : null
 }
 
+/** What to do about the sites of a file the map does not hold: where the element goes, the entry to paste for each site that has a test id, the lines of those that have none. */
+function riseHelp(w: World, file: string, sites: readonly Site[]): string {
+  const owners = everyFeature(w).filter((f) => f.feature.files.includes(file)).map((f) => f.feature.id)
+  const into = owners.length > 0 ? `Add it to ${owners.join(' or ')}.` : `No feature lists ${file}: add a feature (and its layer, if it has none) that lists it, and put the element there.`
+  const withId = sites.filter((s) => !s.loose && s.anchors.length > 0)
+  const without = sites.filter((s) => s.loose || s.anchors.length === 0)
+  const lines: string[] = []
+  const stubs = withId.flatMap((s) => s.anchors.map((a) => `line ${s.line}: ${elementStub(s, a, owners[0] ?? '<layer>.<feature>')}`))
+  if (stubs.length > 0) lines.push(`Entries to paste (name, states, hover are yours to fill): ${stubs.slice(0, 8).join(' ; ')}${stubs.length > 8 ? ` ; and ${stubs.length - 8} more` : ''}.`)
+  if (without.length > 0) lines.push(`${without.length} with no literal test id (give each a data-testid, an attribute and nothing on screen, then map it): ${without.slice(0, 40).map((s) => `${s.line}:${s.tag}`).join(' ')}${without.length > 40 ? ' ...' : ''}.`)
+  return [into, ...lines].join(' ')
+}
+
 function coverage(w: World): string[] {
   const out: string[] = []
   const elements = everyElement(w)
@@ -138,17 +151,18 @@ function coverage(w: World): string[] {
   for (const name of Object.keys(CEILINGS) as ListName[]) {
     if (rest[name].length !== CEILINGS[name]) out.push(`${name}: ${rest[name].length} not on the map, the ceiling is ${CEILINGS[name]} (${rest[name].slice(0, 6).join(', ')}${rest[name].length > 6 ? ', ...' : ''})`)
   }
-  // Every site is on an element, or counted in its file.
+  // Every site is on an element, or counted in its file. A count only goes down:
+  // when one rises, the new element is mapped, and the judge prints the entry.
   const left = unmappedSites(w)
+  for (const [file, n] of Object.entries(w.notYet.elements)) if (n <= 0) out.push(`NOT_YET lists ${file} at ${n}: delete the line`)
   const files = new Set([...left.keys(), ...Object.keys(w.notYet.elements)])
   for (const file of [...files].sort()) {
-    const have = left.get(file)?.length ?? 0
+    const sites = left.get(file) ?? []
+    const have = sites.length
     const say = w.notYet.elements[file] ?? 0
     if (!w.scan.has(file)) out.push(`NOT_YET.elements names ${file}, which has no site`)
-    else if (have !== say) {
-      const first = (left.get(file) ?? []).slice(0, 3).map((s) => `${s.tag} at line ${s.line}${s.anchors[0] ? ` (${s.anchors[0].value}${s.anchors[0].prefix ? '*' : ''}: kinds ${s.kinds.join(', ') || 'none'})` : ''}`)
-      out.push(`${file}: ${have} site(s) not on the map, NOT_YET says ${say}; set '${file}': ${have}${have === 0 ? ' (delete the line)' : ''}. First: ${first.join('; ')}`)
-    }
+    else if (have < say && say > 0) out.push(`${file}: ${have} site(s) not on the map, NOT_YET says ${say}, there are ${have}; lower it: set '${file}': ${have}${have === 0 ? ' (or delete the line)' : ''}`)
+    else if (have > say) out.push(`${file}: ${have} site(s) not on the map, NOT_YET says ${say}; the count never rises, so map the new element and leave the number. ${riseHelp(w, file, sites)}`)
   }
   return out
 }

@@ -16,8 +16,9 @@ export const FEATURE_MAP: readonly MapLayer[] = [
  *  usage ids) is read from the code, and its rest is held to a ceiling by the
  *  judge; only the sites in the screens are counted here, per file, because a
  *  file's count must be exact and may only go down. A file not listed has none:
- *  a new screen file starts mapped. When a count moves the judge prints the
- *  table to paste, and for a new site the element to add. */
+ *  a new screen file starts mapped. When a count falls the judge says the
+ *  number to set; a count never rises, so for a new site it prints the element
+ *  to add instead. */
 export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = {
   elements: {
     'src/renderer/components/AccountLaunchGate.tsx': 3,
