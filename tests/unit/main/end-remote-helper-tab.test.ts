@@ -17,8 +17,9 @@
  * its Remote Resumable card, which names the config) is ended through the
  * migration's ender on the machine that saved config reaches (remote-helper
  * endLeftTmuxSession): its answer is the End's. Refused where the config is
- * gone or is not an SSH one, where it now reaches a different destination than
- * the session was left on (#54), and for a Restart's End. The keychain is read
+ * gone or is not an SSH one, where the app has no record of that session left
+ * running or the config now reaches a different destination than the record's
+ * (#54), and for a Restart's End. The keychain is read
  * by nothing: the ender signs in by the machine's own record.
  *
  * Mutants this must catch: the card's Remove answering 'no-target' with nothing
@@ -130,10 +131,14 @@ describe('ssh:endRemote of a session left running under tmux with no tab open (t
     expect(endLeft.mock.calls[0][0]).toEqual({ host: 'pi.local', port: 22, username: 'ops' })
   })
 
-  it('a session with no entry in the registry is ended through its config too (the entry is a guard, not a requirement)', async () => {
-    registry = []
-    await expect(endRemote({}, { sessionId: SID, configId: 'cfgA' })).resolves.toEqual({ outcome: 'completed' })
-    expect(endLeft).toHaveBeenCalledTimes(1)
+  it('a session with no record of its own is refused, whatever config is named with it: nothing runs, and the log says why', async () => {
+    for (const none of [[], [entry({ sessionId: 'ffffffffffffffffffffffff' })]]) {
+      registry = none
+      logWarn.mockClear()
+      await expect(endRemote({}, { sessionId: SID, configId: 'cfgA' })).resolves.toEqual({ outcome: 'no-target' })
+      expect(endLeft).not.toHaveBeenCalled()
+      expect(logWarn.mock.calls.some((c) => String(c[0]).includes('no record of it'))).toBe(true)
+    }
   })
 
   it('the config now reaches a different destination than the session was left on (#54): nothing runs, no-target, and the log says why', async () => {
