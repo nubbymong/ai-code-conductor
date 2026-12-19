@@ -484,6 +484,15 @@ describe('quitHoldLines: what the app said of its will-quit hold, for every clos
     expect(quitHoldLines([], { fromQuit: false, lines: ['t last line'] })).toEqual(['[app-end] quit hold: not read, the app wrote no App quitting... line'])
   })
 
+  // The recheck's NIT: a close whose output could not be read (no keeper for the app, or no stdout to keep) reached here as [], the same as a close that
+  // was held for nothing, and printed 'none, no terminal was still to end': a statement about the app that nothing supported.
+  it('a close whose output could not be read says it was not read, whatever its log said, never "none"', () => {
+    const line = ['[app-end] quit hold: not read, the app\'s output could not be read']
+    expect(quitHoldLines(null, killing(8))).toEqual(line)
+    expect(quitHoldLines(null, { fromQuit: true, lines: ['t App quitting...'] })).toEqual(line)
+    expect(quitHoldLines(null, { fromQuit: false, lines: [] })).toEqual(line)
+  })
+
   it('one that reached its bound is followed by the app\'s log from its quit, the teardown\'s steps with their times', () => {
     const log = killing(2)
     expect(quitHoldLines([HOLD, BOUND], log)).toEqual([
@@ -508,6 +517,14 @@ describe('quitHoldLines: what the app said of its will-quit hold, for every clos
 describe('the close helper', () => {
   const src = readFileSync(resolve(__dirname, '../e2e/helpers/electron-app.ts'), 'utf8').replace(/\r\n/g, '\n')
   const fn = src.slice(src.indexOf('export async function closeIsolatedApp'), src.indexOf('/** Best-effort recursive size'))
+
+  it('prints the will-quit hold from the app\'s own output, and says it was not read where no keeper was made, never "none" (the recheck\'s NIT)', () => {
+    expect(fn).toMatch(/quitHoldLines\(quitLines\.get\(a\.app\)\?\.lines\(\) \?\? null, log\)/)
+    const keep = src.slice(src.indexOf('function keepQuitLines'), src.indexOf('/** The one process list the close reads'))
+    // No stdout to read is no keeper, as a throw is: neither leaves a keeper that was never fed, whose empty list would read as a hold of none.
+    expect(keep).toMatch(/if \(!stdout\) return/)
+    expect(keep.indexOf('if (!stdout) return')).toBeLessThan(keep.indexOf('quitLines.set('))
+  })
 
   it('reads the vision browsers under the app before the tree kill and ends them after it (Linux and macOS)', () => {
     const kill = src.slice(src.indexOf('function killProcessTree'), src.indexOf('/** When this app instance started'))
