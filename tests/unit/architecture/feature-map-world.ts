@@ -174,14 +174,15 @@ export function unmappedSites(w: World): Map<string, Site[]> {
   return out
 }
 
-/** The element to paste for one test id of a site: an id stub, the anchor, the kinds the scan derived, and a slot where a kind needs one (states for a status or choice, the hover's words). The lane fills the slots and the name. */
+/** The element to paste for one test id of a site: an id stub, the anchor, the kinds the scan derived, and a slot where a kind needs one (what an action does, states for a status or choice, the hover's words). The lane fills the slots and the name. */
 export function elementStub(site: Site, anchor: SiteAnchor, featureId: string): string {
   const slug = anchor.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
   const own = slug === '' ? 'element' : /^[a-z]/.test(slug) ? slug : `e-${slug}`
   const kinds = site.kinds.map((k) => `'${k}'`).join(', ')
+  const does = site.kinds.includes('action') ? ", does: '<what it does>'" : ''
   const states = site.kinds.includes('status') || site.kinds.includes('choice') ? ", states: ['<state>']" : ''
   const hover = site.kinds.includes('hover') ? ", hover: '<what it shows>'" : ''
-  return `{ id: '${featureId}.${own}', name: '<as seen>', anchor: { testid: '${anchor.value}${anchor.prefix ? '*' : ''}' }, kinds: [${kinds}]${states}${hover} }`
+  return `{ id: '${featureId}.${own}', name: '<as seen>', anchor: { testid: '${anchor.value}${anchor.prefix ? '*' : ''}' }, kinds: [${kinds}]${does}${states}${hover} }`
 }
 
 /** The rest of each list: what is not on a node yet. */

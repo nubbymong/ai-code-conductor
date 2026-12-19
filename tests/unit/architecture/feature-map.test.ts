@@ -121,7 +121,7 @@ function riseHelp(w: World, file: string, sites: readonly Site[]): string {
   const lines: string[] = []
   const stubs = withId.flatMap((s) => s.anchors.map((a) => `line ${s.line}: ${elementStub(s, a, owners[0] ?? '<layer>.<feature>')}`))
   // Every site is named, none cut: the one that is new may be the last in the file, and a list that stops early leaves it out.
-  if (stubs.length > 0) lines.push(`Entries to paste (name, states, hover are yours to fill): ${stubs.join(' ; ')}.`)
+  if (stubs.length > 0) lines.push(`Entries to paste (fill the name and each <slot>: an action says what it does, a status or choice lists its states, a hover says what it shows): ${stubs.join(' ; ')}.`)
   if (without.length > 0) lines.push(`${without.length} with no literal test id (give each a data-testid, an attribute and nothing on screen, then map it): ${without.map((s) => `${s.line}:${s.tag}`).join(' ')}.`)
   return [into, ...lines].join(' ')
 }
