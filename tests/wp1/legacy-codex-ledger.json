@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "811e5e9af2f0f8ba4961da57268b33fe579b0b8f6bb63223208d7168a24c7001",
-  "manifestHead": "e5ddfb742bcc2c2beed930c33f98bc3b0bf523fa",
+  "manifestPathDigest": "cc827af80fca4311e3e38164de07df974b61deecab9ef9ddb8e8cc3cc5491638",
+  "manifestHead": "0d75e26eba3092352fee9d9d8e12ffd536d2dc8c",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -6465,6 +6465,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.11 round 1 module (src/shared/extra-args.ts): the extra CLI arguments rules for both assistants, pure, so the session dialog, the pty:spawn schema, the restore sanitizer and the Codex launch builder read one rule; the shared cap, charset and trailing-backslash guard; the Codex rule refuses every alias the supported CLIs give a refused flag and --worktree (WP1.68, WP1.42); tests/unit/main/codex-extra-args-guard.test.ts, session-dialog-codex-extra-args.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/shared/extra-args.test.ts)",
       "note": "created by WP2 PR 3 P3.11 round 1; moved out of sanitize-restored-spawn-options.ts, which re-exports it"
+    },
+    {
+      "path": "src/shared/feature-map/index.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.41 feature map (lane FMAP, PR 1): NOT_YET.elements counts, per screen file of src/renderer, the sites not on the map yet; six of those files carry the second harness name in their path, and those six paths are the only mentions (WP1.68); tests/unit/architecture/feature-map.test.ts",
+      "note": "file names in a count table; no Codex code path, nothing here starts or reads Codex"
     },
     {
       "path": "src/shared/github-types.ts",
