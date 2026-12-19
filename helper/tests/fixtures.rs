@@ -922,7 +922,8 @@ fn the_picture_vectors_read_as_the_fixtures_say() {
         assert!(local_only(&rest, true).is_ok(), "{name}: refused for more than its pictures member");
         ran += 1;
     }
-    assert!(ran >= 10, "only {ran} launch vectors for pictures");
+    // Five at least on a system whose paths read differently (Windows), eleven where they read as Unix.
+    assert!(ran >= 5 && (cfg!(windows) || ran >= 11), "only {ran} launch vectors for pictures");
 
     // file.done: from the app, no answer.
     let done = part.get("done").expect("done");

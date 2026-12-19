@@ -317,11 +317,12 @@ pub enum LockKind {
     File,
 }
 
-/// Why a lock was not taken.
+/// Why a lock was not taken. (Only a system with a lock to take makes either.)
 #[derive(Debug)]
+#[cfg_attr(not(unix), allow(dead_code))]
 enum Grab {
     Busy,
-    Io(std::io::Error),
+    Io,
 }
 
 #[cfg(unix)]
@@ -338,8 +339,10 @@ mod flock {
         pub kind: LockKind,
     }
 
-    fn io_err(text: &str) -> Grab {
-        Grab::Io(io::Error::new(io::ErrorKind::PermissionDenied, text.to_string()))
+    /// The lock was refused for a reason the answer does not say (`why` is
+    /// for the reader of this code; no text of it leaves the holder).
+    fn io_err(_why: &str) -> Grab {
+        Grab::Io
     }
 
     /// True when `file` is the folder `dir` names now (never a link, and not
@@ -354,16 +357,16 @@ mod flock {
     /// close-on-exec (std's own default), exclusive and non-waiting. `Err`
     /// with `Io` when the system refuses a lock on a folder.
     fn on_folder(dir: &Path) -> Result<Lock, Grab> {
-        let file = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir).map_err(Grab::Io)?;
+        let file = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir).map_err(|_| Grab::Io)?;
         match file.try_lock() {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => return Err(Grab::Busy),
-            Err(TryLockError::Error(e)) => return Err(Grab::Io(e)),
+            Err(TryLockError::Error(_)) => return Err(Grab::Io),
         }
         match names_same(dir, &file) {
             Ok(true) => Ok(Lock { _file: file, kind: LockKind::Folder }),
             Ok(false) => Err(io_err("the run folder changed while it was locked")),
-            Err(e) => Err(Grab::Io(e)),
+            Err(_) => Err(Grab::Io),
         }
     }
 
@@ -372,18 +375,18 @@ mod flock {
     /// open to nobody else, checked again by its open handle after the lock.
     fn on_file(dir: &Path) -> Result<Lock, Grab> {
         let path = dir.join(LOCK_FILE);
-        let file = OpenOptions::new().read(true).write(true).create(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&path).map_err(Grab::Io)?;
-        let md = file.metadata().map_err(Grab::Io)?;
+        let file = OpenOptions::new().read(true).write(true).create(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&path).map_err(|_| Grab::Io)?;
+        let md = file.metadata().map_err(|_| Grab::Io)?;
         if !md.is_file() || md.uid() != crate::store::euid() || md.mode() & 0o077 != 0 {
             return Err(io_err("the picture lock is not a plain file of this user's own, open to nobody else"));
         }
         match file.try_lock() {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => return Err(Grab::Busy),
-            Err(TryLockError::Error(e)) => return Err(Grab::Io(e)),
+            Err(TryLockError::Error(_)) => return Err(Grab::Io),
         }
         // The path must still name the file locked.
-        let by_path = fs::symlink_metadata(&path).map_err(Grab::Io)?;
+        let by_path = fs::symlink_metadata(&path).map_err(|_| Grab::Io)?;
         if !by_path.file_type().is_file() || by_path.dev() != md.dev() || by_path.ino() != md.ino() {
             return Err(io_err("the picture lock changed while it was locked"));
         }
@@ -401,13 +404,13 @@ mod flock {
 
     /// The lock in `dir`, a run folder. `Busy` when another holds it.
     pub(super) fn take(dir: &Path, how: How) -> Result<Lock, Grab> {
-        crate::transport::check_dir(dir).map_err(Grab::Io)?;
+        crate::transport::check_dir(dir).map_err(|_| Grab::Io)?;
         if how == How::Auto {
             match on_folder(dir) {
                 Ok(lock) => return Ok(lock),
                 Err(Grab::Busy) => return Err(Grab::Busy),
                 // Refused (or the folder changed): the file, with its own checks.
-                Err(Grab::Io(_)) => {}
+                Err(Grab::Io) => {}
             }
         }
         on_file(dir)
@@ -499,7 +502,7 @@ impl Turn {
             match flock::take(&self.dir, self.how) {
                 Ok(lock) => st.lock = Some(lock),
                 Err(Grab::Busy) => return Err(refusal(CODE_BUSY, re, "another picture is being taken on this machine's clipboard", None)),
-                Err(Grab::Io(_)) => return Err(refusal(CODE_IO, re, "the picture turn could not be taken", None)),
+                Err(Grab::Io) => return Err(refusal(CODE_IO, re, "the picture turn could not be taken", None)),
             }
         }
         st.open = true;
@@ -967,6 +970,7 @@ mod tests {
     use super::*;
     use crate::json;
 
+    #[cfg(unix)]
     fn at(secs: u64) -> Instant {
         // One base for every clock of a test: `Instant` has no zero of its own.
         static BASE: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();

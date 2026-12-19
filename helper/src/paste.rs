@@ -1050,7 +1050,8 @@ mod tests {
         }
 
         struct Rig {
-            scratch: Scratch,
+            /// Kept so the scratch folder lives as long as the rig.
+            _scratch: Scratch,
             dir: PathBuf,
             turn: Arc<Turn>,
             slot: Slot,
@@ -1060,7 +1061,7 @@ mod tests {
             let scratch = Scratch::new(name);
             let dir = scratch.paste();
             let run = crate::test_folder::made(&scratch.0.join("run"));
-            Rig { scratch, dir, turn: Turn::new(run), slot: Slot::new() }
+            Rig { _scratch: scratch, dir, turn: Turn::new(run), slot: Slot::new() }
         }
 
         impl Rig {
@@ -1152,7 +1153,7 @@ mod tests {
             }
             // A byte past size, and an upload dropped half way (a closed link, a detach, a timeout).
             let mut up = r.begin("paste-4.png", &bytes);
-            assert_eq!(up.take(&[0u8; 1001]).unwrap_err().code, CODE_TOO_LARGE);
+            assert_eq!(up.take(&vec![0u8; bytes.len() + 1]).unwrap_err().code, CODE_TOO_LARGE);
             drop(up);
             assert!(!r.turn.held());
             let mut up = r.begin("paste-5.png", &bytes);
