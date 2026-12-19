@@ -3799,7 +3799,7 @@ jobs:
         shell: pwsh
         run: node tests/live/remote-host-facts.mjs reach jump-closed
 
-      - name: 'F23 cut-close: the link cut after the sign-in (the sshd restarted)'
+      - name: 'F23 cut-close: the link cut after the sign-in (its sshd processes stopped)'
         if: '!cancelled()'
         timeout-minutes: 4
         shell: pwsh
@@ -3907,23 +3907,33 @@ jobs:
           FACTS_OUT: ${{ runner.temp }}/remote-host-facts
           SSHD_DIR: ${{ runner.temp }}/reach-sshd
         run: |
-          set -euo pipefail
-          sudo apt-get install -y -q openssh-server netcat-openbsd iptables iproute2
+          set -uo pipefail
+          mkdir -p "$FACTS_OUT" "$SSHD_DIR"
+          echo "FACTS_OUT=$FACTS_OUT" >> "$GITHUB_ENV"
+          sudo apt-get install -y -q openssh-server netcat-openbsd iptables iproute2 lsof || true
           me=$(whoami)
-          mkdir -p ~/.ssh "$FACTS_OUT" "$SSHD_DIR" && chmod 700 ~/.ssh
+          # sshd with UsePAM no refuses the password-locked runner account: give it a
+          # made-up password, masked first and never used (password sign-in stays off).
+          pw=$(od -An -tx1 -N24 /dev/urandom | tr -d ' \n')
+          echo "::add-mask::$pw"
+          printf '%s:%s\n' "$me" "$pw" | sudo chpasswd
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
           [ -e ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519 -q
           cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
           chmod 600 ~/.ssh/authorized_keys
           ssh-keygen -t ed25519 -N '' -f "$SSHD_DIR/hostkey" -q
           printf '%s\n' "Port 2222" "ListenAddress 127.0.0.1" "HostKey $SSHD_DIR/hostkey" "PidFile $SSHD_DIR/sshd.pid" "AuthorizedKeysFile $HOME/.ssh/authorized_keys" "PasswordAuthentication no" "PubkeyAuthentication yes" "AllowTcpForwarding yes" "UsePAM no" "StrictModes no" "LogLevel VERBOSE" > "$SSHD_DIR/sshd_config"
           sudo mkdir -p /run/sshd
-          sudo "$(command -v sshd)" -t -f "$SSHD_DIR/sshd_config"
-          sudo "$(command -v sshd)" -f "$SSHD_DIR/sshd_config" -E "$SSHD_DIR/sshd.log"
+          sudo "$(command -v sshd)" -t -f "$SSHD_DIR/sshd_config" && sudo "$(command -v sshd)" -f "$SSHD_DIR/sshd_config" -E "$SSHD_DIR/sshd.log"
           for i in $(seq 1 20); do nc -z 127.0.0.1 2222 && break; sleep 0.5; done
-          ssh-keyscan -p 2222 127.0.0.1 >> ~/.ssh/known_hosts 2>/dev/null
-          [ "$(ssh -o BatchMode=yes -o ConnectTimeout=10 -p 2222 "$me@127.0.0.1" 'echo SSHD_UP' | tail -n 1)" = SSHD_UP ] || { sudo cat "$SSHD_DIR/sshd.log" || true; exit 1; }
-          printf '{ "host": "127.0.0.1", "port": 2222, "ssh": "ssh", "sshdPid": "%s", "accounts": [ { "role": "standard", "user": "%s", "key": "%s" } ] }\n' "$SSHD_DIR/sshd.pid" "$me" "$HOME/.ssh/id_ed25519" > "$FACTS_OUT/reach-hosts.json"
-          { echo "FACTS_OUT=$FACTS_OUT"; echo "REACH_HOSTS=$FACTS_OUT/reach-hosts.json"; } >> "$GITHUB_ENV"
+          ssh-keyscan -t ed25519 -p 2222 127.0.0.1 >> ~/.ssh/known_hosts 2>/dev/null
+          if [ "$(ssh -o BatchMode=yes -o ConnectTimeout=10 -p 2222 "$me@127.0.0.1" 'echo SSHD_UP' 2>/dev/null | tail -n 1)" = SSHD_UP ]; then
+            printf '{ "host": "127.0.0.1", "port": 2222, "ssh": "ssh", "sshdPid": "%s", "accounts": [ { "role": "standard", "user": "%s", "key": "%s" } ] }\n' "$SSHD_DIR/sshd.pid" "$me" "$HOME/.ssh/id_ed25519" > "$FACTS_OUT/reach-hosts.json"
+            echo "REACH_HOSTS=$FACTS_OUT/reach-hosts.json" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no sshd of this runner's own answered, so the scenarios that sign in are recorded as not made"
+            sudo cat "$SSHD_DIR/sshd.log" 2>/dev/null | tail -n 20 || true
+          fi
 
       - name: 'F23 name: a name that cannot exist'
         if: '!cancelled()'
@@ -4075,7 +4085,7 @@ jobs:
             sudo /usr/sbin/sshd -t -f "$SSHD_DIR/sshd_config" || continue
             sudo /usr/sbin/sshd -f "$SSHD_DIR/sshd_config" -E "$SSHD_DIR/sshd-$pam.log" || continue
             for i in $(seq 1 20); do nc -z 127.0.0.1 2222 && break; sleep 0.5; done
-            ssh-keyscan -p 2222 127.0.0.1 >> ~/.ssh/known_hosts 2>/dev/null
+            ssh-keyscan -t ed25519 -p 2222 127.0.0.1 >> ~/.ssh/known_hosts 2>/dev/null
             if [ "$(ssh -o BatchMode=yes -o ConnectTimeout=10 -p 2222 "$me@127.0.0.1" 'echo SSHD_UP' 2>/dev/null | tail -n 1)" = SSHD_UP ]; then up=yes; break; fi
             sudo kill "$(cat "$SSHD_DIR/sshd.pid" 2>/dev/null)" 2>/dev/null || true
             sleep 1

@@ -1130,9 +1130,10 @@ const REACH = {
     const h = sshdOf()
     if (!h) return { notMade: 'no sshd of the runner\'s own was given (REACH_HOSTS)' }
     const a = acct('standard')
+    // The processes sshd made for this sign-in (`sshd: user [priv]` and `sshd: user@notty`); the one listening is left up.
     const cut = () => (SYSTEM === 'windows'
-      ? made('Restart-Service -Name sshd -Force')
-      : made(`sudo -n pkill -9 -P "$(sudo -n cat ${h.sshdPid})"`))
+      ? made('Stop-Process -Name sshd -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2; Start-Service -Name sshd')
+      : made(`sudo -n pkill -9 -f '[s]shd(-session)?: ${a.user}'`))
     const command = SYSTEM === 'windows' ? 'ping -n 41 127.0.0.1 > nul' : 'sleep 40'
     let note = ''
     const r = await appSsh([...toHost(a.user, h.host, h.port, a.key).slice(0, -1), command], { ms: 100_000, during: async () => { await sleep(5000); const c = cut(); note = c.ok ? 'the sshd end of the link was cut 5 s after ssh started' : `the cut failed: ${c.text}` } })
