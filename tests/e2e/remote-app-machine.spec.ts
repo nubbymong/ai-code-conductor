@@ -276,6 +276,7 @@ import path from 'path'
 import { closeIsolatedApp, launchIsolatedApp, type LaunchProbe } from './helpers/electron-app'
 import { localEvidenceScrub, scrubValue, type EvidenceScrub } from './helpers/launch-evidence'
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
+import { clickKept } from './helpers/launch-stall'
 import { remoteFolderRefusal } from '../../src/shared/remote-names'
 import { DRIVE_PATH_NEEDS_MACHINE } from '../../src/shared/remote-os'
 import { editorMachineRow, editorOf, editorSave, fillEditorFolder, fillEditorName, openEditorGroup, openNewConfigEditor, pickEditorHarness } from './helpers/config-editor'
@@ -1922,7 +1923,11 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     page = live.page
     const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
     await expect(prompt, 'the app did not offer the saved tab again').toBeVisible({ timeout: 30_000 })
-    await prompt.getByRole('button', { name: 'Resume', exact: true }).click()
+    // The first press a user makes in a start: a window that draws and takes no input (issue #816) fails here, its readings kept.
+    await clickKept(prompt.getByRole('button', { name: 'Resume', exact: true }), 'E4-resume', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }), {
+      dataDir, repoRoot: WATCH_REPO_ROOT, record: note,
+      attach: (name, body) => test.info().attach(name, { body, contentType: 'application/json' }),
+    })
     const again = await openSession(page, KEY.label)
     note('E4-tab', { sameId: again === id })
     const route = await routeOf(again, from)

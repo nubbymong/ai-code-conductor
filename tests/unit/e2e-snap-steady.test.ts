@@ -38,6 +38,9 @@ const never = <T>(): Promise<T> => new Promise<T>(() => {})
 
 const ESC = String.fromCharCode(27)
 
+/** What clickKept throws when the press had to go through the DOM. */
+const TOOK_NO_INPUT = /the window took no input/
+
 /**
  * An error as Playwright threw it in a test worker (captured: tests/unit/fixtures/playwright-click-errors.ts): the message with the colour
  * codes the worker puts in it, the name, and `log`, as captured. The call log's last line says how far a click got. NOT hand-written text: the first
@@ -390,9 +393,9 @@ describe('clickOrRead on errors captured from Playwright in a worker', () => {
     const attached: string[] = []
     const log = vi.fn()
     const f = fakeTarget({ page: () => ({ evaluate: async () => { throw realError('coveredByOverlay') } }) }, el)
-    await clickKept(f.target, 'resume', async () => undefined, {
+    await expect(clickKept(f.target, 'resume', async () => undefined, {
       dataDir: 'F:\\scratch\\ccc-data-1', repoRoot: 'F:\\scratch\\repo', record: (k, v) => { recorded.push([k, v]) }, attach: async (_n, b) => { attached.push(b) }, log,
-    })
+    })).rejects.toThrow(TOOK_NO_INPUT)
     expect(recorded).toHaveLength(1)
     for (const text of [JSON.stringify(recorded[0][1]), attached[0], String(log.mock.calls[0][0])]) {
       expect(text).not.toContain(ESC)
@@ -492,7 +495,7 @@ describe('clickKept: what a stalled click leaves, scrubbed, in the readings and 
     const f = fakeTarget({
       page: () => ({ evaluate: async (fn) => (fn === readClickPage ? { visibility: 'visible', hasFocus: true, dialogs: [`Open ${DATA}\\work`] } : FRAMES) }),
     }, el)
-    await clickKept(f.target, 'resume-sessions-dont-open', async () => undefined, k.keep)
+    await expect(clickKept(f.target, 'resume-sessions-dont-open', async () => undefined, k.keep)).rejects.toThrow(TOOK_NO_INPUT)
     expect(k.recorded.map(([key]) => key)).toEqual(['click-stall-resume-sessions-dont-open-win32'])
     expect(k.attached.map(([name]) => name)).toEqual(['click-stall-resume-sessions-dont-open'])
     const body = k.attached[0][1]
@@ -509,8 +512,43 @@ describe('clickKept: what a stalled click leaves, scrubbed, in the readings and 
     const el = fakeEl()
     stubPage((): unknown => el)
     const k = keepOf()
-    await clickKept(fakeTarget({}, el).target, 'x', async () => undefined, k.keep)
+    await expect(clickKept(fakeTarget({}, el).target, 'x', async () => undefined, k.keep)).rejects.toThrow(TOOK_NO_INPUT)
     expect(k.recorded.map(([key]) => key)).toEqual(['click-stall-x'])
+  })
+
+  // Issue #816 (lane ELEC40): the window that takes no click passed these specs for a week, because the press made through the DOM did its work.
+  it('a click made through the DOM fails the test, though its effect followed: the error names the press, where it stopped and the issue, and comes after the readings are kept', async () => {
+    const el = fakeEl()
+    stubPage((): unknown => el)
+    const order: string[] = []
+    const k = keepOf({ record: () => { order.push('record') }, attach: async () => { order.push('attach') } })
+    const effect = vi.fn(async () => { order.push('effect') })
+    const thrown = await clickKept(fakeTarget({}, el).target, 'E4-resume', effect, k.keep).then(() => null, (e: unknown) => { order.push('thrown'); return e as Error })
+    expect(el.click).toHaveBeenCalledTimes(1)
+    expect(effect).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['effect', 'record', 'attach', 'thrown'])
+    expect(thrown).toBeInstanceOf(Error)
+    expect(thrown!.message).toMatch(TOOK_NO_INPUT)
+    expect(thrown!.message).toContain('E4-resume')
+    expect(thrown!.message).toContain(`did not answer in ${CLICK_LIMIT_MS} ms (stopped at: performing click action)`)
+    expect(thrown!.message).toContain('click-stall-E4-resume')
+    expect(thrown!.message).toContain('#816')
+  })
+
+  it('a report that cannot take the readings does not hide the failure: the error is still the window\'s', async () => {
+    const el = fakeEl()
+    stubPage((): unknown => el)
+    const k = keepOf({ attach: async () => { throw new Error('the report is closed') } })
+    await expect(clickKept(fakeTarget({}, el).target, 'resume', async () => undefined, k.keep)).rejects.toThrow(TOOK_NO_INPUT)
+    expect(k.recorded.map(([key]) => key)).toEqual(['click-stall-resume'])
+  })
+
+  it('a click that waited to be allowed to click and then answered does not fail: only the press through the DOM does', async () => {
+    const k = keepOf()
+    let tries = 0
+    const f = fakeTarget({ click: async (options) => { f.clicks.push(options); vi.advanceTimersByTime(CLICK_LIMIT_MS); if (++tries < 2) throw realError('hiddenNeverVisible') } })
+    await expect(clickKept(f.target, 'resume', async () => undefined, k.keep)).resolves.toBeUndefined()
+    expect(k.recorded).toEqual([])
   })
 })
 
@@ -810,6 +848,17 @@ describe('the two specs use them (read as text: they run only in the dispatched 
     const re = /\[freeze\] .* at the quit: the app ends its own process/
     expect(c).toContain('/' + re.source + '/.test(l)')
     for (const line of ['[freeze] a drive does not answer at the quit: the app ends its own process', '[freeze] 2 drives do not answer at the quit: the app ends its own process', '[freeze] a drive is slow to answer at the quit: the app ends its own process', '[freeze] 3 drives are slow to answer at the quit: the app ends its own process']) expect(line, line).toMatch(re)
+  })
+
+  it('the app machine check: row E4 presses Resume through clickKept, its effect the card gone, so a window that takes no input fails the row with its readings kept (issue #816)', () => {
+    const machine = read('../e2e/remote-app-machine.spec.ts')
+    const e4 = code(machine.slice(machine.indexOf("test('E4: "), machine.indexOf("test('E19: ")))
+    expect(e4.length).toBeGreaterThan(0)
+    expect(machine).toContain("import { clickKept } from './helpers/launch-stall'")
+    expect(e4).toContain("await clickKept(prompt.getByRole('button', { name: 'Resume', exact: true }), 'E4-resume', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }), {")
+    expect(e4).toContain('dataDir, repoRoot: WATCH_REPO_ROOT, record: note,')
+    expect(e4).not.toMatch(/'Resume'[^\n]*\.click\(\)/)
+    expect(e4).not.toContain('clickOrRead(')
   })
 
   it('hang-record and crash-keepers: no click is made with a bare locator.click; each goes through clickOrRead with an effect', () => {

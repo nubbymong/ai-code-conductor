@@ -78,7 +78,8 @@
  * In a relaunched app each click goes through clickOrRead (launch-stall.ts):
  * a click Playwright cannot finish (Input.dispatchMouseEvent never
  * acknowledged, as in run 49615652130) is read once and made through the DOM,
- * its effect asserted.
+ * its effect asserted, its readings kept, and the test fails (2.1.3-beta.40,
+ * issue #816): the window took no input.
  *
  * Each reading is one `[hang-record]` line and is kept in
  * hang-record-readings.json under HANG_E2E_OUT (default
@@ -253,7 +254,7 @@ const holdMain = (app: ElectronApplication, ms: number, file: string): Promise<v
 }), { ms, file })
 
 /** One click in a relaunched app: clickKept (launch-stall.ts). A click Playwright cannot finish is read, logged and made through the DOM; its
- *  readings are kept (scrubbed) and attached to the test's report. `effect` fails unless the click did what it is for. */
+ *  readings are kept (scrubbed) and attached to the test's report, and the test fails. `effect` fails unless the click did what it is for. */
 async function click(dataDir: string, locator: Locator, label: string, effect: () => Promise<unknown>): Promise<void> {
   await clickKept(locator, label, effect, { dataDir, repoRoot: REPO_ROOT, record, attach: (name, body) => test.info().attach(name, { body, contentType: 'application/json' }) })
 }

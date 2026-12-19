@@ -59,7 +59,8 @@
  * Playwright cannot finish, as in run 49615652130 (the Don't open click after
  * the relaunch: Input.dispatchMouseEvent never acknowledged), is read and
  * logged as one `[click-stall]` line, then made through the DOM; a
- * `click-stall-*` reading is kept and attached to the report.
+ * `click-stall-*` reading is kept and attached to the report, and the test
+ * fails (2.1.3-beta.40, issue #816): the window took no input.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -224,8 +225,8 @@ const REPO_ROOT = path.resolve(__dirname, '../..')
  * One click in the app the spec started (2.1.3-beta.39, lane SNAP39), through clickKept (launch-stall.ts): bounded at 10 s, and a click
  * Playwright cannot finish (Input.dispatchMouseEvent never acknowledged: CI run 49615652130 stopped here, at the Don't open click after
  * launchAt's relaunch, with the element visible, enabled and stable and then 30 s of nothing) is read once, logged as one `[click-stall]`
- * line, and made through the DOM. `effect` fails unless the click did what it is for, so a click that did nothing still fails. Every click of
- * this spec goes through it; none is made with a bare locator.click.
+ * line, and made through the DOM, its readings kept, and then the test fails (issue #816: the window took no input). `effect` fails unless the
+ * click did what it is for, so a click that did nothing still fails. Every click of this spec goes through it; none is made with a bare locator.click.
  */
 async function click(locator: Locator, label: string, effect: () => Promise<unknown>): Promise<void> {
   await clickKept(locator, label, effect, {

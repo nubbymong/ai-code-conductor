@@ -736,15 +736,19 @@ export interface ClickKeep {
 }
 
 /** clickOrRead for a spec: the line, the errors and what is kept are scrubbed (the data folder, the repo, the account the runner runs as), and
- *  a click made through the DOM leaves its readings as `click-stall-<label>` in the spec's readings and on the test's report. A click that
- *  answers leaves nothing. Both specs that relaunch the app (crash-keepers, hang-record) click through this one. */
+ *  a click made through the DOM leaves its readings as `click-stall-<label>` in the spec's readings and on the test's report, and then FAILS the
+ *  test: the window took no input, which a user can do nothing about, and the press through the DOM is not one a user can make (issue #816: the
+ *  windows Electron 45 left that way passed these specs, as that press did its work). A click that answers leaves nothing. The specs that
+ *  relaunch the app (crash-keepers, hang-record, the app machine check's row E4) click through this one. */
 export async function clickKept(target: ClickTarget, label: string, effect: () => Promise<unknown> | unknown, keep: ClickKeep): Promise<void> {
   const scrub = localEvidenceScrub(keep.dataDir, keep.repoRoot)
   const out = await clickOrRead(target, label, effect, { scrub: (text) => scrubEvidence(text, scrub), log: keep.log })
   if (out.via !== 'dom click') return
   const kept = scrubValue(out.readings, scrub)
   keep.record(`click-stall-${label}${keep.keySuffix ?? ''}`, kept)
-  await keep.attach(`click-stall-${label}`, JSON.stringify(kept, null, 2))
+  // A report that cannot take the readings never hides the failure: they are in the spec's readings too.
+  try { await keep.attach(`click-stall-${label}`, JSON.stringify(kept, null, 2)) } catch { /* kept above */ }
+  throw new Error(scrubEvidence(`clickKept ${label}: the window took no input (issue #816): the click did not answer in ${out.readings.limitMs} ms (stopped at: ${out.readings.stoppedAt}) and only the press made through the DOM did its work; the readings are in click-stall-${label}`, scrub))
 }
 
 /* The watches and readers below run in the page (page.evaluate) or in main (app.evaluate): Playwright sends each as its source text, so each is
