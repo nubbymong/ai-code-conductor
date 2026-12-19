@@ -549,6 +549,25 @@ describe('only sessions the close would end are rows', () => {
     expect(all('keep-running-row-kept'), 'a close draws no mark on a row').toHaveLength(0)
   })
 
+  // The merge check's NIT (QWARN40): a kept chip's mark drops to 0.28 opacity while Close all is pointed at or has the keyboard (the dialog passes
+  // quiet={closingAll}), because Close all would end that session. A kept row kept its full mark under the same pointer.
+  it('Update and restart: while Close all is pointed at or focused, a kept row\'s mark fades as the chip\'s does (0.28), and returns after', async () => {
+    calls.sessionsKept.mockResolvedValue({ agents: 2, terminals: 0 })
+    show('a', S.BUSY)
+    show('b', S.BUSY)
+    await open('update', [A, B])
+    const opacity = (id: string) => Number(part(id, 'kept').style.opacity || 1)
+    expect([opacity('a'), opacity('b')], 'at rest, whole').toEqual([1, 1])
+    act(() => { byTest('close-dialog-discard')!.focus() })
+    expect([opacity('a'), opacity('b')], 'Close all has the keyboard: both marks fade').toEqual([0.28, 0.28])
+    act(() => { byTest('close-dialog-discard')!.blur() })
+    expect([opacity('a'), opacity('b')], 'Close all let go: whole again').toEqual([1, 1])
+    act(() => { byTest('close-dialog-discard')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+    expect([opacity('a'), opacity('b')], 'Close all is pointed at: both marks fade').toEqual([0.28, 0.28])
+    act(() => { byTest('close-dialog-discard')!.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })) })
+    expect([opacity('a'), opacity('b')], 'pointer left: whole again').toEqual([1, 1])
+  })
+
   it('Update and restart: a kept session with background tasks only is a row, and tints neither button', async () => {
     calls.sessionsKept.mockResolvedValue({ agents: 2, terminals: 0 })
     show('a', TWO_TASKS)
