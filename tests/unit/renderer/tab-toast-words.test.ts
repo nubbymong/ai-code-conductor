@@ -24,7 +24,9 @@ import {
 } from '../../../src/renderer/lib/tab-toast-words'
 import { DECISION_FAILURE_REASONS, DECISION_WAITING_REASONS, decisionNoticeText } from '../../../src/shared/canvas-decision-notice'
 import { approvalMarkerLineFor, reviewMarkerLineFor } from '../../../src/shared/canvas-marker-line'
-import { PASTE_NOTES, PASTE_MAY_BE_SENT_NOTE, PASTE_MAY_BE_SENT_WHY, noteForPlatform, notPasted, type PasteNotPastedReason } from '../../../src/shared/clipboard-paste'
+import { PASTE_NOTES, PASTE_MAY_BE_SENT_NOTE, PASTE_MAY_BE_SENT_WHY, PASTE_COPIED_IMAGE_MAX_BYTES, noteForPlatform, notPasted, type PasteNotPastedReason } from '../../../src/shared/clipboard-paste'
+import { PASTE_PICTURE_MAX, PICTURE_NO_READER_WHYS } from '../../../src/main/session-helper/protocol'
+import { PICTURE_OLD_HOLDER } from '../../../src/main/remote-helper/session'
 import { CLAUDE_NOT_READY_WORDS } from '../../../src/shared/claude-screen'
 import { SNAP_NO_DESKTOP_TEXT } from '../../../src/shared/snap-engine'
 import * as helperRoute from '../../../src/main/paste/helper-route'
@@ -137,16 +139,41 @@ describe('every sentence the paste hint store is handed is a state and at most t
     }
   })
 
-  // 2.1.3-beta.40 (issue 813): a tab on a Mac says why, in the words the toast shows without a hover.
-  it('a Mac tab\'s "not available in this tab" is the same words with the hint Not on Macs yet (HOST_CLIPBOARD_MAC)', () => {
-    const src = read('src', 'main', 'remote-helper', 'session.ts')
-    const mac = unquote(/HOST_CLIPBOARD_MAC = '((?:[^'\\]|\\.)*)'/.exec(src)![1])
-    const note = `Image paste is not available in this tab: ${mac}.`
+  // Lane MACP41 (stage 2, issue 813): the Mac's own sentence and "Not on Macs yet" are gone. A tab whose holder offers
+  // no way to paste a picture (kept from before the update) says so by what the holder offers, in words that name no
+  // system, and the toast reads it as "restart tab".
+  it('an old holder\'s "not available in this tab" is the same words with the hint restart tab, and names no system', () => {
+    const note = `Image paste is not available in this tab: ${PICTURE_OLD_HOLDER}.`
     const w = wordsOfNote(note)
-    expect(plain(w)).toEqual({ text: 'Image paste not available here', hint: 'Not on Macs yet' })
+    expect(plain(w)).toEqual({ text: 'Image paste not available here', hint: 'restart tab' })
     expect(w.title).toBe(note)
-    // The Windows old-helper and the restart reasons keep their own hints.
+    expect(PICTURE_OLD_HOLDER).not.toMatch(/Mac|Windows|Linux|socket|clipboard|Check/i)
+    // The Windows old-helper reason keeps its own hint.
     expect(plain(wordsOfNote(`Image paste is not available in this tab: the session helper there is old. Press Check on the Machines page.`)).hint).toBe('update helper')
+  })
+
+  it('nothing says "Not on Macs yet" any more: not the rules, not the session\'s sentences', () => {
+    expect(read('src', 'renderer', 'lib', 'tab-toast-words.ts')).not.toMatch(/Not on Macs yet|does not paste pictures into a Mac/)
+    expect(read('src', 'main', 'remote-helper', 'session.ts')).not.toMatch(/HOST_CLIPBOARD_MAC|does not paste pictures into a Mac/)
+  })
+
+  // Recheck item 3: `no-reader`'s closed word picks today's full sentence for the hover; its row gives NO hint (an update
+  // or a restart would not help), where an old holder's row does.
+  it('each `no-reader` sentence is "Image paste not available here" with no hint, the sentence on the hover', () => {
+    for (const why of PICTURE_NO_READER_WHYS) {
+      const note = `Image paste is not available in this tab: ${helperRoute.HELPER_NO_READER_NOTES[why]}.`
+      const w = wordsOfNote(note)
+      expect(plain(w), why).toEqual({ text: 'Image paste not available here', hint: undefined })
+      expect(w.title).toBe(note)
+    }
+  })
+
+  // Recheck item 2: the "too large" row has two limits and the code carries each (never a guess in words).
+  it('"Image too large": 10 MB for a copied image file in any tab, 20 MB for any other picture into a remote tab, each from its constant', () => {
+    expect(plain(wordsOfNote(PASTE_NOTES['too-large']))).toEqual({ text: 'Image too large', hint: `max ${PASTE_COPIED_IMAGE_MAX_BYTES / (1024 * 1024)} MB` })
+    expect(PASTE_COPIED_IMAGE_MAX_BYTES).toBe(10 * 1024 * 1024)
+    expect(plain(wordsOfNote(helperRoute.HELPER_TOO_LARGE_NOTE))).toEqual({ text: 'Image too large', hint: `max ${PASTE_PICTURE_MAX / (1024 * 1024)} MB` })
+    expect(PASTE_PICTURE_MAX).toBe(20 * 1024 * 1024)
   })
 
   it('Snap\'s and the terminal\'s', () => {
