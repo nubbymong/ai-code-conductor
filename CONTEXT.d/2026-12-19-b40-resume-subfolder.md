@@ -45,6 +45,7 @@ the deleted-worktree recovery (its relocation unchanged). One log line says whic
 | Saved state (session-resume-enrich.ts, session-restore-newest.ts) | Saves the recorded folder as `resumeCwd`; used only as input to the routes above and as a presence flag in the renderer. Harmless now |
 | Canvas root | No: it is `resolvedCwd`, never the resume override (providers/claude/lifecycle.ts) |
 | Logs page Resume (logs2-actions.ts) | No: the index's folder is the run row's launch folder |
+| `labelFolder` (`launchOwnFacts`, pty-manager.ts:1328, from `options.resume.cwd`) | Holds the recorded folder after a configured-folder resume, while the CLI runs in the configured one. A label only (session-directory.ts:295, :324, :1066): no reader beyond the launch record, so no harm today |
 
 ### A conversation still not found is no longer silent
 
@@ -53,7 +54,32 @@ start-note channel (`pty:usualPathNote:<id>`), only when the target was dropped 
 the resume list itself. The tab's toast shows `Conversation not found` with one action, `Pick one`, which is
 the tab's existing Restart with its resume list open. No new channel, no preload change, no new UI, no
 sentence on screen (the hover sentence is the toast's usual title). The renderer acts on that exact word only.
-The channel's second sender is a local launch, so an adversarial pass is the orchestrator's call.
+
+The toast is only ever up while the new conversation is empty (recheck, MINOR 1). A Restart of a Claude Code tab
+takes the conversation the tab captured itself over `useResumePicker` (providers/claude/local-launch.ts), so once the
+user had sent a first message in the new conversation, Pick one would have ended it and resumed it again, and cut off a
+running turn. The toast now goes when the tab's first prompt is sent: the one-shot listener the paste hints already had
+(`clearHintWhenPromptSent`, utils/imagePaste.ts) is moved to utils/promptSent.ts (`whenPromptSent`) and both use it. It
+hears the tab's own main agent's UserPromptSubmit hook event (the window's four-field `HookEventSignal`; another tab's,
+a subagent's with an agent id, and any other event leave it). It takes away every Conversation not found notice of that
+tab, the one on show and the one waiting behind another start note alike, by its number, so another start note of the
+same giver (`start:<tab>`) stays. The listener ends with the toast (its own time, or taken away), with the tab's run
+(`runHolds`) and with the tab, so none is left (tests/unit/renderer/conversation-not-found-first-prompt.test.ts).
+With no hook feed (the hooks switch off) nothing hears the prompt, and the toast keeps its few seconds, as the paste
+hints do. Not done here, on purpose: no pick flag on the launch options (a plain Claude Restart also sets
+`useResumePicker` and must keep resuming). The Ask header's Past discussions button makes the same `restartSessionNow`
+call and may have the same older limit (read from the code, not tested): beta.41's small list, untouched here.
+
+The app's own action (`appConversationNotFoundDeps().pick`) is tested for real now, with `restartSessionNow` mocked:
+it asks for `{ pickConversation: true, keepPartner: true }` (two mutants of those flags had survived).
+
+**Owed on the aggregate: the adversarial pass.** The change decides the folder and the `--resume` id of a Claude Code
+launch (spawn-claude-command.ts, providers/claude/local-launch.ts) and adds a second sender on
+`pty:usualPathNote` (shared/ipc-channels.ts), which are on the path table of ADR-009. The orchestrator runs
+`/adversarial-review` on the aggregate that holds this lane; nothing to change in this lane. Both reviewers read the
+code as an attacker and found no way in: the id comes only from the target and is checked again, the folder only from
+`options.cwd`, the canvas root stays `resolvedCwd`, and a launch whose configured folder is outside the gated set is
+refused.
 One existing test changed meaning: terminalview-account-launch.test.tsx pinned that a tab on this computer
 listens for no start note at all; it now pins that such a tab shows no SSH route line (its listener takes the one
 word only).
@@ -66,6 +92,10 @@ reconnect resumes it by id only when that folder equals the new launch folder (:
 transcript's first line: the capture is local only (pty-manager.ts:1468 `readable` is false over SSH), and a
 saved remote tab takes the helper's record (session-resume-enrich.ts:292). Nothing changed.
 
+### Issue
+
+Issue 812 stays open until the aggregate merges to beta; it is labelled `in-beta` only then.
+
 ### SSH gate
 
 Not in the SSH statusline blast radius: pty-manager.ts, ssh-shim.ts, ui-detection.ts, ssh-tmux*.ts,
@@ -75,7 +105,7 @@ ansi-strip.ts and statusline-watcher.ts are untouched. No live SSH matrix needed
 
 - changelog (src/renderer/changelog.ts, CHANGELOG.md): one fix line, added.
 - app-knowledge (src/shared/app-knowledge.ts): needs one clause in the notices paragraph naming the state
-  `Conversation not found` and its action `Pick one`. Not edited here: every lane edits that one very long
+  `Conversation not found` and its action `Pick one`, which stay until the first message is sent. Not edited here: every lane edits that one very long
   line, so it is batched in the surface sweep before the release.
 - tips (src/renderer/tips-library.ts): nothing; the toast carries its own action.
 - README: nothing; it does not describe resume behaviour.
