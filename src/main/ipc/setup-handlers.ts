@@ -31,6 +31,7 @@ import {
 import { platformConfigUnreadable } from '../platform-config-store'
 import { SETTINGS_FILE_UNREADABLE, type FolderSaveAnswer } from '../../shared/setup-folder-save'
 import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
+import { noteKilledOutside } from '../sessions/process-gone'
 
 export { getDataDirectory, getResourcesDirectory } from '../data-paths'
 
@@ -235,6 +236,7 @@ export function writeCliSetupPty(data: string): void {
 export function killCliSetupPty(): void {
   cliSetupStart++
   if (!cliSetupPty) return
+  noteKilledOutside(cliSetupPty) // a quit waits for its end too (QSTALL40)
   try {
     cliSetupPty.kill()
   } catch { /* already gone */ }

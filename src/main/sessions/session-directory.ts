@@ -151,6 +151,8 @@ export interface ProcessEnd {
   gone: boolean
   /** Its one exit listener is on the process. */
   listening: boolean
+  /** When its run was killed (Date.now()), for the line a quit's wait ends with; null when no kill was noted. */
+  killedAt: number | null
   /** The session's own exit point, once armed (pty-manager.ts, right after
    *  the adoption since S2.6 H3): only then does an exit reach the session's
    *  end, and the window closer at an exit. */
@@ -678,7 +680,7 @@ export function processEnd(proc: IPty): ProcessEnd {
   if (!end) {
     let exitedNow!: () => void
     const exited = new Promise<void>((resolve) => { exitedNow = resolve })
-    end = { proc, sessionId: null, run: null, gone: false, listening: false, sessionExit: null, sessionEnded: false, recheck: null, folder: null, exited, exitedNow, early: null, closer: null, leases: [], carry: null, quitWaits: [], grace: null }
+    end = { proc, sessionId: null, run: null, gone: false, listening: false, killedAt: null, sessionExit: null, sessionEnded: false, recheck: null, folder: null, exited, exitedNow, early: null, closer: null, leases: [], carry: null, quitWaits: [], grace: null }
     ends.set(proc, end)
   }
   return end
@@ -709,6 +711,8 @@ export function runEndSettled(run: Run): void {
 export function awaitedEndOf(id: string): AwaitedEnd | null { return records.get(id)?.awaitedEnd ?? null }
 /** The runs of the tab that are no longer its process and have not reported their exit. */
 export function endingRuns(id: string): Run[] { return [...(records.get(id)?.ending ?? [])] }
+/** The same, for every tab: what a quit's wait for the killed processes' exits reads (process-gone.ts, killedEndsWait). */
+export function allEndingRuns(): Run[] { return [...records.values()].flatMap((r) => [...r.ending]) }
 /** Its process's exit was walked: the run's `ended` is true, a run that is
  *  not its session's any more is `ended` and leaves `ending`, and the record
  *  goes when nothing else holds it. */

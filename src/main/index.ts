@@ -1852,8 +1852,8 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     closeDebugLogger()
   }
   app.on('before-quit', (e) => closeCoordinator.onBeforeQuit(() => e.preventDefault()))
-  // The session helper's holders answer their ends before the process goes
-  // (at most 1.5 s, only when terminals ran through it this run).
+  // Held for the session helper's holders to answer (at most 1.5 s) and for
+  // the terminals the quit killed itself to end (at most 1 s); else not held.
   app.on('will-quit', (e) => holdQuitForSessionHelper(e))
 
   app.on('window-all-closed', () => {

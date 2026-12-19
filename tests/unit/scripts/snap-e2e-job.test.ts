@@ -1350,3 +1350,48 @@ describe('ci.yml: the Snap e2e job keeps a crash dump of the app, on the runner 
     }
   })
 })
+
+// 2.1.3-beta.40 (lane QSTALL40, issue 808, round 2): the dumps above were looked at only when something else had failed the job, so a close that
+// crashed the app (the abort at Node's teardown, exit code c0000409, in 2 closes of one run and 1 of the next) passed when the tree kill ended it.
+// Any crash of electron.exe in the job, from the arm step on, is the job's own red now: a dump in the folder, or an Application Error event.
+describe('ci.yml: the Snap e2e job fails when the app crashed in it', () => {
+  const guard = () => step('Fail a run in which the app crashed')
+  const dumps = '${{ runner.temp }}/app-dumps'
+
+  it('is a step of its own, run whatever the checks before it answered, after the last check and before the dumps are named and uploaded', () => {
+    expect(guard().shell).toBe('pwsh')
+    expect(guard().if).toBe('${{ !cancelled() }}')
+    expect(guard().env?.APP_DUMPS).toBe(dumps)
+    expect(guard()['continue-on-error']).toBeUndefined()
+    const at = names().indexOf(String(guard().name))
+    expect(at).toBeGreaterThan(names().indexOf('Fail a strip layout run Playwright retried or reported flaky'))
+    expect(at, 'the dumps it names are the ones a failed job uploads').toBeLessThan(names().indexOf("Name the app's crash dumps"))
+    expect(at).toBeLessThan(names().indexOf("Upload the app's crash dumps"))
+  })
+
+  it('counts the dumps in the folder and the Application Error events of electron.exe since the arm step, and fails on either', () => {
+    const run = String(guard().run)
+    expect(run).toContain('Get-ChildItem -Path $env:APP_DUMPS -Filter *.dmp')
+    expect(run).toContain('Get-WinEvent')
+    expect(run).toContain("ProviderName = 'Application Error'")
+    expect(run).toMatch(/Id\s*=\s*1000/)
+    expect(run).toContain('StartTime = $since')
+    expect(run).toMatch(/electron\\\.exe/)
+    expect(run).toContain('$env:SNAP_E2E_CRASH_SINCE')
+    expect(run).toMatch(/if \(\$events\.Count -gt 0 -or \$dumps\.Count -gt 0\)/)
+    expect(run, 'a crash is the job\'s red').toMatch(/exit 1/)
+  })
+
+  it('is told when to start counting by the arm step, which writes it into the job\'s env, and counts nothing before it', () => {
+    const arm = String(step('Keep a crash dump of the app').run)
+    expect(arm).toContain('SNAP_E2E_CRASH_SINCE=')
+    expect(arm).toContain('$env:GITHUB_ENV')
+    expect(arm).toContain("ToString('o')")
+  })
+
+  it('names what it found in one line each, without a path, a user or a host', () => {
+    const run = String(guard().run)
+    expect(run).toContain('app crashes since the arm step')
+    expect(run).not.toMatch(/\$env:(USERNAME|COMPUTERNAME|USERPROFILE)/)
+  })
+})

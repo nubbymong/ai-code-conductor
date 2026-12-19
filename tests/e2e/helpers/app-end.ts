@@ -193,6 +193,23 @@ export function noEndLines(log: { fromQuit: boolean; lines: readonly string[] })
   return [`[app-end] app.log has no App quitting... line: the quit never reached its teardown; the log's last line (${log.lines.length} lines):`, ...rows]
 }
 
+/** The lines the app writes of its will-quit hold (src/main/sessions/process-gone.ts, killedEndsWait): that it holds, and how it ended. */
+export const QUIT_LINE = /^\[quit\] /
+
+/**
+ * What one close's will-quit hold did, as lines to print for EVERY close (2.1.3-beta.40, lane QSTALL40, issue 808): how many terminals it waited for, how
+ * long, and whether it ran to its bound. `said` is the app's '[quit]' lines from its own output (its last is written as the process ends), `log` its log from
+ * the quit on. A hold that ran to its bound is followed by that log, the teardown's steps with their times: it names no terminal, the spec's own tabs say which.
+ */
+export function quitHoldLines(said: readonly string[], log: { fromQuit: boolean; lines: readonly string[] }): string[] {
+  const killed = log.lines.map((l) => /Killing all PTYs \((\d+) active/.exec(l)?.[1]).find((n) => n !== undefined)
+  const mark = `[app-end] quit hold${killed === undefined ? '' : ` (${killed} terminals killed at the teardown)`}: `
+  if (said.length === 0) return [log.fromQuit ? `${mark}none, no terminal was still to end` : '[app-end] quit hold: not read, the app wrote no App quitting... line']
+  const [first, ...rest] = said.map((l) => l.replace(QUIT_LINE, ''))
+  const out = [mark + first, ...(rest.length > 0 ? rest : ['how it ended was not said']).map((l) => `[app-end] quit hold: ${l}`)]
+  return rest.some((l) => l.includes('had not reported their ends')) ? [...out, ...log.lines.map((l) => `[app-end]   ${l}`)] : out
+}
+
 /** The processes `taskkill /T` named, ended or not: each line's process and its parent. Read by the numbers alone, as the words are the system's language. */
 export function taskkillPids(text: string): number[] {
   const pids = new Set<number>()

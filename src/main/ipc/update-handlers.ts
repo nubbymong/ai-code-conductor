@@ -14,6 +14,7 @@ import { IPC } from '../../shared/ipc-channels'
 import { NOTHING_KEPT, updateKeepTabsFrom, type UpdateKeepCounts } from '../../shared/update-keep'
 import { handoverTabsFrom, type HandoverOutcome } from '../../shared/update-handover'
 import { hardExitTeardown } from '../hard-exit'
+import { killedEndsWait } from '../sessions/process-gone'
 import { expandArtifactName } from '../artifact-name'
 import { logInfo, logError } from '../debug-logger'
 import { hardenDirsAheadOfExit } from '../account-profiles'
@@ -512,6 +513,10 @@ export function registerUpdateHandlers(): void {
       }
 
       markUpdateInstalled()
+
+      // app.exit skips will-quit, where a normal quit waits for node-pty's exit calls of the terminals it killed: one left to run at Node's
+      // teardown aborts the process, which then stays up under Windows Error Reporting beside the installer. At most KILLED_END_WAIT_MS.
+      try { await killedEndsWait() } catch { /* the exit goes ahead */ }
 
       logInfo('[update] Exiting app for installer...')
       hardExitTeardown()

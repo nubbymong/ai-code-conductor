@@ -696,6 +696,8 @@ export class HelperPty implements IPty {
 
   /** True while the terminal goes through a holder (not the usual way). */
   get throughHelper(): boolean { return !this.inner }
+  /** The app's own terminal this tab fell back to, once it has one: what a quit reads node-pty's exit code from (node-pty-exit-call.ts). */
+  get usualPty(): IPty | undefined { return this.inner }
   get isAttached(): boolean { return this.attached && !this.exited }
   /** The holder's record, once there is one. */
   get heldRecord(): HolderRecord | undefined { return this.inner ? undefined : this.record }

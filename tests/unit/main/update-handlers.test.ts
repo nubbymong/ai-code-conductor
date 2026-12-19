@@ -9,7 +9,7 @@
  * app, because the renderer swallows this handler's rejection at every call site
  * -- so a regression is invisible by construction, not merely untested.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { EventEmitter } from 'events'
 
 // ── Captured handler + electron surface ────────────────────────────────
@@ -143,6 +143,10 @@ vi.mock('../../../src/main/update-watcher', () => ({
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/pty-manager', () => ({ killAllPty: vi.fn(() => { steps.order.push('kill every PTY') }) }))
+/** QSTALL40 (issue 808, round 3): the wait for node-pty's exit calls of the killed terminals (sessions/process-gone.ts, its own suite). `wait` null: none is
+ *  left to wait for, as in every case that does not set it; the step is written only when there is one. */
+const killed = vi.hoisted(() => ({ wait: null as null | (() => Promise<void>) }))
+vi.mock('../../../src/main/sessions/process-gone', () => ({ killedEndsWait: () => { if (!killed.wait) return null; steps.order.push('wait for the killed terminals'); return killed.wait() } }))
 // vm:B1f: the MCP server's note of the sessions an update hands over, by
 // where in the steps it ran (kept out of steps.order, which the cases list).
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ noteUpdateHandOver: vi.fn(() => { steps.handOverNotedAt.push(steps.order.length) }) }))
@@ -746,6 +750,50 @@ describe('update:installAndRestart — the vision browser ends with the app (pla
       await expect(invoke()).rejects.toThrow(/EACCES/)
     })
     expect(steps.order).not.toContain('end the vision browser')
+    expect(exitCalls).toEqual([])
+  })
+})
+
+// QSTALL40 (issue 808, round 3): app.exit skips will-quit, so the hold that lets node-pty's exit calls run before Node's teardown is not on this path. An abort
+// there would leave the old process up under Windows Error Reporting while the installer runs. The wait is the hold's own, with its own bound (1 s).
+describe('update:installAndRestart — the app exits once the terminals it killed have ended', () => {
+  beforeEach(() => { steps.order.length = 0; exitCalls.length = 0 })
+  afterEach(() => { killed.wait = null })
+  const platformNow = process.platform
+  const release = platformNow === 'win32' ? ['release held terminals', 'released'] : []
+  const upTo = ['harden /mock/CONFIG ahead', ...release, 'kill every PTY', 'launch', 'wait for the killed terminals']
+
+  it('after the installer has started, and before the exit\'s own steps', async () => {
+    let ended!: () => void
+    killed.wait = () => new Promise<void>((resolve) => { ended = resolve })
+    const install = invoke()
+    await vi.waitFor(() => expect(steps.order).toContain('wait for the killed terminals'))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(steps.order, 'nothing after it while it waits').toEqual(upTo)
+    expect(exitCalls).toEqual([])
+    ended()
+    await expect(install).resolves.toBe(true)
+    expect(steps.order).toEqual([...upTo, 'end the vision browser', 'exit'])
+    expect(exitCalls).toEqual([0])
+  })
+
+  it('a wait that fails never stops the exit, and shows no error: the installer has started', async () => {
+    for (const wait of [() => Promise.reject(new Error('no')), () => { throw new Error('no') }]) {
+      steps.order.length = 0
+      exitCalls.length = 0
+      shownErrorBoxes.length = 0
+      killed.wait = wait
+      await expect(invoke()).resolves.toBe(true)
+      expect(exitCalls).toEqual([0])
+      expect(shownErrorBoxes).toEqual([])
+    }
+  })
+
+  it('an installer that does not start waits for nothing: the app stays', async () => {
+    killed.wait = () => Promise.resolve()
+    spawnState.script = { emit: 'error', error: new Error('spawn EACCES') }
+    await expect(invoke()).rejects.toThrow(/EACCES/)
+    expect(steps.order).not.toContain('wait for the killed terminals')
     expect(exitCalls).toEqual([])
   })
 })

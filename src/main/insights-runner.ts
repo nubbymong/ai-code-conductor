@@ -47,6 +47,7 @@ import { warmFirstStart } from './first-start-warmup'
 import { HELPER_SENTENCES, spawnRunPty } from './session-helper/manager'
 import { HelperPty, LOST_EXIT_CODE } from './session-helper/helper-pty'
 import { quitHold } from './quit-hold'
+import { noteKilledOutside } from './sessions/process-gone'
 import { awaitClaudeLaunchWalk } from './claude-launch-walk'
 import { timedStart } from './main-thread-ops'
 import { claudeVersionRunEnv, redactFailure, redactHead, redactTail } from './providers/review-support'
@@ -519,9 +520,9 @@ export function insightsRunId(profileId: string | undefined): string {
  *  interrupted (cleanupStuckRuns). Safe with none running, and safe twice. */
 export function killInsightsPty(): void {
   if (insightsPtys.size === 0) return
-  const ending = [...insightsPtys.values()]
+  const ending = [...insightsPtys]
   insightsPtys.clear()
-  for (const end of ending) end()
+  for (const [proc, end] of ending) { noteKilledOutside(proc); end() } // the quit waits for their ends too (QSTALL40)
   logInfo(`[insights] kill sent to ${ending.length} /insights terminal(s) at quit`)
 }
 

@@ -85,7 +85,7 @@ import path from 'node:path'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type AppClosed, type IsolatedApp } from './helpers/electron-app'
 import { watchClose } from './helpers/app-end'
-import { armHideStamp, parseHideStamp, userCloseLine, userCloseProblems, userCloseReading } from './helpers/user-close'
+import { USER_CLOSE_HANG_MS, armHideStamp, parseHideStamp, parseStampTimes, userCloseLine, userCloseProblems, userCloseReading } from './helpers/user-close'
 import { readVisionRelaunches } from './helpers/vision-relaunch'
 
 const OUT = process.env.SERVICES_E2E_OUT ?? path.resolve(__dirname, '../../test-results/services-sentinel-v4')
@@ -905,6 +905,8 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   // installed app's own logs were. The window must be hidden at once (a hook in main reads isVisible at the hide) and off the screen for the wait, and the
   // time from the press to the process's end is the user's quit time with this code: it is printed. The first app is closed first, by the e2e quit (its
   // graceful close is held to account here), so two apps do not share the machine's ports.
+  // What is judged is the press to the app's 'quit' event (7 s: the 5 s cap, the teardown, the will-quit wait for terminals the quit killed), and that the
+  // window is not shown again; the process's end after it is Chromium's own shutdown, printed, and a problem only when it has not come in 20 s (issue 808).
   //
   // QWARN40 (issue 809): the tabs' stand-in draws a Claude Code screen with a turn running and two background tasks, so the dialog lists the tab as a
   // row (state, Tell session, Go to tab) before Close all is pressed: shot as close-dialog-working-row.png. Nothing waits on the row and nothing is
@@ -913,7 +915,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   // reaches a wider state (Told, Tell again, idle + 2 background tasks), measured and shot as close-dialog-told-row.png. Then a copy of the row
   // with its widest words (Not told, idle + 12 background tasks, Tell session, a long machine name) at the width a scroll bar leaves is measured
   // and shot as close-dialog-widest-row.png: in both, Go to tab (and the chip, the told mark and Tell) stay whole inside the row.
-  test('Close all with a tab that does not end: the window goes off the screen at once and the app ends at the 5 s cap', async () => {
+  test('Close all with a tab that does not end: the window goes off the screen at once and the app\'s quit event comes at the 5 s cap', async () => {
     test.setTimeout(120_000)
     holdToAGracefulClose(await closeIsolatedApp(ctx))
     ctx = undefined
@@ -992,9 +994,9 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
       const watch = watchClose(child)
       const pressedAt = Date.now()
       await p.getByTestId('close-dialog-discard').click()
-      await watch.wait(20_000)
+      await watch.wait(USER_CLOSE_HANG_MS)
       const stamp = fs.existsSync(stampFile) ? fs.readFileSync(stampFile, 'utf8') : null
-      const reading = userCloseReading({ pressedAt, hide: parseHideStamp(stamp), exitAt: end.at })
+      const reading = userCloseReading({ pressedAt, hide: parseHideStamp(stamp), exitAt: end.at, ...parseStampTimes(stamp) })
       console.log(userCloseLine(reading))
       record('user-close-all', reading)
       expect(userCloseProblems(reading), userCloseLine(reading)).toEqual([])
