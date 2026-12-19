@@ -10,7 +10,7 @@ import path, { resolve } from 'path'
 import { describe, expect, it } from 'vitest'
 import type { Running } from '../e2e/helpers/app-end'
 import {
-  browserProcesses, endVisionLeftovers, leftoverBrowsers, taskkillTree, visionLineKeeper, visionStarts,
+  browserProcesses, endVisionLeftovers, leftoverBrowsers, lineKeeper, taskkillTree, visionLineKeeper, visionStarts,
   type BrowserProcess, type LeftoverDeps,
 } from '../e2e/helpers/vision-leftover'
 
@@ -188,6 +188,14 @@ describe('the browsers of the list the close reads, and the time the end has', (
     expect(endVisionLeftovers(visionStarts([LAUNCH, STARTED(920)]), s.say, s.deps)).toEqual([920])
     expect(asked).toEqual([[920, 4_500]])
     expect(s.said[1]).toMatch(/pid 8044 .* could not be ended: no time was left of the list's limit$/)
+  })
+})
+
+describe('lineKeeper: the whole lines of an app\'s output that a pattern names', () => {
+  it('a line cut between two chunks is one line, one still without its end is read too, and the rest are dropped', () => {
+    const keeper = lineKeeper(/^\[quit\] /)
+    for (const chunk of ['[quit] hold', 'ing 1\r\nother\n[quit] all 1', ' ended']) keeper.add(chunk)
+    expect(keeper.lines()).toEqual(['[quit] holding 1', '[quit] all 1 ended'])
   })
 })
 

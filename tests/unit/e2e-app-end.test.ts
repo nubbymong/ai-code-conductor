@@ -13,7 +13,7 @@ import { EventEmitter } from 'events'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
-  CLOSE_WAIT_MS, END_LIST_LIMIT_MS, PROCESS_READ_LIMIT_MS, QUIT_FIRST_WAIT_MS, treeKillMayEndRoot, QUIT_SECOND_WAIT_MS, isVisionBrowserMain, parsePosixRunning, parseWindowsRunning, noEndLines, quitApp, readAppEnd, survivorLines, survivors, taskkillPids, visionBrowsersUnder, watchClose,
+  CLOSE_WAIT_MS, END_LIST_LIMIT_MS, PROCESS_READ_LIMIT_MS, QUIT_FIRST_WAIT_MS, treeKillMayEndRoot, QUIT_SECOND_WAIT_MS, isVisionBrowserMain, parsePosixRunning, parseWindowsRunning, noEndLines, quitApp, quitHoldLines, readAppEnd, survivorLines, survivors, taskkillPids, visionBrowsersUnder, watchClose,
   type EndedChild, type Running,
 } from '../e2e/helpers/app-end'
 
@@ -460,6 +460,51 @@ describe('noEndLines: the log of the app from its quit, for a close nothing ende
   })
 })
 
+// QSTALL40 (issue 808, round 3): the will-quit hold was taken to end because the terminals had ended, when nothing showed it had not run to its bound. So each
+// close prints the app's own '[quit]' lines: how many terminals were waited for, for how long, and whether the bound was reached.
+describe('quitHoldLines: what the app said of its will-quit hold, for every close', () => {
+  const HOLD = '[quit] holding the quit for 2 killed terminal(s) to report their ends (at most 1000 ms)'
+  const ENDED = '[quit] all 2 reported their ends after 34 ms (96 to 131 ms after their kills)'
+  const BOUND = '[quit] 1 of 2 had not reported their ends after 1002 ms (96 to 96 ms after their kills)'
+  const killing = (n: number) => ({ fromQuit: true, lines: ['t [INFO] App quitting...', `t [INFO] [pty] Killing all PTYs (${n} active, 0 parked on a refresh wait)`] })
+
+  it('both lines of a close that was held, and how many terminals its teardown killed', () => {
+    expect(quitHoldLines([HOLD, ENDED], killing(2))).toEqual([
+      '[app-end] quit hold (2 terminals killed at the teardown): holding the quit for 2 killed terminal(s) to report their ends (at most 1000 ms)',
+      '[app-end] quit hold: all 2 reported their ends after 34 ms (96 to 131 ms after their kills)',
+    ])
+  })
+
+  it('one line of a close that was not held: no terminal was still to end', () => {
+    expect(quitHoldLines([], killing(8))).toEqual(['[app-end] quit hold (8 terminals killed at the teardown): none, no terminal was still to end'])
+    expect(quitHoldLines([], { fromQuit: true, lines: ['t App quitting...'] })).toEqual(['[app-end] quit hold: none, no terminal was still to end'])
+  })
+
+  it('a close whose quit never reached its teardown says so: nothing was read, not "none"', () => {
+    expect(quitHoldLines([], { fromQuit: false, lines: ['t last line'] })).toEqual(['[app-end] quit hold: not read, the app wrote no App quitting... line'])
+  })
+
+  it('one that reached its bound is followed by the app\'s log from its quit, so the run says which terminal ended late', () => {
+    const log = killing(2)
+    expect(quitHoldLines([HOLD, BOUND], log)).toEqual([
+      '[app-end] quit hold (2 terminals killed at the teardown): holding the quit for 2 killed terminal(s) to report their ends (at most 1000 ms)',
+      '[app-end] quit hold: 1 of 2 had not reported their ends after 1002 ms (96 to 96 ms after their kills)',
+      ...log.lines.map((l) => `[app-end]   ${l}`),
+    ])
+  })
+
+  it('one whose end was not said (the process ended inside the hold) says that too', () => {
+    expect(quitHoldLines([HOLD], killing(2))[1]).toBe('[app-end] quit hold: how it ended was not said')
+  })
+
+  it('reads the words the app writes (sessions/process-gone.ts)', () => {
+    const src = readFileSync(resolve(__dirname, '../../src/main/sessions/process-gone.ts'), 'utf8')
+    expect(src).toContain('[quit] holding the quit for ${waited.length} killed terminal(s)')
+    expect(src).toContain('had not reported their ends after')
+    expect(readFileSync(resolve(__dirname, '../../src/main/pty-manager.ts'), 'utf8')).toContain('[pty] Killing all PTYs (${running.length} active,')
+  })
+})
+
 describe('the close helper', () => {
   const src = readFileSync(resolve(__dirname, '../e2e/helpers/electron-app.ts'), 'utf8').replace(/\r\n/g, '\n')
   const fn = src.slice(src.indexOf('export async function closeIsolatedApp'), src.indexOf('/** Best-effort recursive size'))
@@ -492,6 +537,17 @@ describe('the close helper', () => {
 
   it('prints the log from the quit only for a close nothing ended', () => {
     expect(fn).toMatch(/quit\.how === 'no end'[^\n]*\n?[^\n]*noEndLines\(log\)/)
+  })
+
+  it('prints the app\'s [quit] lines at every close, from its own output, kept from its launch (the last one is written as the process ends: the log file may not have it)', () => {
+    expect(src).toContain("const keeper = lineKeeper(QUIT_LINE)")
+    const launch = src.slice(src.indexOf('export async function launchIsolatedApp'), src.indexOf('export async function closeIsolatedApp'))
+    expect(launch.indexOf('keepQuitLines(app)')).toBeGreaterThan(launch.indexOf("reach('launched')"))
+    const at = fn.indexOf('for (const line of quitHoldLines(')
+    expect(at, 'after the log is read, which it names').toBeGreaterThan(fn.indexOf('appLogFromQuit('))
+    expect(at).toBeLessThan(fn.indexOf('fs.rmSync(a.dataDir'))
+    expect(fn.slice(fn.lastIndexOf('\n', at), at).trim(), 'for every close, not only one nothing ended').toBe('')
+    expect(fn.slice(at, at + 160)).toContain('scrubEvidence(')
   })
 
   it('hands the log from the quit and the reading to the caller, and does not print the log (a line each, for every close of a run, would bury the run)', () => {

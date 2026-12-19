@@ -190,13 +190,16 @@ describe('userCloseReading and what it is judged by', () => {
     expect(late[0]).toContain('7001 ms')
     expect(late[0]).toContain('quit')
     expect(at(5_262, 10_677), 'an exit of 10.7 s is a reading, not a fault of the app').toEqual([])
-    expect(at(5_262, USER_CLOSE_HANG_MS), 'at the hang ceiling').toEqual([])
+    expect(at(5_262, USER_CLOSE_HANG_MS), 'however long it was: one that came was inside the wait').toEqual([])
   })
 
-  it('the exit has a hang ceiling above Chromium\'s own wait (the 5 s cap, its 10 s for the network service, a margin)', () => {
+  // Round 3: the spec waits for the end up to the ceiling and no longer, so a later end is no end. One reason says it, with the ceiling in it; a second line
+  // on an end past the ceiling could never be written.
+  it('a process that has not ended at the hang ceiling is the one reason for a hang, and names the ceiling (above the 5 s cap and Chromium\'s own 10 s)', () => {
     expect(USER_CLOSE_HANG_MS).toBeGreaterThanOrEqual(5_000 + 10_000 + 3_000)
-    const r = userCloseReading({ pressedAt: T, hide: { at: T + 60, visible: false }, exitAt: T + USER_CLOSE_HANG_MS + 1, quitAt: T + 5_300 })
-    expect(userCloseProblems(r).join(' ')).toContain(`${USER_CLOSE_HANG_MS + 1} ms`)
+    const r = userCloseReading({ pressedAt: T, hide: { at: T + 60, visible: false }, exitAt: null, quitAt: T + 5_300 })
+    expect(userCloseProblems(r)).toEqual([`the process did not end by itself within ${USER_CLOSE_HANG_MS} ms of Close all`])
+    expect(readFileSync(resolve(__dirname, '../e2e/helpers/user-close.ts'), 'utf8'), 'no line that cannot be reached').not.toContain('> USER_CLOSE_HANG_MS')
   })
 
   it('a quit event that was not read is a reason too: a bound nothing reads would pass whatever the app did', () => {
@@ -247,6 +250,13 @@ describe('the Services spec uses it', () => {
     expect(body).toContain('userCloseLine(')
     expect(body.indexOf('closeIsolatedApp(ctx)'), 'the first app is closed by the e2e quit first').toBeGreaterThan(0)
     expect(body.indexOf('closeIsolatedApp(ctx)')).toBeLessThan(body.indexOf('launchIsolatedApp('))
+  })
+
+  // Round 3: the process may take up to Chromium's own shutdown after the app's part, and pass; the title promises what is judged.
+  it('its title says what is judged, the app\'s quit event at the 5 s cap, not the process\'s end', () => {
+    const title = /test\('(Close all with a tab that does not end(?:[^'\\]|\\.)*)'/.exec(spec)?.[1]
+    expect(title).toContain('quit event comes at the 5 s cap')
+    expect(title).not.toContain('the app ends at')
   })
 
   // QSTALL40: the spec hands the times the hook wrote to the reading, and waits for the exit up to the hang ceiling, not for 20 s written out.
