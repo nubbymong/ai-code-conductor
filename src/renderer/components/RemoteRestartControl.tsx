@@ -6,6 +6,7 @@ import { restartSessionNow } from '../hooks/useRestartSession'
 import { RESTART_RAISED_STYLE, isRestarting } from './RestartWord'
 import { RESTART_WORDS } from '../lib/restartControl'
 import { heldReconnectOf, reconnectHeldTab, useHeldLinkStore } from '../utils/heldLink'
+import { reconnectKeptTab, useKeptLinkStore } from '../utils/keptLink'
 
 /**
  * Then 2.1.3-beta.34 (the approved "Restart session" mockup
@@ -21,12 +22,22 @@ import { heldReconnectOf, reconnectHeldTab, useHeldLinkStore } from '../utils/he
  * button, under its true name: the tab starts again and attaches to the
  * session its machine keeps, nothing there is ended, and its partner
  * terminal runs on. It takes no press while the tab restarts, re-attaches or
- * its link is off. HeldReconnect, below, is the same button on a tab this
+ * its link is off, except once its re-attach gave up (2.1.3-beta.40, issue
+ * 805: Disconnected, utils/keptLink.ts): raised and live then, the one
+ * control that is. HeldReconnect, below, is the same button on a tab this
  * computer's session helper holds.
  */
 export function RemoteReconnect({ session, pillClass }: { session: Session; pillClass: string }) {
   const linked = useTabLinkStore((s) => !!s.links[session.id])
+  // 2.1.3-beta.40 (issue 805): its re-attach gave up (utils/keptLink.ts), so its
+  // link is off and its toast says Disconnected: Reconnect is raised and live,
+  // the one control that takes a press (the strip's hold lets it through, and
+  // holds Restart back, as it does a held tab's HeldReconnect below).
+  const kept = useKeptLinkStore((s) => s.off[session.id] !== undefined)
+  const off = useTabLinkStore((s) => s.links[session.id] === 'off')
+  const live = kept && off
   const reconnect = () => {
+    if (live) { reconnectKeptTab(session.id); return }
     if (isRestarting(session.id) || useTabLinkStore.getState().links[session.id]) return
     restartSessionNow(session, undefined, { keepPartner: true })
   }
@@ -34,8 +45,9 @@ export function RemoteReconnect({ session, pillClass }: { session: Session; pill
     <button
       onClick={reconnect}
       className={pillClass}
-      style={{ background: 'transparent', border: '1px solid transparent', color: 'var(--text-muted)' }}
-      aria-disabled={linked || undefined}
+      style={live ? HELD_RECONNECT_LIVE_STYLE : { background: 'transparent', border: '1px solid transparent', color: 'var(--text-muted)' }}
+      aria-disabled={(linked && !live) || undefined}
+      data-held-reconnect={live ? 'live' : undefined}
       data-testid="strip-reconnect"
     >
       {RESTART_WORDS.reconnect}

@@ -647,3 +647,75 @@ describe('restartProgramOnMachine', () => {
     expect(restart).toHaveBeenCalledWith(expect.objectContaining({ id: 'rs1' }), { pickConversation: true })
   })
 })
+
+/**
+ * 2.1.3-beta.40 (issue 805): a far helper tab whose terminal is not running
+ * any more (its exit let go of the tab's transport, so main would refuse "not
+ * running through the session helper now ... Use Restart") has no CLI on its
+ * machine for main to end: its Restart is the plain restart, keeping its
+ * partner terminal, never asked of main. A tab that runs still asks main
+ * first (the tests above).
+ */
+describe('Restart on a far helper tab that has ended', () => {
+  for (const [what, over] of [['ended (ptyExited)', { ptyExited: true }], ['one whose start started nothing (neverStarted)', { neverStarted: true }]] as const) {
+    it(`${what}: the warning's Restart restarts the tab plainly, keeping its partner, and asks main nothing`, async () => {
+      renderWith(makeSession(over))
+      await restartFromWarning()
+      expect(restartProgram).not.toHaveBeenCalled()
+      expect(killSessionPty).toHaveBeenCalledTimes(1)
+      expect(killSessionPty).toHaveBeenCalledWith('rs1', { restart: true, keepPartner: true })
+      expect(useTabLinkStore.getState().links.rs1).toBe('restarting')
+      expect(notice()?.text).not.toBe('Not restarted')
+    })
+  }
+
+  it('a tab that runs still asks main first, though the flags are false', async () => {
+    renderWith(makeSession({ ptyExited: false, neverStarted: false }))
+    await restartFromWarning()
+    expect(restartProgram).toHaveBeenCalledWith('rs1')
+  })
+
+  /**
+   * Review MINOR 3 (round 2): an ended far tab's session may still be kept on
+   * its machine (it only lost its transport), and the plain restart's start
+   * then attaches to the CLI that runs there, which the update did not reach
+   * (main ends the CLI only for a tab that runs). Restart to Update installed
+   * the update and must not say Updated for a start that may attach. A tab
+   * that runs ends its CLI first, and still says it.
+   */
+  for (const [what, over] of [['ended (ptyExited)', { ptyExited: true }], ['one whose start started nothing (neverStarted)', { neverStarted: true }]] as const) {
+    it(`Restart to Update on a tab that is ${what}: the update installs, the tab restarts plainly, and Updated is not said`, async () => {
+      screen = WITH_NOTICE
+      renderWith(makeSession(over))
+      await restartFromWarning()
+      expect(install).toHaveBeenCalledWith({ sessionId: 'rs1', providerId: 'claude' })
+      expect(restartProgram).not.toHaveBeenCalled()
+      expect(useTabLinkStore.getState().links.rs1).toBe('restarting')
+      // The new start's first output: nothing says the update is applied.
+      act(() => { useTabLinkStore.getState().set('rs1', null) })
+      await settle()
+      expect(notice()?.text).not.toBe('Updated')
+      expect(notice()?.hint).not.toEqual(['Claude Code'])
+    })
+  }
+
+  it('Restart to Update on a tab that runs still says Updated once it restarted', async () => {
+    screen = WITH_NOTICE
+    renderWith(makeSession({ ptyExited: false }))
+    await restartFromWarning()
+    expect(restartProgram).toHaveBeenCalledWith('rs1')
+    act(() => { useTabLinkStore.getState().set('rs1', null) })
+    expect(notice()?.text).toBe('Updated')
+  })
+
+  it('restartProgramOnMachine itself: no door asked for an ended tab, the Restart handed the pick, and a refusal said', async () => {
+    const ask = vi.fn(async () => ({ ok: true as const, message: 'Restarting.' }))
+    const restart = vi.fn(() => true)
+    const r = await restartProgramOnMachine(makeSession({ ptyExited: true }), { ask, restart }, { pickConversation: true })
+    expect(ask).not.toHaveBeenCalled()
+    expect(restart).toHaveBeenCalledWith(expect.objectContaining({ id: 'rs1' }), { pickConversation: true })
+    expect(r.ok).toBe(true)
+    const refused = await restartProgramOnMachine(makeSession({ neverStarted: true }), { ask, restart: () => false })
+    expect(refused).toEqual({ ok: false, message: 'The tab could not be restarted now.' })
+  })
+})

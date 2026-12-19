@@ -301,6 +301,37 @@ describe('the times', () => {
     expect(st().held.s1).toBeUndefined()
   })
 
+  // 2.1.3-beta.40 (issue 805, review NIT 5): a notice raised on the session's
+  // run alone ("created at/session generation") is the tab's Disconnected, which a
+  // partner terminal's restart does not end: the tab is still Disconnected.
+  // A notice raised on the whole run (every other) still goes with a partner's.
+  it('a notice raised on the session\'s run alone outlasts a partner\'s restart and goes with a restart of the session', () => {
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, sessionGeneration: 1 }] } as never) })
+    render()
+    act(() => { st().notify('s1', { text: 'Disconnected', tone: 'error', icon: 'off', ms: null, run: '1/1' }) })
+    expect(isOpen()).toBe(true)
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, sessionGeneration: 1, partnerGeneration: 1 }] } as never) })
+    expect(isOpen()).toBe(true)
+    expect(st().notices.s1).toBeDefined()
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, sessionGeneration: 1, partnerGeneration: 1, herePartnerGeneration: 2 }] } as never) })
+    expect(isOpen()).toBe(true)
+    expect(st().notices.s1).toBeDefined()
+    // A restart of the session itself ends it; its generation 10 only starts with the run's 1 ("1/10/0" against "1/1"), and is not the run.
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, sessionGeneration: 10 }] } as never) })
+    expect(isOpen()).toBe(false)
+    expect(st().notices.s1).toBeUndefined()
+  })
+
+  it('a notice raised on the whole run goes with a partner\'s restart, as it did', () => {
+    render()
+    const run = tabRunStamp(S.sessions[0] as never)
+    act(() => { st().notify('s1', { text: 'Update failed', tone: 'error', ms: null, run }) })
+    expect(isOpen()).toBe(true)
+    act(() => { useSessionStore.setState({ sessions: [{ id: 's1', createdAt: 1, partnerGeneration: 1 }] } as never) })
+    expect(isOpen()).toBe(false)
+    expect(st().notices.s1).toBeUndefined()
+  })
+
   // Second recheck MINOR 2: App keeps the sessions column, and the tab's
   // toast in it, mounted with display: none while a page is shown
   // (TabOnScreen). Mutant: seen() whatever TabOnScreen says, so a start note

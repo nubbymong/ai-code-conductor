@@ -388,7 +388,7 @@ function sameHelperAccount(earlier: HelperAccount | undefined, email: string | u
 /** The tab's run is over: its account and usage source go, and its session
  *  on the account with them. `runsOn`: its holder runs on (a session kept
  *  until it is ended, only let go of: its link stayed down, or another
- *  connection took it), so a Restart attaches to it again and the account
+ *  connection took it), so its Reconnect attaches to it again and the account
  *  its launch was on stays kept; else its holder ended, no attach can
  *  follow, and the launch is not kept. */
 export function endHelperAccount(appPtyId: string, runsOn = false): void {

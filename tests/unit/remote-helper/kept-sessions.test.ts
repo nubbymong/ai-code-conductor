@@ -370,7 +370,10 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     let out = ''
     pty.onData((d) => { out += d })
     await until('the note', () => out.includes('could not start through the session helper'))
-    expect(out).toContain('Press Check on the Machines page, then Restart')
+    // Reconnect is the one live control of a tab whose link is off, and a Reconnect that finds the machine
+    // still down ends here: the notice names it, never a Restart that is held back (issue 805, review MAJOR 1).
+    expect(out).toContain('. Press Check on the Machines page, then Reconnect; a session it keeps there is listed on that page, with End.]')
+    expect(out).not.toContain('then Restart')
     expect(out).not.toContain('usual SSH path')
     forgetRemoteHelperTab(id)
   })
@@ -403,7 +406,9 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     holder.attached!.close()
     await until('given up', () => exit !== null)
     // The tab says, before its exit, that its session runs on and how to reach it.
-    expect(shownAtExit).toContain('[This tab is no longer attached to its session on pi.lan (the link stayed down, or another tab took it). The session runs on there, kept by the session helper: Restart attaches to it again, and the Machines page lists it, with End.]')
+    // Reconnect is the re-attach (Restart session v2: Restart ends the CLI on the machine), so the line names it, never Restart (issue 805).
+    expect(shownAtExit).toContain('[This tab is no longer attached to its session on pi.lan (the link stayed down, or another tab took it). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]')
+    expect(shownAtExit).not.toContain('Restart attaches')
     // Time for any end it might send over the link that is back.
     await until('the link back', () => bridges >= 5, 3000).catch(() => { /* no try made: no end either */ })
     await new Promise((r) => setTimeout(r, 100))

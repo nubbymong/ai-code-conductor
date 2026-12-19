@@ -45,7 +45,7 @@ import { restartSessionNow } from '../hooks/useRestartSession'
 import { killSessionPty } from '../ptyTracker'
 import { reportSshEndResult } from '../stores/sshEndNoticeStore'
 import { readSshEndRemoteResult } from '../../shared/ssh-end-result'
-import { restartProgramOnMachine } from './remoteProgramRestart'
+import { restartProgramOnMachine, type RestartOnMachineResult } from './remoteProgramRestart'
 import { tabRunStamp } from '../components/TabToast'
 import { RESTART_WORDS, isFarKind, tellWords, updatingWords, type RestartTabKind, type WaitingUpdate } from './restartControl'
 import { NEVER_INSTALLS, UPDATE_FAILURE_WORDS, type ProgramUpdateRequest, type ProgramUpdateResult } from '../../shared/program-update'
@@ -94,7 +94,7 @@ export interface RestartRunDeps {
   /** Ends the tab's tmux session on its machine; true once that has
    *  finished. */
   endTmux: (sessionId: string) => Promise<boolean>
-  restartOnMachine: (session: Session, pick: boolean) => Promise<RemoteActionResult>
+  restartOnMachine: (session: Session, pick: boolean) => Promise<RestartOnMachineResult>
   endFirst: (sessionId: string) => void
   markRestarting: (sessionId: string) => void
   /** Reads the added machines again (main checked the machine once an
@@ -179,21 +179,25 @@ export const defaultRestartDeps: RestartRunDeps = {
   openWarning: (sessionId, how) => useRestartFlowStore.getState().openWarning(sessionId, how),
 }
 
-/** The restart alone, by the tab's kind: true when it went. A refusal is
- *  said in the tab's toast, and nothing changed. */
-async function restartNow(input: RestartRunInput, d: RestartRunDeps): Promise<boolean> {
+/** The restart alone, by the tab's kind: `went` is true when it went. A
+ *  refusal is said in the tab's toast, and nothing changed. `plain`: a far
+ *  tab that was not running was started again plainly (2.1.3-beta.40, issue
+ *  805, lib/remoteProgramRestart.ts), which ends no CLI on its machine, so
+ *  its start may attach to the one kept there, with no update. */
+async function restartNow(input: RestartRunInput, d: RestartRunDeps): Promise<{ went: boolean; plain: boolean }> {
+  const refused = { went: false, plain: false }
   const session = d.session(input.sessionId)
-  if (!session) return false
+  if (!session) return refused
   const pick = input.pick === true
   if (input.kind === 'remote') {
-    let r: RemoteActionResult
+    let r: RestartOnMachineResult
     try { r = await d.restartOnMachine(session, pick) } catch (err) { r = { ok: false, message: (err as Error).message } }
     if (!r.ok) {
       d.notify(input.sessionId, { text: RESTART_WORDS.notRestarted, tone: 'error', title: r.message, copy: r.message, ms: null, origin: RESTART_ORIGIN, ...(input.machine ? { where: input.machine } : {}) })
-      return false
+      return refused
     }
     d.markRestarting(input.sessionId)
-    return true
+    return { went: true, plain: r.plain === true }
   }
   // The tmux session there ends first, and the restart waits until it has:
   // a late end would kill the new run, or remove the files it just pushed.
@@ -207,18 +211,18 @@ async function restartNow(input: RestartRunInput, d: RestartRunDeps): Promise<bo
     // nothing starts again (a start would bring the closed tab back), and
     // nothing is said (there is no tab to say it on).
     live = d.session(input.sessionId)
-    if (!live) return false
+    if (!live) return refused
     if (!ended) {
       d.notify(input.sessionId, { text: RESTART_WORDS.notRestarted, tone: 'error', ms: 5000, origin: RESTART_ORIGIN, ...(input.machine ? { where: input.machine } : {}) })
-      return false
+      return refused
     }
   }
   if (!d.restartHere(live, pick)) {
     d.notify(input.sessionId, { text: RESTART_WORDS.notRestarted, tone: 'error', ms: 5000, origin: RESTART_ORIGIN })
-    return false
+    return refused
   }
   d.markRestarting(input.sessionId)
-  return true
+  return { went: true, plain: false }
 }
 
 /**
@@ -289,9 +293,12 @@ export async function runRestart(input: RestartRunInput, d: RestartRunDeps = def
       try { await d.refreshMachines() } catch { /* the next read brings it */ }
     }
   }
-  const went = await restartNow(input, d)
+  const { went, plain } = await restartNow(input, d)
   if (!went) return false
-  if (update) {
+  // 2.1.3-beta.40 (issue 805): a plain restart of a far tab that was not running ended no CLI on
+  // its machine, so its start may attach to the one still kept there, which the update did not
+  // reach: the update is installed, but nothing says it is applied.
+  if (update && !plain) {
     d.whenRestarted(id, () => {
       // The mockup's Updated names the version, and no machine.
       d.notify(id, { text: RESTART_WORDS.updated, hint: [version ? `${update.name} ${version}` : update.name], tone: 'ok', ms: UPDATED_MS, origin: RESTART_ORIGIN })

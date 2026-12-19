@@ -379,7 +379,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
     if (!useTabLinkStore.getState().links[sessionId]) return
     // 2.1.3-beta.34 (Restart session v2): Disconnected's Reconnect, on a tab
     // this computer's session helper holds, is the one control that takes a
-    // press while the link is off (HeldReconnect).
+    // press while the link is off (HeldReconnect); so is a far tab's once its
+    // re-attach gave up (2.1.3-beta.40, RemoteReconnect, utils/keptLink.ts).
     if ((e.target as Element | null)?.closest?.('[data-held-reconnect="live"]')) return
     e.preventDefault()
     e.stopPropagation()
