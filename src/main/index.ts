@@ -418,6 +418,7 @@ function registerMainWindowIpc(): void {
   // Graceful shutdown - exit all Claude sessions cleanly
   // The window is hidden first, so the up-to-5 s wait for CLIs that do not end is not spent at a window the user closed (close-sessions.ts, issue 801).
   ipcMain.handle('session:gracefulExit', async () => endSessionsForClose({
+    closeRequest: () => closeCoordinator.closeRequest(),
     hideWindow: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide() },
     showWindow: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show() },
     gracefulExitAll: () => gracefulExitAllPty(SESSION_CAP_MS),

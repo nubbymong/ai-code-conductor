@@ -11,6 +11,9 @@
  * the cap still ends whatever is left, and nothing is left running: a user no longer waits at a window
  * they have already closed.
  *
+ * Only for a close the app itself has asked the window about and waits for (window-close-coordinator.ts closeRequest: the X, a quit), and once for each: a
+ * call of the channel with none outstanding, or after that close's window was given back, ends the sessions and hides nothing.
+ *
  * Two guards keep that safe:
  *   - The window is given back GIVE_BACK_MS after the sessions have ended if the renderer has not allowed the
  *     close by then (a hung page: it can never answer, and a hidden window with no taskbar button would be an
@@ -19,7 +22,8 @@
  *     GIVE_BACK_MS, and the end of the wait only moves it earlier: a wait that never settles (a forced kill
  *     that threw while a CLI never ended) gives the window back all the same. A second session:gracefulExit
  *     call while a close is under way keeps the first hide's deadline too: a later call may only move it
- *     earlier, so a page that keeps calling the channel cannot keep the window hidden.
+ *     earlier, and once the window was given back no call hides it again for that close, so a page that keeps
+ *     calling the channel cannot keep the window hidden.
  *   - A launch during the wait is not lost: while the window is hidden for a close, focusExistingWindow
  *     (second-instance.ts) asks for a relaunch instead of focusing a window that is closing. The ask is a
  *     flag (`askRelaunch`): Electron cannot take app.relaunch() back once it is called, so index.ts calls it
@@ -39,6 +43,8 @@ export const GIVE_BACK_MS = 5_000
 export const SESSION_CAP_MS = 5_000
 
 export interface EndSessionsDeps {
+  /** The close the app waits for an answer to (window-close-coordinator.ts closeRequest), or null: what the window may be hidden for. */
+  closeRequest: () => number | null
   /** Take the window off the screen; never throws for a window that is gone (index.ts guards isDestroyed). */
   hideWindow: () => void
   /** Bring it back. */
@@ -48,6 +54,9 @@ export interface EndSessionsDeps {
 }
 
 let hidden = false
+/** The close the window was last hidden for, and the one it was last given back from: that one hides it no more. */
+let hiddenFor: number | null = null
+let givenBack: number | null = null
 let giveBack: NodeJS.Timeout | null = null
 /** When the armed give-back fires (ms since the epoch); null with no give-back armed. */
 let giveBackAt: number | null = null
@@ -117,9 +126,13 @@ export function relaunchOptions(env: Readonly<Record<string, string | undefined>
 
 /**
  * Hide the window, then end the sessions; answers true once they have ended (the renderer's close then goes on). A failed wait is passed on: the
- * renderer's catch allows the close all the same, and the give-back below stays armed.
+ * renderer's catch allows the close all the same, and the give-back below stays armed. With no close outstanding, or one whose window was given back,
+ * the sessions are ended and the window stays.
  */
 export async function endSessionsForClose(deps: EndSessionsDeps): Promise<true> {
+  const request = deps.closeRequest()
+  if (request === null || request === givenBack) { await deps.gracefulExitAll(); return true }
+  hiddenFor = request
   hidden = true
   const mine = epoch
   const hiddenAt = Date.now()
@@ -150,6 +163,7 @@ function armGiveBack(deps: EndSessionsDeps, ms: number): void {
     giveBack = null
     giveBackAt = null
     hidden = false
+    givenBack = hiddenFor
     relaunch = false
     try { deps.showWindow() } catch { /* the window went in the meantime: the close was allowed */ }
   }, ms)

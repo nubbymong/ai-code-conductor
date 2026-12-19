@@ -25,12 +25,16 @@ function gate() {
   return { wait, open, fail }
 }
 
+/** The close the app has asked its window about and waits for (window-close-coordinator.ts): the first one, in every test that does not say otherwise. */
+const closeRequest = (): number | null => 1
+
 describe('endSessionsForClose', () => {
   it('hides the window before the session wait starts, and answers only after the wait', async () => {
     const order: string[] = []
     const g = gate()
     const answered = vi.fn()
     const p = mod.endSessionsForClose({
+      closeRequest,
       hideWindow: () => { order.push('hide') },
       showWindow: () => { order.push('show') },
       gracefulExitAll: async () => { order.push('wait starts'); await g.wait; order.push('wait ends') },
@@ -47,14 +51,14 @@ describe('endSessionsForClose', () => {
 
   it('still ends the sessions when the window cannot be hidden (it is gone already)', async () => {
     const wait = vi.fn(async () => {})
-    await expect(mod.endSessionsForClose({ hideWindow: () => { throw new Error('Object has been destroyed') }, showWindow: () => {}, gracefulExitAll: wait })).resolves.toBe(true)
+    await expect(mod.endSessionsForClose({ closeRequest, hideWindow: () => { throw new Error('Object has been destroyed') }, showWindow: () => {}, gracefulExitAll: wait })).resolves.toBe(true)
     expect(wait).toHaveBeenCalledTimes(1)
   })
 
   it('passes a failed session wait on to the renderer (its catch allows the close), and the window is still given back', async () => {
     vi.useFakeTimers()
     const show = vi.fn()
-    const failed = mod.endSessionsForClose({ hideWindow: () => {}, showWindow: show, gracefulExitAll: async () => { throw new Error('pty gone') } })
+    const failed = mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: show, gracefulExitAll: async () => { throw new Error('pty gone') } })
     await expect(failed).rejects.toThrow('pty gone')
     await vi.advanceTimersByTimeAsync(mod.GIVE_BACK_MS)
     expect(show).toHaveBeenCalledTimes(1)
@@ -63,7 +67,7 @@ describe('endSessionsForClose', () => {
   it('gives the window back when the renderer has not allowed the close GIVE_BACK_MS after the sessions ended (a hung page would otherwise leave an app nobody can see), and not before', async () => {
     vi.useFakeTimers()
     const show = vi.fn()
-    const p = mod.endSessionsForClose({ hideWindow: () => {}, showWindow: show, gracefulExitAll: () => new Promise<void>((r) => setTimeout(r, 4_000)) })
+    const p = mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: show, gracefulExitAll: () => new Promise<void>((r) => setTimeout(r, 4_000)) })
     await vi.advanceTimersByTimeAsync(4_000)
     await p
     // The clock starts when the sessions have ended, not when the close began.
@@ -87,7 +91,7 @@ describe('endSessionsForClose', () => {
       return t
     }) as unknown as typeof setTimeout
     try {
-      await mod.endSessionsForClose({ hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: async () => {} })
+      await mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: async () => {} })
     } finally { globalThis.setTimeout = made }
     expect(armed, 'the bound at the hide, then the one the end of the wait sets').toBe(2)
     expect(unref).toHaveBeenCalledTimes(armed)
@@ -98,7 +102,7 @@ describe('windowHiddenForClose', () => {
   it('is false until a close hides the window, true from then, and false again once a new window is made', async () => {
     expect(mod.windowHiddenForClose()).toBe(false)
     const g = gate()
-    const p = mod.endSessionsForClose({ hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: () => g.wait })
+    const p = mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: () => g.wait })
     await Promise.resolve()
     expect(mod.windowHiddenForClose(), 'during the wait').toBe(true)
     g.open()
@@ -110,7 +114,7 @@ describe('windowHiddenForClose', () => {
 
   it('is true from the hide on, also when hiding throws: the close is under way either way', async () => {
     const g = gate()
-    const p = mod.endSessionsForClose({ hideWindow: () => { throw new Error('gone') }, showWindow: () => {}, gracefulExitAll: () => g.wait })
+    const p = mod.endSessionsForClose({ closeRequest, hideWindow: () => { throw new Error('gone') }, showWindow: () => {}, gracefulExitAll: () => g.wait })
     await Promise.resolve()
     expect(mod.windowHiddenForClose()).toBe(true)
     g.open()
@@ -119,7 +123,7 @@ describe('windowHiddenForClose', () => {
 
   it('is false again when the window was given back: a user who can see it is not in a close', async () => {
     vi.useFakeTimers()
-    await mod.endSessionsForClose({ hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: async () => {} })
+    await mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: async () => {} })
     expect(mod.windowHiddenForClose()).toBe(true)
     await vi.advanceTimersByTimeAsync(mod.GIVE_BACK_MS)
     expect(mod.windowHiddenForClose()).toBe(false)
@@ -130,7 +134,7 @@ describe('a window made while the give-back is armed', () => {
   it('is not shown by it, and is not hidden-for-close (the macOS dock reopen after the red button)', async () => {
     vi.useFakeTimers()
     const show = vi.fn()
-    await mod.endSessionsForClose({ hideWindow: () => {}, showWindow: show, gracefulExitAll: async () => {} })
+    await mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: show, gracefulExitAll: async () => {} })
     mod.windowMade()
     await vi.advanceTimersByTimeAsync(mod.GIVE_BACK_MS * 2)
     expect(show).not.toHaveBeenCalled()
@@ -140,7 +144,7 @@ describe('a window made while the give-back is armed', () => {
   it('a second close re-arms one give-back, not two', async () => {
     vi.useFakeTimers()
     const show = vi.fn()
-    const deps = { hideWindow: () => {}, showWindow: show, gracefulExitAll: async () => {} }
+    const deps = { closeRequest, hideWindow: () => {}, showWindow: show, gracefulExitAll: async () => {} }
     await mod.endSessionsForClose(deps)
     await mod.endSessionsForClose(deps)
     await vi.advanceTimersByTimeAsync(mod.GIVE_BACK_MS * 2)
@@ -153,7 +157,7 @@ describe('a second session:gracefulExit call while a close is under way (check o
   // keeps calling the channel must not keep the window hidden while the app holds the single-instance lock). A second call used to arm a
   // fresh bound from ITS hide, so each call pushed the give-back later. It keeps the first hide's deadline now; a later call may only
   // move it earlier. Mutation to prove these can fail: let armGiveBack always replace the timer.
-  const hung = (show: () => void) => ({ hideWindow: () => {}, showWindow: show, gracefulExitAll: () => new Promise<void>(() => {}) })
+  const hung = (show: () => void) => ({ closeRequest, hideWindow: () => {}, showWindow: show, gracefulExitAll: () => new Promise<void>(() => {}) })
 
   it('keeps the first hide\'s deadline: a call 3 s in does not move the give-back past SESSION_CAP_MS + GIVE_BACK_MS after the first hide', async () => {
     vi.useFakeTimers()
@@ -184,7 +188,7 @@ describe('a second session:gracefulExit call while a close is under way (check o
     const show = vi.fn()
     void mod.endSessionsForClose(hung(show))
     await vi.advanceTimersByTimeAsync(3_000)
-    void mod.endSessionsForClose({ hideWindow: () => {}, showWindow: show, gracefulExitAll: async () => {} })
+    void mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: show, gracefulExitAll: async () => {} })
     await vi.advanceTimersByTimeAsync(mod.GIVE_BACK_MS - 1)
     expect(show).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
@@ -198,19 +202,20 @@ describe('a second session:gracefulExit call while a close is under way (check o
     const show = vi.fn()
     void mod.endSessionsForClose(hung(show))
     await vi.advanceTimersByTimeAsync(8_000)
-    void mod.endSessionsForClose({ hideWindow: () => {}, showWindow: show, gracefulExitAll: async () => {} })
+    void mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: show, gracefulExitAll: async () => {} })
     // 8 s + GIVE_BACK_MS would be 13 s; the first deadline is 10 s.
     await vi.advanceTimersByTimeAsync(2_000)
     expect(show).toHaveBeenCalledTimes(1)
   })
 
-  it('a call after the window was given back is a new close with its own deadline', async () => {
+  it('a close asked for anew after the window was given back hides it again, with its own deadline', async () => {
     vi.useFakeTimers()
     const show = vi.fn()
     void mod.endSessionsForClose(hung(show))
     await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS)
     expect(show).toHaveBeenCalledTimes(1)
-    void mod.endSessionsForClose(hung(show))
+    void mod.endSessionsForClose({ ...hung(show), closeRequest: () => 2 })
+    expect(mod.windowHiddenForClose()).toBe(true)
     await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS - 1)
     expect(show).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1)
@@ -230,13 +235,52 @@ describe('a second session:gracefulExit call while a close is under way (check o
   })
 })
 
+describe('the window is hidden only for a close the app has asked it about, and once for each', () => {
+  const call = (request: number | null, hide: () => void, show: () => void, wait = vi.fn(async () => {})) =>
+    mod.endSessionsForClose({ closeRequest: () => request, hideWindow: hide, showWindow: show, gracefulExitAll: wait })
+
+  it('a call with no close outstanding ends the sessions and hides nothing, so nothing is given back either', async () => {
+    vi.useFakeTimers()
+    const hide = vi.fn()
+    const show = vi.fn()
+    const wait = vi.fn(async () => {})
+    await expect(call(null, hide, show, wait)).resolves.toBe(true)
+    expect(wait).toHaveBeenCalledTimes(1)
+    expect(hide).not.toHaveBeenCalled()
+    expect(mod.windowHiddenForClose(), 'a second launch focuses the window, as at any other time').toBe(false)
+    await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS * 2)
+    expect(show).not.toHaveBeenCalled()
+  })
+
+  it('a page that keeps calling after the give-back does not hide it again, however often', async () => {
+    vi.useFakeTimers()
+    const hide = vi.fn()
+    const show = vi.fn()
+    const wait = vi.fn(() => new Promise<void>(() => {}))
+    void call(1, hide, show, wait as never)
+    await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS)
+    expect([hide.mock.calls.length, show.mock.calls.length]).toEqual([1, 1])
+    for (let i = 0; i < 5; i++) {
+      void call(1, hide, show, wait as never)
+      expect(mod.windowHiddenForClose()).toBe(false)
+      await vi.advanceTimersByTimeAsync(10_000)
+    }
+    expect([hide.mock.calls.length, show.mock.calls.length]).toEqual([1, 1])
+    expect(wait, 'each call still ends the sessions').toHaveBeenCalledTimes(6)
+  })
+
+  it('a failed wait is passed on there too', async () => {
+    await expect(call(null, vi.fn(), vi.fn(), vi.fn(async () => { throw new Error('pty gone') }))).rejects.toThrow('pty gone')
+  })
+})
+
 describe('the give-back never depends on the session wait settling', () => {
   // gracefulExitPty's forced-kill timeout calls killPty() and unbindLaunchFiles() before it resolves; if either throws while a CLI never ends, the wait
   // never settles. The window must still come back: an app nobody can see, holding the single-instance lock, is the worst outcome of this change.
   it('gives the window back SESSION_CAP_MS + GIVE_BACK_MS after the hide when the wait never settles, and not before', async () => {
     vi.useFakeTimers()
     const show = vi.fn()
-    void mod.endSessionsForClose({ hideWindow: () => {}, showWindow: show, gracefulExitAll: () => new Promise<void>(() => {}) })
+    void mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: show, gracefulExitAll: () => new Promise<void>(() => {}) })
     await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS - 1)
     expect(show).not.toHaveBeenCalled()
     expect(mod.windowHiddenForClose()).toBe(true)
@@ -249,7 +293,7 @@ describe('the give-back never depends on the session wait settling', () => {
     vi.useFakeTimers()
     const show = vi.fn()
     const late = 3_000
-    const p = mod.endSessionsForClose({ hideWindow: () => {}, showWindow: show, gracefulExitAll: () => new Promise<void>((r) => setTimeout(r, mod.SESSION_CAP_MS + late)) })
+    const p = mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: show, gracefulExitAll: () => new Promise<void>((r) => setTimeout(r, mod.SESSION_CAP_MS + late)) })
     await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + late)
     await p
     await vi.advanceTimersByTimeAsync(mod.GIVE_BACK_MS - late - 1)
@@ -261,7 +305,7 @@ describe('the give-back never depends on the session wait settling', () => {
   it('a window made while the wait runs is not shown by the bound the hide armed', async () => {
     vi.useFakeTimers()
     const show = vi.fn()
-    void mod.endSessionsForClose({ hideWindow: () => {}, showWindow: show, gracefulExitAll: () => new Promise<void>(() => {}) })
+    void mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: show, gracefulExitAll: () => new Promise<void>(() => {}) })
     mod.windowMade()
     await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS * 2)
     expect(show).not.toHaveBeenCalled()
@@ -278,7 +322,7 @@ describe('the give-back never depends on the session wait settling', () => {
       return t
     }) as unknown as typeof setTimeout
     try {
-      void mod.endSessionsForClose({ hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: () => new Promise<void>(() => {}) })
+      void mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: () => new Promise<void>(() => {}) })
     } finally { globalThis.setTimeout = made }
     expect(unref).toHaveBeenCalledTimes(1)
   })
@@ -289,7 +333,7 @@ describe('a relaunch a second launch asked is the app\'s to take back', () => {
   it('is not wanted until asked, is wanted once asked (any number of times), and is dropped when the window is given back', async () => {
     vi.useFakeTimers()
     expect(mod.relaunchWanted()).toBe(false)
-    await mod.endSessionsForClose({ hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: async () => {} })
+    await mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: async () => {} })
     mod.askRelaunch()
     mod.askRelaunch()
     expect(mod.relaunchWanted()).toBe(true)
@@ -299,18 +343,18 @@ describe('a relaunch a second launch asked is the app\'s to take back', () => {
 
   it('is dropped when a window is made (the macOS dock reopen), and can be asked again for a later close', async () => {
     vi.useFakeTimers()
-    await mod.endSessionsForClose({ hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: async () => {} })
+    await mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: async () => {} })
     mod.askRelaunch()
     mod.windowMade()
     expect(mod.relaunchWanted()).toBe(false)
-    await mod.endSessionsForClose({ hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: async () => {} })
+    await mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: async () => {} })
     mod.askRelaunch()
     expect(mod.relaunchWanted()).toBe(true)
   })
 
   it('is dropped when the bound gives the window back with the wait never settled', async () => {
     vi.useFakeTimers()
-    void mod.endSessionsForClose({ hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: () => new Promise<void>(() => {}) })
+    void mod.endSessionsForClose({ closeRequest, hideWindow: () => {}, showWindow: () => {}, gracefulExitAll: () => new Promise<void>(() => {}) })
     mod.askRelaunch()
     await vi.advanceTimersByTimeAsync(mod.SESSION_CAP_MS + mod.GIVE_BACK_MS)
     expect(mod.relaunchWanted()).toBe(false)
@@ -376,6 +420,7 @@ describe("index.ts hands the handler's body to endSessionsForClose, and a new wi
     expect(at, 'the handler').toBeGreaterThan(0)
     const body = src.slice(at, src.indexOf('registerCliHandlers()', at))
     expect(body).toContain('endSessionsForClose(')
+    expect(body, 'hidden only for a close the coordinator has outstanding').toContain('closeRequest: () => closeCoordinator.closeRequest()')
     expect(body).toMatch(/hideWindow: \(\) => \{[^}]*mainWindow[^}]*\.hide\(\)/)
     expect(body).toMatch(/showWindow: \(\) => \{[^}]*isDestroyed\(\)[^}]*\.show\(\)/)
     expect(body).toContain('gracefulExitAllPty(SESSION_CAP_MS)')
