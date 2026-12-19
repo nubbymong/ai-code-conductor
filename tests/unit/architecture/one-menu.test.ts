@@ -27,7 +27,7 @@
 // rules exist to refuse, and the scan must refuse it.
 import { describe, it, expect } from 'vitest'
 import { MENU_WORDS, asks } from '../../../src/renderer/components/ui/menuWords'
-import { scanApp, scanSource, type Read } from './renderer-scan'
+import { menuFiles, scanRenderer, scanSource, type Read } from './renderer-scan'
 import { CONTEXT, MOUNTS, MOVED, PART, RETIRED, TRIGGERS, WORD_FILES } from './menu-inventory'
 // The parser walk is renderer-scan.ts's and the inventory is menu-inventory.ts's
 // (2.1.3-beta.41, lane FMAP, which reads the same parse for the feature map):
@@ -163,7 +163,7 @@ describe('the scan refuses the menus it exists to refuse (its two mutant sources
 })
 
 describe('one menu: every right-click and "..." menu is the one part\'s', () => {
-  const app = scanApp(WORD_FILES)
+  const app = menuFiles(scanRenderer(), WORD_FILES)
 
   it('the scan reads the app (a broken scan cannot pass empty)', () => {
     expect(app.size).toBeGreaterThan(30)

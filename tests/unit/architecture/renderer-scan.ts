@@ -1,6 +1,25 @@
 // The renderer scan: ONE @babel/parser pass over every source file of
-// src/renderer. one-menu.test.ts reads the menu facts of it (roles, popups,
-// right-clicks, mounts, words). It reads text; nothing is started.
+// src/renderer, read by two tests. one-menu.test.ts reads the menu facts of it
+// (roles, popups, right-clicks, mounts, words); feature-map.test.ts reads the
+// sites (every button, field, switch, hover, status mark, right-click and drag
+// a user can see or touch), the test ids and each menu function's entries.
+// It reads text; nothing is started.
+//
+// A SITE is one intrinsic element a user can see or touch, or one mount of a
+// shared part (its insides are the part's own):
+//  - button, a[href], input (not hidden), select, textarea;
+//  - any intrinsic element with onClick, onDoubleClick, onContextMenu,
+//    draggable, onDragStart, onDrop, title, onMouseEnter, onPointerEnter,
+//    aria-checked or aria-pressed;
+//  - any intrinsic element with a role of button, link, tab, switch,
+//    checkbox, radio, slider, status, progressbar, meter, alert, alertdialog
+//    or dialog, or role img with a data-state;
+//  - a mount of ItemMenu, DotsButton, Cap, TabToast, Dialog, DismissButton,
+//    ToggleSwitch, MetricChip or IdentityChip.
+// Its ANCHOR is the test id the app already gives it: a literal, or the
+// literal start of a template (a prefix). A test id that comes from a prop
+// (loose) or no test id at all is an unanchored site: the map cannot hold it
+// until the layer that owns it gives it one.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { parse } from '@babel/parser'
@@ -101,6 +120,139 @@ function readMenus(program: N): Read {
   return read
 }
 
+// --- the sites, the test ids and the menu functions ----------------------------
+
+/** How a site is used, as its code shows it (the map's other two kinds, key and notice, are declared, never derived). */
+export type SiteKind = 'action' | 'choice' | 'input' | 'hover' | 'status' | 'context' | 'drag'
+/** A test id: a literal, or (prefix) the literal start of a template. */
+export interface Anchor { value: string; prefix: boolean }
+export interface Site {
+  file: string
+  line: number
+  tag: string
+  /** A mount of a shared part, not an intrinsic element. */
+  part: boolean
+  anchors: Anchor[]
+  /** A test id that is not a literal (a prop, a variable): the site is not anchored. */
+  loose: boolean
+  kinds: SiteKind[]
+}
+export interface MenuFn { name: string; line: number; entries: string[] }
+export interface FileScan { read: Read; sites: Site[]; testIds: Anchor[]; functions: MenuFn[] }
+
+/** The shared parts a site is one mount of, and the kinds a mount derives. */
+export const PARTS: Readonly<Record<string, readonly SiteKind[]>> = {
+  ItemMenu: [], DotsButton: ['action'], Cap: ['status'], TabToast: [], Dialog: [], DismissButton: ['action'], ToggleSwitch: ['choice'], MetricChip: ['status'], IdentityChip: ['status'],
+}
+const SITE_ATTRS = new Set(['onClick', 'onDoubleClick', 'onContextMenu', 'draggable', 'onDragStart', 'onDrop', 'title', 'onMouseEnter', 'onPointerEnter', 'aria-checked', 'aria-pressed'])
+const SITE_ROLES = new Set(['button', 'link', 'tab', 'switch', 'checkbox', 'radio', 'slider', 'status', 'progressbar', 'meter', 'alert', 'alertdialog', 'dialog'])
+const TEST_ID_ATTRS = new Set(['data-testid', 'testId'])
+
+/** The test ids a value can be: each literal, the start of each template with a hole in it; loose when some branch is neither. */
+function anchorsOf(value: N | null | undefined): { anchors: Anchor[]; loose: boolean } {
+  const out = { anchors: [] as Anchor[], loose: false }
+  const read = (n: N | null | undefined): void => {
+    if (!n) return
+    if (n.type === 'JSXExpressionContainer') return read(n.expression)
+    if (n.type === 'StringLiteral') out.anchors.push({ value: n.value, prefix: false })
+    else if (n.type === 'TemplateLiteral') {
+      const head: string = n.quasis[0].value.cooked ?? ''
+      if (n.expressions.length === 0) out.anchors.push({ value: head, prefix: false })
+      else if (head !== '') out.anchors.push({ value: head, prefix: true })
+      else out.loose = true
+    } else if (n.type === 'ConditionalExpression') { read(n.consequent); read(n.alternate) }
+    else if (n.type === 'LogicalExpression') { read(n.left); read(n.right) }
+    else if (n.type === 'TSAsExpression' || n.type === 'TSNonNullExpression' || n.type === 'ParenthesizedExpression') read(n.expression)
+    else if (n.type === 'NullLiteral' || (n.type === 'Identifier' && n.name === 'undefined') || n.type === 'BooleanLiteral') return
+    else out.loose = true
+  }
+  read(value)
+  return out
+}
+
+/** The kinds an intrinsic element's props and role derive. */
+function kindsOf(tag: string, attrs: Map<string, N | null>): SiteKind[] {
+  const kinds = new Set<SiteKind>()
+  const role = stringsOf(attrs.get('role') ?? null)[0]
+  const type = stringsOf(attrs.get('type') ?? null)[0]
+  if (tag === 'button' || (tag === 'a' && attrs.has('href')) || attrs.has('onClick') || attrs.has('onDoubleClick') || role === 'button' || role === 'link' || role === 'tab') kinds.add('action')
+  if (tag === 'select' || role === 'switch' || role === 'checkbox' || role === 'radio' || role === 'slider' || attrs.has('aria-checked') || attrs.has('aria-pressed')) kinds.add('choice')
+  if (tag === 'input' && type !== 'checkbox' && type !== 'radio' && type !== 'range' && type !== 'button' && type !== 'submit') kinds.add('input')
+  if (tag === 'input' && (type === 'checkbox' || type === 'radio' || type === 'range')) kinds.add('choice')
+  if (tag === 'textarea') kinds.add('input')
+  if (attrs.has('title') || attrs.has('onMouseEnter') || attrs.has('onPointerEnter')) kinds.add('hover')
+  if (role === 'status' || role === 'progressbar' || role === 'meter' || (role === 'img' && attrs.has('data-state'))) kinds.add('status')
+  if (attrs.has('onContextMenu')) kinds.add('context')
+  if (attrs.has('draggable') || attrs.has('onDragStart') || attrs.has('onDrop')) kinds.add('drag')
+  // A checkbox, switch or radio is a choice first: its press is the flip.
+  if (kinds.has('choice')) kinds.delete('action')
+  return [...kinds]
+}
+
+function siteOf(el: N, file: string): Site | null {
+  const name = el.name?.type === 'JSXIdentifier' ? (el.name.name as string) : null
+  if (!name) return null
+  const attrs = new Map<string, N | null>()
+  for (const a of el.attributes ?? []) if (a.type === 'JSXAttribute' && a.name?.type === 'JSXIdentifier') attrs.set(a.name.name, a.value ?? null)
+  let anchor: N | null | undefined
+  for (const k of TEST_ID_ATTRS) if (attrs.has(k)) anchor = attrs.get(k)
+  const found = anchorsOf(anchor)
+  const line = el.loc?.start.line ?? 0
+  if (Object.prototype.hasOwnProperty.call(PARTS, name)) {
+    return { file, line, tag: name, part: true, ...found, loose: found.loose || (anchor === undefined), kinds: [...PARTS[name]] }
+  }
+  if (!/^[a-z]/.test(name)) return null
+  const role = stringsOf(attrs.get('role') ?? null)[0]
+  const type = stringsOf(attrs.get('type') ?? null)[0]
+  const isSite =
+    name === 'button' || name === 'select' || name === 'textarea' || (name === 'input' && type !== 'hidden') || (name === 'a' && attrs.has('href')) ||
+    [...attrs.keys()].some((k) => SITE_ATTRS.has(k)) ||
+    (role !== undefined && SITE_ROLES.has(role)) || (role === 'img' && attrs.has('data-state'))
+  if (!isSite) return null
+  return { file, line, tag: name, part: false, ...found, loose: found.loose || (anchor === undefined), kinds: kindsOf(name, attrs) }
+}
+
+/** The ids of the items one menu function writes: each literal id of an entry object that has a label and is not a rule, a group name or a block; '*' for an id the data decides. */
+function entriesOf(fn: N): string[] {
+  const ids: string[] = []
+  walk(fn.body ?? fn, (n) => {
+    if (n.type !== 'ObjectExpression') return
+    const props = new Map<string, N>()
+    for (const p of n.properties) if (p.type === 'ObjectProperty') { const k = keyName(p.key); if (k) props.set(k, p.value) }
+    const id = props.get('id')
+    if (!id || !props.has('label')) return
+    const kind = stringsOf(props.get('kind'))[0]
+    if (kind !== undefined && kind !== 'item') return
+    ids.push(id.type === 'StringLiteral' ? id.value : '*')
+  })
+  return ids
+}
+
+/** The functions that name the part's entry types as their return type, with the entries each writes. */
+function menuFunctions(program: N): MenuFn[] {
+  const out: MenuFn[] = []
+  walk(program, (n) => {
+    if (n.type === 'FunctionDeclaration' && n.id && namesEntryType(n.returnType)) out.push({ name: n.id.name, line: n.loc?.start.line ?? 0, entries: entriesOf(n) })
+    else if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init && (n.init.type === 'ArrowFunctionExpression' || n.init.type === 'FunctionExpression') && namesEntryType(n.init.returnType)) {
+      out.push({ name: n.id.name, line: n.loc?.start.line ?? 0, entries: entriesOf(n.init) })
+    }
+  })
+  return out
+}
+
+/** Every test id a file writes: a data-testid or testId attribute, or a testId key of an object. */
+function testIdsOf(program: N): Anchor[] {
+  const out: Anchor[] = []
+  walk(program, (n, parent) => {
+    if (n.type === 'JSXAttribute' && n.name?.type === 'JSXIdentifier' && TEST_ID_ATTRS.has(n.name.name)) out.push(...anchorsOf(n.value).anchors)
+    else if (n.type === 'ObjectProperty' && parent?.type === 'ObjectExpression') {
+      const k = keyName(n.key)
+      if (k && TEST_ID_ATTRS.has(k)) out.push(...anchorsOf(n.value).anchors)
+    }
+  })
+  return out
+}
+
 export function parseSource(code: string, file: string): N {
   const plugins: Array<'typescript' | 'jsx'> = file.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript']
   const parsed = parse(code, { sourceType: 'module', plugins, errorRecovery: true }) as unknown as { program: N; errors?: Array<{ message?: string }> }
@@ -108,9 +260,21 @@ export function parseSource(code: string, file: string): N {
   return parsed.program
 }
 
+/** Everything one source file holds, from one parse. */
+export function scanFile(code: string, file: string): FileScan {
+  const program = parseSource(code, file)
+  const sites: Site[] = []
+  walk(program, (n) => {
+    if (n.type !== 'JSXOpeningElement') return
+    const site = siteOf(n, file)
+    if (site) sites.push(site)
+  })
+  return { read: readMenus(program), sites, testIds: testIdsOf(program), functions: menuFunctions(program) }
+}
+
 /** What one source file holds of menus: each by its line. */
 export function scanSource(code: string, file: string): Read {
-  return readMenus(parseSource(code, file))
+  return scanFile(code, file).read
 }
 
 export function sourceFiles(dir: string): string[] {
@@ -123,12 +287,21 @@ export function sourceFiles(dir: string): string[] {
   return out
 }
 
-/** Every renderer file that holds anything of a menu, by its path from the repo root. */
-export function scanApp(wordFiles: readonly string[]): Map<string, Read> {
-  const out = new Map<string, Read>()
+/** Every renderer file, by its path from the repo root, with all it holds. */
+export function scanRenderer(): Map<string, FileScan> {
+  const out = new Map<string, FileScan>()
   for (const full of sourceFiles(RENDERER)) {
     const file = relative(ROOT, full).split(sep).join('/')
-    const read = scanSource(readFileSync(full, 'utf8'), file)
+    out.set(file, scanFile(readFileSync(full, 'utf8'), file))
+  }
+  return out
+}
+
+/** The renderer files that hold anything of a menu (one-menu.test.ts reads these). */
+export function menuFiles(all: Map<string, FileScan>, wordFiles: readonly string[]): Map<string, Read> {
+  const out = new Map<string, Read>()
+  for (const [file, scan] of all) {
+    const read = scan.read
     if (read.roles.length + read.popups.length + read.contexts.length + read.mounts.length > 0 || read.draws || wordFiles.includes(file)) out.set(file, read)
   }
   return out
