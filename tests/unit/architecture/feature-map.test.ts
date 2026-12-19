@@ -358,6 +358,8 @@ const RULES = { shape, coverage, links, kinds, consistency }
 // --- the judge, on the real map ------------------------------------------------------------------
 
 const world = loadWorld()
+/** The real world as it was read, before any mutant ran: a mutant that reaches it shows as a difference. */
+const pristine = structuredClone(world)
 const clone = (w: World): World => structuredClone(w)
 /** The first element with this id, to change in a clone: the map's own types are readonly. */
 function find(w: World, id: string): any {
@@ -524,8 +526,8 @@ describe('the judge refuses its own mutants (each a map or a source a rule exist
     for (const piece of m.notSays ?? []) expect(said.includes(piece), `${m.rule} should not say "${piece}"; it said: ${JSON.stringify(found.slice(0, 4))}`).toBe(false)
   })
 
-  it('the real map is untouched by the mutants (each worked on a clone)', () => {
-    for (const rule of Object.values(RULES)) expect(rule(world)).toEqual(rule(world))
-    expect(shape(world)).toEqual([])
+  it('the real map is untouched by the mutants (each worked on a clone): every rule still holds on it, and it is what it was', () => {
+    for (const [name, rule] of Object.entries(RULES)) expect(rule(world), `rule ${name} on the real world after the mutants`).toEqual([])
+    expect(world).toEqual(pristine)
   })
 })
