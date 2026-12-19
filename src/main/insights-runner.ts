@@ -656,6 +656,7 @@ async function spawnClaudeInsights(home: string | null, runId: string, timeoutMs
         const reason = describeInsightsTimeout(commandSent, timeoutMs / 1000)
         logError(`[insights] PTY timed out: ${reason}`)
         logError(`[insights] Last output: ${redactTail(stripAnsiCodes(output), redactFailure).slice(-500)}`)
+        noteKilledOutside(proc) // cleanup() took it out of the running ones: a quit just after still waits for its end (QSTALL40)
         try { proc.kill() } catch { /* ignore */ }
         resolve({ code: 1, output: output + '\n' + reason })
       }
@@ -706,6 +707,7 @@ async function spawnClaudeInsights(home: string | null, runId: string, timeoutMs
                   logInfo('[insights] Force killing PTY after /exit timeout')
                   resolved = true
                   cleanup()
+                  noteKilledOutside(proc) // as at the time limit above (QSTALL40)
                   try { proc.kill() } catch { /* ignore */ }
                   resolve({ code: 0, output })
                 }
