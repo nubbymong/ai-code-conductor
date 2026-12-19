@@ -356,13 +356,14 @@ mod flock {
     /// A lock on the folder `dir`: opened by its path (never through a link),
     /// close-on-exec (std's own default), exclusive and non-waiting. `Err`
     /// with `Io` when the system refuses a lock on a folder.
-    fn on_folder(dir: &Path) -> Result<Lock, Grab> {
+    fn on_folder(dir: &Path, between: &dyn Fn()) -> Result<Lock, Grab> {
         let file = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir).map_err(|_| Grab::Io)?;
         match file.try_lock() {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => return Err(Grab::Busy),
             Err(TryLockError::Error(_)) => return Err(Grab::Io),
         }
+        between();
         match names_same(dir, &file) {
             Ok(true) => Ok(Lock { _file: file, kind: LockKind::Folder }),
             Ok(false) => Err(io_err("the run folder changed while it was locked")),
@@ -373,7 +374,7 @@ mod flock {
     /// A lock on `picture.lock` in `dir`: made once with mode 0600, never
     /// removed, never opened through a link, a plain file of this user's own
     /// open to nobody else, checked again by its open handle after the lock.
-    fn on_file(dir: &Path) -> Result<Lock, Grab> {
+    fn on_file(dir: &Path, between: &dyn Fn()) -> Result<Lock, Grab> {
         let path = dir.join(LOCK_FILE);
         let file = OpenOptions::new().read(true).write(true).create(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&path).map_err(|_| Grab::Io)?;
         let md = file.metadata().map_err(|_| Grab::Io)?;
@@ -385,6 +386,7 @@ mod flock {
             Err(TryLockError::WouldBlock) => return Err(Grab::Busy),
             Err(TryLockError::Error(_)) => return Err(Grab::Io),
         }
+        between();
         // The path must still name the file locked.
         let by_path = fs::symlink_metadata(&path).map_err(|_| Grab::Io)?;
         if !by_path.file_type().is_file() || by_path.dev() != md.dev() || by_path.ino() != md.ino() {
@@ -404,16 +406,23 @@ mod flock {
 
     /// The lock in `dir`, a run folder. `Busy` when another holds it.
     pub(super) fn take(dir: &Path, how: How) -> Result<Lock, Grab> {
+        take_with(dir, how, &|| {})
+    }
+
+    /// `take`, with `between` run each time right after a lock is taken and
+    /// before the check that the path still names what was locked: a test
+    /// puts another folder, or a link, in the folder's place there.
+    pub(super) fn take_with(dir: &Path, how: How, between: &dyn Fn()) -> Result<Lock, Grab> {
         crate::transport::check_dir(dir).map_err(|_| Grab::Io)?;
         if how == How::Auto {
-            match on_folder(dir) {
+            match on_folder(dir, between) {
                 Ok(lock) => return Ok(lock),
                 Err(Grab::Busy) => return Err(Grab::Busy),
                 // Refused (or the folder changed): the file, with its own checks.
                 Err(Grab::Io) => {}
             }
         }
-        on_file(dir)
+        on_file(dir, between)
     }
 }
 
@@ -1068,6 +1077,39 @@ mod tests {
             matches!(r, Err(ref e) if e.code == CODE_BUSY)
         }
 
+        /// A run folder inside a folder of its own, so that a test can put
+        /// another folder, or a link, in its place and keep the first aside.
+        struct Nest {
+            root: PathBuf,
+            run: PathBuf,
+        }
+
+        impl Nest {
+            fn new(name: &str) -> Nest {
+                let root = crate::test_folder::fresh(&std::env::temp_dir().join(format!("aicc-picture-nest-{name}-{}", std::process::id())));
+                let run = crate::test_folder::made(&root.join("run"));
+                Nest { root, run }
+            }
+
+            /// The run folder goes aside under `aside`, and a new, empty one takes its place.
+            fn put_a_folder_in_its_place(&self, aside: &str) {
+                fs::rename(&self.run, self.root.join(aside)).expect("the run folder goes aside");
+                crate::test_folder::made(&self.run);
+            }
+
+            /// The run folder goes aside under `aside`, and a link to it takes its place.
+            fn put_a_link_in_its_place(&self, aside: &str) {
+                fs::rename(&self.run, self.root.join(aside)).expect("the run folder goes aside");
+                std::os::unix::fs::symlink(self.root.join(aside), &self.run).expect("a link in its place");
+            }
+        }
+
+        impl Drop for Nest {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.root);
+            }
+        }
+
         #[test]
         fn a_lock_on_the_run_folder_is_taken_by_one_holder_and_freed_by_its_end() {
             let run = Run::new("lock");
@@ -1212,6 +1254,74 @@ mod tests {
             assert!(busy(a.take(6, 10, at(0))), "a second upload while one is open");
             drop(t);
             assert!(a.take(6, 10, at(0)).is_ok());
+        }
+
+        /// The lock is taken on the folder; the file is only for a system that
+        /// refuses a lock on a folder. A folder that is not the one that was
+        /// locked (another put in its place) is no refusal: it is tried again.
+        #[test]
+        fn a_folder_replaced_by_another_while_it_is_locked_is_tried_again_and_the_file_is_not_used() {
+            use crate::picture::flock::take_with;
+            let nest = Nest::new("swap-folder");
+            let swapped = std::cell::Cell::new(false);
+            let hook = || {
+                if !swapped.replace(true) {
+                    nest.put_a_folder_in_its_place("aside");
+                }
+            };
+            let lock = take_with(&nest.run, How::Auto, &hook).ok().expect("the second try locks the folder that is there now");
+            assert!(swapped.get(), "the hook never ran");
+            assert_eq!(lock.kind, LockKind::Folder, "a folder that changed was locked through the file");
+            assert!(!nest.run.join(LOCK_FILE).exists(), "a lock file was made");
+        }
+
+        #[test]
+        fn a_folder_replaced_by_a_link_while_it_is_locked_is_refused_and_nothing_is_made_through_the_link() {
+            use crate::picture::flock::take_with;
+            let nest = Nest::new("swap-link");
+            let swapped = std::cell::Cell::new(false);
+            let hook = || {
+                if !swapped.replace(true) {
+                    nest.put_a_link_in_its_place("aside");
+                }
+            };
+            let taken = take_with(&nest.run, How::Auto, &hook);
+            assert!(matches!(taken, Err(crate::picture::Grab::Io)), "a link in the folder's place was used");
+            assert!(!nest.root.join("aside").join(LOCK_FILE).exists(), "a lock file was made through the link");
+        }
+
+        #[test]
+        fn a_folder_that_changes_on_every_try_is_io_and_no_lock_file_is_made() {
+            use crate::picture::flock::take_with;
+            let nest = Nest::new("swap-always");
+            let calls = std::cell::Cell::new(0u32);
+            let hook = || {
+                let n = calls.get();
+                calls.set(n + 1);
+                nest.put_a_folder_in_its_place(&format!("aside-{n}"));
+            };
+            let taken = take_with(&nest.run, How::Auto, &hook);
+            assert!(matches!(taken, Err(crate::picture::Grab::Io)), "a folder that kept changing was locked");
+            assert!(calls.get() >= 1, "the hook never ran");
+            for n in 0..calls.get() {
+                assert!(!nest.root.join(format!("aside-{n}")).join(LOCK_FILE).exists(), "a lock file was made in a folder that was put aside");
+            }
+            assert!(!nest.run.join(LOCK_FILE).exists(), "a lock file was made in the folder that is there now");
+        }
+
+        #[test]
+        fn the_file_lock_checks_the_folder_again_after_its_lock() {
+            use crate::picture::flock::take_with;
+            let nest = Nest::new("swap-file");
+            let swapped = std::cell::Cell::new(false);
+            let hook = || {
+                if !swapped.replace(true) {
+                    nest.put_a_link_in_its_place("aside");
+                }
+            };
+            let taken = take_with(&nest.run, How::FileOnly, &hook);
+            assert!(swapped.get(), "the hook never ran");
+            assert!(matches!(taken, Err(crate::picture::Grab::Io)), "the lock file was kept although the folder had been put aside");
         }
 
         #[test]
