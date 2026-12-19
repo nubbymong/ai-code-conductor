@@ -26,7 +26,7 @@ import { logWarn } from './debug-logger'
 // legitimate sessions authenticate transparently. The secret is PERSISTED once
 // (CONFIG/conductor-secret.json) and reused across launches: the canvas store's
 // record MACs are keyed off it. A session's own token is not: it holds in the app
-// run that issued it only (conductor-mcp-server.ts mcpSessionToken). It is
+// run that issued it only (conductor-mcp-server.ts issues it). It is
 // already effectively on disk (in each session's mcp-config), so central
 // persistence adds no new exposure; loopback remains not an auth boundary.
 /**
