@@ -19,7 +19,7 @@
 // the status file watch, the MCP /status ingest) stays where it was.
 import { setHookFeedEmit, setHookTranscriptPathSink, startHookSignals } from './hooks'
 
-export { onHookEvent, hookEvent, transcriptPath, helperHookEvent, endHelperHooks, dropHeardHooks, hooksHeard, helperHooksTaken } from './hooks'
+export { onHookEvent, hookEvent, transcriptPath, helperHookEvent, beginHelperHooks, endHelperHooks, dropHeardHooks, hooksHeard, helperHooksTaken } from './hooks'
 export type { HookConsumer, HookSignalSource, HelperHookEvent } from './hooks'
 export { deliverStatus } from './status'
 

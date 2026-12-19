@@ -21,7 +21,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({ getLocalSession
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => null, serveToolStream: () => {} }))
 vi.mock('../../../src/main/providers', () => ({ tryGetProvider: () => null }))
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ switchHooksToHelper: () => {} }))
-vi.mock('../../../src/main/session-signals/hooks', () => ({ helperHookEvent: () => {}, endHelperHooks: () => {}, helperHooksTaken: () => {} }))
+vi.mock('../../../src/main/session-signals/hooks', () => ({ helperHookEvent: () => {}, beginHelperHooks: () => {}, endHelperHooks: () => {}, helperHooksTaken: () => {} }))
 vi.mock('../../../src/main/session-helper/install', () => ({ helperRootDir: () => 'C:\\user\\helper', bundledHelperPath: () => 'C:\\app\\helper\\aicc-helper.exe' }))
 vi.mock('../../../src/main/session-state', () => ({ peekSessionState: () => null }))
 vi.mock('../../../src/main/canvas/decision-inbox', () => ({}))

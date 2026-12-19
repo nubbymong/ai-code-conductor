@@ -53,6 +53,12 @@ export interface RemoteSignalDeps {
   /** One status line for the tab `appPtyId` (session-signals/helper-status.ts
    *  dispatchHelperStatus: the sanitiser's bounds, then deliverStatus). */
   status(appPtyId: string, line: RemoteStatusLine): void
+  /** A connection of the tab's that passes on its hook events is there, before
+   *  the first of them (session-signals/hooks.ts beginHelperHooks). */
+  began?(appPtyId: string): void
+  /** The tab (closed, restarted, or the app quitting) let go of a session that
+   *  runs on: its hook events come no more, until a start attaches again. */
+  letGo?(appPtyId: string): void
   /** One hook event of the tab (session-signals/hooks.ts helperHookEvent, its
    *  transcript path kept from the binder). */
   event(appPtyId: string, e: HookEventFrame): void
@@ -174,6 +180,7 @@ export class RemoteSignals {
   /** A connection of the tab's (its launch's or one that attached again). */
   connected(conn: HolderConnection): void {
     const { appPtyId, deps } = this.o
+    if (this.asks.hooks) deps.began?.(appPtyId)
     // The connection reports each only when it acked its capability (connection.ts).
     conn.on('status', (s) => {
       if (s.seq <= this.lastStatus) return

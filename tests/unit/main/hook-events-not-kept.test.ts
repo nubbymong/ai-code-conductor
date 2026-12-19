@@ -34,7 +34,7 @@ const { HooksGateway, feedEntryOf } = await import('../../../src/main/hooks/hook
 const { HooksGatewayProxy } = await import('../../../src/main/services/hooks-gateway-proxy')
 const { setGateway } = await import('../../../src/main/hooks/index')
 const signals = await import('../../../src/main/session-signals/hooks')
-const { startSessionSignals, onHookEvent, helperHookEvent, endHelperHooks } = await import('../../../src/main/session-signals')
+const { startSessionSignals, onHookEvent, helperHookEvent, beginHelperHooks, endHelperHooks } = await import('../../../src/main/session-signals')
 const { registerHooksHandlers } = await import('../../../src/main/ipc/hooks-handlers')
 
 const SK = `sk-ant-api03-${'A'.repeat(48)}`
@@ -179,6 +179,7 @@ describe('memory: 25 sessions x 2,000 events of ~8 KB leave main holding under 2
 
   it("through the session helper's path (the third place)", async () => {
     const ids = Array.from({ length: SESSIONS }, (_, n) => idOf(n + 10))
+    for (const sid of ids) beginHelperHooks(sid)
     const grown = await measure((each) => {
       for (let i = 0; i < each; i++) {
         for (const sid of ids) helperHookEvent(sid, { kind: 'PostToolUse', payload: bigBody(sid, i) })
@@ -283,17 +284,42 @@ describe('has this session sent any event: the one question (hooksHeard)', () =>
 
   it('through the session helper: true after an event, false when its run ends; none is taken while the gateway is off', () => {
     expect(heard(SID)).toBe(false)
+    beginHelperHooks(SID)
+    expect(heard(SID), 'begun, nothing sent yet').toBe(false)
     helperHookEvent(SID, { kind: 'Notification', payload: { hook_event_name: 'Notification' } })
     expect(heard(SID)).toBe(true)
     endHelperHooks(SID)
     expect(heard(SID)).toBe(false)
+    beginHelperHooks(SID)
     // Off (a boot with the switch saved off, or a child not bound yet): the event is not taken, so it sets nothing.
     vi.spyOn(gw, 'status').mockReturnValue({ enabled: false, listening: false, port: null })
     helperHookEvent(SID, { kind: 'Notification', payload: { hook_event_name: 'Notification' } })
     expect(heard(SID)).toBe(false)
   })
 
+  it('through the session helper: an event after the run ended, or of an id that never began, is handed on and marks nothing', () => {
+    const got: string[] = []
+    const off = onHookEvent((e) => { got.push(e.sessionId) })
+    const send = (id: string) => helperHookEvent(id, { kind: 'PreToolUse', payload: { hook_event_name: 'PreToolUse', tool_name: 'Bash' } })
+    send(OTHER)
+    expect(heard(OTHER), 'never begun').toBe(false)
+    beginHelperHooks(SID)
+    send(SID)
+    endHelperHooks(SID)
+    send(SID)
+    expect(heard(SID), 'after its end').toBe(false)
+    expect(got).toEqual([OTHER, SID, SID])
+    // Its next run, under the same id.
+    beginHelperHooks(SID)
+    expect(heard(SID)).toBe(false)
+    send(SID)
+    expect(heard(SID)).toBe(true)
+    off()
+    endHelperHooks(SID)
+  })
+
   it("a tab the gateway holds no token for (a tab on another machine) is ended by its holder's end, not by the gateway's sweep", () => {
+    beginHelperHooks(OTHER)
     helperHookEvent(OTHER, { kind: 'Notification', payload: { hook_event_name: 'Notification' } }, { remote: true })
     expect(heard(OTHER)).toBe(true)
     gw.unregisterSession(OTHER) // the sweep of any ending calls it for every tab id
@@ -312,6 +338,7 @@ describe('has this session sent any event: the one question (hooksHeard)', () =>
   it('the switch going off forgets every session heard, through either transport and either gateway', async () => {
     const { toggle } = handlersOf(gw)
     await viaGateway(SID, secret, bigBody(SID, 1))
+    beginHelperHooks(OTHER)
     helperHookEvent(OTHER, { kind: 'Stop', payload: { hook_event_name: 'Stop' } })
     expect(heard(SID) && heard(OTHER)).toBe(true)
     await toggle(null, { enabled: false })

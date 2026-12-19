@@ -29,7 +29,7 @@ const { HooksGateway } = await import('../../../src/main/hooks/hooks-gateway')
 const { HooksGatewayProxy } = await import('../../../src/main/services/hooks-gateway-proxy')
 const { setGateway } = await import('../../../src/main/hooks/index')
 const signals = await import('../../../src/main/session-signals/hooks')
-const { startSessionSignals, onHookEvent, helperHookEvent, endHelperHooks, hooksHeard } = await import('../../../src/main/session-signals')
+const { startSessionSignals, onHookEvent, helperHookEvent, beginHelperHooks, endHelperHooks, hooksHeard } = await import('../../../src/main/session-signals')
 const { registerHooksHandlers } = await import('../../../src/main/ipc/hooks-handlers')
 
 const SID = 'abcdef0123456789abcdef01'
@@ -194,6 +194,7 @@ describe('the transcript path, the lost count, and the master switch', () => {
   })
 
   it('the events the holder dropped are logged once per session, and again after its run ended', () => {
+    beginHelperHooks(SID)
     helperHookEvent(SID, { kind: 'Notification', payload: { hook_event_name: 'Notification' }, lost: 44 })
     helperHookEvent(SID, { kind: 'Stop', payload: { hook_event_name: 'Stop' }, lost: 3 })
     helperHookEvent(SID, { kind: 'Stop', payload: { hook_event_name: 'Stop' } })
@@ -201,6 +202,7 @@ describe('the transcript path, the lost count, and the master switch', () => {
     expect(lostLines()).toEqual([`[hooks] the session helper dropped 44 hook event(s) of ${SID} while the app was not attached`])
     expect(seen).toHaveLength(3)
     endHelperHooks(SID)
+    beginHelperHooks(SID)
     helperHookEvent(SID, { kind: 'Stop', payload: { hook_event_name: 'Stop' }, lost: 2 })
     expect(lostLines()).toHaveLength(2)
   })
@@ -216,6 +218,7 @@ describe('the transcript path, the lost count, and the master switch', () => {
       setGateway(proxy)
       registerHooksHandlers(proxy)
       const toggle = vi.mocked(ipcMain.handle).mock.calls.find((c) => c[0] === IPC.HOOKS_TOGGLE)![1] as (e: unknown, req: { enabled: boolean }) => Promise<{ enabled: boolean; listening: boolean }>
+      beginHelperHooks(SID)
       const taken = () => {
         seen.length = 0
         emit.mockClear()

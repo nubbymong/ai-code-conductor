@@ -206,7 +206,7 @@
     ],
     "src/main/session-signals/hooks.ts": [
       "heard",
-      "helperLostLogged"
+      "helperRuns"
     ],
     "src/main/sessions/carried-journals.ts": [
       "JournalCarries.accounts",
