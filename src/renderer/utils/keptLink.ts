@@ -18,8 +18,8 @@
  *   reason on its hover, with Reconnect. Reconnect on the status line is
  *   live too, the one control that is (components/RemoteRestartControl.tsx).
  *   The exit of the terminal that gave up writes no line of its own, whatever
- *   its code (keptLinkEndsExit): main's own line before it says what happened
- *   and names Reconnect. A lost link ends with -1; a Reconnect that found its
+ *   its code (keptLinkEndsExit), while the tab is in the session run it gave
+ *   up in: main's own line before it says what happened and names Reconnect. A lost link ends with -1; a Reconnect that found its
  *   machine still down ends with the notice's 1 (remote-helper/session.ts
  *   direct()), after `gaveup` and the note that names Reconnect.
  * - `back` or `retrying`: it is not off any more. The toast goes, and so
@@ -62,10 +62,13 @@ export const KEPT_LINK_WHY = 'The link to its machine stayed down.'
 /** The origin the Disconnected toast carries. */
 export const KEPT_LINK_ORIGIN = 'kept-link'
 
-/** A tab Disconnected: the terminal that said so, and whether this set the
- *  tab's link off (a helper update's off was there first, and is its own). */
+/** A tab Disconnected: the terminal that said so, the tab's session run
+ *  (components/TabToast.tsx sessionRunStamp) it said it in, and whether this
+ *  set the tab's link off (a helper update's off was there first, and is its
+ *  own). */
 export interface KeptOff {
   terminal: number
+  run: string
   ownsLink: boolean
 }
 
@@ -124,10 +127,11 @@ export function keptLinkWord(w: LinkRetryWord): void {
   if (was && w.terminal < was.terminal) return
   if (w.word === 'gaveup') {
     if (was && was.terminal === w.terminal) return
-    if (!keptFarTab(useSessionStore.getState().getSession(id))) return
+    const tab = useSessionStore.getState().getSession(id)
+    if (!keptFarTab(tab)) return
     // Another gave-up terminal of the tab (a Reconnect that found the machine still down) is Disconnected again.
     const ownsLink = was ? was.ownsLink : useTabLinkStore.getState().links[id] !== 'off'
-    setOff(id, { terminal: w.terminal, ownsLink })
+    setOff(id, { terminal: w.terminal, run: sessionRunStamp(tab), ownsLink })
     useTabLinkStore.getState().set(id, 'off')
     raiseDisconnected(id)
     return
@@ -156,10 +160,16 @@ export function reconnectKeptTab(tabId: string): void {
 
 /** Whether a terminal's exit is the end of a tab that is Disconnected here:
  *  main's own line has said it, so the exit adds none, whatever its code. The
- *  entry is set by the `gaveup` of the terminal that then exits, and goes at
- *  a press or a word that the link is back, so no other exit meets it. */
+ *  entry is set by the `gaveup` of the terminal that then exits, in the tab's
+ *  session run of that word, and goes at a press or a word that the link is
+ *  back. A restart that is neither (the title bar's Reconnect, or a start
+ *  that starts nothing and says no word) moves the run on and leaves the
+ *  entry in place, so it holds only while the tab's session run is the one it
+ *  was said in: the exit of a later run is written as any exit is. A restart
+ *  of a partner terminal alone does not move the session's run. */
 export function keptLinkEndsExit(tabId: string): boolean {
-  return useKeptLinkStore.getState().off[tabId] !== undefined
+  const was = useKeptLinkStore.getState().off[tabId]
+  return was !== undefined && was.run === sessionRunStamp(useSessionStore.getState().getSession(tabId))
 }
 
 let listening = false

@@ -21,7 +21,10 @@
  *   terminal's `gaveup`).
  * - The exit of the terminal whose `gaveup` set the tab off writes no line, whatever
  *   its code (a NoticePty of main's, naming the steps, ends with 1; a lost
- *   link ends with -1), while the tab is Disconnected.
+ *   link ends with -1), while the tab is Disconnected and in the session run
+ *   it said so in: a restart that is none of this module's (the title bar's
+ *   Reconnect, a start that says no word) moves the run on, and the exit of
+ *   that run is written as any exit is (recheck NIT 1).
  * - The toast is said on the tab's session run alone (created at, session
  *   generation): a restart of its partner terminal does not resolve it.
  *
@@ -32,7 +35,9 @@
  * twice or drops the partner's keep; a refused Restart that loses Reconnect;
  * a stale off entry taking a press; an exit taken as the loss only when its
  * code is -1; the exit of a tab that is not Disconnected taken as quiet; the
- * toast stamped with the partners' runs too.
+ * toast stamped with the partners' runs too; a quiet exit that outlives a
+ * restart of the tab, or that a partner's restart ends, or one that never
+ * stores the run.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Session } from '../../../src/renderer/stores/sessionStore'
