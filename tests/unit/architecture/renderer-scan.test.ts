@@ -158,6 +158,17 @@ describe('the anchor of a site', () => {
     expect(s.loose).toBe(true)
   })
 
+  it('a title that is an empty literal is marked on its site (a hover that says nothing); a title from a value, a comment and a word are not', () => {
+    expect(only(`const A = () => <button title="" data-testid="b" />`).emptyTitle).toBe(true)
+    expect(only(`const A = () => <button title={''} />`).emptyTitle).toBe(true)
+    expect(only(`const A = () => <button title={\`\`} />`).emptyTitle).toBe(true)
+    expect(only(`const A = () => <button title={'   '} />`).emptyTitle).toBe(true)
+    expect(only(`const A = () => <button title={name} />`).emptyTitle).toBe(false)
+    expect(only(`const A = () => <button title="Close" />`).emptyTitle).toBe(false)
+    expect(only(`const A = () => <button>{/* title="" */}x</button>`).emptyTitle).toBe(false)
+    expect(only(`const A = () => <button />`).emptyTitle).toBe(false)
+  })
+
   it('the file and the line of the site are named', () => {
     const s = only(`const A = () => (\n  <div>\n    <button data-testid="b" />\n  </div>\n)`)
     expect(s.file).toBe('src/renderer/components/Fixture.tsx')
