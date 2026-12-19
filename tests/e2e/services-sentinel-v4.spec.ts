@@ -127,14 +127,15 @@ function standInScript(stubborn = false): string {
 }
 
 /** QWARN40 round 2 (the check's MINOR 3), run in the page: whether a close dialog row keeps its state chip, its told mark, Tell and Go to tab
- *  whole, inside the row's border (the row hides what overflows), with the widths of its name and machine. */
-function measureCloseRow(row: Element): { row: number; name: number; machine: number; goto: number; problems: string[] } {
+ *  whole, inside the row's border (the row hides what overflows), with the widths of its name and machine. Recheck 2 (NIT 5): at an update a row
+ *  Keep running keeps draws the chip's kept mark (16 px), measured here too where the row has one. */
+function measureCloseRow(row: Element): { row: number; name: number; machine: number; goto: number; kept: number; problems: string[] } {
   const r = row.getBoundingClientRect()
   const part = (id: string): HTMLElement | null => row.querySelector(`[data-testid="keep-running-row-${id}"]`)
   const width = (id: string): number => Math.round((part(id)?.getBoundingClientRect().width ?? -1) * 10) / 10
   const problems: string[] = []
   if (!part('goto')) problems.push('no Go to tab')
-  for (const id of ['state', 'told', 'tell', 'goto']) {
+  for (const id of ['state', 'kept', 'told', 'tell', 'goto']) {
     const el = part(id)
     if (!el) continue
     const b = el.getBoundingClientRect()
@@ -142,12 +143,14 @@ function measureCloseRow(row: Element): { row: number; name: number; machine: nu
     if (b.width < 1) problems.push(`${id} has no width`)
     if (el.scrollWidth > el.clientWidth + 1) problems.push(`${id} is cut: ${el.scrollWidth} of ${el.clientWidth}`)
   }
-  return { row: Math.round(r.width * 10) / 10, name: width('name'), machine: width('machine'), goto: width('goto'), problems }
+  return { row: Math.round(r.width * 10) / 10, name: width('name'), machine: width('machine'), goto: width('goto'), kept: width('kept'), problems }
 }
 
 /** QWARN40 round 2, run in the page: the widest row. A copy of the real row (the same stylesheet and inline styles) given its widest words (Not
  *  told, idle + 12 background tasks, Tell session, a long session name and a 23-character machine name) and the width a scroll bar leaves (the
- *  list scrolls past 4 rows; styles.css draws the bar 6 px wide), put in the same list (keep-running-row-probe) to be measured there.
+ *  list scrolls past 4 rows; styles.css draws the bar 6 px wide), put in the same list (keep-running-row-probe) to be measured there. Recheck 2
+ *  (NIT 5): and the kept mark an update's row Keep running keeps draws (the dialog is in Close the app here, whose rows have none, so the copy
+ *  is given the mark as the row draws it: 16 px, shrink 0, between the machine and the state chip), the widest a row gets.
  *  Self-contained: the page gets this function's source alone. removeWidestCopy takes it out. */
 function addWidestCopy(row: Element): void {
   const copy = row.cloneNode(true) as HTMLElement
@@ -171,6 +174,14 @@ function addWidestCopy(row: Element): void {
   told.textContent = 'Not told'
   told.style.gap = '3px'
   told.style.color = 'var(--status-danger)'
+  if (!part('kept')) {
+    const kept = document.createElement('span')
+    kept.className = 'shrink-0 grid place-items-center rounded-full'
+    kept.setAttribute('data-testid', 'keep-running-row-kept')
+    kept.style.width = '16px'
+    kept.style.height = '16px'
+    part('state')?.before(kept)
+  }
   row.parentElement?.append(copy)
 }
 
@@ -970,7 +981,8 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
       await p.waitForTimeout(200)
       await p.screenshot({ path: path.join(OUT, 'close-dialog-widest-row.png') })
       await row.evaluate(removeWidestCopy)
-      expect(widest.problems, 'the widest row keeps Go to tab, Tell, the told mark and the chip whole').toEqual([])
+      expect(widest.problems, 'the widest row keeps Go to tab, Tell, the told mark, the kept mark and the chip whole').toEqual([])
+      expect(widest.kept, `the kept mark keeps its 16 px in the widest row: ${JSON.stringify(widest)}`).toBeGreaterThanOrEqual(15.5)
       // The order the row gives way in: the machine first, then the name below 96 px (a name under 96 px with a machine still drawn is wrong).
       expect(widest.name >= 95.5 || widest.machine <= 1, `the machine gives way before the name goes below 96 px: ${JSON.stringify(widest)}`).toBe(true)
       const heldPids = fs.readdirSync(standInDir).filter((name) => name.startsWith('held-')).map((name) => Number(name.slice('held-'.length))).filter((n) => Number.isInteger(n) && n > 0)
