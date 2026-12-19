@@ -228,6 +228,8 @@ Sighting 8 (19 Dec 2026, read at the OPT40P4 merge into the beta.40 aggregate): 
 
 The aggregate's earlier run 50453070729 (at 876aa4fac) did not run this job: every Remote helper e2e job was skipped in it, so it is not a green run of E4 and cannot be cited as one. The aggregate last passed this job on windows-x64 at e7e795d48 (run 50244408754, 18 Dec). The quit lanes merged after it, so the aggregate has had no green E4 on windows-x64 since them; the next run of this job on the aggregate decides it.
 
+That run is 50464959131 (19 Dec 2026, attempt 1, at 2f6f95328), job 155712805959: E4 (remote-app-machine.spec.ts:1891) passed on windows-x64, and the job was green. It decides nothing after all, against the sentence above: the row lost at d73088f1b and passed at the next tip, and one pass does not tell a fault that comes and goes from one that is gone. The cause stays unproven.
+
 ### Open points
 
 - The cause stays unproven until a sighting with these readings.
