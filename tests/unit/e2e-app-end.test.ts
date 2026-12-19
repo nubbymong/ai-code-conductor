@@ -573,6 +573,53 @@ describe('the close helper', () => {
   })
 })
 
+describe('the upgrade migration spec ends its app through the close helper', () => {
+  // CI job 155712805954 (Remote helper e2e, linux-x64): 23 passed, then 'Worker teardown timeout of 30000ms exceeded', and no [app-end] line of this
+  // spec, because it ended its app with a close and a kill of its own. Its log names nothing that held the output.
+  const src = readFileSync(resolve(__dirname, '../e2e/upgrade-migration.spec.ts'), 'utf8').replace(/\r\n/g, '\n')
+  const from = (text: string, start: string, end: string): string => {
+    const at = text.indexOf(start)
+    const to = at >= 0 ? text.indexOf(end, at + start.length) : -1
+    if (to < 0) throw new Error(`${start} ... ${end} not found`)
+    return text.slice(at, to)
+  }
+
+  it('its stop() is closeIsolatedApp, its data dir kept (the second start runs on it), and it has no end of its own beside it', () => {
+    expect(src).toMatch(/import \{[^}]*\bcloseIsolatedApp\b[^}]*\} from '\.\/helpers\/electron-app'/)
+    const stop = from(src, 'async function stop()', '\n}\n')
+    expect(stop).toMatch(/await closeIsolatedApp\(\{ app: a, dataDir \}, \{ keepDataDir: true \}\)/)
+    // An end of its own: the app's tree, its group, its process, or Playwright's one quit.
+    expect(src).not.toMatch(/taskkill|process\.kill\(|\.process\(\)|\.close\(\)/)
+  })
+
+  it('keeps the app\'s own lines from its launch on, so its close can say what the will-quit hold did', () => {
+    const start = from(src, 'async function start(', '\n}\n')
+    const at = ['await electron.launch(', 'keepAppLines(app)', 'app.on(\'console\'', 'app.firstWindow()'].map((s) => start.indexOf(s))
+    expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true)
+    expect([...at].sort((x, y) => x - y)).toEqual(at)
+  })
+
+  it('leaves room in its closing hook of 60 s: the close at each of its limits, then tmux at its own', () => {
+    const hook = from(src, 'test.afterAll(', '\n  })\n')
+    const limit = Number(/test\.setTimeout\((\d[\d_]*)\)/.exec(hook)?.[1].replace(/_/g, ''))
+    expect(limit, 'the hook\'s own limit, not raised').toBe(60_000)
+    expect(hook.match(/await /g), 'one wait in it: the stop').toEqual(['await '])
+    expect(hook).toContain('await stop()')
+    const tmux = Number(/spawnSync\('tmux', args, \{[^}]*timeout: (\d[\d_]*)/.exec(src)?.[1].replace(/_/g, ''))
+    expect(tmux).toBeGreaterThan(0)
+    const tmuxRuns = (hook.match(/\btmux\(/g) ?? []).length
+    expect(tmuxRuns).toBe(1)
+    const helper = readFileSync(resolve(__dirname, '../e2e/helpers/electron-app.ts'), 'utf8')
+    const treeKill = Number(/taskkill'[^\n]*timeout: (\d+)/.exec(helper)?.[1])
+    expect(treeKill).toBeGreaterThan(0)
+    const quit = QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS
+    // The data dir's retries are not in it: the helper keeps the folder, and the spec's own removal asks for none.
+    expect(hook).not.toContain('maxRetries')
+    expect(quit + PROCESS_READ_LIMIT_MS + CLOSE_WAIT_MS + END_LIST_LIMIT_MS + tmuxRuns * tmux, 'Linux and macOS').toBeLessThan(limit)
+    expect(quit + treeKill + CLOSE_WAIT_MS + END_LIST_LIMIT_MS, 'Windows, which runs no tmux').toBeLessThan(limit)
+  })
+})
+
 describe('the real-process test', () => {
   it('reads the process list with a limit of its own, well over the end\'s: a runner under a full test part (about 600 test files) took longer than the end\'s limit then (CI run 50190705036, windows-2025)', () => {
     // tests/unit/e2e-app-end-processes.test.ts is host-quarantined, so only its text is read here. It pins what the reading names, not how fast the list answers.
