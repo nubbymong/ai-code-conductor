@@ -297,7 +297,9 @@ jobs:
     # has no pull request yet. Only that input starts it: every other dispatch
     # leaves it out, as before. The suite really runs there: "Decide the scope"
     # answers suite=true for any event but a pull request
-    # (scripts/ci/change-scope.mjs), so no later step is skipped. Nothing waits
+    # (scripts/ci/change-scope.mjs), so neither the suite, the native tests nor
+    # the build is skipped (the release/* DMG steps are for a pull request only:
+    # github.head_ref is empty on a dispatch). Nothing waits
     # on this job or reads its result (`Test (windows-2025)` waits for the
     # Windows jobs), and a release reuses only a push or pull request run
     # (scripts/ci/reuse-green-ci.mjs REUSE_EVENTS), never a dispatch.
