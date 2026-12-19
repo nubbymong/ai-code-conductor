@@ -230,8 +230,11 @@ shortcut, a drag handle.
 
 - **You change a screen element, you change its map element in the same PR.** The judge reads every site in
   `src/renderer` (`tests/unit/architecture/renderer-scan.ts`). A file's count of sites not on the map is in
-  `NOT_YET.elements`; it is exact and only goes down. A new site in a mapped file fails and prints what to
-  set; a new screen file starts at zero. A lane that adds a menu, setting, page, shortcut, tip, guide card,
+  `NOT_YET.elements`; it is exact and only goes down. A new site fails, and the judge says so: the count
+  never rises, so map the new element. It names the features that list the file, prints an entry per site that
+  has a test id (an id stub, the anchor, the kinds the scan derived, a slot for states and hover) and lists
+  the lines of those that have none, which want a `data-testid` first. A count that falls is lowered to the
+  number the judge gives. A new screen file starts at zero. A lane that adds a menu, setting, page, shortcut, tip, guide card,
   tour step or knowledge section adds its node, or the rest of that list rises above its ceiling
   (`CEILINGS` in the judge). A ceiling is lowered by the PR that maps something, and never raised.
 - **The anchor is the test id the element already has** (`data-testid`, or a menu entry's `testId`). Add no
@@ -256,6 +259,17 @@ shortcut, a drag handle.
 - **Links live in the map.** A feature links the knowledge section (or one paragraph of it, by its opening
   words), the guide cards and the tour steps that explain it; a tip names its node with its `map` field (a
   tip's id never changes: a user's saved usage is keyed by it). `app-knowledge.ts` is not edited for the map.
+  A link by paragraph is `{ section, starts, covers }`: `covers` is the words of that paragraph that explain
+  the feature, and the judge fails a paragraph that does not begin or say them, so a link cannot point at text
+  about something else.
+- **Say what each thing does.** Every name, `where`, state meaning and layer name is non-blank, and an action
+  (a menu item included) has a `does`. A state a table has no word for is `null` in `says.keys`.
+- **What the scan sees.** A site is an intrinsic element a user can touch or read, with the props it writes and
+  the ones it spreads from an object the same file holds (`{...common}`, `{...handlers(x)}`, an inline
+  object); a role or type a condition decides is read in every value it can result in. A `summary` is a site.
+  One gap is known: a spread of a prop the file receives (`{...rest}`) cannot be read from here. Two elements
+  are not sites because of it today (machines/parts.tsx, rows/RowParts.tsx), and seven more are sites whose spread
+  may add a kind. The walk of the running app is what will close it.
 - `npm run feature-map:page` draws the map as one page at `.ccc-canvas/feature-map/index.html`; the release
   sweep renders it on the Agent Canvas, and its "nothing explains it" report is the list of elements that need
   a tip or a line of guide text.

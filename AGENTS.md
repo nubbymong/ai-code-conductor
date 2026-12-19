@@ -111,7 +111,7 @@ npm run test         # both
 - Tailwind v4 with `@theme` in `src/renderer/styles.css` - no tailwind.config file
 - Catppuccin Mocha color palette (base, mantle, crust, surface0-2, overlay0-2, subtext0-1, text, etc.)
 - Never import Node.js modules (path, fs, etc.) in renderer - use IPC
-- A screen element a user can see or touch (button, menu item, switch, field, hover, status mark, right-click, drag) is on the feature map (`src/shared/feature-map`): change it, change its map element in the same PR, or `tests/unit/architecture/feature-map.test.ts` fails and prints what to set. See `docs/agent-conventions.md` ("Feature map")
+- A screen element a user can see or touch (button, menu item, switch, field, hover, status mark, right-click, drag) is on the feature map (`src/shared/feature-map`): change it, change its map element in the same PR, or `tests/unit/architecture/feature-map.test.ts` fails and prints the element to add (a count of unmapped sites only goes down). See `docs/agent-conventions.md` ("Feature map")
 - Never use `\u{...}` Unicode escapes in JSX - esbuild doesn't support them. Use `String.fromCodePoint()` or SVG
 - PTY writes: only chunk large pastes (>256B). Never queue all writes - causes severe input lag
 - xterm.js scrollback: keep at 10000 max. Higher values cause ~1GB RAM per terminal

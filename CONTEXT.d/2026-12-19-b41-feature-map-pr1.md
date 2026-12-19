@@ -7,22 +7,27 @@ strip, as beta.40 left it) and the page; the other layers are later PRs.
 ### What was built
 
 - `tests/unit/architecture/renderer-scan.ts`: one parser pass over `src/renderer` that finds every
-  site (an intrinsic element with a handler, a title or a role, or one mount of a shared part), its
-  test ids (a literal, a template prefix, each branch of a condition), whether it is loose (no test id,
-  or one a prop supplies), and the kinds the code shows. The menu inventory moved out of
+  site (an intrinsic element with a handler, a title or a role, a `summary`, or one mount of a shared part;
+  the props it spreads from an object of its own file are read as its own), its test ids (a literal, a
+  template prefix, each branch of a condition), whether it is loose (no test id, or one a prop supplies),
+  and the kinds the code shows. A role or type a condition decides is read in every value it can be. One
+  gap is named: a spread of a received prop (`{...rest}`) cannot be read; 2 elements are not sites
+  because of it and 7 more are sites whose spread may add a kind. The menu inventory moved out of
   `one-menu.test.ts` into `menu-inventory.ts` (45 live menus, each with the function that writes its
   entries); `one-menu.test.ts` passes on the same rules and mutants.
-- `src/shared/feature-map`: types, the state vocabulary (15 words, each once), the tab strip layer, and
-  `NOT_YET` (per-file counts of sites not on the map). Tips have an optional `map` field; two tips name
+- `src/shared/feature-map`: types, the state vocabulary (17 words, each once), the tab strip layer, and
+  `NOT_YET` (per-file counts of sites not on the map). Tips have an optional `map` field; three tips name
   their node. No tip id changed.
 - `tests/unit/architecture/feature-map.test.ts`: five rules (shape, coverage, links, kinds, consistency)
-  and 33 mutants, each a mutated copy of the whole world that a rule must refuse with its message.
+  and 59 mutants, each a mutated copy of the whole world that a rule must refuse with its message. A
+  rising count of unmapped sites is refused with the element to paste, never with a higher number.
   `feature-map-world.ts` reads the world for the judge and the page.
 - `tests/release/feature-map-page.ts` and `scripts/feature-map.mjs`: `npm run feature-map:page` writes
   `.ccc-canvas/feature-map/index.html` (ignored by git), one self-contained file with filters by kind,
   harness, place and layer, a search, and the reports. vitest now also reads `tests/release`.
 - Test ids added: `tab-rename`, `session-tab-close`, `page-tab-close` (TabBar); ids on the eight tour
-  steps. Nothing else in the renderer changed.
+  steps; the optional `map` field on `Tip` and its value on three tips (`src/renderer/tips-library.ts`).
+  Nothing else in the renderer changed.
 
 ### The legacy-harness manifest
 
@@ -36,17 +41,18 @@ belong in that gate at all is for the owner of the manifest to say.
 
 ### Counts at this tip (scan of `src/renderer`)
 
-- Sites: 1,328 in 251 files, of which 612 have a literal or prefix test id and 716 are loose. The rough
-  scan in the plan said 1,176 sites and 610 with a test id; the difference is the beta.40 screens and
-  that a mount of a shared part counts as a site (93 of them).
-- By derived kind: action 611, hover 546, choice 131, input 84, status 69, context 33, drag 13 (a site
+- Sites: 1,344 in 251 files, of which 616 have a literal or prefix test id and 728 are loose. The rough
+  scan in the plan said 1,176 sites and 610 with a test id; the difference is the beta.40 screens, that a
+  mount of a shared part counts as a site (93 of them), and the sites a review found the first scan
+  missed (a role a condition decides, props spread from an object, a summary).
+- By derived kind: action 623, hover 549, choice 131, input 84, status 70, context 35, drag 13 (a site
   may carry several).
-- Mapped: 15 sites (14 in TabBar.tsx, 1 in CanvasDecisionNotices.tsx); 1,313 are left in 250 files.
+- Mapped: 15 sites (14 in TabBar.tsx, 1 in CanvasDecisionNotices.tsx); 1,329 are left in 250 files.
 - The map: 1 layer, 4 features, 28 elements (23 on the top level, 5 menu items and rows). By kind:
   action 10, hover 12, status 9, key 7, context 2, input 1; three menus carry no kind of their own.
 - The rest of each list, each held to an exact ceiling: menus 42 of 45, settings 85, pages 11, shortcuts
   5, harness items 19, usage ids 29, guide cards 25, tour steps 7 of 8, knowledge sections 21 of 24,
-  tips 138 of 140.
+  tips 137 of 140.
 
 ### What moved since the plan was written
 
@@ -57,14 +63,19 @@ belong in that gate at all is for the owner of the manifest to say.
   no "Unpin tab" item. The map says what the code does.
 - A tab's notice (the toast) belongs to the session area and is mapped with it, not here.
 
-### Choices the plan left open
+### Departures from the plan, and why
 
-- No explicit NOT_YET id lists: the rest of each list is read from the code and pinned by an exact
-  ceiling, so there is one number to lower per list and no second copy of the ids.
-- Anchors use the existing `data-testid` only; `data-ux-id` stays the canvas's own anchor and the page
-  writes it from the map id.
-- A prop-driven test id is counted as unanchored until its layer gives it a literal one or the later
-  walk of the running app closes the gap.
+- The plan asked for explicit NOT_YET id lists. There are none: the rest of each list is read from the
+  code and pinned by an exact ceiling, so there is one number to lower per list and no second copy of the
+  ids to drift. Per-file counts of unmapped sites stay explicit and exact, as the plan said.
+- The plan counted a prop-driven test id as anchored when its literal is passed somewhere in the renderer.
+  Here it is counted as unanchored until its layer gives it a literal one or the later walk of the running
+  app closes the gap, because the scan cannot tell which mount reaches which site and an element could be
+  "mapped" with no site behind it. Roughly a fifth of the loose sites have such an id; the first mapping PR
+  that needs it owes the rule.
+
+Where the plan was silent: anchors use the existing `data-testid` only; `data-ux-id` stays the canvas's own
+anchor and the page writes it from the map id.
 
 ### Left for the next PRs
 
@@ -74,6 +85,6 @@ app in the desktop test, the tips migration, and the Settings step, which is las
 ### ADR-009 note
 
 ADR-009 paths touched: none. No IPC channel, preload, main-process, PTY, credential, updater, Electron
-`webPreferences` or dependency change. The renderer edits are three test ids and tour step ids; the
-rest is tests, a script that reads source text, shared data and docs. The adversarial pass is not
+`webPreferences` or dependency change. The renderer edits are three test ids, tour step ids and the
+optional `map` field of `Tip` with its value on three tips; the rest is tests, a script that reads source text, shared data and docs. The adversarial pass is not
 required; betas defer it in any case.
