@@ -69,6 +69,7 @@ import { test, expect, _electron as electron, type ElectronApplication, type Loc
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 import { clickKept, stripColour } from './helpers/launch-stall'
+import { hostSweepIo, identityOf, readSweepRows, runSweep, sameProcess, type Identity } from './helpers/leftover-sweep'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 
 const IS_WIN = process.platform === 'win32'
@@ -350,7 +351,10 @@ async function endStart(app: ElectronApplication | undefined): Promise<void> {
 // this run's port, detached, so ending the app leaves it, and it keeps the
 // app's output open: Playwright waits for that at its worker teardown, past
 // 30 s (runs 49159210874 and 49160790931, once the next start lived through
-// its Resume long enough to start one).
+// its Resume long enough to start one). What the browser started itself holds
+// that output as well (run 50511914191: '[chrome]' with two cat programs under
+// it), so the sweep takes every program under a leftover too, and it is made
+// by helpers/leftover-sweep.ts, as paste-unix.spec.ts makes it.
 const ELECTRON_DIST = path.resolve(__dirname, '../../node_modules/electron/dist')
 /** The vision browser's debug port here: the app is not packaged (out/main/index.js). */
 const VISION_PORT = resolveCdpPort(false)
@@ -366,30 +370,31 @@ function processes(): Proc[] {
 }
 /** Processes as a reading shows them: the data folder written <data>, each command line cut at 160. */
 const shownProcesses = (dataDir: string, ps: Array<{ pid: number; args: string }>) => ps.map((p) => ({ pid: p.pid, args: p.args.split(dataDir).join('<data>').slice(0, 160) }))
-const processKey = (p: { pid: number; args: string }) => `${p.pid} ${p.args}`
-/** Those of the kinds the sweep takes that ran before this test's first start: never swept (a developer's own). */
-let runningBefore = new Set<string>()
+/** Every program that ran before this test's first start (a developer's own, an earlier test's), by pid and start time: never swept, and nothing under it. */
+let runningBefore: Identity[] = []
 function noteRunningBefore(): void {
-  runningBefore = new Set(processes().filter((p) => p.args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(p.args)).map(processKey))
+  runningBefore = readSweepRows().map(identityOf)
 }
 
-/** This test's processes still running: its data folder, this checkout's Electron, or the vision browser on this run's port. */
-function leftovers(dataDir: string): Array<{ pid: number; args: string }> {
-  const ours = (args: string) => args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args)
-  return processes().filter((p) => p.pid !== process.pid && !runningBefore.has(processKey(p)) && ours(p.args))
-}
-
-/** Each leftover stopped while it is still listed as one; what was found, refused and left after is recorded. Answers what was found. */
+/**
+ * This test's leftovers: a program of its data folder, of this checkout's Electron, or the vision browser on this run's port, and every program under
+ * one of them (helpers/leftover-sweep.ts pickLeftovers). Stopped, then ended, by pid and start time (runSweep); what was found, refused and left
+ * after is recorded as it always was, with the programs taken for running under another (under) and the rounds that took something. Answers what was found.
+ */
 async function sweepLeftovers(dataDir: string, tag: string): Promise<Array<{ pid: number; args: string }>> {
-  const left = leftovers(dataDir)
-  const refused: string[] = []
-  for (const p of left) {
-    if (!leftovers(dataDir).some((q) => q.pid === p.pid && q.args === p.args)) continue
-    try { process.kill(p.pid, 'SIGKILL') } catch (e) { const code = (e as NodeJS.ErrnoException).code; if (code !== 'ESRCH') refused.push(`${p.pid} ${code}`) }
-  }
-  await sleep(500)
-  record(`teardown-${tag}`, { leftovers: shownProcesses(dataDir, left), refused, after: shownProcesses(dataDir, leftovers(dataDir)) })
-  return left
+  const swept = await runSweep(hostSweepIo, {
+    self: process.pid,
+    ours: (args) => args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args),
+    before: runningBefore,
+  })
+  record(`teardown-${tag}`, {
+    leftovers: shownProcesses(dataDir, swept.found),
+    refused: swept.refused,
+    after: shownProcesses(dataDir, swept.after),
+    under: swept.under.map((p) => ({ ppid: p.ppid, ...shownProcesses(dataDir, [p])[0] })),
+    rounds: swept.rounds,
+  })
+  return swept.found
 }
 
 // Linux (2.1.3-beta.38, #791): a terminal must close with the app. Its
@@ -514,9 +519,9 @@ async function recordNoResumeList(ctx: IsolatedApp, tag: string, missing: string
 const VISION_WAIT_MS = 30_000
 /** Linux: the terminal masters the vision browser on this run's port holds: each link under /proc/<its pid>/fd that is a ptmx. */
 async function visionBrowserMasters(): Promise<{ browser: number | null; fds?: number; ptmx?: number; error?: string }> {
-  let browser: Proc
+  let browser: { pid: number }
   try {
-    browser = await until('the vision browser on this run\'s port', VISION_WAIT_MS, () => processes().find((p) => visionBrowserOfThisPort(p.args) && !runningBefore.has(processKey(p))))
+    browser = await until('the vision browser on this run\'s port', VISION_WAIT_MS, () => readSweepRows().find((p) => visionBrowserOfThisPort(p.args) && !runningBefore.some((b) => sameProcess(b, p))))
   } catch {
     return { browser: null }
   }

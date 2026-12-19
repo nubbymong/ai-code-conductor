@@ -139,6 +139,7 @@ import { macPictureFormats, linuxPictureFormats, osClipboardFormat, type Picture
 import { pasteToastShown, readToast } from './helpers/paste-toast-words'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
+import { hostSweepIo, identityOf, readSweepRows, runSweep, type Identity } from './helpers/leftover-sweep'
 import { createLocalClaudeConfig } from './helpers/config-editor'
 
 /** GitHub compares the dispatch input without case (ci.yml), so it is read in lower case. */
@@ -375,47 +376,43 @@ function visionBrowserOfThisPort(args: string): boolean {
   return new RegExp(`--remote-debugging-port=${VISION_PORT}(?![0-9])`).test(args) && new RegExp(`(?:chrome|edge)-debug-${VISION_PORT}(?![0-9])`).test(args)
 }
 
-/** Every process now, by its pid and command line. */
-function processes(): Array<{ pid: number; args: string }> {
-  const r = spawnSync('/bin/ps', ['-A', '-o', 'pid=,args='], { env: minimalEnv(), encoding: 'utf8', timeout: 30_000 })
-  return (r.stdout ?? '').split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m)
-    .map((m) => ({ pid: Number(m[1]), args: m[2] }))
-}
-
-/** The processes of the kinds the sweep takes (this checkout's Electron, a
- *  vision browser on this run's port) that were running before this run's
- *  app started: someone else's (a developer's own app from this checkout,
- *  or its vision browser), never swept (review round 1, N6). By pid and
- *  command line, so a reused pid is not one of them. (The app's own boot
- *  still ends an earlier vision browser on the same port and profile,
+/** Every program that ran before this run's app started: someone else's (a
+ *  developer's own app from this checkout, or its vision browser, or one an
+ *  earlier run left), never swept, and nothing under it (review round 1, N6).
+ *  By pid and start time, so a reused pid is not one of them. (The app's own
+ *  boot still ends an earlier vision browser on the same port and profile,
  *  vision-manager.ts launchBrowser; that is the app's doing, not this
  *  sweep's.) */
-let runningBefore = new Set<string>()
-const processKey = (p: { pid: number; args: string }) => `${p.pid} ${p.args}`
+let runningBefore: Identity[] = []
 
 /** Record runningBefore; called just before the app starts. */
 function noteRunningBefore(): void {
-  runningBefore = new Set(processes().filter((p) => p.args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(p.args)).map(processKey))
+  runningBefore = readSweepRows().map(identityOf)
 }
 
-/** This run's processes still running: their command line names its own
- *  data folder (a mkdtemp folder no other run has), this checkout's
- *  Electron (one app at a time in this job), or the vision browser the app
- *  starts at boot on this run's port (detached, on its own debug profile in
- *  the temp folder, not the run's, so stopping the app leaves it:
- *  src/main/vision-manager.ts launchBrowser); never one that was running
- *  before this run's app started (runningBefore). */
-function leftovers(dataDir: string): Array<{ pid: number; args: string }> {
-  const ours = (args: string) => args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args)
-  return processes().filter((p) => p.pid !== process.pid && !runningBefore.has(processKey(p)) && ours(p.args))
-}
+/** This run's leftovers (helpers/leftover-sweep.ts, shared with
+ *  crash-keepers.spec.ts): a program whose command line names its own data
+ *  folder (a mkdtemp folder no other run has), this checkout's Electron (one
+ *  app at a time in this job), or the vision browser the app starts at boot
+ *  on this run's port (detached, on its own debug profile in the temp
+ *  folder, not the run's, so stopping the app leaves it:
+ *  src/main/vision-manager.ts launchBrowser), and every program under one of
+ *  them (what the browser starts holds the app's output as well: CI run
+ *  50511914191); never one that was running before this run's app started
+ *  (runningBefore). */
+const sweepOf = (dataDir: string) => ({
+  self: process.pid,
+  ours: (args: string) => args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args),
+  before: runningBefore,
+})
 
 /** The end of a run: each CLI ended first (Ctrl+C twice), so no session's
  *  program outlives the app; then the app, the stand-in, and any process of
- *  this run still running (leftovers), each stopped only while it is still
- *  listed as one; a stop the system refuses is recorded. Each step's time is
- *  recorded, for a cause (runs 46139776011 and 46141007842: Linux runs hit
- *  Playwright's 30 s worker teardown after this step had ended). */
+ *  this run still running (leftovers), each stopped, then ended, by its pid
+ *  and start time (runSweep); a stop the system refuses is recorded. Each
+ *  step's time is recorded, for a cause (runs 46139776011 and 46141007842:
+ *  Linux runs hit Playwright's 30 s worker teardown after this step had
+ *  ended). */
 async function closeAll(name: string): Promise<void> {
   const t0 = Date.now()
   const marks: Record<string, number> = {}
@@ -431,16 +428,10 @@ async function closeAll(name: string): Promise<void> {
   await standIn?.close()
   standIn = undefined
   marks.standInClosed = Date.now() - t0
-  const left = dataDir ? leftovers(dataDir) : []
-  const refused: string[] = []
-  for (const p of left) {
-    if (!leftovers(dataDir!).some((q) => q.pid === p.pid && q.args === p.args)) continue
-    try { process.kill(p.pid, 'SIGKILL') } catch (e) { const code = (e as NodeJS.ErrnoException).code; if (code !== 'ESRCH') refused.push(`${p.pid} ${code}`) }
-  }
-  await sleep(500)
+  const swept = dataDir ? await runSweep(hostSweepIo, sweepOf(dataDir)) : { found: [], under: [], refused: [], after: [], rounds: 0 }
   marks.swept = Date.now() - t0
-  const after = dataDir ? leftovers(dataDir) : []
-  save(`${name}-teardown`, { marks, leftovers: left.map((p) => ({ pid: p.pid, args: p.args.slice(0, 160) })), refused, after: after.map((p) => ({ pid: p.pid, args: p.args.slice(0, 160) })) })
+  const shown = (p: { pid: number; args: string }) => ({ pid: p.pid, args: p.args.slice(0, 160) })
+  save(`${name}-teardown`, { marks, leftovers: swept.found.map(shown), refused: swept.refused, after: swept.after.map(shown), under: swept.under.map((p) => ({ ppid: p.ppid, ...shown(p) })), rounds: swept.rounds })
 }
 
 /** Which of Claude Code's two Linux programs are installed (command -v). */

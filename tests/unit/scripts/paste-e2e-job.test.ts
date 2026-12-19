@@ -335,12 +335,35 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(cleanUp.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(cleanUp.indexOf('return sweepLeftovers('))
     expect(spec).toContain('const VISION_PORT = resolveCdpPort(false)')
     expect(spec).toContain('args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args)')
-    expect(spec).toContain('!runningBefore.has(processKey(p))')
-    expect(spec).toContain("record(`teardown-${tag}`, { leftovers: shownProcesses(dataDir, left), refused, after: shownProcesses(dataDir, leftovers(dataDir)) })")
+    // The choice and the end are the shared helper's (tests/unit/e2e-leftover-sweep.test.ts): everything under a leftover goes too, by pid and start time.
+    expect(spec).toContain("import { hostSweepIo, identityOf, readSweepRows, runSweep, sameProcess, type Identity } from './helpers/leftover-sweep'")
+    expect(spec).toContain('before: runningBefore,')
+    expect(spec).toContain('const swept = await runSweep(hostSweepIo, {')
+    expect(spec).toContain('runningBefore = readSweepRows().map(identityOf)')
+    expect(spec).not.toMatch(/\bleftovers\(dataDir\)|processKey|runningBefore\.has\(/)
+    // What it records keeps its keys (leftovers, refused, after), and adds the programs taken for running under another, and the rounds.
+    expect(spec).toContain("record(`teardown-${tag}`, {\n    leftovers: shownProcesses(dataDir, swept.found),\n    refused: swept.refused,\n    after: shownProcesses(dataDir, swept.after),")
+    expect(spec).toContain('    under: swept.under.map(')
+    expect(spec).toContain('    rounds: swept.rounds,')
     const test = spec.slice(spec.indexOf("test.describe('A crash offers each tab resumed (macOS, Linux)'"))
     expect(test.indexOf('noteRunningBefore()')).toBeLessThan(test.indexOf('await launchIsolatedApp('))
     expect(test).toContain("const tag = `${process.platform}-route-${route}`")
     expect(test).toContain('const swept = await cleanUp(tag)')
+  })
+
+  // 2.1.3-beta.40, CI run 50511914191: a program the vision browser started (and the two cat programs under it) held the app's output after the
+  // sweep ended the browser, because the sweep knew a leftover by its command line alone. The one choice and end is helpers/leftover-sweep.ts's,
+  // read by tests/unit/e2e-leftover-sweep.test.ts, and both specs make it through that one function.
+  it('paste-unix.spec.ts ends what it leaves through the same function, and records its three readings as before', () => {
+    const spec = read(SPEC)
+    expect(spec).toContain("import { hostSweepIo, identityOf, readSweepRows, runSweep, type Identity } from './helpers/leftover-sweep'")
+    expect(spec).toContain('args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args)')
+    expect(spec).toContain('runningBefore = readSweepRows().map(identityOf)')
+    expect(spec).toContain('const swept = dataDir ? await runSweep(hostSweepIo, sweepOf(dataDir))')
+    expect(spec).toContain('leftovers: swept.found.map(shown), refused: swept.refused, after: swept.after.map(shown)')
+    expect(spec).not.toMatch(/process\.kill\(p\.pid|processKey|runningBefore\.has\(|\bleftovers\(dataDir/)
+    // Closed first, then swept: the sweep reads what the close left.
+    expect(spec.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(spec.indexOf('await runSweep(hostSweepIo'))
   })
 
   // 2.1.3-beta.38, #791: the check of each tab's resume list. On a Mac only
