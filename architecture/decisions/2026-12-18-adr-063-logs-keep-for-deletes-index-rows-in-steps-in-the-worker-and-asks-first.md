@@ -69,7 +69,9 @@ Three things make the obvious answer wrong:
    the new time and begins a wait. A start at least one day after the wait began deletes as usual, and the wait ends, when
    its own gap since the last start is at most 60 days forward and at most 10 minutes back; any other gap begins the wait
    again. So a person back from a month away loses one start's delay, a person who opens the app every 8 to 60 days has the
-   delete at every second start, and a machine whose clock was wrong for one start loses no conversation. Someone who
+   delete at every second start, and a machine whose clock was wrong for one start loses no conversation, with one
+   exception: at the very start that ends a wait a gap of up to 60 days is believed, so a clock that is up to 60 days fast
+   at that start deletes conversations that many days too young. Someone who
    leaves more than 60 days between starts every time has no delete at a start: that gap is not told from a wrong clock. A
    step back of up to 10 minutes is a clock put right, not a jump. The first start, with no time kept, waits too. A choice
    just confirmed deletes at once, except for a day after such a jump. The time the app stays open does not end a wait,
