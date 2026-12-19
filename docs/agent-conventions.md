@@ -268,9 +268,12 @@ shortcut, a drag handle.
 - **What the scan sees.** A site is an intrinsic element a user can touch or read, with the props it writes and
   the ones it spreads from an object the same file holds (`{...common}`, `{...handlers(x)}`, an inline
   object); a role or type a condition decides is read in every value it can result in. A `summary` is a site.
-  One gap is known: a spread of a prop the file receives (`{...rest}`) cannot be read from here. Two elements
-  are not sites because of it today (machines/parts.tsx, rows/RowParts.tsx), and seven more are sites whose spread
-  may add a kind. The walk of the running app is what will close it.
+  One gap is known: a spread of a prop the file receives (`{...rest}`) cannot be read from here. No site is
+  missed because of it today: `ColourChip` (rows/RowParts.tsx) takes only `aria-hidden` and `aria-label` in its
+  rest, and the callers of `TrayRow` (machines/parts.tsx) pass only `style` and `data-` attributes. `TrayRow`
+  would become a site if a caller passed a handler or a title, and five sites spread a received prop that may add
+  a kind (KeepRunningDialog, rows/RowParts, sidebar/Badges, ui/Dialog, ui/NoticeDialogParts). The walk of the
+  running app is what will close it.
 - `npm run feature-map:page` draws the map as one page at `.ccc-canvas/feature-map/index.html`; the release
   sweep renders it on the Agent Canvas, and its "nothing explains it" report is the list of elements that need
   a tip or a line of guide text.

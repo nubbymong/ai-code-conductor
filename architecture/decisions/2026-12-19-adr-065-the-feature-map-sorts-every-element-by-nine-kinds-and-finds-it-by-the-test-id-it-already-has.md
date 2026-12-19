@@ -74,8 +74,9 @@ name with two effects, the vocabulary, what is not mapped yet).
   in the desktop test job that proves the scan sees what a user sees, are the next PRs.
 - The scan is a parse of source, so a test id that comes from a prop, or no test id at all, is a site the map
   cannot hold yet (728 of the 1,344 today). It reads the props an element spreads from an object of its own
-  file, but not a spread of a received prop (`{...rest}`): two elements are not sites because of it today and
-  seven more are sites whose spread may add a kind. The walk of the running app is what will close both gaps.
+  file, but not a spread of a received prop (`{...rest}`): no site is missed because of it today, one element
+  (`TrayRow`) would become a site if a caller passed it a handler, and five sites spread a received prop that may
+  add a kind. The walk of the running app is what will close the gap.
   A prop-driven test id is not counted as anchored even where its literal is passed elsewhere (roughly a fifth of
   them have one); the plan counted it, and PR 1 leaves that to the first mapping PR that needs it, because the scan
   cannot tell which mount reaches which site.

@@ -11,8 +11,9 @@ strip, as beta.40 left it) and the page; the other layers are later PRs.
   the props it spreads from an object of its own file are read as its own), its test ids (a literal, a
   template prefix, each branch of a condition), whether it is loose (no test id, or one a prop supplies),
   and the kinds the code shows. A role or type a condition decides is read in every value it can be. One
-  gap is named: a spread of a received prop (`{...rest}`) cannot be read; 2 elements are not sites
-  because of it and 7 more are sites whose spread may add a kind. The menu inventory moved out of
+  gap is named: a spread of a received prop (`{...rest}`) cannot be read; no site is missed because of
+  it today, one element (TrayRow) would become one if a caller passed it a handler, and 5 sites spread a
+  received prop that may add a kind. The menu inventory moved out of
   `one-menu.test.ts` into `menu-inventory.ts` (45 live menus, each with the function that writes its
   entries); `one-menu.test.ts` passes on the same rules and mutants.
 - `src/shared/feature-map`: types, the state vocabulary (17 words, each once), the tab strip layer, and
