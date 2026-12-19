@@ -2,8 +2,9 @@
  * QWARN40 (the owner's decision of 18 Dec 2026): which sessions the close
  * dialog (Close the app, Update and restart) lists as rows, as plain data.
  *
- * A row is an agent tab the close would end (not one its machine keeps, not
- * one an update keeps) whose sign (lib/sessionSign.ts) has said working, or
+ * A row is an agent tab the close would end (not one its machine keeps; at an
+ * update, a tab the update keeps is a row too, because Close all ends it)
+ * whose sign (lib/sessionSign.ts) has said working, or
  * background tasks, at any read since the dialog opened. Once a row it stays a
  * row until the dialog closes, so nothing jumps while the user reads it: its
  * chip says what it is now (working, idle with its tasks, idle, ended).
