@@ -16,7 +16,8 @@
  *     a plain folder to lstat and are NOT refused; they give no more reach, as the log worker opens the same path.
  *     Sizes come from lstat only. `unlink` does not follow a last-component link.
  *   - Anything at or under ~/.claude, by its real path and whatever way it is spelled, and any path that is not named
- *     transcripts.db, is refused.
+ *     transcripts.db, is refused. A network path is compared as it is written: another name of the same share is
+ *     not seen to be the same folder.
  *   - Every check runs for every name BEFORE the first delete, so a refusal deletes nothing.
  *   - The database goes first. SQLite deletes a -wal or -journal it finds beside an empty or missing database,
  *     so nothing a delete left behind can bring rows back. On Windows SQLite opens a file without delete
