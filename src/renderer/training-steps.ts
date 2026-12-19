@@ -76,7 +76,7 @@ export const trainingSteps: TrainingStep[] = [
       '**Terminal only over SSH** is a terminal and nothing more: an **After connecting** command runs first, in the machine\'s login shell, with no launch questions, and quitting closes Terminal only tabs and partner terminals without typing into them',
       '**Multi spawn**, in the config\'s **Session behaviour** group, decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
       '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation, on this computer or on a machine; every press asks first, with **Tell session** for a busy one, and a tab its machine keeps has **Reconnect** beside it',
-      'Closing or updating the app lists each session it would end that is still working, with **Tell session** (asks it to stop and write a resume prompt) and **Go to tab**',
+      'Closing or updating the app lists each session it would end that is still working, with **Tell session** (asks it to stop its background agents and write a resume prompt) and **Go to tab**',
       'After an update where you chose **Keep running**, a notice at the top right of the tabs says what came back; **Start the rest** starts every tab still waiting. The tab\'s name is the session\'s name: **/rename** in Claude Code renames the tab',
     ],
     howToTrigger: [
@@ -849,7 +849,7 @@ export const trainingSteps: TrainingStep[] = [
       'An outline beside the open conversation has a tick for each of your prompts; click one to jump',
       'Read a conversation as Chat or as Plain, one line of text for each message; the choice is kept',
       'Resume opens a tab on the config the conversation last ran on, and says beside itself why it is off when it cannot; Export saves it as Markdown or JSON, or copies it as text',
-      'Its head says where it ran, and lists the tools it ran and the files its edits touched',
+      'Its head says where it ran, and lists the tools it ran and the files its edits touched (Files is empty for a Codex conversation, for now)',
       'Full-text search across all conversations; its matches stay in the list, and a click opens one at that turn',
       'Logs in a session\'s command bar opens that session\'s conversation beside its terminal, and follows it live while it is on screen',
       "Deleting an index never touches your conversations -- those stay in ~/.claude/projects, and in each Codex account's sessions folder",
