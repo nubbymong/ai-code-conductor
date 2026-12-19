@@ -335,6 +335,7 @@ function consistency(w: World): string[] {
       if (other) out.push(`${layer.id}: ${other} and ${el.id} share the key ${key}`)
       seen.set(norm(key), el.id)
       if ('chord' in a) for (const [action, bound] of Object.entries(w.all.shortcuts)) if (norm(bound) === norm(key)) out.push(`${el.id}: the chord ${key} is also the shortcut ${action}`)
+      if ('shortcut' in a) for (const [action, bound] of Object.entries(w.all.shortcuts)) if (action !== a.shortcut && norm(bound) === norm(key)) out.push(`${el.id}: its key ${key} is also the shortcut ${action}`)
     }
   }
   // No literal title is empty (a hover that is there and says nothing): the scan marks it on its site.
