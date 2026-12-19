@@ -39,7 +39,7 @@ import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/h
 import { listenForHelperUpdates } from '../utils/helperUpdate'
 import { sayRouteNote } from '../lib/routeStateToast'
 import { sayConversationNotFound } from '../lib/conversationNotFoundToast'
-import { RESUME_NOT_FOUND_NOTE } from '../../shared/resume-not-found'
+import { readResumeNotFoundNote } from '../../shared/resume-not-found'
 import { listenForHeldLinks } from '../utils/heldLink'
 import { keptLinkEndsExit, listenForKeptLinks } from '../utils/keptLink'
 import { heldBackStyle, isStartAwaited, linkAtStart, noteOutputBeforeLanding, noteStartAnswered, noteStartIssued, useTabLinkStore } from '../stores/tabLinkStore'
@@ -2218,8 +2218,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if ((ssh || !shellOnly) && typeof window.electronAPI.pty.onUsualPathNote === 'function') {
         unsubUsualPathNote = window.electronAPI.pty.onUsualPathNote(sessionId, (note) => {
           if (disposed) return
-          // A tab on this computer is told one thing on this channel: the conversation it was asked to resume is nowhere (main: providers/claude/local-launch.ts).
-          if (!ssh) { if (note === RESUME_NOT_FOUND_NOTE) sayConversationNotFound(sessionId); return }
+          // A tab on this computer is told one thing on this channel: the conversation it was asked to resume is nowhere, in one of two exact words (whether the resume list can start here; main: providers/claude/local-launch.ts). Any other text is no note.
+          if (!ssh) { const word = readResumeNotFoundNote(note); if (word) sayConversationNotFound(sessionId, word); return }
           if (!sayRouteNote(sessionId, note)) sayStartNote(sessionId, note)
         })
       }

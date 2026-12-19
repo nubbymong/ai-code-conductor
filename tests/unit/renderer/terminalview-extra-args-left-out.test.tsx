@@ -317,8 +317,9 @@ describe('S34: a start that left the saved extra CLI arguments out says so in th
   })
 })
 
-describe('a conversation main could not find: a local Claude Code tab says so in its toast, with one action', () => {
+describe('a conversation main could not find: a local Claude Code tab says so in its toast, with one action where the resume list can start', () => {
   const NOTE = 'conversation-not-found'
+  const NOTE_NO_LIST = 'conversation-not-found-no-list'
   const found = () => hintNotes.list.filter((n) => n.id === 's-1' && n.text === 'Conversation not found')
 
   it('main\'s note on the start-note channel: a state and Pick one, on the start note\'s own giver', async () => {
@@ -328,6 +329,13 @@ describe('a conversation main could not find: a local Claude Code tab says so in
     expect((found()[0] as { action?: { label: string } }).action?.label).toBe('Pick one')
   })
 
+  it('main\'s second word (the resume list cannot start here): the same state and no action, its hover the way out', async () => {
+    await mounted({}, () => { act(() => { usualPathCb?.(NOTE_NO_LIST) }) })
+    expect(found()).toHaveLength(1)
+    expect(found()[0]).toMatchObject({ origin: 'start:s-1', queue: true, untilSeen: true, tone: 'info', title: 'In the tab, type /resume to pick an earlier conversation' })
+    expect((found()[0] as { action?: unknown }).action).toBeUndefined()
+  })
+
   it('a terminal-only tab listens for no such note', async () => {
     await mounted({ shellOnly: true })
     expect(usualPathCb).toBeUndefined()
@@ -335,6 +343,11 @@ describe('a conversation main could not find: a local Claude Code tab says so in
 
   it('any other word on the channel is no conversation note on a local tab', async () => {
     await mounted({}, () => { act(() => { usualPathCb?.('password: something else') }) })
+    expect(found()).toEqual([])
+  })
+
+  it('a word that only starts like one of the two is refused too', async () => {
+    await mounted({}, () => { act(() => { usualPathCb?.('conversation-not-found-nolist'); usualPathCb?.(`${NOTE} `); usualPathCb?.(`${NOTE_NO_LIST}-x`) }) })
     expect(found()).toEqual([])
   })
 })

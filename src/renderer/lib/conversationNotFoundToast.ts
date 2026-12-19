@@ -8,9 +8,13 @@
  *   Conversation not found   [Pick one]
  *
  * Pick one is the tab's existing "Pick a conversation": a Restart that opens
- * the resume list. Raised on the start note's own giver (`start:<tab>`), so a
- * newer start note of the tab takes its place, and with the tab's run, so a
- * Restart of the tab resolves it.
+ * the resume list. It is offered only where that list can start on this
+ * computer, which main decides (the note's word, shared/resume-not-found.ts):
+ * where it cannot (its script is missing, or on Windows there is no node.exe to
+ * run it) the press would only start another empty conversation, so the toast
+ * is the state alone and its hover gives the way out in one line. Raised on the
+ * start note's own giver (`start:<tab>`), so a newer start note of the tab
+ * takes its place, and with the tab's run, so a Restart of the tab resolves it.
  *
  * Only ever up while the new conversation is empty. A Restart of a Claude Code
  * tab takes the conversation the tab captured itself over the resume list, so
@@ -29,6 +33,7 @@ import { restartSessionNow } from '../hooks/useRestartSession'
 import { runHolds, tabRunStamp } from '../components/TabToast'
 import { whenPromptSent } from '../utils/promptSent'
 import { LAUNCH_NOTE_MS } from './tab-toast-words'
+import { RESUME_NOT_FOUND_NOTE, RESUME_NOT_FOUND_NO_LIST_NOTE, type ResumeNotFoundNote } from '../../shared/resume-not-found'
 
 /** The toast's words. */
 export const CONVERSATION_NOT_FOUND_WORDS = {
@@ -36,6 +41,8 @@ export const CONVERSATION_NOT_FOUND_WORDS = {
   action: 'Pick one',
   /** The hover: why the tab is on a new conversation. */
   why: 'Its transcript could not be found, so this tab started a new conversation',
+  /** The hover where the resume list cannot start (no action): the way out, in the words the Feature Guide gives for the same list. */
+  noListWhy: 'In the tab, type /resume to pick an earlier conversation',
 } as const
 
 /** The toast's giver: the tab's start notes (TerminalView startNoteOrigin). */
@@ -77,27 +84,35 @@ export function appConversationNotFoundDeps(): ConversationNotFoundDeps {
   }
 }
 
-/** Tab `tabId`'s toast: its conversation was not found. Nothing for a tab that is gone. */
-export function sayConversationNotFound(tabId: string, deps: ConversationNotFoundDeps = appConversationNotFoundDeps()): void {
+/**
+ * Tab `tabId`'s toast: its conversation was not found. `note` is main's word
+ * for whether the resume list can start on this computer: with Pick one where
+ * it can, the state alone (and the way out as its hover) where it cannot.
+ * Nothing for a tab that is gone.
+ */
+export function sayConversationNotFound(tabId: string, note: ResumeNotFoundNote = RESUME_NOT_FOUND_NOTE, deps: ConversationNotFoundDeps = appConversationNotFoundDeps()): void {
   const tab = deps.getSession(tabId)
   if (!tab) return
   const run = tabRunStamp(tab)
+  const listCanStart = note !== RESUME_NOT_FOUND_NO_LIST_NOTE
   deps.notify(tabId, {
     text: CONVERSATION_NOT_FOUND_WORDS.state,
-    title: CONVERSATION_NOT_FOUND_WORDS.why,
+    title: listCanStart ? CONVERSATION_NOT_FOUND_WORDS.why : CONVERSATION_NOT_FOUND_WORDS.noListWhy,
     tone: 'info',
     ms: LAUNCH_NOTE_MS,
     origin: notFoundOrigin(tabId),
     run,
     queue: true,
     untilSeen: true,
-    action: {
-      label: CONVERSATION_NOT_FOUND_WORDS.action,
-      run: () => {
-        const now = deps.getSession(tabId)
-        if (now) deps.pick(now)
+    ...(listCanStart ? {
+      action: {
+        label: CONVERSATION_NOT_FOUND_WORDS.action,
+        run: () => {
+          const now = deps.getSession(tabId)
+          if (now) deps.pick(now)
+        },
       },
-    },
+    } : {}),
   })
   if (deps.up(tabId).length > 0) takeAwayWhenPromptSent(tabId, run, deps)
 }
