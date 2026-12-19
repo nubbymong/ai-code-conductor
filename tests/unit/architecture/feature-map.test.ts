@@ -422,6 +422,12 @@ describe('the feature map holds on the real map', () => {
     expect(world.vocabulary.ended.word).toBe(world.tables['src/renderer/components/sidebar/Badges.tsx#CARD_STATE_SAY'].ended)
   })
 
+  it('every tip that explains the tab strip is on the strip: the tab\'s name is the session tab\'s', () => {
+    const byId = new Map(world.all.tips.map((t) => [t.id, t.map]))
+    expect(byId.get('tip.session-name')).toBe('tab-strip.session-tab')
+    expect(byId.get('tip.pages-as-tabs')).toBe('tab-strip.page-tab')
+  })
+
   it('what the map is made of is the nine kinds and four places', () => {
     expect(KINDS).toHaveLength(9)
     expect(PLACES).toHaveLength(4)
