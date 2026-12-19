@@ -13,9 +13,10 @@
  * port. CI run 50511914191 (Paste e2e, ubuntu-latest, the crash resume check's
  * third test): that browser had started a program of its own, '[chrome]', with
  * two 'cat' programs under it. None of the three names the folder, the checkout
- * or the port, so the sweep ended the browser and its renderers and left them,
- * and they held the app's output. So a leftover is now one of those, or any
- * program UNDER one of them when the sweep looks (pickLeftovers).
+ * or the port, so the sweep ended the browser and its renderers and left them
+ * running. Whether they held the app's output was not read, and ending them did
+ * not cure the next run. A leftover is now one of those, or any program UNDER
+ * one of them when the sweep looks (pickLeftovers).
  *
  * A program of the app's own that no command line names is a leftover too, by
  * its PROCESS GROUP (CI run 50515915012, the same step, once the browser's tree
@@ -23,15 +24,19 @@
  * '/bin/sh -c claude auth status', and the spec's stand-in for claude waited
  * there with a 'sleep 3600' under it. The test ends the app with SIGKILL, so
  * those two lost their parent to pid 1 and ran on; neither names the data
- * folder, Electron or the port; both held the app's output. Playwright starts
+ * folder, Electron or the port. Both red runs had them in every test, and the
+ * run in which the stand-in answers that check is green. Playwright starts
  * the app as a group of its own (the group id is the app's pid, kept by
  * everything the app starts without a group of its own), so the spec notes each
  * start of the app (startIdentity) and the sweep takes what still runs in that
  * group, whether or not the app itself has ended (PickOf.starts).
  *
  * Never taken, whatever its command line or group: this process and everything
- * above it (nor their groups), a program that ran before the test's first start
- * (and nothing under it), a zombie. A program of a start's group is taken only if it started
+ * above it (nor their groups), a program that ran before the test's first start,
+ * a zombie. Nor what runs under a program that ran before, unless the sweep knows
+ * that one by its own command line: on a local run, a NEW renderer of a
+ * developer's own app of this checkout, or of their vision browser on the same
+ * port, is taken, with what is under it. A program of a start's group is taken only if it started
  * no earlier than the app (ps rounds a start to the second), and only while the
  * group's leader is that app, not another program that was given its pid. A
  * parent id that loops ends the walk, and a parent listed as started after its
@@ -101,7 +106,7 @@ export interface PickOf {
   self: number
   /** The kinds the sweep knows by their command line. */
   ours: (args: string) => boolean
-  /** What ran before the test's first start (identityOf each row of a list read then): never taken, and nothing under it. */
+  /** What ran before the test's first start (identityOf each row of a list read then): never taken, nor what is under it, unless its own command line is one the sweep knows. */
   before: readonly Identity[]
   /**
    * Each start of the app in this test, by its pid and start (startIdentity), noted when the start was made. Playwright starts the app as a group
@@ -166,8 +171,9 @@ export function chooseLeftovers(rows: readonly SweepRow[], of: PickOf): Chosen {
 /**
  * The programs of a list to end: those whose command line is one the sweep knows, those in the program group of a start of the app (PickOf.starts),
  * and every program under one of them (its parent chain reaches it), in the list's order. Chosen on the whole list, so the order of the end is not a
- * part of it. Never: pid 1 and below, this process and what is above it (nor their groups), a program that ran before the first start (and nothing
- * under it), a program that started before the app of its group did, a group whose leader is another program that was given the id, a zombie. A
+ * part of it. Never: pid 1 and below, this process and what is above it (nor their groups), a program that ran before the first start (nor what is
+ * under it, unless its own command line is one the sweep knows), a program that started before the app of its group did, a group whose leader is
+ * another program that was given the id, a zombie. A
  * walk that meets a program it has taken ends there, so a ring in the parent ids ends.
  */
 export function pickLeftovers(rows: readonly SweepRow[], of: PickOf): SweepRow[] {

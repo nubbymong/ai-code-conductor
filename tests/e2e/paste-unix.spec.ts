@@ -380,7 +380,8 @@ function visionBrowserOfThisPort(args: string): boolean {
 
 /** Every program that ran before this run's app started: someone else's (a
  *  developer's own app from this checkout, or its vision browser, or one an
- *  earlier run left), never swept, and nothing under it (review round 1, N6).
+ *  earlier run left), never swept (review round 1, N6; what is under it:
+ *  helpers/leftover-sweep.ts).
  *  By pid and start time, so a reused pid is not one of them. (The app's own
  *  boot still ends an earlier vision browser on the same port and profile,
  *  vision-manager.ts launchBrowser; that is the app's doing, not this
@@ -405,7 +406,7 @@ function noteRunningBefore(): void {
  *  on this run's port (detached, on its own debug profile in the temp
  *  folder, not the run's, so stopping the app leaves it:
  *  src/main/vision-manager.ts launchBrowser), and every program under one of
- *  them (what the browser starts holds the app's output as well: CI run
+ *  them (what the browser started was left running: CI run
  *  50511914191), and every program in the program group of the app's start
  *  (starts: a shell the app started and left, CI run 50515915012); never one
  *  that was running before this run's app started (runningBefore). */

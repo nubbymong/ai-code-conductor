@@ -365,7 +365,7 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(test).toContain('const swept = await cleanUp(tag)')
   })
 
-  // 2.1.3-beta.40, CI run 50511914191: a program the vision browser started (and the two cat programs under it) held the app's output after the
+  // 2.1.3-beta.40, CI run 50511914191: a program the vision browser started (and the two cat programs under it) was left running after the
   // sweep ended the browser, because the sweep knew a leftover by its command line alone. The one choice and end is helpers/leftover-sweep.ts's,
   // read by tests/unit/e2e-leftover-sweep.test.ts, and both specs make it through that one function.
   it('paste-unix.spec.ts ends what it leaves through the same function, and records its three readings as before', () => {

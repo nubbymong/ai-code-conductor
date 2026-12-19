@@ -364,9 +364,9 @@ async function endStart(app: ElectronApplication | undefined): Promise<void> {
 // this run's port, detached, so ending the app leaves it, and it keeps the
 // app's output open: Playwright waits for that at its worker teardown, past
 // 30 s (runs 49159210874 and 49160790931, once the next start lived through
-// its Resume long enough to start one). What the browser started itself holds
-// that output as well (run 50511914191: '[chrome]' with two cat programs under
-// it), so the sweep takes every program under a leftover too, and it is made
+// its Resume long enough to start one). What the browser started itself was left
+// running too (run 50511914191: '[chrome]' with two cat programs under it), so
+// the sweep takes every program under a leftover as well, and it is made
 // by helpers/leftover-sweep.ts, as paste-unix.spec.ts makes it.
 const ELECTRON_DIST = path.resolve(__dirname, '../../node_modules/electron/dist')
 /** The vision browser's debug port here: the app is not packaged (out/main/index.js). */
@@ -383,7 +383,7 @@ function processes(): Proc[] {
 }
 /** Processes as a reading shows them: the data folder written <data>, each command line cut at 160. */
 const shownProcesses = (dataDir: string, ps: Array<{ pid: number; args: string }>) => ps.map((p) => ({ pid: p.pid, args: p.args.split(dataDir).join('<data>').slice(0, 160) }))
-/** Every program that ran before this test's first start (a developer's own, an earlier test's), by pid and start time: never swept, and nothing under it. */
+/** Every program that ran before this test's first start (a developer's own, an earlier test's), by pid and start time: never swept (what is under it: helpers/leftover-sweep.ts). */
 let runningBefore: Identity[] = []
 /**
  * Each start of the app in this test (its pid and start time), noted when the start was made. Playwright starts the app as a group of its own,

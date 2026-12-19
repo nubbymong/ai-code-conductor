@@ -8,8 +8,9 @@
  * timeout of 30000ms exceeded'. In the third test the vision browser (pid 9848)
  * had started a program of its own, '[chrome]' (9979), with two 'cat' programs
  * under it (9983, 9984). The sweep knew a leftover by its command line only, so
- * it ended 9848 and its renderers and missed those three, which held the app's
- * output open. The rows below are the ones the end's own reading printed for
+ * it ended 9848 and its renderers and left those three running (whether they
+ * held the app's output was not read; ending them did not cure the next run).
+ * The rows below are the ones the end's own reading printed for
  * that test (its lines 'its parent is gone: ...'): the command lines are the
  * log's, cut after the flags the sweep reads, with its <repo>, <data> and <home>
  * for the paths. The rows of the test runner's own chain and of an earlier app
