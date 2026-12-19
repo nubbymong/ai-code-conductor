@@ -337,13 +337,13 @@ export function unixEndpointFolderProblem(endpoint: string): string | null {
   return null
 }
 
-/** Let go of a stream the hello was refused on: what it reports after this is not news. */
 /** The closed word a `no-reader` answer carries (lane MACP41); any other answer, and any other word, carries none. */
 function noReaderWhy(m: Json): PictureNoReaderWhy | undefined {
   if (m.code !== 'no-reader') return undefined
   return PICTURE_NO_READER_WHYS.find((w) => w === m.why)
 }
 
+/** Let go of a stream the hello was refused on: what it reports after this is not news. */
 function drop(stream: Duplex): void {
   stream.on('error', () => { /* already let go */ })
   stream.destroy()
@@ -1096,6 +1096,9 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     this.ping = null
     const refused = Math.min(this.busySincePong, ping.frames.length)
     this.busySincePong = 0
+    // The frames this pong counts as taken are done with: a picture's key among them is forgotten, not
+    // held to the close (one entry for every paste of a long session). A key sent back stays for its resend.
+    for (const taken of ping.frames.slice(0, ping.frames.length - refused)) this.pressKeys.delete(taken)
     this.wakePongWaiters()
     if (refused === 0) {
       this.resendWait = 0
