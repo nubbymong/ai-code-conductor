@@ -242,7 +242,7 @@ function links(w: World): string[] {
       if (!table) out.push(`${at}: table ${el.says.table} is not one the judge knows (add it to TABLES)`)
       for (const [state, key] of Object.entries(el.says.keys)) {
         if (!(el.states ?? []).includes(state as never)) out.push(`${at}: says a word for ${state}, which is not one of its states`)
-        if (table && !(key in table)) out.push(`${at}: ${el.says.table} has no key ${key}`)
+        if (key !== null && table && !(key in table)) out.push(`${at}: ${el.says.table} has no key ${key}`)
       }
       for (const s of el.states ?? []) if (!(s in el.says.keys)) out.push(`${at}: its table says no word for ${s}`)
     }
@@ -326,6 +326,7 @@ function consistency(w: World): string[] {
     }
     if ((k.includes('status') || k.includes('choice')) && !(el.states?.length)) out.push(`${el.id}: a ${k.includes('status') ? 'status' : 'choice'} that lists no states`)
     for (const [state, key] of Object.entries(el.says?.keys ?? {})) {
+      if (key === null) continue
       const word = w.tables[el.says!.table]?.[key as string]
       const wants = w.vocabulary[state]?.word
       if (word !== undefined && wants !== undefined && norm(word) !== norm(wants)) out.push(`${el.id}: ${el.says!.table} says "${word}" for ${state}, the vocabulary's word is "${wants}"`)

@@ -6,6 +6,8 @@
 // layer mapped.
 export const STATES = {
   'open': { word: 'open', means: 'the tab in front' },
+  'sleeping': { word: 'sleeping', means: 'the session has said nothing for a while; its tab steps back' },
+  'ended': { word: 'ended', means: "the session's process has ended; its tab steps back" },
   'pinned': { word: 'pinned', means: 'a page kept as a tab of its own' },
   'not-pinned': { word: 'not pinned', means: 'a page that is only in the page tab' },
   'needs-you': { word: 'needs you', means: 'waits for an answer from you' },

@@ -27,8 +27,10 @@ export const TAB_STRIP_FEATURES = [
     tour: [],
     elements: [
       {
-        id: 'tab-strip.session-tab.tab', name: '[data]', anchor: { testid: 'session-tab' }, kinds: ['action', 'hover', 'context'], states: ['open'],
-        does: 'Shows its session; a double-click renames the tab', hover: '[data]', opens: 'tab-strip.session-tab.menu',
+        id: 'tab-strip.session-tab.tab', name: '[data]', anchor: { testid: 'session-tab' }, kinds: ['action', 'hover', 'context'], states: ['open', 'sleeping', 'ended'],
+        // In front, it is lit; asleep or ended, its name and lamp step back (styles.css .tab[data-state]).
+        says: { table: CARD_SAY, keys: { 'open': null, 'sleeping': 'sleeping', 'ended': 'ended' } },
+        does: 'Shows its session, and steps back while it is asleep or ended; a double-click renames the tab', hover: '[data]', opens: 'tab-strip.session-tab.menu',
       },
       {
         id: 'tab-strip.session-tab.lamp', name: 'Lamp', anchor: { testid: 'tab-lamp' }, kinds: ['status'], states: ['attaching', 'restarting', 'disconnected'],

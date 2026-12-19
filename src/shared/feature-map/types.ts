@@ -75,8 +75,9 @@ export interface MapElement {
   kinds: readonly Kind[]
   /** State ids of the vocabulary (states.ts). Every status and choice lists its states. */
   states?: readonly StateId[]
-  /** Where a table of the app draws these states' words: "<file>#<TABLE>", and each state's key in it. */
-  says?: { table: string; keys: Readonly<Partial<Record<StateId, string>>> }
+  /** Where a table of the app draws these states' words: "<file>#<TABLE>", and each state's key in it; null for a state
+   *  the table has no word for (the element draws it by its own means, such as the tab in front). */
+  says?: { table: string; keys: Readonly<Partial<Record<StateId, string | null>>> }
   /** What it does, in a few words. */
   does?: string
   /** What its hover shows: a literal, "<file>#<TABLE>.<key>", or [data]. */
