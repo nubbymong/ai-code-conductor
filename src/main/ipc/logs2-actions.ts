@@ -23,6 +23,8 @@ import { constants, promises as fsp } from 'fs'
 import type { FileHandle } from 'fs/promises'
 import { basename, dirname, extname, join, relative, resolve, isAbsolute } from 'path'
 import { renameWithRetryAsync } from '../atomic-write'
+import { getDataDirectory } from '../data-paths'
+import { logWarn } from '../debug-logger'
 import { IPC } from '../../shared/ipc-channels'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import type { ConversationPlace, ExportFormat, ExportListEntry, ExportResult, OpenFolderResult, ResumeTarget } from '../../shared/logs-conversations'
@@ -86,6 +88,48 @@ async function writeAll(fh: FileHandle, bytes: Buffer, at: number | null = null)
   for (let done = 0; done < bytes.length;) done += (await fh.write(bytes, done, bytes.length - done, at === null ? null : at + done)).bytesWritten
 }
 
+/**
+ * `file` opened and given the whole content of `from` (null: nothing) in place of its own, on the disk when this answers.
+ * `opened` is called once it is open: from there on its own content is no longer whole.
+ */
+async function fillFile(file: string, flags: 'r+' | 'wx', from: string | null, opened: () => void = () => {}, mode = 0o666): Promise<void> {
+  const to = await fsp.open(file, flags, mode)
+  try {
+    opened()
+    let at = 0
+    if (from !== null) {
+      const source = await fsp.open(from, 'r')
+      try {
+        const buf = Buffer.alloc(64 * 1024)
+        for (let n = 0; (n = (await source.read(buf, 0, buf.length, at)).bytesRead) > 0; at += n) await writeAll(to, buf.subarray(0, n), at)
+      } finally {
+        await source.close()
+      }
+    }
+    await to.truncate(at)
+    await to.sync()
+  } finally {
+    await to.close()
+  }
+}
+
+/** The names an export's own files have, all of this run's with the same eight characters first: any other was left by a run that ended in the middle. */
+const PART_RUN = randomBytes(4).toString('hex')
+const partName = (): string => `.export-${PART_RUN}${randomBytes(4).toString('hex')}.part`
+const LEFT_PART_RE = /^\.export-([0-9a-f]{8})[0-9a-f]{8}\.(part|old)$/
+
+/** macOS: the app's own folder where an export to a picked file is made, and that file's old content kept while it is written over. */
+const partsFolder = (): string => join(getDataDirectory(), 'export-parts')
+
+/** What an earlier run left there goes (macOS; no other system has the folder). */
+async function clearLeftParts(): Promise<void> {
+  if (process.platform !== 'darwin') return
+  for (const name of await fsp.readdir(partsFolder()).catch(() => [])) {
+    const m = LEFT_PART_RE.exec(name)
+    if (m && m[1] !== PART_RUN) await fsp.unlink(join(partsFolder(), name)).catch(() => undefined)
+  }
+}
+
 /** A file or folder of that name is already there. */
 const isExists = (err: unknown): boolean => (err as NodeJS.ErrnoException | null)?.code === 'EEXIST'
 
@@ -130,12 +174,12 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
   }
 
   /**
-   * One conversation, written in steps to a new file in `folder` that `place` gives its name once it is whole: until then
-   * nothing that was there is touched, and a failure, also of `place`, removes the new file only. Its own name is short (a
+   * One conversation, written in steps to a new file in `folder` that `place` gives its name (on macOS: writes into the file
+   * picked) once it is whole: until then nothing that was there is touched, and a failure, also of `place`, removes the new file only. Its own name is short (a
    * long folder has room for it) and made by the open itself. A file names the year of each day: it is read years later.
    */
   async function writeFile(folder: string, format: 'markdown' | 'json', target: { conversationId: number; title: string; provider?: string }, harnessName: (p: string | undefined) => string, place: (part: string) => Promise<void>, mode = 0o666): Promise<void> {
-    const part = join(folder, `.export-${randomBytes(6).toString('hex')}.part`)
+    const part = join(folder, partName())
     const fh = await fsp.open(part, 'wx', mode)
     let open = true
     try {
@@ -163,7 +207,7 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
 
   /**
    * Where an export to the file the user picked goes: that file, or the one a link of that name leads to, and the mode it
-   * has. One that may not be written is refused here, before anything is read: a rename would go over it on macOS and Linux.
+   * has. One that may not be written is refused here, before anything is read: a rename would go over it on Linux.
    */
   async function pickedFile(file: string): Promise<{ file: string; mode?: number }> {
     const there = await fsp.lstat(file).catch(() => null)
@@ -172,6 +216,37 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     if (real === null) return { file }
     await fsp.access(real, constants.W_OK)
     return { file: real, mode: (await fsp.stat(real)).mode & 0o777 }
+  }
+
+  /** One file at a time is written over, so two exports to the same one are not mixed. */
+  let writingOver: Promise<void> = Promise.resolve()
+
+  /**
+   * macOS, where nothing may be made beside the file the user picked: the finished `part` (in the app's own folder) is
+   * written into it. One that is there has its old content kept in that folder first, and put back when the writing fails;
+   * a new one that fails is left empty. Only the two files in the app's own folder are removed, also at a failure; an old
+   * content that could not be put back exists nowhere else, so it stays there under a name nothing removes.
+   */
+  async function writeOver(part: string, file: string): Promise<void> {
+    const old = (await fsp.stat(file).then((s) => s.isFile(), () => false)) ? part.replace(/part$/, 'old') : null
+    let keep = false
+    try {
+      if (old !== null) await fillFile(old, 'wx', file, undefined, 0o600)
+      let opened = false
+      try {
+        await fillFile(file, old === null ? 'wx' : 'r+', part, () => { opened = true })
+      } catch (err) {
+        if (opened) await fillFile(file, 'r+', old).catch(() => { keep = old !== null })
+        throw err
+      }
+    } finally {
+      if (old !== null && keep) {
+        const kept = old.replace(/old$/, 'kept')
+        await fsp.rename(old, kept).catch(() => undefined)
+        logWarn(`[logs] an export failed and the file it was written over could not be put back; its content is kept in the app's data folder: export-parts/${basename(kept)}`)
+      } else if (old !== null) await fsp.unlink(old).catch(() => undefined)
+      await fsp.unlink(part).catch(() => undefined)
+    }
   }
 
   /** The finished `part` gets its name in `folder`: the first that is free, taken by an empty file of ours (wx), so none is gone over, whoever made it and when. */
@@ -223,7 +298,18 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     })
     if (picked.canceled || !picked.filePath) return { cancelled: true }
     const to = await pickedFile(picked.filePath)
-    await writeFile(dirname(to.file), format, { conversationId, title: place.title, provider: place.provider }, harnessName, (part) => renameWithRetryAsync(part, to.file), to.mode)
+    const target = { conversationId, title: place.title, provider: place.provider }
+    if (process.platform !== 'darwin') {
+      await writeFile(dirname(to.file), format, target, harnessName, (part) => renameWithRetryAsync(part, to.file), to.mode)
+      return { written: 1 }
+    }
+    await clearLeftParts()
+    await fsp.mkdir(partsFolder(), { recursive: true, mode: 0o700 })
+    await writeFile(partsFolder(), format, target, harnessName, (part) => {
+      const mine = writingOver.then(() => writeOver(part, to.file))
+      writingOver = mine.catch(() => undefined)
+      return mine
+    }, 0o600)
     return { written: 1 }
   }
 
@@ -261,6 +347,7 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     const picked = await showOpen({ properties: ['openDirectory', 'createDirectory'] })
     const chosen = picked.filePaths?.[0]
     if (picked.canceled || !chosen) return { cancelled: true }
+    await clearLeftParts()
     // a folder of its own inside the one picked: the files of this export are together, and a second export is not doubled into the first
     const folder = await makeExportFolder(resolve(chosen))
     const harnessName = harnessNamer(names)

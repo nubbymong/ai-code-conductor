@@ -42,7 +42,13 @@ changelog. The decision stays ADR-060; no new ADR is needed (nothing here change
   gets its name by a rename only when it is whole and on the disk (synced: what it was exported for may be deleted
   next), so a failure removes that new file and nothing else: the file the
   user picked to replace stays as it was (one that is read-only is refused before anything is read, and one in use on
-  Windows fails at the rename, after the same short waits the app's other writes take; the press says Failed). The file
+  Windows fails at the rename, after the same short waits the app's other writes take; the press says Failed). On macOS an
+  export to a file the user picked makes nothing beside it (`writeOver`): it is first made whole in the app's own
+  `export-parts` folder (this user's only), then written into the picked file. A file that is there has its old content
+  kept in that folder meanwhile, and put back when the writing fails; a new one that fails is left empty. The two files in
+  the app's folder are then removed, and what a crash left there goes at the next export. One exception: an old content
+  that could not be put back either exists nowhere else, so it stays there under a `.kept` name and the log names it. A
+  folder the user picked (Export all, Export first) keeps the new file and the rename on every system. The file
   name is the day, then the
   title cleaned of every separator and reserved character, cut at 80 characters, with ` (2)` on a clash, never
   over a file that is there (Export all takes each name with `wx` and the next number on EEXIST, so a clash

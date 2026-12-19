@@ -16,6 +16,9 @@ const ui = vi.hoisted(() => ({
   clipboard: { writeText: vi.fn() },
 }))
 vi.mock('electron', () => ui)
+// The app's own data folder, where an export on macOS is made first: one of this test's own.
+const own = vi.hoisted(() => ({ dir: '' }))
+vi.mock('../../../src/main/data-paths', () => ({ getDataDirectory: () => own.dir }))
 
 import { registerLogs2Actions } from '../../../src/main/ipc/logs2-actions'
 
@@ -34,12 +37,13 @@ const query = async (kind: string): Promise<unknown[]> => {
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'logs2-actions-links-'))
   cwd = dir
+  own.dir = mkdtempSync(join(tmpdir(), 'logs2-actions-links-data-'))
   handlers.clear()
   ui.shell.openPath.mockClear()
   ui.shell.showItemInFolder.mockClear()
   registerLogs2Actions((ch, fn) => { handlers.set(ch, fn as (...a: any[]) => any) }, query as any, () => null as any, () => true)
 })
-afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { for (const d of [dir, own.dir]) rmSync(d, { recursive: true, force: true }) })
 
 describe('the Logs page\'s actions on a real link', () => {
   it.skipIf(process.platform === 'win32')('an export to a file that is a link replaces the file it leads to, and the link stays a link', async () => {
