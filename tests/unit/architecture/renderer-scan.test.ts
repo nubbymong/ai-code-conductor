@@ -56,6 +56,18 @@ describe('a site of each derived kind', () => {
     expect(sites(`const A = () => <span role="img" aria-label="x" />`)).toEqual([])
   })
 
+  it('a role or a type that a condition decides is read in every value it can result in, never in the condition\'s own operands', () => {
+    // The tone is compared, not drawn: the roles are 'alert' and 'status'.
+    expect(only(`const A = () => <div role={message.tone === 'danger' ? 'alert' : 'status'} data-testid="m" />`).kinds).toEqual(['status'])
+    expect(only(`const A = () => <div role={bad ? 'alert' : 'status'} />`).kinds).toEqual(['status'])
+    expect(only(`const A = () => <div role={bad ? 'status' : 'alert'} />`).kinds).toEqual(['status'])
+    expect(only(`const A = () => <div role={custom || 'status'} />`).kinds).toEqual(['status'])
+    // 'button' is only compared: it is no role, so the element is no site.
+    expect(sites(`const A = () => <div role={tone === 'button' ? undefined : undefined} />`)).toEqual([])
+    expect(only(`const A = () => <input type={secret ? 'checkbox' : 'text'} data-testid="i" />`).kinds.sort()).toEqual(['choice', 'input'])
+    expect(sites(`const A = () => <input type={x ? 'hidden' : 'hidden'} />`)).toEqual([])
+  })
+
   it('context and drag: onContextMenu, and draggable, onDragStart or onDrop', () => {
     expect(only(`const A = () => <div onContextMenu={open} data-testid="c" />`).kinds).toEqual(['context'])
     expect(only(`const A = () => <div draggable onDragStart={start} data-testid="d" />`).kinds).toEqual(['drag'])
