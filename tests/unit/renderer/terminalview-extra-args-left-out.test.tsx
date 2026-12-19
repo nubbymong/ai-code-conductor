@@ -139,6 +139,10 @@ vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
     show: () => {},
     notify: (id: string, n: Record<string, unknown>) => { hintNotes.list.push({ id, ...n } as never) },
     resolve: () => {},
+    // What a tab's Conversation not found toast reads to know it is up (it keeps nothing here, so nothing listens for a prompt).
+    notices: {} as Record<string, unknown>,
+    held: {} as Record<string, unknown>,
+    queued: {} as Record<string, unknown>,
   }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
