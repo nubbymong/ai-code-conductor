@@ -13,7 +13,8 @@
  * that was held, for the session helper's holders to answer or for at most
  * 1 s for the terminals the quit killed to end (session-helper/app-wiring.ts,
  * holdQuitForSessionHelper), which comes after the quit teardown has run. The
- * update install waits for its killed terminals the same way, before this.
+ * update install waits for its killed terminals the same way, before it starts
+ * the installer.
  *
  * Today it has three steps, each in its own guard so one failing never skips
  * the others or the exit: stop the GitHub sync's timers (stopGitHubSync,

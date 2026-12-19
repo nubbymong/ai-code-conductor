@@ -305,7 +305,7 @@ export function noteKilledOutside(proc: IPty): void {
 function exitCallOver(end: ProcessEnd): boolean { return exitCallRan(end.proc) ?? (end.gone && !noCodeYet.has(end)) }
 
 /**
- * What the will-quit hold waits on, and the update install before its own exit: node-pty's exit calls still to come, of the terminals just killed (their
+ * What the will-quit hold waits on, and the update install before it starts the new version: node-pty's exit calls still to come, of the terminals just killed (their
  * runs are `ending`, or they are the app's own outside the directory) and of those that reported an exit with no known code a moment ago. Null when none
  * is left, so a quit with nothing to wait for is not held. Otherwise a promise that settles when every call has run, or `limitMs` from now, never
  * rejecting.

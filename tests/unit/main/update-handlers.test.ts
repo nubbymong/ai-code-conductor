@@ -756,44 +756,59 @@ describe('update:installAndRestart — the vision browser ends with the app (pla
 
 // QSTALL40 (issue 808, round 3): app.exit skips will-quit, so the hold that lets node-pty's exit calls run before Node's teardown is not on this path. An abort
 // there would leave the old process up under Windows Error Reporting while the installer runs. The wait is the hold's own, with its own bound (1 s).
-describe('update:installAndRestart — the app exits once the terminals it killed have ended', () => {
+// It comes before the new version is started (the release's adversarial pass): after it, the new AppImage on Linux started up to 1 s before the old
+// process let go of the single-instance lock, could not take it, and ended, so the update was installed and nothing ran.
+describe('update:installAndRestart — the new version starts once the terminals it killed have ended', () => {
   beforeEach(() => { steps.order.length = 0; exitCalls.length = 0 })
   afterEach(() => { killed.wait = null })
   const platformNow = process.platform
-  const release = platformNow === 'win32' ? ['release held terminals', 'released'] : []
-  const upTo = ['harden /mock/CONFIG ahead', ...release, 'kill every PTY', 'launch', 'wait for the killed terminals']
 
-  it('after the installer has started, and before the exit\'s own steps', async () => {
+  it.each([
+    ['win32', 'CCC-2.1.1-win.exe'],
+    ['darwin', 'CCC-2.1.1-mac.dmg'],
+    ['linux', 'CCC-2.1.1.AppImage'],
+  ])('%s: after the kill and before the new version is started; nothing waits between its start and the exit', async (platform, file) => {
+    const release = platform === 'win32' ? ['release held terminals', 'released'] : []
+    const upTo = ['harden /mock/CONFIG ahead', ...release, 'kill every PTY', 'wait for the killed terminals']
     let ended!: () => void
     killed.wait = () => new Promise<void>((resolve) => { ended = resolve })
-    const install = invoke()
-    await vi.waitFor(() => expect(steps.order).toContain('wait for the killed terminals'))
-    await new Promise((r) => setTimeout(r, 20))
-    expect(steps.order, 'nothing after it while it waits').toEqual(upTo)
-    expect(exitCalls).toEqual([])
-    ended()
-    await expect(install).resolves.toBe(true)
-    expect(steps.order).toEqual([...upTo, 'end the vision browser', 'exit'])
-    expect(exitCalls).toEqual([0])
+    gh.verified = { path: `/mock/dataDir/updates/ccc-upd-XYZ/${file}`, sha256: 'a'.repeat(64) }
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+    try {
+      const install = invoke()
+      await vi.waitFor(() => expect(steps.order).toContain('wait for the killed terminals'))
+      await new Promise((r) => setTimeout(r, 20))
+      expect(steps.order, 'nothing after it while it waits').toEqual(upTo)
+      expect(exitCalls).toEqual([])
+      ended()
+      await expect(install).resolves.toBe(true)
+      expect(steps.order).toEqual([...upTo, 'launch', 'end the vision browser', 'exit'])
+      expect(exitCalls).toEqual([0])
+    } finally {
+      Object.defineProperty(process, 'platform', { value: platformNow, configurable: true })
+    }
   })
 
-  it('a wait that fails never stops the exit, and shows no error: the installer has started', async () => {
+  it('a wait that fails skips nothing of the install, and shows no error: the installer starts and the app exits', async () => {
     for (const wait of [() => Promise.reject(new Error('no')), () => { throw new Error('no') }]) {
       steps.order.length = 0
       exitCalls.length = 0
       shownErrorBoxes.length = 0
       killed.wait = wait
       await expect(invoke()).resolves.toBe(true)
+      expect(steps.order.slice(-4)).toEqual(['wait for the killed terminals', 'launch', 'end the vision browser', 'exit'])
       expect(exitCalls).toEqual([0])
       expect(shownErrorBoxes).toEqual([])
     }
   })
 
-  it('an installer that does not start waits for nothing: the app stays', async () => {
+  it('an installer that does not start after the wait: the error is shown and the app stays, as without one', async () => {
     killed.wait = () => Promise.resolve()
     spawnState.script = { emit: 'error', error: new Error('spawn EACCES') }
     await expect(invoke()).rejects.toThrow(/EACCES/)
-    expect(steps.order).not.toContain('wait for the killed terminals')
+    const order = steps.order
+    expect(order.indexOf('wait for the killed terminals')).toBeLessThan(order.indexOf('launch'))
+    expect(order.at(-1)).toBe('error box')
     expect(exitCalls).toEqual([])
   })
 })
@@ -805,8 +820,8 @@ describe('update:installAndRestart — reentrancy', () => {
     spawnState.script = { emit: 'nothing' } // first call parks on the 3s timeout
     const first = invoke()
     await expect(invoke()).rejects.toThrow(/already in progress/)
-    expect(spawnState.calls).toHaveLength(1)
     await first
+    expect(spawnState.calls).toHaveLength(1)
   }, 10000)
 
   it('releases the latch so a later install can run', async () => {
