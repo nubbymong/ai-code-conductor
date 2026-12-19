@@ -69,13 +69,17 @@ vi.mock('../../../src/main/logging/logging-service', () => ({
     liveOwnerOf: (uuid: string) => h.owners.get(uuid) ?? null,
   }),
 }))
-vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, registerCodexReviewSession: () => {}, registerClaudeReviewSession: () => {}, unregisterCodexReviewSession: () => {}, releaseMcpSessionProvider: () => {} }))
+vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/conductor-mcp-server')>()),
+  getConductorMcpPort: () => 0,
+  registerClaudeReviewSession: () => {},
+  releaseMcpSessionProvider: () => {},
+}))
 vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
   providerCapability: () => ({ enabled: true }),
   getProvider: () => ({ resolveBinary: () => ({ cmd: 'claude', source: 'system' }), buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }), ingestSessionTelemetry: () => ({ stop: () => {} }) }),
 }))()))
 await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
-vi.mock('../../../src/main/canvas/codex-canvas-launch', () => ({ prepareCodexCanvasLaunch: () => ({ designatedWorktree: null, guidance: null }) }))
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
 vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null }))
