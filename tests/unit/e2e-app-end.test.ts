@@ -162,6 +162,17 @@ describe('survivors', () => {
     expect(s.others.map((r) => r.name)).toEqual(['service.exe'])
   })
 
+  it('keeps a process ps says started almost 2 s before the app did: on Linux its start is the boot time cut to a second plus the time since the boot, cut again', () => {
+    // The app starts at .800 of a second, the program 60 ms later, on a computer that booted at .900 of one.
+    const since = T0 + 800
+    const boot = T0 - 5_000_000 + 900
+    const started = since + 60
+    const said = (Math.floor(boot / 1_000) + Math.floor((started - boot) / 1_000)) * 1_000
+    expect(started - said, 'what ps is short by').toBe(1_860)
+    const s = survivors([proc(1, 0, 'init', -900_000), { ...proc(1300, 1, 'orphan'), at: said }, { ...proc(1301, 1, 'earlier'), at: since - 2_001 }], { ...of, since, orphans: 1 })
+    expect(s.parentGone.map((r) => r.name)).toEqual(['orphan'])
+  })
+
   it('names the app itself when it still runs, though it is this test\'s own child', () => {
     expect(survivors([proc(SELF, 1, 'node', -60_000), proc(APP, SELF, 'electron.exe')], of).under.map((r) => r.name)).toEqual(['electron.exe'])
   })

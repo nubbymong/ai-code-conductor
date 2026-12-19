@@ -247,8 +247,12 @@ export interface Survivors {
   others: Running[]
 }
 
+/** How much earlier than it was a list may say a process started: ps on Linux adds the time since the boot to a boot time cut to whole seconds, and cuts the
+ *  sum to one too, so it is short by anything under 2 s (a program started 60 ms after `since` was left out with 1 s: CI run 50502786357). */
+export const START_READ_SLACK_MS = 2_000
+
 /**
- * The processes still running that the app may have left, from the platform's list. `since` is when the app started (a second is let for the two clocks); `ended`
+ * The processes still running that the app may have left, from the platform's list. `since` is when the app started (START_READ_SLACK_MS is let for the list's own clock); `ended`
  * the ids the tree kill named (this test process among them: its line for the app names it as the app's parent); `self` this test process, whose
  * own other children (the list's reader, a second app) are left out, and are never read as the app's. A listed parent that started after its child is another
  * process with the parent's old id, so that parent is gone. `orphans` (1 on Linux and macOS) is the process an orphan is handed to, so a parent of that id is gone too.
@@ -264,7 +268,7 @@ export function survivors(rows: readonly Running[], of: { appPid: number; ended:
   }
   const out: Survivors = { under: [], parentGone: [], others: [] }
   for (const r of rows) {
-    if (r.pid === of.self || (r.at > 0 && r.at < of.since - 1_000)) continue
+    if (r.pid === of.self || (r.at > 0 && r.at < of.since - START_READ_SLACK_MS)) continue
     let place: keyof Survivors | null = null
     const seen = new Set<number>()
     for (let at: Running = r; place === null;) {
@@ -272,7 +276,7 @@ export function survivors(rows: readonly Running[], of: { appPid: number; ended:
       if (apps.has(at.pid) || apps.has(at.ppid)) { place = 'under'; break }
       const parent = parentOf(at)
       if (parent?.pid === of.self) break
-      if (!parent || seen.has(parent.pid)) place = at.at === 0 || at.at >= of.since - 1_000 ? 'parentGone' : 'others'
+      if (!parent || seen.has(parent.pid)) place = at.at === 0 || at.at >= of.since - START_READ_SLACK_MS ? 'parentGone' : 'others'
       else at = parent
     }
     if (place) out[place].push(r)
