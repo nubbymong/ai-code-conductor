@@ -35,12 +35,21 @@
 // the renderer build bundles it into one lazy chunk, so the installer leaves
 // its own copy out (three-packaging.test.ts).
 //
+// Beta.40 (lane ELEC40) takes electron back from 45.6.1 to 44.13.3 and refuses
+// every 45 (issue #816: on 45 a few starts in a thousand give a window that
+// takes no click and no key, and 44.13.3 gave none). A floor alone would let 45
+// back in, so a refused major is read as well, in package.json, the lockfile and
+// Dependabot's settings. 46 is let through on purpose.
+//
 // The checker is a pure function of the two parsed files, and each way it can
 // fail is run below on a copy put back to the old value, so the checks are
 // shown able to go red, not only to pass.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+// js-yaml comes in with electron-builder and is pinned in package.json's
+// overrides; nothing is installed for this test.
+import yaml from 'js-yaml'
 
 const ROOT = resolve(__dirname, '..', '..', '..')
 
@@ -68,11 +77,16 @@ const FLOORS: Floor[] = [
   { name: 'vite', floor: '8.4.2', was: '7.3.8', sites: ['devDependencies'], allCopies: false },
   { name: 'electron-vite', floor: '6.0.0', was: '5.0.0', sites: ['devDependencies'], allCopies: false },
   { name: 'unzipper', floor: '0.12.4', was: '0.12.3', sites: ['overrides'], allCopies: true },
-  { name: 'electron', floor: '45.6.1', was: '44.11.3', sites: ['devDependencies'], allCopies: false },
+  { name: 'electron', floor: '44.13.3', was: '44.11.3', sites: ['devDependencies'], allCopies: false },
   { name: 'vitest', floor: '5.1.2', was: '4.1.12', sites: ['devDependencies'], allCopies: false },
   { name: 'jsdom', floor: '31.0.1', was: '30.0.1', sites: ['devDependencies'], allCopies: false },
   { name: 'marked', floor: '18.4.0', was: '18.0.11', sites: ['dependencies'], allCopies: false },
   { name: 'three', floor: '0.187.0', was: '0.186.0', sites: ['dependencies'], allCopies: false },
+]
+
+/** A major this repo does not take, above its floor: each with the issue that says why. */
+const REFUSED: Array<{ name: string; site: Site; major: number; why: string }> = [
+  { name: 'electron', site: 'devDependencies', major: 45, why: 'issue #816' },
 ]
 
 const triple = (text: string): [number, number, number] | null => {
@@ -112,6 +126,22 @@ function belowFloor(pkg: Manifest, lock: Lock): string[] {
   return out
 }
 
+/** Every place package.json or the lockfile holds a refused major, one line each. A range that could reach it counts: only an exact version is taken. */
+function refusedMajor(pkg: Manifest, lock: Lock): string[] {
+  const out: string[] = []
+  for (const r of REFUSED) {
+    const range = String(pkg[r.site]?.[r.name] ?? '')
+    if (!/^\d+\.\d+\.\d+$/.test(range)) out.push(`package.json ${r.site}.${r.name} is ${JSON.stringify(range)}, not one exact version (${r.why})`)
+    if (triple(range)?.[0] === r.major) out.push(`package.json ${r.site}.${r.name} is ${range}, refused major ${r.major} (${r.why})`)
+    const locked = lock.packages[`node_modules/${r.name}`]?.version ?? ''
+    if (triple(locked)?.[0] === r.major) out.push(`package-lock.json ${r.name} is ${locked}, refused major ${r.major} (${r.why})`)
+  }
+  return out
+}
+
+type Dependabot = { updates: Array<{ 'package-ecosystem': string; ignore?: Array<{ 'dependency-name': string; versions?: string[]; 'update-types'?: string[] }> }> }
+const dependabotText = readFileSync(resolve(ROOT, '.github/dependabot.yml'), 'utf8').replace(/\r\n/g, '\n')
+
 const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as Manifest
 const lock = JSON.parse(readFileSync(resolve(ROOT, 'package-lock.json'), 'utf8')) as Lock
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
@@ -145,6 +175,38 @@ describe('dependency floors', () => {
       expect(found.some((line) => line.startsWith('package-lock.json ') && line.includes(`${f.name} is ${f.was}`))).toBe(true)
     })
   }
+
+  it('holds no refused major, and goes red when Electron 45 is put back in package.json or in the lockfile, or a range could reach it', () => {
+    expect(refusedMajor(pkg, lock)).toEqual([])
+    for (const v of ['45.6.1', '45.8.2']) {
+      const declared = clone(pkg)
+      declared.devDependencies!.electron = v
+      expect(refusedMajor(declared, lock)).toEqual([`package.json devDependencies.electron is ${v}, refused major 45 (issue #816)`])
+      const locked = clone(lock)
+      locked.packages['node_modules/electron'].version = v
+      expect(refusedMajor(pkg, locked)).toEqual([`package-lock.json electron is ${v}, refused major 45 (issue #816)`])
+    }
+    for (const range of ['^44.13.3', '>=44.13.3', '44.x || 45.x']) {
+      const ranged = clone(pkg)
+      ranged.devDependencies!.electron = range
+      expect(refusedMajor(ranged, lock).some((l) => l.includes('not one exact version')), range).toBe(true)
+    }
+    // The move that comes next is not held back.
+    const next = clone(pkg)
+    next.devDependencies!.electron = '46.0.1'
+    const nextLock = clone(lock)
+    nextLock.packages['node_modules/electron'].version = '46.0.1'
+    expect(refusedMajor(next, nextLock)).toEqual([])
+    expect(belowFloor(next, nextLock)).toEqual([])
+  })
+
+  it('Dependabot proposes no Electron 45 again, and still proposes 46: only 45.x is ignored, with the issue named', () => {
+    const npm = (yaml.load(dependabotText) as Dependabot).updates.filter((u) => u['package-ecosystem'] === 'npm')
+    expect(npm).toHaveLength(1)
+    const electron = (npm[0].ignore ?? []).filter((i) => i['dependency-name'] === 'electron')
+    expect(electron).toEqual([{ 'dependency-name': 'electron', versions: ['45.x'] }])
+    expect(dependabotText).toMatch(/#[^\n]*#816[^\n]*\n\s*- dependency-name: "electron"/)
+  })
 
   it('holds a nested dompurify copy to the floor, and not a nested zustand', () => {
     const nestedDompurify = clone(lock)

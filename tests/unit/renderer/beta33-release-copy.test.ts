@@ -76,18 +76,19 @@ describe('the 2.1.3-beta.33 changelog entry', () => {
     expect(lock.packages[''].version).toBe(pkg.version)
   })
 
-  it('names the Electron package.json pins from the cut on, and the README names the same one', () => {
-    // Lane DB (Electron 45.6.1) merges after this sweep. Until it does, package.json
-    // pins 44 on a beta.32 version, and only that state is let through: once the
-    // cut bumps the version, or any other major is pinned, the pin must be the one
-    // the entry and the README name, so a beta.33 cut without DB goes red here.
+  it('keeps the Electron it shipped with, and the README and a later entry name the one package.json pins now', () => {
+    // 2.1.3-beta.40 (lane ELEC40, issue #816) went back from 45 to 44: this entry is
+    // what beta.33 shipped and stays; the README says what the app is built on now,
+    // and a later entry tells a reader of the move.
     const pkg = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string, devDependencies: Record<string, string> }
     const pinned = /^\D*(\d+)\./.exec(pkg.devDependencies.electron ?? '')?.[1]
     const said = /Built on Electron (\d+) \(/.exec(entry?.highlights ?? '')?.[1]
     expect(said).toBe('45')
-    expect(/Electron (\d+) with a frameless/.exec(read('README.md'))?.[1]).toBe(said)
     expect(pinned).toBeDefined()
-    if (pkg.version !== '2.1.3-beta.32' || pinned !== '44') expect(pinned).toBe(said)
+    expect(/Electron (\d+) with a frameless/.exec(read('README.md'))?.[1]).toBe(pinned)
+    const later = changelog.slice(0, changelog.indexOf(entry!))
+    const moved = later.filter((e) => e.changes.some((c) => new RegExp(`Electron ${pinned}\\b`).test(c.description)))
+    if (pinned !== said) expect(moved.map((e) => e.version)).toContain('2.1.3-beta.40')
   })
 
   it('says each lane\'s change as a user sees it', () => {
@@ -274,10 +275,10 @@ describe('the cards, the README and the strays', () => {
     expect(card('multi-account')).toContain('**Switch account** moves a running session to another account')
   })
 
-  it('the README says Electron 45, the Services dot, GitHub\'s group, the Memory search, and marks the owed sidebar shot', () => {
+  it('the README says the Services dot, GitHub\'s group, the Memory search, and marks the owed sidebar shot', () => {
     const r = read('README.md')
-    expect(r).toContain('Electron 45 with a frameless, sandboxed renderer')
-    expect(r).not.toContain('Electron 44 with')
+    // The Electron it names is package.json's (the case above reads both).
+    expect(r).toMatch(/Electron \d+ with a frameless, sandboxed renderer/)
     expect(r).not.toContain('The pill turns amber')
     // Moved (STAT40, 2.1.3-beta.40): the README says the lost-machine part of the title bar in place of an amber dot.
     expect(r).toContain('A machine you added that is lost shows in the title bar, with its session, only while a tab is open on it.')

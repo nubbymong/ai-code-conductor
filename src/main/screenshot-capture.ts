@@ -252,8 +252,9 @@ async function getScreenshotsInstance(): Promise<Screenshots> {
         operation_rectangle_title: 'Rectangle',
       },
     })
-    // Electron 45 runs the package's sandboxed preload without Buffer, which
-    // its OK and Save call (previous-snap-buffer.ts).
+    // Electron 45 and later run the package's sandboxed preload without Buffer,
+    // which its OK and Save call (previous-snap-buffer.ts). The app is on 44
+    // (issue #816), where it changes nothing; it is kept for the move to 46.
     givePreviousSnapItsBuffer(screenshotsInstance.$view?.webContents)
   }
   return screenshotsInstance
