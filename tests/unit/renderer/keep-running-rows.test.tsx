@@ -171,6 +171,31 @@ describe('a session that works, or holds background tasks, is a row', () => {
     expect(part('a', 'state').hasAttribute('data-tone')).toBe(false)
   })
 
+  // Recheck 2 (MINOR 2). The row's name shrinks below 96 px in its widest state (round 2's MINOR 3), and the comment
+  // there says the row's title carries the name whole: it did not (harness, machine and kept only), so a mouse user
+  // could read a cut name nowhere. The title says the name first, whole, then the harness and the machine.
+  it('the row\'s title says the session\'s name whole, then its harness and its machine', async () => {
+    const LONG = { ...A, label: 'Release notes and changelog for the second quarter and the planning notes' }
+    show('a', S.BUSY)
+    await open('close', [LONG, B])
+    const title = rowOf('a').getAttribute('title')!
+    expect(title.startsWith(`${LONG.label}, `), title).toBe(true)
+    expect(title).toMatch(/, Local$/)
+    expect(title.split(', ').length, 'name, harness, machine').toBeGreaterThanOrEqual(3)
+    // The label is unchanged: it still says the name, the harness, the machine and the state.
+    expect(rowOf('a').getAttribute('aria-label')).toMatch(new RegExp(`^${LONG.label}, .+, Local, working$`))
+  })
+
+  it('a session with no name has a title of its harness and machine alone, with no stray comma', async () => {
+    const NAMELESS = { ...A, label: '' }
+    show('a', S.BUSY)
+    await open('close', [NAMELESS, B])
+    const title = rowOf('a').getAttribute('title')!
+    expect(title.startsWith(','), title).toBe(false)
+    expect(title).toMatch(/, Local$/)
+    expect(title.split(', ').length, 'harness, machine').toBe(2)
+  })
+
   it('a Codex session that works is a row that says working and never a count', async () => {
     const P = String.fromCharCode(0x203a)
     const DOT = String.fromCharCode(0xb7)
