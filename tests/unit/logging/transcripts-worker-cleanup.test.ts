@@ -847,6 +847,24 @@ describe('Keep for: the worker prunes in steps and never on a timer (LOGS40 PR 4
       }
     })
 
+    it('the same with the app left open for two days each time', () => {
+      settled()
+      for (let n = 1; n <= 6; n++) expect(life(NOW + n * 14 * DAY, { runs: 2 * DAY }).start, `start ${n}`).toBe(n % 2 === 0 ? 1 : 0)
+    })
+
+    it('a choice made a day after the jump, in an app that stayed open, deletes', () => {
+      settled()
+      let asked = 0
+      life(NOW + 14 * DAY, { runs: 0, then: (send) => {
+        vi.advanceTimersByTime(DAY)
+        fake.pruneCalls = []
+        choose(send)
+        vi.advanceTimersByTime(1)
+        asked = fake.pruneCalls.length
+      } })
+      expect(asked).toBe(1)
+    })
+
     it('a clock a few minutes behind the last start is no jump: the start deletes, and so does a choice', () => {
       settled()
       expect(life(NOW - 9 * 60_000, { then: choose })).toMatchObject({ start: 1, asked: 1, said: 0 })

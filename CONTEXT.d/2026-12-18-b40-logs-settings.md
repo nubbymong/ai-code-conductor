@@ -32,7 +32,8 @@ the changelog. The decision is ADR-063 (Keep for deletes index rows in steps, in
   the rule is `nextIndexClock` and `keepMayDelete` in `shared/logs-retention.ts`). A start whose clock is more than 10
   minutes before that time, or more than 7 days after it, deletes nothing, says one log line and begins a wait. A start at
   least a day after the wait began, at most 60 days after the last start and not more than 10 minutes before it, deletes as
-  usual and ends it; any other gap begins the wait again. So a month away costs one start, an app opened every 8 to 60 days
+  usual and ends it; any other gap begins the wait again. Only a start ends a wait, however long the app stays open after
+  the jump; a choice made in Settings at least a day after it deletes all the same. So a month away costs one start, an app opened every 8 to 60 days
   deletes at every second start, one opened less often than that never does, and a clock that was wrong for a while costs no
   conversation. The first start with no time kept waits the same way. A choice just made (`retention` with `chosen`) deletes at once, also on
   that first day, but not while it waits for a jump. The worker counts the time it ran itself (`performance.now`) as open

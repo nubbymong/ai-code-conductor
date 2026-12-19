@@ -71,13 +71,14 @@ export function nextIndexClock(was: IndexClock | null, now: number, ranMs = 0): 
   if (was === null) return { seen: now, heldAt: now, jumped: false }
   const away = now - was.seen - ranMs
   if (was.seen - now > CLOCK_BACK_MS || away > (was.heldAt === null ? CLOCK_JUMP_MS : CLOCK_AWAY_MS)) return { seen: now, heldAt: now, jumped: true }
-  if (was.heldAt !== null && now - was.heldAt < CLOCK_WAIT_MS) return { ...was, seen: now }
+  // only a start ends it: ended while the app stays open, a start weeks later would find a jump and wait again, every time
+  if (was.heldAt !== null && (ranMs > 0 || now - was.heldAt < CLOCK_WAIT_MS)) return { ...was, seen: now }
   return { seen: now, heldAt: null, jumped: false }
 }
 
-/** Whether Keep for may delete: a start not while it waits; an age the user just `chose`, its question answered, not while it waits for a jump. */
+/** Whether Keep for may delete: a start not while it waits; an age the user just `chose`, its question answered, not for CLOCK_WAIT_MS after a jump. */
 export function keepMayDelete(clock: IndexClock, chosen: boolean): boolean {
-  return clock.heldAt === null || (chosen && !clock.jumped)
+  return clock.heldAt === null || (chosen && (!clock.jumped || clock.seen - clock.heldAt >= CLOCK_WAIT_MS))
 }
 
 /** The clock as the index stored it; null for none, or one that does not read. */

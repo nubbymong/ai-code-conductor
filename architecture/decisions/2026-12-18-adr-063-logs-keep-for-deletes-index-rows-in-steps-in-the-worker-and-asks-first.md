@@ -72,7 +72,8 @@ Three things make the obvious answer wrong:
    delete at every second start, and a machine whose clock was wrong for one start loses no conversation. Someone who
    leaves more than 60 days between starts every time has no delete at a start: that gap is not told from a wrong clock. A
    step back of up to 10 minutes is a clock put right, not a jump. The first start, with no time kept, waits too. A choice
-   just confirmed deletes at once, except while such a jump is waited for: then it waits as a start does. Time the worker itself ran counts as open, so an app left running for weeks was not away. Nothing is said on
+   just confirmed deletes at once, except for a day after such a jump. The time the app stays open does not end a wait,
+   only a start does: ended meanwhile, the next start weeks later would be a jump again, and nothing would ever go. Time the worker itself ran counts as open, so an app left running for weeks was not away. Nothing is said on
    screen.
 8. **Two settings ride beside it.** `loggingOffProviders` (provider ids, none by default) is read
    where `loggingEnabled` is: a run of a harness in the list is not registered, and `applyLoggingSwitches`
