@@ -8,11 +8,11 @@
  *   Conversation not found   [Pick one]
  *
  * Pick one is the tab's existing "Pick a conversation": a Restart that opens
- * the resume list. It is offered only where that list can start on this
- * computer, which main decides (the note's word, shared/resume-not-found.ts):
- * where it cannot (its script is missing, or on Windows there is no node.exe to
- * run it) the press would only start another empty conversation, so the toast
- * is the state alone and its hover gives the way out in one line. Raised on the
+ * the resume list. It is not offered where main knows the list cannot start on
+ * this computer (the note's word, shared/resume-not-found.ts): its script is
+ * missing, or on Windows there is no node.exe to run it. There the press would
+ * only start another empty conversation, so the toast is the state alone and
+ * its hover gives the way out in one line. Raised on the
  * start note's own giver (`start:<tab>`), so a newer start note of the tab
  * takes its place, and with the tab's run, so a Restart of the tab resolves it.
  *

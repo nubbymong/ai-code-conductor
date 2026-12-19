@@ -51,7 +51,7 @@ the deleted-worktree recovery (its relocation unchanged). One log line says whic
 
 Main sends the tab one of TWO fixed words (shared/resume-not-found.ts), on the tab's existing start-note channel
 (`pty:usualPathNote:<id>`), only when the target was dropped and the resume list is not what starts. Which word says
-whether the resume list can start on this computer, and the toast never offers an action that cannot work:
+whether the resume list can start on this computer, and Pick one is not offered where main knows the list cannot start:
 
 | What the list can do here | A launch that asks for the list (Restart, Recover, Switch account) | A launch that does not (a restored tab) |
 | --- | --- | --- |
@@ -67,7 +67,8 @@ templates are written for (`claudeLaunchProgram`), to the PowerShell line or the
 note, so a kept answer running out between two asks can no longer send a note for a list that opened, and the comment in
 spawn-claude-command.ts that said a launch asks twice is corrected. A launch that neither asks for the list nor lost its
 conversation asks nothing, as before. On macOS and Linux the session's shell finds node itself and says so in the terminal
-when it cannot, so there only the script missing counts. The Windows direct start (a native claude.exe by its full path) asks
+when it cannot, so there only the script missing counts: a restored tab on macOS or Linux with no node is offered Pick one,
+and the press says in the terminal that the list was skipped. The Windows direct start (a native claude.exe by its full path) asks
 with `direct`: node.exe in a folder with [ or ] in its name starts the list there (no PowerShell reads the path) and is no
 reason to say the list cannot start; through PowerShell the same folder cannot start it (the direct cases in
 tests/unit/main/pty-resume-configured-folder.test.ts fail when the argument is removed).
@@ -80,8 +81,8 @@ If it finds none, that Restart starts a new empty conversation and says nothing 
 second note): the old dead end, now only in that narrow case. A PATH folder that did not answer in time is not "still
 looking": it counts as cannot start.
 
-The tab's toast shows `Conversation not found` with `Pick one` (the tab's existing Restart with its resume list open) where the
-list can start. Where it cannot, the toast is the state alone and its hover is one line, `In the tab, type /resume to pick an
+The tab's toast shows `Conversation not found` with `Pick one` (the tab's existing Restart with its resume list open), save
+where main knows the list cannot start. There the toast is the state alone and its hover is one line, `In the tab, type /resume to pick an
 earlier conversation`, the words the Feature Guide gives for the skipped list. A Restart, Recover or Switch account of a
 Claude tab always asks for the list, so before this the note was withheld for them even when no list opened
 (tests/unit/main/pty-resume-configured-folder.test.ts, every route and state; resume-not-found-word.test.ts, the rule and

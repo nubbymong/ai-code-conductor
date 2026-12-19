@@ -5,12 +5,14 @@
  * its own state and its action (renderer/lib/conversationNotFoundToast.ts), and no
  * text of main's reaches the screen.
  *
- * Which of two words says whether the resume list can start on this computer
- * (providers/claude/local-launch.ts decides it once, from the answer the launch
- * line was built from, the same for a restored tab and a restarted one): the
- * toast offers Pick one, a Restart that opens that list, only where it can.
+ * Which of two words says whether main knows that the resume list cannot start
+ * on this computer (providers/claude/local-launch.ts decides it once, from the
+ * answer the launch line was built from, the same for a restored tab and a
+ * restarted one): the toast does not offer Pick one, a Restart that opens that
+ * list, where it does. Not known: node.exe still being looked for on Windows,
+ * and macOS and Linux, where the session's shell finds node.
  */
-/** The resume list can start here: the toast says it with Pick one. */
+/** Nothing known against the resume list here: the toast says it with Pick one. */
 export const RESUME_NOT_FOUND_NOTE = 'conversation-not-found'
 /** It cannot (its script is missing, or on Windows there is no node.exe to run it): the toast says it with no action. */
 export const RESUME_NOT_FOUND_NO_LIST_NOTE = 'conversation-not-found-no-list'

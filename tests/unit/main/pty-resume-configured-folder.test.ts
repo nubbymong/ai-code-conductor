@@ -34,6 +34,8 @@ const h = vi.hoisted(() => ({
   res: '',
   /** The Claude Code the provider resolves: a bare name (through PowerShell), or a native claude.exe by its full path (a direct start, Windows). */
   bin: 'claude',
+  /** Run while the launch writes its own files: after it has asked about node.exe, before the direct start or the line is built. */
+  midLaunch: null as (() => void) | null,
 }))
 
 vi.mock('node-pty', () => ({
@@ -90,7 +92,7 @@ vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: (
 vi.mock('../../../src/main/hooks', () => ({ getGateway: () => null, isExactBindSourceActive: () => true }))
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
-  writeLocalSessionSettings: () => null, removeLocalSessionSettings: () => {}, writeLocalSessionMcpConfig: () => null, removeLocalSessionMcpConfig: () => {}, removeLocalSessionStatusUrl: () => {},
+  writeLocalSessionSettings: () => null, removeLocalSessionSettings: () => {}, writeLocalSessionMcpConfig: () => { h.midLaunch?.(); return null }, removeLocalSessionMcpConfig: () => {}, removeLocalSessionStatusUrl: () => {},
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: () => {}, clearClaudeAccount: () => {}, getAccountIdentity: () => null, pushAccountIdentity: () => {}, startWatchingAccountIdentity: () => {}, stopWatchingAccountIdentity: () => {}, getWatchedProfileId: () => null,
@@ -113,7 +115,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
 const { claudeProjectDirName } = await import('../../../src/main/logging/transcript-discovery')
 const { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } = await import('../../../src/main/script-folders')
-const { _resetPickerNodeFoundForTest } = await import('../../../src/main/spawn-claude-command')
+const { _resetPickerNodeFoundForTest, pickerNodeAnswerKept, warmPickerNodeOnWindows, PICKER_NODE_REUSE_MS } = await import('../../../src/main/spawn-claude-command')
 const { armLaunchLookups, _resetLaunchLookupsArmedForTest } = await import('../../../src/main/launch-lookups-armed')
 const { _configureLoginEnvForTest, _setProfileReadingForTest } = await import('../../../src/main/login-env')
 
@@ -163,6 +165,7 @@ beforeEach(() => {
   h.sup = null; h.binds = []; h.runs = []
   // The resources folder: its scripts folder made this user's alone, as the start does, and no resume list script in it.
   h.bin = 'claude'
+  h.midLaunch = null
   h.res = path.join(tmp, 'res')
   fs.mkdirSync(path.join(h.res, 'scripts'), { recursive: true, mode: 0o700 })
   __markScriptFoldersCheckedForTests(h.res)
@@ -170,6 +173,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.unstubAllEnvs()
+  vi.restoreAllMocks()
   __resetScriptFoldersForTests()
   _resetPickerNodeFoundForTest()
   _resetLaunchLookupsArmedForTest()
@@ -498,6 +502,34 @@ describe('a conversation that still cannot be found is said to the tab', () => {
       expect(notes()).toEqual([NO_LIST])
     })
   })
+
+  // Windows, main started: a launch asks about node.exe once, from the answer the app keeps for a minute. That answer can run out
+  // while the launch builds what it starts; a second question then has none to read, and the list would be left out with nothing said.
+  for (const [how, bin] of [['a direct start', path.join('native', 'claude.exe')], ['through PowerShell', null]] as const) {
+    it.skipIf(!WIN)(`Windows, ${how}: the kept answer about node.exe runs out while the launch is built, and the list starts all the same`, async () => {
+      DEPLOY()
+      NODE_ON_PATH(true)
+      if (bin !== null) {
+        h.bin = path.join(tmp, bin)
+        _configureLoginEnvForTest(null)
+        _setProfileReadingForTest(null)
+      }
+      armLaunchLookups()
+      await warmPickerNodeOnWindows()
+      const now = performance.now.bind(performance)
+      let later = 0
+      vi.spyOn(performance, 'now').mockImplementation(() => now() + later)
+      const keptAtTheStart = pickerNodeAnswerKept()
+      let keptAfter: boolean | null = null
+      h.midLaunch = () => { later = PICKER_NODE_REUSE_MS + 1_000; keptAfter = pickerNodeAnswerKept() }
+      restored({ useResumePicker: true })
+      expect([keptAtTheStart, keptAfter]).toEqual([true, false])
+      const started = bin !== null ? String(h.spawns[0]?.args ?? '') : await launchLine()
+      expect(started).toContain('resume-picker.js')
+      expect(h.writes.length === 0, 'nothing is typed at a direct start').toBe(bin !== null)
+      expect(notes()).toEqual([])
+    })
+  }
 
   it('a conversation found, the list asked for: nothing to say, whatever starts', () => {
     fs.mkdirSync(sub, { recursive: true })
