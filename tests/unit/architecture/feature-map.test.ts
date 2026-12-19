@@ -371,6 +371,16 @@ describe('the feature map holds on the real map', () => {
     expect(consistency(world)).toEqual([])
   })
 
+  it('the session tab and More tabs are explained by the sidebar paragraph that says what the strip does, not the toast or the pages paragraph', () => {
+    const sidebar = { section: 'sessions', starts: 'The sidebar. Saved and Running are one switch' }
+    for (const id of ['tab-strip.session-tab', 'tab-strip.more-tabs']) {
+      const links = feature(world, id).knowledge as Array<{ section: string; starts: string }>
+      expect(links.map((k) => `${k.section}: ${k.starts}`), id).toEqual([`${sidebar.section}: ${sidebar.starts}`])
+    }
+    // The toast paragraph explains the needs-you mark's notices, and that mark only.
+    expect(find(world, 'tab-strip.session-tab.needs-you-mark').explainedBy.knowledge.map((k: any) => k.starts)).toEqual(["A tab's notices rise as a toast"])
+  })
+
   it('what the map is made of is the nine kinds and four places', () => {
     expect(KINDS).toHaveLength(9)
     expect(PLACES).toHaveLength(4)
@@ -393,6 +403,8 @@ const MUTANTS: Mutant[] = [
   { name: 'a feature naming a setting that does not exist', rule: 'links', says: 'is not an AppSettings key', mutate: (w) => { find(w, 'tab-strip.session-tab.extra-args-mark').when = { setting: ['noSuchSetting'] } } },
   { name: 'a tip naming a map node that does not exist', rule: 'links', says: 'its map node tab-strip.nothing does not exist', mutate: (w) => { w.all.tips.push({ id: 'tip.mutant', map: 'tab-strip.nothing' }) } },
   { name: 'a mapped part taken off the map (a menu one more than its ceiling)', rule: 'coverage', says: 'menus: 43 not on the map, the ceiling is 42', mutate: (w) => { find(w, 'tab-strip.session-tab.menu').anchor = { testid: 'tab-menu' } } },
+  { name: 'a feature linked to a paragraph that never says what it draws (More tabs on the pages paragraph)', rule: 'links', says: 'tab-strip.more-tabs: the paragraph of pages that begins "A page from the left rail opens in the page tab" does not say "counts the tabs out of sight"', mutate: (w) => { feature(w, 'tab-strip.more-tabs').knowledge = [{ section: 'pages', starts: 'A page from the left rail opens in the page tab', covers: 'counts the tabs out of sight' }] } },
+  { name: 'a paragraph whose words no longer say what its link covers', rule: 'links', says: 'does not say "a tab that needs you lights in its own colour"', mutate: (w) => { w.all.knowledge.sessions = w.all.knowledge.sessions.replace('a tab that needs you lights in its own colour', 'a tab that needs you is marked') } },
   { name: 'a paragraph link whose opening words are no longer in its section', rule: 'links', says: 'no paragraph of pages begins "A page from the left rail opens in the page tab"', mutate: (w) => { w.all.knowledge.pages = 'A page opens somewhere else.' } },
   { name: 'a menu number on two features', rule: 'coverage', says: 'menu 10 is on 2 nodes', mutate: (w) => { find(w, 'tab-strip.more-tabs.menu').anchor = { menu: 10, testid: 'tab-over-menu' } } },
   { name: 'a title on a site whose element has no hover kind', rule: 'kinds', says: 'its site shows the kind hover', mutate: (w) => { find(w, 'tab-strip.session-tab.tab').kinds = ['action', 'context'] } },
