@@ -50,9 +50,13 @@ the deleted-worktree recovery (its relocation unchanged). One log line says whic
 ### A conversation still not found is no longer silent
 
 Main sends the tab ONE word, `conversation-not-found` (shared/resume-not-found.ts), on the tab's existing
-start-note channel (`pty:usualPathNote:<id>`), only when the target was dropped and the launch does not open
-the resume list itself. The tab's toast shows `Conversation not found` with one action, `Pick one`, which is
-the tab's existing Restart with its resume list open. No new channel, no preload change, no new UI, no
+start-note channel (`pty:usualPathNote:<id>`), only when the target was dropped and the resume list is not what
+starts. That is decided once the launch line is built, by the line's own rule (`launchStartsPicker`): the list was not
+asked for, its script is not deployed, or on Windows there is no node.exe to run it. On macOS and Linux the session's shell
+finds node itself and says so in the terminal when it cannot, so there only the script missing counts. A Restart, Recover or
+Switch account of a Claude tab always asks for the list, so before this the note was withheld for them even when no list
+opened (tests/unit/main/pty-resume-configured-folder.test.ts, the cases with the list asked for). The tab's toast shows
+`Conversation not found` with one action, `Pick one`, which is the tab's existing Restart with its resume list open. No new channel, no preload change, no new UI, no
 sentence on screen (the hover sentence is the toast's usual title). The renderer acts on that exact word only.
 
 The toast is only ever up while the new conversation is empty (recheck, MINOR 1). A Restart of a Claude Code tab
@@ -65,9 +69,9 @@ a subagent's with an agent id, and any other event leave it). It takes away ever
 tab, the one on show and the one waiting behind another start note alike, by its number, so another start note of the
 same giver (`start:<tab>`) stays. The listener ends with the toast (its own time, or taken away), with the tab's run
 (`runHolds`) and with the tab, so none is left (tests/unit/renderer/conversation-not-found-first-prompt.test.ts).
-With no hook feed (the hooks switch off) nothing hears the prompt, and the toast keeps its few seconds, as the paste
-hints do. Not done here, on purpose: no pick flag on the launch options (a plain Claude Restart also sets
-`useResumePicker` and must keep resuming). The Ask header's Past discussions button makes the same `restartSessionNow`
+With the hooks switch off (or the gateway down) the listener is registered but hears nothing, and the toast keeps its few
+seconds, as the paste hints do; only a window with no hook feed at all gets no listener. Not done here, on purpose: no pick
+flag on the launch options (a plain Claude Restart also sets `useResumePicker` and must keep resuming). The Ask header's Past discussions button makes the same `restartSessionNow`
 call and may have the same older limit (read from the code, not tested): beta.41's small list, untouched here.
 
 The app's own action (`appConversationNotFoundDeps().pick`) is tested for real now, with `restartSessionNow` mocked:
@@ -105,7 +109,8 @@ ansi-strip.ts and statusline-watcher.ts are untouched. No live SSH matrix needed
 
 - changelog (src/renderer/changelog.ts, CHANGELOG.md): one fix line, added.
 - app-knowledge (src/shared/app-knowledge.ts): needs one clause in the notices paragraph naming the state
-  `Conversation not found` and its action `Pick one`, which stay until the first message is sent. Not edited here: every lane edits that one very long
+  `Conversation not found` and its action `Pick one`: shown until seen, then a few seconds; it goes at once when the first
+  message is sent. Not edited here: every lane edits that one very long
   line, so it is batched in the surface sweep before the release.
 - tips (src/renderer/tips-library.ts): nothing; the toast carries its own action.
 - README: nothing; it does not describe resume behaviour.
