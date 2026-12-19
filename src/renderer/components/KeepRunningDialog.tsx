@@ -223,7 +223,7 @@ function SessionRow({ tab, machine, kept, sign, theme, tellRef, autoFocusTell, o
   return (
     <div
       role="listitem"
-      title={where}
+      title={name ? `${name}, ${where}` : where}
       aria-label={name ? `${name}, ${where}, ${chip.text}` : `${where}, ${chip.text}`}
       data-testid="keep-running-row"
       data-session-id={tab.id}
