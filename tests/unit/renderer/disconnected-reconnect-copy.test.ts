@@ -54,7 +54,7 @@ describe('the known issues that ship with a workaround', () => {
     expect(known).toMatch(/Image paste into a tab on a Mac you added has not been tried whole yet\./)
     expect(known).not.toMatch(/Not on Macs yet/)
     expect(known).toMatch(/Image paste not available here, with restart tab under it/)
-    expect(known).toMatch(/the session helper's part was tried on Macs/)
+    expect(known).toMatch(/The session helper's part was tried on Macs/)
     expect(known).toMatch(/copy the picture to that Mac another way/)
   })
 })

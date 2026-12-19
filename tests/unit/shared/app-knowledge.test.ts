@@ -3455,7 +3455,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const m = body('machines')
     // Plan phase 5 fix round 1 (review NIT 6): the paragraph covers a Codex session too.
     // 2.1.3-beta.30 (plan section 7, L9): pictures to Windows machines too, from the app on every system.
-    expect(m).toContain("Pictures and reviews in a tab through the helper (part of the remote sessions preview: pictures to Linux and Windows machines, reviews to Linux x86-64 machines). In a Claude Code tab, Alt+V, Ctrl+V with only a picture on the clipboard, and Snap send the picture to the machine")
+    expect(m).toContain("Pictures and reviews in a tab through the helper (part of the remote sessions preview: pictures to Linux, Windows and Mac machines, reviews to Linux x86-64 machines). In a Claude Code tab, Alt+V, Ctrl+V with only a picture on the clipboard, and Snap send the picture to the machine")
     expect(m).toContain('the session helper there puts it on that machine\'s clipboard, and the app presses Alt+V, the assistant\'s own paste key there')
     expect(m).not.toContain('Pictures and reviews in a Claude Code tab')
     expect(m).toContain("send the picture to the machine over the tab's own connection, into a folder for that session there that only your user can read")

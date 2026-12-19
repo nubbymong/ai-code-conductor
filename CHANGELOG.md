@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.41] - 2026-12-19
+
+### Warnings
+- Image paste and Snap into a tab through the session helper on a Mac you added now take pictures, the same way as on a Linux or Windows machine, but a whole paste into Claude Code or Codex on a real Mac has not been tried yet. A tab started before this update, or on a session helper from an earlier version of the app, says Image paste not available here, with restart tab under it, and sends nothing: restart the tab. If a paste still does not work on your Mac, copy the picture to it another way (a shared folder, AirDrop or scp) and type its path in the prompt: Claude Code reads a picture from its path.
+- The warnings of 2.1.3-beta.40 still apply, except the one about image paste on a Mac, which this release replaces.
+
+> Image paste and Snap into a tab on another machine take one path on every system, a Mac you added included: the picture goes to the machine over the tab's own connection, the assistant's own paste key is pressed once, and the tab says in a few words when it could not.
+
+### Added
+- Alt+V, Ctrl+V with only a picture on the clipboard, and Snap into a tab on another machine take one path on every system, in Claude Code and Codex alike: the app sends the picture over the tab's own connection, presses the assistant's own paste key once it is there, and, on a Mac, tells that Mac when the picture's turn is over. A Mac you added takes pictures now; before, it sent nothing. When another picture is still being pasted on that machine the tab waits up to 10 seconds and then says Not pasted: machine busy, with try again under it; when the account is not signed in on that machine's own screen it says Nobody signed in there, with sign in there under it. The key waits at most 15 seconds after the picture is stored, and it is never sent after the connection was lost and came back: the tab says Not pasted: not connected instead.
+
+### Changed
+- A tab whose session helper is from an earlier version of the app now says Image paste not available here, with restart tab under it, in the same words on every system; the sentence for a Mac and its Not on Macs yet are gone.
+
 ## [2.1.3-beta.40] - 2026-12-19
 
 ### Warnings
@@ -3074,6 +3088,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.41]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.41
 [2.1.3-beta.40]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.40
 [2.1.3-beta.39]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.39
 [2.1.3-beta.38]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.38

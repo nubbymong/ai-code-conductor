@@ -32,7 +32,7 @@ describe('the 2.1.3-beta.41 changelog entry for a picture into a tab on another 
   it('warns that a Mac takes pictures now but a whole paste there was not tried, what an old holder says, and the workaround', () => {
     const w = warnings.find((x) => x.startsWith('Image paste and Snap into a tab through the session helper on a Mac you added now take pictures'))!
     expect(w).toBeTruthy()
-    expect(w).toMatch(/has not been tried on a real Mac yet/)
+    expect(w).toMatch(/on a real Mac has not been tried yet/)
     expect(w).toMatch(/Image paste not available here, with restart tab under it/)
     expect(w).toMatch(/AirDrop or scp/)
     expect(w).toMatch(/type its path in the prompt/)
@@ -67,7 +67,7 @@ describe('the known issues, the guide, the tip, the README and the log say the s
     const k = known.split('\n\n').join(' ')
     expect(k).toMatch(/Image paste into a tab on a Mac you added has not been tried whole yet\./)
     expect(k).toMatch(/from 2\.1\.3-beta\.41/)
-    expect(k).toMatch(/the session helper's part was tried on Macs, and the app's part against a stand-in for it/)
+    expect(k).toMatch(/The session helper's part was tried on Macs, and the app's part against a stand-in for it/)
     expect(k).toMatch(/Image paste not available here, with restart tab under it/)
     expect(k).toMatch(/Workaround: restart the tab; if a paste still does not work, copy the picture to that Mac another way/)
     expect(k).toMatch(/stays on that Mac's clipboard until something else is copied there/)
@@ -77,7 +77,7 @@ describe('the known issues, the guide, the tip, the README and the log say the s
   it('the Feature Guide\'s pictures paragraph names the Mac, and what each system keeps', () => {
     const m = section('machines')
     expect(m).toContain('pictures to Linux, Windows and Mac machines')
-    expect(m).toContain('On a Mac you added the session helper puts the picture on that Mac\'s clipboard')
+    expect(m).toContain('on a Mac you added the session helper puts the picture on that Mac\'s clipboard for that Mac only')
   })
 
   it('the tip says a Mac is taken, and from when', () => {

@@ -43,6 +43,19 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.41',
+    date: '2026-12-19',
+    highlights: 'Image paste and Snap into a tab on another machine take one path on every system, a Mac you added included: the picture goes to the machine over the tab\'s own connection, the assistant\'s own paste key is pressed once, and the tab says in a few words when it could not.',
+    warnings: [
+      'Image paste and Snap into a tab through the session helper on a Mac you added now take pictures, the same way as on a Linux or Windows machine, but a whole paste into Claude Code or Codex on a real Mac has not been tried yet. A tab started before this update, or on a session helper from an earlier version of the app, says Image paste not available here, with restart tab under it, and sends nothing: restart the tab. If a paste still does not work on your Mac, copy the picture to it another way (a shared folder, AirDrop or scp) and type its path in the prompt: Claude Code reads a picture from its path.',
+      'The warnings of 2.1.3-beta.40 still apply, except the one about image paste on a Mac, which this release replaces.',
+    ],
+    changes: [
+      { type: 'feature', description: 'Alt+V, Ctrl+V with only a picture on the clipboard, and Snap into a tab on another machine take one path on every system, in Claude Code and Codex alike: the app sends the picture over the tab\'s own connection, presses the assistant\'s own paste key once it is there, and, on a Mac, tells that Mac when the picture\'s turn is over. A Mac you added takes pictures now; before, it sent nothing. When another picture is still being pasted on that machine the tab waits up to 10 seconds and then says Not pasted: machine busy, with try again under it; when the account is not signed in on that machine\'s own screen it says Nobody signed in there, with sign in there under it. The key waits at most 15 seconds after the picture is stored, and it is never sent after the connection was lost and came back: the tab says Not pasted: not connected instead.' },
+      { type: 'improvement', description: 'A tab whose session helper is from an earlier version of the app now says Image paste not available here, with restart tab under it, in the same words on every system; the sentence for a Mac and its Not on Macs yet are gone.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.40',
     date: '2026-12-19',
     highlights: 'On Windows, a window that takes no click after a start is much rarer. The title bar\'s statuses fold into one Statuses button, and a part slides out beside it only for news. Pages open in one page tab. Logs is a list of conversations, each one to read, search, resume and export. A Claude Code tab finds its conversation again where it used to open without it. Closing or updating the app lists the sessions that are still working. A tab on another machine that could not be attached again says Disconnected, with Reconnect. In a test, tabs at work used less processor than in 2.1.3-beta.39.',

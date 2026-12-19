@@ -614,7 +614,11 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
   the terminal menu with the selection kept: **Copy one line** joins every
   selected line with single spaces, and **Copy as shown** copies exactly
   what is on screen.
-- **Pictures.** Snap and image paste keep no copy of the picture on disk.
+- **Pictures.** Snap and image paste keep no copy of the picture on disk. Into a tab on
+  another machine the picture goes to that machine first, over the tab's own connection:
+  a Linux or Windows machine you added keeps the last picture in that session's private
+  folder until the next one or the session's end, and a Mac keeps none on disk (the picture
+  is on that Mac's clipboard until something else is copied there).
 - **Claude Code on Windows.** A Claude Code tab starts without PowerShell
   when Claude Code is the native install, and opens faster. What your
   PowerShell profile sets in the environment still applies; for anything
