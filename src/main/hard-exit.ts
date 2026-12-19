@@ -10,8 +10,10 @@
  * Two other `app.exit` calls do not need it: the one when the providers
  * cannot be registered at start-up (index.ts, composeProviders), which comes
  * before vision has started anything, and the one that ends a normal quit
- * once the session helper has answered (session-helper/app-wiring.ts,
- * holdQuitForSessionHelper), which comes after the quit teardown has run.
+ * that was held, for the session helper's holders to answer or for at most
+ * 1 s for the terminals the quit killed to end (session-helper/app-wiring.ts,
+ * holdQuitForSessionHelper), which comes after the quit teardown has run. The
+ * update install waits for its killed terminals the same way, before this.
  *
  * Today it has two steps, each in its own guard so one failing never skips
  * the other or the exit: stop the GitHub sync's timers (stopGitHubSync,
