@@ -257,7 +257,7 @@ describe('readAppEnd', () => {
   it('names what still runs, scrubbed, with its parent and start, and that the app itself has exited', async () => {
     const c = new Child()
     c.signalCode = 'SIGTERM'
-    const { came, said } = await run(c, async () => [proc(1201, APP, 'left.exe', 5_000, 'left.exe --key secret'), proc(1400, 1, 'service.exe'), proc(1, 0, 'init', -900_000)])
+    const { came, said } = await run(c, async () => [proc(1201, APP, 'left.exe', 5_000, 'left.exe --key secret'), proc(1400, 700, 'service.exe'), proc(700, 0, 'services.exe', -900_000)])
     expect(came).toBe(false)
     expect(said[0]).toContain('its own process has exited (code none, signal SIGTERM)')
     expect(said[1]).toBe('[app-end]   under the app: left.exe pid 1201, parent 1000, started 2026-12-17T20:00:05.000Z: left.exe --key <x>')

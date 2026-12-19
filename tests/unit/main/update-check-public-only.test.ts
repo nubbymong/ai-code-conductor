@@ -145,7 +145,7 @@ const NEWER = {
   prerelease: true,
   assets: [
     { name: 'ClaudeCommandCenter-Beta-2.1.3-beta.40.exe', browser_download_url: 'https://github.com/o/r/releases/download/v2.1.3-beta.40/ClaudeCommandCenter-Beta-2.1.3-beta.40.exe' },
-    { name: 'ClaudeCommandCenter-Beta-2.1.3-beta.40-mac.dmg', browser_download_url: 'https://github.com/o/r/releases/download/v2.1.3-beta.40/ClaudeCommandCenter-Beta-2.1.3-beta.40-mac.dmg' },
+    { name: 'AICodeConductor-2.1.3-beta.40-macos13.dmg', browser_download_url: 'https://github.com/o/r/releases/download/v2.1.3-beta.40/AICodeConductor-2.1.3-beta.40-macos13.dmg' },
     { name: 'ClaudeCommandCenter-Beta-2.1.3-beta.40-linux-x86_64.AppImage', browser_download_url: 'https://github.com/o/r/releases/download/v2.1.3-beta.40/ClaudeCommandCenter-Beta-2.1.3-beta.40-linux-x86_64.AppImage' },
   ],
 }
