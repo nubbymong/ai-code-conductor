@@ -63,8 +63,8 @@ Round 2 (an independent check of the first fix; each finding verified against th
   first TerminalView test sent. The note said "then Restart", while Restart is held back, and the exit
   line was written. Now the note says "then Reconnect" (`remote-helper/session.ts`), and the exit of the
   terminal that gave up is quiet whatever its code (`keptLinkEndsExit(tabId)` takes no code: the entry
-  is set by that terminal's `gaveup` and goes at a press or a word that the link is back, so no other
-  exit can meet it). The TerminalView test sends the path as main does; kept-sessions.test.ts pins the
+  is set by that terminal's `gaveup` and goes at a press or a word that the link is back, and holds only in
+  the session run it was said in, see Carries below). The TerminalView test sends the path as main does; kept-sessions.test.ts pins the
   sentence from main's own writer.
 - MINOR 2, a Reconnect whose session is no longer kept starts a new CLI and says nothing. No word in
   `tab-toast-words.ts` fits (the toast words are an approved table, and "Conversation not carried" would be
@@ -84,10 +84,8 @@ Round 2 (an independent check of the first fix; each finding verified against th
   (`heldLink.ts`) is raised on the session's run alone (`sessionRunStamp`: created at, session generation),
   and `TabToast` reads a two-part run as held while the tab's whole run begins with it (`runHolds`), so a
   restart of a partner terminal no longer ends it while the tab is still off. Every other notice keeps
-  its whole-run stamp. Not changed: `TerminalView.raiseDisconnected` (a terminal lost again within a
-  minute, on this computer) still stamps the whole run, so a partner restart ends that toast too while the
-  tab's own terminal is still lost. The same one-line change applies there; it is outside what the check
-  named, so it is left for the next pass.
+  its whole-run stamp. `TerminalView.raiseDisconnected` (a terminal lost again within a minute, on this
+  computer) stamped the whole run too; it is changed in the carries below.
 - NIT 6: `gaveup` is also said when another connection took the terminal while a retry was open, so such a
   tab also says Disconnected, with the hover "The link to its machine stayed down."; its Reconnect takes the
   session back. Main does not say the two apart and the IPC is not widened for it in beta.40.
@@ -117,8 +115,78 @@ Surfaces: changelog (one line in the 2.1.3-beta.40 entry, widened in round 2 to 
 after a Reconnect that finds the machine down and that Restart to Update says no Updated on an ended tab;
 `CHANGELOG.md` regenerated), `app-knowledge.ts`
 (the far-tab Reconnect sentence), the tip "Restart to Update" (one sentence). The tour and the Feature Guide
-cards name no new page or panel; the README shows no superseded screen. Known issues: none added, nothing
-ships with a live workaround.
+cards name no new page or panel; the README shows no superseded screen. Known issues: two, see Carries (Restart to Update on a
+far tab that had ended, and the Mac paste notice, which stood already).
+
+Carries (after the lane was merged into the beta.40 aggregate; the independent review's notes, and the owner's
+reports 811 and 813):
+
+- NIT 1, a stale quiet exit. `keptLink.ts` kept `{ terminal, ownsLink }` for a tab that gave up, and
+  `keptLinkEndsExit` answered "is this tab off at all". A later exit of another run (a Restart that ended
+  the tab on its own, a close) met the entry and wrote no line. `KeptOff` now carries the session run the
+  loss was said in (`sessionRunStamp`: created at, session generation), and `keptLinkEndsExit` answers
+  true only while the tab is still in that run. A partner terminal's restart does not move it, a restart of
+  the tab or of its session's view does. Red first (kept-link.test.ts, terminalview-held-terminal-lost.test.tsx).
+- NIT 3, `TerminalView.raiseDisconnected` (a terminal lost again within a minute, on this computer): the
+  tab's own terminal's Disconnected is said on the session run alone, as `heldLink.ts` and `keptLink.ts`
+  say theirs, so a restart of its partner terminal no longer ends it while the tab's terminal is still lost;
+  a partner terminal's own is said on the whole run (its own restart ends it). Red first, with the held-reconnect
+  test's shape. Main side, the optional test: a link that stays down past every try says `gaveup` once, before
+  the note the tab writes and before its exit (kept-sessions.test.ts); the case of a tab restarted while the
+  machine is down stays helper-pty-link-retry.test.ts's.
+- Issue 806, the release sweep: a known-issues entry in `src/shared/app-knowledge.ts` (pinned in
+  app-knowledge.test.ts and disconnected-reconnect-copy.test.ts): Restart to Update on a far tab that had
+  ended, while the session helper on its machine still keeps its session, installs the update and then
+  attaches to the program still running there, so it keeps the old version and the app does not say Updated;
+  press Restart once the tab runs again. The surface sweep: the changelog line stands, the Feature Guide and
+  what Ask Conductor knows carry the entry (one source), the tips library has no tip for it (a tip would
+  teach the gap), the tour and the Feature Guide cards name no new page, the README shows no superseded screen.
+- Issue 811, "Not restarted" never left a far tab that had started again. `lib/restartRun.ts` raised the
+  refusal of a far tab's Restart with no time and no run, so only the user's Dismiss ended it. (a) It now
+  carries the tab's run (`d.runStamp`), as the Updating and Update failed notices of the same file do, so a
+  tab that starts again (its session's view, a partner's restart, the tab itself) takes it; the toast's own end
+  of a notice whose run moved on is tab-toast.test.tsx's, with a case for this notice. (b) A Restart that goes
+  through resolves RESTART_ORIGIN, with no new run needed (the CLI restarted on its machine); not where an
+  update installed first, whose Updating notice (same giver, same run) replaced the refusal already and stays
+  until the tab's restart or the Updated word. A refusal resolves nothing, and another giver's notice stays.
+  (c) The audit of every notice with no time (`ms: null`) in `src/renderer`, and what ends each:
+  - CommandBar, `prompt` (not sent): the run (a restart of the tab), a later send of the same giver, Send
+    again, or Dismiss through Copy.
+  - CommandBar, `broadcast` (Not delivered, with the text on its Copy line): a newer broadcast of the same
+    giver, Send again, or the user's Copy and Dismiss. No run, by design: the text is the user's own, kept to
+    be copied, and nothing about the tab makes it untrue.
+  - TabToast, the canvas decision notice: main's record read again when it is delivered, or Dismiss.
+  - TerminalView, Disconnected of a terminal lost again: its run (session run for the tab's own terminal,
+    whole run for a partner terminal), the Reconnect press, or Dismiss.
+  - heldLink.ts and keptLink.ts: the session run, the words `up`, `none`, `back`, `retrying`, or a press.
+  - useSandboxNotice.ts: its effect's cleanup resolves it when the state changes or the tab unmounts; a
+    restart clears the state.
+  - restartRun.ts, Updating and Update failed: the run, replaced by the same giver; Update failed has Retry,
+    Copy and Dismiss.
+  - helperUpdate.ts, Update failed: the run, Retry or the resolve of the same giver.
+  - helperUpdate.ts, Updating helper: nothing ended it except main's `updated` or `failed` word, and main
+    sends neither once a Restart or a close ended the wait (`helper-update.ts`: "if (wait.ended) return"),
+    so after a hand Restart in that window it stayed up for good, with no time, no run and no Dismiss. The one
+    notice nothing ended: it is now said on the run it was raised in (the session run for a session
+    terminal's wait, the whole run for a partner terminal's), the same rule as the notices above. Red first
+    (helper-update-view.test.tsx), a changelog clause on the same line.
+- Issue 813 (the route itself is beta.41's): a picture pasted into a tab on a Mac you added is refused, as
+  it was, but the refusal has its reason now, the way a Windows tab's old helper does:
+  `HOST_CLIPBOARD_MAC` ("the session helper does not paste pictures into a Mac yet") is the tab's
+  `notAvailable` when nothing serves it, no socket reason was read and the machine record is Darwin
+  (`RemoteHelperPty.pasteNotAvailable`, read by `helper-route.ts` as `tab.notAvailable`). The toast keeps
+  its approved words, Image paste not available here, and shows Not on Macs yet under them without a hover
+  (`tab-toast-words.ts`, the same rule that gives update helper and restart tab). The reason names no
+  socket, no clipboard, no Check or Restart: nothing there helps. A container tab on a Mac host is a Darwin
+  record too, so it reads the same; the sentence is true there. Linux (served, and a launch that asks for no
+  stand-in), a tab no helper holds and a Windows machine's old helper are unchanged (mac-paste-tab.test.ts,
+  windows-paste-tab.test.ts). The known issue already stood in the Feature Guide (copy the picture another way
+  and type its path) and in beta.33's warnings; beta.40's warnings carry it now, and the Feature Guide names
+  the notice. A change line says the reason.
+
+Surfaces, for the carries: `src/renderer/changelog.ts` (the Not restarted line, widened for Updating helper;
+the Mac paste line and warning; `CHANGELOG.md` regenerated), `src/shared/app-knowledge.ts` (the 806 entry; the
+Mac paste entry names the notice), no tip, no tour or card change, no README change.
 
 SSH statusline gate: not touched. The files changed are `remote-helper/session.ts` (two sentences and
 comments), `remote-helper/signals.ts` and `session-signals/helper-status.ts` (comments), and renderer files.
