@@ -120,8 +120,9 @@ function riseHelp(w: World, file: string, sites: readonly Site[]): string {
   const without = sites.filter((s) => s.loose || s.anchors.length === 0)
   const lines: string[] = []
   const stubs = withId.flatMap((s) => s.anchors.map((a) => `line ${s.line}: ${elementStub(s, a, owners[0] ?? '<layer>.<feature>')}`))
-  if (stubs.length > 0) lines.push(`Entries to paste (name, states, hover are yours to fill): ${stubs.slice(0, 8).join(' ; ')}${stubs.length > 8 ? ` ; and ${stubs.length - 8} more` : ''}.`)
-  if (without.length > 0) lines.push(`${without.length} with no literal test id (give each a data-testid, an attribute and nothing on screen, then map it): ${without.slice(0, 40).map((s) => `${s.line}:${s.tag}`).join(' ')}${without.length > 40 ? ' ...' : ''}.`)
+  // Every site is named, none cut: the one that is new may be the last in the file, and a list that stops early leaves it out.
+  if (stubs.length > 0) lines.push(`Entries to paste (name, states, hover are yours to fill): ${stubs.join(' ; ')}.`)
+  if (without.length > 0) lines.push(`${without.length} with no literal test id (give each a data-testid, an attribute and nothing on screen, then map it): ${without.map((s) => `${s.line}:${s.tag}`).join(' ')}.`)
   return [into, ...lines].join(' ')
 }
 
