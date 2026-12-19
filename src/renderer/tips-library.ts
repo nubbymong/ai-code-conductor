@@ -2418,6 +2418,7 @@ export const TIPS_LIBRARY: Tip[] = [
   // 2.1.3-beta.34 (lane NS): the tab's name is Claude Code's session name.
   {
     id: 'tip.session-name',
+    map: 'tab-strip.session-tab',
     category: 'sessions',
     complexity: 'simple',
     priority: 38,
