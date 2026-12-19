@@ -88,8 +88,9 @@ export type ToTranscriptsWorker =
   /** LOGS40 PR 4: Keep for, the age saved in Settings (1 year, 90 or 30 days) or null for Forever. State, not
    *  an event, as follow is: main keeps it and sends it again at every start (an age only), and it is never
    *  buffered. The worker deletes the conversations older than the age in steps, now and at each start, never
-   *  on a timer; null (or a value that is none of the three) stops what is going and starts nothing. */
-  | { type: 'retention'; days: number | null }
+   *  on a timer; null (or a value that is none of the three) stops what is going and starts nothing. `chosen`: the
+   *  user just chose it (a start says none), so it goes at once unless the clock has just jumped (logs-retention.ts). */
+  | { type: 'retention'; days: number | null; chosen?: true }
   | { type: 'shutdown' }
 
 /** Transcripts worker -> main */

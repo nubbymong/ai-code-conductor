@@ -1715,7 +1715,12 @@ describe('transcripts-worker', () => {
       seedOld(h, 'live', false)
       for (let i = 0; i < 5; i++) h.worker.buildStepNow()
       expect(counts()).toMatchObject({ conversations: 2, messages: 4, runs: 2 })
+      // the word of this index's first start has no earlier time to compare the clock with: it deletes nothing
       h.send({ type: 'retention', days: 30 })
+      for (let i = 0; i < 10; i++) h.worker.pruneStepNow()
+      expect(counts()).toMatchObject({ conversations: 2, messages: 4, runs: 2 })
+      // the user's own choice does
+      h.send({ type: 'retention', days: 30, chosen: true })
       for (let i = 0; i < 10; i++) h.worker.pruneStepNow()
       expect(counts()).toEqual({ conversations: 1, messages: 2, runs: 1 })
       expect(inspect((raw) => raw.prepare('SELECT content FROM messages ORDER BY idx').all())).toEqual([{ content: 'question of live' }, { content: 'answer of live' }])
@@ -1747,7 +1752,7 @@ describe('transcripts-worker', () => {
       h.worker.tickNow()
       h.send({ type: 'run-end', sessionId: 'fresh', ts: 200, status: 'exited' })
       for (let i = 0; i < 5; i++) h.worker.buildStepNow()
-      h.send({ type: 'retention', days: 30 })
+      h.send({ type: 'retention', days: 30, chosen: true })
       for (let i = 0; i < 10; i++) h.worker.pruneStepNow()
       expect(counts()).toMatchObject({ conversations: 1, messages: 2 })
     })

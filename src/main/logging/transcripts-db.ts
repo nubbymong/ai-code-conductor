@@ -32,7 +32,7 @@ import Database from 'better-sqlite3'
 import { createHash } from 'crypto'
 import { normaliseFolder } from './folder-key'
 import { isToolRow } from '../../shared/logs-plain'
-import { keepCutoff, KEEP_DAYS, type LogsStorage } from '../../shared/logs-retention'
+import { keepCutoff, KEEP_DAYS, nextIndexClock, readIndexClock, type IndexClock, type LogsStorage } from '../../shared/logs-retention'
 import { CONVERSATIONS_PAGE_MAX, CONVERSATION_FILES_MAX, SNIPPET_MARK_CLOSE, SNIPPET_MARK_OPEN } from '../../shared/logs-conversations'
 import type {
   ConversationBy, ConversationDetail, ConversationGroup, ConversationOutline, ConversationPlace, ConversationRef, ConversationRow, DeleteConversationResult, ExportListEntry, OutlineItem, PlacedHit,
@@ -402,6 +402,12 @@ export interface TranscriptsDb {
    * by a timer: the worker steps it after the age is set, and checkpoints the file when it ends.
    */
   pruneOlderThan(cutoff: number, maxConversations: number): { deleted: number; deletedMessages: number; more: boolean }
+
+  /**
+   * Keep for: the clock at `now`, kept in the index's own meta row ('clock') as the last time it was open, with the wait
+   * of one that jumped (logs-retention.ts nextIndexClock, whose `ranMs` this takes). Read, moved on and stored in one call.
+   */
+  indexClock(now: number, ranMs?: number): IndexClock
 
   /**
    * LOGS40: delete a conversation: every row of its spans (the copies too), the
@@ -2239,6 +2245,12 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       const cut = (d: (typeof KEEP_DAYS)[number]): number => keepCutoff(d, now)
       const row = stmtStorageCounts.get({ c365: cut(365), c90: cut(90), c30: cut(30) }) as { n: number; d365: number; d90: number; d30: number }
       return { bytes: empty.bytes, conversations: row.n, ready: true, older: { 365: row.d365, 90: row.d90, 30: row.d30 } }
+    },
+
+    indexClock(now, ranMs) {
+      const next = nextIndexClock(readIndexClock(metaValue('clock')), now, ranMs)
+      stmtMetaSet.run('clock', JSON.stringify(next))
+      return next
     },
 
     pruneOlderThan(cutoff, maxConversations) {

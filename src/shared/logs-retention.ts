@@ -46,6 +46,42 @@ export function savedKeepDays(settings: { loggingKeepDays?: unknown }): KeepDays
   return isKeepDays(v) ? v : null
 }
 
+/**
+ * The clock as the index knows it, kept in its own meta row: the last time it was open (`seen`), and since when
+ * Keep for waits (`heldAt`): after a clock that had `jumped`, or after the first start that had no time to compare
+ * with. A delete cannot be taken back, so it never goes by a clock that has just jumped.
+ */
+export interface IndexClock { seen: number; heldAt: number | null; jumped: boolean }
+
+/** More than this after the index was last open, or any time before it, is a jump: a wrong clock, or a user who was away. */
+export const CLOCK_JUMP_MS = 7 * DAY_MS
+/** How long Keep for waits then. */
+export const CLOCK_WAIT_MS = DAY_MS
+
+/** The clock at `now`, with the index open. `ranMs`: how long this process has had it open since the time that is stored, by a clock that never jumps. */
+export function nextIndexClock(was: IndexClock | null, now: number, ranMs = 0): IndexClock {
+  if (was === null) return { seen: now, heldAt: now, jumped: false }
+  if (now < was.seen || now - was.seen - ranMs > CLOCK_JUMP_MS) return { seen: now, heldAt: now, jumped: true }
+  if (was.heldAt !== null && now - was.heldAt < CLOCK_WAIT_MS) return { ...was, seen: now }
+  return { seen: now, heldAt: null, jumped: false }
+}
+
+/** Whether Keep for may delete: a start not while it waits; an age the user just `chose`, its question answered, not while it waits for a jump. */
+export function keepMayDelete(clock: IndexClock, chosen: boolean): boolean {
+  return clock.heldAt === null || (chosen && !clock.jumped)
+}
+
+/** The clock as the index stored it; null for none, or one that does not read. */
+export function readIndexClock(stored: string | undefined): IndexClock | null {
+  try {
+    const v = JSON.parse(stored ?? 'null') as Partial<IndexClock> | null
+    if (typeof v?.seen !== 'number') return null
+    return { seen: v.seen, heldAt: typeof v.heldAt === 'number' ? v.heldAt : null, jumped: v.jumped === true }
+  } catch {
+    return null
+  }
+}
+
 /** What Size reads: the index file's size, the conversations the Logs page lists, and how many of them
  *  (never a live one) are older than each age. `ready` says the counts are real: while the one-time conversation
  *  build is not done the index cannot count them, answers 0 for each, and ready is false. A 0 with ready false is

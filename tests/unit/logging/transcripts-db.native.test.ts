@@ -1221,6 +1221,14 @@ describe('transcripts-db', () => {
         expect(idsOlder(30)).not.toContain(conv('r4'))
       })
 
+      it('the clock is kept in the index: the last time it was open, over a close, and the wait of a jump', () => {
+        expect(db.indexClock(NOW)).toEqual({ seen: NOW, heldAt: NOW, jumped: false })
+        expect(db.indexClock(NOW + DAY)).toEqual({ seen: NOW + DAY, heldAt: null, jumped: false })
+        expect(db.indexClock(NOW + 400 * DAY)).toEqual({ seen: NOW + 400 * DAY, heldAt: NOW + 400 * DAY, jumped: true })
+        expect(inspect((raw) => raw.prepare("SELECT value FROM meta WHERE key = 'clock'").get())).toEqual({ value: JSON.stringify({ seen: NOW + 400 * DAY, heldAt: NOW + 400 * DAY, jumped: true }) })
+        expect(db.indexClock(NOW + 2 * DAY)).toEqual({ seen: NOW + 2 * DAY, heldAt: NOW + 2 * DAY, jumped: true })
+      })
+
       it('pruneOlderThan deletes the same conversations the count and Export first named, and nothing else', () => {
         const named = idsOlder(30)
         const res = db.pruneOlderThan(NOW - 30 * DAY, 100)

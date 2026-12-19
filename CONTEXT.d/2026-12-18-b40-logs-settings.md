@@ -27,7 +27,15 @@ the changelog. The decision is ADR-063 (Keep for deletes index rows in steps, in
   time before the cutoff, not live). The delete is `pruneOlderThan` in the worker: four conversations a step,
   `setImmediate` between steps, cutoff fixed at the start of the chain, waits for the conversation build, one
   checkpoint, one log line, one health beat and the `built` notice at the end; started by the `retention`
-  message at the worker's start and at each save (`applyLogRetention`, called from `onSettingsSaved`). No timer.
+  message at the worker's start and at each change (`applyLogRetention`, called from `onSettingsSaved`). No timer.
+- **Keep for and the clock.** The index keeps the last time it was open (its `meta` row `clock`, `TranscriptsDb.indexClock`;
+  the rule is `nextIndexClock` and `keepMayDelete` in `shared/logs-retention.ts`). A start whose clock is before that time,
+  or more than 7 days after it, deletes nothing, says one log line and waits: a start at least a day later, with a clock that
+  agrees, deletes as usual. So a month away costs a day, and a clock that was wrong for a while costs no conversation. The
+  first start with no time kept waits the same way. A choice just made (`retention` with `chosen`) deletes at once, also on
+  that first day, but not while it waits for a jump. The worker counts the time it ran itself (`performance.now`) as open
+  and keeps the time at its start, at its stop, at each delete and at most once an hour while it is at work, with no timer of
+  its own. Nothing is said on screen.
 - **Reclaim space**: `reclaimSpace(hasRoom)` runs in any state (the `idle` result is gone); never when the drive
   has not the room (statfs in the worker) and says so with the room it needs; answers the size before and after.
   The reclaim query has its own 10 minute bound in the supervisor (the usual query bound is 15 seconds).
