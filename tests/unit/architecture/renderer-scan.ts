@@ -175,7 +175,9 @@ function kindsOf(tag: string, attrs: Map<string, N | null>): SiteKind[] {
   const kinds = new Set<SiteKind>()
   const role = stringsOf(attrs.get('role') ?? null)[0]
   const type = stringsOf(attrs.get('type') ?? null)[0]
-  if (tag === 'button' || (tag === 'a' && attrs.has('href')) || attrs.has('onClick') || attrs.has('onDoubleClick') || role === 'button' || role === 'link' || role === 'tab') kinds.add('action')
+  // A field's own click handler is nearly always a stopPropagation: the field is typed into, not pressed.
+  const field = tag === 'input' || tag === 'textarea' || tag === 'select'
+  if (tag === 'button' || (tag === 'a' && attrs.has('href')) || (!field && (attrs.has('onClick') || attrs.has('onDoubleClick'))) || (tag === 'input' && (type === 'button' || type === 'submit')) || role === 'button' || role === 'link' || role === 'tab') kinds.add('action')
   if (tag === 'select' || role === 'switch' || role === 'checkbox' || role === 'radio' || role === 'slider' || attrs.has('aria-checked') || attrs.has('aria-pressed')) kinds.add('choice')
   if (tag === 'input' && type !== 'checkbox' && type !== 'radio' && type !== 'range' && type !== 'button' && type !== 'submit') kinds.add('input')
   if (tag === 'input' && (type === 'checkbox' || type === 'radio' || type === 'range')) kinds.add('choice')
