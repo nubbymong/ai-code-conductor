@@ -54,6 +54,10 @@ const MACHINE: RemoteMachineRecord = {
   path: '/usr/local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
 }
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }
+/** The same machine once a Check read that it keeps a session past a logout, and an SSH Persistent tab on it: one the
+ *  machine keeps until it is ended, whose Restart is held back once its link is off. */
+const KEEPS: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'no', exclude: 'root', linger: 'no' } }
+const KEPT_TAB: SSHOptions = { ...SSH_TAB, detachable: true }
 const PROFILES: HostProfile[] = [
   { id: 'profile-work', accountEmail: 'work@example.com', name: 'Work' },
   { id: 'profile-personal', accountEmail: 'personal@example.com', name: 'Personal' },
@@ -72,6 +76,7 @@ const provider = {
 type SignIn = { id?: Record<string, unknown>; cr?: Record<string, unknown> }
 const signedIn = (email: string): SignIn => ({ id: { [K.identity]: email }, cr: { [K.plan]: 'max', [K.expiresAt]: 1_764_000_000_000 } })
 
+let machine: RemoteMachineRecord
 let folders: Map<string, SignIn>
 let holder: FakeHolder
 let ssh: FakeSsh
@@ -95,7 +100,7 @@ function answer(c: ExecCall): FakeAnswer {
   switch (c.script) {
     case 'accounts': return { stdout: accountsOut(n) }
     case 'account': return { stdout: result(n, {}) }
-    case 'hold': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+    case 'hold': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, ...(machine === KEEPS ? { away: null, lifetime: 'until-ended' } : {}) })}\n` }
     case 'field': return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 0 }
     case 'reads': return { stdout: result(n, { f0: `ok ${Buffer.from(JSON.stringify({ theme: 'dark' })).toString('hex')}` }) }
     case 'files': case 'unsession': return { stdout: result(n, {}) }
@@ -140,20 +145,24 @@ async function lose(id: string, extra: Record<string, unknown> = {}): Promise<vo
   await pause(1500)
 }
 
-/** The tab is started again (Restart) and says one word about it. */
-async function restartWord(id: string, extra: Record<string, unknown> = {}): Promise<string[]> {
+/** The tab is started again (Restart, or its Reconnect) and says one word about it, and the note its terminal ends on. */
+async function startAgain(id: string, extra: Record<string, unknown> = {}): Promise<{ words: string[]; note: string }> {
   const second = start(id, extra)
+  let note = ''
+  second.onData((d) => { note += d })
   await until(() => wordsOf(id).length >= 2, 20_000, 'the second word')
   await pause(250)
   const words = wordsOf(id)
   second.kill()
   forgetRemoteHelperTab(id)
-  return words
+  return { words, note }
 }
+const restartWord = async (id: string, extra: Record<string, unknown> = {}): Promise<string[]> => (await startAgain(id, extra)).words
 
 beforeEach(() => {
   registerProvider(provider)
   _resetHostAccountsForTest()
+  machine = MACHINE
   store = mkdtempSync(join(tmpdir(), 'rh-retry-words-'))
   profiles = PROFILES.map((p) => ({ ...p }))
   folders = new Map([['profile-personal', signedIn('personal@example.com')]])
@@ -164,7 +173,7 @@ beforeEach(() => {
   setRemoteHelperDeps({
     platform: 'win32',
     settings: () => ({}),
-    machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => INSTALL } as unknown as RemoteMachines,
+    machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => INSTALL } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
@@ -360,4 +369,123 @@ describe('ssh stops a reconnect on this computer: nothing reached the machine, s
     const words = await reconnectStopped('words-ssh-answered', { answer, bridge: () => null } as never)
     expect(words).toEqual(['retrying', 'back'])
   }, 40_000)
+})
+
+describe('the note a tab ends on names the control that takes a press: Reconnect while Restart is held back, Restart otherwise', () => {
+  // The merge check's MAJOR: the word and the note came from two tests. A tab its machine keeps whose start says `gaveup` has its
+  // Restart held back (renderer keptLink.ts), and the generic note named Reconnect there, but the two notes of a tab tied to an
+  // account (its accounts could not be read, its account is stopped on this computer) still said "then Restart". Each case
+  // reads both: the word that holds Restart back or not, and the control the note tells the user to press.
+  //
+  // Mutants this must catch (each red): the account's note with a word of its own; the rule without `answered` (a tab whose
+  // machine answered told to press Reconnect); the rule without the keeping (an away tab, which draws no Reconnect, told to press it).
+  const UNREAD = 'could not be read (rocky.lan could not be reached: it did not answer), so this tab started nothing.'
+  const STOPPED = 'Personal needs attention on this computer, so this tab started nothing. Open the Accounts page to make it active again or confirm its sign-in, then'
+  const stopped = (): HostProfile[] => profiles.map((p) => (p.id === 'profile-personal' ? { ...p, stopped: true } : p))
+  const onAccount = { profileId: 'profile-personal' }
+  const kept = { ssh: KEPT_TAB, ...onAccount }
+
+  describe('a tab its machine keeps, no answer from the machine: Restart is held back', () => {
+    beforeEach(() => { machine = KEEPS })
+
+    it('its accounts could not be read (no route to the machine)', async () => {
+      const id = 'note-kept-unread'
+      await lose(id, kept)
+      const { words, note } = await startAgain(id, kept)
+      expect(words).toEqual(['retrying', 'gaveup'])
+      expect(note).toContain(UNREAD)
+      expect(note).toContain('Press Check on the Machines page, then Reconnect.')
+      expect(note).not.toContain('Restart')
+    }, 40_000)
+
+    it('its account is stopped on this computer (the machine is not read)', async () => {
+      const id = 'note-kept-stopped'
+      await lose(id, kept)
+      profiles = stopped()
+      const { words, note } = await startAgain(id, kept)
+      expect(words).toEqual(['retrying', 'gaveup'])
+      expect(note).toContain(`${STOPPED} Reconnect, or start this tab on another account.`)
+      expect(note).not.toContain('Restart')
+    }, 40_000)
+
+    it('this computer\'s own accounts could not be read either', async () => {
+      const id = 'note-kept-no-profiles'
+      await lose(id, kept)
+      const read = vi.spyOn(VIA, 'profiles').mockRejectedValue(new Error('EBUSY'))
+      try {
+        const { words, note } = await startAgain(id, kept)
+        expect(words).toEqual(['retrying', 'gaveup'])
+        expect(note).toContain('This computer\'s accounts could not be read, so this tab started nothing. Reconnect it to try again.')
+        expect(note).not.toContain('Restart')
+      } finally { read.mockRestore() }
+    }, 40_000)
+
+    it('control: it is tied to no account (the generic note)', async () => {
+      const id = 'note-kept-plain'
+      await lose(id, { ssh: KEPT_TAB })
+      const { words, note } = await startAgain(id, { ssh: KEPT_TAB })
+      expect(words).toEqual(['retrying', 'gaveup'])
+      expect(note).toContain('Press Check on the Machines page, then Reconnect; a session it keeps there is listed on that page, with End.')
+      expect(note).not.toContain('Restart')
+    }, 40_000)
+  })
+
+  describe('a tab its machine keeps, the machine answered: Restart is live', () => {
+    beforeEach(() => { machine = KEEPS })
+
+    it('its account is signed out there: the refusal names its own steps, neither control', async () => {
+      const id = 'note-kept-signed-out'
+      await lose(id, kept)
+      ssh.host = up()
+      folders.delete('profile-personal')
+      const { words, note } = await startAgain(id, kept)
+      expect(words).toEqual(['retrying', 'back'])
+      expect(note).toContain('Personal is not signed in on')
+      expect(note).not.toMatch(/Restart|Reconnect/)
+    }, 40_000)
+
+    it('this computer\'s own accounts could not be read, and the machine\'s were', async () => {
+      const id = 'note-kept-answered-no-profiles'
+      await lose(id, kept)
+      ssh.host = up()
+      folders.delete('profile-personal')
+      const read = vi.spyOn(VIA, 'profiles').mockRejectedValue(new Error('EBUSY'))
+      try {
+        const { words, note } = await startAgain(id, kept)
+        expect(words).toEqual(['retrying', 'back'])
+        expect(note).toContain('so this tab started nothing. Restart it to try again.')
+      } finally { read.mockRestore() }
+    }, 40_000)
+
+    it('its launcher refused the hold (the generic note)', async () => {
+      const id = 'note-kept-refused'
+      await lose(id, { ssh: KEPT_TAB })
+      ssh.host = up((c) => (c.script === 'hold' ? { stdout: result(c.values[0], {}, 'refused device-folder-not-private') } : undefined))
+      const { words, note } = await startAgain(id, { ssh: KEPT_TAB })
+      expect(words).toEqual(['retrying', 'back'])
+      expect(note).toContain('Press Check on the Machines page, then Restart; a session it keeps there is listed on that page, with End.')
+    }, 40_000)
+  })
+
+  describe('a tab its machine does not keep draws no Reconnect: its notes name Restart, as they did', () => {
+    it('its accounts could not be read (no route to the machine)', async () => {
+      const id = 'note-away-unread'
+      await lose(id, onAccount)
+      const { words, note } = await startAgain(id, onAccount)
+      expect(words).toEqual(['retrying', 'gaveup'])
+      expect(note).toContain(UNREAD)
+      expect(note).toContain('Press Check on the Machines page, then Restart.')
+      expect(note).not.toContain('Reconnect')
+    }, 40_000)
+
+    it('its account is stopped on this computer (the machine is not read)', async () => {
+      const id = 'note-away-stopped'
+      await lose(id, onAccount)
+      profiles = stopped()
+      const { words, note } = await startAgain(id, onAccount)
+      expect(words).toEqual(['retrying', 'gaveup'])
+      expect(note).toContain(`${STOPPED} Restart, or start this tab on another account.`)
+      expect(note).not.toContain('Reconnect')
+    }, 40_000)
+  })
 })

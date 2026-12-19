@@ -295,7 +295,9 @@ describe('a Codex tab\'s account on its machine', () => {
     codexArchived = [{ id: WORK, name: 'Work' }]
     const id = 'codex-on-archived-work'
     start(id, { providerAccountId: WORK, ssh: { ...SSH_TAB, detachable: true } })
-    const note = 'Work needs attention on this computer, so this tab started nothing. Open the Accounts page to make it active again or confirm its sign-in, then Restart, or start this tab on another account.'
+    // The machine was not asked, so a retry still open would hold this kept tab's Restart back: the note names Reconnect
+    // (the case above is the same account on a tab its machine does not keep: Restart).
+    const note = 'Work needs attention on this computer, so this tab started nothing. Open the Accounts page to make it active again or confirm its sign-in, then Reconnect, or start this tab on another account.'
     await until(() => shown(id).includes(note))
     await new Promise((r) => setTimeout(r, 50))
     expect(shown(id)).not.toContain('no longer on this computer')
