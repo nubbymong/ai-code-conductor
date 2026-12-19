@@ -177,4 +177,17 @@ describe('a tab on another machine: the key through the press of the picture jus
     expect(await settle(input.pasteFromClipboard(id, CTRL_V, SENTENCE, pressOf(run, 'link-changed', pressed) as never))).toEqual({ outcome: 'not-connected' })
     expect(datas(run)).toEqual([])
   })
+
+  // Review of stage 2, finding 1: the program ends while the key still waits behind a ping. Its press then says
+  // the link changed (or that the window is over), but the session is gone and will not come back: the tab says
+  // that, as the write port did before this stage, never "not connected, retry once back".
+  for (const answer of ['link-changed', 'expired'] as const) {
+    it(`the run ends while the key waits and the press says ${answer}: session not running, nothing typed`, async () => {
+      const { id, run } = helperTab()
+      h.screens.set(id, [prompt(0)])
+      const press = { press: async () => { runs.delete(id); return answer }, settle: () => false, done: () => {} }
+      expect(await settle(input.pasteFromClipboard(id, CTRL_V, SENTENCE, press as never))).toEqual({ outcome: 'session-gone' })
+      expect(datas(run)).toEqual([])
+    })
+  }
 })

@@ -324,6 +324,18 @@ describe('the key through a press (a tab on another machine)', () => {
     expect(s.writes).toEqual([])
   })
 
+  // Review of stage 2, finding 1: the program ends while the key still waits behind a ping. Its press then says
+  // the link changed (or that the window is over), but the session is gone and will not come back: the rule says
+  // that, never "not connected, retry once back".
+  for (const answer of ['link-changed', 'expired'] as const) {
+    it(`the run ends while the key waits and the press says ${answer}: session-gone, nothing written`, async () => {
+      const s = sim()
+      const pressKey = async () => { s.end(); return answer }
+      expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, { ...OPTS, pressKey })).toEqual({ outcome: 'session-gone' })
+      expect(s.writes).toEqual([])
+    })
+  }
+
   it('without a press the key is typed as it was', async () => {
     const s = sim()
     expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)).toEqual({ outcome: 'sent' })
