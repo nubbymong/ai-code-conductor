@@ -69,6 +69,7 @@ import { claudeWebStoreIsNewer, getWebSession, NEWER_WEB_STORE_REASON, saveWebSe
 import { clearWebSession, isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
 import { getCodexWebSession, saveCodexWebSession, removeCodexWebSession } from './codex-web-store'
 import { attachPaneView, detachPaneView } from '../pane-slot'
+import { flushPartitionCookies } from './flush-cookies'
 
 /** Where the account surface starts: the account's artifacts. claude.ai
  *  redirects an unauthenticated visit to its login page by itself. */
@@ -640,6 +641,7 @@ async function recordSession(entry: PaneEntry, expiresAt: number | null): Promis
       try { entry.svc.recordFailed?.(entry.ownerId) } catch { /* the clear reports its own failure */ }
       return
     }
+    flushPartitionCookies(entry.svc.partition(entry.ownerId), entry.ownerId)
     // Bound the null-email backfill: a full grace attempt has now run for this
     // pane, so don't re-poll the identity read on every future navigation for
     // an account whose identity never yields an email (A5). A real email

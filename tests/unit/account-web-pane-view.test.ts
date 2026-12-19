@@ -25,6 +25,7 @@ function fakeSession(partition: string) {
     cookies: {
       listeners: [] as any[],
       get: vi.fn(async () => []),
+      flushStore: vi.fn(async () => {}),
       on(_ev: string, fn: any) { this.listeners.push(fn) },
       removeListener(_ev: string, fn: any) { this.listeners = this.listeners.filter((f: any) => f !== fn) },
     },
@@ -478,6 +479,8 @@ describe('sign-in recording from the pane', () => {
     expect(rec!.profileId).toBe('profile-rec1')
     expect(rec!.accountEmail).toBe('me@example.com')
     expect(rec!.origin).toBe('in-pane')
+    // Electron 44 can lose a cookie set just before a quit: the partition writes it now (#816).
+    expect(ses.cookies.flushStore).toHaveBeenCalledTimes(1)
     closeAccountPane('sess-rec')
   })
 
@@ -513,6 +516,7 @@ describe('sign-in recording from the pane', () => {
     ses.cookies.get.mockResolvedValue([])
     await flush(); await flush(); await flush()
     expect(storedSessions()).toHaveLength(0)
+    expect(ses.cookies.flushStore).not.toHaveBeenCalled()
     closeAccountPane('sess-gone')
   })
 })

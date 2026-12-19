@@ -16,7 +16,7 @@ import { ipcMain } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { z } from 'zod'
 import { IPC } from '../../shared/ipc-channels'
-import { PROFILE_ID_RE, isWebSessionAccountId } from '../../shared/account-web-session'
+import { PROFILE_ID_RE, isWebSessionAccountId, webPartitionForProfile } from '../../shared/account-web-session'
 import { logError, logWarn } from '../debug-logger'
 import { appWindowSender } from './trusted-sender'
 import { getDataDirectory } from '../data-paths'
@@ -34,6 +34,7 @@ import {
   viewFor,
   NEWER_WEB_STORE_REASON,
 } from '../account-web/session-store'
+import { flushPartitionCookies } from '../account-web/flush-cookies'
 import { refreshClaudeWebExpiry } from '../account-web/web-session-expiry'
 import { readClaudeCliAuth, claudeAuthCommand } from '../account-web/claude-cli-auth'
 import type { ClaudeCliAuthStatus } from '../account-web/claude-cli-auth'
@@ -184,6 +185,7 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
         try { await clearWebSession(id) } catch (err) { logError(`[account-web] could not clear an unrecorded sign-in for ${id}: ${(err as Error)?.message ?? err}`) }
         return { ok: true, state: { phase: 'failed', profileId: id, error } }
       }
+      if (state.phase === 'done' && state.session) flushPartitionCookies(webPartitionForProfile(id), id)
       return { ok: true, state }
     } catch (err) {
       return fail('signIn', err)

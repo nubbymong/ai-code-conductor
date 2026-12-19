@@ -25,7 +25,7 @@
 import { ipcMain, type BrowserWindow } from 'electron'
 import { z } from 'zod'
 import { IPC } from '../../shared/ipc-channels'
-import { isWebSessionAccountId } from '../../shared/account-web-session'
+import { isWebSessionAccountId, webPartitionForCodexAccount } from '../../shared/account-web-session'
 import { logError } from '../debug-logger'
 import { appWindowSender } from './trusted-sender'
 import { getAccountRegistry } from '../provider-account-registry'
@@ -39,6 +39,7 @@ import {
   runCodexWebSignIn,
 } from '../account-web/codex-web-session'
 import { codexWebStoreIsNewer, codexWebViewFor, NEWER_STORE_REASON, saveCodexWebSession } from '../account-web/codex-web-store'
+import { flushPartitionCookies } from '../account-web/flush-cookies'
 import { openCodexAccountPane } from '../account-web/account-pane'
 import { closeWebview } from '../webview-manager'
 
@@ -145,6 +146,7 @@ export function registerCodexWebHandlers(getWindow: () => BrowserWindow | null, 
           try { await clearCodexWebSession(el.id) } catch (err) { logError(`[codex-web] could not clear an unrecorded sign-in for ${el.id}: ${(err as Error)?.message ?? err}`) }
           return { ok: true, state: { phase: 'failed', accountId: el.id, error } }
         }
+        flushPartitionCookies(webPartitionForCodexAccount(el.id), el.id)
       }
       return { ok: true, state }
     } catch (err) {
