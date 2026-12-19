@@ -303,8 +303,8 @@ function consistency(w: World): string[] {
       if ('chord' in a) for (const [action, bound] of Object.entries(w.all.shortcuts)) if (norm(bound) === norm(key)) out.push(`${el.id}: the chord ${key} is also the shortcut ${action}`)
     }
   }
-  // No literal title is empty (a hover that is there and says nothing).
-  for (const [file, s] of w.scan) if (s.sites.length > 0 && /\btitle=(""|''|\{\s*(""|'')\s*\})/.test(readFile(file) ?? '')) out.push(`${file}: an empty title`)
+  // No literal title is empty (a hover that is there and says nothing): the scan marks it on its site.
+  for (const [file, s] of w.scan) for (const site of s.sites) if (site.emptyTitle) out.push(`${file}: an empty title at line ${site.line}`)
   return out
 }
 
@@ -381,7 +381,7 @@ const MUTANTS: Mutant[] = [
   { name: 'an action named in four words', rule: 'consistency', says: 'is 4 words, not one to three', mutate: (w) => { find(w, 'tab-strip.page-tab.menu.pin').name = 'Keep it as tab' } },
   { name: 'two key elements with one key in a layer', rule: 'consistency', says: 'share the key', mutate: (w) => { find(w, 'tab-strip.tab-keys.jump-to-tab').anchor = { chord: 'Ctrl+W', file: 'src/renderer/hooks/useKeyboardShortcuts.ts' } } },
   { name: 'a chord that is another action\'s shortcut', rule: 'consistency', says: 'is also the shortcut', mutate: (w) => { find(w, 'tab-strip.tab-keys.jump-to-tab').anchor = { chord: 'Ctrl+Tab', file: 'src/renderer/hooks/useKeyboardShortcuts.ts' } } },
-  { name: 'a file whose count of unmapped sites rises (a site with no test id appears)', rule: 'coverage', says: 'src/renderer/components/TabBar.tsx: 1 site(s) not on the map, NOT_YET says 0', mutate: (w) => { w.scan.get('src/renderer/components/TabBar.tsx')!.sites.push({ file: 'src/renderer/components/TabBar.tsx', line: 1, tag: 'button', part: false, anchors: [], loose: true, kinds: ['action'] }) } },
+  { name: 'a file whose count of unmapped sites rises (a site with no test id appears)', rule: 'coverage', says: 'src/renderer/components/TabBar.tsx: 1 site(s) not on the map, NOT_YET says 0', mutate: (w) => { w.scan.get('src/renderer/components/TabBar.tsx')!.sites.push({ file: 'src/renderer/components/TabBar.tsx', line: 1, tag: 'button', part: false, anchors: [], loose: true, kinds: ['action'], emptyTitle: false }) } },
   { name: 'an element taken off the map while its site stays on screen', rule: 'coverage', says: 'src/renderer/components/TabBar.tsx: 1 site(s) not on the map, NOT_YET says 0', mutate: (w) => { feature(w, 'tab-strip.session-tab').elements = feature(w, 'tab-strip.session-tab').elements.filter((e: any) => e.id !== 'tab-strip.session-tab.close') } },
   { name: 'a site whose title is an empty literal', rule: 'consistency', says: 'src/renderer/components/TabBar.tsx: an empty title', mutate: (w) => { w.scan.get('src/renderer/components/TabBar.tsx')!.sites[0].emptyTitle = true } },
   { name: 'a NOT_YET count for a file that has no site', rule: 'coverage', says: 'which has no site', mutate: (w) => { w.notYet = { elements: { ...w.notYet.elements, 'src/renderer/components/NoSuchScreen.tsx': 2 } } } },

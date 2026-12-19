@@ -159,6 +159,8 @@ export interface Site {
   /** A test id that is not a literal (a prop, a variable): the site is not anchored. */
   loose: boolean
   kinds: SiteKind[]
+  /** Its title is an empty literal: a hover that is there and says nothing. */
+  emptyTitle: boolean
 }
 export interface MenuFn { name: string; line: number; entries: string[] }
 export interface FileScan { read: Read; sites: Site[]; testIds: Anchor[]; functions: MenuFn[] }
@@ -297,7 +299,7 @@ function siteOf(el: N, file: string, objects: Objects): Site | null {
   const found = anchorsOf(anchor)
   const line = el.loc?.start.line ?? 0
   if (Object.prototype.hasOwnProperty.call(PARTS, name)) {
-    return { file, line, tag: name, part: true, ...found, loose: found.loose || (anchor === undefined), kinds: [...PARTS[name]] }
+    return { file, line, tag: name, part: true, ...found, loose: found.loose || (anchor === undefined), kinds: [...PARTS[name]], emptyTitle: emptyLiteral(attrs.get('title')) }
   }
   if (!/^[a-z]/.test(name)) return null
   const roles = valuesOf(attrs.get('role'))
@@ -307,7 +309,15 @@ function siteOf(el: N, file: string, objects: Objects): Site | null {
     [...attrs.keys()].some((k) => SITE_ATTRS.has(k)) ||
     roles.some((r) => SITE_ROLES.has(r)) || (roles.includes('img') && attrs.has('data-state'))
   if (!isSite) return null
-  return { file, line, tag: name, part: false, ...found, loose: found.loose || (anchor === undefined), kinds: kindsOf(name, attrs) }
+  return { file, line, tag: name, part: false, ...found, loose: found.loose || (anchor === undefined), kinds: kindsOf(name, attrs), emptyTitle: emptyLiteral(attrs.get('title')) }
+}
+
+/** Is a title an empty literal ("", '', a template with nothing in it, only blanks)? A title from a value is not read. */
+function emptyLiteral(value: N | null | undefined): boolean {
+  const v = value?.type === 'JSXExpressionContainer' ? value.expression : value
+  if (v?.type === 'StringLiteral') return v.value.trim() === ''
+  if (v?.type === 'TemplateLiteral' && v.expressions.length === 0) return (v.quasis[0].value.cooked ?? '').trim() === ''
+  return false
 }
 
 /** The ids of the items one menu function writes: each literal id of an entry object that has a label and is not a rule, a group name or a block; '*' for an id the data decides. */
