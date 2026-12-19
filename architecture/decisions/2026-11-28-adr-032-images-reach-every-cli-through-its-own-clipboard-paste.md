@@ -489,6 +489,31 @@ in the app.
   size and first bytes itself. Another program of the same account can hold
   the lock and block image paste, which it could already do far more; the turn
   ends by itself after 30 s.
+- **Nobody signed in at the Mac's desktop: the ruling.** The helper does not
+  load the pasteboard service to make a clipboard where there is none. The tab
+  says "Nobody signed in there", and a later stage of the machine-setup
+  guidance says where to sign in. This is PR5's logged-out half (the row
+  above) measured again on hosted Macs with a second account that has no
+  desktop: macOS 26 arm64 (run 50454785397), macOS 27 arm64 and macOS 15
+  Intel (run 50455555484), the look-up's timing and the writer as it is built
+  (run 50456326027). `NSPasteboard`'s general pasteboard is nil, `osascript`
+  writes nothing and exits 0, the look-up of `com.apple.pasteboard.1` answers
+  1102 (0 with a desktop, usually in under 1 ms), and the system's own agent
+  file is refused for the account ("Bootstrap failed: 5"). A copy of that file
+  edited to run in the background session loaded without root and gave a
+  working clipboard until it was taken away, on all three systems, each with
+  system integrity protection off. It is not used, for five reasons: it runs
+  an altered copy of one of Apple's own service files on somebody else's
+  machine, which no Apple page offers; it belongs to the account, not to the
+  session, so a killed holder leaves it running until a restart; what happens
+  when the person then signs in at the desktop was not shown, and the worst
+  case is their own copy and paste going to the wrong service; every reading
+  had system integrity protection off, and an ordinary Mac may refuse it; and
+  the need is small (a Mac that restarts by itself can have "Automatically log
+  in as" turned on, not with FileVault and not when the account logs in with
+  its Apple Account password; until then the picture can be copied to that
+  Mac and its path typed, as the known issue says). The whole choice is one
+  function in `helper/src/picture.rs`, so looking again is cheap.
 - **The stand-in section** (the holder writes the scripts, not the app) is
   unchanged until its own stage.
 
