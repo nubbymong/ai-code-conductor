@@ -2181,6 +2181,8 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       const png = pictureBytes(PNG_HEAD, 200_000)
       const first = await pty.putPicture(png, 'png')
       expect(first.sha256).toBe(sha(png))
+      // This check presses no key: end the picture's turn so the next put is not refused as taken.
+      first.press.done()
       if (KEEPS_NAMES) {
         const read = sshRun(`${TOOLS.sha256} "${pictures}/${first.name}" | cut -d' ' -f1; ${TOOLS.modeAndUid} "${pictures}" "${pictures}/${first.name}"; id -u`).out.trim().split('\n')
         note('paste-tab-read', read)
