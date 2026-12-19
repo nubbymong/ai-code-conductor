@@ -19,6 +19,8 @@ import { AGENTS_ENV, agentsEnvValue, agentsRef } from '../../terminal-launch-lin
 import { SESSION_NAME_ENV, launchSessionName, sessionNameEnvValue } from '../../session-name-launch'
 import { isHomeOrAncestor } from '../../path-utils'
 import { describePathForLog } from '../../../shared/safe-text'
+import { ptyUsualPathNoteChannel } from '../../../shared/ipc-channels'
+import { RESUME_NOT_FOUND_NOTE } from '../../../shared/resume-not-found'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchShellOptions, LocalLaunchStarted, ProviderLocalLaunch } from '../types'
 import { claudeAgentsObject, claudeLaunchProgram, modelFlag, quoteArgForShell, recoverOrphanResumeLaunch, resolveConfiguredFolderResume, resolveResumeLaunch, type ResolveResumeLaunchDeps } from '../../spawn-claude-command'
 import { claudeDirectStart, claudeShellLine, claudeStartWay } from '../../claude-direct-launch'
@@ -29,7 +31,7 @@ const OWN_ID = 'claude'
 export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunchCore): LocalLaunchStarted {
   const request = localLaunch.prepared
   if (!request) throw new Error('Claude Code starts in the shell the PTY manager prepared for it.')
-  const { sessionId, resolvedCwd, cols, rows, provider } = localLaunch
+  const { win, sessionId, resolvedCwd, cols, rows, provider } = localLaunch
   // The manager's own options, passed once: the shared request types the part every start reads, this start the rest.
   const options = localLaunch.options as LocalLaunchShellOptions | undefined
   const { spawnCmd, spawnArgs, finalSpawnEnv, resolvedProfileId, designatedWorktree, askCeiling, recordUnverifiedDirectory } = request
@@ -166,6 +168,8 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
         logInfo(`[pty] T8b ORPHAN-RECOVERED resume for ${sessionId}: uuid=${resumeUuid} relocated to cwd=${describePathForLog(claudeCwd)} (dead worktree was ${describePathForLog(effectiveTarget.cwd)})`)
       } else {
         logInfo(`[pty] T8b resume target dropped for ${sessionId} (fail-open existence check; no orphan recovery) — uuid=${effectiveTarget.uuid} cwd=${describePathForLog(effectiveTarget.cwd)}`)
+        // The tab starts a new conversation: it says so (a state and one action in its toast), unless this start opens the resume list itself.
+        if (!options?.useResumePicker) { try { if (!win.isDestroyed()) win.webContents.send(ptyUsualPathNoteChannel(sessionId), RESUME_NOT_FOUND_NOTE) } catch { /* the window is going */ } }
       }
     }
   }
