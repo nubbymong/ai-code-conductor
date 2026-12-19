@@ -273,7 +273,8 @@ describe('an export is whole on the disk before it has its name', () => {
   const ALL = { all: true, format: 'markdown' }
 
   // Mutation to prove this can fail: leave out the sync, or put it after the close.
-  it.each([['one conversation', ONE], ['Export first and Export all', ALL]])('%s: synced after its last write, then closed, then named', async (_name, args) => {
+  // (On macOS one conversation gets no name of its own: its order is in the block on macOS below.)
+  it.each([...(process.platform === 'darwin' ? [] : [['one conversation', ONE] as const]), ['Export first and Export all', ALL] as const])('%s: synced after its last write, then closed, then named', async (_name, args) => {
     const did: string[] = []
     const h = handles((fh, path) => {
       if (!path.endsWith('.part')) return
@@ -568,6 +569,22 @@ describe('on macOS an export to the file the user picked makes nothing beside it
     expect(text.startsWith('# Add a login form\n\n')).toBe(true)
     expect(text.trimEnd().endsWith('reply 5')).toBe(true)
     expect(left()).toEqual([])
+  })
+
+  // Mutation to prove this can fail: leave out a sync, or open the picked file before the old content is kept.
+  it('the new file, then the old content, then the picked file: each synced and closed before the next is written', async () => {
+    writeFileSync(file(), OLD)
+    const did: string[] = []
+    const h = handles((fh, path, flags) => {
+      if (flags === 'r') return
+      const name = path === file() ? 'picked' : path.slice(path.lastIndexOf('.') + 1)
+      for (const what of ['write', 'sync', 'close'] as const) {
+        const call = fh[what].bind(fh) as (...a: unknown[]) => unknown
+        ;(fh as unknown as Record<string, unknown>)[what] = (...a: unknown[]) => { if (did[did.length - 1] !== `${name} ${what}`) did.push(`${name} ${what}`); return call(...a) }
+      }
+    })
+    try { expect(await ask()).toEqual({ written: 1 }) } finally { h.off() }
+    expect(did).toEqual(['part', 'old', 'picked'].flatMap((n) => [`${n} write`, `${n} sync`, `${n} close`]))
   })
 
   it('a file that is there stays the same file, with nothing of its old content after the export', async () => {
