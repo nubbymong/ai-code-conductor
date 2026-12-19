@@ -37,9 +37,15 @@ Windows x64 together: 1 of 7,159.
    but a commit can move it.
 2. **No Electron 45 is taken.** tests/unit/meta/dependency-floors.test.ts refuses the major in
    package.json and in the lockfile, and Dependabot ignores 45.x. 46 and later are proposed as before.
-3. **The app gets no check for a window without input in this change.** That was decided while 44 had shown
-   none. 44 makes the fault far rarer and does not take it out, so whether the app should look for such a
-   window is open again, and is not decided here. Until then the known issues name the way out.
+3. **The app gets no check for a window without input, and no net for one, in 2.1.3-beta.40.** The first was
+   decided while 44 had shown none. 44 makes the fault far rarer and does not take it out, so a passive net was
+   read before it was built: when Electron says the window is not answering, ask the page whether a press has
+   reached it, and load the page again when none has. The event is there: it came about 16 seconds after every
+   press in 11 such windows. But a healthy window can give the same answer, a frame of another origin that hangs
+   for one, and the whole app would have been loaded again for it. Loading the page again also ends a local tab
+   that is open. So it is not built, and the known issues name the way out. A question that counts mouse moves
+   and the window's focus as well told every case of that run apart, and is the one to read further if a net is
+   wanted later (CONTEXT.d/2026-12-19-b40-input-net.md has the readings).
 4. **What was written for 45 stays**, because 46 needs it and 44 is not changed by it: the Buffer
    given to the previous Snap's page, and the trace reader that takes both formats.
 5. **A press that only works through the page's own code fails the end-to-end checks.** They used to
