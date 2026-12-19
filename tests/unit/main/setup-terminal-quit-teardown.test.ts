@@ -63,7 +63,7 @@ vi.mock('../../../src/main/first-start-warmup', () => ({
 }))
 
 // The will-quit hold's wait is the real one (sessions/process-gone.ts).
-const { killedEndsWait } = await import('../../../src/main/sessions/process-gone')
+const { killedEndsWait, KILLED_END_WAIT_MS } = await import('../../../src/main/sessions/process-gone')
 // The quit hold is the real one (quit-hold.ts).
 const { beginQuitHold, _resetQuitHoldForTest } = await import('../../../src/main/quit-hold')
 
@@ -309,6 +309,20 @@ describe('the will-quit hold waits for the setup terminal the quit killed', () =
     exit(1)
     quitTeardown()
     expect(killedEndsWait()).toBeNull()
+  })
+
+  it('one that ended with no known code is forgotten the bound\'s length after its exit: a setup done an hour ago never holds a quit', async () => {
+    const { exit } = await withAgent()
+    vi.useFakeTimers()
+    try {
+      real.killCliSetupPty()
+      exit(undefined)
+      expect(killedEndsWait(), 'its code may still come').not.toBeNull()
+      await vi.advanceTimersByTimeAsync(KILLED_END_WAIT_MS)
+      expect(killedEndsWait()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a kill that throws (the terminal has already gone) still ends the teardown, and the hold only ever waits to its bound', async () => {
