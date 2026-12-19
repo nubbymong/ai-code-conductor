@@ -29,7 +29,8 @@
  * bash); the status not kept (`exit $aicc_status` as `exit 0`: the status rows); the command in argv (the variable rows); the
  * cmd.exe line under /k (the line never ends: its rows time out); the cmd file keeping the environment dump (the emptied-file
  * row, and the status); POWERSHELL_STEP_SCRIPT exiting 0 after a failed command (the failing cmdlet row); the environment
- * without PSModuleAnalysisCachePath, or with PowerShell 7's own folders in PSModulePath (step-start-env.test.ts; the row's time on the runner); a start
+ * without PSModuleAnalysisCachePath, or with PowerShell 7's own folders in PSModulePath (step-start-env.test.ts alone: the row's time on the runner catches neither, as the
+ * warm-up writes the cache and PowerShell 7's folders only make a start faster); a start
  * not passed through timedStart, or a warm-up that is timed or not named (step-start-env.test.ts reads the row's source).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'

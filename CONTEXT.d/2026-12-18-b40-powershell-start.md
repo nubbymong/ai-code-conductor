@@ -93,7 +93,7 @@ Red first, then green:
 - Mutants of the lane, each shown red and put back: the cache place removed, PSModulePath removed, a wider list,
   the time check removed, the check's edge moved from `>=` to `>`, the limit raised to 180 s, one of the four
   starts not timed, the test file with an env list of its own. The check added: cache name removed, `>=` to `>`,
-  the stay set to 180 s, one start not timed, 180_000 written at the call site, all caught; its wider-list mutant
+  the per-start limit set to 180 s, one start not timed, 180_000 written at the call site, all caught; its wider-list mutant
   was caught only for the three names the test sampled, which the exact list closes.
 
 ### The time, like for like (check, MINOR)
@@ -206,7 +206,7 @@ Does a test now pass only because its environment is unlike a user's?
 ### ADR-009 note (for the pre-stable round)
 
 No path of the adversarial-review table is touched by this lane: it changes nothing under `src/` but the text of
-the Feature Guide's known issues (the step script, the argument list, `machineStepLaunchSpec` and the holder are
+the Feature Guide's known issues and one warning line in `src/renderer/changelog.ts` (the step script, the argument list, `machineStepLaunchSpec` and the holder are
 read, not edited; argv is as it was), and its tests are two test files and a test helper. No pass was run for it.
 The follow-up (WINPS40 PR 2) edits the step script, which is PTY argv construction, and needs the pass. The
 beta.40 aggregate carries the pass for its own paths before its pull request to beta. The only user-facing

@@ -18,7 +18,7 @@ import * as path from 'path'
  *
  * PSModulePath is the module folders. It is NOT kept as the worker has it: that value is the one the worker's parent shell,
  * PowerShell 7, made, and it starts with PowerShell 7's own folders. No Windows logon has that value, and Windows PowerShell 5.1
- * under it loads PowerShell 7's 7.0.0.0 Management and Utility modules and fails Get-ExecutionPolicy (probe run 50223071224). It
+ * under it loads PowerShell 7's 7.0.0.0 Management and Utility modules and fails Get-ExecutionPolicy (probe run 50223071224 for the failure; the 7.0.0.0 load seen in the check's own start). It
  * goes through windowsLogonModulePath, which takes those folders out.
  */
 export const STEP_ENV_KEEP: readonly string[] = [
