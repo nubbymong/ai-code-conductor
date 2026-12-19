@@ -253,14 +253,20 @@ function links(w: World): string[] {
   return out
 }
 
-function explainersProblems(w: World, at: string, e: { guide?: readonly string[]; tour?: readonly string[]; knowledge?: readonly (string | { section: string; starts: string })[] }, out: string[]): void {
+/** Whitespace squeezed to one space, so a line break in the text does not hide a phrase. */
+const squeeze = (s: string): string => s.replace(/\s+/g, ' ').trim()
+function explainersProblems(w: World, at: string, e: { guide?: readonly string[]; tour?: readonly string[]; knowledge?: readonly (string | { section: string; starts: string; covers: string })[] }, out: string[]): void {
   for (const g of e.guide ?? []) if (!w.all.guideCards.includes(g)) out.push(`${at}: guide card ${g} does not exist`)
   for (const t of e.tour ?? []) if (!w.all.tourSteps.includes(t)) out.push(`${at}: tour step ${t} does not exist`)
   for (const k of e.knowledge ?? []) {
     const section = typeof k === 'string' ? k : k.section
     const body = w.all.knowledge[section]
     if (body === undefined) out.push(`${at}: knowledge section ${section} does not exist`)
-    else if (typeof k !== 'string' && !body.split(/\n\s*\n/).some((p) => p.trimStart().startsWith(k.starts))) out.push(`${at}: no paragraph of ${section} begins "${k.starts}"`)
+    else if (typeof k !== 'string') {
+      const paragraph = body.split(/\n\s*\n/).find((p) => p.trimStart().startsWith(k.starts))
+      if (paragraph === undefined) out.push(`${at}: no paragraph of ${section} begins "${k.starts}"`)
+      else if (k.covers.trim() === '' || !squeeze(paragraph).includes(squeeze(k.covers))) out.push(`${at}: the paragraph of ${section} that begins "${k.starts}" does not say "${k.covers}"`)
+    }
   }
 }
 
@@ -404,7 +410,7 @@ const MUTANTS: Mutant[] = [
   { name: 'a tip naming a map node that does not exist', rule: 'links', says: 'its map node tab-strip.nothing does not exist', mutate: (w) => { w.all.tips.push({ id: 'tip.mutant', map: 'tab-strip.nothing' }) } },
   { name: 'a mapped part taken off the map (a menu one more than its ceiling)', rule: 'coverage', says: 'menus: 43 not on the map, the ceiling is 42', mutate: (w) => { find(w, 'tab-strip.session-tab.menu').anchor = { testid: 'tab-menu' } } },
   { name: 'a feature linked to a paragraph that never says what it draws (More tabs on the pages paragraph)', rule: 'links', says: 'tab-strip.more-tabs: the paragraph of pages that begins "A page from the left rail opens in the page tab" does not say "counts the tabs out of sight"', mutate: (w) => { feature(w, 'tab-strip.more-tabs').knowledge = [{ section: 'pages', starts: 'A page from the left rail opens in the page tab', covers: 'counts the tabs out of sight' }] } },
-  { name: 'a paragraph whose words no longer say what its link covers', rule: 'links', says: 'does not say "a tab that needs you lights in its own colour"', mutate: (w) => { w.all.knowledge.sessions = w.all.knowledge.sessions.replace('a tab that needs you lights in its own colour', 'a tab that needs you is marked') } },
+  { name: 'a paragraph whose words no longer say what its link covers', rule: 'links', says: 'tab-strip.session-tab: the paragraph of sessions that begins "The sidebar. Saved and Running are one switch" does not say "a tab that needs you lights', mutate: (w) => { w.all.knowledge.sessions = w.all.knowledge.sessions.replace('a tab that needs you lights in its own colour', 'a tab that needs you is marked') } },
   { name: 'a paragraph link whose opening words are no longer in its section', rule: 'links', says: 'no paragraph of pages begins "A page from the left rail opens in the page tab"', mutate: (w) => { w.all.knowledge.pages = 'A page opens somewhere else.' } },
   { name: 'a menu number on two features', rule: 'coverage', says: 'menu 10 is on 2 nodes', mutate: (w) => { find(w, 'tab-strip.more-tabs.menu').anchor = { menu: 10, testid: 'tab-over-menu' } } },
   { name: 'a title on a site whose element has no hover kind', rule: 'kinds', says: 'its site shows the kind hover', mutate: (w) => { find(w, 'tab-strip.session-tab.tab').kinds = ['action', 'context'] } },

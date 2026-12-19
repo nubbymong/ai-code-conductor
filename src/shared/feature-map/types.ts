@@ -53,8 +53,10 @@ export interface Where {
   config?: readonly string[]
 }
 
-/** A link to what the Feature Guide and Ask Conductor read: a section, or one paragraph of it (its opening words). */
-export type KnowledgeLink = string | { section: string; starts: string }
+/** A link to what the Feature Guide and Ask Conductor read: a whole section, or one paragraph of it (its opening words)
+ *  with the words of that paragraph that explain this feature. The judge checks the paragraph begins and says them, so
+ *  a link cannot point at text that is about something else, nor stay after the text is rewritten. */
+export type KnowledgeLink = string | { section: string; starts: string; covers: string }
 
 export interface Explainers {
   knowledge?: readonly KnowledgeLink[]

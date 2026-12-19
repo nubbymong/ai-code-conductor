@@ -21,7 +21,7 @@ const FAKE_MAP = [
         id: 'demo.one',
         name: 'One <i>feature</i>',
         files: ['src/renderer/components/One.tsx'],
-        knowledge: ['kn-a', { section: 'kn-b', starts: 'The second' }],
+        knowledge: ['kn-a', { section: 'kn-b', starts: 'The second', covers: 'The second' }],
         guide: ['gd-a'],
         tour: ['tr-a'],
         elements: [

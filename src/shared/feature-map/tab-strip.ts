@@ -10,6 +10,8 @@ const TAB_BAR = R + 'components/TabBar.tsx'
 const CARD_SAY = R + 'components/sidebar/Badges.tsx#CARD_STATE_SAY'
 const LINK_SAY = R + 'lib/tab-toast-words.ts#LINK_WORDS'
 const TOAST_SAY = R + 'lib/tab-toast-words.ts#TOAST_WORDS'
+/** The knowledge paragraph that says what the strip draws: the needs-you light, the alert mark, the count of tabs out of sight and the tab order. */
+const SIDEBAR_PARAGRAPH = 'The sidebar. Saved and Running are one switch'
 
 /** The four alert states a tab wears at its right end, and where the card's table says them. */
 const ALERTS = ['error', 'disconnected', 'watchdog-retry', 'watchdog-gave-up'] as const
@@ -20,7 +22,7 @@ export const TAB_STRIP_FEATURES = [
     id: 'tab-strip.session-tab',
     name: 'Session tab',
     files: [TAB_BAR, R + 'components/CanvasDecisionNotices.tsx', R + 'stores/tabLinkStore.ts', 'src/shared/extra-args-marks.ts'],
-    knowledge: [{ section: 'sessions', starts: "A tab's notices rise as a toast" }],
+    knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'a tab that needs you lights in its own colour, an alert wears its mark at the tab' }],
     guide: [],
     tour: [],
     elements: [
@@ -40,6 +42,8 @@ export const TAB_STRIP_FEATURES = [
       {
         id: 'tab-strip.session-tab.needs-you-mark', name: 'Needs you', anchor: { testid: 'tab-needs-you-mark' }, kinds: ['status', 'hover'], states: ['needs-you'],
         says: { table: TOAST_SAY, keys: { 'needs-you': 'needsYou' } }, does: 'Lit while the session or one of its notices waits for an answer', hover: TOAST_SAY + '.needsYou',
+        // The notices a needs-you mark answers for are the toast paragraph's.
+        explainedBy: { knowledge: [{ section: 'sessions', starts: "A tab's notices rise as a toast", covers: 'One that needs you, or Disconnected, stays with its action' }] },
       },
       {
         id: 'tab-strip.session-tab.canvas-queue-mark', name: 'Canvases waiting', anchor: { testid: 'tab-canvas-queue-mark' }, kinds: ['status', 'hover'], states: ['canvas-waiting'],
@@ -74,7 +78,7 @@ export const TAB_STRIP_FEATURES = [
     id: 'tab-strip.page-tab',
     name: 'Page tab',
     files: [TAB_BAR, R + 'page-tabs.ts', R + 'page-tab-meta.tsx'],
-    knowledge: [{ section: 'pages', starts: 'A page from the left rail opens in the page tab' }],
+    knowledge: [{ section: 'pages', starts: 'A page from the left rail opens in the page tab', covers: 'Right-click a page tab for its menu' }],
     guide: ['tips'],
     tour: ['rail'],
     elements: [
@@ -99,7 +103,7 @@ export const TAB_STRIP_FEATURES = [
     id: 'tab-strip.more-tabs',
     name: 'More tabs',
     files: [TAB_BAR],
-    knowledge: [{ section: 'pages', starts: 'A page from the left rail opens in the page tab' }],
+    knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'a button at its end counts the tabs out of sight, in the colour of the one that most needs you, and lists them' }],
     guide: [],
     tour: [],
     elements: [
@@ -132,7 +136,7 @@ export const TAB_STRIP_FEATURES = [
     id: 'tab-strip.tab-keys',
     name: 'Tab keys',
     files: [R + 'hooks/useKeyboardShortcuts.ts', R + 'utils/shortcuts.ts', R + 'components/Sidebar.tsx'],
-    knowledge: [{ section: 'shortcuts', starts: 'Ctrl+T creates a new config.' }],
+    knowledge: [{ section: 'shortcuts', starts: 'Ctrl+T creates a new config.', covers: "Ctrl+Tab switches sessions and pages, in the strip's order" }],
     guide: ['tips'],
     tour: [],
     elements: [
