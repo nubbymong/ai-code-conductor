@@ -21,7 +21,8 @@ const READS = {
   'ssh server service, Get-Service': '$s = Get-Service -Name sshd; "$($s.Status) $($s.StartType)"',
   'ssh server service, the registry': '(Get-ItemProperty -LiteralPath HKLM:\\SYSTEM\\CurrentControlSet\\Services\\sshd).Start',
   'firewall rule, Get-NetFirewallRule': '$r = Get-NetFirewallRule -Name OpenSSH-Server-In-TCP; "$($r.Enabled) $($r.Profile) $($r.Action)"',
-  'firewall rule, netsh': '(netsh advfirewall firewall show rule name=all dir=in | Select-String -SimpleMatch OpenSSH | Select-Object -First 3) -join " / "',
+  // Only that a rule of that name is there: not whether it is on, or for which networks.
+  'a firewall rule is there, netsh': '(netsh advfirewall firewall show rule name=all dir=in | Select-String -SimpleMatch OpenSSH | Select-Object -First 3) -join " / "',
   'administrator': '(New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
   'kind of account, the groups of its token': '(([Security.Principal.WindowsIdentity]::GetCurrent().Groups | ForEach-Object { $_.Value }) -match "^S-1-(5-(2|3|4|6|10|11|14|15|32-.*|64-.*|113|114)|11-.*|16-.*|12-.*)$") -join " "',
   'kind of account, Get-LocalUser': '"$((Get-LocalUser -SID ([Security.Principal.WindowsIdentity]::GetCurrent().User)).PrincipalSource)"',

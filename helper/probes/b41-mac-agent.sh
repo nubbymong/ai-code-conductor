@@ -2,7 +2,8 @@
 # Probe of lane MACP41 (issue #813): started inside a session holder's
 # terminal, it runs each <n>.cmd file put into its folder, in order, and
 # leaves <n>.out and <n>.done. So a command runs in the holder's own process
-# tree with or without an ssh connection. Ends at `stop`, or after <seconds>.
+# tree with or without an ssh connection. The shell starts it, not the holder
+# process itself. Ends at `stop`, or after <seconds>.
 #   sh b41-mac-agent.sh <folder> <seconds>
 set -u
 D=$1; LEFT=$2; N=1
