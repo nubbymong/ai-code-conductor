@@ -265,11 +265,14 @@ shortcut, a drag handle.
   begins with `starts` or says `covers`. It cannot tell whether the words you chose are about the feature: read
   them.
 - **Say what each thing does.** Every name, `where`, state meaning and layer name is non-blank, and an action
-  (a menu item included) has a `does`. A state a table has no word for is `null` in `says.keys`.
+  (a menu item included) has a `does`. A slot of the printed entry (`<as seen>`, `<what it does>`,
+  `<what it shows>`) left as it is counts as blank: paste the entry, then fill it. A state a table has no word for is `null` in `says.keys`.
 - **What the scan sees.** A site is an intrinsic element a user can touch or read, with the props it writes and
   the ones it spreads from an object the same file holds (`{...common}`, `{...handlers(x)}`, an inline
   object); a role or type a condition decides is read in every value it can result in. A `summary` is a site.
-  A spread name is read in the function the element is in first, then those around it, then the file.
+  A spread name is read in the function the element is in first, then those around it, then the file; a name
+  written inside an object that is spread (a function's own local const, a local function it calls) is read from
+  where that object is written, not from where the element is.
   One gap is known: a spread of a prop the file receives (`{...rest}`) cannot be read from here. No site is
   missed because of it today: `ColourChip` (rows/RowParts.tsx) takes only `aria-hidden` and `aria-label` in its
   rest, and the callers of `TrayRow` (machines/parts.tsx) pass only `style` and `data-` attributes. `TrayRow`

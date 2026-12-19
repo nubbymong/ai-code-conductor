@@ -56,9 +56,11 @@ paragraph that has gone fails the judge.
 `LINK_WORDS`, `TOAST_WORDS`) an element names the table and its keys; the vocabulary says what each word
 means, lists a word once, and the judge compares the table's word with it. One word cannot mean two things.
 
-**Five rules are checks that bite**, each with mutant maps and sources the judge must refuse (65 of them): a hover says
+**Five rules are checks that bite**, each with mutant maps and sources the judge must refuse (70 of them): a hover says
 what it shows; an action is named in one to three words; one state word means one thing; every status and
-choice lists its states; no two keys of a layer are the same, nor another action's shortcut.
+choice lists its states; no two keys of a layer are the same, nor another action's shortcut. The entry the
+judge prints for a new site is refused until its slots (`<as seen>`, `<what it does>`, `<what it shows>`) are
+filled, so following the message to the letter cannot go green with a placeholder for a name.
 
 **A page** (`npm run feature-map:page`) draws the whole map as one self-contained file for the release sweep to
 render on the Agent Canvas, with filters by kind, harness and place and the reports (what nothing explains, one
