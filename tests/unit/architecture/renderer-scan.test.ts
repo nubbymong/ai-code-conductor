@@ -85,6 +85,45 @@ describe('a site of each derived kind', () => {
   })
 })
 
+describe('props spread onto an element, and the disclosure toggle', () => {
+  it('a spread of an object of the file\'s own is read as the props it holds: a const, a function that returns it, an inline object', () => {
+    const viaConst = only(`const common = { className: 'row', 'data-testid': 'x-row', onClick: light }\nconst A = () => <div {...common} />`)
+    expect(viaConst.kinds).toEqual(['action'])
+    expect(anchors(viaConst)).toEqual(['x-row'])
+    expect(viaConst.loose).toBe(false)
+    const viaCall = only(`function handlers(open) {\n  return { role: 'button', tabIndex: 0, onClick: open }\n}\nconst A = () => <div {...handlers(go)} data-testid="card" />`)
+    expect(viaCall.kinds).toEqual(['action'])
+    expect(anchors(viaCall)).toEqual(['card'])
+    expect(only(`const handlers = (open) => ({ role: 'button', onClick: open })\nconst A = () => <div {...handlers(go)} />`).kinds).toEqual(['action'])
+    expect(only(`const A = () => <div {...{ onClick: go, title: 'x' }} />`).kinds).toEqual(['action', 'hover'])
+  })
+
+  it('a spread whose props are no site props, or that the file cannot see, is no site; a component\'s spread is the component\'s', () => {
+    expect(sites(`const style = { className: 'x' }\nconst A = () => <div {...style} />`)).toEqual([])
+    expect(sites(`const A = ({ ...rest }) => <div {...rest} />`)).toEqual([])
+    expect(sites(`const common = { onClick: go }\nconst A = () => <MyThing {...common} />`)).toEqual([])
+  })
+
+  it('a test id inside the spread object is read like an attribute, and an attribute written after the spread wins', () => {
+    const s = only(`const common = { onClick: go, 'data-testid': id }\nconst A = () => <div {...common} data-testid="own" />`)
+    expect(anchors(s)).toEqual(['own'])
+    expect(only(`const common = { onClick: go, 'data-testid': id }\nconst A = () => <div {...common} />`).loose).toBe(true)
+  })
+
+  it('a summary is a site (it opens and closes its details by a press)', () => {
+    expect(only(`const A = () => <details><summary data-testid="more">More</summary></details>`).kinds).toEqual(['action'])
+    expect(only(`const A = () => <details><summary title="x">More</summary></details>`).kinds).toEqual(['action', 'hover'])
+  })
+
+  it('the machine cards and the memory rows, which take their handlers from an object, are sites', () => {
+    const all = scanRenderer()
+    const card = all.get('src/renderer/components/machines/Cards.tsx')!.sites.filter((s) => s.kinds.includes('action')).flatMap(anchors)
+    expect(card).toEqual(expect.arrayContaining(['machines-this-card', 'remote-machine']))
+    const rows = all.get('src/renderer/components/memory/MemoryTree.tsx')!.sites.filter((s) => s.tag === 'div' && s.kinds.includes('action'))
+    expect(rows.length).toBeGreaterThanOrEqual(4)
+  })
+})
+
 describe('the anchor of a site', () => {
   it('a literal test id', () => {
     const s = only(`const A = () => <button data-testid="session-tab" />`)
