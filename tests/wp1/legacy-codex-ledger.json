@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "811e5e9af2f0f8ba4961da57268b33fe579b0b8f6bb63223208d7168a24c7001",
-  "manifestHead": "e5ddfb742bcc2c2beed930c33f98bc3b0bf523fa",
+  "manifestPathDigest": "dad16461d4bc13811cdf85e044bda5dfd0ca3bb24d4e76c518de766ff9f08a23",
+  "manifestHead": "d10e61a54e8c2544d65cdc58122cd970569be428",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -2037,6 +2037,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25 plan phase 3: the library lists the codex_status module (WP1.68); helper/src/codex_status.rs (its cargo tests and the helper status integration test, a_codex_hook_event_posts_the_status_from_its_session_file), tests/unit/providers/codex/remote-signals.test.ts",
       "note": ""
+    },
+    {
+      "path": "helper/src/picture.rs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.41 lane MACP41 stage 1 (issue 813): the helper's one picture request (prepare, ready, turn, deliver per system); new code whose only mention of Codex is a comment on the reader value that says the assistant reads the system's clipboard itself, with no legacy Codex code path (WP1.68); helper/src/picture.rs unit tests and helper/tests (cargo test), tests/unit/main/session-helper-protocol.test.ts",
+      "note": "P14: one doc comment on the clipboard reader names Codex as the assistant that reads it"
     },
     {
       "path": "helper/src/serve.rs",
@@ -13190,6 +13200,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.7 case in a 2.1.3-beta.6 test (tests/unit/renderer/machines-page.test.tsx): a held Codex or Claude Code session is named by its CLI, with End and no Re-attach (WP1.68)",
       "note": "created by 2.1.3-beta.6 (plan section C); the real page over a fake bridge, no IPC"
+    },
+    {
+      "path": "tests/unit/renderer/macp41-picture-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.41 lane MACP41 stage 2 (issue 813) test: the changelog entry, the known issues, the tip, the user guide, the README and the running log say that a picture into a tab on another machine, a Mac included, goes by one request in Claude Code and Codex alike, with the notices it adds (WP1.68); tests/unit/renderer/macp41-picture-copy.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/memory-account-memories.test.tsx",
