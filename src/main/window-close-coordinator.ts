@@ -69,6 +69,12 @@ export interface CloseCoordinator {
    * #598).
    */
   onRendererGone: () => void
+  /**
+   * The close the renderer was asked about and has not cancelled, as a number
+   * of its own for each ask, or null. The window is hidden for that close only,
+   * and once (close-sessions.ts endSessionsForClose).
+   */
+  closeRequest: () => number | null
   /** Test seam / diagnostics. */
   state: () => { allowClose: boolean; closeRequestedOnce: boolean; quitRequested: boolean; tornDown: boolean }
 }
@@ -78,11 +84,13 @@ export function createCloseCoordinator(deps: CloseCoordinatorDeps): CloseCoordin
   let closeRequestedOnce = false
   let quitRequested = false
   let tornDown = false
+  let asks = 0
 
   const ask = () => {
     // A second attempt while the dialog is already up asks nothing again.
     if (closeRequestedOnce) return
     closeRequestedOnce = true
+    asks++
     deps.askRenderer()
   }
 
@@ -159,6 +167,8 @@ export function createCloseCoordinator(deps: CloseCoordinatorDeps): CloseCoordin
       closeRequestedOnce = false
       quitRequested = false
     },
+
+    closeRequest: () => (closeRequestedOnce ? asks : null),
 
     state: () => ({ allowClose, closeRequestedOnce, quitRequested, tornDown }),
   }

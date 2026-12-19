@@ -482,6 +482,12 @@ export function registerUpdateHandlers(): void {
       noteUpdateHandOver()
       killAllPty()
 
+      // app.exit skips will-quit, where a normal quit waits for node-pty's exit calls of the terminals it killed: one left to run at Node's
+      // teardown aborts the process, which then stays up under Windows Error Reporting beside the installer. At most KILLED_END_WAIT_MS, and a
+      // wait that fails skips nothing. Before the launch, not after it: the new version must not start while this process waits with the
+      // single-instance lock held (on Linux the new AppImage could not take it and ended, and nothing ran).
+      try { await killedEndsWait() } catch { /* the update goes ahead */ }
+
       logInfo('[update] Launching installer...')
       // Every branch waits for the child to actually start. spawn reports
       // EACCES/ENOENT only via an async 'error' event, and `app.exit(0)` below
@@ -513,10 +519,6 @@ export function registerUpdateHandlers(): void {
       }
 
       markUpdateInstalled()
-
-      // app.exit skips will-quit, where a normal quit waits for node-pty's exit calls of the terminals it killed: one left to run at Node's
-      // teardown aborts the process, which then stays up under Windows Error Reporting beside the installer. At most KILLED_END_WAIT_MS.
-      try { await killedEndsWait() } catch { /* the exit goes ahead */ }
 
       logInfo('[update] Exiting app for installer...')
       hardExitTeardown()

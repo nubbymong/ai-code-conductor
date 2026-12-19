@@ -46,6 +46,7 @@ class ExecSsh extends FakeSsh {
       problem: () => null,
       lease: async (t) => { this.signInOrder.push(`lease ${at(t)}`); return null },
       retry: (t) => { this.signInOrder.push(`retry ${at(t)}`) },
+      asking: (t) => { this.signInOrder.push(`asking ${at(t)}`) },
       close: async () => { /* nothing held */ },
     }
     this.spawn = ((_file: string, args: readonly string[]): ChildProcess => {
@@ -93,6 +94,15 @@ describe('End of a session left under tmux, with no tab open (endLeftTmuxSession
   it('End is the user\'s press: the sign-in\'s retry is taken once, for the machine\'s own host, port and user, before its lease', async () => {
     await endLeftTmuxSession(TARGET, 'tab-left-1')
     expect(ssh.signInOrder).toEqual(['retry dev@rocky.lan:22', 'lease dev@rocky.lan:22'])
+  })
+
+  it('a password the machine refused is tried again once for a session in a run, however often its End is asked', async () => {
+    answer = { code: 255 }
+    for (let i = 0; i < 3; i++) await endLeftTmuxSession(TARGET, 'tab-left-1')
+    await endLeftTmuxSession(TARGET, 'tab-left-2')
+    const at = 'dev@rocky.lan:22'
+    expect(ssh.signInOrder).toEqual([`retry ${at}`, `lease ${at}`, `asking ${at}`, `lease ${at}`, `asking ${at}`, `lease ${at}`, `retry ${at}`, `lease ${at}`])
+    expect(ssh.commands, 'each End still ran').toHaveLength(4)
   })
 
   it('the exec failing is said (failed), not claimed', async () => {

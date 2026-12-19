@@ -3,17 +3,20 @@
  * A restored or restarted Claude Code tab whose conversation could not be found
  * starts a new one; it must not be silent about it. Main says so on the tab's
  * start-note channel (src/main/providers/claude/local-launch.ts), and the tab's
- * toast shows a state and one action, no sentence on screen:
+ * toast shows a state and, where the resume list can start on this computer, one
+ * action, no sentence on screen:
  *   Conversation not found   [Pick one]
  * Pick one is the Restart that opens the resume list (the tab's existing
- * "Pick a conversation"). The app's own action (the real one the toast has, not
- * one a test hands in) is run against a mocked restartSessionNow.
+ * "Pick a conversation"). Where the list cannot start (main sends the second
+ * word) the toast is the state alone, and its hover says to type /resume. The
+ * app's own action (the real one the toast has, not one a test hands in) is run
+ * against a mocked restartSessionNow.
  */
 import { describe, it, expect, vi } from 'vitest'
 import { sayConversationNotFound, appConversationNotFoundDeps, CONVERSATION_NOT_FOUND_WORDS, type ConversationNotFoundDeps } from '../../../src/renderer/lib/conversationNotFoundToast'
 import { usePasteHintStore } from '../../../src/renderer/stores/pasteHintStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
-import { RESUME_NOT_FOUND_NOTE } from '../../../src/shared/resume-not-found'
+import { RESUME_NOT_FOUND_NOTE, RESUME_NOT_FOUND_NO_LIST_NOTE, readResumeNotFoundNote } from '../../../src/shared/resume-not-found'
 
 const { restartSessionNow } = vi.hoisted(() => ({ restartSessionNow: vi.fn(() => true) }))
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ restartSessionNow }))
@@ -39,13 +42,23 @@ function deps(over: Partial<ConversationNotFoundDeps> = {}): { d: ConversationNo
 }
 
 describe('the tab says its conversation was not found', () => {
-  it('the wire word is the one main sends, and it is not a sentence', () => {
+  it('the wire words are the two main sends, and neither is a sentence', () => {
     expect(RESUME_NOT_FOUND_NOTE).toBe('conversation-not-found')
+    expect(RESUME_NOT_FOUND_NO_LIST_NOTE).toBe('conversation-not-found-no-list')
+    for (const w of [RESUME_NOT_FOUND_NOTE, RESUME_NOT_FOUND_NO_LIST_NOTE]) expect(w).toMatch(/^[a-z]+(-[a-z]+)*$/)
+  })
+
+  it('an unknown word is refused: only the two exact words are read, never free text', () => {
+    expect(readResumeNotFoundNote(RESUME_NOT_FOUND_NOTE)).toBe(RESUME_NOT_FOUND_NOTE)
+    expect(readResumeNotFoundNote(RESUME_NOT_FOUND_NO_LIST_NOTE)).toBe(RESUME_NOT_FOUND_NO_LIST_NOTE)
+    for (const bad of ['', 'conversation-not-found-x', 'Conversation not found', 'conversation-not-found ', 'password: something else', 42, null, undefined, {}]) {
+      expect(readResumeNotFoundNote(bad)).toBeNull()
+    }
   })
 
   it('one notice: a state and one action of one to three words, no sentence on screen', () => {
     const { d, notices } = deps()
-    sayConversationNotFound('tab-1', d)
+    sayConversationNotFound('tab-1', RESUME_NOT_FOUND_NOTE, d)
     expect(notices).toHaveLength(1)
     const [id, n] = notices[0]
     expect(id).toBe('tab-1')
@@ -59,9 +72,29 @@ describe('the tab says its conversation was not found', () => {
     expect(typeof n.run).toBe('string')
   })
 
+  it('where the resume list cannot start: the same state and no action, and the hover gives the way out in one line', () => {
+    const { d, notices, pick } = deps()
+    sayConversationNotFound('tab-1', RESUME_NOT_FOUND_NO_LIST_NOTE, d)
+    expect(notices).toHaveLength(1)
+    const n = notices[0][1]
+    expect(n.text).toBe(CONVERSATION_NOT_FOUND_WORDS.state)
+    expect(n.action).toBeUndefined()
+    expect(n.title).toBe(CONVERSATION_NOT_FOUND_WORDS.noListWhy)
+    expect(n.title).toBe('In the tab, type /resume to pick an earlier conversation')
+    expect(n).toMatchObject({ tone: 'info', origin: 'start:tab-1', queue: true, untilSeen: true })
+    expect(pick).not.toHaveBeenCalled()
+  })
+
+  it('where it can start: Pick one, and the hover says why the tab is on a new conversation', () => {
+    const { d, notices } = deps()
+    sayConversationNotFound('tab-1', RESUME_NOT_FOUND_NOTE, d)
+    expect(notices[0][1].action?.label).toBe('Pick one')
+    expect(notices[0][1].title).toBe(CONVERSATION_NOT_FOUND_WORDS.why)
+  })
+
   it('the action restarts the tab with its resume list open', () => {
     const { d, notices, pick } = deps()
-    sayConversationNotFound('tab-1', d)
+    sayConversationNotFound('tab-1', RESUME_NOT_FOUND_NOTE, d)
     notices[0][1].action!.run()
     expect(pick).toHaveBeenCalledTimes(1)
     expect(pick).toHaveBeenCalledWith(TAB)
@@ -69,14 +102,14 @@ describe('the tab says its conversation was not found', () => {
 
   it('a tab that is gone says nothing', () => {
     const { d, notices } = deps({ getSession: () => undefined })
-    sayConversationNotFound('tab-1', d)
+    sayConversationNotFound('tab-1', RESUME_NOT_FOUND_NOTE, d)
     expect(notices).toEqual([])
   })
 
   it('a tab that is gone by the time the action is pressed does nothing', () => {
     let present = true
     const { d, notices, pick } = deps({ getSession: () => (present ? TAB : undefined) })
-    sayConversationNotFound('tab-1', d)
+    sayConversationNotFound('tab-1', RESUME_NOT_FOUND_NOTE, d)
     present = false
     notices[0][1].action!.run()
     expect(pick).not.toHaveBeenCalled()

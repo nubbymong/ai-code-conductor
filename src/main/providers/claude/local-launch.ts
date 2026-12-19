@@ -15,15 +15,15 @@ import { resumeUnlessFresh } from '../../fresh-conversation'
 import { getTranscriptBinder } from '../../logging/logging-service'
 import { ensureCompanionDir, nodeFsCompanionDeps } from '../../logging/companion-dir'
 import { claudeProjectDirName } from '../../logging/transcript-discovery'
-import { AGENTS_ENV, agentsEnvValue, agentsRef } from '../../terminal-launch-line'
+import { AGENTS_ENV, agentsEnvValue, agentsRef, askPromptEnvValue, fitOpeningText, startsAsExe } from '../../terminal-launch-line'
 import { SESSION_NAME_ENV, launchSessionName, sessionNameEnvValue } from '../../session-name-launch'
 import { isHomeOrAncestor } from '../../path-utils'
 import { describePathForLog } from '../../../shared/safe-text'
 import { ptyUsualPathNoteChannel } from '../../../shared/ipc-channels'
-import { RESUME_NOT_FOUND_NOTE } from '../../../shared/resume-not-found'
+import { OPENING_TEXT_NOT_SENT_NOTE } from '../../../shared/opening-text-note'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchShellOptions, LocalLaunchStarted, ProviderLocalLaunch } from '../types'
-import { claudeAgentsObject, claudeLaunchProgram, modelFlag, quoteArgForShell, recoverOrphanResumeLaunch, resolveConfiguredFolderResume, resolveResumeLaunch, type ResolveResumeLaunchDeps } from '../../spawn-claude-command'
-import { claudeDirectStart, claudeShellLine, claudeStartWay } from '../../claude-direct-launch'
+import { claudeAgentsObject, claudeLaunchProgram, modelFlag, pickerNodeFor, quoteArgForShell, recoverOrphanResumeLaunch, resolveConfiguredFolderResume, resolveResumeLaunch, resumeNotFoundWord, type PickerAnswer, type ResolveResumeLaunchDeps } from '../../spawn-claude-command'
+import { claudeDirectStart, claudeShellLine, claudeShellLineTextRoom, claudeStartWay } from '../../claude-direct-launch'
 
 /** The id of the harness this start belongs to: a launch that names another provider is not resumed here. */
 const OWN_ID = 'claude'
@@ -82,6 +82,8 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   // silently retarget home).
   let resumeUuid: string | undefined = undefined
   let claudeCwd = resolvedCwd
+  // Set when a conversation was asked for and found nowhere: this start opens a new one. Whether the tab is told is decided once the launch line is built (below).
+  let resumeTargetDropped = false
   // Precedence: the app-relaunch persisted target, else the self-captured one (consumed
   // unconditionally, never for a later spawn of this id); a new conversation (#533) resumes neither.
   const persistedTarget = options?.resume
@@ -168,8 +170,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
         logInfo(`[pty] T8b ORPHAN-RECOVERED resume for ${sessionId}: uuid=${resumeUuid} relocated to cwd=${describePathForLog(claudeCwd)} (dead worktree was ${describePathForLog(effectiveTarget.cwd)})`)
       } else {
         logInfo(`[pty] T8b resume target dropped for ${sessionId} (fail-open existence check; no orphan recovery) — uuid=${effectiveTarget.uuid} cwd=${describePathForLog(effectiveTarget.cwd)}`)
-        // The tab starts a new conversation: it says so (a state and one action in its toast), unless this start opens the resume list itself.
-        if (!options?.useResumePicker) { try { if (!win.isDestroyed()) win.webContents.send(ptyUsualPathNoteChannel(sessionId), RESUME_NOT_FOUND_NOTE) } catch { /* the window is going */ } }
+        resumeTargetDropped = true
       }
     }
   }
@@ -203,6 +204,15 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   const startWay = claudeStartWay({ platform: os.platform(), claudeBin: cmd, startInPowerShell: appSettings?.startClaudeInPowerShell === true, sessionId })
   // #513: a resume-list launch says if its script was ready (if not, the direct line runs); never its path.
   logInfo(`[pty-manager] Launching Claude ${startWay.direct ? 'directly in PTY:' : `via shell in PTY: ${spawnCmd} ->`} ${cmd} cwd=${describePathForLog(claudeCwd)} (resumePicker=${!!options?.useResumePicker}${options?.useResumePicker ? `, pickerScript=${pickerScript ? 'ready' : 'not ready'}` : ''}, resume=${resumeUuid ?? 'none'})`)
+  // What the resume list asks of this computer (the node that runs it), asked ONCE for this start and as if the list were
+  // asked for: the program the agent templates are written for, the line or direct start below, and the word a tab whose
+  // conversation is nowhere is told all read this one answer, so they cannot disagree. A launch that neither asks for the
+  // list nor lost its conversation asks nothing, as before. A restored tab does not ask for the list, yet its toast's Pick
+  // one would, so it is judged by the same question as a restarted one.
+  const listAsked = !!options?.useResumePicker
+  const listAnswer: PickerAnswer | undefined = listAsked || resumeTargetDropped
+    ? pickerNodeFor({ useResumePicker: true, pickerScript, resumeUuid, platform: os.platform(), direct: startWay.direct })
+    : undefined
   // This session's agent templates, as the one object keyed by name that
   // Claude Code's --agents takes; a set it would not take is refused here,
   // before anything starts (claudeAgentsObject). Windows: they ride the
@@ -213,7 +223,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   const agentTemplates = options?.agentsConfig && options.agentsConfig.length > 0 ? claudeAgentsObject(options.agentsConfig) : null
   if (agentTemplates && os.platform() === 'win32' && !startWay.direct) {
     finalSpawnEnv[AGENTS_ENV] = agentsEnvValue(agentTemplates, claudeLaunchProgram({
-      claudeBin: cmd, useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid,
+      claudeBin: cmd, useResumePicker: listAsked, pickerScript, resumeUuid, pickerAnswer: listAnswer,
     }))
   }
   // 2.1.3-beta.34 (lane NS): the tab's name, handed to Claude Code at every
@@ -224,9 +234,12 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   // variable, set here before the shell starts.
   const sessionName = launchSessionName(options)
   if (sessionName !== null && !startWay.direct) {
-    const nameValue = sessionNameEnvValue(sessionName, os.platform() === 'win32')
+    const nameValue = sessionNameEnvValue(sessionName, os.platform() === 'win32', cmd)
     if (nameValue !== null) finalSpawnEnv[SESSION_NAME_ENV] = nameValue
   }
+  // The opening text, written for the Claude Code this launch starts: the shell's environment was built before it was looked up.
+  const openingText = options?.isAsk === true || options?.startFrom === true ? options.askPrompt : undefined
+  if (openingText && finalSpawnEnv.CCC_ASK_PROMPT !== undefined) finalSpawnEnv.CCC_ASK_PROMPT = askPromptEnvValue(openingText, os.platform() === 'win32', cmd)
 
   const startClaudePty = (file: string, args: string | string[], env: Record<string, string>): pty.IPty => {
     claudeLaunchedAt = Date.now()
@@ -246,8 +259,11 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
     provider.lifecycle?.bind({ sessionId, resolvedProfileId, claudeCwd, resolvedCwd, designatedWorktree }, core)
     return started
   }
-  // The shell now, its line typed below, as before; a direct start (#556) once its options are built.
-  const shellPty = startWay.direct ? null : startClaudePty(spawnCmd, spawnArgs, finalSpawnEnv)
+  // An opening text on a line cmd.exe reads (Claude Code is not an .exe; a resume and the resume list carry none) is cut to
+  // the room the rest of that line leaves, which is known once the options are built; the shell holds the text from its start.
+  const fitsText = os.platform() === 'win32' && !startWay.direct && !startsAsExe(cmd) && !listAsked && !resumeUuid && finalSpawnEnv.CCC_ASK_PROMPT !== undefined
+  // The shell now, its line typed below, as before; a direct start (#556) and a start whose text is cut once its options are built.
+  const shellPty = startWay.direct || fitsText ? null : startClaudePty(spawnCmd, spawnArgs, finalSpawnEnv)
 
   // Explicitly cd to the project directory, then launch Claude.
   // The cd is critical — it ensures Claude sees the correct project directory
@@ -410,30 +426,48 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
 
   // The launch (claude-direct-launch.ts). #556, a direct start: Claude Code
   // itself, once its options are built, with nothing typed and so nothing
-  // held (the end of spawnPty releases the input hold); a refusal before it
-  // started takes back what this launch set up for it, as the catch below
-  // does once a process started. Otherwise the line typed into the shell.
-  if (shellPty === null) {
-    try {
+  // held (the end of spawnPty releases the input hold). Otherwise the line
+  // typed into the shell. A refusal before a process started takes back what
+  // this launch set up for it, as the manager's catch does once one has.
+  const tell = (word: string): void => {
+    try { if (!win.isDestroyed()) win.webContents.send(ptyUsualPathNoteChannel(sessionId), word) } catch { /* the window is going */ }
+  }
+  let textNotSent = false
+  try {
+    if (startWay.direct) {
       const direct = claudeDirectStart({
         way: startWay, env: finalSpawnEnv, claudeBin: cmd, extraFlags, userArgs, agents: agentTemplates, name: sessionName, sessionId,
-        useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid,
+        useResumePicker: listAsked, pickerScript, pickerAnswer: listAnswer, resumeUuid,
         askGit: askCeiling ? (env) => askGitEnvironment(env, askCeiling, os.platform()) : null,
       })
       ptyProcess = startClaudePty(direct.file, direct.args, direct.env)
-    } catch (err) {
-      if (!localStarted) { dropGatewayToken(sessionId); removeFailedLaunchFiles(sessionId) }
-      throw err
+    } else {
+      const line = {
+        platform: os.platform(), cwd: claudeCwd, claudeBin: cmd, extraFlags, agentsFlag, agentsFromEnv, env: finalSpawnEnv,
+        userArgs, useResumePicker: listAsked, pickerScript, pickerAnswer: listAnswer, resumeUuid, sessionId,
+      }
+      if (fitsText) {
+        const text = finalSpawnEnv.CCC_ASK_PROMPT
+        const fitted = fitOpeningText(text, claudeShellLineTextRoom(line))
+        if (fitted === null) { delete finalSpawnEnv.CCC_ASK_PROMPT; textNotSent = true } else finalSpawnEnv.CCC_ASK_PROMPT = fitted
+        if (fitted !== text) logWarn(`[pty] ${sessionId}: the command line has room for ${fitted?.length ?? 0} of the opening text's ${text.length} characters`)
+      }
+      // The 300 ms wait and its guard (the run still the registered one) are the manager's: it holds the run.
+      typedLine = claudeShellLine(line)
+      ptyProcess = shellPty ?? startClaudePty(spawnCmd, spawnArgs, finalSpawnEnv)
     }
-  } else {
-    ptyProcess = shellPty
-    const escapedCmd = claudeShellLine({
-      platform: os.platform(), cwd: claudeCwd, claudeBin: cmd, extraFlags, agentsFlag, agentsFromEnv, env: finalSpawnEnv,
-      userArgs, useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid, sessionId,
-    })
-    // The 300 ms wait and its guard (the run still the registered one) are the manager's: it holds the run.
-    typedLine = escapedCmd
+  } catch (err) {
+    if (!localStarted) { dropGatewayToken(sessionId); removeFailedLaunchFiles(sessionId) }
+    throw err
   }
+  if (textNotSent) tell(OPENING_TEXT_NOT_SENT_NOTE)
+  // A conversation nowhere starts a new one, and the tab says so in its toast, unless the resume list is what starts. One of
+  // two fixed words, from the one answer the line was built from (resumeNotFoundWord), the same for a restored tab and a
+  // restarted one: the list can start here (the toast offers Pick one), or it cannot (its script is not deployed, or on
+  // Windows there is no node.exe to run it: the toast has no action, as the press could only start another empty
+  // conversation). macOS and Linux: the session's shell finds node itself and says so in the terminal when it cannot.
+  const notFound = resumeTargetDropped && listAnswer ? resumeNotFoundWord({ asked: listAsked, answer: listAnswer }) : null
+  if (notFound) tell(notFound)
   return { ptyProcess, launchedAt: claudeLaunchedAt, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, typedLine }
 }
 

@@ -254,6 +254,13 @@ describe('a line typed into this computer\'s shell: the name rides the session\'
     expect(sessionNameEnvValue(BS, true)).toBeNull()
   })
 
+  // Mutation to prove this can fail: write the value with no look at the program.
+  it('an exclamation mark: as written for an .exe, U+FF01 for any other launcher and for one not known', () => {
+    expect(sessionNameEnvValue('done! 5%', true, EXE)).toBe('"done! 5％"')
+    for (const program of [CMD, CMD.replace(/cmd$/, 'bat'), 'claude', 'node', undefined]) expect(sessionNameEnvValue('done! 5%', true, program), String(program)).toBe('"done！ 5％"')
+    for (const program of [EXE, CMD, undefined]) expect(sessionNameEnvValue('done! 5%', false, program)).toBe('done! 5%')
+  })
+
   it('the resume list hands the value on to an npm launcher unchanged and unrefused', () => {
     const require = createRequire(import.meta.url)
     const picker = require('../../../scripts/resume-picker.js') as {
@@ -321,6 +328,12 @@ describe('the session helper\'s launch: arguments', () => {
       expect(win[1]).not.toMatch(/["%\p{Cc}]/u)
       expect(win[1].endsWith(BS)).toBe(false)
     }
+  })
+
+  it('an exclamation mark on a Windows host: as written for an .exe, U+FF01 for any other launcher', () => {
+    expect(remoteSessionNameArgs('done!', true, EXE)).toEqual(['--name', 'done!'])
+    for (const program of [CMD, undefined]) expect(remoteSessionNameArgs('done!', true, program)).toEqual(['--name', 'done！'])
+    expect(remoteSessionNameArgs('done!', false, '/usr/bin/claude')).toEqual(['--name', 'done!'])
   })
 
   it('no name, no arguments', () => {

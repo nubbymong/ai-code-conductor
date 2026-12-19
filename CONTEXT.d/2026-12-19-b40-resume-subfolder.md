@@ -49,11 +49,46 @@ the deleted-worktree recovery (its relocation unchanged). One log line says whic
 
 ### A conversation still not found is no longer silent
 
-Main sends the tab ONE word, `conversation-not-found` (shared/resume-not-found.ts), on the tab's existing
-start-note channel (`pty:usualPathNote:<id>`), only when the target was dropped and the launch does not open
-the resume list itself. The tab's toast shows `Conversation not found` with one action, `Pick one`, which is
-the tab's existing Restart with its resume list open. No new channel, no preload change, no new UI, no
-sentence on screen (the hover sentence is the toast's usual title). The renderer acts on that exact word only.
+Main sends the tab one of TWO fixed words (shared/resume-not-found.ts), on the tab's existing start-note channel
+(`pty:usualPathNote:<id>`), only when the target was dropped and the resume list is not what starts. Which word says
+whether the resume list can start on this computer, and Pick one is not offered where main knows the list cannot start:
+
+| What the list can do here | A launch that asks for the list (Restart, Recover, Switch account) | A launch that does not (a restored tab) |
+| --- | --- | --- |
+| It starts (script deployed; on Windows node.exe found) | Nothing: the list is the answer | `conversation-not-found`: `Conversation not found` with `Pick one` |
+| It cannot (script not deployed; on Windows no node.exe, node at a path the line does not start, or a PATH folder that did not answer) | `conversation-not-found-no-list`: `Conversation not found`, no action | The same second word |
+| Windows, node.exe still being looked for | `conversation-not-found` (Pick one) | `conversation-not-found` (Pick one) |
+
+The decision is one function (`resumeNotFoundWord`, spawn-claude-command.ts) called once, in one place
+(providers/claude/local-launch.ts), for a restored tab and a restarted one alike, from the ONE answer the launch asked of
+this computer about the list's node (`pickerNodeFor`, asked as if the list were asked for, so a restored tab, which does
+not ask, is judged by the same question). The launch asks it once and hands the answer to the program the agent
+templates are written for (`claudeLaunchProgram`), to the PowerShell line or the direct start (`pickerAnswer`) and to the
+note, so a kept answer running out between two asks can no longer send a note for a list that opened, and the comment in
+spawn-claude-command.ts that said a launch asks twice is corrected. A launch that neither asks for the list nor lost its
+conversation asks nothing, as before. On macOS and Linux the session's shell finds node itself and says so in the terminal
+when it cannot, so there only the script missing counts: a restored tab on macOS or Linux with no node is offered Pick one,
+and the press says in the terminal that the list was skipped. The Windows direct start (a native claude.exe by its full path) asks
+with `direct`: node.exe in a folder with [ or ] in its name starts the list there (no PowerShell reads the path) and is no
+reason to say the list cannot start; through PowerShell the same folder cannot start it (the direct cases in
+tests/unit/main/pty-resume-configured-folder.test.ts fail when the argument is removed).
+
+A temporary "still looking" answer (Windows, the look off the event loop has not answered) counts as can start, so a press
+is never withheld for a slow check. A restored tab does not wait for the node lookup, so at the app's start its answer can
+be that one; the toast then offers Pick one. The press is a Restart that asks for the list, and a launch that asks for it is
+held for the lookup first (claude-launch-walk.ts), so by then the answer is in. If the lookup finds node.exe the list opens.
+If it finds none, that Restart starts a new empty conversation and says nothing more (it has no captured conversation, so no
+second note): the old dead end, now only in that narrow case. A PATH folder that did not answer in time is not "still
+looking": it counts as cannot start.
+
+The tab's toast shows `Conversation not found` with `Pick one` (the tab's existing Restart with its resume list open), save
+where main knows the list cannot start. There the toast is the state alone and its hover is one line, `In the tab, type /resume to pick an
+earlier conversation`, the words the Feature Guide gives for the skipped list. A Restart, Recover or Switch account of a
+Claude tab always asks for the list, so before this the note was withheld for them even when no list opened
+(tests/unit/main/pty-resume-configured-folder.test.ts, every route and state; resume-not-found-word.test.ts, the rule and
+the builders taking the answer). No new channel, no preload change (it still passes a bounded line of text), no new UI, no
+sentence on screen. The renderer reads exactly the two words (`readResumeNotFoundNote`) and nothing else on a tab on this
+computer; any other text is no note.
 
 The toast is only ever up while the new conversation is empty (recheck, MINOR 1). A Restart of a Claude Code tab
 takes the conversation the tab captured itself over `useResumePicker` (providers/claude/local-launch.ts), so once the
@@ -65,9 +100,9 @@ a subagent's with an agent id, and any other event leave it). It takes away ever
 tab, the one on show and the one waiting behind another start note alike, by its number, so another start note of the
 same giver (`start:<tab>`) stays. The listener ends with the toast (its own time, or taken away), with the tab's run
 (`runHolds`) and with the tab, so none is left (tests/unit/renderer/conversation-not-found-first-prompt.test.ts).
-With no hook feed (the hooks switch off) nothing hears the prompt, and the toast keeps its few seconds, as the paste
-hints do. Not done here, on purpose: no pick flag on the launch options (a plain Claude Restart also sets
-`useResumePicker` and must keep resuming). The Ask header's Past discussions button makes the same `restartSessionNow`
+With the hooks switch off (or the gateway down) the listener is registered but hears nothing, and the toast keeps its few
+seconds, as the paste hints do; only a window with no hook feed at all gets no listener. Not done here, on purpose: no pick
+flag on the launch options (a plain Claude Restart also sets `useResumePicker` and must keep resuming). The Ask header's Past discussions button makes the same `restartSessionNow`
 call and may have the same older limit (read from the code, not tested): beta.41's small list, untouched here.
 
 The app's own action (`appConversationNotFoundDeps().pick`) is tested for real now, with `restartSessionNow` mocked:
@@ -81,8 +116,8 @@ code as an attacker and found no way in: the id comes only from the target and i
 `options.cwd`, the canvas root stays `resolvedCwd`, and a launch whose configured folder is outside the gated set is
 refused.
 One existing test changed meaning: terminalview-account-launch.test.tsx pinned that a tab on this computer
-listens for no start note at all; it now pins that such a tab shows no SSH route line (its listener takes the one
-word only).
+listens for no start note at all; it now pins that such a tab shows no SSH route line (its listener takes the two
+words only).
 
 ### Remote tabs: the same mistake cannot happen
 
@@ -91,6 +126,13 @@ folder on its machine (remote-helper/index.ts:1248 passes `remoteCwd(...)`, :164
 reconnect resumes it by id only when that folder equals the new launch folder (:1214). No remote tab reads a
 transcript's first line: the capture is local only (pty-manager.ts:1468 `readable` is false over SSH), and a
 saved remote tab takes the helper's record (session-resume-enrich.ts:292). Nothing changed.
+
+### Known, older than this work
+
+Three cases start a new conversation and only the app log says so, and none is new here: a restored tab whose conversation
+is live in another tab, an Ask Conductor tab whose conversation ran in another help folder, and a Restart with no captured
+conversation whose list cannot open on Windows. No conversation is lost in any of them. They go on beta.41's small list (for
+example an Open in another tab state on the same toast).
 
 ### Issue
 
@@ -103,10 +145,14 @@ ansi-strip.ts and statusline-watcher.ts are untouched. No live SSH matrix needed
 
 ### User-facing surfaces
 
-- changelog (src/renderer/changelog.ts, CHANGELOG.md): one fix line, added.
+- changelog (src/renderer/changelog.ts, CHANGELOG.md): one fix line, added, and made true for the two cases: a restored
+  tab says Conversation not found with Pick one, a restarted tab opens the list, and where the list cannot start the toast has
+  no Pick one and its hover says to type /resume.
 - app-knowledge (src/shared/app-knowledge.ts): needs one clause in the notices paragraph naming the state
-  `Conversation not found` and its action `Pick one`, which stay until the first message is sent. Not edited here: every lane edits that one very long
+  `Conversation not found` and its action `Pick one`: shown until seen, then a few seconds; it goes at once when the first
+  message is sent; with no Pick one, and /resume as the way out, where the resume list cannot start on this computer (its
+  script missing, or on Windows no node.exe it can start). Not edited here: every lane edits that one very long
   line, so it is batched in the surface sweep before the release.
-- tips (src/renderer/tips-library.ts): nothing; the toast carries its own action.
+- tips (src/renderer/tips-library.ts): nothing; the toast carries its own words, and its hover the way out where it has no action.
 - README: nothing; it does not describe resume behaviour.
 - guided tour / Feature Guide cards: nothing; no page or panel is new.

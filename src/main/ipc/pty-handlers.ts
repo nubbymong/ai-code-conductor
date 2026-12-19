@@ -2016,8 +2016,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   //  1. the session helper's own tab attached to its session under tmux (endRemoteTmuxTab, by the tab's standing);
   //  2. a session an earlier build (or an Under tmux tab's Leave running) left under tmux with NO tab open, named by the
   //     Remote Resumable card's Remove with the saved config's id: the machine is the added one that config reaches (never
-  //     a host the renderer names), refused where the config now reaches a different destination than the session was left
-  //     on (#54), and answered 'no-target' where that machine is not added (the window then says how to end it by hand).
+  //     a host the renderer names), refused where the app has no record of that session left running, or the config now
+  //     reaches a different destination than the record's (#54), and answered 'no-target' where that machine is not added (the window then says how to end it by hand).
   // The invoke is ORDER-SENSITIVE: nothing may yield (no await) before case 1's question is answered, or the renderer's pty
   // kill, sent right after the End call, is handled first and the tab's standing is gone (end-remote-helper-tab.test.ts and
   // end-remote-tmux-tab.test.ts pin this); case 2 reads the saved config and the registry in the same turn. A tab the helper
@@ -2036,10 +2036,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const saved = findSavedConfig(readConfig('configs'), configId)
     if (!saved || saved.sessionType !== 'ssh' || !saved.sshConfig) return { outcome: 'no-target' }
     const s = saved.sshConfig
-    if (recordedDestinationMoved(sessionId, s)) {
-      // The config no longer points where this session was left (#54): ending through it would reach the machine it points
-      // at NOW. Nothing runs; the resume surface's dialog says where the session is and how to end it there.
-      logWarn(`[ssh] endRemote refused for session ${sessionId}: config ${configId} now reaches a different destination than the one the session was left on`)
+    const left = readDetachedRemotesRegistry().find((e) => e.sessionId === sessionId)
+    if (!left || !detachedDestinationAgrees(left, s)) {
+      // No record of it left running, or the config no longer points where it was left (#54): ending through it would reach
+      // the machine it points at NOW. Nothing runs; the window says where the session is and how to end it there.
+      logWarn(`[ssh] endRemote refused for session ${sessionId}: ${left ? `config ${configId} now reaches a different destination than the one the session was left on` : 'there is no record of it left running'}`)
       return { outcome: 'no-target' }
     }
     return endLeftTmuxSession({ host: s.host, port: normalizeSshPort(s.port), username: s.username }, sessionId)

@@ -733,7 +733,8 @@ let stopGeneration = 0
 let quitting = false
 
 /** Called first by the quit (index.ts quitTeardown), before it stops vision and
- *  ends the browser: no start begins after it. The app is on its way out, so
+ *  ends the browser, and by the exits that skip it (hard-exit.ts), before they
+ *  end the browser: no start begins after it. The app is on its way out, so
  *  nothing sets it back. */
 export function refuseVisionStartsAtQuit(): void { quitting = true }
 

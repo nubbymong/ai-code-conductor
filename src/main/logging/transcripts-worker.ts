@@ -57,7 +57,7 @@ import { makeNormalizer, classifyUserText, PARSER_VERSION } from './transcript-n
 import { makeCodexRolloutNormalizer, classifyCodexUserText, CODEX_PARSER_VERSION } from './codex-rollout-normalizer'
 import { mangleCwdToProjectDir } from '../../shared/project-key'
 import { codexConversationKey } from '../../shared/codex-conversation-key'
-import { isKeepDays, keepCutoff, type KeepDays } from '../../shared/logs-retention'
+import { isKeepDays, keepCutoff, keepMayDelete, type IndexClock, type KeepDays } from '../../shared/logs-retention'
 import type { Normalizer } from './transcript-normalizer'
 import type {
   ToTranscriptsWorker,
@@ -119,6 +119,8 @@ const BUILD_MAX_RUNS = 64
  *  is a setImmediate after it, so a query posted meanwhile is answered between two steps. Never armed by a timer
  *  that repeats: a chain starts when main sends the age (at the worker's start and when the setting changes). */
 const PRUNE_CHUNK = 4
+/** How often a worker at work keeps the index's clock (noteClockHourly). */
+const CLOCK_NOTE_EVERY_MS = 3_600_000
 const MIB = 1024 * 1024
 
 // ---------------------------------------------------------------------------
@@ -319,6 +321,10 @@ export function createTranscriptsWorker(
   /** LOGS40 PR 4: Keep for. The age main last said (null = Forever), whether a chain of delete steps is going, the
    *  cutoff and age it started with (fixed for the chain), and what it has deleted so far. */
   let retentionDays: KeepDays | null = null
+  /** Whether that age is one the user just chose, not the word of a start. */
+  let retentionChosen = false
+  /** When the index's clock was last kept (noteClock), by a clock that never jumps. */
+  let clockNotedAt = 0
   let prunePending = false
   let pruneCutoff = 0
   let pruneDays = 0
@@ -780,6 +786,7 @@ export function createTranscriptsWorker(
       clearTimeout(healthTimer)
       healthTimer = null
     }
+    noteClockHourly()
     const moved = healthOwed
     healthOwed = false
     healthLastAt = Date.now()
@@ -983,11 +990,36 @@ export function createTranscriptsWorker(
     ;(pruneTimer as { unref?: () => void }).unref?.()
   }
 
-  /** Start a chain from now: the cutoff is fixed for the chain. Waits for the conversation build (endBuild starts it then). */
+  /** The index's clock, kept as the last time it was open: this worker has had it open since the one before. */
+  function noteClock(d: TranscriptsDb): IndexClock {
+    const at = performance.now()
+    const clock = d.indexClock(Date.now(), clockNotedAt === 0 ? 0 : at - clockNotedAt)
+    clockNotedAt = at
+    return clock
+  }
+
+  /** The same at most once an hour, where the worker is at work anyway (no timer of its own): a kill with no shutdown leaves a recent time. */
+  function noteClockHourly(): void {
+    if (!db || performance.now() - clockNotedAt < CLOCK_NOTE_EVERY_MS) return
+    try { noteClock(db) } catch { /* the next one */ }
+  }
+
+  /** Start a chain from now: the cutoff is fixed for the chain. Waits for the conversation build (endBuild starts it then).
+   *  Nothing starts by a clock that has just jumped (keepMayDelete): one log line, and a start a day later does it. */
   function startPrune(): void {
     clearPruneTimer()
     prunePending = false
     if (retentionDays === null || !db || !buildEnded) return
+    try {
+      const clock = noteClock(db)
+      if (!keepMayDelete(clock, retentionChosen)) {
+        log('info', `[retention] nothing removed: ${clock.jumped ? 'the clock does not follow from the last time the index was open' : 'the index had kept no time yet'}; a start at least a day after ${new Date(clock.heldAt ?? clock.seen).toISOString()} removes what is older than ${retentionDays} days`)
+        return
+      }
+    } catch (err) {
+      log('warn', `[retention] stopped: ${err instanceof Error ? err.message : String(err)}`)
+      return
+    }
     pruneDays = retentionDays
     pruneCutoff = keepCutoff(retentionDays, Date.now())
     pruneRemoved = 0
@@ -1032,6 +1064,9 @@ export function createTranscriptsWorker(
   function open(path: string): void {
     db = openTranscriptsDb(path)
     dbPath = path
+    // The start is compared with the last time the index was open here, whatever Keep for says: a choice made later needs it.
+    clockNotedAt = 0
+    try { noteClock(db) } catch (err) { log('warn', `[retention] the clock was not kept: ${err instanceof Error ? err.message : String(err)}`) }
 
     // 1. Close dangling runs (previous app session died with runs open).
     const closed = db.closeDanglingRuns()
@@ -1144,6 +1179,7 @@ export function createTranscriptsWorker(
       cleanupTimer = null
     }
     clearBuildTimer()
+    if (db) try { noteClock(db) } catch { /* the last one kept stands */ }
     try {
       db?.close()
     } catch {
@@ -1386,6 +1422,7 @@ export function createTranscriptsWorker(
     // again starts the chain again from now; Forever, or a value that is none of the three ages, stops it.
     if (msg.type === 'retention') {
       retentionDays = isKeepDays(msg.days) ? msg.days : null
+      retentionChosen = msg.chosen === true
       if (retentionDays === null) {
         clearPruneTimer()
         prunePending = false
@@ -1404,6 +1441,7 @@ export function createTranscriptsWorker(
       })
       return
     }
+    noteClockHourly()
 
     switch (msg.type) {
       case 'run-start': {

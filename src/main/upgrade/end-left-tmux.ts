@@ -150,9 +150,11 @@ type ExecEnd = { ran: false; why: string } | { ran: true; code: number | null; o
 /**
  * One End exec: `command` to `target` over the runner's own ssh, signed in as
  * Add's is (see the rules above). `ownPassword`: the press is from a config
- * that keeps a password itself (the sign-in's lease option).
+ * that keeps a password itself (the sign-in's lease option). `again`: an End
+ * of this session was asked before in this run, so a saved password the machine
+ * refused is not sent to it again.
  */
-async function execEnd(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, target: SshTarget, command: string, ownPassword: boolean): Promise<ExecEnd> {
+async function execEnd(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, target: SshTarget, command: string, ownPassword: boolean, again = false): Promise<ExecEnd> {
   const { runner } = deps
   let args: string[]
   let lease: Awaited<ReturnType<NonNullable<SshRunner['signIn']>['lease']>> = null
@@ -165,8 +167,10 @@ async function execEnd(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, target: SshT
     execArgv(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
     // The user's own press, as Add's is (machines.ts add): its ssh may ask
     // them for a key's passphrase in the sign-in dialog, and a saved password
-    // the machine refused earlier this run is tried again (askpass.ts retry).
-    runner.signIn?.retry(target)
+    // the machine refused earlier this run is tried again (askpass.ts retry),
+    // once for a session.
+    if (again) runner.signIn?.asking?.(target)
+    else runner.signIn?.retry(target)
     lease = runner.signIn ? await runner.signIn.lease(target, version, ownPassword ? { ownPassword: true } : {}) : null
     const signIn = lease && !('keyOnly' in lease) ? lease : null
     args = execArgv(target, { version, password: signIn !== null, acceptNew: signIn?.acceptNew === true, userOnly: signIn?.userOnly === true, noPassword: signIn?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
@@ -225,10 +229,10 @@ export async function endLeftTmux(deps: EndDeps, left: OldLeftRunning, config: O
  * re-attach left a tab attached to it: remote-helper/tmux-reattach.ts), with
  * the tab's files there; the same exec as the migration's End, signed in by
  * the machine's own record. A POSIX machine only: a Windows machine has no
- * tmux.
+ * tmux. `again`: see execEnd.
  */
-export async function endTmuxSession(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, sessionId: string, target: SshTarget): Promise<EndOutcome> {
-  const r = await execEnd(deps, target, tmuxKillCommand(sessionId), false)
+export async function endTmuxSession(deps: Pick<EndDeps, 'runner' | 'timeoutMs'>, sessionId: string, target: SshTarget, again = false): Promise<EndOutcome> {
+  const r = await execEnd(deps, target, tmuxKillCommand(sessionId), false, again)
   if (!r.ran) return { kind: 'notReached', why: r.why }
   if (r.failure || r.code !== 0) return { kind: 'notReached', why: r.failure ?? `the end exited ${r.code}` }
   return { kind: 'ended' }

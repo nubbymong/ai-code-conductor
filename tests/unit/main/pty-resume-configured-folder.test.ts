@@ -17,7 +17,7 @@ import * as path from 'path'
 
 const h = vi.hoisted(() => ({
   procs: [] as Array<{ exit: () => void }>,
-  spawns: [] as Array<{ cwd: string }>,
+  spawns: [] as Array<{ cwd: string; file: string; args: unknown }>,
   writes: [] as string[],
   logs: [] as string[],
   /** The binder's live owner of each conversation, by conversation id. */
@@ -30,11 +30,17 @@ const h = vi.hoisted(() => ({
   sup: null as unknown,
   binds: [] as Array<[string, string]>,
   runs: [] as Array<{ projectCwd?: string }>,
+  /** The resources folder the launch reads the deployed resume list script from (the temp folder: none there). */
+  res: '',
+  /** The Claude Code the provider resolves: a bare name (through PowerShell), or a native claude.exe by its full path (a direct start, Windows). */
+  bin: 'claude',
+  /** Run while the launch writes its own files: after it has asked about node.exe, before the direct start or the line is built. */
+  midLaunch: null as (() => void) | null,
 }))
 
 vi.mock('node-pty', () => ({
-  spawn: (_cmd: string, _args: unknown, opts: { cwd: string }) => {
-    h.spawns.push({ cwd: opts.cwd })
+  spawn: (cmd: string, args: unknown, opts: { cwd: string }) => {
+    h.spawns.push({ cwd: opts.cwd, file: cmd, args })
     const exits: Array<(e: { exitCode: number }) => void> = []
     let ended = false
     h.procs.push({ exit: () => { if (ended) return; ended = true; for (const cb of [...exits]) cb({ exitCode: 1 }) } })
@@ -54,7 +60,7 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {} },
   safeStorage: { isEncryptionAvailable: () => false },
 }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res || os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (m: string) => { h.logs.push(m) }, logWarn: (m: string) => { h.logs.push(m) }, logError: (m: string) => { h.logs.push(m) }, logDebug: () => {},
 }))
@@ -77,16 +83,16 @@ vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({
 }))
 vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
   providerCapability: () => ({ enabled: true }),
-  getProvider: () => ({ resolveBinary: () => ({ cmd: 'claude', source: 'system' }), buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }), ingestSessionTelemetry: () => ({ stop: () => {} }) }),
+  getProvider: () => ({ resolveBinary: () => ({ cmd: h.bin, source: 'system' }), buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }), ingestSessionTelemetry: () => ({ stop: () => {} }) }),
 }))()))
 await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
-vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
+vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: h.bin, source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
 vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null }))
 vi.mock('../../../src/main/hooks', () => ({ getGateway: () => null, isExactBindSourceActive: () => true }))
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
-  writeLocalSessionSettings: () => null, removeLocalSessionSettings: () => {}, writeLocalSessionMcpConfig: () => null, removeLocalSessionMcpConfig: () => {}, removeLocalSessionStatusUrl: () => {},
+  writeLocalSessionSettings: () => null, removeLocalSessionSettings: () => {}, writeLocalSessionMcpConfig: () => { h.midLaunch?.(); return null }, removeLocalSessionMcpConfig: () => {}, removeLocalSessionStatusUrl: () => {},
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: () => {}, clearClaudeAccount: () => {}, getAccountIdentity: () => null, pushAccountIdentity: () => {}, startWatchingAccountIdentity: () => {}, stopWatchingAccountIdentity: () => {}, getWatchedProfileId: () => null,
@@ -108,6 +114,10 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 
 const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
 const { claudeProjectDirName } = await import('../../../src/main/logging/transcript-discovery')
+const { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } = await import('../../../src/main/script-folders')
+const { _resetPickerNodeFoundForTest, pickerNodeAnswerKept, warmPickerNodeOnWindows, PICKER_NODE_REUSE_MS } = await import('../../../src/main/spawn-claude-command')
+const { armLaunchLookups, _resetLaunchLookupsArmedForTest } = await import('../../../src/main/launch-lookups-armed')
+const { _configureLoginEnvForTest, _setProfileReadingForTest } = await import('../../../src/main/login-env')
 
 type SpawnOpts = NonNullable<Parameters<typeof spawnPty>[2]>
 const fakeWin = { isDestroyed: () => false, webContents: { send: (ch: string, d: unknown) => { h.sent.push([ch, d]) } } } as unknown as Parameters<typeof spawnPty>[0]
@@ -153,8 +163,21 @@ beforeEach(() => {
   h.owners.clear()
   h.exactPath = null
   h.sup = null; h.binds = []; h.runs = []
+  // The resources folder: its scripts folder made this user's alone, as the start does, and no resume list script in it.
+  h.bin = 'claude'
+  h.midLaunch = null
+  h.res = path.join(tmp, 'res')
+  fs.mkdirSync(path.join(h.res, 'scripts'), { recursive: true, mode: 0o700 })
+  __markScriptFoldersCheckedForTests(h.res)
+  _resetPickerNodeFoundForTest()
 })
 afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
+  __resetScriptFoldersForTests()
+  _resetPickerNodeFoundForTest()
+  _resetLaunchLookupsArmedForTest()
+  _configureLoginEnvForTest(null)
   for (const p of h.procs) p.exit()
   try { killPty(SID, { reason: 'close' }) } catch { /* not started */ }
   fs.rmSync(path.join(os.homedir(), '.claude', 'projects'), { recursive: true, force: true })
@@ -315,22 +338,6 @@ describe('a conversation that still cannot be found is said to the tab', () => {
   const CHANNEL = (): string => `pty:usualPathNote:${SID}`
   const notes = (): unknown[] => h.sent.filter(([ch]) => ch === CHANNEL()).map(([, d]) => d)
 
-  it('the transcript is in neither place: the tab is told once', () => {
-    fs.mkdirSync(sub, { recursive: true })
-    claude({ resume: { uuid: X, cwd: sub } })
-    expect(lastResume()).toBe('none')
-    expect(notes()).toEqual(['conversation-not-found'])
-  })
-
-  it('a Restart whose captured conversation is nowhere: the tab is told once', () => {
-    h.exactPath = path.join(tmp, 'nowhere', `${X}.jsonl`)
-    fs.mkdirSync(path.dirname(h.exactPath), { recursive: true })
-    fs.writeFileSync(h.exactPath, `${JSON.stringify({ type: 'user', cwd: sub })}\n`)
-    claude({})
-    expect(lastResume()).toBe('none')
-    expect(notes()).toEqual(['conversation-not-found'])
-  })
-
   it('a conversation found under the tab\'s own folder: nothing to say', () => {
     fs.mkdirSync(sub, { recursive: true })
     writeTranscript(project, sub)
@@ -364,9 +371,171 @@ describe('a conversation that still cannot be found is said to the tab', () => {
     expect(notes()).toEqual([])
   })
 
-  it('a launch that opens the resume list itself: nothing to say, the list is the answer', () => {
+  // Which word, from where the conversation is asked for and what the resume list can do on this computer. Decided once, in one
+  // place (providers/claude/local-launch.ts), from the one answer the launch line is built from, so a restored tab (its list not
+  // asked for) and a restarted one (a Restart, a Recover, a Switch account: its list asked for) follow one rule:
+  //  - the list is what starts (asked for, and it can): nothing to say, the list is the answer;
+  //  - it can start but this launch does not open it: Pick one (the first word), a Restart that opens it;
+  //  - it cannot start (its script is not deployed; on Windows no node.exe to run it): the state alone (the second word),
+  //    because the press of Pick one could only start another empty conversation.
+  const LIST = 'conversation-not-found'
+  const NO_LIST = 'conversation-not-found-no-list'
+  const DEPLOY = (): void => { fs.writeFileSync(path.join(h.res, 'scripts', 'resume-picker.js'), '// picker\n', { mode: 0o600 }) }
+  /** Windows: the node.exe the list is started with, found on a PATH of its own, in `folder` (none when `withNode` is false). */
+  const NODE_ON_PATH = (withNode: boolean, folder = 'bin'): void => {
+    const bin = path.join(tmp, folder)
+    fs.mkdirSync(bin, { recursive: true })
+    if (withNode) fs.writeFileSync(path.join(bin, 'node.exe'), '')
+    vi.stubEnv('PATH', bin)
+    _resetPickerNodeFoundForTest()
+  }
+  const WIN = process.platform === 'win32'
+  /** A restored tab: its persisted target, found nowhere. */
+  const restored = (extra: Partial<SpawnOpts>): void => { fs.mkdirSync(sub, { recursive: true }); claude({ resume: { uuid: X, cwd: sub }, ...extra }) }
+  /** A Restart: the conversation the tab captured itself, found nowhere. */
+  const restarted = (extra: Partial<SpawnOpts>): void => {
+    h.exactPath = path.join(tmp, 'nowhere', `${X}.jsonl`)
+    fs.mkdirSync(path.dirname(h.exactPath), { recursive: true })
+    fs.writeFileSync(h.exactPath, `${JSON.stringify({ type: 'user', cwd: sub })}\n`)
+    claude(extra)
+  }
+  const ROUTES: Array<[string, (extra: Partial<SpawnOpts>) => void]> = [['a restored tab', restored], ['a Restart', restarted]]
+  // [what the list can do, how this computer is set up, what a launch that does NOT ask for the list says, what a launch that asks for it says, whether it is Windows only]
+  const STATES: Array<{ state: string; set: () => void; notAsked: string[]; asked: string[]; windowsOnly?: true }> = [
+    { state: 'the list can start', set: () => { DEPLOY(); if (WIN) NODE_ON_PATH(true) }, notAsked: [LIST], asked: [] },
+    { state: 'its script is not deployed', set: () => { if (WIN) NODE_ON_PATH(true) }, notAsked: [NO_LIST], asked: [NO_LIST] },
+    { state: 'Windows, its script is deployed but there is no node.exe to run it', set: () => { DEPLOY(); NODE_ON_PATH(false) }, notAsked: [NO_LIST], asked: [NO_LIST], windowsOnly: true },
+  ]
+  for (const [route, go] of ROUTES) {
+    for (const asked of [false, true]) {
+      for (const st of STATES) {
+        const says = asked ? st.asked : st.notAsked
+        const word = says.length === 0 ? 'nothing (the list is the answer)' : says[0] === LIST ? 'Pick one' : 'no action'
+        it.skipIf(st.windowsOnly === true && !WIN)(`${route}, the list ${asked ? '' : 'not '}asked for, ${st.state}: ${word}`, async () => {
+          st.set()
+          go(asked ? { useResumePicker: true } : {})
+          expect(lastResume()).toBe('none')
+          expect((await launchLine()).includes('resume-picker.js')).toBe(asked && says.length === 0)
+          expect(notes()).toEqual(says)
+        })
+      }
+    }
+  }
+
+  // Windows: node.exe is still being looked for (the look off the event loop has not answered). That is a slow check, not a "no":
+  // it counts as can start, so Pick one is never withheld for it, whether or not this launch asked for the list.
+  for (const asked of [false, true]) {
+    it.skipIf(!WIN)(`Windows, node.exe is still being looked for, the list ${asked ? '' : 'not '}asked for: Pick one (a slow check is not a no)`, async () => {
+      DEPLOY()
+      NODE_ON_PATH(true)
+      armLaunchLookups()
+      restored(asked ? { useResumePicker: true } : {})
+      expect(lastResume()).toBe('none')
+      expect(await launchLine()).not.toContain('resume-picker.js')
+      expect(notes()).toEqual([LIST])
+    })
+  }
+
+  // Windows, a direct start (a native claude.exe named by its full path, with the profile's reading in hand): nothing is typed and
+  // the program is started by its path, so a PowerShell line's refusal of a path holding [ or ] does not apply. The list's node is
+  // asked about with `direct`, and the tab's word comes from that same answer: node.exe in a folder named like b[1] starts the list
+  // (and is no reason to say the list cannot start), no node.exe is told once. Through PowerShell the same folder cannot start it.
+  describe.skipIf(!WIN)('Windows, Claude Code named by its full path (a direct start)', () => {
+    const BRACKETS = 'b[1]'
+    const nodeIn = (folder: string): string => path.join(tmp, folder, 'node.exe')
+    beforeEach(() => {
+      h.bin = path.join(tmp, 'native', 'claude.exe')
+      _configureLoginEnvForTest(null)
+      _setProfileReadingForTest(null)
+    })
+    /** The program node-pty was started with (lower case: a path is compared, not its spelling). */
+    const started = (): string => (h.spawns[0]?.file ?? '').toLowerCase()
+    const argsOf = (): string => String(h.spawns[0]?.args ?? '')
+
+    for (const [route, go] of ROUTES) {
+      it(`${route}, the list asked for and its node.exe in a folder named like ${BRACKETS}: the list starts, directly, and nothing is said`, () => {
+        DEPLOY()
+        NODE_ON_PATH(true, BRACKETS)
+        go({ useResumePicker: true })
+        expect(lastResume()).toBe('none')
+        expect(h.writes).toEqual([])
+        expect(started()).toBe(nodeIn(BRACKETS).toLowerCase())
+        expect(argsOf()).toContain('resume-picker.js')
+        expect(notes()).toEqual([])
+      })
+
+      it(`${route}, the list asked for and no node.exe: Claude Code starts by its path, and the tab is told once that the list cannot start`, () => {
+        DEPLOY()
+        NODE_ON_PATH(false, BRACKETS)
+        go({ useResumePicker: true })
+        expect(lastResume()).toBe('none')
+        expect(h.writes).toEqual([])
+        expect(started()).toBe(h.bin.toLowerCase())
+        expect(argsOf()).not.toContain('resume-picker.js')
+        expect(notes()).toEqual([NO_LIST])
+      })
+
+      it(`${route}, the list not asked for and its node.exe in a folder named like ${BRACKETS}: Claude Code starts, and the tab is offered Pick one`, () => {
+        DEPLOY()
+        NODE_ON_PATH(true, BRACKETS)
+        go({})
+        expect(lastResume()).toBe('none')
+        expect(started()).toBe(h.bin.toLowerCase())
+        expect(notes()).toEqual([LIST])
+      })
+
+      it(`${route}, the list not asked for and no node.exe: the tab is told it cannot start`, () => {
+        DEPLOY()
+        NODE_ON_PATH(false, BRACKETS)
+        go({})
+        expect(started()).toBe(h.bin.toLowerCase())
+        expect(notes()).toEqual([NO_LIST])
+      })
+    }
+
+    it(`the same ${BRACKETS} node.exe through PowerShell (a bare claude): the line does not start a program from such a path, the list cannot start, and the tab is told so`, async () => {
+      h.bin = 'claude'
+      DEPLOY()
+      NODE_ON_PATH(true, BRACKETS)
+      restarted({ useResumePicker: true })
+      expect(await launchLine()).not.toContain('resume-picker.js')
+      expect(notes()).toEqual([NO_LIST])
+    })
+  })
+
+  // Windows, main started: a launch asks about node.exe once, from the answer the app keeps for a minute. That answer can run out
+  // while the launch builds what it starts; a second question then has none to read, and the list would be left out with nothing said.
+  for (const [how, bin] of [['a direct start', path.join('native', 'claude.exe')], ['through PowerShell', null]] as const) {
+    it.skipIf(!WIN)(`Windows, ${how}: the kept answer about node.exe runs out while the launch is built, and the list starts all the same`, async () => {
+      DEPLOY()
+      NODE_ON_PATH(true)
+      if (bin !== null) {
+        h.bin = path.join(tmp, bin)
+        _configureLoginEnvForTest(null)
+        _setProfileReadingForTest(null)
+      }
+      armLaunchLookups()
+      await warmPickerNodeOnWindows()
+      const now = performance.now.bind(performance)
+      let later = 0
+      vi.spyOn(performance, 'now').mockImplementation(() => now() + later)
+      const keptAtTheStart = pickerNodeAnswerKept()
+      let keptAfter: boolean | null = null
+      h.midLaunch = () => { later = PICKER_NODE_REUSE_MS + 1_000; keptAfter = pickerNodeAnswerKept() }
+      restored({ useResumePicker: true })
+      expect([keptAtTheStart, keptAfter]).toEqual([true, false])
+      const started = bin !== null ? String(h.spawns[0]?.args ?? '') : await launchLine()
+      expect(started).toContain('resume-picker.js')
+      expect(h.writes.length === 0, 'nothing is typed at a direct start').toBe(bin !== null)
+      expect(notes()).toEqual([])
+    })
+  }
+
+  it('a conversation found, the list asked for: nothing to say, whatever starts', () => {
     fs.mkdirSync(sub, { recursive: true })
+    writeTranscript(project, sub)
     claude({ resume: { uuid: X, cwd: sub }, useResumePicker: true })
+    expect(lastResume()).toBe(X)
     expect(notes()).toEqual([])
   })
 })

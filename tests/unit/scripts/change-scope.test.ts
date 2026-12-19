@@ -103,6 +103,13 @@ describe('change-scope: the step', () => {
     expect(seen).toEqual([])
   })
 
+  it('a dispatch (the posix_tests input starts the macOS and Linux Test jobs on one) runs the whole suite on every runner, and never asks git', () => {
+    const seen: string[][] = []
+    const spy = (args: string[]): string => { seen.push(args); throw new Error('git was asked') }
+    for (const os of ['macOS', 'Linux', 'Windows']) expect(run(env(os, 'workflow_dispatch'), spy), os).toEqual({ code: 0, out: 'suite=true\n' })
+    expect(seen).toEqual([])
+  })
+
   it('a write that fails fails the step: the job goes red instead of skipping the suite unseen', () => {
     expect(() => main(env('Windows'), { log: () => {}, write: () => { throw new Error('disk full') }, runGit: git(['README.md']).run })).toThrow(/disk full/)
     // With no output file there is nothing to write.

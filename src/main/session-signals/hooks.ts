@@ -131,8 +131,10 @@ export interface HelperHookEvent {
 /** Where HOOKS_EVENT goes: the window, as the gateway's own emit sends it.
  *  Set once, at boot. */
 let feedEmit: ((channel: string, payload: unknown) => void) | null = null
-/** Sessions whose lost events were logged (once). */
-const helperLostLogged = new Set<string>()
+/** The tabs whose hook events come through their session's holder now
+ *  (beginHelperHooks to endHelperHooks), what a live token is on the gateway;
+ *  and for each whether its lost events were logged (once a run). */
+const helperRuns = new Map<string, { lostLogged: boolean }>()
 
 export function setHookFeedEmit(emit: ((channel: string, payload: unknown) => void) | null): void {
   feedEmit = emit
@@ -172,8 +174,9 @@ export function helperHooksTaken(): boolean {
  */
 export function helperHookEvent(sessionId: string, e: HelperHookEvent, opts: { remote?: boolean } = {}): void {
   if (!helperHooksTaken()) return
-  if (typeof e.lost === 'number' && e.lost > 0 && !helperLostLogged.has(sessionId)) {
-    helperLostLogged.add(sessionId)
+  const run = helperRuns.get(sessionId)
+  if (run && typeof e.lost === 'number' && e.lost > 0 && !run.lostLogged) {
+    run.lostLogged = true
     logWarn(`[hooks] the session helper dropped ${e.lost} hook event(s) of ${sessionId} while the app was not attached`)
   }
   const parsed = e.payload
@@ -186,17 +189,26 @@ export function helperHookEvent(sessionId: string, e: HelperHookEvent, opts: { r
     }
   }
   const entry = feedEntryOf(sessionId, e.kind, parsed)
-  heard.add(sessionId)
+  // As the gateway's: an event of a run that is over, or of an id that never
+  // began, is still handed on, but sets nothing.
+  if (run) heard.add(sessionId)
   hookEvent(entry, 'helper')
   try { feedEmit?.(IPC.HOOKS_EVENT, hookEventSignal(entry)) } catch { /* destroyed window */ }
+}
+
+/** The session's hook events come through its holder from now on: a launch
+ *  its holder took, a take-over, a remote tab's connection. Before its first
+ *  event; again for the same run changes nothing. */
+export function beginHelperHooks(sessionId: string): void {
+  if (!helperRuns.has(sessionId)) helperRuns.set(sessionId, { lostLogged: false })
 }
 
 /** The session's run through the helper is over: it was heard no more, and its
  *  lost-event mark goes, as a gateway session's token goes when it is
  *  unregistered. The hooks switch going off is not this: see dropHeardHooks. */
 export function endHelperHooks(sessionId: string): void {
+  helperRuns.delete(sessionId)
   endHeard(sessionId)
-  helperLostLogged.delete(sessionId)
 }
 
 /**
@@ -220,12 +232,12 @@ export function _resetHookSignalsForTest(): void {
   transcriptPathSink = null
   feedEmit = null
   heard.clear()
-  helperLostLogged.clear()
+  helperRuns.clear()
 }
 
 /** beta.34 S2.1.2: whether each of this module's
  *  per-session stores holds `sessionId`, for the teardown ledger only
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function hookSignalStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
-  return { heard: heard.has(sessionId), helperLostLogged: helperLostLogged.has(sessionId) }
+  return { heard: heard.has(sessionId), helperRuns: helperRuns.has(sessionId) }
 }

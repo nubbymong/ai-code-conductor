@@ -13,16 +13,19 @@
  * that was held, for the session helper's holders to answer or for at most
  * 1 s for the terminals the quit killed to end (session-helper/app-wiring.ts,
  * holdQuitForSessionHelper), which comes after the quit teardown has run. The
- * update install waits for its killed terminals the same way, before this.
+ * update install waits for its killed terminals the same way, before it starts
+ * the installer.
  *
- * Today it has two steps, each in its own guard so one failing never skips
- * the other or the exit: stop the GitHub sync's timers (stopGitHubSync,
+ * Today it has three steps, each in its own guard so one failing never skips
+ * the others or the exit: stop the GitHub sync's timers (stopGitHubSync,
  * 2.1.3-beta.40), so none fires into the window the exit is destroying (the
  * owner's log of an update showed "Object has been destroyed" from a sync
- * timer there); and end the vision browser the app started
- * (killSpawnedBrowser), which would otherwise outlive the app. (A third step,
- * deleting the old SSH path's pending fetch pictures, went in 2.1.3-beta.40
- * with that path.)
+ * timer there); refuse any later start of the vision browser
+ * (refuseVisionStartsAtQuit), as the quit teardown does, so a start of the
+ * boot's timers or the heartbeat's relaunch cannot begin after the next step;
+ * and end the vision browser the app started (killSpawnedBrowser), which would
+ * otherwise outlive the app. (A step that deleted the old SSH path's pending
+ * fetch pictures went in 2.1.3-beta.40 with that path.)
  *
  * And the steps the app registers (onHardExit, index.ts, 2.1.3-beta.40 FRZ40):
  * end the file threads and write the usage saves that still wait for one, as
@@ -37,7 +40,7 @@
  * and a write on a drive that does not answer must not hold them back.
  */
 
-import { killSpawnedBrowser } from './vision-manager'
+import { killSpawnedBrowser, refuseVisionStartsAtQuit } from './vision-manager'
 import { stopGitHubSync } from './github/sync-lifecycle'
 import { logError } from './debug-logger'
 
@@ -62,6 +65,7 @@ export function _resetHardExitStepsForTest(): void {
 /** The steps the update install and SIGTERM exits run before `app.exit`. */
 export function hardExitTeardown(): void {
   try { stopGitHubSync() } catch { /* the exit goes ahead */ }
+  try { refuseVisionStartsAtQuit() } catch { /* the exit goes ahead */ }
   try { killSpawnedBrowser() } catch { /* the exit goes ahead */ }
   for (const step of registered) {
     try { step() } catch { /* the exit goes ahead */ }

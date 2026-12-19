@@ -314,7 +314,8 @@ describe('switchHooksToHelper: the per-session settings file, in place', () => {
 // ("args"), so on Windows the helper's hook mode costs two processes (the
 // helper and its console host) in place of four (Git's launcher, Git's bash,
 // the helper and its console host). A Claude Code before that does not know
-// "args" and would start the helper with no mode, which exits 2 and REFUSES
+// "args" and would start the helper with no mode: a helper from before
+// 2.1.3-beta.40 exits 2 there, which REFUSES
 // every tool call: the new form is written only when the version this tab will
 // run is known and at least the floor, and every other case keeps the shell
 // form byte for byte. The floor is the larger of 2.1.139 and the oldest Claude

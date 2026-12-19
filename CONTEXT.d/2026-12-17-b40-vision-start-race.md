@@ -114,8 +114,8 @@ chain); S2 the Vision switch turned on (`applyVisionSwitch`, on the chain); S3 S
 (`vision:launch`, not on the chain, refused while Vision is off); S4 the heartbeat's relaunch (not on
 the chain; it does not begin while a start runs, in its cooldown or once its limit is reached).
 `vision:start` starts a manager and no browser. Stops: X1 the quit (`refuseVisionStartsAtQuit`,
-`stopGlobalVision`, `killSpawnedBrowser`); X2 an exit that cannot wait (hard-exit.ts, `killSpawnedBrowser`
-alone, then the process ends); X3 Stop (`vision:stop`); X4 the Vision switch turned off; X5 a newer start;
+`stopGlobalVision`, `killSpawnedBrowser`); X2 an exit that cannot wait (hard-exit.ts,
+`refuseVisionStartsAtQuit`, `killSpawnedBrowser`, then the process ends); X3 Stop (`vision:stop`); X4 the Vision switch turned off; X5 a newer start;
 X6 `vision:start` with a manager running (`startGlobalVision` stops it first: as X3).
 
 Any stop that moves the counter (X1 to X4, X6) or a newer start (X5), landing in a start that is
@@ -150,8 +150,8 @@ Pairs that can still leave a browser, or a wanted start ended:
   it, which may be far off after a Stop.
 - Two browsers that both ended with "cannot tell": one browser is tracked at a time, the newer one; the
   other is left for the next launch's scan by profile.
-- X2 does not call `refuseVisionStartsAtQuit`: the exit follows at once, and nothing starts a browser in
-  that time.
+- X2 did not call `refuseVisionStartsAtQuit` at first; since the fixes before the release it does, as the
+  quit (`hard-exit.test.ts`, `vision-start-race.test.ts`).
 - A manager, not a browser: a Start browser pressed while a Stop's manager is still stopping keeps its
   browser, but its nudge reaches the manager being stopped, so Vision reads off while the browser runs, until
   Start browser is pressed again or the app quits. Two `startGlobalVision` calls that overlap (the boot's tail

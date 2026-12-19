@@ -1418,7 +1418,7 @@ const OUT: Record<string, string> = {
   'remote-helper/session.ts:1212 endings': HELPERS,
   'remote-helper/index.ts:235 signInTabs, :282 freshAsked, :397 programRestarts, :1235 statusModels, :1239 promptsSeen': HELPERS,
   'remote-helper/index.ts:240 lastPath, :249 keptOn, :251 keptShown, :258 clockShown, :268 conversations': HELPERS,
-  'session-signals/hooks.ts helperLostLogged': HELPERS,
+  'session-signals/hooks.ts helperRuns': HELPERS,
   'session-helper/manager.ts:892-943 (13 maps, keptForTabs among them)': HELPERS,
 }
 

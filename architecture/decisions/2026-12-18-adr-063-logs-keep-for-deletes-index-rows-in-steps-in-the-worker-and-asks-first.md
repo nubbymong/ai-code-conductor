@@ -33,7 +33,7 @@ Three things make the obvious answer wrong:
    read are one module (`src/shared/logs-retention.ts`), used by main, the worker and the Settings
    group.
 2. **One rule says what "older" means, and the count, the export and the delete all use it.** A
-   conversation is older than a cutoff when it was shown on the page (it has a reply and a time), its
+   conversation is older than a cutoff when it was shown on the page (it has a reply and a time; a last time of 0 is one that is not known, and never old), its
    last time is before the cutoff, and it is NOT live (no open span on a run that is running). The
    rule is one SQL fragment in `transcripts-db.ts`, shared by `storage()` (the count the dialog
    names), `exportList(cutoff)` (Export first) and `pruneOlderThan(cutoff, max)` (the delete), so the
@@ -63,7 +63,19 @@ Three things make the obvious answer wrong:
    it done). It never runs when the drive has not the room (twice the kept data plus a margin, asked of
    `statfs` in the worker) and answers that, with the room it needs, instead. It answers the size before and
    after.
-7. **Two settings ride beside it.** `loggingOffProviders` (provider ids, none by default) is read
+7. **It never deletes by a clock that has just jumped.** The cutoff is the computer's clock, and a clock can be wrong (a
+   restored machine, a date set by hand). The index keeps the last time it was open in its own `meta` row. A start whose
+   clock is more than 10 minutes before that time, or more than 7 days after it, deletes nothing, says one log line, keeps
+   the new time and begins a wait. A start at least one day after the wait began deletes as usual, and the wait ends, when
+   its own gap since the last start is at most 60 days forward and at most 10 minutes back; any other gap begins the wait
+   again. So a person back from a month away loses one start's delay, a person who opens the app every 8 to 60 days has the
+   delete at every second start, and a machine whose clock was wrong for one start loses no conversation. Someone who
+   leaves more than 60 days between starts every time has no delete at a start: that gap is not told from a wrong clock. A
+   step back of up to 10 minutes is a clock put right, not a jump. The first start, with no time kept, waits too. A choice
+   just confirmed deletes at once, except for a day after such a jump. The time the app stays open does not end a wait,
+   only a start does: ended meanwhile, the next start weeks later would be a jump again, and nothing would ever go. Time the worker itself ran counts as open, so an app left running for weeks was not away. Nothing is said on
+   screen.
+8. **Two settings ride beside it.** `loggingOffProviders` (provider ids, none by default) is read
    where `loggingEnabled` is: a run of a harness in the list is not registered, and `applyLoggingSwitches`
    stops a running one. `loggingSubagents` (on unless false) is carried in the run-start message and
    stored on the run (`runs.subagents`), so a worker restart keeps a run's choice; a run started with
@@ -89,7 +101,9 @@ Three things make the obvious answer wrong:
 - A person who chooses 30 days and confirms may lose conversations that exist nowhere else. The
   dialog names the number and offers Export first; the app knowledge, the guide and the tip say so.
 - The saved age is applied at every worker start with no further question: the question was asked at the
-  choice. A conversation that crosses the line while the app is closed goes at the next start.
+  choice. A conversation that crosses the line while the app is closed goes at the next start, or, where
+  decision 7 waits, at the next one at least a day later. A wrong clock that stays wrong for more than a day, with the
+  app started again under it, is not told from a right one.
 - A conversation open in a Logs tab that is hidden can be deleted under it; the page reads again on the
   "built" notice and moves on, as it does for Delete. (Left for the page's own pull request if it is
   wanted to say so.)

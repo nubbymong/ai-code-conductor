@@ -131,15 +131,16 @@ export function claudeRemoteResume(o: Pick<RemoteLaunchOptions, 'conversation' |
 /** The CLI's arguments: the config's effort, model, permission mode and extra
  *  arguments, as the usual SSH launch line gives them, the tab's name
  *  (2.1.3-beta.34, lane NS: remoteSessionNameArgs, in the form a Windows
- *  machine's launch line takes when `windowsHost`), and on a reconnect the
+ *  machine's launch line takes for `program`, its Claude Code, when
+ *  `windowsHost`), and on a reconnect the
  *  conversation it carries on (claudeRemoteResume). Values are arguments (no
  *  shell parses them on the way). */
-export function claudeRemoteArgs(o: RemoteLaunchOptions, windowsHost = false): string[] {
+export function claudeRemoteArgs(o: RemoteLaunchOptions, windowsHost = false, program?: string): string[] {
   const args: string[] = []
   if (o.effortLevel) args.push('--effort', o.effortLevel)
   if (o.model) args.push('--model', o.model)
   if (o.permissionMode && o.permissionMode !== 'default') args.push('--permission-mode', o.permissionMode)
-  args.push(...remoteSessionNameArgs(o.sessionName, windowsHost))
+  args.push(...remoteSessionNameArgs(o.sessionName, windowsHost, program))
   args.push(...claudeRemoteResume(o))
   const extra = o.extraArgs?.trim()
   if (extra) args.push(...extra.split(/\s+/))
@@ -573,7 +574,7 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   reviewsOnMachine: true,
   launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine & { readonly claudeVersion?: string; readonly container?: unknown }, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => (o.signIn ? claudeSignInLaunch(o, m) : {
     program: claudeRemoteProgram(m),
-    args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows')],
+    args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows', claudeRemoteProgram(m))],
     env: claudeRemoteEnv(o),
     files: [
       { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m)), null, 2)}\n` },

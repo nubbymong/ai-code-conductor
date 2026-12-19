@@ -3,7 +3,7 @@
 // main finds the files, the folder and the config from the index, and writes only where its own dialog says.
 // The worker is a fake that answers one macrotask later, as the forked process does; the folders are made up under this test's own temp dir.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, promises as fsPromises } from 'fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, chmodSync, statSync, promises as fsPromises } from 'fs'
 import { tmpdir } from 'os'
 import { join, dirname } from 'path'
 import { IPC } from '../../../src/shared/ipc-channels'
@@ -13,9 +13,13 @@ import { EXPORT_STEP_ROWS, START_FROM_MAX, exportFileName } from '../../../src/s
 const handlers = new Map<string, (...a: any[]) => any>()
 const ui = vi.hoisted(() => ({
   dialog: { showSaveDialog: vi.fn(), showOpenDialog: vi.fn() },
-  shell: { openPath: vi.fn() },
+  shell: { openPath: vi.fn(), showItemInFolder: vi.fn() },
   clipboard: { writeText: vi.fn() },
 }))
+// The app's own data folder: one of this test's own. Only an export on macOS writes in it.
+const own = vi.hoisted(() => ({ dir: '', log: [] as string[] }))
+vi.mock('../../../src/main/data-paths', () => ({ getDataDirectory: () => own.dir }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (l: string) => { own.log.push(l) }, logError: () => {}, logDebug: () => {} }))
 vi.mock('electron', () => ({
   dialog: ui.dialog,
   shell: ui.shell,
@@ -113,6 +117,8 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'logs2-actions-'))
   project = join(dir, 'project')
   mkdirSync(project)
+  own.dir = mkdtempSync(join(tmpdir(), 'logs2-actions-data-'))
+  own.log = []
   handlers.clear()
   fake.calls = []
   fake.places = new Map()
@@ -130,6 +136,7 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
+  rmSync(own.dir, { recursive: true, force: true })
 })
 
 describe('Resume: what a new tab needs', () => {
@@ -243,6 +250,74 @@ describe('Resume: what a new tab needs', () => {
   })
 })
 
+/** Every file opened from now on, as `change` makes its handle; what was there is put back by `off`. */
+function handles(change: (h: fsPromises.FileHandle, path: string, flags: string) => void): { off: () => void } {
+  const real = fsPromises.open
+  const spy = vi.spyOn(fsPromises, 'open').mockImplementation((async (...a: Parameters<typeof real>) => {
+    const h = await real.apply(fsPromises, a)
+    change(h, String(a[0]), String(a[1]))
+    return h
+  }) as typeof real)
+  return { off: () => spy.mockRestore() }
+}
+
+describe('an export is whole on the disk before it has its name', () => {
+  beforeEach(() => {
+    fake.places.set(1, place())
+    fake.rows.set(1, rowsOf(6))
+    fake.list = [{ conversationId: 1, title: 'Add a login form', firstTs: at(14, 9, 0) }]
+    ui.dialog.showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(dir, 'out.md') })
+    ui.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [project] })
+  })
+  const ONE = { conversationId: 1, format: 'markdown' }
+  const ALL = { all: true, format: 'markdown' }
+
+  // Mutation to prove this can fail: leave out the sync, or put it after the close.
+  // (On macOS one conversation gets no name of its own: its order is in the block on macOS below.)
+  it.each([...(process.platform === 'darwin' ? [] : [['one conversation', ONE] as const]), ['Export first and Export all', ALL] as const])('%s: synced after its last write, then closed, then named', async (_name, args) => {
+    const did: string[] = []
+    const h = handles((fh, path) => {
+      if (!path.endsWith('.part')) return
+      for (const what of ['write', 'sync', 'close'] as const) {
+        const real = fh[what].bind(fh) as (...a: unknown[]) => unknown
+        ;(fh as unknown as Record<string, unknown>)[what] = (...a: unknown[]) => { did.push(what); return real(...a) }
+      }
+    })
+    const rename = fsPromises.rename
+    const named = vi.spyOn(fsPromises, 'rename').mockImplementation((a, b) => { did.push('name'); return rename.call(fsPromises, a, b) })
+    try { expect(await invoke(IPC.LOGS2_EXPORT, args)).toEqual({ written: 1 }) } finally { h.off(); named.mockRestore() }
+    expect(did.slice(did.lastIndexOf('write') + 1)).toEqual(['sync', 'close', 'name'])
+  })
+
+  it('a sync that fails is an export that fails, and leaves nothing', async () => {
+    const h = handles((fh) => { fh.sync = async () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }) } })
+    try { await expect(invoke(IPC.LOGS2_EXPORT, ONE)).rejects.toThrow('full') } finally { h.off() }
+    expect(readdirSync(dir).sort()).toEqual(['project'])
+  })
+
+  // Mutation to prove this can fail: take a write for done whatever it says it wrote.
+  it('a write that takes a part of its bytes is carried on until all of them are there', async () => {
+    expect(await invoke(IPC.LOGS2_EXPORT, ONE)).toEqual({ written: 1 })
+    const whole = readFileSync(join(dir, 'out.md'), 'utf8')
+    const h = handles((fh) => {
+      const real = fh.write.bind(fh) as (b: Buffer, o: number, n: number, p: number | null) => Promise<unknown>
+      ;(fh as unknown as Record<string, unknown>).write = (data: string | Buffer, from = 0, length = Buffer.byteLength(data) - from, at: number | null = null) => real(Buffer.from(data as string), from, Math.ceil(length / 2), at)
+    })
+    try { expect(await invoke(IPC.LOGS2_EXPORT, ONE)).toEqual({ written: 1 }) } finally { h.off() }
+    expect(readFileSync(join(dir, 'out.md'), 'utf8')).toBe(whole)
+  })
+})
+
+it('a write that takes nothing at all is an export that fails, not one that never ends', async () => {
+  fake.places.set(1, place())
+  fake.rows.set(1, rowsOf(6))
+  ui.dialog.showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(dir, 'out.md') })
+  let n = 0
+  const h = handles((fh) => { (fh as unknown as Record<string, unknown>).write = async () => { if (++n > 50) throw new Error('it never ends'); return { bytesWritten: 0 } } })
+  try { await expect(invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'markdown' })).rejects.toThrow('no room') } finally { h.off() }
+  expect(readdirSync(dir).sort()).toEqual(['project'])
+})
+
 describe('Export of one conversation', () => {
   const chosen = (name: string) => ui.dialog.showSaveDialog.mockResolvedValue({ canceled: false, filePath: join(dir, name) })
 
@@ -345,6 +420,81 @@ describe('Export of one conversation', () => {
     fake.onRead = () => { if (++n === 2) throw new Error('worker gone') }
     await expect(invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'markdown' })).rejects.toThrow()
     expect(existsSync(join(dir, 'out.md'))).toBe(false)
+    expect(readdirSync(dir).sort()).toEqual(['project'])
+  })
+
+  // The file the save dialog answers with is one the user agreed to REPLACE with an export, never to lose to a failed one.
+  describe('over a file that is there', () => {
+    const old = () => join(dir, 'notes.md')
+    const ask = () => invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'markdown' })
+    beforeEach(() => { writeFileSync(old(), 'OLD TEXT'); chosen('notes.md') })
+    afterEach(() => { try { chmodSync(old(), 0o666) } catch { /* not there */ } })
+    const only = () => expect(readdirSync(dir).sort(), 'nothing else is left in the folder').toEqual(['notes.md', 'project'])
+
+    it('an export that finishes takes its place, and is the only file there', async () => {
+      expect(await ask()).toEqual({ written: 1 })
+      expect(readFileSync(old(), 'utf8').startsWith('# Add a login form')).toBe(true)
+      only()
+    })
+
+    it('it is untouched until then: the first read failing, a later one, the write and the place itself', async () => {
+      fake.rows.set(1, rowsOf(1300))
+      for (const failAt of [1, 2]) {
+        let n = 0
+        fake.onRead = () => { expect(readFileSync(old(), 'utf8'), 'while it is written').toBe('OLD TEXT'); if (++n === failAt) throw new Error('worker gone') }
+        await expect(ask()).rejects.toThrow('worker gone')
+        expect(readFileSync(old(), 'utf8'), `read ${failAt}`).toBe('OLD TEXT')
+        only()
+      }
+      fake.onRead = null
+      if (process.platform === 'darwin') return // (no rename there: the block on macOS below)
+      const spy = vi.spyOn(fsPromises, 'rename').mockRejectedValue(Object.assign(new Error('in use'), { code: 'EXDEV' }))
+      try { await expect(ask()).rejects.toThrow('in use') } finally { spy.mockRestore() }
+      expect(readFileSync(old(), 'utf8')).toBe('OLD TEXT')
+      only()
+    })
+
+    it.skipIf(process.platform === 'darwin')('a place refused for a moment (a scanner holding the file) is asked again, and one refused for good fails with the old file as it was', async () => {
+      const real = fsPromises.rename
+      let n = 0
+      const spy = vi.spyOn(fsPromises, 'rename').mockImplementation(async (a, b) => { if (++n === 1) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return real.call(fsPromises, a, b) })
+      try {
+        expect(await ask()).toEqual({ written: 1 })
+        expect(n).toBe(2)
+        writeFileSync(old(), 'OLD TEXT')
+        spy.mockImplementation(async () => { n++; throw Object.assign(new Error('busy'), { code: 'EBUSY' }) })
+        await expect(ask()).rejects.toThrow('busy')
+      } finally { spy.mockRestore() }
+      expect(n, 'a bound on the tries').toBeLessThan(12)
+      expect(readFileSync(old(), 'utf8')).toBe('OLD TEXT')
+      only()
+    })
+
+    it.skipIf(process.getuid?.() === 0)('a read-only file is refused as it was (a rename would go over it on macOS and Linux), and nothing is read for it', async () => {
+      chmodSync(old(), 0o444)
+      await expect(ask()).rejects.toThrow()
+      expect(readFileSync(old(), 'utf8')).toBe('OLD TEXT')
+      expect(reads()).toEqual([])
+      only()
+    })
+
+    // (A file picked that is a link: logs2-actions-links.test.ts, which plants one and so runs in CI only.)
+    it.skipIf(process.platform === 'win32')('the new file has the mode of the one it replaces', async () => {
+      chmodSync(old(), 0o600)
+      expect(await ask()).toEqual({ written: 1 })
+      expect(statSync(old()).mode & 0o777).toBe(0o600)
+    })
+  })
+
+  it('a conversation with no rows is no export: it fails, leaves no file, and the file picked to be replaced stays', async () => {
+    for (const rows of [[], rowsOf(0)]) for (const format of ['markdown', 'json'] as const) {
+      fake.rows.set(1, rows)
+      writeFileSync(join(dir, 'notes.md'), 'OLD TEXT')
+      chosen('notes.md')
+      await expect(invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format })).rejects.toThrow()
+      expect(readFileSync(join(dir, 'notes.md'), 'utf8')).toBe('OLD TEXT')
+      expect(readdirSync(dir).sort()).toEqual(['notes.md', 'project'])
+    }
   })
 
   it('a conversation that is not there is not exported', async () => {
@@ -365,6 +515,184 @@ describe('Export of one conversation', () => {
     await expect(invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'markdown', olderThanDays: 90 })).rejects.toThrow()
     await expect(invoke(IPC.LOGS2_EXPORT, { conversationId: 1, format: 'text', names: { claude: 'x'.repeat(200) } })).rejects.toThrow()
     expect(ui.dialog.showSaveDialog).not.toHaveBeenCalled()
+  })
+})
+
+describe('on macOS an export to the file the user picked makes nothing beside it', () => {
+  const real = process.platform
+  const on = (platform: string) => Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+  const OLD = 'OLD TEXT, longer than one export of two short messages is, so a cut would show. '.repeat(40)
+  const file = () => join(dir, 'notes.md')
+  const parts = () => join(own.dir, 'sessions', 'export-parts')
+  const left = () => (existsSync(parts()) ? readdirSync(parts()).sort() : [])
+  const ask = (conversationId = 1) => invoke(IPC.LOGS2_EXPORT, { conversationId, format: 'markdown' })
+  const full = () => Object.assign(new Error('full'), { code: 'ENOSPC' })
+  /** The picked file's writes fail from its `from`th on, after half of the bytes went in, each time it is opened to be written that `which` names (1: the export, 2: the old content put back). */
+  const failing = (from: number, which: (open: number) => boolean) => {
+    let opens = 0
+    return handles((fh, path, flags) => {
+      if (path !== file() || flags === 'r') return
+      const open = ++opens
+      const write = fh.write.bind(fh) as (b: Buffer, o: number, n: number, p: number | null) => Promise<unknown>
+      let n = 0
+      ;(fh as unknown as Record<string, unknown>).write = async (b: Buffer, o: number, len: number, p: number | null) => {
+        if (!which(open) || ++n < from) return write(b, o, len, p)
+        await write(b, o, Math.ceil(len / 2), p)
+        throw full()
+      }
+    })
+  }
+  beforeEach(() => {
+    fake.places.set(1, place())
+    fake.rows.set(1, rowsOf(6))
+    ui.dialog.showSaveDialog.mockResolvedValue({ canceled: false, filePath: file() })
+    on('darwin')
+  })
+  afterEach(() => on(real))
+
+  // Mutation to prove this can fail: make the new file beside the picked one, or rename it into place.
+  it.each([['that is not there', false], ['that is there', true]])('a file %s: only that file is opened in the folder, at every moment, and no name is changed', async (_name, there) => {
+    if (there) writeFileSync(file(), OLD)
+    const opened: string[] = []
+    const seen = new Set<string>()
+    const look = () => { for (const n of readdirSync(dir)) seen.add(n) }
+    const h = handles((_fh, path) => { opened.push(path); look() })
+    const rename = vi.spyOn(fsPromises, 'rename')
+    fake.onRead = look
+    let renamed = 0
+    try { expect(await ask()).toEqual({ written: 1 }) } finally { h.off(); renamed = rename.mock.calls.length; rename.mockRestore() }
+    expect(renamed).toBe(0)
+    expect(opened.filter((p) => dirname(p) === dir).every((p) => p === file())).toBe(true)
+    expect(opened.filter((p) => dirname(p) !== dir).every((p) => dirname(p) === parts())).toBe(true)
+    expect([...seen].sort()).toEqual(['notes.md', 'project'])
+    const text = readFileSync(file(), 'utf8')
+    expect(text.startsWith('# Add a login form\n\n')).toBe(true)
+    expect(text.trimEnd().endsWith('reply 5')).toBe(true)
+    expect(left()).toEqual([])
+  })
+
+  // Mutation to prove this can fail: leave out a sync, or open the picked file before the old content is kept.
+  it('the new file, then the old content, then the picked file: each synced and closed before the next is written', async () => {
+    writeFileSync(file(), OLD)
+    const did: string[] = []
+    const h = handles((fh, path, flags) => {
+      if (flags === 'r') return
+      const name = path === file() ? 'picked' : path.slice(path.lastIndexOf('.') + 1)
+      for (const what of ['write', 'sync', 'close'] as const) {
+        const call = fh[what].bind(fh) as (...a: unknown[]) => unknown
+        ;(fh as unknown as Record<string, unknown>)[what] = (...a: unknown[]) => { if (did[did.length - 1] !== `${name} ${what}`) did.push(`${name} ${what}`); return call(...a) }
+      }
+    })
+    try { expect(await ask()).toEqual({ written: 1 }) } finally { h.off() }
+    expect(did).toEqual(['part', 'old', 'picked'].flatMap((n) => [`${n} write`, `${n} sync`, `${n} close`]))
+  })
+
+  it('a file that is there stays the same file, with nothing of its old content after the export', async () => {
+    writeFileSync(file(), OLD)
+    const before = statSync(file(), { bigint: true }).ino
+    expect(await ask()).toEqual({ written: 1 })
+    expect(statSync(file(), { bigint: true }).ino).toBe(before)
+    expect(readFileSync(file(), 'utf8')).not.toContain('OLD TEXT')
+  })
+
+  it('it is untouched until the export is whole: a read that fails, or no row, leaves it and the app\'s folder as they were', async () => {
+    writeFileSync(file(), OLD)
+    fake.rows.set(1, rowsOf(1300))
+    let n = 0
+    fake.onRead = () => { expect(readFileSync(file(), 'utf8')).toBe(OLD); if (++n === 2) throw new Error('worker gone') }
+    await expect(ask()).rejects.toThrow('worker gone')
+    fake.onRead = null
+    fake.rows.set(1, [])
+    await expect(ask()).rejects.toThrow('nothing to export')
+    expect(readFileSync(file(), 'utf8')).toBe(OLD)
+    expect(left()).toEqual([])
+  })
+
+  // Mutation to prove this can fail: do not put the old content back, or not cut what is left after it.
+  it.each([['longer', OLD], ['shorter', 'OLD']])('writing over it fails half way: an old content %s than the export is put back, byte for byte', async (_name, old) => {
+    writeFileSync(file(), old)
+    const h = failing(1, (open) => open === 1)
+    try { await expect(ask()).rejects.toThrow('full') } finally { h.off() }
+    expect(readFileSync(file(), 'utf8')).toBe(old)
+    expect(left()).toEqual([])
+  })
+
+  it('an old content that cannot be kept first: the file is not written to', async () => {
+    writeFileSync(file(), OLD)
+    let wroteTo = 0
+    const h = handles((fh, path) => {
+      if (path.endsWith('.old')) fh.sync = async () => { throw full() }
+      if (path === file()) { const w = fh.write.bind(fh) as (...a: unknown[]) => unknown; (fh as unknown as Record<string, unknown>).write = (...a: unknown[]) => { wroteTo++; return w(...a) } }
+    })
+    try { await expect(ask()).rejects.toThrow('full') } finally { h.off() }
+    expect(wroteTo).toBe(0)
+    expect(readFileSync(file(), 'utf8')).toBe(OLD)
+    expect(left()).toEqual([])
+  })
+
+  it('a new file whose writing fails is left empty, not with a half export in it', async () => {
+    const h = failing(1, (open) => open === 1)
+    try { await expect(ask()).rejects.toThrow('full') } finally { h.off() }
+    expect(readFileSync(file(), 'utf8')).toBe('')
+    expect(left()).toEqual([])
+  })
+
+  it('an old content that cannot be put back either is not deleted: it stays in the app\'s folder, over the next export too, and the log names it', async () => {
+    writeFileSync(file(), OLD)
+    const h = failing(1, () => true)
+    try { await expect(ask()).rejects.toThrow('full') } finally { h.off() }
+    const kept = left()
+    expect(kept).toHaveLength(1)
+    expect(readFileSync(join(parts(), kept[0]), 'utf8')).toBe(OLD)
+    expect(own.log.join('\n')).toContain(kept[0])
+    expect(own.log.join('\n')).not.toContain('notes.md')
+    expect(await ask()).toEqual({ written: 1 })
+    expect(left()).toEqual(kept)
+  })
+
+  it('what a crash left in the app\'s folder goes at the next export; nothing else there does', async () => {
+    mkdirSync(parts(), { recursive: true })
+    for (const n of ['.export-0011223344556677.part', '.export-0011223344556677.old', '.export-0011223344556677.kept', 'mine.md']) writeFileSync(join(parts(), n), 'left')
+    expect(await ask()).toEqual({ written: 1 })
+    expect(left()).toEqual(['.export-0011223344556677.kept', 'mine.md'])
+  })
+
+  it('four at once to one file: it holds one whole export, and none takes another\'s files away', async () => {
+    writeFileSync(file(), OLD)
+    for (const id of [1, 2, 3, 4]) { fake.places.set(id, place({ conversationId: id, title: `Number ${id}` })); fake.rows.set(id, rowsOf(400, () => ({ content: String(id).repeat(300) }))) }
+    expect(await Promise.all([1, 2, 3, 4].map((id) => ask(id)))).toEqual(Array(4).fill({ written: 1 }))
+    const text = readFileSync(file(), 'utf8')
+    const id = /^# Number (\d)/.exec(text)![1]
+    expect(text.split(id.repeat(300)).length - 1).toBe(400)
+    expect([1, 2, 3, 4].filter((n) => text.includes(String(n).repeat(300)))).toEqual([Number(id)])
+    expect(left()).toEqual([])
+  })
+
+  it.skipIf(real === 'win32')('the app\'s folder and its files are for this user only, and the file picked keeps its mode', async () => {
+    writeFileSync(file(), OLD)
+    chmodSync(file(), 0o640)
+    const modes: number[] = []
+    const h = handles((_fh, path) => { if (dirname(path) === parts()) modes.push(statSync(path).mode & 0o777) })
+    try { expect(await ask()).toEqual({ written: 1 }) } finally { h.off() }
+    expect(statSync(parts()).mode & 0o777).toBe(0o700)
+    expect(modes.every((m) => m === 0o600)).toBe(true)
+    expect(statSync(file()).mode & 0o777).toBe(0o640)
+  })
+
+  it('control: an export to a folder the user picked, and one on another system, write beside the file and rename, and nothing in the app\'s folder', async () => {
+    const opened: string[] = []
+    const rename = vi.spyOn(fsPromises, 'rename')
+    const h = handles((_fh, path) => { opened.push(path) })
+    let renamed = 0
+    try {
+      fake.list = [{ conversationId: 1, title: 'Add a login form', firstTs: at(14, 9, 0) }]
+      ui.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [project] })
+      expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: 1 })
+      for (const platform of ['win32', 'linux']) { on(platform); expect(await ask()).toEqual({ written: 1 }) }
+    } finally { h.off(); renamed = rename.mock.calls.length; rename.mockRestore() }
+    expect(renamed).toBe(3)
+    expect(opened.some((p) => p.startsWith(own.dir))).toBe(false)
+    expect(existsSync(parts())).toBe(false)
   })
 })
 
@@ -476,6 +804,27 @@ describe('Export all', () => {
     expect(readdirSync(inside()).every((f) => readFileSync(join(inside(), f), 'utf8').startsWith('# '))).toBe(true)
   })
 
+  it('one that went after the list was read has no rows: it is counted as failed and leaves no file', async () => {
+    fake.rows.set(3, [])
+    fake.rows.delete(5)
+    expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length - 2, failed: 2 })
+    expect(readdirSync(inside())).toHaveLength(TITLES.length - 2)
+  })
+
+  it('no name is given to a file before it is whole, and one that cannot get its name leaves nothing', async () => {
+    const names: string[][] = []
+    fake.onRead = () => { names.push(readdirSync(inside()).filter((f) => f.endsWith('.md'))) }
+    const real = fsPromises.rename
+    const spy = vi.spyOn(fsPromises, 'rename').mockImplementation(async (a, b) => { if (String(b).endsWith('con.md')) throw Object.assign(new Error('no'), { code: 'EXDEV' }); return real.call(fsPromises, a, b) })
+    try {
+      expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length - 1, failed: 1 })
+    } finally { spy.mockRestore() }
+    expect(names[0], 'while the first is written').toEqual([])
+    expect(names.map((l) => l.length)).toEqual([0, 1, 2, 3, 3, 4, 5, 6])
+    expect(readdirSync(inside())).toHaveLength(TITLES.length - 1)
+    expect(readdirSync(inside()).every((f) => f.endsWith('.md') && readFileSync(join(inside(), f), 'utf8').startsWith('# '))).toBe(true)
+  })
+
   it('one Export all at a time: a second while one runs is told so and starts nothing; the next after it is let in', async () => {
     const one = invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })
     const two = await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })
@@ -534,6 +883,60 @@ describe('Open project folder', () => {
     expect(await invoke(IPC.LOGS2_OPEN_PROJECT_FOLDER, { conversationId: 1 })).toEqual({ opened: true })
     expect(ui.shell.openPath).toHaveBeenCalledTimes(1)
     expect(ui.shell.openPath).toHaveBeenCalledWith(project)
+  })
+
+  describe('on macOS, where a folder can be a bundle', () => {
+    const real = process.platform
+    const on = (platform: string) => Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+    afterEach(() => on(real))
+    /** The whole path as macOS writes one, so the check for a path of this computer holds on a Windows test run too. */
+    const posix = (p: string) => (real === 'win32' ? p.slice(2).replace(/\\/g, '/') : p)
+    const open = async (cwd: string, platform = 'darwin') => {
+      ui.shell.openPath.mockClear(); ui.shell.showItemInFolder.mockClear()
+      fake.places.set(1, place({ projectCwd: posix(cwd) }))
+      const was = process.cwd()
+      process.chdir(dir) // (on Windows a path with no drive is the current drive's)
+      on(platform)
+      try { return await invoke(IPC.LOGS2_OPEN_PROJECT_FOLDER, { conversationId: 1 }) } finally { on(real); process.chdir(was) }
+    }
+
+    it('one whose name has an extension, in any case, or that holds what a bundle holds, is shown in Finder and never opened', async () => {
+      for (const name of ['Thing.app', 'Thing.APP', 'a b.workflow', 'x.prefPane']) mkdirSync(join(dir, name), { recursive: true })
+      mkdirSync(join(dir, 'plain-name', 'Contents'), { recursive: true })
+      writeFileSync(join(dir, 'plain-name', 'Contents', 'Info.plist'), '')
+      mkdirSync(join(dir, 'old-one', 'Contents'), { recursive: true })
+      writeFileSync(join(dir, 'old-one', 'Contents', 'PkgInfo'), 'APPL')
+      for (const name of ['Thing.app', 'Thing.APP', 'a b.workflow', 'x.prefPane', 'plain-name', 'old-one', 'Thing.app/', 'Thing.app/.', 'project/../Thing.app']) {
+        expect(await open(`${dir}/${name}`), name).toEqual({ opened: true })
+        expect(ui.shell.openPath, name).not.toHaveBeenCalled()
+        expect(ui.shell.showItemInFolder, name).toHaveBeenCalledTimes(1)
+      }
+    })
+
+    // (With a REAL link: logs2-actions-links.test.ts, which runs in CI only.)
+    it('one whose real name has an extension is shown too, whatever name it is reached by', async () => {
+      mkdirSync(join(dir, 'innocent'))
+      const spy = vi.spyOn(fsPromises, 'realpath').mockResolvedValue(join(dir, 'Thing.app'))
+      try { expect(await open(join(dir, 'innocent'))).toEqual({ opened: true }) } finally { spy.mockRestore() }
+      expect(ui.shell.openPath).not.toHaveBeenCalled()
+      expect(ui.shell.showItemInFolder).toHaveBeenCalledTimes(1)
+    })
+
+    it('control: any other folder opens as before, one in a bundle and a dot folder among them; and other systems have no bundles', async () => {
+      mkdirSync(join(dir, 'Thing.app', 'src'), { recursive: true })
+      mkdirSync(join(dir, '.config'))
+      for (const name of ['project', join('Thing.app', 'src'), '.config']) {
+        expect(await open(join(dir, name)), name).toEqual({ opened: true })
+        expect(ui.shell.openPath, name).toHaveBeenCalledTimes(1)
+        expect(ui.shell.showItemInFolder, name).not.toHaveBeenCalled()
+      }
+      if (real !== 'darwin') {
+        fake.places.set(1, place({ projectCwd: join(dir, 'Thing.app') }))
+        ui.shell.openPath.mockClear()
+        expect(await invoke(IPC.LOGS2_OPEN_PROJECT_FOLDER, { conversationId: 1 })).toEqual({ opened: true })
+        expect(ui.shell.openPath).toHaveBeenCalledTimes(1)
+      }
+    })
   })
 
   it('a folder that is gone, or is a file, is missing: nothing is opened', async () => {

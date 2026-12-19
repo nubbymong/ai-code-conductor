@@ -46,6 +46,52 @@ export function savedKeepDays(settings: { loggingKeepDays?: unknown }): KeepDays
   return isKeepDays(v) ? v : null
 }
 
+/**
+ * The clock as the index knows it, kept in its own meta row: the last time it was open (`seen`), and since when
+ * Keep for waits (`heldAt`): after a clock that had `jumped`, or after the first start that had no time to compare
+ * with. A delete cannot be taken back, so it never goes by a clock that has just jumped.
+ */
+export interface IndexClock { seen: number; heldAt: number | null; jumped: boolean }
+
+/** More than this after the index was last open is a jump: a wrong clock, or a user who was away. */
+export const CLOCK_JUMP_MS = 7 * DAY_MS
+/** So is more than this before it: a clock put right by a few minutes is none. */
+export const CLOCK_BACK_MS = 10 * 60_000
+/** How long Keep for waits then. */
+export const CLOCK_WAIT_MS = DAY_MS
+/** While it waits, a start is believed up to this after the last one, so a user who opens the app every few weeks is not away each time. */
+export const CLOCK_AWAY_MS = 60 * DAY_MS
+
+/**
+ * The clock at `now`, with the index open: a jump begins a wait, and a wait ends at a later start at least CLOCK_WAIT_MS on
+ * whose own gap is believed (CLOCK_AWAY_MS); one whose gap is not begins it again. `ranMs`: how long this process has had the
+ * index open since the time that is stored, by a clock that never jumps.
+ */
+export function nextIndexClock(was: IndexClock | null, now: number, ranMs = 0): IndexClock {
+  if (was === null) return { seen: now, heldAt: now, jumped: false }
+  const away = now - was.seen - ranMs
+  if (was.seen - now > CLOCK_BACK_MS || away > (was.heldAt === null ? CLOCK_JUMP_MS : CLOCK_AWAY_MS)) return { seen: now, heldAt: now, jumped: true }
+  // only a start ends it: ended while the app stays open, a start weeks later would find a jump and wait again, every time
+  if (was.heldAt !== null && (ranMs > 0 || now - was.heldAt < CLOCK_WAIT_MS)) return { ...was, seen: now }
+  return { seen: now, heldAt: null, jumped: false }
+}
+
+/** Whether Keep for may delete: a start not while it waits; an age the user just `chose`, its question answered, not for CLOCK_WAIT_MS after a jump. */
+export function keepMayDelete(clock: IndexClock, chosen: boolean): boolean {
+  return clock.heldAt === null || (chosen && (!clock.jumped || clock.seen - clock.heldAt >= CLOCK_WAIT_MS))
+}
+
+/** The clock as the index stored it; null for none, or one that does not read. */
+export function readIndexClock(stored: string | undefined): IndexClock | null {
+  try {
+    const v = JSON.parse(stored ?? 'null') as Partial<IndexClock> | null
+    if (typeof v?.seen !== 'number') return null
+    return { seen: v.seen, heldAt: typeof v.heldAt === 'number' ? v.heldAt : null, jumped: v.jumped === true }
+  } catch {
+    return null
+  }
+}
+
 /** What Size reads: the index file's size, the conversations the Logs page lists, and how many of them
  *  (never a live one) are older than each age. `ready` says the counts are real: while the one-time conversation
  *  build is not done the index cannot count them, answers 0 for each, and ready is false. A 0 with ready false is

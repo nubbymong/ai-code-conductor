@@ -192,6 +192,7 @@ function retryPressOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 
 
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   deps = d
+  endsAsked.clear()
 }
 
 /** 2.1.3-beta.38 fix round (the remote cutover, ADR-046): why this run of the
@@ -463,13 +464,20 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   journalCarries.forget(sessionId)
 }
 
+/** The Ends asked in this run, each a machine and a session there. */
+const endsAsked = new Set<string>()
+
 /** 2.1.3-beta.39 (lane LEG39, PR 1): ends tab `sessionId`'s tmux session on
  *  machine `m` through the migration's ender (upgrade/end-left-tmux.ts): one
  *  exec over the runner, signed in by the machine's own record. Says what it
- *  came to as the End's result; never throws. */
+ *  came to as the End's result; never throws. A saved password the machine
+ *  refused is tried again at the first End of a session only (endsAsked). */
 async function endTmuxOf(d: RemoteHelperDeps, m: RemoteMachineRecord, sessionId: string): Promise<SshEndRemoteResult> {
+  const asked = `${m.did} ${sessionId}`
+  const again = endsAsked.has(asked)
+  endsAsked.add(asked)
   try {
-    const r = await endTmuxSession({ runner: d.runner }, sessionId, { host: m.host, port: m.port, user: m.user })
+    const r = await endTmuxSession({ runner: d.runner }, sessionId, { host: m.host, port: m.port, user: m.user }, again)
     if (r.kind === 'ended') {
       d.log(`[remote-helper] ${sessionId}: its tmux session on ${m.user}@${m.host}:${m.port} was ended`)
       return { outcome: 'completed' }

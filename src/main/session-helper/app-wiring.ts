@@ -12,7 +12,7 @@ import { setMachinesSource } from '../ipc/machines-handlers'
 import { peekSessionState } from '../session-state'
 import { getLocalSessionMcpConfigPath, getLocalSessionSettingsPath, switchMcpConfigToHelper } from '../hooks/per-session-settings'
 import { switchHooksToHelper } from '../hooks/session-hooks-writer'
-import { endHelperHooks, helperHookEvent, helperHooksTaken } from '../session-signals/hooks'
+import { beginHelperHooks, endHelperHooks, helperHookEvent, helperHooksTaken } from '../session-signals/hooks'
 import { getConductorMcpPort, serveToolStream } from '../conductor-mcp-server'
 import { tryGetProvider } from '../providers'
 import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, readsHookReply } from '../canvas/decision-inbox'
@@ -152,6 +152,7 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
   const common: HelperHookDeps = {
     taking: () => helperHooksTaken(),
     kinds: () => tryGetProvider(provider)?.heldHookKinds,
+    began: (appPtyId) => beginHelperHooks(appPtyId),
     event: (appPtyId, e) => helperHookEvent(appPtyId, e),
     ended: (appPtyId) => endHelperHooks(appPtyId),
     // 2.1.3-beta.31: a provider whose CLI reads a hook's

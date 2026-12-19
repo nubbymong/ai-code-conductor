@@ -338,7 +338,8 @@ export function buildClaudeLocalSpawn(
   // `.transform()` there would read as a sanitiser and do nothing. A value that
   // cleans away to nothing leaves the variable unset — the launch line still
   // carries the reference and expands it to no argument, which starts an
-  // ordinary session with no opening prompt.
+  // ordinary session with no opening prompt. Which Claude Code starts is not
+  // known here, so the launch writes the value again for it (local-launch.ts).
   if (opts.askPrompt) {
     const askValue = askPromptEnvValue(opts.askPrompt, os.platform() === 'win32')
     if (askValue) env.CCC_ASK_PROMPT = askValue

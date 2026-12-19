@@ -38,14 +38,25 @@ changelog. The decision stays ADR-060; no new ADR is needed (nothing here change
 - **Export** (Markdown, JSON, Copy text; `shared/logs-export.ts`, `shared/logs-plain.ts`): Copy text is the clipboard
   written by main, exactly the lines Plain shows (`plainText`). An export reads the conversation in steps of 500
   rows (`EXPORT_STEP_ROWS`) with a `setImmediate` pause between them, so a page read waits behind at most one
-  step; the file is written as it goes (partial file removed on failure). The file name is the day, then the
+  step; it is written as it goes to a new file beside the one it becomes (`.export-<hex>.part`, made with `wx`), which
+  gets its name by a rename only when it is whole and on the disk (synced: what it was exported for may be deleted
+  next), so a failure removes that new file and nothing else: the file the
+  user picked to replace stays as it was (one that is read-only is refused before anything is read, and one in use on
+  Windows fails at the rename, after the same short waits the app's other writes take; the press says Failed). On macOS an
+  export to a file the user picked makes nothing beside it (`writeOver`): it is first made whole in the app's own
+  `sessions/export-parts` folder (this user's only), then written into the picked file. A file that is there has its old content
+  kept in that folder meanwhile, and put back when the writing fails; a new one that fails is left empty. The two files in
+  the app's folder are then removed, and what a crash left there goes at the next export. One exception: an old content
+  that could not be put back either exists nowhere else, so it stays there under a `.kept` name and the log names it. A
+  folder the user picked (Export all, Export first) keeps the new file and the rename on every system. The file
+  name is the day, then the
   title cleaned of every separator and reserved character, cut at 80 characters, with ` (2)` on a clash, never
-  over a file that is there (Export all opens each file with `wx` and takes the next number on EEXIST, so a clash
+  over a file that is there (Export all takes each name with `wx` and the next number on EEXIST, so a clash
   made after the check is not an overwrite either). JSON holds the stored messages only (no row the reader never
   saw), and a day heading in a FILE names its year (Copy text does not: it is exactly what Plain shows). Export
   all: one Markdown file per conversation in a NEW folder `Logs YYYY-MM-DD` (` (2)` on a clash) inside the folder
   the open dialog gives; one at a time in main (`{ busy: true }` for a second); a conversation that cannot be
-  written is skipped and counted (`{ written, failed? }`, the word says both), and nothing to export is `{ written: 0 }`.
+  written, or that has no rows any more, is skipped, leaves no file and is counted (`{ written, failed? }`, the word says both), and nothing to export is `{ written: 0 }`.
 - **More**, in the order of the mockup: Rename (an inline field on the title; Enter or leaving the field sets it,
   Escape puts it back, a title left as it was asks nothing, an empty name clears; the last name asked wins),
   Open project folder (only the folder the index holds, only on this computer, only while it is a folder;
@@ -130,7 +141,8 @@ the dialogs (save and open); the pty spawn schema gains `startFrom` (a boolean) 
 `src/main/pty-manager.ts`, and the other harness's launch file under `src/main/providers/`; the last two are PTY spawn, which
 the policy names);
 `Open project folder` refuses a network path (`\\host\share`, `//host/share`), a relative path and a remote
-conversation. Every handler is behind the trusted-sender check, takes a strict schema, and takes an id, never
+conversation, and on macOS shows a folder that may be a bundle (its name has an extension, or it holds `Contents/Info.plist`
+or `Contents/PkgInfo`) in Finder instead of opening it. Every handler is behind the trusted-sender check, takes a strict schema, and takes an id, never
 a path. One value does travel main to renderer and back to a spawn: Resume's `{ uuid, cwd }` (the newest file's
 session id and project folder, from the index) goes into the pty spawn's existing `resume` field, whose schema
 (`pty-handlers.ts`, `resume`) takes the uuid only in the canonical UUID form (it is put into the spawn command
@@ -156,19 +168,23 @@ character, no lone surrogate, at most 8,000 characters) and travels as the exist
   on POSIX: by environment reference only. The line names `$env:CCC_ASK_PROMPT` (PowerShell) or `"$CCC_ASK_PROMPT"` (POSIX)
   after the config's own arguments (`askPromptRef`); the text is never in the command string, and
   `askPromptEnvValue` makes the PowerShell value one quoted argument.
-- Claude's npm `claude.cmd` shim, which is the PowerShell route: cmd.exe re-reads the line and still expands `%NAME%` inside
-  the quoted value. `askPromptEnvValue`'s comment (`terminal-launch-line.ts`) leaves that on purpose because the value was
-  the user's own question, which can only NAME a variable. That premise does not hold for transcript text: a `%NAME%` in it
-  puts the session's environment value into the new conversation's first prompt, and so before the model and into the new
-  transcript.
+- Claude's npm `claude.cmd` shim, which is the PowerShell route: the value is one quoted argument there too, and a percent
+  sign in it stays as written instead of being read as a variable's name (`askPromptEnvValue` writes it as U+FF05 on
+  Windows, as a session's name has it). An exclamation mark stays as written too: U+FF01 in the text and in the tab's name
+  where Claude Code is not a native .exe (`startsAsExe`, asked of the launcher this launch found). cmd.exe reads at most
+  8,191 characters of that line, so there the text is cut to the room the built line leaves (`openingTextRoom`: the
+  launcher, the options, the agent templates, the name and a reserve counted; `fitOpeningText`: at a word's end where one
+  is near, with an ellipsis), and the rest of the line is never cut. That is known once the options are built, so on this
+  route the shell starts after them, as a direct start does. A text that does not fit where under 200 characters are left is
+  not given at all: main sends the tab `opening-text-not-sent` (`shared/opening-text-note.ts`) and it says Not sent: text
+  refused, the words a prompt button has. A native .exe gets the whole text, and so do macOS and Linux.
 
 The text reached argv on the second harness's direct route only after the one-line rule (before it, it always held line
 breaks and was only ever typed). The guards on every route are the existing Ask ones. Tests: `claude-direct-launch.test.ts`
 pins an opening question as one argument after `--` for the direct builder, and `codex-ask-carrier.test.ts` and
 `pty-extra-args-order.test.ts` pin the builder's input and the PowerShell line; no test runs a Start from this launch through
-pty-manager's direct route. This is the item for the pre-stable adversarial round, in two parts: untrusted transcript text as
-claude.exe's argument on the Windows direct route (and the second harness's), and cmd.exe expanding `%NAME%` in it on the
-`claude.cmd` route.
+pty-manager's direct route. This is the item for the pre-stable adversarial round: untrusted transcript text as
+claude.exe's argument on the Windows direct route (and the second harness's).
 
 ### The user-facing surfaces
 

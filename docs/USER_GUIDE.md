@@ -1385,8 +1385,11 @@ loads older and newer pages as you scroll, or when you press **Older** or
 conversation last ran on and carries on in that conversation. When the
 conversation's file is gone it reads **Start from this** and opens a new tab on
 that config, with the conversation's summary (or its first prompt and its last
-20 messages, on one line) as the tab's first message. It is off
-before you press it, with its reason beside the button: **No config**,
+20 messages, on one line, up to 8,000 characters) as the tab's first message.
+On Windows, with a Claude Code that is not a native .exe, that message is cut to
+what its command line has room for, and ends in an ellipsis; where hardly any
+room is left the tab opens without it and says **Not sent: text refused**. The
+button is off before you press it, with its reason beside the button: **No config**,
 **Other machine**, **Live**, **Already running** (a config that runs one
 session at a time), or **No folder**. **Export**, beside it, saves the
 conversation as **Markdown** or **JSON** through the save dialog, or **Copy
@@ -1427,10 +1430,16 @@ or 30 days from the index; **Forever**, the default, removes none. Choosing a
 shorter time always opens a dialog that says how many conversations it takes
 (it can be none), with **Export first** (those conversations as Markdown files,
 in a folder you pick), **Delete** and **Cancel**; a longer time saves at once.
+When an export left some out, the dialog says how many were not exported and
+the button reads **Delete anyway**.
 **Keep for** is off until the conversations are built (the first start after an
 update), as they cannot be counted before then. It never touches a
 conversation you are in now and never runs on a timer: it works in small steps
-when you choose it and when the app starts. It deletes the app's index only. A
+when you choose it and when the app starts. When the last start was more than a
+week ago, or the computer's clock has gone back, it deletes nothing at that
+start and deletes at the next one that is at least a day later; after more than
+60 days between two starts it waits once more. A choice you make meanwhile
+waits with it. It deletes the app's index only. A
 conversation that Claude Code's or Codex's own files no longer hold exists
 nowhere else once it is gone from the index, which is what **Export first** is
 for.

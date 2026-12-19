@@ -33,11 +33,16 @@ import { claudeVersionRunEnv } from './providers/review-support'
 import { warmFirstStart } from './first-start-warmup'
 import { timedStart } from './main-thread-ops'
 
-/** Extract the semver from `claude --version` output ("2.1.278 (Claude Code)").
- *  Exported for the test: the shape of that line is the CLI's to change. */
+/** The version on Claude Code's own line of `claude --version`: "2.1.278
+ *  (Claude Code)", whole, alone on its line. A version on any other line is
+ *  another program's (a version manager's banner, a wrapper's notice), and it
+ *  would decide the form of the session's hook entries (helper-hook-commands.ts
+ *  claudeStartsHookWithArgs). No such line, or two that name different
+ *  versions: null, not known. Exported for the test: the shape of that line is
+ *  the CLI's to change. */
 export function parseClaudeCliVersion(raw: string): string | null {
-  const m = /(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/.exec(raw ?? '')
-  return m ? m[1] : null
+  const own = new Set(Array.from((raw ?? '').matchAll(/^[ \t]*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?) \(Claude Code\)[ \t\r]*$/gm), (m) => m[1]))
+  return own.size === 1 ? [...own][0] : null
 }
 
 let cached: string | null = null

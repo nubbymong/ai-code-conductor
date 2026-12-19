@@ -38,6 +38,9 @@ const fake = vi.hoisted(() => ({
   reclaim: ((_hasRoom: (needBytes: number) => boolean) => ({ state: 'done', bytesBefore: 0, bytesAfter: 0, needBytes: 0 })) as (hasRoom: (needBytes: number) => boolean) => unknown,
   /** LOGS40 PR 4: Keep for. The (cutoff, max) each pruneOlderThan was called with and what it answers, the checkpoints, the export lists asked. */
   pruneCalls: [] as Array<{ cutoff: number; max: number }>,
+  clock: 'agrees' as 'agrees' | null | { seen: number; heldAt: number | null; jumped: boolean },
+  clockNotes: [] as number[],
+  nextClock: null as any,
   prune: ((_cutoff: number, _max: number) => ({ deleted: 0, deletedMessages: 0, more: false })) as (cutoff: number, max: number) => unknown,
   checkpoints: 0,
   exportCutoffs: [] as Array<number | undefined>,
@@ -84,6 +87,12 @@ vi.mock('../../../src/main/logging/transcripts-db', () => ({
     closeRunSpans: () => {},
     findTranscript: () => null,
     nameLiveConversation: () => false,
+    // What the index's own meta row holds of the clock; 'agrees' is an index that was open a moment ago and is under no wait.
+    indexClock: (now: number, ranMs?: number) => {
+      fake.clockNotes.push(now)
+      if (fake.clock === 'agrees') return { seen: now, heldAt: null, jumped: false }
+      return (fake.clock = fake.nextClock(fake.clock, now, ranMs))
+    },
     checkpoint: () => { fake.checkpoints++ },
     pruneOlderThan: (cutoff: number, max: number) => { fake.pruneCalls.push({ cutoff, max }); return fake.prune(cutoff, max) },
     exportList: (cutoff?: number) => { fake.exportCutoffs.push(cutoff); return [] },
@@ -94,6 +103,7 @@ vi.mock('../../../src/main/logging/transcripts-db', () => ({
 
 const { createTranscriptsWorker } = await import('../../../src/main/logging/transcripts-worker')
 const { FakeTranscriptsWorkerTransport } = await import('../../../src/main/logging/log-worker-transport')
+const { nextIndexClock } = await import('../../../src/shared/logs-retention')
 type Out = import('../../../src/main/logging/log-worker-transport').FromTranscriptsWorker
 type In = import('../../../src/main/logging/log-worker-transport').ToTranscriptsWorker
 
@@ -145,6 +155,7 @@ const append = (path: string, ...lines: string[]): void => {
 beforeEach(() => {
   fake.runs = []; fake.trs = []; fake.msgs = []; fake.next = 1
   fake.stepCalls = []; fake.reclaimCalls = []; fake.buildCalls = []; fake.buildBudgets = []
+  fake.clock = 'agrees'; fake.clockNotes = []; fake.nextClock = nextIndexClock
   fake.pruneCalls = []; fake.checkpoints = 0; fake.exportCutoffs = []; fake.storageNows = []
   fake.prune = () => ({ deleted: 0, deletedMessages: 0, more: false })
   fake.build = () => ({ state: 'done', runs: 0 })
@@ -757,6 +768,143 @@ describe('Keep for: the worker prunes in steps and never on a timer (LOGS40 PR 4
     expect(cutoffs[0]).toBe(first)
     expect(cutoffs.slice(1).every((c) => c === second)).toBe(true)
     expect(cutoffs.length).toBeGreaterThanOrEqual(3)
+  })
+
+  describe('a clock that has just jumped deletes nothing', () => {
+    const HOUR = 3_600_000
+    const HELD = /^\[retention\] nothing removed: /
+    /** One life of the worker at `now`: its start with the saved age as main sends it at ready, what it deleted and said, and what it is asked after. */
+    function life(now: number, o: { runs?: number; then?: (send: (m: In) => void) => void } = {}) {
+      vi.useFakeTimers()
+      vi.setSystemTime(now)
+      fake.pruneCalls = []
+      const { send, out, w } = boot({ dbPath: DB })
+      vi.advanceTimersByTime(1)
+      send({ type: 'retention', days: 30 })
+      vi.advanceTimersByTime(1)
+      const atStart = fake.pruneCalls.length
+      o.then?.(send)
+      vi.advanceTimersByTime(1)
+      const asked = fake.pruneCalls.length - atStart
+      if (o.runs) vi.advanceTimersByTime(o.runs)
+      const said = retentionLogs(out).filter((m) => HELD.test(m)).length
+      w.stop()
+      vi.useRealTimers()
+      return { start: atStart, asked, said }
+    }
+    const choose = (send: (m: In) => void) => send({ type: 'retention', days: 90, chosen: true } as In)
+    /** An index that was open at NOW and is under no wait. */
+    const settled = () => { fake.clock = { seen: NOW, heldAt: null, jumped: false } }
+
+    it('the first start, with no time kept, keeps it and deletes nothing; a start a day later does', () => {
+      fake.clock = null
+      expect(life(NOW)).toMatchObject({ start: 0, said: 1 })
+      expect((fake.clock as any).seen).toBeGreaterThanOrEqual(NOW)
+      expect(life(NOW + 2 * HOUR), 'the same day').toMatchObject({ start: 0, said: 1 })
+      expect(life(NOW + DAY + HOUR)).toMatchObject({ start: 1, said: 0 })
+    })
+
+    it('a clock that agrees deletes at each start, up to 7 days after the last time the index was open', () => {
+      settled()
+      for (const at of [HOUR, DAY, 8 * DAY, 8 * DAY + HOUR]) expect(life(NOW + at), String(at)).toMatchObject({ start: 1, said: 0 })
+    })
+
+    it('a jump forward: nothing is deleted then, nor by the next starts of that day', () => {
+      settled()
+      expect(life(NOW + 400 * DAY)).toMatchObject({ start: 0, said: 1 })
+      expect(life(NOW + 400 * DAY + HOUR)).toMatchObject({ start: 0, said: 1 })
+    })
+
+    it('a wrong clock put right: the way back is a jump too, and the right clock deletes a day after', () => {
+      settled()
+      expect(life(NOW + 400 * DAY).start).toBe(0)
+      expect(life(NOW + 5 * 60_000), 'put right minutes later').toMatchObject({ start: 0, said: 1 })
+      expect(life(NOW + 3 * HOUR).start).toBe(0)
+      expect(life(NOW + DAY + HOUR)).toMatchObject({ start: 1, said: 0 })
+      expect(fake.pruneCalls[0].cutoff).toBeGreaterThanOrEqual(NOW + DAY + HOUR - 30 * DAY)
+      expect(fake.pruneCalls[0].cutoff).toBeLessThan(NOW + DAY + HOUR - 30 * DAY + 1_000)
+    })
+
+    it('a jump backward deletes nothing, and a start a day later does', () => {
+      settled()
+      expect(life(NOW - HOUR)).toMatchObject({ start: 0, said: 1 })
+      expect(life(NOW + DAY)).toMatchObject({ start: 1 })
+    })
+
+    it('a month away costs one day: the first start back deletes nothing, the next day\'s does', () => {
+      settled()
+      expect(life(NOW + 30 * DAY)).toMatchObject({ start: 0, said: 1 })
+      expect(life(NOW + 31 * DAY)).toMatchObject({ start: 1, said: 0 })
+    })
+
+    it('starts 8, 14 or 30 days apart: every second one deletes, and so does a choice made at it', () => {
+      for (const days of [8, 14, 30]) {
+        settled()
+        for (let n = 1; n <= 6; n++) {
+          const deletes = n % 2 === 0 ? 1 : 0
+          expect(life(NOW + n * days * DAY, { then: choose }), `${days} days apart, start ${n}`).toMatchObject({ start: deletes, asked: deletes })
+        }
+      }
+    })
+
+    it('the same with the app left open for two days each time', () => {
+      settled()
+      for (let n = 1; n <= 6; n++) expect(life(NOW + n * 14 * DAY, { runs: 2 * DAY }).start, `start ${n}`).toBe(n % 2 === 0 ? 1 : 0)
+    })
+
+    it('a choice made a day after the jump, in an app that stayed open, deletes', () => {
+      settled()
+      let asked = 0
+      life(NOW + 14 * DAY, { runs: 0, then: (send) => {
+        vi.advanceTimersByTime(DAY)
+        fake.pruneCalls = []
+        choose(send)
+        vi.advanceTimersByTime(1)
+        asked = fake.pruneCalls.length
+      } })
+      expect(asked).toBe(1)
+    })
+
+    it('a clock a few minutes behind the last start is no jump: the start deletes, and so does a choice', () => {
+      settled()
+      expect(life(NOW - 9 * 60_000, { then: choose })).toMatchObject({ start: 1, asked: 1, said: 0 })
+    })
+
+    it('a choice just confirmed deletes at once, also on the first day, but waits as a start does after a jump', () => {
+      settled()
+      expect(life(NOW + HOUR, { then: choose })).toMatchObject({ start: 1, asked: 1, said: 0 })
+      fake.clock = null
+      expect(life(NOW, { then: choose }), 'no jump: there was nothing to compare with').toMatchObject({ start: 0, asked: 1 })
+      settled()
+      expect(life(NOW + 30 * DAY, { then: choose }), 'the clock has just jumped').toMatchObject({ start: 0, asked: 0, said: 2 })
+      expect(life(NOW + 31 * DAY, { then: choose })).toMatchObject({ start: 1, asked: 1 })
+    })
+
+    it('an app left open for weeks was not away: its worker vouches for that time, and the next start deletes', () => {
+      settled()
+      expect(life(NOW + HOUR, { runs: 20 * DAY }).start).toBe(1)
+      expect((fake.clock as any)).toMatchObject({ heldAt: null, jumped: false })
+      expect(life(NOW + 20 * DAY + 3 * HOUR)).toMatchObject({ start: 1, said: 0 })
+    })
+
+    it('with no age saved the time is kept all the same, and nothing is said', () => {
+      fake.clock = null
+      vi.useFakeTimers(); vi.setSystemTime(NOW)
+      const { out } = boot({ dbPath: DB })
+      vi.advanceTimersByTime(1)
+      expect((fake.clock as any)?.seen).toBe(NOW)
+      expect(retentionLogs(out)).toEqual([])
+    })
+
+    it('a time that cannot be kept deletes nothing', () => {
+      const { send, out } = bootBuilt()
+      fake.nextClock = () => { throw new Error('disk I/O error') }
+      fake.clock = null
+      send({ type: 'retention', days: 30 })
+      vi.advanceTimersByTime(1)
+      expect(fake.pruneCalls).toEqual([])
+      expect(retentionLogs(out)).toEqual(['[retention] stopped: disk I/O error'])
+    })
   })
 
   it('a word that is none of 1 year, 90 or 30 days prunes nothing', () => {

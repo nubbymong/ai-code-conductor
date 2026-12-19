@@ -802,9 +802,10 @@ describe('LogSupervisor: retention (LOGS40 PR 4)', () => {
     h.sup.start()
     h.current().emit({ type: 'ready' })
     h.sup.setRetention(90)
-    expect(words(h)).toEqual([{ type: 'retention', days: 90 }])
+    // `chosen`: the user's own choice, its question answered, and not the word a start gives.
+    expect(words(h)).toEqual([{ type: 'retention', days: 90, chosen: true }])
     h.sup.setRetention(null)
-    expect(words(h)).toEqual([{ type: 'retention', days: 90 }, { type: 'retention', days: null }])
+    expect(words(h)).toEqual([{ type: 'retention', days: 90, chosen: true }, { type: 'retention', days: null, chosen: true }])
   })
 
   it('while the worker is not listening it is kept, and sent once at ready, after what was buffered', () => {
@@ -828,12 +829,13 @@ describe('LogSupervisor: retention (LOGS40 PR 4)', () => {
     h.sup.setRetention(90)
     h.sup.setRetention(90)
     h.sup.setRetention(90)
-    expect(words(h)).toEqual([{ type: 'retention', days: 90 }])
+    const word = (days: number | null) => ({ type: 'retention', days, chosen: true })
+    expect(words(h)).toEqual([word(90)])
     h.sup.setRetention(30)
-    expect(words(h)).toEqual([{ type: 'retention', days: 90 }, { type: 'retention', days: 30 }])
+    expect(words(h)).toEqual([word(90), word(30)])
     h.sup.setRetention(null)
     h.sup.setRetention(null)
-    expect(words(h)).toEqual([{ type: 'retention', days: 90 }, { type: 'retention', days: 30 }, { type: 'retention', days: null }])
+    expect(words(h)).toEqual([word(90), word(30), word(null)])
   })
 
   it('an age said again while the worker is down is still sent once at ready, and not again by a later save', () => {

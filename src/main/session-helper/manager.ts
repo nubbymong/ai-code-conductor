@@ -426,6 +426,9 @@ export interface HelperHookDeps {
    *  `hooks`). Absent (Claude Code): kept only with its hook events through
    *  its holder, as before. */
   keptOnGateway?: true
+  /** The tab's hook events come through its holder from now on, before the
+   *  first of them (session-signals/hooks.ts beginHelperHooks). */
+  began?(appPtyId: string): void
   /** One hook event the tab's holder passed on (the session signals module). */
   event(appPtyId: string, e: HookEventFrame): void
   /** The tab's session through the helper is over: its hook events with it. */
@@ -2129,6 +2132,7 @@ export class SessionHelperManager implements MachinesSource {
     if (!deps) return undefined
     const appId = ctx.sessionId
     let on = takenOver
+    if (on) deps.began?.(appId)
     let lastSeq = after?.lastSeq() ?? 0
     // 2.1.3-beta.40 (CLIC40): whether the count of events taken is known. A
     // route that takes over a session the app did not run from its start
@@ -2244,6 +2248,7 @@ export class SessionHelperManager implements MachinesSource {
         if (!switched) return
         switched = null
         on = true
+        deps.began?.(appId)
         this.deps.log(`[session-helper] ${appId}: its hook events go through its holder, PreToolUse included`)
         // Its canvas decisions are attached once the attach that follows is
         // answered (attached, below), not here: the holder takes the inbox
@@ -2296,6 +2301,7 @@ export class SessionHelperManager implements MachinesSource {
     route.launched = () => {
       if (!given) return
       on = true
+      deps.began?.(appId)
       this.deps.log(`[session-helper] ${appId}: its hook events go through its holder, from its launch's environment`)
     }
     route.launchHooks = (conn, env) => {

@@ -8,9 +8,13 @@
  *   Conversation not found   [Pick one]
  *
  * Pick one is the tab's existing "Pick a conversation": a Restart that opens
- * the resume list. Raised on the start note's own giver (`start:<tab>`), so a
- * newer start note of the tab takes its place, and with the tab's run, so a
- * Restart of the tab resolves it.
+ * the resume list. It is not offered where main knows the list cannot start on
+ * this computer (the note's word, shared/resume-not-found.ts): its script is
+ * missing, or on Windows there is no node.exe to run it. There the press would
+ * only start another empty conversation, so the toast is the state alone and
+ * its hover gives the way out in one line. Raised on the
+ * start note's own giver (`start:<tab>`), so a newer start note of the tab
+ * takes its place, and with the tab's run, so a Restart of the tab resolves it.
  *
  * Only ever up while the new conversation is empty. A Restart of a Claude Code
  * tab takes the conversation the tab captured itself over the resume list, so
@@ -18,9 +22,10 @@
  * it and resume it again, and cut off a turn that runs. The toast therefore
  * goes when the tab's first prompt is sent (utils/promptSent.ts, the listener
  * the paste hints use). The listener ends with the toast (its own time, or
- * taken away), with the tab's run and with the tab. With no hook feed (the
- * hooks switch off) nothing hears the prompt and the toast keeps its few
- * seconds, as the paste hints do.
+ * taken away), with the tab's run and with the tab. With the hooks switch off
+ * (or the gateway down) the listener is registered but hears nothing, and the
+ * toast keeps its few seconds, as the paste hints do; the listener ends with
+ * the toast.
  */
 import { usePasteHintStore, type TabNotice, type TabNoticeInput } from '../stores/pasteHintStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
@@ -28,6 +33,7 @@ import { restartSessionNow } from '../hooks/useRestartSession'
 import { runHolds, tabRunStamp } from '../components/TabToast'
 import { whenPromptSent } from '../utils/promptSent'
 import { LAUNCH_NOTE_MS } from './tab-toast-words'
+import { RESUME_NOT_FOUND_NOTE, RESUME_NOT_FOUND_NO_LIST_NOTE, type ResumeNotFoundNote } from '../../shared/resume-not-found'
 
 /** The toast's words. */
 export const CONVERSATION_NOT_FOUND_WORDS = {
@@ -35,6 +41,8 @@ export const CONVERSATION_NOT_FOUND_WORDS = {
   action: 'Pick one',
   /** The hover: why the tab is on a new conversation. */
   why: 'Its transcript could not be found, so this tab started a new conversation',
+  /** The hover where the resume list cannot start (no action): the way out, in the words the Feature Guide gives for the same list. */
+  noListWhy: 'In the tab, type /resume to pick an earlier conversation',
 } as const
 
 /** The toast's giver: the tab's start notes (TerminalView startNoteOrigin). */
@@ -52,7 +60,7 @@ export interface ConversationNotFoundDeps {
   dismiss: (tabId: string, key: number) => void
   /** `onChange` is called at every change to the notices or the tabs; returns how to stop it. */
   watch: (onChange: () => void) => () => void
-  /** `sent` is called once when the tab's prompt is sent; returns how to end that, or null when nothing can hear it. */
+  /** `sent` is called once when the tab's prompt is sent; returns how to end that, or null when the window has no hook feed at all. */
   onPrompt: (tabId: string, sent: () => void) => (() => void) | null
 }
 
@@ -76,27 +84,35 @@ export function appConversationNotFoundDeps(): ConversationNotFoundDeps {
   }
 }
 
-/** Tab `tabId`'s toast: its conversation was not found. Nothing for a tab that is gone. */
-export function sayConversationNotFound(tabId: string, deps: ConversationNotFoundDeps = appConversationNotFoundDeps()): void {
+/**
+ * Tab `tabId`'s toast: its conversation was not found. `note` is main's word
+ * for whether the resume list can start on this computer: with Pick one where
+ * it can, the state alone (and the way out as its hover) where it cannot.
+ * Nothing for a tab that is gone.
+ */
+export function sayConversationNotFound(tabId: string, note: ResumeNotFoundNote = RESUME_NOT_FOUND_NOTE, deps: ConversationNotFoundDeps = appConversationNotFoundDeps()): void {
   const tab = deps.getSession(tabId)
   if (!tab) return
   const run = tabRunStamp(tab)
+  const listCanStart = note !== RESUME_NOT_FOUND_NO_LIST_NOTE
   deps.notify(tabId, {
     text: CONVERSATION_NOT_FOUND_WORDS.state,
-    title: CONVERSATION_NOT_FOUND_WORDS.why,
+    title: listCanStart ? CONVERSATION_NOT_FOUND_WORDS.why : CONVERSATION_NOT_FOUND_WORDS.noListWhy,
     tone: 'info',
     ms: LAUNCH_NOTE_MS,
     origin: notFoundOrigin(tabId),
     run,
     queue: true,
     untilSeen: true,
-    action: {
-      label: CONVERSATION_NOT_FOUND_WORDS.action,
-      run: () => {
-        const now = deps.getSession(tabId)
-        if (now) deps.pick(now)
+    ...(listCanStart ? {
+      action: {
+        label: CONVERSATION_NOT_FOUND_WORDS.action,
+        run: () => {
+          const now = deps.getSession(tabId)
+          if (now) deps.pick(now)
+        },
       },
-    },
+    } : {}),
   })
   if (deps.up(tabId).length > 0) takeAwayWhenPromptSent(tabId, run, deps)
 }

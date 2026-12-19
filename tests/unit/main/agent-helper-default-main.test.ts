@@ -58,7 +58,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   switchMcpConfigToHelper: () => 'switched',
 }))
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ switchHooksToHelper: () => 'switched' }))
-vi.mock('../../../src/main/session-signals/hooks', () => ({ helperHookEvent: () => {}, endHelperHooks: () => {}, helperHooksTaken: () => true }))
+vi.mock('../../../src/main/session-signals/hooks', () => ({ helperHookEvent: () => {}, beginHelperHooks: () => {}, endHelperHooks: () => {}, helperHooksTaken: () => true }))
 vi.mock('../../../src/main/session-helper/install', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/session-helper/install')>()),
   helperRootDir: () => 'C:\\user\\helper',

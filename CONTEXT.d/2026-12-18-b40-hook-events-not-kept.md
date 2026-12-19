@@ -14,7 +14,9 @@ word, no look, no timer, no toast.
 In their place, one set (`heard`, `session-signals/hooks.ts`): the sessions an event was
 heard from in this run. Set where a ring was fed (the gateway's subscriber, only while the
 gateway still holds the session's token, so an event of a run that is over sets nothing; the
-helper path), cleared where a ring was: the run's end (the gateway's or the proxy's
+helper path, by the same rule: only from `beginHelperHooks`, said where a session's events are
+switched to its holder, taken over or connected on its machine, to `endHelperHooks`, which a
+tab that lets go of a kept session on another machine now says too), cleared where a ring was: the run's end (the gateway's or the proxy's
 `unregisterSession` of a token it held, through `setSessionEndedSink`, also across the
 fall-back; `endHelperHooks`) and the hooks switch going off (`dropHeardHooks`, for the
 in-process gateway, the proxy with its hooks process and the proxy after its fall-back). One

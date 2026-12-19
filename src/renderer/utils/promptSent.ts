@@ -13,8 +13,10 @@
 /**
  * `onSent` is called once, when session `sessionId`'s prompt is sent, and the
  * watch ends. Returns how to end it earlier (safe to call again), or null when
- * nothing can hear the prompt (no hook feed: the hooks switch is off), in which
- * case `onSent` is never called.
+ * the preload has no hook feed at all (`hooks.onEvent` is not a function), in
+ * which case `onSent` is never called. With the hooks switch off the feed is
+ * still there and a listener is registered, but nothing is sent on it: the
+ * listener hears nothing and ends only when the caller ends it.
  */
 export function whenPromptSent(sessionId: string, onSent: () => void): (() => void) | null {
   const hooks = window.electronAPI?.hooks

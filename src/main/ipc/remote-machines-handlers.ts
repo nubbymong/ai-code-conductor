@@ -21,7 +21,7 @@ import { sshProgram } from '../ssh-program'
 import { instanceRecordPath } from '../session-helper/install'
 import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../conductor-mcp-server'
 import { conductorToolsMasterOn } from '../conductor-tools-switch'
-import { endHelperHooks, helperHookEvent } from '../session-signals/hooks'
+import { beginHelperHooks, endHelperHooks, helperHookEvent } from '../session-signals/hooks'
 import { dispatchHelperStatus, endHelperAccount, noteHelperStart, setHelperAccount } from '../session-signals/helper-status'
 import { setRemoteHelperDeps, setRemoteMachinesUnavailable, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
@@ -84,6 +84,8 @@ import { keptFileIo } from '../kept-file-io'
 const remoteSignals: RemoteSignalDeps = {
   toolsServed: () => conductorToolsMasterOn() && getConductorMcpPort() > 0,
   status: (appPtyId, line) => dispatchHelperStatus(appPtyId, line),
+  began: (appPtyId) => beginHelperHooks(appPtyId),
+  letGo: (appPtyId) => endHelperHooks(appPtyId),
   event: (appPtyId, e) => helperHookEvent(appPtyId, e, { remote: true }),
   serve: (appPtyId, provider, link) => {
     // The record a credential would make, with none made or handed out: the

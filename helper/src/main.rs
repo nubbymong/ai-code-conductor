@@ -250,7 +250,13 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = match args.first() {
         Some(c) => c.as_str(),
-        None => return usage("no command"),
+        // Not 2: a CLI that starts this program as a hook and drops its
+        // arguments lands here, and 2 is the status that refuses a tool call.
+        // Its events are lost, and its tools run.
+        None => {
+            let _ = usage("no command");
+            return ExitCode::from(1);
+        }
     };
     let rest = &args[1..];
     match command {

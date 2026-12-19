@@ -52,8 +52,8 @@ afterEach(() => {
 describe('parseClaudeCliVersion', () => {
   it('reads the version out of the CLI banner', () => {
     expect(parseClaudeCliVersion('2.1.278 (Claude Code)')).toBe('2.1.278')
-    expect(parseClaudeCliVersion('claude 2.1.0')).toBe('2.1.0')
-    expect(parseClaudeCliVersion('2.1.0-beta.1')).toBe('2.1.0-beta.1')
+    expect(parseClaudeCliVersion('2.1.0-beta.1 (Claude Code)')).toBe('2.1.0-beta.1')
+    // Every other line: claude-cli-version-parse.test.ts.
   })
 
   it('answers null rather than guessing when there is no version in the output', () => {
@@ -514,7 +514,7 @@ describe.runIf(process.platform === 'win32')('probeClaudeCliVersion on Windows',
     const dir = pathMod.join(root, folder)
     const cliDir = pathMod.join(dir, 'node_modules', '@anthropic-ai', 'claude-code')
     fsMod.mkdirSync(cliDir, { recursive: true })
-    fsMod.writeFileSync(pathMod.join(cliDir, 'cli.js'), 'console.log("2.1.280 (Claude Code) args=" + JSON.stringify(process.argv.slice(2)))\n')
+    fsMod.writeFileSync(pathMod.join(cliDir, 'cli.js'), 'console.log("2.1.280 (Claude Code)\\nargs=" + JSON.stringify(process.argv.slice(2)))\n')
     // A `node` planted beside the shim: it must NOT be the one that runs.
     fsMod.writeFileSync(pathMod.join(dir, 'node.bat'), '@echo PLANTED_NODE_RAN\r\n')
     const shim = pathMod.join(dir, 'claude.cmd')

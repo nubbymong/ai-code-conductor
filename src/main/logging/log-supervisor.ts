@@ -390,11 +390,12 @@ export class LogSupervisor {
     if (days === this.retention) return
     this.retention = days
     if (this.sup.isShuttingDown() || !this.isListening()) return
-    this.postRetention(days)
+    this.postRetention(days, true)
   }
 
-  private postRetention(days: number | null): void {
-    try { this.worker?.transport.post({ type: 'retention', days }) } catch { /* worker gone */ }
+  /** `chosen`: the user just chose it; the word of a worker's start is not. */
+  private postRetention(days: number | null, chosen = false): void {
+    try { this.worker?.transport.post({ type: 'retention', days, ...(chosen ? { chosen } : {}) }) } catch { /* worker gone */ }
   }
 
   /** Subscribe to the worker's new-messages fan-out. Returns an unsubscribe. */

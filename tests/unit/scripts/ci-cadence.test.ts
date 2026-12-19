@@ -33,6 +33,11 @@ const release = load('.github/workflows/release.yml')
  *  them would leave every PR waiting on a check that never reports. */
 const REQUIRED_CHECKS = ['Test (windows-2025)', 'Test (macos-latest)']
 
+/** The events that start the macOS and Linux Test jobs, and Test (windows-2025) with them: a push to main, and a pull request
+ *  labelled ci-run (not for another label change or a text edit). Held as text so a change to it is seen: the Windows jobs
+ *  carry the same condition as their own copy, and the parts add a dispatch of their own to it (windows_tests). */
+const PUSH_AND_PR_IF = "github.event_name == 'push' || (contains(github.event.pull_request.labels.*.name, 'ci-run') && github.event.action != 'unlabeled' && (github.event.action != 'labeled' || github.event.label.name == 'ci-run') && (github.event.action != 'edited' || github.event.changes.base.ref.from != ''))"
+
 // ── The events ──────────────────────────────────────────────────────
 /** `base` is the PR's base branch now; `changes` is what an `edited` event
  *  says changed (GitHub sends `changes.base.ref.from` only when the base did). */
@@ -626,11 +631,11 @@ describe('ci.yml: Windows runs in parts side by side, and Test (windows-2025) pa
     // Not !cancelled(): in a run cancelled as a whole that does not start the
     // job, which can then report skipped, and skipped counts as passed. With
     // always() it starts there too and fails (run 43784523959).
-    expect(norm(winTest.if)).toBe(`always() && (${norm(test.if)})`)
+    expect(norm(winTest.if)).toBe(`always() && (${PUSH_AND_PR_IF})`)
     expect(String(winTest.if)).not.toMatch(/cancelled\(\)|success\(\)|failure\(\)/)
     // The Windows parts and build also start on a dispatch asking for them (windows_tests, 2.1.3-beta.30, plan L10.7);
     // the required check does not, and a dispatch is never reused by a release (reuse-green-ci.mjs REUSE_EVENTS).
-    for (const id of ['test-windows-part', 'test-windows-build']) expect(norm(ci.jobs[id].if), id).toBe(`${norm(test.if)} || (github.event_name == 'workflow_dispatch' && inputs.windows_tests)`)
+    for (const id of ['test-windows-part', 'test-windows-build']) expect(norm(ci.jobs[id].if), id).toBe(`${PUSH_AND_PR_IF} || (github.event_name == 'workflow_dispatch' && inputs.windows_tests)`)
     const asking = (inputs: Record<string, unknown>): GhaContext => ({ ...dispatch(), inputs: { ...(dispatch().inputs as Record<string, unknown>), ...inputs } })
     for (const id of ['test-windows-part', 'test-windows-build']) {
       expect(evalIf(ci.jobs[id].if, asking({ windows_tests: true })), `${id}: a dispatch asking for the Windows tests`).toBe(true)
@@ -672,6 +677,71 @@ describe('ci.yml: Windows runs in parts side by side, and Test (windows-2025) pa
     expect(decide({ 'test-windows-part': need('success', 'false'), 'test-windows-build': need('success') }).code).toBe(1)
     expect(decide({ 'test-windows-part': need('success') }).code).toBe(1)
     expect(decide({ 'test-windows-part': need('success'), 'test-windows-build': need('success'), other: need('success') }).code).toBe(1)
+  })
+})
+
+describe('ci.yml: a dispatch can run the macOS and Linux Test jobs (posix_tests), and only them', () => {
+  const test = ci.jobs.test
+  const norm = (s: unknown) => String(s).replace(/\s+/g, ' ').trim()
+  const asking = (inputs: Record<string, unknown>): GhaContext => ({ ...dispatch(), inputs: { ...(dispatch().inputs as Record<string, unknown>), ...inputs } })
+  const input = (ci.on.workflow_dispatch.inputs as Record<string, { type?: string; required?: boolean; default?: unknown; description?: string }>).posix_tests
+
+  it('the input exists: a boolean that is off by default, with a description in the style of windows_tests', () => {
+    expect(input, 'ci.yml has no posix_tests dispatch input').toBeDefined()
+    expect(input).toMatchObject({ type: 'boolean', required: false, default: false })
+    expect(String(input?.description)).toMatch(/^Run the macOS and Linux Test jobs /)
+    expect(String(input?.description)).toContain('as a ci-run pull request does')
+    // Its Windows twin is named for what it does not do.
+    expect(String(input?.description)).toContain('windows_tests')
+  })
+
+  it('a dispatch that sets it starts the macOS and Linux Test jobs; one without it does not', () => {
+    expect(evalIf(test.if, asking({ posix_tests: true }))).toBe(true)
+    expect(evalIf(test.if, asking({ posix_tests: false }))).toBe(false)
+    expect(evalIf(test.if, dispatch())).toBe(false)
+    // Another input never starts them, whatever it is set to.
+    for (const name of Object.keys(ci.on.workflow_dispatch.inputs).filter((n) => n !== 'posix_tests')) {
+      const value = (ci.on.workflow_dispatch.inputs as Record<string, { type?: string }>)[name].type === 'boolean' ? true : 'set'
+      expect(evalIf(test.if, asking({ [name]: value })), `a dispatch that sets ${name}`).toBe(false)
+    }
+    // The test matrix is the two POSIX runners the input names.
+    expect(test.strategy?.matrix.os).toEqual(['macos-latest', 'ubuntu-latest'])
+  })
+
+  it('its push and pull request conditions stay exactly as they were, and the input is one more way in', () => {
+    expect(norm(test.if)).toBe(`${PUSH_AND_PR_IF} || (github.event_name == 'workflow_dispatch' && inputs.posix_tests)`)
+    // Evaluated: a push runs, a pull request runs with ci-run on a code event, and neither runs without its reason.
+    expect(evalIf(test.if, push())).toBe(true)
+    expect(evalIf(test.if, pr('synchronize', { labels: ['ci-run'] }))).toBe(true)
+    expect(evalIf(test.if, pr('synchronize'))).toBe(false)
+    expect(evalIf(test.if, pr('labeled', { labels: ['ci-run', 'in-beta'], label: 'in-beta' }))).toBe(false)
+    expect(evalIf(test.if, retargeted('beta', { labels: ['ci-run'], base: 'main' }))).toBe(true)
+  })
+
+  it('no other job reads it: of every job, the Test job alone changes with it, and no step or output of the others names it', () => {
+    for (const [id, job] of Object.entries(ci.jobs)) {
+      if (id === 'test') continue
+      expect(JSON.stringify(job), `${id} names posix_tests`).not.toContain('posix_tests')
+    }
+    // The Test job reads it in its condition and nowhere else.
+    const { if: _if, ...rest } = test
+    expect(JSON.stringify(rest)).not.toContain('posix_tests')
+    // And nothing waits on the Test job or reads its result: Test (windows-2025) waits for the Windows jobs, which a dispatch with
+    // this input alone leaves out.
+    for (const [id, job] of Object.entries(ci.jobs)) expect(([] as unknown[]).concat(job.needs ?? []), `${id} needs test`).not.toContain('test')
+    expect(evalIf(ci.jobs['test-windows'].if, asking({ posix_tests: true }))).toBe(false)
+    for (const id of ['test-windows-part', 'test-windows-build']) expect(evalIf(ci.jobs[id].if, asking({ posix_tests: true })), id).toBe(false)
+  })
+
+  it('on a dispatch the suite really runs: the scope step is the one that answers true for it, and every later step reads that answer', () => {
+    const scope = test.steps.find((s) => s.id === 'scope')!
+    expect(scope.run).toBe('node scripts/ci/change-scope.mjs')
+    expect(scope.env).toBeUndefined()
+    expect(scope.if).toBeUndefined()
+    // The step's own answer for a dispatch is change-scope.test.ts; here every other step is held to it.
+    for (const s of test.steps.filter((x) => x !== scope && !x.uses?.startsWith('actions/checkout'))) {
+      expect(String(s.if), `${s.name ?? s.uses}`).toContain("steps.scope.outputs.suite != 'false'")
+    }
   })
 })
 

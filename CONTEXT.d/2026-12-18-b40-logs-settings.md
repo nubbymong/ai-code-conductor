@@ -20,13 +20,25 @@ the changelog. The decision is ADR-063 (Keep for deletes index rows in steps, in
   `built` notice (a build or a Keep for ended). Never at start, never on a timer. The count the dialog names is
   read again at the moment of the choice.
 - **Keep for** (a shorter choice): dialog with the count, Export first, Delete, Cancel; a longer choice or Forever
-  saves at once; a shorter one ALWAYS asks (the count can read "0 conversations"), and Keep for is off until the
+  saves at once; after an export that left some out the dialog says how many were not exported and Delete reads
+  Delete anyway; a shorter one ALWAYS asks (the count can read "0 conversations"), and Keep for is off until the
   counts are known (see the review round). Export first is the
   existing Export all with `olderThanDays` (the same rule as the count and the delete: shown on the page, last
   time before the cutoff, not live). The delete is `pruneOlderThan` in the worker: four conversations a step,
   `setImmediate` between steps, cutoff fixed at the start of the chain, waits for the conversation build, one
   checkpoint, one log line, one health beat and the `built` notice at the end; started by the `retention`
-  message at the worker's start and at each save (`applyLogRetention`, called from `onSettingsSaved`). No timer.
+  message at the worker's start and at each change (`applyLogRetention`, called from `onSettingsSaved`). No timer.
+- **Keep for and the clock.** The index keeps the last time it was open (its `meta` row `clock`, `TranscriptsDb.indexClock`;
+  the rule is `nextIndexClock` and `keepMayDelete` in `shared/logs-retention.ts`). A start whose clock is more than 10
+  minutes before that time, or more than 7 days after it, deletes nothing, says one log line and begins a wait. A start at
+  least a day after the wait began, at most 60 days after the last start and not more than 10 minutes before it, deletes as
+  usual and ends it; any other gap begins the wait again. Only a start ends a wait, however long the app stays open after
+  the jump; a choice made in Settings at least a day after it deletes all the same. So a month away costs one start, an app opened every 8 to 60 days
+  deletes at every second start, one opened less often than that never does, and a clock that was wrong for a while costs no
+  conversation. The first start with no time kept waits the same way. A choice just made (`retention` with `chosen`) deletes at once, also on
+  that first day, but not while it waits for a jump. The worker counts the time it ran itself (`performance.now`) as open
+  and keeps the time at its start, at its stop, at each delete and at most once an hour while it is at work, with no timer of
+  its own. Nothing is said on screen.
 - **Reclaim space**: `reclaimSpace(hasRoom)` runs in any state (the `idle` result is gone); never when the drive
   has not the room (statfs in the worker) and says so with the room it needs; answers the size before and after.
   The reclaim query has its own 10 minute bound in the supervisor (the usual query bound is 15 seconds).
@@ -116,7 +128,7 @@ surfaces (ebe165537).
   read is a red Unavailable with Logging off too.
 - **Words.** One status place (`role="status"`) always on the page says Reclaiming, then Freed X (the size before
   and after is not said twice) or Not enough room, needs X / Failed in the danger colour; the dialog says the age
-  once (its title) and the count once ("412 conversations older"); Export first's Failed is in the danger colour
+  once (its title) and the count once ("412 conversations older"); what Export first left out ("3 saved, 2 not exported") is in the danger colour
   (`isBadWord`, exported from `useConversationActions`); buttons do not wrap their words; the link to the group
   puts focus on the Logging switch. "Index subagents off applies to conversations started after" is now "sessions
   started after" (a run keeps what it began with, even when a new tab resumes its conversation), on every surface.

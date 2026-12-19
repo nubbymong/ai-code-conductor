@@ -3850,6 +3850,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.letGo = 'done'
     if (this.untilEnded && !this.driver.endAsked && inner.release()) {
       this.o.log(`[remote-helper] ${this.sid}: let go of; its session runs on until it is ended`)
+      try { this.o.signals?.letGo?.(this.o.appPtyId) } catch { /* the app's own */ }
     }
     inner.kill(signal)
   }

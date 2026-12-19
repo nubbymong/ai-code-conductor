@@ -43,6 +43,24 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
     ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// A CLI that starts the hook's program and drops its arguments gets 1, never
+/// 2: 2 refuses a tool call, 1 only loses the event. Nothing on standard
+/// output, so nothing is read as a hook's answer.
+#[test]
+fn started_with_no_argument_it_ends_with_1_not_2() {
+    let _one = one_at_a_time();
+    let out = Command::new(HELPER)
+        .env_remove("AICC_ASKPASS_TOKEN")
+        .env_remove("AICC_SUDO_TOKEN")
+        .stdin(Stdio::null())
+        .output()
+        .expect("the helper starts");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{err}");
+    assert!(out.stdout.is_empty());
+    assert!(err.starts_with("aicc-helper: no command"), "{err}");
+}
+
 /// A new, empty folder of this test, 0700 whatever the umask on macOS and
 /// Linux (a crate's tests share one process and its umask), removed when
 /// dropped.

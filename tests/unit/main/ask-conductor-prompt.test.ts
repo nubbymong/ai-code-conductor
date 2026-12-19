@@ -19,12 +19,13 @@
  * embedded `"`, and CommandLineToArgvW in the child re-splits the result. So a
  * question containing a quote became several arguments, one of which could be a
  * flag. askPromptEnvValue is the control for that, and these tests pin its rule:
- * on Windows the value carries no `"` and always ends in a space.
+ * on Windows the value carries no `"` and no `%`, and always ends in a space.
  */
 import { describe, it, expect } from 'vitest'
-import { LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand } from '../../../src/main/spawn-claude-command'
-import { askPromptEnvValue, askPromptRef, secretRef } from '../../../src/main/terminal-launch-line'
+import { AGENTS_LAUNCHER_ROOM, LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand, openingTextRoom } from '../../../src/main/spawn-claude-command'
+import { CMD_EXE_LINE_LIMIT, OPENING_TEXT_MIN, askPromptEnvValue, askPromptRef, fitOpeningText, secretRef } from '../../../src/main/terminal-launch-line'
 import { buildClaudeLocalSpawn } from '../../../src/main/providers/claude/spawn'
+import { sessionNameForWindowsShell } from '../../../src/shared/session-name'
 
 const BASE = {
   cwd: 'C:/work',
@@ -205,6 +206,37 @@ describe('askPromptEnvValue — the value the reference expands to', () => {
     expect(value).toContain('--dangerously-skip-permissions')
   })
 
+  it('holds no percent sign on Windows: each goes as U+FF05, as a session name\'s does', () => {
+    for (const q of ['100% of it', 'what is %PATH%?', '%', 'a %% b', '%USERNAME% and %TEMP%']) {
+      const value = askPromptEnvValue(q, true)
+      expectWindowsSafe(value)
+      expect(value).not.toContain('%')
+      // Every other character is as it was written.
+      expect(value.replace(/\uff05/g, '%')).toBe(`${q} `)
+      expect(value).toBe(`${sessionNameForWindowsShell(q)} `)
+    }
+  })
+
+  it('leaves a percent sign as it is on macOS and Linux', () => {
+    for (const q of ['100% of it', 'what is %PATH%?', 'a %% b']) expect(askPromptEnvValue(q, false)).toBe(q)
+  })
+
+  it('an exclamation mark goes as U+FF01 on Windows, unless Claude Code is known to be an .exe', () => {
+    for (const q of ['It works!', 'what is !NAME! for?', '!', 'a !! b 5%']) {
+      const full = `${q.replace(/!/g, '\uff01').replace(/%/g, '\uff05')} `
+      for (const program of ['C:\\npm\\claude.cmd', 'C:\\npm\\claude.bat', 'C:\\npm\\claude.ps1', 'claude', 'node', '', undefined]) {
+        const value = askPromptEnvValue(q, true, program)
+        expectWindowsSafe(value)
+        expect(value, String(program)).toBe(full)
+        expect(value).toBe(`${sessionNameForWindowsShell(q)} `)
+      }
+      for (const program of ['C:\\bin\\claude.exe', 'C:\\bin\\CLAUDE.EXE']) {
+        expect(askPromptEnvValue(q, true, program), program).toBe(`${q.replace(/%/g, '\uff05')} `)
+      }
+      for (const program of ['/usr/local/bin/claude', 'claude', undefined]) expect(askPromptEnvValue(q, false, program)).toBe(q)
+    }
+  })
+
   it('never ends in a backslash on Windows (it would escape the closing quote)', () => {
     // `path is C:\temp\` came back from the child as `path is C:\temp"`.
     expectWindowsSafe(askPromptEnvValue('path is C:\\temp\\', true))
@@ -263,6 +295,52 @@ describe('askPromptEnvValue — the value the reference expands to', () => {
       expect(cmd).not.toContain('CCC_ASK_PROMPT')
       expect(cmd).not.toContain(' -- ')
     }
+  })
+})
+
+describe('the opening text on a line cmd.exe reads: cut to the room the rest leaves', () => {
+  const words = (n: number): string => askPromptEnvValue('carry on from here '.repeat(Math.ceil(n / 19)).slice(0, n), true)
+
+  it('a text that fits goes whole, whatever room is left', () => {
+    for (const [text, room] of [[words(8000), 8001], [words(50), 60]] as const) expect(fitOpeningText(text, room)).toBe(text)
+  })
+
+  it('one that does not is cut at a word and ends in an ellipsis and the space the value always ends with', () => {
+    const text = words(8000)
+    for (const room of [OPENING_TEXT_MIN, 501, 502, 503, 7000]) {
+      const cut = fitOpeningText(text, room)!
+      expect(cut.length, String(room)).toBeLessThanOrEqual(room)
+      expect(cut.length, String(room)).toBeGreaterThan(room - 12)
+      expect(cut.endsWith('… ')).toBe(true)
+      const kept = cut.slice(0, -2)
+      expect(text.startsWith(kept)).toBe(true)
+      expect(text[kept.length], `a word's end at ${room}`).toBe(' ')
+      expect(kept).not.toMatch(/\s$/)
+    }
+  })
+
+  it('a run with no space near is cut itself, never between the two halves of a pair', () => {
+    for (const room of [400, 401]) {
+      const cut = fitOpeningText(`see ${'\u{1f600}'.repeat(1000)} `, room)!
+      expect(cut.length).toBeGreaterThan(room - 4)
+      expect(cut.length).toBeLessThanOrEqual(room)
+      expect(cut.isWellFormed()).toBe(true)
+    }
+  })
+
+  it('no text at all where under 200 characters are left for one that does not fit', () => {
+    expect(OPENING_TEXT_MIN).toBe(200)
+    for (const room of [199, 0, -50]) expect(fitOpeningText(words(8000), room)).toBeNull()
+  })
+
+  it('the room is what the whole line has left: the launcher, the options, the templates, the name and the reserve counted', () => {
+    const opts = { ...BASE, platform: 'win32' as const, claudeBin: 'C:\\Tools\\npm\\claude.cmd', extraFlags: " --settings 'C:/app data/settings.json'", askPrompt: true }
+    const run = `& 'C:\\Tools\\npm\\claude.cmd' --settings 'C:/app data/settings.json' -- `
+    const bare = CMD_EXE_LINE_LIMIT - run.length - AGENTS_LAUNCHER_ROOM - opts.claudeBin.length
+    expect(openingTextRoom(opts)).toBe(bare)
+    expect(openingTextRoom({ ...opts, nameFromEnv: true, nameValueLength: 40 })).toBe(bare - ' --name '.length - 40)
+    expect(openingTextRoom({ ...opts, agentsFlag: '', agentsFromEnv: true, agentsValueLength: 900 })).toBe(bare - ' --agents '.length - 900)
+    expect(openingTextRoom({ ...opts, userArgs: '--verbose' })).toBeLessThan(bare - '--verbose'.length)
   })
 })
 

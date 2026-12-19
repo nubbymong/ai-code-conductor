@@ -223,7 +223,7 @@ const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/
 const { ptyDataChannel } = await import('../../../src/shared/ipc-channels')
 const { setRemoteHelperDeps, remoteTabStoresForTest } = await import('../../../src/main/remote-helper')
 const { remoteSessionId, remoteEndingForTest } = await import('../../../src/main/remote-helper/session')
-const { hookSignalStoresForTest, helperHookEvent, endHelperHooks, startHookSignals } = await import('../../../src/main/session-signals/hooks')
+const { hookSignalStoresForTest, helperHookEvent, beginHelperHooks, endHelperHooks, startHookSignals } = await import('../../../src/main/session-signals/hooks')
 const { setGateway } = await import('../../../src/main/hooks')
 const { identityStoresForTest, noteRemoteSessionProfile } = await import('../../../src/main/claude-account-identity')
 const { remoteReviewTarget } = await import('../../../src/main/remote-helper/review-sessions')
@@ -298,7 +298,7 @@ const REMOTE: Fam = {
     // How the helper holds it: T1's forgetRemoteHelperTab only (a close or a Restart, never a sweep), or the next start.
     heldAs: 't1',
     // Until the helper session's process ends; and the hook feed, which the holder's end lets go (signals.ended).
-    sessionEndings: 'gone', 'hooks heard': 'gone', 'hooks helperLostLogged': 'gone',
+    sessionEndings: 'gone', 'hooks heard': 'gone', 'hooks helperRuns': 'gone',
     // The tab's: forgetRemoteHelperTab, a close only.
     signInTabs: 'close', freshAsked: 'close', programRestarts: 'close', statusModels: 'close', promptsSeen: 'close',
     lastPath: 'close', restoredTabs: 'close', keptOn: 'close', keptShown: 'close', clockShown: 'close', conversations: 'close',
@@ -593,7 +593,7 @@ function plugInRemote(o: { watchdog?: boolean } = {}): void {
     systemPrefersDark: () => true,
     log: () => {},
     // The app's wiring of the hook feed (ipc/remote-machines-handlers.ts): events heard as the tab's, its end at the holder's.
-    signals: { toolsServed: () => true, status: () => {}, event: (id: string, e: unknown) => { helperHookEvent(id, e as never, { remote: true }) }, serve: () => false, ended: (id: string) => { endHelperHooks(id) } } as never,
+    signals: { toolsServed: () => true, status: () => {}, began: (id: string) => { beginHelperHooks(id) }, letGo: (id: string) => { endHelperHooks(id) }, event: (id: string, e: unknown) => { helperHookEvent(id, e as never, { remote: true }) }, serve: () => false, ended: (id: string) => { endHelperHooks(id) } } as never,
     // The app's Watchdog side for a helper tab (watchdog/remote-helper-tab.ts), for the late-latch rows only.
     ...(o.watchdog ? { watchdog: remoteHelperWatchdog } : {}),
   })
@@ -644,7 +644,7 @@ function remoteKinds(): Kind[] {
   const kind = (name: string, extra: Record<string, unknown>, o: Seeds): Kind => ({
     name, fam: REMOTE, family: 'remote',
     holds: ['ptySessions', 'livePtySessions', 'sessionMeta', 'remote openTabs', 'remote startedThroughHelper', 'remote lastPath', 'remote restoredTabs',
-      ...(o.hooks ? ['remote hooks heard', 'remote hooks helperLostLogged', 'remote promptsSeen', 'remote identity remoteProfileBySession', 'remote review target'] : []),
+      ...(o.hooks ? ['remote hooks heard', 'remote hooks helperRuns', 'remote promptsSeen', 'remote identity remoteProfileBySession', 'remote review target'] : []),
       ...(o.conversation ? ['remote conversations', 'remote statusModels'] : []),
       ...(o.fresh ? ['remote freshAsked'] : [])],
     options: () => ({ ssh: SSH_TAB, cols: 100, rows: 30, ...extra }),

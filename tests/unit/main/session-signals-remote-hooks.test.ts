@@ -20,7 +20,7 @@ const { HooksGateway } = await import('../../../src/main/hooks/hooks-gateway')
 const { setGateway } = await import('../../../src/main/hooks/index')
 const { logWarn } = await import('../../../src/main/debug-logger')
 const signals = await import('../../../src/main/session-signals/hooks')
-const { startSessionSignals, onHookEvent, helperHookEvent, hooksHeard, endHelperHooks } = await import('../../../src/main/session-signals')
+const { startSessionSignals, onHookEvent, helperHookEvent, hooksHeard, beginHelperHooks, endHelperHooks } = await import('../../../src/main/session-signals')
 const { RemoteDriver, remoteSessionId } = await import('../../../src/main/remote-helper/session')
 type RemoteSignalDeps = import('../../../src/main/remote-helper').RemoteSignalDeps
 type RemoteMachineRecord = import('../../../src/main/remote-helper/machines').RemoteMachineRecord
@@ -47,6 +47,7 @@ afterEach(() => { vi.restoreAllMocks() })
 
 describe('a remote tab\'s hook event (helperHookEvent, remote)', () => {
   it('reaches the consumers and the feed for the tab, its transcript path in the payload as text, and never the transcript binder', () => {
+    beginHelperHooks(TAB)
     helperHookEvent(TAB, { kind: 'SessionStart', payload: { hook_event_name: 'SessionStart', session_id: 's1', transcript_path: REMOTE_TRANSCRIPT, source: 'startup' } }, { remote: true })
     helperHookEvent(TAB, { kind: 'Notification', payload: { hook_event_name: 'Notification', session_id: 's1', transcript_path: REMOTE_TRANSCRIPT, message: 'Claude needs your permission to use Bash', notification_type: 'permission_prompt' } }, { remote: true })
     expect(routed).toEqual([])
@@ -82,6 +83,7 @@ describe('a remote tab\'s run ends its hook state (RemoteDriver.ending)', () => 
   const deps: RemoteSignalDeps = {
     toolsServed: () => false,
     status: () => {},
+    began: (id) => beginHelperHooks(id),
     event: (id, e) => helperHookEvent(id, e, { remote: true }),
     serve: () => false,
     ended: (id) => endHelperHooks(id),
@@ -92,6 +94,7 @@ describe('a remote tab\'s run ends its hook state (RemoteDriver.ending)', () => 
   it('after its end a Restart is not heard before its own first event, and its lost-event notice fires again', async () => {
     const lostBefore = lostWarned()
     // Run 1: an event after two the holder lost, then more.
+    deps.began?.(ID)
     deps.event(ID, stop(1, 2))
     for (let i = 0; i < 50; i++) deps.event(ID, { seq: i + 2, kind: 'Notification', payload: { hook_event_name: 'Notification', session_id: 'run', message: `one ${i}` } })
     expect(lostWarned() - lostBefore).toBe(1)
@@ -105,6 +108,7 @@ describe('a remote tab\'s run ends its hook state (RemoteDriver.ending)', () => 
 
     // Run 2, a Restart (the same tab id): not heard until its own event, and its notice again.
     expect(hooksHeard(ID)).toBe(false)
+    deps.began?.(ID)
     deps.event(ID, { seq: 1, kind: 'SessionStart', payload: { hook_event_name: 'SessionStart', session_id: 'run', source: 'startup' }, lost: 1 })
     expect(hooksHeard(ID)).toBe(true)
     expect(lostWarned() - lostBefore).toBe(2)
