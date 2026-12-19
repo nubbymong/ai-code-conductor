@@ -90,7 +90,7 @@ const QUESTION_CONTROLS_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
  *      →  `--dangerously-skip-permissions` as an argument of its own
  *
  * THE RULE, which the tests pin: on Windows the value carries no `"` and no `%`,
- * and always ends in a space.
+ * no `!` unless Claude Code is an `.exe`, and always ends in a space.
  *
  *  - no `"` → quote parity can never flip, so the binder's decision is a pure
  *    function of "does it contain whitespace";
@@ -107,18 +107,21 @@ const QUESTION_CONTROLS_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
  * No `%`: each goes as U+FF05, as a session name's does
  * (sessionNameForWindowsShell), so a percent sign stays as written instead of
  * being read as a variable's name. Every text that opens a session this way
- * goes through here, so this is the one place.
+ * goes through here, so this is the one place. `!` goes as U+FF01 beside it,
+ * so it stays as written too, unless `program`, the Claude Code the launch
+ * starts, is an `.exe` (startsAsExe; not known, as where the shell is built
+ * before Claude Code is looked up, counts as not one).
  *
- * The `"` → `”` substitution is deliberate and visible, and so is the `%`
- * one: each reads the same in the text, and keeping the words is worth more
- * than a straight quote. Escaping as `\"` also parses correctly on this host,
+ * The `"` → `”` substitution is deliberate and visible, and so are the `%`
+ * and `!` ones: each reads the same in the text, and keeping the words is
+ * worth more than a straight quote. Escaping as `\"` also parses correctly on this host,
  * but it depends on the binder's backslash handling, which differs across
  * PowerShell versions — this rule depends on nothing.
  *
  * POSIX needs none of it: `"$CCC_ASK_PROMPT"` is expanded after tokenising, so
  * quotes, globs, `$(…)` and `;` are all literal (verified against real bash).
  */
-export function askPromptEnvValue(question: string, isWindows: boolean): string {
+export function askPromptEnvValue(question: string, isWindows: boolean, program?: string): string {
   // Main does not trust the renderer's normalisation: NUL is the one that
   // matters, because node-pty (unlike child_process) will happily put it in an
   // environment block, where it terminates the entry early and everything after
@@ -126,7 +129,8 @@ export function askPromptEnvValue(question: string, isWindows: boolean): string 
   const clean = question.replace(QUESTION_CONTROLS_RE, ' ').replace(/ {2,}/g, ' ').trim()
   if (!clean) return ''
   if (!isWindows) return clean
-  return `${clean.replace(/"/g, '\u201d').replace(/%/g, '\uff05')} `
+  const value = clean.replace(/"/g, '\u201d').replace(/%/g, '\uff05')
+  return `${startsAsExe(program) ? value : value.replace(/!/g, '\uff01')} `
 }
 
 /** The variable a Windows Claude session's agent templates ride in. The
@@ -168,9 +172,10 @@ export const PS_SET_LOCATION = 'Microsoft.PowerShell.Management\\Set-Location'
  *  or space aside, which Windows drops), rather than through cmd.exe or by a
  *  name PowerShell looks up. A launch line that starts Claude Code by
  *  anything else has its arguments checked for cmd.exe
- *  (buildClaudeLaunchCommand). */
-export function startsAsExe(program: string): boolean {
-  return /\.exe[. ]*$/i.test(program)
+ *  (buildClaudeLaunchCommand), and its opening text and tab name carry no `!`
+ *  (askPromptEnvValue, sessionNameEnvValue). Not known: no. */
+export function startsAsExe(program: string | undefined): boolean {
+  return program !== undefined && /\.exe[. ]*$/i.test(program)
 }
 
 /** The longest command line cmd.exe reads, in characters. */

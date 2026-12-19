@@ -163,7 +163,8 @@ character, no lone surrogate, at most 8,000 characters) and travels as the exist
   `askPromptEnvValue` makes the PowerShell value one quoted argument.
 - Claude's npm `claude.cmd` shim, which is the PowerShell route: the value is one quoted argument there too, and a percent
   sign in it stays as written instead of being read as a variable's name (`askPromptEnvValue` writes it as U+FF05 on
-  Windows, as a session's name has it).
+  Windows, as a session's name has it). An exclamation mark stays as written too: U+FF01 in the text and in the tab's name
+  where Claude Code is not a native .exe (`startsAsExe`, asked of the launcher this launch found).
 
 The text reached argv on the second harness's direct route only after the one-line rule (before it, it always held line
 breaks and was only ever typed). The guards on every route are the existing Ask ones. Tests: `claude-direct-launch.test.ts`

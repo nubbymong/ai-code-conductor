@@ -221,6 +221,22 @@ describe('askPromptEnvValue — the value the reference expands to', () => {
     for (const q of ['100% of it', 'what is %PATH%?', 'a %% b']) expect(askPromptEnvValue(q, false)).toBe(q)
   })
 
+  it('an exclamation mark goes as U+FF01 on Windows, unless Claude Code is known to be an .exe', () => {
+    for (const q of ['It works!', 'what is !NAME! for?', '!', 'a !! b 5%']) {
+      const full = `${q.replace(/!/g, '\uff01').replace(/%/g, '\uff05')} `
+      for (const program of ['C:\\npm\\claude.cmd', 'C:\\npm\\claude.bat', 'C:\\npm\\claude.ps1', 'claude', 'node', '', undefined]) {
+        const value = askPromptEnvValue(q, true, program)
+        expectWindowsSafe(value)
+        expect(value, String(program)).toBe(full)
+        expect(value).toBe(`${sessionNameForWindowsShell(q)} `)
+      }
+      for (const program of ['C:\\bin\\claude.exe', 'C:\\bin\\CLAUDE.EXE']) {
+        expect(askPromptEnvValue(q, true, program), program).toBe(`${q.replace(/%/g, '\uff05')} `)
+      }
+      for (const program of ['/usr/local/bin/claude', 'claude', undefined]) expect(askPromptEnvValue(q, false, program)).toBe(q)
+    }
+  })
+
   it('never ends in a backslash on Windows (it would escape the closing quote)', () => {
     // `path is C:\temp\` came back from the child as `path is C:\temp"`.
     expectWindowsSafe(askPromptEnvValue('path is C:\\temp\\', true))

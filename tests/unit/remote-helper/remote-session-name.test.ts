@@ -87,6 +87,13 @@ describe('the package\'s arguments', () => {
     expect(checkLaunch(shim, 'windows')).toBeNull()
   })
 
+  it('an exclamation mark on a Windows machine: as written where its Claude Code is an .exe, U+FF01 elsewhere', () => {
+    const named = (m: RemoteMachineRecord) => after(claudeRemoteLaunch.launch(opts({ sessionName: 'done!' }), m, remoteHelperCommands(m, remoteSessionId('t')), []).args, '--name')
+    expect(named({ ...WINDOWS, claudePath: 'C:\\Users\\dev\\.local\\bin\\claude.exe' })).toBe('done!')
+    expect(named(WINDOWS)).toBe('done\uff01')
+    expect(named(LINUX)).toBe('done!')
+  })
+
   it('a sign-in tab\'s launch has no name', () => {
     const l = claudeRemoteLaunch.launch(opts({ sessionName: 'x', signIn: {}, configDir: '/home/dev/.aicc/accounts/p1' }), LINUX, remoteHelperCommands(LINUX, remoteSessionId('t')), [])
     expect(l.args).not.toContain('--name')

@@ -62,8 +62,15 @@ describe('sessionNameForWindowsShell', () => {
   })
 
   it('keeps what is text inside double quotes to every reader', () => {
-    const name = "& | < > ^ ( ) ' $ ; ! Zoë"
+    const name = "& | < > ^ ( ) ' $ ; Zoë"
     expect(sessionNameForWindowsShell(name)).toBe(name)
+  })
+
+  // Mutation to prove this can fail: keep the exclamation mark whatever starts.
+  it('an exclamation mark as U+FF01, unless the name goes to an .exe', () => {
+    expect(sessionNameForWindowsShell('done! !x!')).toBe('done！ ！x！')
+    expect(sessionNameForWindowsShell('done! !x!', true)).toBe('done! !x!')
+    expect(sessionNameForWindowsShell('"5%"!', true)).toBe('”5％”!')
   })
 
   // Review finding 3 (fixer round): a backslash, whitespace, a backslash
@@ -93,6 +100,8 @@ describe('sameSessionName', () => {
     expect(sameSessionName('say "hi" 100%', 'say ”hi” 100％')).toBe(true)
     expect(sameSessionName(`C:${BS}temp${BS}`, `C:${BS}temp`)).toBe(true)
     expect(sameSessionName('a\tb', 'a b')).toBe(true)
+    expect(sameSessionName('done! 5%', 'done！ 5％')).toBe(true)
+    expect(sameSessionName('done! 5%', 'done! 5％')).toBe(true)
   })
 
   it('an apostrophe is itself (every route hands it over exactly)', () => {

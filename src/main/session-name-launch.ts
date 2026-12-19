@@ -22,8 +22,9 @@
  *  - the session helper's launch on another machine (remoteSessionNameArgs):
  *    arguments, never a line a shell reads.
  * Windows shell lines (PowerShell's binder, cmd.exe) cannot carry every
- * character in double quotes: a `"` goes as U+201D, a `%` as U+FF05, and the
- * backslashes and whitespace at its end are dropped
+ * character in double quotes: a `"` goes as U+201D, a `%` as U+FF05, a `!` as
+ * U+FF01 unless Claude Code is an `.exe`, and the backslashes and whitespace
+ * at its end are dropped
  * (sessionNameForWindowsShell). The direct start and every sh-family route
  * hand the name over exactly.
  *
@@ -34,6 +35,7 @@
  */
 import { cleanSessionName, sessionNameForWindowsShell } from '../shared/session-name'
 import { logInfo } from './debug-logger'
+import { startsAsExe } from './terminal-launch-line'
 
 /** The variable a local Claude Code launch typed into the tab's shell reads
  *  the name from. App-owned: one inherited from the app's own environment is
@@ -121,13 +123,15 @@ export function sessionNameRef(isWindows: boolean): string {
  * it is. The program then reads one argument, the name, by the C runtime's
  * rule (claude.exe, node.exe) or after cmd.exe (an npm `claude.cmd`), for
  * which `& | < > ^` inside quotes are text. The value holds no `"` and does
- * not end in a backslash, so neither reader can end it early.
+ * not end in a backslash, so neither reader can end it early. `program`: the
+ * Claude Code that will run, also where the resume list starts it; its name
+ * keeps a `!` only where that is an `.exe` (startsAsExe).
  */
-export function sessionNameEnvValue(name: string, isWindows: boolean): string | null {
+export function sessionNameEnvValue(name: string, isWindows: boolean, program?: string): string | null {
   const clean = cleanSessionName(name, LAUNCH_NAME_MAX)
   if (clean === null) return null
   if (!isWindows) return clean
-  const safe = sessionNameForWindowsShell(clean)
+  const safe = sessionNameForWindowsShell(clean, startsAsExe(program))
   return safe === null ? null : `"${safe}"`
 }
 
@@ -140,12 +144,13 @@ export function sessionNameEnvValue(name: string, isWindows: boolean): string | 
  * value with `"`, `%` or a control character (remote-helper session.ts
  * checkWindowsLineValues) and doubles a run of backslashes at a value's end
  * (windowsLineArgs), so the name goes in its Windows-shell form there (no
- * `"`, no `%`, no backslash at its end), and a launch is never refused for
- * its name.
+ * `"`, no `%`, no backslash at its end, and no `!` unless `program`, the
+ * host's Claude Code, is an `.exe`), and a launch is never refused for its
+ * name.
  */
-export function remoteSessionNameArgs(name: string | null | undefined, windowsHost: boolean): string[] {
+export function remoteSessionNameArgs(name: string | null | undefined, windowsHost: boolean, program?: string): string[] {
   const clean = cleanSessionName(name, LAUNCH_NAME_MAX)
   if (clean === null) return []
-  const value = windowsHost ? sessionNameForWindowsShell(clean) : clean
+  const value = windowsHost ? sessionNameForWindowsShell(clean, startsAsExe(program)) : clean
   return value === null ? [] : ['--name', value]
 }

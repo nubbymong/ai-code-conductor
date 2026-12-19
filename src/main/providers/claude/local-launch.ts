@@ -15,7 +15,7 @@ import { resumeUnlessFresh } from '../../fresh-conversation'
 import { getTranscriptBinder } from '../../logging/logging-service'
 import { ensureCompanionDir, nodeFsCompanionDeps } from '../../logging/companion-dir'
 import { claudeProjectDirName } from '../../logging/transcript-discovery'
-import { AGENTS_ENV, agentsEnvValue, agentsRef } from '../../terminal-launch-line'
+import { AGENTS_ENV, agentsEnvValue, agentsRef, askPromptEnvValue } from '../../terminal-launch-line'
 import { SESSION_NAME_ENV, launchSessionName, sessionNameEnvValue } from '../../session-name-launch'
 import { isHomeOrAncestor } from '../../path-utils'
 import { describePathForLog } from '../../../shared/safe-text'
@@ -233,9 +233,12 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   // variable, set here before the shell starts.
   const sessionName = launchSessionName(options)
   if (sessionName !== null && !startWay.direct) {
-    const nameValue = sessionNameEnvValue(sessionName, os.platform() === 'win32')
+    const nameValue = sessionNameEnvValue(sessionName, os.platform() === 'win32', cmd)
     if (nameValue !== null) finalSpawnEnv[SESSION_NAME_ENV] = nameValue
   }
+  // The opening text, written for the Claude Code this launch starts: the shell's environment was built before it was looked up.
+  const openingText = options?.isAsk === true || options?.startFrom === true ? options.askPrompt : undefined
+  if (openingText && finalSpawnEnv.CCC_ASK_PROMPT !== undefined) finalSpawnEnv.CCC_ASK_PROMPT = askPromptEnvValue(openingText, os.platform() === 'win32', cmd)
 
   const startClaudePty = (file: string, args: string | string[], env: Record<string, string>): pty.IPty => {
     claudeLaunchedAt = Date.now()

@@ -22,7 +22,7 @@ const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.e
 const h = vi.hoisted(() => ({
   spawns: [] as Array<{ file: string; args: string | string[]; opts: { cwd: string; env: Record<string, string> } }>,
   writes: [] as string[], lines: [] as string[],
-  files: { settings: '', mcp: '', plugin: '' }, res: '', bin: '', settings: {} as Record<string, unknown>,
+  files: { settings: '', mcp: '', plugin: '' }, res: '', bin: '', settings: {} as Record<string, unknown>, spawnEnv: {} as Record<string, string>,
 }))
 
 vi.mock('node-pty', () => ({
@@ -68,7 +68,7 @@ vi.mock('../../../src/main/providers', async () => (await import('../../helpers/
   providerCapability: () => ({ enabled: true }),
   getProvider: () => ({
     resolveBinary: () => ({ cmd: h.bin, source: 'system' }),
-    buildSpawnCommand: () => ({ cmd: POWERSHELL, args: [], env: { Path: 'C:\\Windows\\System32;C:\\Windows', SystemRoot: 'C:\\Windows', CLAUDE_MULTI_SESSION_ID: 'from-the-app' } }),
+    buildSpawnCommand: () => ({ cmd: POWERSHELL, args: [], env: { Path: 'C:\\Windows\\System32;C:\\Windows', SystemRoot: 'C:\\Windows', CLAUDE_MULTI_SESSION_ID: 'from-the-app', ...h.spawnEnv } }),
     ingestSessionTelemetry: () => ({ stop: () => {} }),
   }),
 }))()))
@@ -162,6 +162,7 @@ beforeEach(() => {
   // Windows: the shell route (the Start in PowerShell switch); elsewhere it is the only one.
   h.bin = WIN ? NATIVE : 'claude'
   h.settings = WIN ? { startClaudeInPowerShell: true } : {}
+  h.spawnEnv = {}
   h.spawns = []
   h.writes = []
   h.lines = []
@@ -252,6 +253,33 @@ describe('a line typed into the shell: the name rides the session\'s variable', 
     const { line, env } = await launched()
     expect(env[SESSION_NAME_ENV]).toBeUndefined()
     expect(line).not.toContain('--name')
+  })
+})
+
+describe.skipIf(!WIN)('Windows: an exclamation mark, by the Claude Code that will run', () => {
+  const NPM = `C:${BS}Users${BS}Jo Smith${BS}AppData${BS}Roaming${BS}npm${BS}claude.cmd`
+  // Mutation to prove this can fail: write either value with no look at the launcher.
+  it('stays in the name and in the opening text for an .exe, and is U+FF01 in both for an npm launcher', async () => {
+    h.spawnEnv = { CCC_ASK_PROMPT: 'set before the launcher was known' }
+    for (const [bin, mark] of [[NATIVE, '!'], [NPM, '\uff01']]) {
+      h.bin = bin
+      h.lines = []
+      spawnPty(fakeWin, SID, { cols: 100, rows: 30, cwd: tmp, configLabel: 'done!', startFrom: true, askPrompt: 'It works! 5%' } as never)
+      const { line, env } = await launched()
+      expect(line).toMatch(/ -- \S+; exit$/)
+      expect(env[SESSION_NAME_ENV], bin).toBe(`"done${mark}"`)
+      expect(env.CCC_ASK_PROMPT, bin).toBe(`It works${mark} 5\uff05 `)
+      killPty(SID)
+    }
+  })
+
+  it('the resume list: by the Claude Code it starts', async () => {
+    fs.writeFileSync(path.join(h.res, 'scripts', 'resume-picker.js'), '// picker\n', { mode: 0o600 })
+    __markScriptFoldersCheckedForTests(h.res)
+    spawnPty(fakeWin, SID, { cols: 100, rows: 30, cwd: tmp, configLabel: 'done!', useResumePicker: true } as never)
+    const { line, env } = await launched()
+    expect(line).toContain('resume-picker.js')
+    expect(env[SESSION_NAME_ENV]).toBe('"done!"')
   })
 })
 

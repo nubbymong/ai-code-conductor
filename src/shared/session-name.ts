@@ -47,22 +47,25 @@ export function cleanSessionName(raw: unknown, max: number = Number.POSITIVE_INF
  * A clean name as a Windows shell line may carry it inside double quotes
  * (Windows PowerShell's native-argument binder, cmd.exe, an npm launcher's
  * `%*`): a straight double quote as U+201D (it would end the quotes), a
- * percent sign as U+FF05 (cmd.exe expands `%name%` inside quotes too), and no
- * backslash or whitespace at its end (a backslash there would escape the
+ * percent sign as U+FF05 (cmd.exe expands `%name%` inside quotes too), an
+ * exclamation mark as U+FF01, so it stays as written, unless the name goes to
+ * an `.exe` (`toExe`), and no backslash or whitespace at its end (a backslash there would escape the
  * closing quote): the whole run of both is taken off at once, so taking off
  * one cannot leave the other at the end (`a\ \` is `a`). Everything else is
  * kept: inside double quotes `& | < > ^ ( ) ' $ ;` and spaces are text to
  * every reader on the way. Null when nothing is left.
  */
-export function sessionNameForWindowsShell(name: string): string | null {
-  const safe = name.replace(/"/g, '”').replace(/%/g, '％').replace(/[\s\\]+$/u, '')
+export function sessionNameForWindowsShell(name: string, toExe = false): string | null {
+  const shown = name.replace(/"/g, '”').replace(/%/g, '％')
+  const safe = (toExe ? shown : shown.replace(/!/g, '！')).replace(/[\s\\]+$/u, '')
   return safe || null
 }
 
 /** The form two names are compared in: cleaned, cut to SESSION_NAME_MAX, and
  *  in the Windows shells' form (a launch through one of them hands Claude
- *  Code that form, and it reports the name back so). Every other route hands
- *  the name over exactly. */
+ *  Code that form, and it reports the name back so; an `.exe`'s keeps its
+ *  exclamation marks, which are U+FF01 on both sides here). Every other route
+ *  hands the name over exactly. */
 function comparable(name: unknown): string | null {
   const clean = cleanSessionName(name, SESSION_NAME_MAX)
   return clean === null ? null : sessionNameForWindowsShell(clean)

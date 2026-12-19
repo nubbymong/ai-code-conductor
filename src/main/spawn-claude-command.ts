@@ -1212,8 +1212,8 @@ export function buildClaudeLaunchCommand(opts: BuildClaudeLaunchCommandOptions):
   // reason, before anything starts. The opening question's reference
   // (askPromptRef) is not checked here either, nor is the tab name's
   // (sessionNameRef): each value is written for cmd.exe to read as text
-  // (askPromptEnvValue, sessionNameEnvValue: in double quotes, no `"` or `%`
-  // in it, no backslash at its end). The
+  // (askPromptEnvValue, sessionNameEnvValue: in double quotes, no `"`, `%`
+  // or `!` in it, no backslash at its end). The
   // picker's line starts node.exe by its full path, an `.exe` cmd.exe never
   // reads, and is not checked here.
   // opts.agentsFlag is '' whenever the templates ride the environment.
