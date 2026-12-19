@@ -91,7 +91,7 @@ export const MOUNTS: Record<string, { mounts: number; menus: number[]; what: str
   'src/renderer/components/sidebar/AskConductorDock.tsx': { mounts: 1, menus: [7], what: "a dock row's (Ask Conductor's, the tip's)" },
   'src/renderer/components/sidebar/RemoteResumableSection.tsx': { mounts: 1, menus: [8], what: "a resumable remote's card's" },
   'src/renderer/components/sidebar/SessionContextMenu.tsx': { mounts: 1, menus: [1], what: "a session row's, Switch account's accounts in its layer to the side" },
-  'src/renderer/components/TabBar.tsx': { mounts: 2, menus: [10, 11, 43], what: "a session tab's own, More tabs, and a page tab's (the tab's mount, drawn with the page tab's entries: Pin tab or Unpin tab, Close)" },
+  'src/renderer/components/TabBar.tsx': { mounts: 2, menus: [10, 11, 43], what: "a session tab's own, More tabs, and a page tab's (the tab's mount, drawn with the page tab's entries: Pin tab while it is not pinned, then Close)" },
   'src/renderer/components/TabToast.tsx': { mounts: 1, menus: [12], what: "a tab notice's More menu" },
   'src/renderer/components/TerminalContextMenu.tsx': { mounts: 1, menus: [13], what: "the terminal's right-click menu, at the pointer on the terminal" },
   'src/renderer/components/strip/ModelEffortControls.tsx': { mounts: 2, menus: [15, 42], what: "the status strip's Model menu (its models, the older under More versions) and its Effort menu (the levels the model runs)" },

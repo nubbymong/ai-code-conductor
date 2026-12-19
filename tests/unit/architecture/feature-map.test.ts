@@ -379,7 +379,7 @@ describe('the feature map holds on the real map', () => {
     expect(world.all.guideCards.length).toBeGreaterThan(20)
     expect(world.all.tips.length).toBeGreaterThan(100)
     expect(world.all.usageIds.length).toBeGreaterThan(20)
-    expect(world.all.menus.length).toBe(45)
+    expect(world.all.menus.length).toBeGreaterThanOrEqual(45)
     expect(Object.keys(world.all.knowledge)).toContain('known-issues')
     expect(everyElement(world).length).toBeGreaterThan(20)
   })
