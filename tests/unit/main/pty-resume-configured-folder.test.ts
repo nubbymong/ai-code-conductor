@@ -30,6 +30,8 @@ const h = vi.hoisted(() => ({
   sup: null as unknown,
   binds: [] as Array<[string, string]>,
   runs: [] as Array<{ projectCwd?: string }>,
+  /** The resources folder the launch reads the deployed resume list script from (the temp folder: none there). */
+  res: '',
 }))
 
 vi.mock('node-pty', () => ({
@@ -54,7 +56,7 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {} },
   safeStorage: { isEncryptionAvailable: () => false },
 }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res || os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (m: string) => { h.logs.push(m) }, logWarn: (m: string) => { h.logs.push(m) }, logError: (m: string) => { h.logs.push(m) }, logDebug: () => {},
 }))
@@ -108,6 +110,8 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 
 const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
 const { claudeProjectDirName } = await import('../../../src/main/logging/transcript-discovery')
+const { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } = await import('../../../src/main/script-folders')
+const { _resetPickerNodeFoundForTest } = await import('../../../src/main/spawn-claude-command')
 
 type SpawnOpts = NonNullable<Parameters<typeof spawnPty>[2]>
 const fakeWin = { isDestroyed: () => false, webContents: { send: (ch: string, d: unknown) => { h.sent.push([ch, d]) } } } as unknown as Parameters<typeof spawnPty>[0]
@@ -153,8 +157,16 @@ beforeEach(() => {
   h.owners.clear()
   h.exactPath = null
   h.sup = null; h.binds = []; h.runs = []
+  // The resources folder: its scripts folder made this user's alone, as the start does, and no resume list script in it.
+  h.res = path.join(tmp, 'res')
+  fs.mkdirSync(path.join(h.res, 'scripts'), { recursive: true, mode: 0o700 })
+  __markScriptFoldersCheckedForTests(h.res)
+  _resetPickerNodeFoundForTest()
 })
 afterEach(() => {
+  vi.unstubAllEnvs()
+  __resetScriptFoldersForTests()
+  _resetPickerNodeFoundForTest()
   for (const p of h.procs) p.exit()
   try { killPty(SID, { reason: 'close' }) } catch { /* not started */ }
   fs.rmSync(path.join(os.homedir(), '.claude', 'projects'), { recursive: true, force: true })
@@ -364,9 +376,62 @@ describe('a conversation that still cannot be found is said to the tab', () => {
     expect(notes()).toEqual([])
   })
 
-  it('a launch that opens the resume list itself: nothing to say, the list is the answer', () => {
+  // What a Restart, a Recover and a Switch account of a Claude tab always ask for (useResumePicker): the note is decided after
+  // the launch line is built, on whether the list is what starts. A conversation nowhere starts nothing by itself.
+  const DEPLOY = (): void => { fs.writeFileSync(path.join(h.res, 'scripts', 'resume-picker.js'), '// picker\n', { mode: 0o600 }) }
+  /** Windows: the node.exe the list is started with, found on a PATH of its own (none when `withNode` is false). */
+  const NODE_ON_PATH = (withNode: boolean): void => {
+    const bin = path.join(tmp, 'bin')
+    fs.mkdirSync(bin, { recursive: true })
+    if (withNode) fs.writeFileSync(path.join(bin, 'node.exe'), '')
+    vi.stubEnv('PATH', bin)
+    _resetPickerNodeFoundForTest()
+  }
+
+  it('a launch that opens the resume list itself: nothing to say, the list is the answer', async () => {
     fs.mkdirSync(sub, { recursive: true })
+    DEPLOY()
+    if (process.platform === 'win32') NODE_ON_PATH(true)
     claude({ resume: { uuid: X, cwd: sub }, useResumePicker: true })
+    expect(lastResume()).toBe('none')
+    expect(await launchLine()).toContain('resume-picker.js')
+    expect(notes()).toEqual([])
+  })
+
+  it('the list is asked for but its script is not deployed: Claude Code starts a new conversation, and the tab is told once', async () => {
+    fs.mkdirSync(sub, { recursive: true })
+    if (process.platform === 'win32') NODE_ON_PATH(true)
+    claude({ resume: { uuid: X, cwd: sub }, useResumePicker: true })
+    expect(lastResume()).toBe('none')
+    expect(await launchLine()).not.toContain('resume-picker.js')
+    expect(notes()).toEqual(['conversation-not-found'])
+  })
+
+  it('a Restart (captured conversation nowhere) that asks for the list, its script not deployed: the tab is told once', async () => {
+    h.exactPath = path.join(tmp, 'nowhere', `${X}.jsonl`)
+    fs.mkdirSync(path.dirname(h.exactPath), { recursive: true })
+    fs.writeFileSync(h.exactPath, `${JSON.stringify({ type: 'user', cwd: sub })}\n`)
+    claude({ useResumePicker: true })
+    expect(lastResume()).toBe('none')
+    expect(await launchLine()).not.toContain('resume-picker.js')
+    expect(notes()).toEqual(['conversation-not-found'])
+  })
+
+  it.skipIf(process.platform !== 'win32')('Windows, the list asked for and deployed, but no node.exe to run it: Claude Code starts directly, and the tab is told once', async () => {
+    fs.mkdirSync(sub, { recursive: true })
+    DEPLOY()
+    NODE_ON_PATH(false)
+    claude({ resume: { uuid: X, cwd: sub }, useResumePicker: true })
+    expect(lastResume()).toBe('none')
+    expect(await launchLine()).not.toContain('resume-picker.js')
+    expect(notes()).toEqual(['conversation-not-found'])
+  })
+
+  it('a conversation found, the list asked for: nothing to say, whatever starts', () => {
+    fs.mkdirSync(sub, { recursive: true })
+    writeTranscript(project, sub)
+    claude({ resume: { uuid: X, cwd: sub }, useResumePicker: true })
+    expect(lastResume()).toBe(X)
     expect(notes()).toEqual([])
   })
 })

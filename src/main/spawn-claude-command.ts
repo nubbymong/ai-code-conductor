@@ -908,7 +908,7 @@ export function pickerNodeFor(opts: PickerLaunchOptions & { direct?: boolean }):
  *  builder and for the program whose agent templates' value is chosen
  *  before the spawn (claudeLaunchProgram). Never when no node is found that
  *  the line can start it with. */
-export function launchStartsPicker(opts: PickerLaunchOptions): boolean {
+export function launchStartsPicker(opts: PickerLaunchOptions & { direct?: boolean }): boolean {
   return pickerNodeFor(opts).node !== null
 }
 

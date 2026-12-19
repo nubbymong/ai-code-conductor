@@ -22,7 +22,7 @@ import { describePathForLog } from '../../../shared/safe-text'
 import { ptyUsualPathNoteChannel } from '../../../shared/ipc-channels'
 import { RESUME_NOT_FOUND_NOTE } from '../../../shared/resume-not-found'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchShellOptions, LocalLaunchStarted, ProviderLocalLaunch } from '../types'
-import { claudeAgentsObject, claudeLaunchProgram, modelFlag, quoteArgForShell, recoverOrphanResumeLaunch, resolveConfiguredFolderResume, resolveResumeLaunch, type ResolveResumeLaunchDeps } from '../../spawn-claude-command'
+import { claudeAgentsObject, claudeLaunchProgram, launchStartsPicker, modelFlag, quoteArgForShell, recoverOrphanResumeLaunch, resolveConfiguredFolderResume, resolveResumeLaunch, type ResolveResumeLaunchDeps } from '../../spawn-claude-command'
 import { claudeDirectStart, claudeShellLine, claudeStartWay } from '../../claude-direct-launch'
 
 /** The id of the harness this start belongs to: a launch that names another provider is not resumed here. */
@@ -82,6 +82,8 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   // silently retarget home).
   let resumeUuid: string | undefined = undefined
   let claudeCwd = resolvedCwd
+  // Set when a conversation was asked for and found nowhere: this start opens a new one. Whether the tab is told is decided once the launch line is built (below).
+  let resumeTargetDropped = false
   // Precedence: the app-relaunch persisted target, else the self-captured one (consumed
   // unconditionally, never for a later spawn of this id); a new conversation (#533) resumes neither.
   const persistedTarget = options?.resume
@@ -168,8 +170,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
         logInfo(`[pty] T8b ORPHAN-RECOVERED resume for ${sessionId}: uuid=${resumeUuid} relocated to cwd=${describePathForLog(claudeCwd)} (dead worktree was ${describePathForLog(effectiveTarget.cwd)})`)
       } else {
         logInfo(`[pty] T8b resume target dropped for ${sessionId} (fail-open existence check; no orphan recovery) — uuid=${effectiveTarget.uuid} cwd=${describePathForLog(effectiveTarget.cwd)}`)
-        // The tab starts a new conversation: it says so (a state and one action in its toast), unless this start opens the resume list itself.
-        if (!options?.useResumePicker) { try { if (!win.isDestroyed()) win.webContents.send(ptyUsualPathNoteChannel(sessionId), RESUME_NOT_FOUND_NOTE) } catch { /* the window is going */ } }
+        resumeTargetDropped = true
       }
     }
   }
@@ -433,6 +434,13 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
     })
     // The 300 ms wait and its guard (the run still the registered one) are the manager's: it holds the run.
     typedLine = escapedCmd
+  }
+  // A conversation nowhere starts a new one, and the tab says so (a state and one action in its toast), unless the resume
+  // list is what starts: asked of the line's own rule (launchStartsPicker), after the line is built, so a list that was
+  // asked for but does not start (its script is not deployed, or on Windows there is no node.exe to run it) is told too.
+  // macOS and Linux: the session's shell finds node itself and says so in the terminal when it cannot.
+  if (resumeTargetDropped && !launchStartsPicker({ useResumePicker: !!options?.useResumePicker, pickerScript, resumeUuid, platform: os.platform(), direct: startWay.direct })) {
+    try { if (!win.isDestroyed()) win.webContents.send(ptyUsualPathNoteChannel(sessionId), RESUME_NOT_FOUND_NOTE) } catch { /* the window is going */ }
   }
   return { ptyProcess, launchedAt: claudeLaunchedAt, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, typedLine }
 }
