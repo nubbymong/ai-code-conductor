@@ -313,6 +313,10 @@ export function buildClaudeLocalSpawn(
   // set for one launch only (pty-manager, session-name-launch.ts): a value
   // inherited from the app's environment, in any spelling, reaches no session.
   for (const k of Object.keys(env)) if (k.toUpperCase() === SESSION_NAME_ENV) delete env[k]
+  // The opening text's variable is the app's own too, set for one launch only
+  // (askPrompt, below): a value inherited from the app's environment, in any
+  // spelling, reaches no session.
+  for (const k of Object.keys(env)) if (k.toUpperCase() === 'CCC_ASK_PROMPT') delete env[k]
 
   // Tell Claude Code (and any TUI) the host terminal's light/dark scheme via
   // COLORFGBG, which Claude reads FIRST when auto-detecting its theme. Without

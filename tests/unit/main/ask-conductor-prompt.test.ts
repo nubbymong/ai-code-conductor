@@ -379,6 +379,20 @@ describe('buildClaudeLocalSpawn — the question lives in the env', () => {
     expect(env.CCC_ASK_PROMPT).toBeUndefined()
   })
 
+  // Mutation to prove this can fail: drop the strip.
+  it('an inherited value, in any spelling, reaches no session; the launch\'s own does', () => {
+    const source = { SystemRoot: 'C:\\Windows', PATH: 'C:\\Windows\\System32', SHELL: '/bin/bash', CCC_ASK_PROMPT: 'inherited', ccc_ask_prompt: 'x', Ccc_Ask_Prompt: 'y', KEEP: '1' }
+    const named = (env: Record<string, string>) => Object.keys(env).filter((k) => k.toUpperCase() === 'CCC_ASK_PROMPT')
+    for (const opts of [BASE_SPAWN, { ...BASE_SPAWN, shellOnly: true }, { ...BASE_SPAWN, askPrompt: '' }]) {
+      const { env } = buildClaudeLocalSpawn(opts, source)
+      expect(named(env)).toEqual([])
+      expect(env.KEEP).toBe('1')
+    }
+    const { env } = buildClaudeLocalSpawn({ ...BASE_SPAWN, askPrompt: 'my question' }, source)
+    expect(named(env)).toEqual(['CCC_ASK_PROMPT'])
+    expect(env.CCC_ASK_PROMPT).toBe(askPromptEnvValue('my question', isWindows))
+  })
+
   it('leaves the variable unset for an empty question rather than setting it blank', () => {
     // `claude ""` would start with a blank positional prompt argument, which is
     // not the same as starting with none.
