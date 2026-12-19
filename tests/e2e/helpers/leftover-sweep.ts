@@ -56,6 +56,8 @@
  * (tests/unit/e2e-leftover-sweep.test.ts, with stand-in tables of processes).
  */
 import { spawnSync } from 'child_process'
+import { readdirSync, readlinkSync } from 'fs'
+import { hasExited, watchClose, type EndedChild } from './app-end'
 
 /** A running process as `ps` lists it. `pgid` is its program group, `at` its start (ms since 1970, 0 when not known), `stat` its state (Z: a zombie). */
 export interface SweepRow { pid: number; ppid: number; pgid: number; at: number; stat: string; args: string }
@@ -254,4 +256,141 @@ export async function runSweep(io: SweepIo, of: PickOf): Promise<SweepResult> {
   const after = last.filter((r) => fresh.has(r.pid) || (!r.stat.startsWith('Z') && found.some((f) => sameProcess(f, r))))
   const grouped = found.filter((r) => inGroup.some((g) => sameProcess(g, r)))
   return { found, grouped, under: found.filter((r) => !of.ours(r.args) && !grouped.includes(r)), refused, after, rounds }
+}
+
+// ── Who holds the app's pipes ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// A reading only (2.1.3-beta.40), for the run that is still red after the sweep. Playwright starts the app with five stdio entries (ignore, then
+// four pipes: coreBundle.js launchProcess), and a start counts as closed ('close') only when every program that was given a copy has closed it. When
+// the start has not closed 5 s after the sweep, this names the programs that hold the app's end of one of those pipes: it ends nothing.
+//
+// Node makes those pipes as unix socket pairs, so the two ends of a pipe have two ids, and the test runner knows only its own: the other end's id
+// is the one `ss -x` pairs with it (a pipe of the other kind has one id for both ends, and is read as such). Each program's /proc/<pid>/fd is then
+// read for it. Linux only (no /proc elsewhere); no program is started but `ss`.
+
+/** The start's own process, as Playwright's app.process() gives it. */
+export type HeldStart = EndedChild
+
+/** How long after the sweep the start's `close` is waited for before the holders are read. */
+export const PIPE_WAIT_MS = 5_000
+/** The stdio entries that are pipes: stdout, stderr, and the two the app's debugging pipe uses. */
+const PIPE_STDIO = [1, 2, 3, 4] as const
+
+/** What the reading needs of the system (the specs give hostPipeIo; the unit suite gives stand-ins). */
+export interface PipeIo {
+  /** Whether the start closed within `ms`. */
+  closedWithin(child: HeldStart, ms: number): Promise<boolean>
+  /** This process's own descriptor `fd` as /proc/self/fd names it (`socket:[123]`), or undefined. */
+  selfLink(fd: number): string | undefined
+  /** `ss -x -n -a` as text, or why it could not be read. */
+  sockets(): { text: string } | { error: string }
+  /** Each running process with the links of its descriptors (/proc/<pid>/fd/<fd>); a program that cannot be read is left out. */
+  descriptors(): Array<{ pid: number; links: Array<{ fd: number; link: string }> }>
+  /** Every process as ps lists it. */
+  rows(): SweepRow[]
+  /** This process's own pid. */
+  self: number
+}
+
+export interface PipeHolders {
+  /** The app's own process, and whether it has exited. */
+  pid: number | null
+  exited: boolean
+  /** The test runner's own end of each pipe: the stdio entry, the runner's descriptor and what it is (`socket:[123]`). */
+  ends: Array<{ stdio: number; fd: number; link: string }>
+  /** What the other end of each of those is (`socket:[124]`), as `ss -x` pairs them; a pipe of one id is its own other end. */
+  others: string[]
+  /** The programs that hold one of the others: pid, group, which descriptors, and the command line cut. */
+  holders: Array<{ pid: number; pgid: number; fds: number[]; args: string }>
+  /** Why a part could not be read, if so. */
+  notes: string[]
+}
+
+const idOf = (link: string): { kind: 'socket' | 'pipe'; id: string } | undefined => {
+  const m = /^(socket|pipe):\[(\d+)\]$/.exec(link)
+  return m ? { kind: m[1] as 'socket' | 'pipe', id: m[2] } : undefined
+}
+
+/** `ss -x` lines (`u_str ESTAB 0 0 * 24593 * 24594`): each socket's id, and the id of the socket at its other end. */
+export function parseSocketPairs(text: string): Map<string, string> {
+  const pairs = new Map<string, string>()
+  for (const line of text.split('\n')) {
+    const m = /^\s*(\S+)\s+(\S+)\s+\d+\s+\d+\s+(\S+)\s+(\d+)\s+(\S+)\s+(\d+)\b/.exec(line)
+    if (!m || !m[1].startsWith('u_')) continue
+    if (m[6] !== '0') { pairs.set(m[4], m[6]); pairs.set(m[6], m[4]) }
+  }
+  return pairs
+}
+
+/** The descriptor number of one of a ChildProcess's stdio streams (libuv's Pipe handle has it), or undefined. */
+export const fdOfStream = (stream: unknown): number | undefined => {
+  const fd = (stream as { _handle?: { fd?: unknown } } | null | undefined)?._handle?.fd
+  return typeof fd === 'number' && fd >= 0 ? fd : undefined
+}
+
+/**
+ * Null when the start closed within PIPE_WAIT_MS (nothing to say). Otherwise the programs that hold the app's end of each pipe it was given, read
+ * from `io`: `cut` makes a command line shown (the spec's scrub, then its cut), as the other readings show them.
+ */
+export async function readPipeHolders(child: HeldStart, io: PipeIo, cut: (args: string) => string = (s) => s.slice(0, 160)): Promise<PipeHolders | null> {
+  if (await io.closedWithin(child, PIPE_WAIT_MS)) return null
+  const notes: string[] = []
+  const ends: PipeHolders['ends'] = []
+  for (const stdio of PIPE_STDIO) {
+    const fd = fdOfStream(child.stdio?.[stdio])
+    if (fd === undefined) { notes.push(`stdio ${stdio}: no descriptor (its stream is closed)`); continue }
+    const link = io.selfLink(fd)
+    if (link === undefined) { notes.push(`stdio ${stdio}: descriptor ${fd} is not readable under /proc/self/fd`); continue }
+    ends.push({ stdio, fd, link })
+  }
+  const sockets = ends.some((e) => idOf(e.link)?.kind === 'socket') ? io.sockets() : { text: '' }
+  const pairs = 'text' in sockets ? parseSocketPairs(sockets.text) : new Map<string, string>()
+  if ('error' in sockets) notes.push(`ss: ${sockets.error}`)
+  const others: string[] = []
+  for (const e of ends) {
+    const own = idOf(e.link)
+    if (!own) { notes.push(`stdio ${e.stdio}: ${e.link} is neither a socket nor a pipe`); continue }
+    if (own.kind === 'pipe') { others.push(e.link); continue }
+    const peer = pairs.get(own.id)
+    if (peer) others.push(`socket:[${peer}]`)
+    else if (!('error' in sockets)) notes.push(`stdio ${e.stdio}: ss shows no socket paired with ${e.link}`)
+  }
+  const wanted = new Set(others)
+  const rows = io.rows()
+  const holders: PipeHolders['holders'] = []
+  for (const p of io.descriptors()) {
+    // The runner's own ends are not the others (a pipe has one id for both ends: the runner is not a holder).
+    if (p.pid === io.self) continue
+    const fds = p.links.filter((l) => wanted.has(l.link)).map((l) => l.fd)
+    if (fds.length === 0) continue
+    const row = rows.find((r) => r.pid === p.pid)
+    holders.push({ pid: p.pid, pgid: row?.pgid ?? 0, fds, args: cut(row?.args ?? '(not listed by ps)') })
+  }
+  holders.sort((a, b) => a.pid - b.pid)
+  return { pid: child.pid ?? null, exited: hasExited(child), ends, others, holders, notes }
+}
+
+export const hostPipeIo: PipeIo = {
+  closedWithin: (child, ms) => watchClose(child).wait(ms),
+  selfLink: (fd) => { try { return readlinkSync(`/proc/self/fd/${fd}`) } catch { return undefined } },
+  sockets: () => {
+    const r = spawnSync('ss', ['-x', '-n', '-a'], { env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin' }, encoding: 'utf8', timeout: 10_000, maxBuffer: 16 * 1024 * 1024 })
+    return r.status === 0 ? { text: String(r.stdout ?? '') } : { error: String(r.error?.message ?? `exit ${r.status}`) }
+  },
+  descriptors: () => {
+    const out: ReturnType<PipeIo['descriptors']> = []
+    let pids: string[] = []
+    try { pids = readdirSync('/proc').filter((n) => /^\d+$/.test(n)) } catch { return out }
+    for (const n of pids) {
+      const links: Array<{ fd: number; link: string }> = []
+      try {
+        for (const fd of readdirSync(`/proc/${n}/fd`)) {
+          try { links.push({ fd: Number(fd), link: readlinkSync(`/proc/${n}/fd/${fd}`) }) } catch { /* closed meanwhile */ }
+        }
+      } catch { continue }
+      out.push({ pid: Number(n), links })
+    }
+    return out
+  },
+  rows: () => readSweepRows(),
+  self: process.pid,
 }

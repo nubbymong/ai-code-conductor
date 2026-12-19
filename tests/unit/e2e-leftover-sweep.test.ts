@@ -33,13 +33,17 @@ import {
   SWEEP_ROUNDS,
   chooseLeftovers,
   identityOf,
+  parseSocketPairs,
   parseSweepRows,
   pickLeftovers,
+  readPipeHolders,
   runSweep,
   sameProcess,
   startIdentity,
+  type HeldStart,
   type Identity,
   type PickOf,
+  type PipeIo,
   type SweepIo,
   type SweepRow,
 } from '../e2e/helpers/leftover-sweep'
@@ -511,5 +515,124 @@ describe('runSweep: look, stop, look again, at most three rounds, then say what 
     const out = await runSweep(t.io, t.of)
     expect(out).toEqual({ found: [], grouped: [], under: [], refused: [], after: [], rounds: 0 })
     expect(t.signals).toEqual([])
+  })
+})
+
+// ── Who holds the app's pipes (a reading for the run that is still red after the sweep) ─────────────────────────────────────────────────────────
+describe('parseSocketPairs: `ss -x` lines, each socket with the one at its other end', () => {
+  it('pairs both ways, and leaves out a socket with no peer (a listener) and the lines that are not unix sockets', () => {
+    const text = [
+      'Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process',
+      'u_str ESTAB  0      0      * 24593             * 24594',
+      'u_str ESTAB  0      0      * 24594             * 24593',
+      'u_str ESTAB  0      0      /run/dbus/system_bus_socket 22134 * 22133',
+      'u_str LISTEN 0      4096   /run/systemd/private 17236 * 0',
+      'u_dgr UNCONN 0      0      /run/systemd/notify 1234 * 0',
+      'tcp   ESTAB  0      0      10.0.0.1:22 10.0.0.2:5555',
+      '',
+    ].join('\n')
+    const pairs = parseSocketPairs(text)
+    expect(pairs.get('24593')).toBe('24594')
+    expect(pairs.get('24594')).toBe('24593')
+    expect(pairs.get('22134')).toBe('22133')
+    expect(pairs.has('17236')).toBe(false)
+    expect(pairs.has('1234')).toBe(false)
+    expect(pairs.size).toBe(4)
+  })
+})
+
+describe('readPipeHolders: which programs hold the app\'s end of a pipe it was given', () => {
+  const stream = (fd: number) => ({ _handle: { fd } })
+  // The start as Playwright gives it: stdio 0 ignored, 1 to 4 pipes the runner holds as descriptors 21 to 24.
+  const child = (over: Partial<HeldStart> = {}): HeldStart => ({
+    pid: 8770, exitCode: null, signalCode: 'SIGKILL', stdio: [null, stream(21), stream(22), stream(23), stream(24)] as never,
+    once: () => undefined, removeListener: () => undefined, ...over,
+  })
+  const RUNNER_ENDS: Record<number, string> = { 21: 'socket:[500]', 22: 'socket:[502]', 23: 'socket:[504]', 24: 'socket:[506]' }
+  const SS = ['u_str ESTAB 0 0 * 500 * 501', 'u_str ESTAB 0 0 * 501 * 500', 'u_str ESTAB 0 0 * 502 * 503', 'u_str ESTAB 0 0 * 503 * 502',
+    'u_str ESTAB 0 0 * 504 * 505', 'u_str ESTAB 0 0 * 505 * 504', 'u_str ESTAB 0 0 * 506 * 507', 'u_str ESTAB 0 0 * 507 * 506'].join('\n')
+  // The rows of the red run's holders (run 50515915012, third test): the sign-in checks' sh and sleep, in the app's group (made up: 8770).
+  const ROWS: SweepRow[] = [
+    row(7000, 6890, '17:15:50', 'node <repo>/node_modules/playwright/lib/common/process.js', 'S', 6850),
+    row(8930, 1, '17:17:20', '/bin/sh -c claude auth status', 'S', 8770),
+    row(8931, 8930, '17:17:20', 'sleep 3600', 'S', 8770),
+    row(8966, 1, '17:17:20', '/bin/sh -c claude auth status', 'S', 8770),
+    row(9100, 1, '17:17:30', `/opt/google/chrome/chrome_crashpad_handler --database=${DATA}/x`, 'S', 9100),
+  ]
+  const io = (over: Partial<PipeIo> = {}): PipeIo => ({
+    closedWithin: async () => false,
+    selfLink: (fd) => RUNNER_ENDS[fd],
+    sockets: () => ({ text: SS }),
+    descriptors: () => [
+      { pid: 7000, links: [{ fd: 21, link: 'socket:[500]' }, { fd: 22, link: 'socket:[502]' }, { fd: 23, link: 'socket:[504]' }, { fd: 24, link: 'socket:[506]' }] },
+      { pid: 8930, links: [{ fd: 0, link: '/dev/null' }, { fd: 1, link: 'socket:[501]' }, { fd: 2, link: 'socket:[503]' }, { fd: 3, link: 'socket:[505]' }, { fd: 4, link: 'socket:[507]' }] },
+      { pid: 8931, links: [{ fd: 3, link: 'socket:[505]' }, { fd: 4, link: 'socket:[507]' }] },
+      { pid: 8966, links: [{ fd: 3, link: 'socket:[505]' }] },
+      { pid: 9100, links: [{ fd: 3, link: 'socket:[999]' }] },
+    ],
+    rows: () => ROWS,
+    self: 7000,
+    ...over,
+  })
+
+  it('says nothing when the start closes within the wait, and reads no descriptor', async () => {
+    let read = 0
+    const out = await readPipeHolders(child(), io({ closedWithin: async () => true, descriptors: () => { read++; return [] } }))
+    expect(out).toBeNull()
+    expect(read).toBe(0)
+  })
+
+  it('names the programs that hold the other end of one of the pipes: pid, group, descriptors and command line', async () => {
+    const out = await readPipeHolders(child(), io(), (s) => s.split(DATA).join('<data>').slice(0, 24))
+    expect(out).toEqual({
+      pid: 8770,
+      exited: true,
+      ends: [{ stdio: 1, fd: 21, link: 'socket:[500]' }, { stdio: 2, fd: 22, link: 'socket:[502]' }, { stdio: 3, fd: 23, link: 'socket:[504]' }, { stdio: 4, fd: 24, link: 'socket:[506]' }],
+      others: ['socket:[501]', 'socket:[503]', 'socket:[505]', 'socket:[507]'],
+      holders: [
+        { pid: 8930, pgid: 8770, fds: [1, 2, 3, 4], args: '/bin/sh -c claude auth s' },
+        { pid: 8931, pgid: 8770, fds: [3, 4], args: 'sleep 3600' },
+        { pid: 8966, pgid: 8770, fds: [3], args: '/bin/sh -c claude auth s' },
+      ],
+      notes: [],
+    })
+  })
+
+  it('the test runner is no holder (it has its own ends), and a program with other sockets is none', async () => {
+    const out = await readPipeHolders(child(), io())
+    expect(out!.holders.map((h) => h.pid)).not.toContain(7000)
+    expect(out!.holders.map((h) => h.pid)).not.toContain(9100)
+  })
+
+  it('reads a pipe that has one id for both ends as that id, the runner not a holder of it', async () => {
+    const out = await readPipeHolders(child(), io({
+      selfLink: (fd) => `pipe:[${fd * 10}]`,
+      descriptors: () => [{ pid: 7000, links: [{ fd: 21, link: 'pipe:[210]' }] }, { pid: 8931, links: [{ fd: 3, link: 'pipe:[230]' }] }],
+    }))
+    expect(out!.others).toEqual(['pipe:[210]', 'pipe:[220]', 'pipe:[230]', 'pipe:[240]'])
+    expect(out!.holders).toEqual([{ pid: 8931, pgid: 8770, fds: [3], args: 'sleep 3600' }])
+  })
+
+  it('says why a part could not be read, and still answers: ss missing, a stream already closed', async () => {
+    const out = await readPipeHolders(child({ stdio: [null, stream(21), stream(-1), undefined, { _handle: undefined }] as never }), io({ sockets: () => ({ error: 'spawnSync ss ENOENT' }) }))
+    expect(out!.holders).toEqual([])
+    expect(out!.notes).toEqual([
+      'stdio 2: no descriptor (its stream is closed)',
+      'stdio 3: no descriptor (its stream is closed)',
+      'stdio 4: no descriptor (its stream is closed)',
+      'ss: spawnSync ss ENOENT',
+    ])
+  })
+
+  it('says when ss shows no socket paired with the runner\'s end', async () => {
+    const out = await readPipeHolders(child(), io({ sockets: () => ({ text: 'u_str ESTAB 0 0 * 500 * 501\nu_str ESTAB 0 0 * 501 * 500' }) }))
+    expect(out!.others).toEqual(['socket:[501]'])
+    expect(out!.notes).toEqual(['stdio 2: ss shows no socket paired with socket:[502]', 'stdio 3: ss shows no socket paired with socket:[504]', 'stdio 4: ss shows no socket paired with socket:[506]'])
+    expect(out!.holders.map((h) => h.pid)).toEqual([8930])
+  })
+
+  it('a start that has not exited (it still runs) is read as such', async () => {
+    const out = await readPipeHolders(child({ signalCode: null }), io())
+    expect(out!.exited).toBe(false)
   })
 })

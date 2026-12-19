@@ -139,7 +139,7 @@ import { macPictureFormats, linuxPictureFormats, osClipboardFormat, type Picture
 import { pasteToastShown, readToast } from './helpers/paste-toast-words'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
-import { hostSweepIo, identityOf, readSweepRows, runSweep, startIdentity, type Identity } from './helpers/leftover-sweep'
+import { hostPipeIo, hostSweepIo, identityOf, readPipeHolders, readSweepRows, runSweep, startIdentity, type Identity } from './helpers/leftover-sweep'
 import { createLocalClaudeConfig } from './helpers/config-editor'
 
 /** GitHub compares the dispatch input without case (ci.yml), so it is read in lower case. */
@@ -427,6 +427,9 @@ async function closeAll(name: string): Promise<void> {
   const t0 = Date.now()
   const marks: Record<string, number> = {}
   const dataDir = ctx?.dataDir
+  // The app's own process, for the reading of who holds its pipes below.
+  let appChild: ReturnType<ElectronApplication['process']> | undefined
+  try { appChild = ctx?.app.process() } catch { /* the process is gone */ }
   for (const cli of ['claude', 'codex'] as const) {
     if (!ctx || !tabs[cli].sid) continue
     for (let i = 0; i < 2; i++) { await ptyWrite(ctx.page, tabs[cli].sid, '\u0003').catch(() => undefined); await sleep(400) }
@@ -442,6 +445,11 @@ async function closeAll(name: string): Promise<void> {
   marks.swept = Date.now() - t0
   const shown = (p: { pid: number; args: string }) => ({ pid: p.pid, args: p.args.slice(0, 160) })
   save(`${name}-teardown`, { marks, leftovers: swept.found.map(shown), refused: swept.refused, after: swept.after.map(shown), under: swept.under.map((p) => ({ ppid: p.ppid, ...shown(p) })), rounds: swept.rounds, grouped: swept.grouped.map((p) => ({ ppid: p.ppid, pgid: p.pgid, ...shown(p) })), starts: starts.map((s) => s.pid) })
+  // Linux: the app's start has not closed 5 s after the sweep: who holds its pipes (helpers/leftover-sweep.ts readPipeHolders; a reading only, and nothing when it closed in time).
+  if (IS_LINUX && appChild) {
+    const held = await readPipeHolders(appChild, hostPipeIo, (args) => (dataDir ? args.split(dataDir).join('<data>') : args).slice(0, 160))
+    if (held) save(`${name}-pipe-holders`, held)
+  }
 }
 
 /** Which of Claude Code's two Linux programs are installed (command -v). */

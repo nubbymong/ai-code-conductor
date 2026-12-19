@@ -69,7 +69,7 @@ import { test, expect, _electron as electron, type ElectronApplication, type Loc
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 import { clickKept, stripColour } from './helpers/launch-stall'
-import { hostSweepIo, identityOf, readSweepRows, runSweep, sameProcess, startIdentity, type Identity } from './helpers/leftover-sweep'
+import { hostPipeIo, hostSweepIo, identityOf, readPipeHolders, readSweepRows, runSweep, sameProcess, startIdentity, type HeldStart, type Identity } from './helpers/leftover-sweep'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 
 const IS_WIN = process.platform === 'win32'
@@ -392,14 +392,19 @@ let runningBefore: Identity[] = []
  * The sweep takes what still runs in each of those groups, the app itself ended or not (helpers/leftover-sweep.ts PickOf.starts).
  */
 let starts: Identity[] = []
+/** The process of each of those starts as Playwright holds it, for the reading of who holds its pipes (helpers/leftover-sweep.ts readPipeHolders). */
+let startChildren: HeldStart[] = []
 function noteRunningBefore(): void {
   runningBefore = readSweepRows().map(identityOf)
   starts = []
+  startChildren = []
 }
 /** A start of the app, noted (off Windows, where the sweep is). */
 function noteStart(app: ElectronApplication | undefined): void {
   const pid = pidOf(app)
-  if (!IS_WIN && pid) starts.push(startIdentity(pid))
+  if (IS_WIN || !pid) return
+  starts.push(startIdentity(pid))
+  try { if (app) startChildren.push(app.process()) } catch { /* the process is gone */ }
 }
 
 /**
@@ -423,6 +428,13 @@ async function sweepLeftovers(dataDir: string, tag: string): Promise<Array<{ pid
     grouped: swept.grouped.map((p) => ({ ppid: p.ppid, pgid: p.pgid, ...shownProcesses(dataDir, [p])[0] })),
     starts: starts.map((s) => s.pid),
   })
+  // Linux: a start that has not closed 5 s after the sweep is read for who holds its pipes (nothing is ended by it; a start that closed in time says nothing).
+  if (process.platform === 'linux') {
+    for (const [i, child] of startChildren.entries()) {
+      const held = await readPipeHolders(child, hostPipeIo, (args) => args.split(dataDir).join('<data>').slice(0, 160))
+      if (held) record(`pipe-holders-${tag}-start-${i + 1}`, held)
+    }
+  }
   return swept.found
 }
 
