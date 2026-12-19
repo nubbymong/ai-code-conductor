@@ -19,8 +19,10 @@ import { AGENTS_ENV, agentsEnvValue, agentsRef } from '../../terminal-launch-lin
 import { SESSION_NAME_ENV, launchSessionName, sessionNameEnvValue } from '../../session-name-launch'
 import { isHomeOrAncestor } from '../../path-utils'
 import { describePathForLog } from '../../../shared/safe-text'
+import { ptyUsualPathNoteChannel } from '../../../shared/ipc-channels'
+import { RESUME_NOT_FOUND_NOTE } from '../../../shared/resume-not-found'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchShellOptions, LocalLaunchStarted, ProviderLocalLaunch } from '../types'
-import { claudeAgentsObject, claudeLaunchProgram, modelFlag, quoteArgForShell, recoverOrphanResumeLaunch, resolveResumeLaunch } from '../../spawn-claude-command'
+import { claudeAgentsObject, claudeLaunchProgram, modelFlag, quoteArgForShell, recoverOrphanResumeLaunch, resolveConfiguredFolderResume, resolveResumeLaunch, type ResolveResumeLaunchDeps } from '../../spawn-claude-command'
 import { claudeDirectStart, claudeShellLine, claudeStartWay } from '../../claude-direct-launch'
 
 /** The id of the harness this start belongs to: a launch that names another provider is not resumed here. */
@@ -29,7 +31,7 @@ const OWN_ID = 'claude'
 export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunchCore): LocalLaunchStarted {
   const request = localLaunch.prepared
   if (!request) throw new Error('Claude Code starts in the shell the PTY manager prepared for it.')
-  const { sessionId, resolvedCwd, cols, rows, provider } = localLaunch
+  const { win, sessionId, resolvedCwd, cols, rows, provider } = localLaunch
   // The manager's own options, passed once: the shared request types the part every start reads, this start the rest.
   const options = localLaunch.options as LocalLaunchShellOptions | undefined
   const { spawnCmd, spawnArgs, finalSpawnEnv, resolvedProfileId, designatedWorktree, askCeiling, recordUnverifiedDirectory } = request
@@ -98,7 +100,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
     // resolveResumeLaunch() helper. It stats the RAW captured cwd directly
     // (no homedir-fallback resolver), so a DELETED worktree → null → fall
     // back to picker/direct. We never launch --resume from os.homedir().
-    const launch = resolveResumeLaunch(effectiveTarget, {
+    const resumeReads: ResolveResumeLaunchDeps = {
       existsSync: fs.existsSync,
       statSync: (p) => fs.statSync(p),
       homedir: os.homedir,
@@ -110,7 +112,10 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
       // Best-effort: ensure a direct-work conversation (no subagent/workflow,
       // hence no companion dir from the CLI) is resumable. Never throws.
       ensureCompanionDir: (projectDir, uuid) => { ensureCompanionDir(projectDir, uuid, nodeFsCompanionDeps) },
-    })
+    }
+    const launch = resolveResumeLaunch(effectiveTarget, resumeReads)
+    // Tried only when the exact check found nothing; before the deleted-worktree recovery.
+    const own = launch ? null : resolveConfiguredFolderResume(effectiveTarget, options?.cwd, resumeReads)
     if (launch) {
       resumeUuid = launch.resumeUuid
       claudeCwd = launch.claudeCwd
@@ -122,6 +127,19 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
       // resume-bind), independent of the hooks/statusline/heuristic race.
       resumeUuidForBind = launch.resumeUuid
       logInfo(`[pty] T8b exact resume for ${sessionId}: uuid=${resumeUuid} cwd=${describePathForLog(claudeCwd)} (was ${describePathForLog(resolvedCwd)})`)
+    } else if (own) {
+      // The exact gate built the transcript's path from the first folder the
+      // transcript records, and Claude Code keeps a transcript under the
+      // folder the session was LAUNCHED in, which that one can be a subfolder
+      // of. The transcript is under the tab's own configured folder: resume
+      // it there. The recorded folder is transcript content, never a folder
+      // to start in, so it is not searched upward (the launch folder also
+      // decides what the canvas serves), and nothing is moved or copied.
+      resumeUuid = own.resumeUuid
+      claudeCwd = own.claudeCwd
+      effectiveLaunchCwd = claudeCwd
+      resumeUuidForBind = own.resumeUuid
+      logInfo(`[pty] T8b configured-folder resume for ${sessionId}: uuid=${resumeUuid} cwd=${describePathForLog(claudeCwd)} (the folder its transcript names, ${describePathForLog(effectiveTarget.cwd)}, holds none of it)`)
     } else {
       // #535: the exact gate failed. When the ONLY reason is a deleted
       // worktree cwd, the conversation transcript still exists under the
@@ -150,6 +168,8 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
         logInfo(`[pty] T8b ORPHAN-RECOVERED resume for ${sessionId}: uuid=${resumeUuid} relocated to cwd=${describePathForLog(claudeCwd)} (dead worktree was ${describePathForLog(effectiveTarget.cwd)})`)
       } else {
         logInfo(`[pty] T8b resume target dropped for ${sessionId} (fail-open existence check; no orphan recovery) — uuid=${effectiveTarget.uuid} cwd=${describePathForLog(effectiveTarget.cwd)}`)
+        // The tab starts a new conversation: it says so (a state and one action in its toast), unless this start opens the resume list itself.
+        if (!options?.useResumePicker) { try { if (!win.isDestroyed()) win.webContents.send(ptyUsualPathNoteChannel(sessionId), RESUME_NOT_FOUND_NOTE) } catch { /* the window is going */ } }
       }
     }
   }

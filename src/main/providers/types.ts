@@ -641,6 +641,8 @@ export interface LocalAccountLaunch {
 /** The saved options a local launch reads, as pty:spawn hands them over.
  *  `codexLaunch` is the account's launch, under the name pty:spawn gives it. */
 export interface LocalLaunchOptions {
+  /** The tab's configured folder as the app holds it (the launch's `resolvedCwd` is this, resolved). */
+  readonly cwd?: string
   readonly resume?: { uuid: string; cwd: string }
   readonly useResumePicker?: boolean
   readonly isAsk?: boolean

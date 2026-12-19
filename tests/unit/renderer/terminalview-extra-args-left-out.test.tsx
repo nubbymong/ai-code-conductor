@@ -312,3 +312,25 @@ describe('S34: a start that left the saved extra CLI arguments out says so in th
     expect(noteText()).toMatch(/^The saved extra CLI arguments were left out at start: a/)
   })
 })
+
+describe('a conversation main could not find: a local Claude Code tab says so in its toast, with one action', () => {
+  const NOTE = 'conversation-not-found'
+  const found = () => hintNotes.list.filter((n) => n.id === 's-1' && n.text === 'Conversation not found')
+
+  it('main\'s note on the start-note channel: a state and Pick one, on the start note\'s own giver', async () => {
+    await mounted({}, () => { act(() => { usualPathCb?.(NOTE) }) })
+    expect(found()).toHaveLength(1)
+    expect(found()[0]).toMatchObject({ origin: 'start:s-1', queue: true, untilSeen: true, tone: 'info' })
+    expect((found()[0] as { action?: { label: string } }).action?.label).toBe('Pick one')
+  })
+
+  it('a terminal-only tab listens for no such note', async () => {
+    await mounted({ shellOnly: true })
+    expect(usualPathCb).toBeUndefined()
+  })
+
+  it('any other word on the channel is no conversation note on a local tab', async () => {
+    await mounted({}, () => { act(() => { usualPathCb?.('password: something else') }) })
+    expect(found()).toEqual([])
+  })
+})

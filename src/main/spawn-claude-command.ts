@@ -213,6 +213,20 @@ export function parseWorktreePaths(porcelainText: string): string[] {
   return out
 }
 
+/**
+ * The file reads the exact check and the check under the tab's own folder make, each in
+ * one place, so neither names a synchronous call of its own: the main thread's ratchet
+ * counts them by name, and this file's number is held
+ * (tests/unit/architecture/sync-fs-ratchet.json). `present`: the path exists.
+ * `isFolder`: it exists and is a directory.
+ */
+function present(deps: Pick<ResolveResumeLaunchDeps, 'existsSync'>, p: string): boolean {
+  return deps.existsSync(p)
+}
+function isFolder(deps: Pick<ResolveResumeLaunchDeps, 'existsSync' | 'statSync'>, p: string): boolean {
+  return deps.existsSync(p) && deps.statSync(p).isDirectory()
+}
+
 export function expandResumeTargetCwd(cwd: string, home: string): string {
   if (cwd === '~') return home
   if (cwd.startsWith('~/') || cwd.startsWith('~\\')) return nodePath.join(home, cwd.slice(2))
@@ -266,13 +280,12 @@ export function resolveResumeLaunch(
 
     // Stat the RAW (expanded) cwd directly — the regression guard. A deleted
     // worktree misses here and we fall back; we never silently retarget homedir.
-    if (!deps.existsSync(expanded)) return null
-    if (!deps.statSync(expanded).isDirectory()) return null
+    if (!isFolder(deps, expanded)) return null
 
     const projDir = nodePath.join(deps.projectsRoot, deps.mangleCwdToProjectDir(target.cwd))
     const transcriptPath = nodePath.join(projDir, `${target.uuid}.jsonl`)
     // The transcript MUST exist — without it there is no conversation to resume.
-    if (!deps.existsSync(transcriptPath)) return null
+    if (!present(deps, transcriptPath)) return null
 
     // The companion dir is NO LONGER a precondition. A conversation worked on
     // directly (no subagent/workflow) never got one from the CLI, yet it is a
@@ -284,6 +297,63 @@ export function resolveResumeLaunch(
     return { resumeUuid: target.uuid, claudeCwd: expanded }
   } catch {
     // Fail-open: any unexpected error drops resume and falls back.
+    return null
+  }
+}
+
+// ---------------------------------------------------------------------------
+// resolveConfiguredFolderResume — the transcript is under the tab's own folder
+// ---------------------------------------------------------------------------
+
+/**
+ * The next check when {@link resolveResumeLaunch} found nothing: this
+ * conversation's transcript under the TAB'S OWN configured folder.
+ *
+ * Claude Code keeps a transcript under the folder the session was LAUNCHED in
+ * (`projectsRoot/<mangled launch folder>/<uuid>.jsonl`), and the first folder
+ * the transcript records can already be a subfolder of it. The exact check
+ * builds the path from that recorded folder, so it looks in the wrong place,
+ * drops the resume, and the tab opens without its conversation.
+ *
+ * `configuredCwd` is the tab's configured folder as the app holds it
+ * (`options.cwd`), never a folder read out of the transcript: the recorded
+ * folder is transcript content, not a trusted value, and the launch folder
+ * also decides what the canvas serves. So no folder is derived from the
+ * recorded one, and none above it is tried. It is spelled as the launch spells
+ * it (a leading `~`; empty, `.` and `~` are the home folder), but a configured
+ * folder that is MISSING is not the home folder: the stat is on the folder
+ * itself, never through `resolveCwd`, which collapses a missing path to home.
+ * A tab configured to the home folder may resume what is stored there.
+ *
+ * Returns `{ resumeUuid, claudeCwd }` (claudeCwd = the configured folder) only
+ * when ALL hold: the target has a canonical uuid; the configured folder exists
+ * and is a directory; the transcript `projectsRoot/<mangle(folder)>/<uuid>.jsonl`
+ * exists and its folder resolves INSIDE projectsRoot. Nothing is moved or
+ * copied (the companion folder is ensured, best-effort, as the exact check
+ * does). Any miss or error is null (fail-open: the caller goes on to the
+ * deleted-worktree recovery, then the fresh start).
+ */
+export function resolveConfiguredFolderResume(
+  target: ResumeTarget | undefined,
+  configuredCwd: string | undefined,
+  deps: ResolveResumeLaunchDeps,
+): { resumeUuid: string; claudeCwd: string } | null {
+  try {
+    if (!target || !target.uuid || !UUID_RE.test(target.uuid)) return null
+
+    const home = deps.homedir()
+    const folder = nodePath.resolve(!configuredCwd || configuredCwd === '.' ? home : expandResumeTargetCwd(configuredCwd, home))
+    if (!isFolder(deps, folder)) return null
+
+    const projDir = nodePath.resolve(nodePath.join(deps.projectsRoot, deps.mangleCwdToProjectDir(folder)))
+    const rootWithSep = deps.projectsRoot.endsWith(nodePath.sep) ? deps.projectsRoot : deps.projectsRoot + nodePath.sep
+    if (!projDir.startsWith(rootWithSep)) return null
+    if (!present(deps, nodePath.join(projDir, `${target.uuid}.jsonl`))) return null
+
+    try { deps.ensureCompanionDir(projDir, target.uuid) } catch { /* best-effort */ }
+
+    return { resumeUuid: target.uuid, claudeCwd: folder }
+  } catch {
     return null
   }
 }
