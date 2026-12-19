@@ -1076,13 +1076,17 @@ mod tests {
             let ticket = a.take(2, 8, at(0)).expect("the first turn");
             // Which place the runner's system allowed: recorded for the report.
             let kind = a.lock_kind().expect("held");
-            if let Ok(path) = std::env::var("GITHUB_STEP_SUMMARY") {
+            {
+                // Written to the real standard output (the test harness captures
+                // only the print macros), as a run annotation, so the log shows it.
                 use std::io::Write;
-                if let Ok(mut f) = fs::OpenOptions::new().append(true).open(path) {
-                    let _ = writeln!(f, "picture turn: the lock was taken on the {kind:?} ({})", std::env::consts::OS);
+                let _ = writeln!(std::io::stdout(), "\n::notice title=picture turn::the lock was taken on the {kind:?} ({} {})", std::env::consts::OS, std::env::consts::ARCH);
+                if let Ok(path) = std::env::var("GITHUB_STEP_SUMMARY") {
+                    if let Ok(mut f) = fs::OpenOptions::new().append(true).open(path) {
+                        let _ = writeln!(f, "picture turn: the lock was taken on the {kind:?} ({})", std::env::consts::OS);
+                    }
                 }
             }
-            println!("picture turn: the lock was taken on the {kind:?} ({})", std::env::consts::OS);
             assert!(busy(b.take(2, 8, at(0))), "a second holder on the account took the turn");
             drop(ticket);
             assert!(!a.held(), "a refused or closed upload frees the turn at once");

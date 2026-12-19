@@ -119,19 +119,109 @@ fn sha_of(bytes: &[u8]) -> String {
     paste::hex(&s.finish())
 }
 
-/// A PNG picture's bytes: `n` of them (at least 8), the PNG signature then
-/// bytes not all alike.
+/// A 6 by 4 JPEG, every pixel red 200, green 40, blue 40, made by
+/// Windows' own encoder at quality 100.
+const RED_JPEG_HEX: [&str; 14] = [
+    "ffd8ffe000104a46494600010101006000600000ffdb0043000101010101010101010101010101010101010101010101",
+    "0101010101010101010101010101010101010101010101010101010101010101010101010101010101ffdb0043010101",
+    "010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101",
+    "0101010101010101010101010101ffc00011080004000603012200021101031101ffc4001f0000010501010101010100",
+    "000000000000000102030405060708090a0bffc400b5100002010303020403050504040000017d010203000411051221",
+    "31410613516107227114328191a1082342b1c11552d1f02433627282090a161718191a25262728292a3435363738393a",
+    "434445464748494a535455565758595a636465666768696a737475767778797a838485868788898a9293949596979899",
+    "9aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1",
+    "f2f3f4f5f6f7f8f9faffc4001f0100030101010101010101010000000000000102030405060708090a0bffc400b51100",
+    "020102040403040705040400010277000102031104052131061241510761711322328108144291a1b1c109233352f015",
+    "6272d10a162434e125f11718191a262728292a35363738393a434445464748494a535455565758595a63646566676869",
+    "6a737475767778797a82838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4",
+    "c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9eaf2f3f4f5f6f7f8f9faffda000c03010002110311003f00fc",
+    "bfa28a2bf89cff00a803ffd9",
+];
+
+fn red_jpeg() -> Vec<u8> {
+    let hex: String = RED_JPEG_HEX.concat();
+    (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("hex")).collect()
+}
+
+fn crc32_of(bytes: &[u8]) -> u32 {
+    let mut c = 0xffff_ffffu32;
+    for &b in bytes {
+        c ^= u32::from(b);
+        for _ in 0..8 {
+            c = if c & 1 != 0 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
+        }
+    }
+    !c
+}
+
+/// One PNG chunk: its length, type, data and the CRC of type and data.
+fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut typed = kind.to_vec();
+    typed.extend_from_slice(data);
+    let mut out = (data.len() as u32).to_be_bytes().to_vec();
+    out.extend_from_slice(&typed);
+    out.extend_from_slice(&crc32_of(&typed).to_be_bytes());
+    out
+}
+
+/// A real PNG (one pixel, its data in one stored deflate block: any reader,
+/// Windows' GDI+ included, decodes it), without its closing `IEND` chunk.
+fn png_without_end() -> Vec<u8> {
+    // The zlib stream of one row: filter byte 0 then one RGBA pixel.
+    let raw = [0u8, 200, 40, 40, 255];
+    let mut z = vec![0x78, 0x01, 0x01, raw.len() as u8, 0, !(raw.len() as u8), 0xff];
+    z.extend_from_slice(&raw);
+    let (mut a, mut b) = (1u32, 0u32);
+    for &x in &raw {
+        a = (a + u32::from(x)) % 65521;
+        b = (b + a) % 65521;
+    }
+    z.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    let mut header = Vec::new();
+    header.extend_from_slice(&1u32.to_be_bytes());
+    header.extend_from_slice(&1u32.to_be_bytes());
+    header.extend_from_slice(&[8, 6, 0, 0, 0]);
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    out.extend(chunk(b"IHDR", &header));
+    out.extend(chunk(b"IDAT", &z));
+    out
+}
+
+/// A PNG picture's bytes, a real one: `n` of them when `n` is at least its
+/// smallest size plus 12 (a private ancillary chunk, `ruSt`, carries the
+/// rest, which every reader skips), else the smallest size or
+/// that plus 12. A test that sends it says its length (`len()`), never `n`.
 fn picture(n: usize) -> Vec<u8> {
-    let mut v = b"\x89PNG\r\n\x1a\n".to_vec();
-    v.extend((0..n.saturating_sub(v.len())).map(|i| (i.wrapping_mul(31) + 7) as u8));
+    let mut v = png_without_end();
+    let end = chunk(b"IEND", &[]);
+    let extra = n.saturating_sub(v.len() + end.len());
+    if extra > 0 {
+        let pad: Vec<u8> = (0..extra.saturating_sub(12)).map(|i| (i.wrapping_mul(31) + 7) as u8).collect();
+        v.extend(chunk(b"ruSt", &pad));
+    }
+    v.extend(end);
     v
 }
 
-/// A JPEG picture's bytes: `n` of them (at least 3), the JPEG signature then
-/// bytes not all alike.
+/// A JPEG picture's bytes, a real one (the red 6 by 4 above): `n` of them when
+/// `n` is at least its size and the rest can be comment segments (4 bytes
+/// of framing each, up to 65537), else the nearest length above.
 fn jpeg(n: usize) -> Vec<u8> {
-    let mut v = b"\xff\xd8\xff".to_vec();
-    v.extend((0..n.saturating_sub(v.len())).map(|i| (i.wrapping_mul(17) + 3) as u8));
+    let base = red_jpeg();
+    let mut extra = n.saturating_sub(base.len());
+    // After SOI and the JFIF application segment (2 + 2 + 16 bytes).
+    let mut v = base[..20].to_vec();
+    let mut k = 0usize;
+    while extra > 0 {
+        let size = extra.clamp(4, 65_537);
+        let data = size - 4;
+        v.extend_from_slice(&[0xff, 0xfe]);
+        v.extend_from_slice(&((data + 2) as u16).to_be_bytes());
+        v.extend((0..data).map(|i| ((i + k).wrapping_mul(17) + 3) as u8));
+        k += 1;
+        extra = extra.saturating_sub(size);
+    }
+    v.extend_from_slice(&base[20..]);
     v
 }
 
@@ -444,7 +534,7 @@ fn every_refusal_comes_before_a_byte_and_the_connection_goes_on() {
         assert_eq!(code_of(&refusal), code, "{name} {size}: {}", refusal.to_json());
     }
     // A name there already: bad-field. (A Mac keeps no name, so none is there.)
-    let id = app.put("paste-2.png", 10, &sha).expect("taken");
+    let id = app.put("paste-2.png", small.len() as u64, &sha).expect("taken");
     app.chunks(&small);
     assert_eq!(t_of(&app.answer_to(id, WAIT)), "file.stored");
     #[cfg(not(target_os = "macos"))]
@@ -628,30 +718,6 @@ mod host_clipboard {
 
     /// The standard clipboard format of a device-independent bitmap.
     const CF_DIB: u32 = 8;
-
-    /// A 6 by 4 JPEG, every pixel red 200, green 40, blue 40, made by
-    /// Windows' own encoder at quality 100.
-    const RED_JPEG_HEX: [&str; 14] = [
-        "ffd8ffe000104a46494600010101006000600000ffdb0043000101010101010101010101010101010101010101010101",
-        "0101010101010101010101010101010101010101010101010101010101010101010101010101010101ffdb0043010101",
-        "010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101",
-        "0101010101010101010101010101ffc00011080004000603012200021101031101ffc4001f0000010501010101010100",
-        "000000000000000102030405060708090a0bffc400b5100002010303020403050504040000017d010203000411051221",
-        "31410613516107227114328191a1082342b1c11552d1f02433627282090a161718191a25262728292a3435363738393a",
-        "434445464748494a535455565758595a636465666768696a737475767778797a838485868788898a9293949596979899",
-        "9aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1",
-        "f2f3f4f5f6f7f8f9faffc4001f0100030101010101010101010000000000000102030405060708090a0bffc400b51100",
-        "020102040403040705040400010277000102031104052131061241510761711322328108144291a1b1c109233352f015",
-        "6272d10a162434e125f11718191a262728292a35363738393a434445464748494a535455565758595a63646566676869",
-        "6a737475767778797a82838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4",
-        "c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9eaf2f3f4f5f6f7f8f9faffda000c03010002110311003f00fc",
-        "bfa28a2bf89cff00a803ffd9",
-    ];
-
-    fn red_jpeg() -> Vec<u8> {
-        let hex: String = RED_JPEG_HEX.concat();
-        (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("hex")).collect()
-    }
 
     /// The clipboard, opened by this test and closed when dropped. Another
     /// process may hold it for a moment, so the open is tried for 5 s.
@@ -1053,6 +1119,19 @@ mod mac {
         assert!(waited >= picture::TURN_AFTER_STORED - Duration::from_millis(300), "freed after {waited:?}, before the turn's end {:?}", picture::TURN_AFTER_STORED);
         assert!(waited < picture::TURN_AFTER_STORED + Duration::from_secs(6), "freed only after {waited:?}");
         assert!(pasteboard_is("public.png", &png_b, WAIT));
+        note_the_lock_kind();
+    }
+
+    /// Which place the real holders took the account's lock in: a file named
+    /// `picture.lock` in the run folder exists only when the system refused a
+    /// lock on the folder itself. Written to the real standard output (the
+    /// harness captures only the print macros) as a run annotation.
+    fn note_the_lock_kind() {
+        use std::io::Write;
+        let uid = Command::new("id").arg("-u").output().ok().and_then(|o| String::from_utf8(o.stdout).ok()).unwrap_or_default();
+        let lock = Path::new(&format!("/tmp/aicc-{}", uid.trim())).join(picture::LOCK_FILE);
+        let kind = if lock.exists() { "the file picture.lock (the system refused a lock on the folder)" } else { "the run folder itself (no picture.lock was made)" };
+        let _ = writeln!(std::io::stdout(), "\n::notice title=picture turn, real holders::the account's lock was taken on {kind}");
     }
 
     #[test]
