@@ -23,7 +23,8 @@ on:
   # remote-host-facts and remote-host-facts-linux when remote_host_facts is
   # set (plan 2.1.3-beta.30, step L7.1), the claude-conformance job when
   # claude_rc_version is set, the Windows test parts and the Windows build and
-  # native tests when windows_tests is set, the release/* test installer with
+  # native tests when windows_tests is set, the macOS and Linux Test jobs when
+  # posix_tests is set, the release/* test installer with
   # the helper jobs it needs and its install and update-path jobs when
   # windows_installer is set (plan 2.1.3-beta.30, steps L10.5 to L10.7), and
   # the Helper job too when the `helper` input is set; every other job's
@@ -107,6 +108,11 @@ on:
         default: false
       windows_tests:
         description: 'Run the Windows unit suite parts and the Windows build and native tests (test-windows-part, test-windows-build) on windows-2025 and windows-11-arm, and their required check, as a ci-run pull request does (plan 2.1.3-beta.30, step L10.7)'
+        type: boolean
+        required: false
+        default: false
+      posix_tests:
+        description: 'Run the macOS and Linux Test jobs (test: typecheck, the whole unit suite, the native tests and the build on macos-latest and ubuntu-latest) as a ci-run pull request does; the Windows parts are windows_tests, and a dispatch is never reused by a release'
         type: boolean
         required: false
         default: false
@@ -286,12 +292,22 @@ jobs:
     # and set every PR's CI time, so it runs in parts, side by side, in the
     # three jobs after this one, and the job among them named
     # `Test (windows-2025)` reports the required check for all of them.
+    #
+    # A dispatch that sets `posix_tests` runs this job too, for a branch that
+    # has no pull request yet. Only that input starts it: every other dispatch
+    # leaves it out, as before. The suite really runs there: "Decide the scope"
+    # answers suite=true for any event but a pull request
+    # (scripts/ci/change-scope.mjs), so no later step is skipped. Nothing waits
+    # on this job or reads its result (`Test (windows-2025)` waits for the
+    # Windows jobs), and a release reuses only a push or pull request run
+    # (scripts/ci/reuse-green-ci.mjs REUSE_EVENTS), never a dispatch.
     if: |
       github.event_name == 'push' ||
       (contains(github.event.pull_request.labels.*.name, 'ci-run') &&
        github.event.action != 'unlabeled' &&
        (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
        (github.event.action != 'edited' || github.event.changes.base.ref.from != ''))
+      || (github.event_name == 'workflow_dispatch' && inputs.posix_tests)
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     # Linux joined the matrix with P4.8 (OD20 D5) and was non-blocking until
