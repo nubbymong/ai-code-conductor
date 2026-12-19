@@ -100,7 +100,7 @@ describe('a helper tab sends a picture to its machine by file.put', () => {
     expect(t.holder.attached!.ackedCaps).toContain('paste')
     const bytes = picture(70_000)
     const stored = await t.pty.putPicture(bytes, 'png')
-    expect(Object.keys(stored).sort()).toEqual(['name', 'sha256'])
+    expect(Object.keys(stored).sort()).toEqual(['name', 'press', 'sha256'])
     expect(stored.name).toMatch(PASTE_NAME_RE)
     expect(stored.name.endsWith('.png')).toBe(true)
     expect(stored.sha256).toBe(sha(bytes))

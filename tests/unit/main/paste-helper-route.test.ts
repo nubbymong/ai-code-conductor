@@ -288,12 +288,12 @@ describe('the picture to the machine: its size and file.put\'s refusals', () => 
     expect(door).toHaveLength(1)
   })
 
-  it('each refusal its own hint, nothing typed after it', async () => {
+  it('each refusal (but the machine\'s turn taken, which waits: paste-helper-route-picture.test.ts) its own hint, nothing typed after it', async () => {
     const cases: Array<[string, { reason: string; note: string }]> = [
       ['not-connected', { reason: 'not-written', note: route.HELPER_NOT_CONNECTED_NOTE }],
       ['unknown-type', { reason: 'not-available', note: PASTE_NOTES['not-available'] }],
       ['too-large', { reason: 'too-large', note: route.HELPER_TOO_LARGE_NOTE }],
-      ['busy', { reason: 'busy', note: route.HELPER_BUSY_NOTE }],
+      // `busy` at put is the machine's turn taken: asked again for 10 s, then said (paste-helper-route-picture.test.ts).
       ['io', { reason: 'not-written', note: route.HELPER_NOT_SENT_NOTE }],
       ['timeout', { reason: 'not-written', note: route.HELPER_NOT_SENT_NOTE }],
     ]
