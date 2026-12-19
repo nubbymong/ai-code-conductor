@@ -3737,3 +3737,100 @@ cases in `helper/src/usage.rs`, the capability in `helper/src/serve.rs`, and
 `src/shared/helper-usage.ts`, held to the helper's constants and this section
 by `tests/unit/scripts/helper-usage-line.test.ts`; the app's read is
 `src/main/helper-usage.ts`.
+
+**The session's picture (capability `picture`, from helper 0.5.0; lane
+MACP41, issue #813; ADR-032 amended).** One request for every system:
+`file.put` and `file.stored` keep their form (above), and on a holder that
+offers `picture`, `file.stored` means the picture is where the session's
+assistant reads it. Where it is, and what the holder does to put it there, is
+that system's own part (`helper/src/picture.rs`: `prepare`, `ready`, `turn`,
+`deliver`); the app chooses nothing by system. A holder offers `picture` only
+once its system's part is complete: a Mac from helper 0.5.0; Windows and Linux
+keep what they do (the `clipboard` and `wayland` capabilities, and the
+stand-in above) until their part moves behind it. The app acks nothing for it,
+and an ack of it changes nothing, as for `wayland` and `clipboard`. From helper
+0.5.0 one list of capabilities serves every system, with the system's own at
+index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
+"status","paste","app", <wayland | clipboard | picture>, "sudo","inbox","health",
+"usage"]`. The vectors are `helper/fixtures/local.json` `picture`, read by
+`helper/tests/fixtures.rs` and `tests/unit/main/session-helper-protocol.test.ts`.
+
+- **`term.launch` gets `pictures`** (every holder reads it from helper 0.5.0;
+  none before does, and a holder before it refuses it with `bad-field`, so the
+  app sends it only to one that offers `picture`): how the session's assistant
+  reads a picture. `"programs"`: it runs clipboard programs (Claude Code);
+  `"programs-path"`: the same, and this launch runs no shell text, so the holder
+  itself puts `bin` first on the program's PATH; `"clipboard"`: it reads the
+  system's clipboard itself (Codex). Any other value is `bad-field`. The Mac
+  and Windows parts ignore the value; Linux uses it from the stage that moves
+  its part behind `picture`.
+- **`file.done`** `{t, put}`, from the app, no answer: `put` is the id of the
+  `file.put` whose turn may end (an even whole number up to 2^53 - 1, else
+  `bad-field`). It counts only from the connection that sent that picture, only
+  after `file.stored`, and for that picture; from any other connection, or for
+  any other id, it changes nothing. A holder with no turn to end (Windows and
+  Linux today) reads it and ignores it.
+- **The closed answers.** Each is an `error` with its `re`, a code from this
+  list and fixed text for a log, never shown and never a path: `signed-out`
+  (nobody is signed in at that machine's desktop, so there is no clipboard;
+  answered before a byte is taken, so none is sent), `no-reader` (this session
+  could not be given pictures when it started; it carries a closed word
+  `why` after its text: `path-too-long`, `not-private`, `in-the-way` or `io`,
+  the words `term.launched` carries for a socket that could not be made),
+  `wrong-type` (the bytes do not begin as a picture of the type the name says,
+  PNG `89 50 4E 47 0D 0A 1A 0A` or JPEG `FF D8 FF`; refused after the last
+  byte), `busy` (below), and today's `not-connected`, `timeout`, `io`,
+  `too-large` and `bad-field`. `busy` and `wrong-type` count toward no refusal
+  budget; `bad-field` and `too-large` do, as before.
+- **The Mac's part.** Nobody signed in at a Mac's desktop has no clipboard, and
+  the holder does not load the pasteboard service to make one. Before it asks
+  for a byte it looks the pasteboard service up in its own bootstrap (no
+  framework, nothing started; usually under 1 ms): no answer is `signed-out`.
+  The picture never has a name: the upload's partial file is made in the
+  session's own `paste/` folder and its name removed before the first byte, so
+  the bytes go to that open file alone, and on success, refusal, bad hash,
+  failure, time-out, a lost connection or a killed holder no picture has a name
+  on the disk (`paste/` is empty; the system frees the space when the last
+  process using the file ends). The holder then starts itself as the hidden
+  mode `__clipboard png|jpg <holder pid>` with that open file as its standard
+  input, a cleared environment and no terminal, waits up to 8 s, and ends it
+  if it is not done. Only that process loads AppKit and the Objective-C
+  runtime, by their full system paths, at run time (no crate, nothing linked
+  at build time). It reads at most 20 MiB, checks the first bytes itself, checks
+  just before it writes that its parent is still the holder that started it
+  (else it writes nothing), clears the pasteboard for this computer only, and
+  writes the bytes as `public.png` or `public.jpeg`. What was copied there
+  before is replaced. Its exit status says why it did not: 4 not its type
+  (`wrong-type`), 7 no pasteboard (`signed-out`), anything else `io`.
+- **The turn.** A Mac's clipboard is shared by every session of the account, so
+  the helper, not the app, keeps one picture at a time per account: an
+  exclusive, non-waiting lock (`flock`) on the helper's own run folder
+  (`/tmp/aicc-<uid>`, one per account, already checked private), opened by its
+  path at each turn, close-on-exec so the writer never inherits it, and after
+  the lock the path must still name the folder locked. If the system refuses a
+  lock on a folder, the same lock is taken on a file `picture.lock` in that
+  folder, mode 0600, made once and never removed, with the same checks (a
+  plain file of the user's own, never through a link). The system frees it
+  when its holder ends, however it ends. It is taken at `file.put`, before any
+  byte; when not free the answer is `busy`, and the app asks again. The
+  session that holds it may take it again, so a second press in one tab is
+  not refused. It ends: at once, when an upload is refused, fails or its link
+  closes before `file.stored`; at `file.done`; 30 s after `file.stored` when
+  nothing ended it sooner (a link closed after `file.stored` does not end it);
+  when the holder ends. Two rules keep another tab's picture from being
+  pasted: the turn is never freed while a writer this holder started is alive
+  (the holder's end ends the writer and waits for it first, and a writer
+  checks its parent before it writes), and a second `file.put` of the same
+  session that is refused or fails gives back the turn's earlier end time,
+  while one that is stored starts a new 30 s.
+- **What no lock can stop.** A person, a clipboard manager or a local session
+  on that Mac copying something in the one to four seconds between
+  `file.stored` and the assistant's read: the assistant then shows that
+  instead. An assistant that does not read for more than the turn's 30 s, then
+  takes the key.
+
+Code: `helper/src/picture.rs`, `helper/src/paste.rs`, `helper/src/serve.rs`,
+`helper/src/request.rs`; tests: the unit tests in `helper/src/picture.rs` and
+`helper/src/paste.rs`, the vectors in `helper/tests/fixtures.rs`, and
+`helper/tests/paste.rs` (module `mac`) on the hosted Mac runners.
+
