@@ -54,6 +54,23 @@ const WAIT_KEYFRAMES: Readonly<Record<string, string>> = {
 /** The part's own file. Its class names are written nowhere else but in the list that names its two loops. */
 const WAITING_FILE = 'src/renderer/components/ui/Waiting.tsx'
 const WAIT_LIST_FILE = 'src/renderer/lib/windowMotion.ts'
+const WAIT_BLOCK_START = '/* The one waiting part (#823;'
+const WAIT_BLOCK_END = '  .wt-fill { transition: none; }\n}'
+/** Selectors of the part (.wt-...) written in a stylesheet outside the part's one block. A place passes the part a className or
+ *  styles its own wrapper; it never styles the part's inside (a second way of styling the same thing). */
+function waitSelectorsOutsideBlock(css: string): string[] {
+  const text = css.replace(/\r\n/g, '\n')
+  const a = text.indexOf(WAIT_BLOCK_START)
+  const end = text.indexOf(WAIT_BLOCK_END, a)
+  if (a < 0 || end < 0) return ['the part\'s block is not in the stylesheet']
+  const outside = (text.slice(0, a) + text.slice(end + WAIT_BLOCK_END.length)).replace(/\/\*[\s\S]*?\*\//g, '')
+  const found: string[] = []
+  for (const m of outside.matchAll(/([^{}]*)\{/g)) {
+    const selector = m[1].trim()
+    if (/(?<![\w-])\.wt-[\w-]+/.test(selector) && !selector.startsWith('@')) found.push(selector)
+  }
+  return found
+}
 const WAIT_CLASS = /(?<![\w-])wt-(?:light|line|fill|text|sec|d|d10|u|w|n|ver|sub|mark|act|edge|late)(?![\w-])/
 
 /** The Web Animations API, by file and count. A stylesheet rule cannot stop it, so a use is
@@ -385,6 +402,23 @@ describe('the motion census (#555, L1.4)', () => {
     // In the part's own file it is the part.
     const own = 'src/renderer/components/ui/Waiting.tsx'
     expect(censusFindings(withFile(own, `${files.get(own) ?? ''}\nexport const again = 'wt-light'\n`), injected)).toEqual([])
+  })
+
+  it('the part\'s selectors are in its one block of the stylesheet and nowhere else in it: a place styles its own wrapper, never the part', () => {
+    expect(styles.replace(/\r\n/g, '\n'), 'the part\'s block starts with its comment').toContain(WAIT_BLOCK_START)
+    expect(waitSelectorsOutsideBlock(styles)).toEqual([])
+  })
+
+  it('red: a rule of a place that restyles the part\'s own word or text from outside the block', () => {
+    // The sheet as it should be, whatever it holds today.
+    const clean = styles.replace(/^\.lg-edge \.wt-w \{[^}]*\}\r?\n/m, '').replace(/^\.lg-plain \.wt-text \{[^}]*\}\r?\n/m, '')
+    expect(waitSelectorsOutsideBlock(clean)).toEqual([])
+    const word = `${clean}\n.lg-edge .wt-w { padding: 6px 10px 8px; }\n`
+    expect(waitSelectorsOutsideBlock(word)).toEqual(['.lg-edge .wt-w'])
+    const text = `${clean}\n.lg-plain .wt-text { padding: 8px 8px 0; }\n`
+    expect(waitSelectorsOutsideBlock(text)).toEqual(['.lg-plain .wt-text'])
+    // A comment that names a class is no rule.
+    expect(waitSelectorsOutsideBlock(`${clean}\n/* the .wt-w word */\n`)).toEqual([])
   })
 
   it('reads a shorthand\'s count past a timing function\'s numbers', () => {
