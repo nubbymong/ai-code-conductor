@@ -203,8 +203,8 @@ describe('hydrate — a session the session helper keeps', () => {
   // 2.1.3-beta.42 (lane WAIT42, PR 1): Don't open makes this entry for a remote
   // tab its machine keeps (session-persistence.ts closeDeclinedTabs). At the
   // next start it is back from the file, and the section for left-running
-  // sessions offers it, with Open, for its config.
-  it('an entry made of a declined helper tab is back from the file at the next start, paired with its config for Open', async () => {
+  // sessions offers it, to resume, for its config.
+  it('an entry made of a declined helper tab is back from the file at the next start, paired with its config so it can be resumed', async () => {
     const { buildSessionState, closeDeclinedTabs } = await import('../../../src/renderer/session-persistence')
     const { pairDetachedEntry, resumableRemotesForConfig } = await import('../../../src/renderer/utils/detachedRemotes')
     const ssh = { host: 'box.example', port: 22, username: 'ops', remotePath: '~/work' }
@@ -222,7 +222,7 @@ describe('hydrate — a session the session helper keeps', () => {
     const config = { id: 'cfg-2', sessionType: 'ssh' as const, sshConfig: ssh }
     expect(pairDetachedEntry(entries[0], [config as never])).toEqual({ kind: 'paired', config })
     expect(resumableRemotesForConfig(entries, config as never, [])).toEqual(entries)
-    // Open on the card is not offered while its session is open.
+    // No resume is offered for it while its session is open.
     expect(resumableRemotesForConfig(entries, config as never, ['kept-2'])).toEqual([])
   })
 
