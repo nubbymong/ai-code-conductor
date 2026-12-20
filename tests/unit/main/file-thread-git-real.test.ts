@@ -60,7 +60,7 @@ describe.runIf(GIT !== null)('the worker\'s git job starts a real git', () => {
     const top = git(repo, ['rev-parse', '--show-toplevel'])
     expect(top).toMatchObject({ kind: 'git', code: 0, error: null })
     expect(Buffer.isBuffer(top.bytes) || top.bytes instanceof Uint8Array).toBe(true)
-    expect(realFs.realpathSync(Buffer.from(top.bytes).toString('utf8').trim())).toBe(realFs.realpathSync(repo))
+    expect(realFs.realpathSync.native(Buffer.from(top.bytes).toString('utf8').trim())).toBe(realFs.realpathSync.native(repo))
   })
 
   it('a git that ends with an exit code that is not 0 answers the code TOGETHER with its error text', () => {

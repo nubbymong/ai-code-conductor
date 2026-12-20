@@ -32,7 +32,7 @@
 // environment and limits start no second git (the Local Git section asks the same five questions every 15 s, and
 // a look that is still out when the next poll comes must not be queued behind itself). The join is released at
 // the answer, whatever it is, and each caller gets a copy of it.
-import { isAbsolute } from 'node:path'
+import { isAbsolute, win32 } from 'node:path'
 import { defaultFileThreads, type FileAnswer, type FileThreads } from './file-thread'
 
 /** A git that has run this long since its START is killed (defaultGitRun had no limit at all). */
@@ -151,13 +151,17 @@ function send(request: GitRunRequest, threads: FileThreads, onEnd: () => void): 
   return promise
 }
 
+const absolute = (p: string): boolean => isAbsolute(p) || win32.isAbsolute(p)
+
 /**
  * One git run on the file thread. Never rejects, and never starts git on the main thread (see the head of this
  * file). A question that is out already is joined, not asked again; each caller gets its own copy of the answer.
  */
 export function runGitOnFileThread(request: GitRunRequest): Promise<GitRunAnswer> {
-  // The thread takes absolute paths only (the working folder chooses the lane; git is run by a full path).
-  if (typeof request.cwd !== 'string' || typeof request.program !== 'string' || !isAbsolute(request.cwd) || !isAbsolute(request.program)) {
+  // The thread takes absolute paths only (the working folder chooses the lane; git is run by a full path). This turns
+  // away what is plainly relative, in either flavour of path (a lookup by Windows rules is a test's seam on another
+  // system); the worker is the check that counts, on its own platform (a program must be a full path named git there).
+  if (typeof request.cwd !== 'string' || typeof request.program !== 'string' || !absolute(request.cwd) || !absolute(request.program)) {
     return Promise.resolve(failedAnswer('EINVAL'))
   }
   let threads: FileThreads
