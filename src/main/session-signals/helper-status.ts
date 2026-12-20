@@ -115,19 +115,20 @@ function withoutWindows(data: StatuslineData): StatuslineData {
 type FrameVerdict = 'earlier' | 'held' | 'new'
 
 function judgeFrame(st: HelperAccount, key: string, data: StatuslineData, at: number): FrameVerdict {
-  let replayOver = false
   if (st.earlierWindows !== undefined) {
     if (key === st.earlierWindows) return 'earlier'
-    // Windows other than the earlier account's last: this start's own, the replay is over.
+    // Windows other than the earlier account's last: the replay is over. Of an
+    // attach they are the status its holder kept, so held as kind (a) until
+    // others come; only a launch's are its own.
     st.earlierWindows = undefined
-    st.unsure = undefined
-    replayOver = true
+    st.unsure = st.start?.applied && st.start.kind === 'attach' ? { key } : undefined
+    if (st.unsure) return 'held'
   }
   if (!st.start?.applied) {
     st.pending = { key, data, at }
     return 'held'
   }
-  if (st.unsure && !replayOver) {
+  if (st.unsure) {
     if (st.unsure.key === null) { st.unsure.key = key; return 'held' }
     if (st.unsure.key === key) return 'held'
     st.unsure = undefined
