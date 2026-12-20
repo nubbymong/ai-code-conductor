@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { LocalGitState } from '../../shared/github-types'
+import { useRunsOnAMachine } from './useRunsOnAMachine'
 
 /**
  * The panel's one read of a session's local git (PARI42 pull request 1, #828 and #829).
@@ -9,6 +10,12 @@ import type { LocalGitState } from '../../shared/github-types'
  * behind the same call. Main answers notRead, and reads nothing, for a session that runs
  * on another machine (its own records decide, never the window's word); the panel then
  * says Not read and asks no more.
+ *
+ * A tab whose own type says it runs on a machine is not asked about at all, and says Not
+ * read from its first draw: main's records do not hold a tab that was just opened until
+ * its session file is written (about a second later) and its terminal has started, and in
+ * that gap main would read a folder of the same name on this computer. Main's guard stays
+ * as it is; this only holds the question back (hooks/useRunsOnAMachine.ts).
  */
 export interface LocalGitRead {
   /** The last state main gave, or null while none has come (or when it was not read). */
@@ -24,8 +31,10 @@ const POLL_MS = 15_000
 
 export function useLocalGitRead(sessionId: string, cwd: string | undefined): LocalGitRead {
   const [read, setRead] = useState<LocalGitRead>(LOADING)
+  const onAMachine = useRunsOnAMachine(sessionId)
 
   useEffect(() => {
+    if (onAMachine) return
     // Reset to the loading state on a change of session or folder so the panel doesn't
     // briefly draw the previous repo's branch/status while the first new poll is in flight.
     setRead(LOADING)
@@ -59,7 +68,7 @@ export function useLocalGitRead(sessionId: string, cwd: string | undefined): Loc
       alive = false
       if (timer !== undefined) clearTimeout(timer)
     }
-  }, [cwd, sessionId])
+  }, [cwd, sessionId, onAMachine])
 
-  return read
+  return onAMachine ? NOT_READ : read
 }

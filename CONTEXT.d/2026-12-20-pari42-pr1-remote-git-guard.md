@@ -11,7 +11,11 @@ A session enabled here and then started on a machine also kept its sync timer.
   question, answered from main's OWN records and never from the window's word: the helper's record of the tab (started
   through the helper, also once the start failed: `isRemoteHelperTab`, handed in as `RegisterDeps.isRemoteTab`), else the
   saved session's type. A session neither knows runs here, so a fresh local session that is not saved yet still finds its
-  repository, and every start on a machine is known to the helper's record.
+  repository. A tab just opened on a machine is in the same gap for about a second (its session file is written after a
+  debounce, and the helper's record is set only once its terminal has started it), so the window holds the questions back for
+  a tab whose own type says it runs on a machine (`useRunsOnAMachine`, read by the banner, the repository field of the
+  session's GitHub settings and `useLocalGitRead`): it asks nothing and draws Not read from its first draw. That only holds a
+  question back; main's guard does not take the window's word.
 - Doors that ask it first and answer `notRead` (a `notRead: true` member of the channel's own answer shape), reading
   nothing: `GITHUB_REPO_DETECT`, `GITHUB_LOCALGIT_GET`, `GITHUB_SESSION_CONFIG_UPDATE` (the repository a user typed in stays
   saved, and is not synced), `GITHUB_SYNC_NOW`, `GITHUB_SYNC_FOCUSED_NOW`, `GITHUB_SESSION_CONTEXT_GET`, and the four

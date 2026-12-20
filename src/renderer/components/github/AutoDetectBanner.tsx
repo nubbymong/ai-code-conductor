@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useRunsOnAMachine } from '../../hooks/useRunsOnAMachine'
 
 interface Props {
   /** The session the banner is for: main decides from its own records whether
@@ -17,6 +18,9 @@ interface Props {
 export default function AutoDetectBanner({ sessionId, cwd, onAccept, onEdit, onDismiss }: Props) {
   const [slug, setSlug] = useState<string | null>(null)
   const [dismissing, setDismissing] = useState(false)
+  // A tab that runs on a machine is not asked about: main's records may not hold a tab that
+  // was just opened, and would read a folder of the same name on this computer.
+  const onAMachine = useRunsOnAMachine(sessionId)
 
   // Reset detected slug on cwd or session change so a stale fetch from a previous
   // session doesn't surface on the new one. The cancelled flag protects
@@ -25,6 +29,7 @@ export default function AutoDetectBanner({ sessionId, cwd, onAccept, onEdit, onD
   useEffect(() => {
     let cancelled = false
     setSlug(null)
+    if (onAMachine) return
     const run = async () => {
       try {
         const r = await window.electronAPI.github.repoDetect(cwd, sessionId)
@@ -39,9 +44,9 @@ export default function AutoDetectBanner({ sessionId, cwd, onAccept, onEdit, onD
     return () => {
       cancelled = true
     }
-  }, [cwd, sessionId])
+  }, [cwd, sessionId, onAMachine])
 
-  if (!slug) return null
+  if (!slug || onAMachine) return null
 
   const handleAccept = () => {
     onAccept(slug)

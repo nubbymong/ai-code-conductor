@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useGitHubStore } from '../../stores/githubStore'
 import { useSessionStore } from '../../stores/sessionStore'
+import { useRunsOnAMachine } from '../../hooks/useRunsOnAMachine'
 import { useConfigStore } from '../../stores/configStore'
 import { trackUsage } from '../../stores/tipsStore'
 import { parseRepoUrlClient } from './parseRepoUrlClient'
@@ -25,6 +26,9 @@ export default function SessionGitHubConfig({ sessionId, cwd, initial }: Props) 
   const [detected, setDetected] = useState<string | null>(null)
   const [testResult, setTestResult] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  // A tab that runs on a machine is not asked about: main's records may not hold a tab that
+  // was just opened, and would read a folder of the same name on this computer.
+  const onAMachine = useRunsOnAMachine(sessionId)
 
   // Sync enabled from enabledByDefault when the github config hydrates after
   // mount. useState initializers run once, so if the store hadn't loaded yet
@@ -43,7 +47,7 @@ export default function SessionGitHubConfig({ sessionId, cwd, initial }: Props) 
     // main answers notRead, with no repository, for a session that runs on another
     // machine.
     let cancelled = false
-    if (!initial?.repoUrl && cwd) {
+    if (!initial?.repoUrl && cwd && !onAMachine) {
       window.electronAPI.github.repoDetect(cwd, sessionId).then((r) => {
         if (cancelled) return
         if (r.ok && r.slug) setDetected(r.slug)
@@ -52,7 +56,7 @@ export default function SessionGitHubConfig({ sessionId, cwd, initial }: Props) 
     return () => {
       cancelled = true
     }
-  }, [cwd, sessionId, initial?.repoUrl])
+  }, [cwd, sessionId, initial?.repoUrl, onAMachine])
 
   const slug = parseRepoUrlClient(repoUrl)
 

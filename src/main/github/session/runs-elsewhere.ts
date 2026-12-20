@@ -19,10 +19,14 @@ import type { SavedSession } from '../../../shared/types'
 //     the helper, also once that start failed (remote-helper isRemoteHelperTab);
 //  2. else the session as saved: a session saved as one on a machine (a tab that
 //     is restored and not started yet is only in the saved file).
-// A session that neither knows runs here. That is the safe side for a local
-// session main has not saved yet (a fresh one is not on disk until a save), while
-// every start on a machine is known to the helper's record, one that failed
-// included, so a missing saved record never blocks a local session.
+// A session that neither knows runs here: a fresh local session is not on disk until a save,
+// and it must still find its repository. A tab that was just opened on a machine is in the
+// same gap for about a second (the saved file is written after a debounce, and the helper's
+// record is set only once its terminal has started it), so main alone cannot answer for it
+// then. The window knows the tab's type from its first draw and does not ask main about a
+// tab whose own type says it runs on a machine (renderer hooks/useRunsOnAMachine.ts). That
+// only holds a question back: this guard never takes the window's word, and answers each
+// question that does arrive from the two records above.
 
 /** The answer of a door for a session that runs elsewhere: nothing was read. */
 export const NOT_READ = Object.freeze({ notRead: true as const })
