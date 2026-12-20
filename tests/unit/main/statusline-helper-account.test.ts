@@ -619,7 +619,8 @@ describe('set again at each start (launch or attach)', () => {
     answer = async () => usageOk({ credits: { currency: 'USD', used: 5, limit: 20, remaining: 15, enabled: true } })
     setHelperAccount('tab-remote', { account: 'me@example.com' }, SOURCE)
     await settle()
-    expect(last().usageBuckets).toEqual(BUCKETS)
+    // Each window carries the time of the figure it came from (PARI42 D2: usageOk reads at 1).
+    expect(last().usageBuckets).toEqual(BUCKETS.map((x) => ({ ...x, readingAt: 1 })))
     setHelperAccount('tab-remote', { account: 'stranger@example.com' }, SOURCE)
     await settle()
     expect(last()).toMatchObject({ accountEmail: 'stranger@example.com', usageBuckets: [], rateLimitExtra: { enabled: false }, remoteUsageNotShown: 'own-sign-in' })

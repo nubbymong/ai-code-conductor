@@ -29,9 +29,11 @@ const reading = (over: Partial<AccountUsage> = {}): AccountUsage => ({
 
 describe('usageViewOf: a stale reading', () => {
   it('from a source whose stale reading is the account\'s own: shown, each window past its reset kept with its reset time (no figure), never 0%', () => {
+    // Each window carries the figure's own time (the figure was read an hour before NOW).
+    const at = NOW - 3_600_000
     expect(usageViewOf(reading({ stale: true }), true)).toEqual({
       shown: true,
-      buckets: [b({ resetsAt: PAST }), b({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 60 })],
+      buckets: [b({ resetsAt: PAST, readingAt: at }), b({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 60, readingAt: at })],
       extra: EXTRA_USAGE_OFF,
     })
   })

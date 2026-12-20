@@ -71,7 +71,12 @@ function drawable(b: UsageBucket | null | undefined): b is UsageBucket {
  */
 export function usageViewOf(u: AccountUsage | null | undefined, staleShown = false): RemoteTabUsage {
   if (!u || u.status !== 'ok' || (u.stale === true && !staleShown)) return { shown: false, why: 'no-reading' }
+  // Each window keeps its own time, else takes the figure's (PARI42 D2, D3):
+  // the strip says how old each one is, and a figure read hours ago must not
+  // pose as current. A figure whose own time is not a time adds none.
+  const at = typeof u.fetchedAt === 'number' && Number.isFinite(u.fetchedAt) ? u.fetchedAt : undefined
   const buckets = (Array.isArray(u.buckets) ? u.buckets : []).filter(drawable)
+    .map((b) => (at !== undefined && typeof b.readingAt !== 'number' ? { ...b, readingAt: at } : b))
   if (buckets.length === 0) return { shown: false, why: 'no-reading' }
   // Credits of an earlier fetch (creditsFetchedAt set: a running session's
   // figure carries none) are not this reading's, so no extra usage block is

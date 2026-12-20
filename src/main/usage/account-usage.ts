@@ -646,7 +646,16 @@ function openSessionFigure(profileId: string): LiveUsageEntry | undefined {
   const keys = new Set(best.buckets.map((b) => b.key))
   const more: UsageBucket[] = []
   for (const r of readings.slice(1)) {
-    for (const b of r.buckets) if (!keys.has(b.key)) { keys.add(b.key); more.push(b) }
+    for (const b of r.buckets) {
+      if (keys.has(b.key)) continue
+      keys.add(b.key)
+      // The window keeps its own time, else the time of the reading it came
+      // from (PARI42 D2): without it the window would pose as read when the
+      // newest session's figure was. Set only when older than that figure,
+      // as readingAt means (usage-types.ts).
+      const at = b.readingAt ?? r.fetchedAt
+      more.push(at < best.fetchedAt ? { ...b, readingAt: at } : b)
+    }
   }
   return more.length === 0 ? best : { buckets: [...best.buckets, ...more], fetchedAt: best.fetchedAt }
 }
