@@ -54,6 +54,8 @@ const REACH_NOT_REACHED: readonly ReachState[] = ['name', 'silent', 'ping', 'los
  * How a start that started nothing reads in the tab's header dot (2.1.3-beta.42, REACH41 PR 3): `unreached` (red) where the
  * machine was not reached; `refused` (a ring) where it answered and refused (a connection refused, a refused sign-in, a changed
  * host key, a launcher's own refusal, no session of the tab held there) and where nothing says how far a try got. Never green.
+ * This reads how a start ENDED. A tab that waits for its machine (a kept tab) reads `unreached` for as long as it waits, whatever
+ * word the last try had, a connection refused included: nothing of the machine has answered, and the app is still trying.
  */
 export function startedNothingAs(state: ReachState | undefined): 'unreached' | 'refused' {
   return state !== undefined && REACH_NOT_REACHED.includes(state) ? 'unreached' : 'refused'

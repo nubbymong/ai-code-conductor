@@ -4,8 +4,8 @@ import { partSessionText, partSessionTitle, reconnectPart, type MachinePart } fr
 import { useMachineParts } from './statuses/useMachineParts'
 import { MachineGlyph } from './MachineMark'
 
-/** A machine's state, by its dot and tint: Unreachable is down (red), the other two amber. */
-const TONE: Record<MachinePart['state'], 'down' | 'warn'> = { 'needs-check': 'down', unreachable: 'down', checking: 'warn', reconnecting: 'warn', 'not-reporting': 'warn' }
+/** A machine's state, by its dot and tint: Unreachable is down (red), every other word amber (Needs Check too, as the fold, the toast and the header draw it). */
+const TONE: Record<MachinePart['state'], 'down' | 'warn'> = { 'needs-check': 'warn', unreachable: 'down', checking: 'warn', reconnecting: 'warn', 'not-reporting': 'warn' }
 
 interface Props {
   /** Opens (or closes) Services; `from` is the button that asked, which Escape gives focus back to. */
@@ -18,10 +18,10 @@ interface Props {
  * 2.1.3-beta.40 (lane STAT40; the approved "Title bar statuses" v1): a machine
  * whose link is news, in front of Services and Sentinel in the title bar's AI
  * Code Conductor group, while a session of the user's is open on it. The machine
- * (its dot, its mark, its name, one word: Reconnecting, Unreachable or Not
- * reporting) opens Services; beside it the session (its name, or "2 sessions")
- * opens that tab, and Reconnect, only while the machine is Unreachable, asks
- * for it again. No sentence: a reason is the hover. What is news, and for which
+ * (its dot, its mark, its name, one word: Reconnecting, Checking, Unreachable,
+ * Needs Check or Not reporting) opens Services; beside it the session (its name,
+ * or "2 sessions") opens that tab, and Reconnect, only while the machine is
+ * Unreachable or needs a Check, asks for it again. No sentence: a reason is the hover. What is news, and for which
  * machines, is lib/linkRetry.ts machinePartsOf; this draws it. Two machines or
  * more are one part ("2 machines"), and the part gives way to Services and
  * Sentinel when the group is full (styles.css .cap-lost), its names ending in an
