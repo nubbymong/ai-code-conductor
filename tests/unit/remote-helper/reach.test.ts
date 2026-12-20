@@ -1609,3 +1609,53 @@ describe('the cap on the machines the owner keeps an entry for', () => {
     expect(r.reach.stateOf('m0')).toMatchObject({ waiting: 1 })
   })
 })
+
+describe('a tab parked alone by its own failures goes on by itself when a link to its machine comes up, or a Check passes, with no press', () => {
+  const own = { kind: 'attach' } as const
+
+  /** A kept tab that stays, whose own attach fails three times in a row while its machine answers and lists it: parked alone, never ended. */
+  async function parkedAlone(): Promise<{ r: Rig; a: FakeWaiter; ta: ReturnType<typeof track> }> {
+    const r = rig({ m: { answer: () => listedWith([holder('rmA')]), lookMs: 0 } })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', stays: true, script: [machineLost, own, own, own] })
+    const ta = track(r.reach.wait(a))
+    await settle()
+    await r.clock.advance(HOUR)
+    expect(r.reach.parked()).toEqual(['a'])
+    expect(a.attempts.length).toBe(4)
+    expect(ta.state).toBe('pending')
+    // Nothing is tried for it by itself, however long it waits.
+    await r.clock.advance(HOUR)
+    expect(a.attempts.length).toBe(4)
+    expect(r.reach.stateOf('m')?.mode).not.toBe('needs-check')
+    return { r, a, ta }
+  }
+
+  it('a link that came up (a new start of another tab to the same machine): it is tried and attached', async () => {
+    const { r, a, ta } = await parkedAlone()
+    r.reach.linked('m')
+    await settle()
+    await r.clock.advance(10 * S)
+    expect(a.attempts.length).toBe(5)
+    expect(ta.state).toBe('resolved')
+    expect(r.reach.parked()).toEqual([])
+  })
+
+  it('a Check that passed: it is tried and attached', async () => {
+    const { r, a, ta } = await parkedAlone()
+    r.reach.checked('m')
+    await settle()
+    await r.clock.advance(10 * S)
+    expect(a.attempts.length).toBe(5)
+    expect(ta.state).toBe('resolved')
+    expect(r.reach.parked()).toEqual([])
+  })
+
+  it('a list that answered does not: it stays parked and untried', async () => {
+    const { r, a, ta } = await parkedAlone()
+    await r.reach.ask('m')
+    await r.clock.advance(HOUR)
+    expect(a.attempts.length).toBe(4)
+    expect(ta.state).toBe('pending')
+    expect(r.reach.parked()).toEqual(['a'])
+  })
+})
