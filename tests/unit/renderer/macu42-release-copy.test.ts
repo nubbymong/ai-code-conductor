@@ -36,6 +36,8 @@ describe('a link in a terminal (#788), as the surfaces say it', () => {
       'A link that names the computer it is read on (localhost or its loopback address) in a session on another machine is that machine\'s own address, so it opens nothing and the toast says On the other machine',
       // What works after a forward: the click still opens nothing there, the address is opened by hand.
       'On the other machine; forward its port to this computer, then open the address in your browser (right-click the link, Copy link address)',
+      // The one removal of something that worked (and with a forwarded port worked well): said, not left to be found.
+      'An https link of that kind used to open on this computer and now opens nothing as well.',
       'A sign-in tab still opens https addresses only',
     ]) {
       expect(line, part).toContain(part)
