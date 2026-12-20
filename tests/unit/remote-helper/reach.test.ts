@@ -1150,3 +1150,21 @@ describe('a night: 12 hours, two dead machines, ten tabs', () => {
     expect(r.reach.snapshot().waiters).toBe(6)
   })
 })
+
+describe('what stateOf says of a machine with tabs that wait', () => {
+  it('a look under way is busy; between tries it is not, and its next time is the schedule\'s', async () => {
+    const r = rig({ m: silent(4 * S) })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', script: [machineLost] })
+    const t0 = r.clock.t
+    track(r.reach.wait(a))
+    await settle()
+    // The first attach failed and ended: the first look is due 1 s on, and nothing is under way.
+    expect(r.reach.stateOf('m')).toMatchObject({ waiting: 1, busy: false, dueAt: t0 + 1 * S })
+    await r.clock.advance(1 * S + 1)
+    expect(r.reach.stateOf('m')).toMatchObject({ waiting: 1, busy: true })
+    await r.clock.advance(4 * S)
+    expect(r.reach.stateOf('m')).toMatchObject({ waiting: 1, busy: false, dueAt: t0 + 1 * S + 4 * S + 2 * S })
+    r.reach.leave('a')
+    expect(r.reach.stateOf('m')).toMatchObject({ waiting: 0, dueAt: null })
+  })
+})

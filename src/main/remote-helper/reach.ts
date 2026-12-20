@@ -190,6 +190,10 @@ export interface ReachMachineState {
   step: number
   nextAt: number | null
   waiting: number
+  /** A look or an attach of this machine is open now (a timed try is not made beside it). */
+  busy: boolean
+  /** When something is next due for the tabs that wait (the schedule, a look owed, a tab's own quick time), or null. */
+  dueAt: number | null
 }
 
 export interface Reach {
@@ -1021,7 +1025,9 @@ export function createReach(deps: ReachDeps): Reach {
     },
     stateOf: (did) => {
       const e = entries.get(did)
-      return e ? { mode: e.mode, how: e.how, step: e.step, nextAt: e.nextAt, waiting: e.waiters.size } : null
+      if (!e) return null
+      const due = dueOf(e)
+      return { mode: e.mode, how: e.how, step: e.step, nextAt: e.nextAt, waiting: e.waiters.size, busy: busy(e), dueAt: due === Infinity ? null : due }
     },
   }
 }
