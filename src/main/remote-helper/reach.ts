@@ -174,6 +174,8 @@ export interface ReachDeps {
   givenUp(did: string): void
   /** A look listed the machine's sessions: its record's unreachable mark is stale (machines.ts noteLookAnswered). */
   reached?(did: string): void
+  /** Something the window reads of a machine changed (a try opened or ended, a state, a wait began or ended): called after the owner re-armed. Cheap; the one that listens compares. */
+  changed?(): void
   log(message: string): void
 }
 
@@ -195,9 +197,24 @@ export interface ReachMachineState {
   dueAt: number | null // when something is next due for the tabs that wait (the schedule, a look owed, a tab's own quick time)
 }
 
+/** One machine as the window will read it (src/main/remote-helper/reach-push.ts makes the words of it). */
+export interface ReachMachineView {
+  did: string
+  mode: 'up' | 'out' | 'needs-check'
+  how: ReachState | null
+  /** The quick tries are still running (the first of the schedule), not the minute ones or the slow ones. */
+  quick: boolean
+  nextAt: number | null
+  waiting: number
+  /** A look or an attach of this machine is open now. */
+  busy: boolean
+}
+
 export interface Reach {
   /** The owner's clock. */
   now(): number
+  /** The machines with a wait on them or that are not up, for the window's words (read-only). */
+  machines(): ReachMachineView[]
   /**
    * A tab's link dropped. The wait ends with the connection its attempt made, or the error the tab's own wait ends with:
    * its session is gone, a final answer, its tries spent (a tab that is not kept), or ReachLeft. `overBudget`: the tab's own
@@ -548,6 +565,7 @@ export function createReach(deps: ReachDeps): Reach {
     }
     if (due === Infinity) {
       if (timer !== undefined) { clock.clearTimer(timer); timer = undefined }
+      notify()
       return
     }
     const t = now()
@@ -557,6 +575,12 @@ export function createReach(deps: ReachDeps): Reach {
     if (lastSig === null) lastSig = safeAddresses()
     timerAt = Math.max(at, t)
     timer = clock.setTimer(onFire, Math.max(0, at - t))
+    notify()
+  }
+
+  /** The window's words may have changed: told after every re-arm, and the one that listens compares (reach-push.ts). */
+  function notify(): void {
+    try { deps.changed?.() } catch { /* the window's own */ }
   }
 
   function safeAddresses(): string {
@@ -1027,6 +1051,14 @@ export function createReach(deps: ReachDeps): Reach {
       let flights = 0
       for (const e of entries.values()) { waiters += e.waiters.size; if (e.flight) flights += 1 }
       return { entries: entries.size, waiters, timers: timer === undefined ? 0 : 1, flights }
+    },
+    machines: () => {
+      const out: ReachMachineView[] = []
+      for (const e of entries.values()) {
+        if (e.waiters.size === 0 && e.mode === 'up') continue
+        out.push({ did: e.did, mode: e.mode, how: e.how, quick: e.step < sched.quickMs.length, nextAt: e.nextAt, waiting: e.waiters.size, busy: busy(e) })
+      }
+      return out
     },
     stateOf: (did) => {
       const e = entries.get(did)

@@ -412,6 +412,11 @@ export interface ElectronAPI {
      *  another machine, starts to attach again, is attached again, or gave up
      *  (lib/linkRetry.ts). One channel for every tab. */
     onLinkRetry: (callback: (word: import('../../shared/link-retry').LinkRetryWord) => void) => () => void
+    /** 2.1.3-beta.42 (lane REACH41, PR 3): the machines tabs wait for, and the tabs that wait, were taken, ended or never launched, on
+     *  change only (stores/reachStore.ts). */
+    onRemoteReach: (callback: (view: import('../../shared/reach-view').ReachView) => void) => () => void
+    /** The same view once, for a window that reloaded. */
+    readRemoteReach: () => Promise<import('../../shared/reach-view').ReachView>
     /** 2.1.3-beta.34 (Restart session v2): the status line's Reconnect on
      *  such a tab whose link is off: its terminal attaches again to the
      *  session its holder kept; nothing is ended or started. */

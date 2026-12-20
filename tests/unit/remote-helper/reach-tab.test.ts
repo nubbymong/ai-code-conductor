@@ -4,7 +4,7 @@
  * after its own 95 s. Against a fake ssh and a fake holder; the owner's clock is a fake one (nothing waits for real, but the
  * fake ssh's own I/O is real, a few milliseconds each).
  *
- * - the quick tries over, the tab stays, reads Disconnected once (`gaveup`), and is attached again by itself when its
+ * - the quick tries over, the tab stays and stands as waiting (main's view, PR 3: it says no `gaveup` of itself), and is attached again by itself when its
  *   machine answers (`back`); nothing is started: no hold, no launch;
  * - its session gone from the machine's list ends it as it always did (the session is over there);
  * - ten tabs on one dead machine make one try, not ten: one list for each try, one attach of a tab's own;
@@ -103,11 +103,12 @@ function world(ids: string[]) {
 function tab(w: ReturnType<typeof world>, id: string, reach: ReturnType<typeof testReach>) {
   const s = signals()
   const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
-  const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: w.ssh, spec, kind: 'until-ended', signals: s.deps, log: (m) => logs.push(m), reach })
+  const standing: Array<string | null> = []
+  const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: w.ssh, spec, kind: 'until-ended', signals: s.deps, log: (m) => logs.push(m), reach, onStanding: (x) => { standing.push(x) } })
   const seen = { exit: null as number | null, shown: '' }
   pty.onData((d) => { seen.shown += d })
   pty.onExit((e) => { seen.exit = e.exitCode })
-  return { pty, seen, signals: s }
+  return { pty, seen, signals: s, standing }
 }
 
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {
@@ -130,7 +131,7 @@ function words(id: string): string[] {
 }
 
 describe('a tab its machine keeps waits on the machine\'s one owner of the tries', () => {
-  it('past the quick tries it stays, reads Disconnected once, and attaches again by itself when its machine answers: nothing is started', async () => {
+  it('past the quick tries it stays, stands as waiting, says no Disconnected, and attaches again by itself when its machine answers: nothing is started', async () => {
     const id = 'reach-stays'
     const said = words(id)
     const w = world([id])
@@ -148,10 +149,12 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     await tick(clock, 94 * S, 1 * S)
     expect(said).toEqual(['retrying'])
     await tick(clock, 2 * S, 1 * S)
-    expect(said).toEqual(['retrying', 'gaveup'])
+    // It stands as waiting for its machine (main's view says so), and says no `gaveup`: Disconnected with a Reconnect that restarts is gone.
+    expect(said).toEqual(['retrying'])
+    expect(t.standing.at(-1)).toBe('waiting')
     // Two hours of silence: it waits, says nothing more, and ends nothing.
     await tick(clock, 2 * HOUR, 5 * MIN)
-    expect(said.filter((x) => x === 'gaveup')).toHaveLength(1)
+    expect(said.filter((x) => x === 'gaveup')).toHaveLength(0)
     expect(t.seen.exit).toBeNull()
     expect(holder.endsAsked).toBe(0)
     // The machine answers: its next try attaches it, on the holder it has.
@@ -182,7 +185,7 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     holder.attached!.close()
     await tick(clock, 0)
     await tick(clock, 200 * S)
-    expect(said).toEqual(['retrying', 'gaveup'])
+    expect(said).toEqual(['retrying'])
     // The machine is back, the tab attached; 10 s later the link drops again.
     w.state.up = true
     for (let i = 0; i < 40 && holder.attached === null; i++) await tick(clock, 5 * S)
@@ -192,7 +195,8 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     holder.attached!.close()
     await tick(clock, 0)
     await tick(clock, 2 * HOUR)
-    expect(said.slice(-2)).toEqual(['retrying', 'gaveup'])
+    expect(said.slice(-2)).toEqual(['back', 'retrying'])
+    expect(t.standing.at(-1)).toBe('waiting')
     expect(t.seen.exit).toBeNull()
     // Four megabytes typed while it waits: a megabyte is kept, the rest is dropped, as for a tab whose link is off.
     const typedBefore = holder.input.reduce((n, b) => n + b.length, 0)

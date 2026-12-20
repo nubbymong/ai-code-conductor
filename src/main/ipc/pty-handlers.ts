@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
-import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
+import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperFlowState, remoteHelperLiveness, remoteReachView, setRemoteReachSink } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../help-workspace'
 import { startWorkOffThreadOnly } from '../start-off-thread'
@@ -1008,8 +1008,20 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     if (!fromApp(e)) return 'gone'
     if (typeof id !== 'string' || id.length === 0 || id.length > 200) return 'gone'
     const { getSessionHelper } = await import('../session-helper/manager')
-    return getSessionHelper()?.reconnectTab(id) ?? 'gone'
+    // This computer's own held tabs first; a tab of another machine is the owner's (remote-helper pressRemoteTab): it only attaches
+    // or says what the tab's own control is, and starts nothing.
+    const local = getSessionHelper()?.reconnectTab(id) ?? 'gone'
+    return local !== 'gone' ? local : pressRemoteTab(id)
   })
+
+  // 2.1.3-beta.42 (lane REACH41, PR 3): the machines tabs wait for and the tabs that wait, were taken, ended or never launched, to the
+  // app's window only, on change only (shared/reach-view.ts); one read for a window that reloaded. Only tab ids and words go.
+  setRemoteReachSink((view) => {
+    const win = getWindow()
+    if (!win || win.isDestroyed()) return
+    win.webContents.send(IPC.REMOTE_REACH, view)
+  })
+  ipcMain.handle(IPC.REMOTE_REACH_READ, (e) => (fromApp(e) ? remoteReachView() : null))
 
   // WP2 PR 4, P4.3 (row 53): a question for a LIVE Ask session on Codex,
   // typed through the run screen and its submit primitive (session-input

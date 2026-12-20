@@ -724,6 +724,8 @@ export class HelperPty implements IPty {
   get isAttached(): boolean { return this.attached && !this.exited }
   /** The holder's record, once there is one. */
   get heldRecord(): HolderRecord | undefined { return this.inner ? undefined : this.record }
+  /** 2.1.3-beta.42: another connection took this terminal (its tab stands as Taken, and its press attaches it to the same holder again). */
+  get tookOver(): boolean { return this.replaced }
   /** True once release() let go of the holder for an app update. */
   get isReleased(): boolean { return this.released }
   /** Whether release() would let go of the holder now (a
@@ -1752,15 +1754,15 @@ export class HelperPty implements IPty {
   }
 
   /**
-   * 2.1.3-beta.42: the owner's quick tries for this tab's link are over: it keeps waiting, typed input queued, and says it
-   * (`gaveup`: the title bar reads Disconnected with Reconnect, which restarts the tab on its session until its own
-   * Reconnect is built). Nothing ends and nothing starts: the owner attaches it when its machine answers (`back`).
+   * 2.1.3-beta.42: the owner's quick tries for this tab's link are over: it keeps waiting, typed input queued. It says nothing of
+   * itself any more (never `gaveup`, which the window reads as Disconnected with a Reconnect that restarts): where the tab stands
+   * is main's view of its machine (remote:reach, shared/reach-view.ts). Nothing ends and nothing starts: the owner attaches it when
+   * its machine answers (`back`).
    */
   private ownerSlowed(): void {
     if (this.exited || this.released || this.ending) return
     this.ownerWait = true
     this.driver.log(`[session-helper] ${this.sid}: the link is not back after the quick tries; it keeps waiting, and attaches again when the machine answers`)
-    this.sayRetry('gaveup')
   }
 
   /** 2.1.3-beta.34: a tab's own terminal on this computer (not a partner

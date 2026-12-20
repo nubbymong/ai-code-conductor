@@ -4,6 +4,7 @@ import { REMOTE_ROUTE_NOTE_MAX } from '../shared/remote-machines'
 import { USAGE_MACHINE_KEY_MAX } from '../shared/service-health'
 import { readHelperUpdateNotice } from '../shared/helper-update'
 import { readHeldLinkWord, readHeldReconnectAnswer, type HeldLinkWord, type HeldReconnectAnswer } from '../shared/held-link'
+import { readReachView, type ReachView } from '../shared/reach-view'
 import { readLinkRetryWord, type LinkRetryWord } from '../shared/link-retry'
 import { randomId } from '../shared/id'
 import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
@@ -380,6 +381,10 @@ export interface ElectronAPI {
      *  (lib/linkRetry.ts). One channel for every tab; only a word
      *  readLinkRetryWord reads reaches the callback. */
     onLinkRetry: (callback: (word: LinkRetryWord) => void) => () => void
+    /** 2.1.3-beta.42: the machines tabs wait for and the tabs that wait, were taken, ended or never launched, on change (shared/reach-view.ts). */
+    onRemoteReach: (callback: (view: ReachView) => void) => () => void
+    /** The same view once, for a window that reloaded; the empty view when main sends nothing it can read. */
+    readRemoteReach: () => Promise<ReachView>
     /** 2.1.3-beta.34 (Restart session v2): the status line's Reconnect on
      *  such a tab whose link is off. Only the tab's id goes; its terminal
      *  attaches again to the session its holder kept, and nothing is ended
@@ -1363,6 +1368,11 @@ const electronAPI: ElectronAPI = {
       const word = readLinkRetryWord(raw)
       if (word) callback(word)
     }),
+    onRemoteReach: (callback) => onChannel(IPC.REMOTE_REACH, (raw: unknown) => {
+      const view = readReachView(raw)
+      if (view) callback(view)
+    }),
+    readRemoteReach: async () => readReachView(await ipcRenderer.invoke(IPC.REMOTE_REACH_READ)) ?? { machines: [], waiting: [], taken: [], ended: [], notMade: [] },
     reconnectHeld: async (sessionId) => readHeldReconnectAnswer(await ipcRenderer.invoke(IPC.PTY_RECONNECT_HELD, sessionId)),
   },
   ptyIntegrity: {

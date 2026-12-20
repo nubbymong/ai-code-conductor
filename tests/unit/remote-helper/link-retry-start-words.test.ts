@@ -27,7 +27,7 @@ import { join } from 'path'
 import type { IPty } from 'node-pty'
 import type { RemoteAccounts, SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
-import { forgetRemoteHelperTab, remoteHelperPty as remoteHelperDoor, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { forgetRemoteHelperTab, pressRemoteTab, remoteHelperPty as remoteHelperDoor, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
 import { RemoteHelperPty, machineStepLaunchSpec, remoteSessionId, stepPtyId, type ContainerStart } from '../../../src/main/remote-helper/session'
@@ -421,13 +421,19 @@ describe('the note a tab ends on names the control that takes a press: Reconnect
       } finally { read.mockRestore() }
     }, 40_000)
 
-    it('control: it is tied to no account (the generic note)', async () => {
+    it('control: it is tied to no account: its start waits for its machine (it ends nothing, says nothing more, and a press tries the machine now)', async () => {
       const id = 'note-kept-plain'
       await lose(id, { ssh: KEPT_TAB })
-      const { words, note } = await startAgain(id, { ssh: KEPT_TAB })
-      expect(words).toEqual(['retrying', 'gaveup'])
-      expect(note).toContain('Press Check on the Machines page, then Reconnect; a session it keeps there is listed on that page, with End.')
-      expect(note).not.toContain('Restart')
+      // 2.1.3-beta.42 (PR 3): a start that does not reach the machine waits for it and only attaches; it no longer ends with a note.
+      const second = start(id, { ssh: KEPT_TAB })
+      let note = ''
+      second.onData((d) => { note += d })
+      await until(() => pressRemoteTab(id) === 'started', 20_000, 'the start waits')
+      await pause(250)
+      expect(wordsOf(id)).toEqual(['retrying'])
+      expect(note).toBe('')
+      second.kill()
+      forgetRemoteHelperTab(id)
     }, 40_000)
   })
 

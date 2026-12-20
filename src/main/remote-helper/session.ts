@@ -2127,6 +2127,11 @@ export interface RemoteSessionOptions {
    * with no proof the tab never ran, and its launch was not made.
    */
   ranBefore?: boolean
+  /**
+   * 2.1.3-beta.42: this start only attaches, from its first try (a press on a tab another connection took, which attaches to
+   * that same holder and never starts one): the machine's list is read first, and nothing is held, launched or ended.
+   */
+  attachOnly?: true
   /** 2.1.3-beta.42: where the tab stands for the window (waiting, taken, ended, launch not made), or null when it stands in none. */
   onStanding?: (standing: TabStanding | null) => void
 }
@@ -2376,6 +2381,7 @@ export class RemoteDriver implements HelperPtyDriver {
     // The machine a tab's link is to is the HOST's, a container tab's too (`o.machine` is replaced when its container opens).
     this.hostDid = o.machine.did
     this.reach = o.reach ?? ownReach(o)
+    if (o.attachOnly === true) this.attachOnly = true
   }
 
   /**
@@ -2394,6 +2400,8 @@ export class RemoteDriver implements HelperPtyDriver {
    * start (a new driver), which is not this one.
    */
   attachOnly = false
+  /** 2.1.3-beta.42: this start's link dropped and was attached again at least once (index.ts: the "start again" word is not sent for it). */
+  linkDropped = false
 
   /** The tab's note says `why`, with its own next step: no other is added (a session that is over, or a launch that was not made). */
   explain(why: string): void {
@@ -3436,11 +3444,18 @@ export class RemoteDriver implements HelperPtyDriver {
       ...(hooks?.slowed ? { slowed: hooks.slowed } : {}),
       discard: (c) => c.close(),
     }
+    this.linkDropped = true
+    if (kept) this.stand('waiting')
     try {
-      return await this.reach.wait(w, hooks?.overBudget === true ? { overBudget: true } : {})
+      const conn = await this.reach.wait(w, hooks?.overBudget === true ? { overBudget: true } : {})
+      if (kept) this.stand(null)
+      return conn
     } catch (err) {
       if (err instanceof GoneError) this.keptGone = true
       if (err instanceof ReachLeft && err.removed) this.machineRemoved = true
+      // A kept tab that left (closed, restarted) stands in no list; one whose session is over there stands as Ended; any other end
+      // (a final answer) leaves the machine's own state to say what it needs.
+      if (kept) this.stand(err instanceof GoneError ? 'ended' : null)
       this.why = (err as Error).message
       throw err
     }
@@ -3854,6 +3869,11 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     } finally {
       release()
     }
+    // A start that only attaches (a press on a tab another connection took) and finds no session of the tab held: the machine's own answer.
+    if (first instanceof GoneError && driver.attachOnly) {
+      if (gate) { gate.proven = true; gate.missed = null }
+      throw this.noSession()
+    }
     const how = first instanceof StartFailure ? first.reach : undefined
     if (how === undefined || isFinalReach(how) || !driver.waitsOnOwner || abandoned() || driver.closed) throw first
     this.o.log(`[remote-helper] ${this.o.appPtyId}: ${this.o.machine.host} was not reached at its start; the tab waits for it and only attaches to its session`)
@@ -3867,22 +3887,28 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
       if (err instanceof ReachLeft) { driver.stand(null); throw new NothingStartedError('the tab stopped waiting for its machine') }
       if (err instanceof GoneError) {
         // The machine answered with its list and holds no session of this tab: nothing is launched.
-        const host = this.o.machine.host
         if (gate) { gate.proven = true; gate.missed = null }
-        if (this.o.ranBefore === true) {
-          driver.stand('ended')
-          const why = `its session on ${host} is over: no session helper holds it there any more (it ended there, or the machine restarted). Restart starts a new session and resumes the conversation`
-          driver.explain(why)
-          throw new NothingStartedError(why, true)
-        }
-        driver.stand('notMade')
-        const why = `its launch was not made: ${host} was not reached when the tab started, and no session of it runs there. Restart starts it`
-        driver.explain(why)
-        throw new NothingStartedError(why, true)
+        throw this.noSession()
       }
       driver.stand(null)
       throw err
     }
+  }
+
+  /** The machine answered and holds no session of this tab, and nothing is launched: Ended where a session of the tab ran there, else its launch was not made. */
+  private noSession(): NothingStartedError {
+    const driver = this.driver
+    const host = this.o.machine.host
+    if (this.o.ranBefore === true) {
+      driver.stand('ended')
+      const why = `its session on ${host} is over: no session helper holds it there any more (it ended there, or the machine restarted). Restart starts a new session and resumes the conversation`
+      driver.explain(why)
+      return new NothingStartedError(why, true)
+    }
+    driver.stand('notMade')
+    const why = `its launch was not made: ${host} was not reached when the tab started, and no session of it runs there. Restart starts it`
+    driver.explain(why)
+    return new NothingStartedError(why, true)
   }
 
   /** 2.1.3-beta.39 (lane CPC39): the step session on the machine itself: no plan, no account, no sudo answer, no container (its spec is machineStepLaunchSpec's). Its output is this tab's. */
@@ -3953,6 +3979,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
       // says that instead (its Restart starts a new session on the conversation). A machine removed while the tab waited for it: that, alone.
       if (e.exitCode === LOST_EXIT_CODE) {
         this.driver.keptLost = true
+        // 2.1.3-beta.42: where a kept tab that was let go of stands for the window: its session over there, or another connection's.
+        if (this.untilEnded && !this.driver.endAsked) this.driver.stand(this.driver.keptGone ? 'ended' : inner.tookOver ? 'taken' : null)
         if (this.untilEnded && !this.driver.endAsked) {
           this.data.fire(this.driver.machineRemoved
             ? `\r\n[${this.o.machine.host} was removed while this tab waited for it.]\r\n`
@@ -4017,6 +4045,14 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   get attachedToKept(): boolean { return this.held?.attach === true }
   /** The tab showed its session at least once. */
   get everShown(): boolean { return this.driver.wasAttached }
+  /** This start's link dropped and was attached again at least once. */
+  get linkDropped(): boolean { return this.driver.linkDropped }
+  /** The tab is attached to its session now (the press says linked). */
+  get linkUp(): boolean { return this.inner?.isAttached === true }
+  /** Another connection took this tab's session: it is theirs now, and a press attaches it to the same holder again. */
+  get tookOver(): boolean { return this.inner?.tookOver === true }
+  /** Where this tab's machine is (its host's device id, a container tab's included). */
+  get hostDid(): string { return this.driver.machineId }
   /** 2.1.3-beta.21: this start wrote the clipboard stand-in (RemoteDriver clipStandInReady). */
   get clipStandInReady(): boolean { return this.driver.clipStandInReady }
   /** 2.1.3-beta.21 (plan block 5.1): the stand-in serves this tab's CLI, as
