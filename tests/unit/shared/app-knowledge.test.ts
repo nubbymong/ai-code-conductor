@@ -3270,8 +3270,11 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper goes the same way from 2.1.3-beta.41, with the session helper putting the picture on that Mac\'s clipboard; a whole paste into Claude Code and Codex was run on an Apple silicon Mac with macOS 26 (see Image paste into a tab on a Mac you added).')
     // Lane MACP41 stage 3: the live paste checks ran on each system, and say how far.
     expect(k).toContain('was run in the app\'s tests on a Linux x86-64 machine and on a Linux arm64 machine, a Windows x64 machine, and an Apple silicon Mac with macOS 26, each one reached over SSH from the same type of computer: in one tab; in two Claude Code tabs at once, and in a Claude Code tab and a Codex session at once; and, in a Claude Code tab, after the link was cut between two pastes.')
-    // The review of stage 3: a Windows arm64 machine ran it nine times, and twice a Codex session idle at its prompt was not read as ready.
-    expect(k).toContain('The same ran nine times on a Windows arm64 machine; twice, Codex sat idle at its empty prompt for three minutes without the app reading it as ready, so a paste with its sentence into a Codex session there may say Not pasted: session busy, and types nothing. The cause was not found. The hint under that, to press the paste key, was not tried there.')
+    // The review of stage 3: a Codex session idle at its prompt was three times not read as ready (twice on Windows arm64, once on x64), by a spinner title left standing; mended, and said so.
+    expect(k).toContain('Twice on a Windows arm64 machine and once on a Windows x64 machine in those tests, Codex sat idle at its empty prompt for three minutes without the app reading it as ready; on the x64 machine its window title was recorded, and held one spinner frame set after the turn had ended.')
+    expect(k).toContain('From 2.1.3-beta.41 the app takes a spinner title as a turn running only while the session is still giving output, and not after 15 seconds of silence.')
+    expect(k).toContain('If it happens again, a paste with its sentence into that Codex session says Not pasted: session busy and types nothing; the hint under that, to press the paste key, was not tried there.')
+    expect(k).not.toContain('The cause was not found.')
     expect(k).not.toContain('a Windows x64 machine and a Windows arm64 machine')
     expect(k).toContain('A paste from a Windows computer into a Linux machine ran too, on a Linux in WSL version 1 on one Windows computer.')
     expect(k).toContain('so the real delays of a network were not part of it, and Snap\'s own screen capture ran on Windows only.')
