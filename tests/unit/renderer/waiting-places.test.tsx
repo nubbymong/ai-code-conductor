@@ -10,7 +10,7 @@
  *     (read from source, one parse, so a mount with no id, an id twice, a mount nobody registered and
  *     a registered mount that is gone all fail). Each place names its form, its word and the test file
  *     that draws it in its waiting state.
- *  2. The proof. That test file must exist and must name the place's test id and its word; the render
+ *  2. The proof. That test file must exist and ONE test of it must name the place's test id and say its word; the render
  *     files beside this one (waiting-places-a, -c) and the tests of the places themselves do the drawing.
  *     The one place no test can draw (the cover of the whole app closing) is named, with the reason.
  *  3. How each mount is held. What the place says about itself is checked against its props:
@@ -213,6 +213,48 @@ const wordsOf = (p: Place): string[] => (p.word === null ? [] : Array.isArray(p.
 const idsOf = (p: Place): string[] => p.ids ?? [p.testId]
 const readTest = (file: string): string => readFileSync(join(ROOT, file), 'utf8')
 
+/** What is wrong with a mount's late point (`lateAfterMs` as written, or null): the wait the user is doing has the long one (WAIT_LATE_USER_MS, a
+ *  minute) and says so in the registry, and no other place sets a late point of its own, whatever its text names. */
+function latePointProblems(late: string | null, userInRegistry: boolean): string[] {
+  const user = !!late && /\bWAIT_LATE_USER_MS\b/.test(late)
+  const problems: string[] = []
+  if (userInRegistry !== user) problems.push(user ? 'has the user\'s late point and the registry does not say it is the user\'s wait' : 'is the user\'s wait in the registry and has no user late point')
+  if (late && !user) problems.push(`sets a late point of its own (${late})`)
+  return problems
+}
+
+/** A test file in its blocks: what stands before the first test, then each `it(` or `test(` up to the next. A test's title is no part of
+ *  its block (a title that says "(Loading)" asserts nothing). */
+function blocksOf(body: string): string[] {
+  const blocks: string[] = []
+  let cur: string[] = []
+  for (const line of body.replace(/\r\n/g, '\n').split('\n')) {
+    if (/^\s*(?:it|test)(?:\.\w+)?\(/.test(line)) {
+      blocks.push(cur.join('\n'))
+      cur = [line.replace(/^(\s*(?:it|test)(?:\.\w+)?\(\s*)(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)/, '$1\'\'')]
+      continue
+    }
+    cur.push(line)
+  }
+  blocks.push(cur.join('\n'))
+  return blocks
+}
+/** What a test file lacks to be the proof of a place: its id, its word, and the two in ONE test (a word that stands in another test, or on
+ *  another line of the file, proves nothing of this place: "Loading" is in nearly every file). A word with a hole in it is checked in source only. */
+function proofGaps(p: Place, body: string): string[] {
+  const lacking: string[] = []
+  const blocks = blocksOf(body)
+  for (const id of idsOf(p)) {
+    if (!body.includes(id)) { lacking.push(`${p.id}: ${p.proof as string} never names ${id}`); continue }
+    for (const w of wordsOf(p)) {
+      if (w.includes('${…}')) continue
+      if (!body.includes(w)) lacking.push(`${p.id}: ${p.proof as string} never says ${JSON.stringify(w)}`)
+      else if (!blocks.some((b) => b.includes(id) && b.includes(w))) lacking.push(`${p.id}: no one test of ${p.proof as string} names ${id} and says ${JSON.stringify(w)}`)
+    }
+  }
+  return lacking
+}
+
 describe('the places that wait: each mount of the part is one place, held by its id', () => {
   it('names every one of the 58 mounts in 36 files, once (a mount nobody registered, or one that is gone, fails)', () => {
     const mounts = allMounts()
@@ -298,11 +340,21 @@ describe('how each place is held: at once, a long late point for the user\'s own
     for (const p of PLACES) {
       const m = mountOf(p)
       if (!m) continue
-      const user = !!m.late && /\bWAIT_LATE_USER_MS\b/.test(m.late)
-      if (!!p.user !== user) wrong.push(`${p.id}: ${p.testId} ${user ? 'has the user\'s late point and the registry does not say it is the user\'s wait' : 'is the user\'s wait in the registry and has no user late point'}`)
-      if (m.late && !user && !/\bphase\b/.test(m.late)) wrong.push(`${p.id}: ${p.testId} sets a late point of its own (${m.late})`)
+      for (const what of latePointProblems(m.late, !!p.user)) wrong.push(`${p.id}: ${p.testId} ${what}`)
     }
     expect(wrong).toEqual([])
+  })
+
+  it('red: a late point of a place\'s own is found whatever its text names, and only the user\'s own constant is the user\'s', () => {
+    expect(latePointProblems(null, false)).toEqual([])
+    expect(latePointProblems('{WAIT_LATE_USER_MS}', true)).toEqual([])
+    // The one mount that has a late point only for the wait the user is doing, and a status of its own while a phase shows.
+    expect(latePointProblems('{phase ? undefined : WAIT_LATE_USER_MS}', true)).toEqual([])
+    // A late point of a place's own, with a word that used to excuse it.
+    expect(latePointProblems('{phase ? 3000 : 9000}', false)).toEqual(['sets a late point of its own ({phase ? 3000 : 9000})'])
+    expect(latePointProblems('{5000}', false)).toEqual(['sets a late point of its own ({5000})'])
+    expect(latePointProblems('{WAIT_LATE_USER_MS}', false)).toEqual(['has the user\'s late point and the registry does not say it is the user\'s wait'])
+    expect(latePointProblems(null, true)).toEqual(['is the user\'s wait in the registry and has no user late point'])
   })
 
   it('a button that keeps its label says the word to a reader alone; one that changes its label draws the line only', () => {
@@ -321,16 +373,27 @@ describe('how each place is held: at once, a long late point for the user\'s own
 })
 
 describe('the proof: each place has a test that draws it, by its id and its word', () => {
-  it('the test file exists, and names the place\'s id and word (a word with a hole is checked in source only)', () => {
+  it('the test file exists, and one test of it names the place\'s id and says its word (a word with a hole is checked in source only)', () => {
     const lacking: string[] = []
     for (const p of PLACES) {
       if (typeof p.proof !== 'string') continue
       if (!existsSync(join(ROOT, p.proof))) { lacking.push(`${p.id}: ${p.proof} is gone`); continue }
-      const body = readTest(p.proof)
-      for (const id of idsOf(p)) if (!body.includes(id)) lacking.push(`${p.id}: ${p.proof} never names ${id}`)
-      for (const w of wordsOf(p)) if (!w.includes('${…}') && !body.includes(w)) lacking.push(`${p.id}: ${p.proof} never says ${JSON.stringify(w)}`)
+      lacking.push(...proofGaps(p, readTest(p.proof)))
     }
     expect(lacking).toEqual([])
+  })
+
+  it('red: a word that stands in another test of the file is no proof; the id and the word are in one test', () => {
+    const place = P('Demo', C + 'Demo.tsx', 'column', 'Demo word', 'demo-wait', 'unused')
+    const apart = ['it(\'a\', () => { expect(q(\'[data-testid="demo-wait"]\')).not.toBeNull() })', 'it(\'b\', () => { expect(out).toBe(\'Demo word\') })'].join('\n')
+    expect(proofGaps(place, apart)).toEqual(['Demo: no one test of unused names demo-wait and says "Demo word"'])
+    // A title that says the word asserts nothing.
+    const titled = 'it(\'says Demo word\', () => { expect(q(\'[data-testid="demo-wait"]\')).not.toBeNull() })'
+    expect(proofGaps(place, titled)).toEqual(['Demo: no one test of unused names demo-wait and says "Demo word"'])
+    const together = ['it(\'a\', () => {','  expect(q(\'[data-testid="demo-wait"] output\').textContent).toBe(\'Demo word\')', '})'].join('\n')
+    expect(proofGaps(place, together)).toEqual([])
+    expect(proofGaps(place, 'nothing here')).toEqual(['Demo: unused never names demo-wait'])
+    expect(proofGaps(place, 'it(\'a\', () => { q(\'demo-wait\') })')).toEqual(['Demo: unused never says "Demo word"'])
   })
 
   it('the test that draws a place checks it is the part: its form, its light and its word (the same file says data-wait-form)', () => {
