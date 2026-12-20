@@ -1,5 +1,6 @@
 import type { LocalGitState } from '../../../shared/github-types'
 import type { RunGit } from './repo-detector'
+import { isGitNotAnswered } from './git-not-answered'
 
 const EMPTY: LocalGitState = {
   ahead: 0,
@@ -21,6 +22,12 @@ const EMPTY: LocalGitState = {
  *
  * Porcelain status parsing follows the canonical `XY filename` format where
  * X is the index column (staged) and Y is the worktree column (unstaged).
+ *
+ * git that said NOTHING (the file thread refused the run, failed with it out or did not
+ * answer in time: GitNotAnswered, GITS42) is not "this is no repository": it is thrown, at
+ * whichever of the five runs it was, and the look ends there (nothing more is queued behind
+ * a lane that does not answer). The handler answers { ok: false } and the section keeps the
+ * state it had; the empty state is for git saying so.
  */
 export async function readLocalGitState(cwd: string, run: RunGit): Promise<LocalGitState> {
   try {
@@ -35,7 +42,8 @@ export async function readLocalGitState(cwd: string, run: RunGit): Promise<Local
       const parts = ab.split(/\s+/)
       ahead = Number(parts[0]) || 0
       behind = Number(parts[1]) || 0
-    } catch {
+    } catch (err) {
+      if (isGitNotAnswered(err)) throw err
       /* no upstream configured — leave defaults */
     }
 
@@ -62,7 +70,8 @@ export async function readLocalGitState(cwd: string, run: RunGit): Promise<Local
     try {
       const stashList = (await run(cwd, ['stash', 'list'])).trim()
       stashCount = stashList ? stashList.split('\n').length : 0
-    } catch {
+    } catch (err) {
+      if (isGitNotAnswered(err)) throw err
       /* no stash — leave 0 */
     }
 
@@ -77,12 +86,14 @@ export async function readLocalGitState(cwd: string, run: RunGit): Promise<Local
           const [sha, subject, ct] = l.split('|')
           return { sha: sha.slice(0, 7), subject, at: Number(ct) * 1000 }
         })
-    } catch {
+    } catch (err) {
+      if (isGitNotAnswered(err)) throw err
       /* no commits yet — leave empty */
     }
 
     return { branch, ahead, behind, staged, unstaged, untracked, stashCount, recentCommits }
-  } catch {
+  } catch (err) {
+    if (isGitNotAnswered(err)) throw err
     return EMPTY
   }
 }

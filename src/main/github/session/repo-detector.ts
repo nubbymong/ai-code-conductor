@@ -1,7 +1,9 @@
-import { spawn } from 'node:child_process'
 import { parseRepoUrl } from '../security/repo-url-parser'
 import { withoutCurrentFolderLookup } from '../../windows-programs'
+import type { FileThreads } from '../../file-thread'
+import { GIT_OUTPUT_MAX_BYTES, GIT_RUN_LIMIT_MS, gitNotAnswered, runGitOnFileThread, type GitRunAnswer } from '../../git-on-file-thread'
 import { forgetGitPath, keptGitPath, lookUpGit } from './git-found-once'
+import { GitNotAnswered } from './git-not-answered'
 
 export type RunGit = (cwd: string, args: string[]) => Promise<string>
 
@@ -30,21 +32,46 @@ export const GIT_RUN_PREFIX: readonly string[] = ['--no-pager', '-c', 'core.fsmo
 /** What a run without git says (every caller reads an error as "no integration"). */
 const NO_GIT = 'git was not found in a folder PATH names'
 
+/** The environment as text: a variable with no value is not passed on, as in a child's environment. */
+function textEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(env)) if (typeof v === 'string') out[k] = v
+  return out
+}
+
+/** A run's answer as the callers have always had it: git's output, or an error they read as "git said no". */
+function outcomeOf(answer: GitRunAnswer): string {
+  if (answer.error === null) {
+    if (answer.code !== 0) throw new Error(answer.stderr || `git exited ${answer.code}`)
+    return answer.stdout.toString('utf8')
+  }
+  // git said nothing (the thread refused, failed or gave up, or git hit its time limit): nothing is known.
+  if (gitNotAnswered(answer.error)) throw new GitNotAnswered(answer.error)
+  // The errors of a start that failed keep their errno name: ENOENT is looked up again once (below).
+  throw Object.assign(new Error(answer.error === 'ENOENT' ? 'spawn git ENOENT' : `git could not be run (${answer.error})`), { code: answer.error })
+}
+
 /**
  * Default local-git runner: git by its full path from PATH's absolute folders
  * (review-diff.ts findGit's rules, applied by git-found-once.ts: looked up
  * asynchronously, once per process and PATH, shared while in flight, and looked
- * up again when a start says ENOENT, once), started with an argument list and
- * no shell, with GIT_RUN_PREFIX before the caller's arguments. On Windows git
- * also looks for the programs it starts by name only in PATH's folders. The
- * project folder is git's working directory only: git is never looked for
- * there. No git: the run rejects. `deps` is for the test; a runner given its own
- * `isFile` keeps its own lookup, as it always did.
+ * up again when a start says ENOENT, once), started ON THE FILE THREAD (git-on-file-thread.ts,
+ * job `git`, a lane of its own per drive of the working folder) with an argument list and no
+ * shell, with GIT_RUN_PREFIX before the caller's arguments, and a limit of 30 s from its start.
+ * Never on the main thread: a process is made on the thread that starts it, and one start of
+ * git.exe held the window 14.1 s and 22.5 s on beta.41 (#826). When the thread refuses, fails or
+ * does not answer, the run rejects as GitNotAnswered, and git is NOT started here instead: every caller
+ * has an answer for "git said nothing". The same question asked while it is out joins it. On
+ * Windows git also looks for the programs it starts by name only in PATH's folders. The project
+ * folder is git's working directory only: git is never looked for there. No git: the run
+ * rejects. `deps` is for the test; a runner given its own `isFile` keeps its own lookup, as it
+ * always did.
  */
 export function defaultGitRun(deps: {
   env?: NodeJS.ProcessEnv
   platform?: NodeJS.Platform
   isFile?: (p: string) => boolean | Promise<boolean>
+  threads?: () => FileThreads
 } = {}): RunGit {
   const env = deps.env ?? process.env
   const platform = deps.platform ?? process.platform
@@ -58,24 +85,15 @@ export function defaultGitRun(deps: {
     if (own) return (ownGit ??= lookUpGit(pathNow(), platform, own))
     return keptGitPath(pathNow(), platform)
   }
-  const start = (git: string, cwd: string, args: string[]): Promise<string> =>
-    new Promise<string>((resolve, reject) => {
-      const proc = spawn(git, [...GIT_RUN_PREFIX, ...args], {
-        cwd,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        shell: false,
-        env: platform === 'win32' ? withoutCurrentFolderLookup(env) : env,
-      })
-      let stdout = ''
-      let stderr = ''
-      proc.stdout.on('data', (c) => (stdout += c.toString()))
-      proc.stderr.on('data', (c) => (stderr += c.toString()))
-      proc.on('error', reject)
-      proc.on('close', (code) => {
-        if (code !== 0) reject(new Error(stderr || `git exited ${code}`))
-        else resolve(stdout)
-      })
-    })
+  const start = async (git: string, cwd: string, args: string[]): Promise<string> => outcomeOf(await runGitOnFileThread({
+    program: git,
+    args: [...GIT_RUN_PREFIX, ...args],
+    cwd,
+    timeoutMs: GIT_RUN_LIMIT_MS,
+    maxBytes: GIT_OUTPUT_MAX_BYTES,
+    env: textEnvironment(platform === 'win32' ? withoutCurrentFolderLookup(env) : env),
+    ...(deps.threads ? { threads: deps.threads } : {}),
+  }))
   return async (cwd, args) => {
     const git = await find()
     if (!git) throw new Error(NO_GIT)

@@ -130,11 +130,6 @@
    "how": "full-path",
    "reason": "gh for the GitHub panel's sign-in, started as ghStartCommand says: on Windows gh.exe by the full path found in PATH's fully qualified folders, the child's own lookup kept to them; none found starts nothing. Elsewhere gh by name."
   },
-  "src/main/github/session/repo-detector.ts :: spawn(git": {
-   "count": 1,
-   "how": "full-path",
-   "reason": "git by the full path findGit finds in PATH's fully qualified folders, with NoDefaultCurrentDirectoryInExePath; no git there refuses."
-  },
   "src/main/gui-exe-runner.ts :: execFile(taskkill": {
    "count": 1,
    "how": "system-folder",
