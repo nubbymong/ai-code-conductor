@@ -2,11 +2,12 @@
 // tests/unit/architecture/remote-parity.test.ts and name no assistant; what has to know each one's own functions is here, in
 // the folder the legacy-assistant manifest leaves out. One driver per registered provider id:
 //  - status: the names of the fields one recorded status gives the tab, read through the local mapping and through the
-//    remote one (the keep list, then the mapping). Local names count when the mapping's object holds them, a value or not, so
-//    a field added to the local mapping with no value in the recording is still found; remote names count when the mapping
-//    gives them a value from the recording, which holds every field the assistant sends.
+//    remote one (the keep list, then the mapping). Local names of Claude Code are every name the whole deployed script sets on the
+//    status (the keys of its object and each `s.name =` anywhere in it, the shared gather included), a value or not, so a field
+//    added to the local mapping with no value in the recording is still found; remote names count when the mapping gives them a
+//    value from the recording, which holds every field the assistant sends.
 // Nothing here starts a process, reads a file or opens a connection: the local mapping of Claude Code is the text of its
-// status line script, taken from the source as the template writes it, and run on the recording in-process.
+// status line script, taken from the source as the template writes it and read by its syntax tree.
 import { parseSource } from '../unit/architecture/renderer-scan'
 import { ROOT } from '../unit/architecture/renderer-scan'
 import { readFileSync } from 'node:fs'
@@ -16,6 +17,7 @@ import { CODEX_REMOTE_STATUS_KEEP, codexRemoteStatusLine } from '../../src/main/
 import { mapTokenCountToStatusline, withAllowance } from '../../src/main/providers/codex/telemetry'
 import { normaliseCodexRateLimits } from '../../src/main/providers/codex/rate-limits'
 import { claudeProtectiveEnv } from '../../src/main/providers/claude/spawn'
+import { SHIM_GATHER_JS, SHIM_STATUS_URL_JS } from '../../src/main/providers/claude/statusline-gather'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { remoteLaunchOf } from '../../src/main/remote-helper'
 import { remoteSessionId } from '../../src/main/remote-helper/session'
@@ -65,15 +67,26 @@ export function cutToKeep(payload: Obj, keep: readonly string[]): Obj {
   return out
 }
 
-/** The text of the status line script the app deploys for a local session, from the template in the source (not from a file). */
+/** The text of the status line script the app deploys for a local session, from the template in the source (not from a file), with the two
+ *  shared snippets it embeds put in their places: the gather (the account's email, the usage and its buckets) and the status URL's
+ *  resolution. Both are read whole, because a field of the status is set in either. A piece the template embeds that is not one of
+ *  these two ends the scan, so a third snippet cannot be left unread. */
 function claudeBridgeSource(): string {
   const file = 'src/main/providers/claude/statusline.ts'
   const program = parseSource(readFileSync(join(ROOT, file), 'utf8'), file)
+  const embedded: Record<string, string> = { SHIM_GATHER_JS, SHIM_STATUS_URL_JS }
   let text: string | null = null
   const visit = (n: any): void => {
     if (text !== null || !n || typeof n !== 'object') return
     if (n.type === 'TemplateLiteral' && n.quasis[0]?.value.cooked?.startsWith('#!/usr/bin/env node')) {
-      text = n.quasis.map((q: any) => q.value.cooked as string).join('${}')
+      text = n.quasis
+        .map((q: any, i: number) => {
+          const piece = n.expressions[i]
+          if (piece === undefined) return q.value.cooked as string
+          if (piece.type !== 'Identifier' || !(piece.name in embedded)) throw new Error('the deployed status line script embeds a piece this scan does not read: ' + (piece.name ?? piece.type))
+          return (q.value.cooked as string) + embedded[piece.name as string]
+        })
+        .join('')
       return
     }
     for (const k of Object.keys(n)) {
@@ -87,14 +100,34 @@ function claudeBridgeSource(): string {
   return text
 }
 
-/** The names of what the local bridge builds from one status, with the object's own keys (a value or not). */
-export function claudeLocalStatusNames(source: string = claudeBridgeSource(), payload: Obj = CLAUDE_RECORDED_STATUS): string[] {
-  const from = source.indexOf('const cw = data.context_window')
-  const to = source.indexOf('\n', source.indexOf('if (rl.seven_day)'))
-  if (from < 0 || to < 0) throw new Error('the status mapping was not found in the deployed script')
-  const body = source.slice(from, to)
-  const build = new Function('data', 'sid', `${body}\nreturn s`) as (data: Obj, sid: string) => Obj
-  return Object.keys(build(payload, 'sid')).sort()
+/**
+ * The names of what the local bridge puts on the status it sends, read from the WHOLE deployed script (the syntax tree of its
+ * text, the gather snippet in its place): the keys of the object `s` is declared with, and every `s.name = ...` (or `s['name'] = ...`)
+ * anywhere after it, in whichever condition or function. A name counts when the script has a place that sets it, a value or not.
+ * What it cannot see: a field put on `s` by another way (Object.assign, a spread, a name built from a variable).
+ */
+export function claudeLocalStatusNames(source: string = claudeBridgeSource()): string[] {
+  const program = parseSource(source, 'claude-multi-statusline.js')
+  const names = new Set<string>()
+  const keyName = (k: any, computed: boolean): string | null => (k?.type === 'Identifier' && !computed ? (k.name as string) : k?.type === 'StringLiteral' ? (k.value as string) : null)
+  const visit = (n: any): void => {
+    if (!n || typeof n !== 'object') return
+    if (n.type === 'VariableDeclarator' && n.id?.name === 's' && n.init?.type === 'ObjectExpression') {
+      for (const p of n.init.properties) if (p.type === 'ObjectProperty') { const name = keyName(p.key, p.computed === true); if (name !== null) names.add(name) }
+    }
+    if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression' && n.left.object?.type === 'Identifier' && n.left.object.name === 's') {
+      const name = keyName(n.left.property, n.left.computed === true)
+      if (name !== null) names.add(name)
+    }
+    for (const k of Object.keys(n)) {
+      if (k === 'loc' || k === 'extra') continue
+      const v = n[k]
+      if (Array.isArray(v)) v.forEach(visit)
+      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
+    }
+  }
+  visit(program)
+  return [...names].sort()
 }
 
 const definedNames = (o: Obj | null): string[] => (o === null ? [] : Object.keys(o).filter((k) => o[k] !== undefined).sort())
