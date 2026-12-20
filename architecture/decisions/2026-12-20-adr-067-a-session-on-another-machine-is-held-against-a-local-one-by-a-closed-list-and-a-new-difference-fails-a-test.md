@@ -51,7 +51,7 @@ the first new field.
    - D: the places (`remote-places.ts`): every comparison of a session's place with `ssh`, `ssh-tmux`, `local` or
      `remote`, every read of `isSsh`, `isRemote`, `sshConfig`, `mainRunsOn`, `partnerRunsOn` or `runsOn` that is asked, a
      start's `options.ssh`, and every call of a function that asks (`isRemoteHelperTab`, `runsThroughRemoteHelper`,
-     `transportOf`, `useHelperTabHost`, `restartTabKind`, `isFarKind`, `runsElsewhere`, `cliSignInOf`).
+     `useHelperTabHost`, `restartTabKind`, `isFarKind`, `runsElsewhere`, `cliSignInOf`).
    Each scan has a control that must find something, so a scan that stopped working fails instead of passing on nothing.
    A new place reads as: "a new place asks whether a session is remote: make one rule serve both, or add it here with its
    reason", naming the file, the function and the text. Two places in one function are two lines and may not share a reason.
