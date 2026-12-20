@@ -240,6 +240,9 @@ const DOORS: Door[] = [
   { name: 'reply to a review (button)', run: async (id) => { focus(id); return door(IPC.GITHUB_REVIEW_REPLY, SLUG, '123', 'thanks-for-the-review') } },
 ]
 
+/** The doors that answer `{ ok: false, error }`: a panel button draws that text as it comes. */
+const ERROR_DOORS = DOORS.filter((d) => /sync now|sync of the focused|\(button\)/.test(d.name))
+
 beforeEach(() => {
   h.remoteTabs.clear()
   h.sessions = []
@@ -406,5 +409,17 @@ describe('the saved sessions are not read from disk at each poll (the Local Git 
     expect((await door(IPC.GITHUB_LOCALGIT_GET, FOLDER_HERE, 'late')).notRead).toBeUndefined()
     h.sessions = [onMachine('late')]
     expect((await door(IPC.GITHUB_LOCALGIT_GET, FOLDER_HERE, 'late')).notRead).toBe(true)
+  })
+})
+
+describe('a refusal that a button of the panel draws says Not read, the approved words, and not a code', () => {
+  it.each(ERROR_DOORS.map((d) => [d.name, d] as const))('%s', async (_n, d) => {
+    await boot([onMachine('machine-saved')])
+    const answer = await d.run('machine-saved')
+    expect(answer).toEqual({ ok: false, error: 'Not read', notRead: true })
+  })
+
+  it('the four buttons are among them', () => {
+    expect(ERROR_DOORS.map((d) => d.name).filter((n) => n.includes('(button)'))).toHaveLength(4)
   })
 })
