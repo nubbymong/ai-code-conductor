@@ -1,0 +1,236 @@
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 3, review round): a kept tab that waits for its machine stays when the machine's tries are
+ * stopped (a refused sign-in, a changed host key, a helper that refuses its attach three times in a row): its terminal does not
+ * exit, nothing is tried by itself, and a press goes on through the owner (it attaches to the SAME holder; it never answers
+ * `restart`, which the window runs as a Restart that could launch a new program). A program that exited under a kept tab is
+ * Ended: the press answers `ended`, and nothing is held or launched.
+ *
+ * Through the real remoteHelperPty with a fake holder and a fake ssh, and the owner's own clock (the quick tries are seconds).
+ */
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import type { SessionProvider } from '../../../src/main/providers/types'
+import { registerProvider } from '../../../src/main/providers'
+import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import { forgetRemoteHelperTab, pressRemoteTab, remoteHelperPty, remoteReachView, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { remoteSessionId } from '../../../src/main/remote-helper/session'
+import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
+import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
+import type { SSHOptions } from '../../../src/main/ssh-options'
+import { FakeHolder } from '../main/session-helper-fake-holder'
+import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+
+const SHA = 'a'.repeat(64)
+const MACHINE: RemoteMachineRecord = {
+  did: '0123456789abcdef0123456789abcdef', host: 'pi.lan', port: 22, user: 'dev', label: 'Pi', addedAt: 1,
+  os: 'Linux', arch: 'aarch64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-arm64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  logind: { kill: 'no', exclude: 'root', linger: 'no' },
+}
+const KEPT: SSHOptions = { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' }
+const INSTALL = 'f'.repeat(32)
+
+const provider = {
+  id: DEFAULT_PROVIDER_ID, displayName: 'The default provider', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
+  detectUiRunning: () => false, exitKeys: [], ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
+  resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, remoteLaunch: claudeRemoteLaunch,
+} as unknown as SessionProvider
+
+let store = ''
+let ssh: FakeSsh
+let logs: string[] = []
+/** Every flow state main pushed for a tab (ssh:flowState:<id>), in order. */
+let flows: Array<{ id: string; msg: Record<string, unknown> }> = []
+const win = {
+  webContents: { send: (ch: string, d: unknown) => { const m = /^ssh:flowState:(.+)$/.exec(ch); if (m) flows.push({ id: m[1], msg: d as Record<string, unknown> }) } },
+  isDestroyed: () => false,
+}
+const signalDeps: RemoteSignalDeps = {
+  toolsServed: () => true, status: () => {}, event: () => {}, serve: () => true, ended: () => {}, account: () => {}, started: () => {},
+}
+
+function plugIn(): void {
+  ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+  setRemoteHelperDeps({
+    platform: 'win32', settings: () => ({}),
+    machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => INSTALL } as unknown as RemoteMachines,
+    runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, log: (m) => logs.push(m), signals: signalDeps,
+  })
+}
+
+function linuxRecord(h: FakeHolder): Record<string, unknown> {
+  return { ...h.record(), endpoint: `/tmp/aicc-1000/${h.sid}-0123456789abcdef.sock`, away: null, lifetime: 'until-ended' }
+}
+
+const holderFor = (id: string): FakeHolder => {
+  const h = new FakeHolder(remoteSessionId(id), id, store)
+  h.caps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status']
+  return h
+}
+
+/** The machine answers for each holder given (a hold starts one; list mode lists the one that was launched and not ended). */
+function host(holders: FakeHolder[], o: { holds?: (c: ExecCall) => FakeAnswer | undefined } = {}): void {
+  const of = (c: ExecCall): FakeHolder | undefined => holders.find((h) => c.values.includes(h.sid)) ?? (holders.length === 1 ? holders[0] : undefined)
+  ssh.host = {
+    answer: (c) => {
+      const n = c.values[0]
+      const h = of(c)
+      if (c.script === 'reads') return { stdout: result(n, {}) }
+      if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\ndev@example.com\n` }
+      if (c.script === 'hold') {
+        const own = o.holds?.(c)
+        if (own) return own
+        if (h?.launch && !h.ended) return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 3 }
+        return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(linuxRecord(h ?? holders[0]))}\n` }
+      }
+      if (c.script === 'list') {
+        const sessions = holders.filter((x) => x.launch && !x.ended).map(linuxRecord)
+        return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` }
+      }
+      if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+      return { code: 1 }
+    },
+    bridge: (c) => { const h = of(c as ExecCall); return h && !h.ended ? h.connect() : null },
+  }
+}
+
+/** Every ssh to the machine fails: it does not answer. */
+const silent = (): void => {
+  const timedOut = { code: 255, stderr: 'ssh: connect to host pi.lan port 22: Connection timed out' }
+  ssh.host = { answer: (c) => (c.script === 'reads' ? { stdout: result(c.values[0], {}) } : timedOut), bridgeCut: () => timedOut }
+}
+
+async function until(what: string, ok: () => boolean, ms = 6000): Promise<void> {
+  const start = Date.now()
+  while (!ok()) {
+    if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}: ${diag()}`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+const diag = (): string => `${JSON.stringify(remoteReachView())} calls=${ssh.scripts().slice(-14).join(',')} logs=${logs.slice(-6).join(' | ')}`
+/** The tab attached and showed its session (the proof that one ran there). */
+async function shows(pty: { onData(cb: (d: string) => void): unknown }, holder: FakeHolder): Promise<void> {
+  let shown = ''
+  pty.onData((d) => { shown += d })
+  await until('attached', () => holder.attached !== null)
+  holder.output('A SESSION RAN HERE\r\n')
+  await until('shown', () => shown.includes('A SESSION RAN HERE'))
+}
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const launches = (h: FakeHolder) => h.requests.filter((r) => r.t === 'term.launch').length
+const holds = () => ssh.calls.filter((c) => c.script === 'hold').length
+
+beforeEach(() => {
+  store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-door-'))
+  logs = []
+  flows = []
+  registerProvider(provider)
+  plugIn()
+})
+afterEach(() => {
+  setRemoteHelperDeps(null)
+  fs.rmSync(store, { recursive: true, force: true })
+})
+
+/** ssh signs in no more: the machine's sign-in is refused (a final answer: Needs Check). */
+const refuseSignIn = (): void => { const d = { code: 255, stderr: 'dev@pi.lan: Permission denied (publickey).' }; ssh.host = { answer: (c) => (c.script === 'reads' ? { stdout: result(c.values[0], {}) } : d), bridgeCut: () => d } }
+const needsCheck = (): boolean => remoteReachView().machines.some((m) => m.state === 'needs-check')
+
+describe('a kept tab whose machine stopped the tries: it stays, with no tries, and a press goes on through the owner', () => {
+  it('its sign-in is refused while it waits: no exit, still waiting, nothing tried by itself; the sign-in mended and a press, it attaches to the SAME holder and launches nothing', async () => {
+    const id = 'stays-signin'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    let exit: unknown = null
+    pty.onExit((e: unknown) => { exit = e })
+    await shows(pty, holder)
+    const holdsBefore = holds()
+    silent()
+    holder.dropAll()
+    await until('it waits', () => pressRemoteTab(id) === 'started')
+    refuseSignIn()
+    pressRemoteTab(id)
+    await until('needs a Check', needsCheck, 12_000)
+    await pause(1300)
+    // The terminal stays: it did not exit, and it stands in the list of the tabs that wait.
+    expect(exit).toBeNull()
+    expect(remoteReachView().waiting).toContain(id)
+    // Nothing is tried by itself while the machine needs a Check.
+    const calls = ssh.calls.length
+    await pause(1500)
+    expect(ssh.calls.length).toBe(calls)
+    // The press goes on through the owner (never a Restart), and the machine back, the tab attaches to the same holder.
+    host([holder])
+    expect(pressRemoteTab(id)).toBe('started')
+    await pressWait(() => holder.attached !== null, id)
+    expect(exit).toBeNull()
+    expect(launches(holder)).toBe(1)
+    expect(holds()).toBe(holdsBefore)
+    expect(ssh.calls.some((c) => c.script === 'launch')).toBe(false)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  }, 30_000)
+
+  it('the helper refuses its attach three times in a row while the machine lists its session: it stays, Needs Check; a press tries again and starts nothing', async () => {
+    const id = 'stays-refused'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    let exit: unknown = null
+    pty.onExit((e: unknown) => { exit = e })
+    await shows(pty, holder)
+    const holdsBefore = holds()
+    ssh.host!.bridgeRefused = () => 'folder-mode'
+    holder.dropAll()
+    await until('needs a Check', needsCheck, 20_000)
+    await pause(300)
+    expect(exit).toBeNull()
+    expect(remoteReachView().waiting).toContain(id)
+    // The helper is mended and the press goes on: the same holder is attached to.
+    delete ssh.host!.bridgeRefused
+    expect(pressRemoteTab(id)).toBe('started')
+    await pressWait(() => holder.attached !== null, id)
+    expect(exit).toBeNull()
+    expect(launches(holder)).toBe(1)
+    expect(holds()).toBe(holdsBefore)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  }, 40_000)
+
+  it('its program exits (the tab saw it): the tab stands as Ended, the press answers ended, and nothing is held or launched', async () => {
+    const id = 'stays-exit'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    let exit: unknown = null
+    pty.onExit((e: unknown) => { exit = e })
+    await shows(pty, holder)
+    const holdsBefore = holds()
+    holder.exitChild(0)
+    await until('it exited', () => exit !== null)
+    expect(exit).toMatchObject({ exitCode: 0 })
+    expect(pressRemoteTab(id)).toBe('ended')
+    expect(remoteReachView().ended).toContain(id)
+    expect(holds()).toBe(holdsBefore)
+    expect(launches(holder)).toBe(1)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+})
+
+/** The machine's answer is waited for by the owner's own tries (a real clock here): the quick tries, then each minute. */
+async function pressWait(ok: () => boolean, id: string): Promise<void> {
+  const start = Date.now()
+  while (!ok()) {
+    if (Date.now() - start > 15_000) throw new Error(`timed out waiting for the tab to attach again: ${diag()}`)
+    // The user's press tries the machine now, which is how a tab that waits is brought back at once.
+    if (pressRemoteTab(id) !== 'started') await pause(0)
+    await pause(100)
+  }
+}
