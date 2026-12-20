@@ -86,9 +86,9 @@ import { helperPasteRoute, type HelperTabPaste, type RoutePicture } from '../../
 import { claudePromptImages, readClaudeScreen } from '../../src/shared/claude-screen'
 import { PASTE_NOTES, PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE } from '../../src/shared/clipboard-paste'
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
-import { openCodexScreen, closeCodexScreen, submitCodexClipboard } from '../../src/main/providers/codex/session-screen'
+import { openCodexScreen, feedCodexScreen, closeCodexScreen, submitCodexClipboard } from '../../src/main/providers/codex/session-screen'
 import { CODEX_HOOK_EVENTS } from '../../src/main/providers/codex/hooks'
-import { readCodexScreen, codexFooterModels } from '../../src/shared/codex-screen'
+import { readCodexScreen, codexFooterModels, codexTitleStanding } from '../../src/shared/codex-screen'
 import { codexImagePlaceholderShown } from '../../src/shared/codex-image-screen'
 import type { RunScreenTyping } from '../../src/main/providers/types'
 import { liveFirstScreen, selectedRow, type FirstScreen } from '../e2e/helpers/codex-first-screens'
@@ -419,23 +419,27 @@ async function startCodex(): Promise<Tab> {
     ready: async () => {
       try {
         const rows = await pty.screenRead!()
-        const kind = readCodexScreen(rows.lines as never, models(), { title: rows.title }).screen
+        // The title the app's reader is given (a spinner frame left standing after the turn is no busy sign once the session has been quiet: codexTitleStanding).
+        const standing = codexTitleStanding(rows.title, Date.now() - lastDataAt)
+        const kind = readCodexScreen(rows.lines as never, models(), { title: standing }).screen
         // Each change of what the reader says, with the title it was given: when the tab sits at its prompt and still is not ready, this is the whole story.
-        const title = visibleTitle(rows.title)
+        const title = visibleTitle(standing)
         const last = polls[polls.length - 1]
         if (!last || last.kind !== kind || last.title !== title) { polls.push({ secs: Math.round((Date.now() - began) / 1000), kind, title }); if (polls.length > 60) polls.shift() }
-        return kind === 'ready' && codexImagePlaceholderShown(rows.lines as never, models(), rows.title) === null
+        return kind === 'ready' && codexImagePlaceholderShown(rows.lines as never, models(), standing) === null
       } catch { return false }
     },
     reading: async () => {
       const rows = await pty.screenRead!()
-      return { kind: readCodexScreen(rows.lines as never, models(), { title: rows.title }).screen, title: visibleTitle(rows.title), quietMs: Date.now() - lastDataAt, polls, stream: streamTitles(tab.out) }
+      const quietMs = Date.now() - lastDataAt
+      return { kind: readCodexScreen(rows.lines as never, models(), { title: codexTitleStanding(rows.title, quietMs) }).screen, title: visibleTitle(rows.title), standing: visibleTitle(codexTitleStanding(rows.title, quietMs)), quietMs, polls, stream: streamTitles(tab.out) }
     },
     screen: async () => { try { return (await pty.screenRead!()).lines.map((l) => l.text).join('\n') } catch (err) { return `(no screen read: ${(err as Error).message})` } },
     close: () => closeCodexScreen(id),
     route: undefined as unknown as RemotePasteRoute,
   }
-  pty.onData((d) => { tab.out += d; lastDataAt = Date.now() })
+  // Each chunk goes to the run's screen too, as the app's output path does (session-output.ts), so the run knows how long the session has been quiet.
+  pty.onData((d) => { tab.out += d; lastDataAt = Date.now(); feedCodexScreen(id, d) })
   pty.onExit((e) => { tab.exited = true; note(`${id}-exit`, e) })
   // Codex's run screen, opened as the remote helper opens it: the holder's screen, the tab's model. The claim's
   // reading: each look after the key sees whether Codex's composer holds its image placeholder.

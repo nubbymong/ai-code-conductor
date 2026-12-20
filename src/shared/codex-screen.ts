@@ -367,6 +367,24 @@ export function codexTitleBusy(title: string | null | undefined): boolean {
   const first = title.charCodeAt(0)
   return first >= 0x2800 && first <= 0x28ff && title.charCodeAt(1) === 0x20
 }
+
+/** 2.1.3-beta.41, lane MACP41 stage 3: how long a session may give no output at all before a
+ *  spinner title it left standing is no longer a turn running. The Windows legs of the picture
+ *  check (runs 50574675586 on arm64 and 50587885101 on x64) read an idle Codex prompt as busy
+ *  for the whole wait: the x64 run's stream of titles ended on the title reset to the folder's
+ *  name at the turn's end, then one more spinner frame, then nothing for 366 s. A turn that runs
+ *  redraws its spinner every few hundred milliseconds, so the limit is long against that. */
+export const CODEX_TITLE_STALE_MS = 15_000
+
+/** The title a reader is given (codexTitleBusy's reader, readCodexScreen's `title`): the title,
+ *  or none when it is a spinner frame and the session has been quiet for CODEX_TITLE_STALE_MS or
+ *  more. A title that is not a spinner is returned as it is, however quiet. `quietMs` unknown
+ *  (null, undefined, not a number, below 0): the title as it is, the safe side. */
+export function codexTitleStanding(title: string | null | undefined, quietMs: number | null | undefined): string | null {
+  if (typeof title !== 'string') return null
+  if (typeof quietMs !== 'number' || !Number.isFinite(quietMs) || quietMs < 0) return title
+  return codexTitleBusy(title) && quietMs >= CODEX_TITLE_STALE_MS ? null : title
+}
 /**
  * QWARN40: whether Codex shows a turn running: the busy reading of its screen,
  * its status row or queue hint, or the title's spinner (above). The close

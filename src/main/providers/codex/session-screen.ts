@@ -57,7 +57,7 @@
 // imports no shared module that reaches the other provider's package. It is
 // required: a pane is never fed unclamped output.
 import { Terminal } from '@xterm/headless'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, codexTitleStanding, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
 import type { SessionSandboxState } from '../../../shared/types'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
@@ -117,6 +117,9 @@ interface RunScreen {
   /** Review round 2: the launch was given MXC (onCodexSandboxScreen), so
    *  Codex's MXC refusal is read on its screen; no other run reads it. */
   sandboxMxc?: boolean
+  /** When the run last gave output (Date.now(); its opening until its first chunk): a title that is a
+   *  spinner frame counts as a turn running only while the run is still giving output (codexTitleStanding). */
+  lastOutputAt: number
 }
 
 // CXSB (2.1.3-beta.35, Part 3): CODEX'S SANDBOX SCREENS. A run whose output
@@ -256,7 +259,7 @@ export function openCodexScreen(sessionId: string, opts: { cols: number; rows: n
   const source: ScreenSource = remote ? { kind: 'holder', read: remote.read } : typeof opts.held === 'function' ? { kind: 'first-byte', held: opts.held } : openPane(cols, rows)
   if (remote) logInfo(`[codex-screen] ${sessionId}: on another machine through the session helper, so its composer rule reads the holder's screen there, by the stricter check`)
   const sink = remote && typeof remote.sandbox === 'function' ? remote.sandbox : undefined
-  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, chain: Promise.resolve(), cols, rows, source, ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
+  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, chain: Promise.resolve(), cols, rows, source, lastOutputAt: Date.now(), ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
 }
 
 /** 2.1.3-beta.25 plan phase 3: a run on another machine through the session
@@ -301,6 +304,7 @@ function decideAtFirstByte(sessionId: string, run: RunScreen, held: () => HeldSc
 export function feedCodexScreen(sessionId: string, data: string): void {
   const run = runs.get(sessionId)
   if (!run) return
+  run.lastOutputAt = Date.now()
   if (run.source.kind === 'first-byte') decideAtFirstByte(sessionId, run, run.source.held)
   const source = run.source
   if (source.kind === 'pane') {
@@ -441,11 +445,12 @@ function screenReader(run: RunScreen, live: () => boolean): ScreenReader {
       if (source.kind === 'pane') return readXtermScreen(source.term)
       return source.kind === 'holder' && shot ? shot.lines : null
     },
+    // A spinner title is a turn running only while the run is still giving output: one left standing after the turn is no busy sign.
     title: () => {
       if (!live()) return null
       const source = run.source
-      if (source.kind === 'pane') return source.title
-      return source.kind === 'holder' && shot ? shot.title : null
+      const title = source.kind === 'pane' ? source.title : source.kind === 'holder' && shot ? shot.title : null
+      return codexTitleStanding(title, Date.now() - run.lastOutputAt)
     },
     size: () => {
       const source = run.source
