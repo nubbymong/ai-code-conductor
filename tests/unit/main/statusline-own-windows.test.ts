@@ -135,4 +135,68 @@ describe('D24: a local status draws its own windows over an older read of the sa
     deliverStatus({ sessionId: 's1', usageBuckets: READ(), rateLimitCurrent: 61, rateLimitCurrentResets: RESET_5H_SAME } as StatuslineData, () => win as never)
     expect(show(got[0])).toEqual([`session:=61@${RESET_5H_SAME}`, `weekly_all:=20@${RESET_WK}`, `weekly_scoped:Fable=30@${RESET_WK}`])
   })
+
+
+  // A status whose script read nothing (its usage read paused, failed or timed out) carries
+  // the session's own two figures and no windows. What the strip then drew was the earlier
+  // read at its old figures, as current: the live figures hidden, and the limit by model
+  // posing as read now. The last read is kept for the session with the time its status came.
+  describe('a status with its own figures and no read of the script\'s', () => {
+    const HOUR = 3_600_000
+    const FIVE_H = '2026-12-02T15:00:00.000Z'
+    const drawnWindows = () => (sent[sent.length - 1].usageBuckets as UsageBucket[])
+    const t1 = Date.parse('2026-12-02T10:00:00.000Z')
+
+    it('is drawn with its live figures over the last read, and the limit by model with the age of that read', () => {
+      deliverStatus({ sessionId: 's-kept-1', usageBuckets: READ() } as StatuslineData, () => win as never)
+      vi.setSystemTime(t1 + 3 * HOUR)
+      deliverStatus({ sessionId: 's-kept-1', rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H, rateLimitWeekly: 44, rateLimitWeeklyResets: RESET_WK } as StatuslineData, () => win as never)
+      const out = drawnWindows()
+      expect(out.map((b) => `${b.key}=${b.percent}`)).toEqual(['session:=61', 'weekly_all:=44', 'weekly_scoped:Fable=30'])
+      // The live figures are as current as the status; the limit by model keeps the time of the read it came from.
+      expect(out[0].readingAt).toBeUndefined()
+      expect(out[1].readingAt).toBeUndefined()
+      expect(out[2].readingAt).toBe(t1)
+    })
+
+    it('a read the live figures contradict stays gone, and a status with none of its own figures is left as it came', () => {
+      deliverStatus({ sessionId: 's-kept-2', usageBuckets: READ() } as StatuslineData, () => win as never)
+      vi.setSystemTime(t1 + 3 * HOUR)
+      deliverStatus({ sessionId: 's-kept-2', rateLimitCurrent: 61, rateLimitCurrentResets: '2026-12-02T18:00:00.000Z', rateLimitWeekly: 5, rateLimitWeeklyResets: RESET_WK } as StatuslineData, () => win as never)
+      expect(drawnWindows().map((b) => `${b.key}=${b.percent}`)).toEqual(['session:=61', 'weekly_all:=5'])
+      deliverStatus({ sessionId: 's-kept-2', model: 'm' } as StatuslineData, () => win as never)
+      expect(sent[sent.length - 1].usageBuckets).toBeUndefined()
+    })
+
+    it('a read that came empty clears what was kept: the live figures stand alone', () => {
+      deliverStatus({ sessionId: 's-kept-3', usageBuckets: READ() } as StatuslineData, () => win as never)
+      deliverStatus({ sessionId: 's-kept-3', usageBuckets: [] } as StatuslineData, () => win as never)
+      deliverStatus({ sessionId: 's-kept-3', rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
+      expect(sent[sent.length - 1].usageBuckets).toBeUndefined()
+    })
+
+    it('a session that never had a read has nothing kept; what is kept is for the session that read it, and bounded', () => {
+      deliverStatus({ sessionId: 's-kept-none', rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
+      expect(sent[sent.length - 1].usageBuckets).toBeUndefined()
+      deliverStatus({ sessionId: 's-kept-a', usageBuckets: READ() } as StatuslineData, () => win as never)
+      deliverStatus({ sessionId: 's-kept-other', rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
+      expect(sent[sent.length - 1].usageBuckets).toBeUndefined()
+      deliverStatus({ sessionId: 's-kept-a', rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
+      expect(drawnWindows().map((b) => b.key)).toEqual(['session:', 'weekly_all:', 'weekly_scoped:Fable'])
+      // Many sessions later the oldest is forgotten, the newest is not.
+      for (let i = 0; i < 400; i++) deliverStatus({ sessionId: `s-many-${i}`, usageBuckets: READ() } as StatuslineData, () => win as never)
+      deliverStatus({ sessionId: 's-many-399', rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
+      expect(drawnWindows()).toHaveLength(3)
+      deliverStatus({ sessionId: 's-kept-a', rateLimitCurrent: 62, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
+      expect(sent[sent.length - 1].usageBuckets).toBeUndefined()
+    })
+
+    it('what is filed is not changed: the sink is handed the live figures alone, as before', () => {
+      const got: UsageBucket[][] = []
+      setStatuslineUsageSink((_sid, buckets) => { got.push(buckets as UsageBucket[]) })
+      deliverStatus({ sessionId: 's-kept-4', usageBuckets: READ() } as StatuslineData, () => win as never)
+      deliverStatus({ sessionId: 's-kept-4', rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
+      expect(show(got[1])).toEqual([`session:=61@${FIVE_H}`])
+    })
+  })
 })
