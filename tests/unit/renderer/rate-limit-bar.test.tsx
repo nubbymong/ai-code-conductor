@@ -103,3 +103,89 @@ describe('RateLimitBarPending words', () => {
     }
   })
 })
+
+// PARI42 PR 2, scope section 4: one component draws what windowShown says, on the
+// strip and the footer. A window says its figure, its figure with its age, or
+// Not read; never a bare "--%".
+describe('WindowMeter: what a limit window shows', () => {
+  let container: HTMLDivElement
+  let root: Root
+  const NOW = Date.parse('2026-12-20T12:00:00.000Z')
+  const HOUR = 3_600_000
+  const AHEAD = '2026-12-21T00:00:00.000Z'
+  beforeEach(() => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    container.remove()
+  })
+  const draw = async (bucket: Parameters<typeof import('../../../src/renderer/components/terminal/RateLimitBar').WindowMeter>[0]['bucket'], extra: { compact?: boolean } = {}) => {
+    const { WindowMeter } = await import('../../../src/renderer/components/terminal/RateLimitBar')
+    act(() => root.render(<WindowMeter label="Weekly" bucket={bucket} now={NOW} showReset={false} {...extra} />))
+  }
+
+  it('read a moment ago: the figure alone, no age', async () => {
+    await draw({ percent: 7, resetsAt: AHEAD, readingAt: NOW - 5_000 })
+    expect(container.textContent).toContain('7%')
+    expect(container.textContent).not.toMatch(/old/)
+    expect(container.querySelector('[data-testid="rate-limit-age"]')).toBeNull()
+  })
+
+  it('read three hours ago, its reset ahead: the figure and "3h old"', async () => {
+    await draw({ percent: 7, resetsAt: AHEAD, readingAt: NOW - 3 * HOUR })
+    expect(container.textContent).toContain('7%')
+    expect(container.querySelector('[data-testid="rate-limit-age"]')?.textContent).toBe('3h old')
+    expect(container.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('7')
+  })
+
+  it('its time not known: the figure muted, with no age', async () => {
+    await draw({ percent: 7, resetsAt: AHEAD, timeUnknown: true })
+    expect(container.textContent).toContain('7%')
+    expect(container.querySelector('[data-testid="rate-limit-age"]')).toBeNull()
+    expect(container.querySelector('[data-muted="true"]')).not.toBeNull()
+  })
+
+  it('past its reset: Not read, no bar and no percent; the hover says when it was last read and when it reset', async () => {
+    await draw({ percent: 7, resetsAt: '2026-12-20T06:00:00.000Z', readingAt: NOW - 8 * HOUR })
+    const meter = container.querySelector('[data-testid="rate-limit-no-reading"]') as HTMLElement
+    expect(meter.textContent).toBe('Weekly:Not read')
+    expect(container.querySelector('[role="progressbar"]')).toBeNull()
+    expect(container.textContent).not.toMatch(/%/)
+    expect(meter.getAttribute('title')).toMatch(/^Weekly window .* Not read, reset .*, last read 8 h ago$/)
+  })
+
+  it('past its reset with no time to say: Not read, and the hover names no last read', async () => {
+    await draw({ percent: 7, resetsAt: '2026-12-20T06:00:00.000Z' })
+    const meter = container.querySelector('[data-testid="rate-limit-no-reading"]') as HTMLElement
+    expect(meter.textContent).toBe('Weekly:Not read')
+    expect(meter.getAttribute('title')).not.toMatch(/last read/)
+  })
+
+  it('compact: the short label and Not read', async () => {
+    await draw({ percent: 7, resetsAt: '2026-12-20T06:00:00.000Z', readingAt: NOW - 8 * HOUR }, { compact: true })
+    expect(container.querySelector('[data-testid="rate-limit-no-reading"]')?.textContent).toBe('WNot read')
+  })
+
+  it('no reading yet: the waiting look and no text of a figure', async () => {
+    await draw(null)
+    const meter = container.querySelector('[data-testid="rate-limit-pending"]') as HTMLElement
+    expect(meter.textContent).toBe('Weekly:')
+    expect(container.textContent).not.toMatch(/-%|%/)
+  })
+})
+
+describe('the pending meter has no figure text', () => {
+  it('draws the bar and the label, never --%', async () => {
+    const { RateLimitBarPending } = await import('../../../src/renderer/components/terminal/RateLimitBar')
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    act(() => root.render(<RateLimitBarPending label="5h" />))
+    expect(container.textContent).toBe('5h:')
+    act(() => root.unmount())
+    container.remove()
+  })
+})

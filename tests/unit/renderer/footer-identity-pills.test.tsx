@@ -609,6 +609,80 @@ function hexToRgb(hex: string): string {
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`
 }
 
+// PARI42 PR 2: the footer says how old each limit is, by the same rule as the strip.
+describe('the footer says how old each limit is', () => {
+  it('a window read three hours ago shows its age; one with no time of its own takes its session\'s', () => {
+    const read = Date.now() - 3 * 3_600_000
+    show([
+      claude('a@x.com', { usageReadAt: read, usageBuckets: [bucket('5h', 10), bucket('Weekly', 20), bucket('Fable', 30, { key: 'weekly:Fable', readingAt: Date.now() - 50 * 3_600_000 })] }),
+      claude('b@x.com', { usageReadAt: Date.now() - 1_000, rateLimitCurrent: 1, rateLimitWeekly: 2 }),
+    ])
+    const ann = pillOf('a@x.com')
+    expect(Array.from(ann.querySelectorAll('[data-testid="rate-limit-age"]')).map((e) => e.textContent)).toEqual(['3h old', '3h old', '2d old'])
+    expect(pillOf('b@x.com').querySelectorAll('[data-testid="rate-limit-age"]')).toHaveLength(0)
+  })
+
+  it('a footer with a limit on it redraws once a minute, so the age moves; one with none starts no such timer', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const spy = vi.spyOn(globalThis, 'setInterval')
+    show([claude('a@x.com', { usageReadAt: Date.now() - 9 * 60_000, rateLimitCurrent: 5 }), claude('b@x.com', { usageReadAt: Date.now(), rateLimitCurrent: 1 })])
+    expect(spy.mock.calls.filter((c) => c[1] === 60_000).length).toBe(1)
+    expect(container.querySelectorAll('[data-testid="rate-limit-age"]')).toHaveLength(0)
+    act(() => { vi.advanceTimersByTime(2 * 60_000) })
+    expect(Array.from(container.querySelectorAll('[data-testid="rate-limit-age"]')).map((e) => e.textContent)).toEqual(['11m old'])
+    spy.mockClear()
+    show([claude('a@x.com', {}), claude('b@x.com', {})])
+    expect(spy.mock.calls.filter((c) => c[1] === 60_000).length).toBe(0)
+  })
+})
+
+describe('the statusline subscription stamps the time a status came (PARI42 PR 2)', () => {
+  const run = (ticks: Array<Record<string, unknown>>) => {
+    let cb: ((d: unknown) => void) | null = null
+    ;(window as any).electronAPI = { statusline: { onUpdate: (fn: (d: unknown) => void) => { cb = fn; return () => { cb = null } } } }
+    act(() => { root.render(null) })
+    useSessionStore.setState({ sessions: [{ id: 's-time', label: 'a', status: 'idle', provider: 'claude' } as Session] })
+    const Host: React.FC = () => { useStatuslineSubscription('s-time'); return null }
+    act(() => { root.render(<Host />) })
+    for (const t of ticks) act(() => { cb!({ sessionId: 's-time', ...t }) })
+    return useSessionStore.getState().sessions[0] as Session & { usageReadAt?: number; usageTimeUnknown?: boolean }
+  }
+
+  it('a status with windows is stamped with the time it came', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
+    expect(run([{ rateLimitCurrent: 10 }]).usageReadAt).toBe(Date.parse('2026-12-20T12:00:00.000Z'))
+  })
+
+  it('a status with none leaves the stamp as it was', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
+    const first = Date.now()
+    vi.setSystemTime(first + 5 * 60_000)
+    expect(run([{ rateLimitCurrent: 10 }, { model: 'm' }, { usageBuckets: [] }]).usageReadAt).toBe(first + 5 * 60_000)
+    vi.setSystemTime(first + 99 * 60_000)
+    expect(useSessionStore.getState().sessions[0].usageReadAt).toBe(first + 5 * 60_000)
+  })
+
+  it('windows main marks as of a time not known are not stamped, and a later status with a time clears the mark', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
+    const s = run([{ rateLimitCurrent: 10, windowsTimeUnknown: true }])
+    expect(s.usageReadAt).toBeUndefined()
+    expect(s.usageTimeUnknown).toBe(true)
+    const again = run([{ rateLimitCurrent: 10, windowsTimeUnknown: true }, { rateLimitCurrent: 12 }])
+    expect(again.usageTimeUnknown).toBeUndefined()
+    expect(again.usageReadAt).toBe(Date.parse('2026-12-20T12:00:00.000Z'))
+  })
+
+  it('buckets main gave a time or a mark of their own are not stamped; buckets with neither are', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
+    expect(run([{ usageBuckets: [bucket('5h', 10, { readingAt: 5 })] }]).usageReadAt).toBeUndefined()
+    expect(run([{ usageBuckets: [bucket('5h', 10)] }]).usageReadAt).toBe(Date.parse('2026-12-20T12:00:00.000Z'))
+  })
+})
+
 // ------------------------------------------------ the statusline subscription --
 
 describe('useStatuslineSubscription carries the reading time and D3 (usage track MP5)', () => {
