@@ -15,6 +15,7 @@ vi.mock('../../../src/main/providers', () => ({ tryGetProvider: () => undefined 
 vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {} }))
 
 const { statuslineUsageOf, deliverStatus, setStatuslineUsageSink } = await import('../../../src/main/session-signals/status')
+const { heldRows: heldRowsOf } = await import('../../../src/main/sessions/release-table')
 import type { StatuslineData } from '../../../src/shared/types'
 import type { UsageBucket } from '../../../src/shared/usage-types'
 
@@ -230,6 +231,51 @@ describe('D24: a local status draws its own windows over an older read of the sa
       deliverStatus({ sessionId: 's-kept-4', usageBuckets: READ() } as StatuslineData, () => win as never)
       deliverStatus({ sessionId: 's-kept-4', rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
       expect(show(got[1])).toEqual([`session:=61@${FIVE_H}`])
+    })
+
+    // PARI42 PR 2 (the recheck's MINOR): the kept read is the run's. A Restart or a Switch account ends the run and
+    // starts another under the same tab id, which must not draw the earlier account's limits by model and extra usage.
+    // It is let go of through the release table (release-table.ts: the run's end walks the cleanup rows, and a
+    // feature that keeps a store per tab says hold(tabId, row, release) where it keeps it), not by a bound of its own.
+    describe('the kept read goes with the run it was read for', () => {
+      const EXTRA = { enabled: true, utilization: 25, usedUsd: 5, limitUsd: 20 }
+      const OLD = (): UsageBucket[] => [...READ().slice(0, 2), bucket('weekly_scoped:Fable', 'Fable', 'weekly', 97, RESET_WK)]
+      /** The end of a run as the table walks it: the cleanup rows, held ones by the tab's id. */
+      const endRun = async (id: string) => {
+        const { RELEASE_ROWS, walkCleanup } = await import('../../../src/main/sessions/release-table')
+        const fixed = RELEASE_ROWS.filter((r) => r.block === 'cleanup' && !('held' in r && r.held)).map((r) => [r.row, () => {}])
+        walkCleanup(Object.fromEntries(fixed) as never, id)
+      }
+      const cases: Array<[string, Record<string, unknown>]> = [
+        ['both accounts reset at the same minute', { rateLimitCurrent: 1, rateLimitCurrentResets: RESET_5H_SAME, rateLimitWeekly: 2, rateLimitWeeklyResets: RESET_WK }],
+        ['the new account reports its 5-hour window alone, and the old one is over', { rateLimitCurrent: 1, rateLimitCurrentResets: '2026-12-02T22:00:00.000Z' }],
+        ['the new account\'s figures carry no reset time', { rateLimitCurrent: 1, rateLimitWeekly: 2 }],
+      ]
+      for (const [name, live] of cases) {
+        it(`a run that ended: a status of another account with its own figures alone draws nothing of the earlier read (${name})`, async () => {
+          const id = `s-run-${cases.findIndex((c) => c[0] === name)}`
+          deliverStatus({ sessionId: id, usageBuckets: OLD(), rateLimitExtra: EXTRA } as StatuslineData, () => win as never)
+          const heldBefore = heldRowsOf(id)
+          vi.setSystemTime(t1 + 5 * HOUR)
+          await endRun(id)
+          deliverStatus({ sessionId: id, accountEmail: 'b@example.com', ...live } as StatuslineData, () => win as never)
+          const out = sent[sent.length - 1]
+          expect(out.usageBuckets, 'no limit by model of the earlier account').toBeUndefined()
+          expect(out.rateLimitExtra, 'no extra usage of the earlier account').toBeUndefined()
+          expect(heldBefore, 'the kept read is held under the run\'s cleanup, by the tab\'s id').toContain('keptRead')
+        })
+      }
+
+      it('a run that goes on keeps its read, and the run after the end that reads again keeps the new one', async () => {
+        const id = 's-run-on'
+        deliverStatus({ sessionId: id, usageBuckets: OLD() } as StatuslineData, () => win as never)
+        deliverStatus({ sessionId: id, rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
+        expect(drawnWindows().map((b) => b.key)).toContain('weekly_scoped:Fable')
+        await endRun(id)
+        deliverStatus({ sessionId: id, usageBuckets: [bucket('session:', '5h', 'session', 4, FIVE_H), bucket('weekly_scoped:Sonnet', 'Sonnet', 'weekly', 7, RESET_WK)] } as StatuslineData, () => win as never)
+        deliverStatus({ sessionId: id, rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
+        expect(drawnWindows().map((b) => b.key)).toEqual(['session:', 'weekly_scoped:Sonnet'])
+      })
     })
   })
 })
