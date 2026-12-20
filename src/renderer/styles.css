@@ -3233,9 +3233,7 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-state .lg-retry:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
 .lg-off { flex: 1; align-items: center; justify-content: center; }
 
-/* loading: the page's own shape in grey bars, nothing spinning */
-.lg-skel { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; }
-.lg-skel i { display: block; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+/* loading: the waiting part (components/ui/Waiting.tsx) stands where the page's rows will be */
 .lg-rskel { margin: 16px 20px; }
 
 /* the open conversation */
@@ -3313,12 +3311,13 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-run:hover { background: var(--row-lit); }
 .lg-run:focus-visible, .lg-page:focus-visible, .lg-more:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
 .lg-calls { display: flex; flex-direction: column; margin: 0 0 4px 18px; }
-/* Older and Newer: the next page, in the transcript itself; grey bars stand in its place while it loads */
-.lg-edge { display: flex; flex-direction: column; min-height: 8px; }
+/* Older and Newer: the next page, in the transcript itself; the waiting line stands in its place while it loads (the word, and the line along the bottom of the edge) */
+.lg-edge { position: relative; display: flex; flex-direction: column; min-height: 8px; }
 .lg-page { align-self: center; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 24px; margin: 4px 0; padding: 0 10px 0 8px; border-radius: 6px; font-size: 11.5px; line-height: 16px; font-weight: 500; color: var(--text-secondary); cursor: pointer; transition: color 220ms, background-color 150ms; }
 .lg-page .lg-ic { width: 9px; height: 9px; color: var(--text-muted); }
 .lg-page:hover { color: var(--text-primary); background: var(--row-lit); }
-.lg-edge .lg-skel { padding: 6px 0 8px; }
+
+.lg-edge .wt-w { padding: 6px 10px 8px; }
 /* A jump that could not be read: said at the top of what the reader sees, over the rows, wherever they have scrolled to */
 .lg-jumpfail { position: sticky; top: 0; z-index: 2; background: var(--surface-stage); border-bottom: 1px solid var(--border-subtle); }
 /* Plain: the same lines as text. One line a row; a rule beside each prompt; tool calls and quiet lines are one quiet line each. */
@@ -3338,7 +3337,7 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-pd::before, .lg-pd::after { content: ''; flex: 1; height: 1px; background: var(--border-subtle); }
 .lg-pd[data-kind="resume"] { color: var(--text-secondary); }
 .lg-pd[data-kind="resume"]::before, .lg-pd[data-kind="resume"]::after { background: var(--border-strong); }
-.lg-plain .lg-skel { padding: 8px 8px 0; }
+.lg-plain .wt-text { padding: 8px 8px 0; }
 /* the open conversation's head: the view switch (the sidebar's two-way switch), where it ran, the chips with the facts beside them, and the Tools and Files lists */
 .lg-vsw { flex: none; width: auto; height: 24px; margin-right: 4px; }
 .lg-vsw .t-seg[aria-pressed="true"] { color: var(--text-primary); background-color: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--ctl-line), var(--highlight-inset); }

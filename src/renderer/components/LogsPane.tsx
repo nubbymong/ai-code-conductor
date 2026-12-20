@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react'
 import ChatTranscriptView, { type LogsView } from './logs/ChatTranscriptView'
 import LogEmptyState, { type LogEmptyReason } from './logs/LogEmptyState'
 import LogState from './logs/LogState'
-import Skeleton from './logs/Skeleton'
+import { WaitColumn } from './ui/Waiting'
 import ViewSwitch from './logs/ViewSwitch'
 import { useLogsView } from '../hooks/useLogsView'
 import { useWindowedTurns } from '../hooks/useWindowedTurns'
@@ -221,7 +221,7 @@ export default function LogsPane({ sessionId }: Props) {
       ) : here === 'failed' ? (
         <LogState className="lg-off" words="Could not load" action="Retry" onAction={() => { setConv(null); setTries((n) => n + 1) }} />
       ) : (
-        <Skeleton className="lg-rskel" />
+        <WaitColumn word="Loading" className="lg-rskel" testId="logs-wait" />
       )}
     </div>
   )

@@ -396,10 +396,10 @@ describe('GlobalLogsView: the conversations', () => {
 })
 
 describe('GlobalLogsView: states', () => {
-  it('while the build runs: grey bars, no spinner, no words', async () => {
+  it('while the build runs: the waiting line (the part draws nothing for its first 300 ms)', async () => {
     groupsFn.mockResolvedValue({ building: true, groups: [] })
     const { container } = await mount(<GlobalLogsView />)
-    expect(container.querySelector('[data-testid="logs-list"] .lg-skel')).toBeTruthy()
+    expect(container.querySelector('[data-testid="logs-list"] [data-testid="logs-wait"]')).toBeTruthy()
     expect(container.textContent).not.toMatch(/No conversations yet|Loading|loading|Could not load/)
     expect(container.querySelector('[data-testid="chat-transcript"]')).toBeFalsy()
   })
@@ -1051,13 +1051,13 @@ describe('GlobalLogsView: while the one-time build runs, and when it fails', () 
     title: 'Finished yesterday', live: false, snippet: `a ${O}needle${C} here`, ...over,
   })
 
-  it('a search typed while the build runs is not read: grey bars, never "No matches"; it is read when the build ends', async () => {
+  it('a search typed while the build runs is not read: the waiting line, never "No matches"; it is read when the build ends', async () => {
     groupsFn.mockResolvedValueOnce({ building: true, groups: [] })
     search.mockResolvedValue([hit()])
     const { container } = await mount(<GlobalLogsView />)
     await typeInto(searchBox(container), 'needle')
     expect(search).not.toHaveBeenCalled()
-    expect(container.querySelector('[data-testid="logs-list"] .lg-skel')).toBeTruthy()
+    expect(container.querySelector('[data-testid="logs-list"] [data-testid="logs-wait"]')).toBeTruthy()
     expect(container.textContent).not.toContain('No matches')
     // the build ends: the list is read again, and the search with it
     await act(async () => { push({ sessionId: '', configId: null, count: 0, built: true }); await wait(40) })
@@ -1080,11 +1080,11 @@ describe('GlobalLogsView: while the one-time build runs, and when it fails', () 
     expect(container.textContent).toContain('No matches')
   })
 
-  it('a build that stopped on an error is "Could not load" with Retry, not grey bars for good; Retry builds again', async () => {
+  it('a build that stopped on an error is "Could not load" with Retry, not the waiting line for good; Retry builds again', async () => {
     groupsFn.mockResolvedValueOnce({ building: true, failed: true, groups: [] })
     const { container } = await mount(<GlobalLogsView />)
     expect(groupsFn).toHaveBeenLastCalledWith({ by: 'recent' }) // a plain read never asks for a new build
-    expect(container.querySelector('[data-testid="logs-list"] .lg-skel')).toBeFalsy()
+    expect(container.querySelector('[data-testid="logs-list"] [data-testid="logs-wait"]')).toBeFalsy()
     expect(container.querySelector('[data-testid="logs-state"]')?.textContent).toContain('Could not load')
     await click(button(container, 'Retry')!)
     expect(groupsFn).toHaveBeenLastCalledWith({ by: 'recent', retry: true })
