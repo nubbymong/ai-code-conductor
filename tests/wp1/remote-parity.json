@@ -998,7 +998,7 @@
     "D41",
     "D42"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "Everything a status line puts on the tab sits here, because a field that one side sets and the other leaves out shows as a blank or a wrong mark on the tab; scan A’s findings fall under it, and it is the same only when every field is."
   },
   {
    "id": "K2",
@@ -1015,7 +1015,7 @@
     "D32",
     "D63"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "A limit is drawn from a reading of the account, which the two sides get from different places and at different ages, so the figures, their ages, extra usage and credits are held under one kind; it is the same only when each is drawn the same way."
   },
   {
    "id": "K3",
@@ -1034,7 +1034,7 @@
     "D67",
     "D77"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "Which account a session runs on is known from this computer’s records for a local session and from the machine’s for a remote one, so the account, its name and its sign-in state are held together; the natural differences here are the machine’s own sign-in."
   },
   {
    "id": "K4",
@@ -1047,7 +1047,7 @@
     "D62",
     "D66"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "Model and effort are chosen by controls and reported back in the status, so both halves are held here: a control that works on one side only, or a choice that is not applied, shows under this kind."
   },
   {
    "id": "K5",
@@ -1059,7 +1059,7 @@
     "D82",
     "D83"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "Hook events decide the working, attention and watchdog marks, and the two sides receive them through different programs, so what each does with an event is one kind; what a machine’s session cannot use is listed here with its reason."
   },
   {
    "id": "K6",
@@ -1077,7 +1077,7 @@
     "D79",
     "D81"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "The tools a session is offered are served by the app’s own server here and through the helper’s relay there, so a tool one side lacks, or is told differently, falls under this kind and scan C finds it."
   },
   {
    "id": "K7",
@@ -1088,7 +1088,7 @@
     "D76",
     "D80"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "A picture reaches a session by different ways on the two sides, so what can be pasted, what is said when it cannot, and what an older helper cannot take are held as one kind."
   },
   {
    "id": "K8",
@@ -1099,7 +1099,7 @@
     "D54",
     "D55"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "An address opened from a session, a page button or the browser pane means a different computer on each side, so links are held together; the entries here say which address can be reached from where."
   },
   {
    "id": "K9",
@@ -1114,7 +1114,7 @@
     "D40",
     "D74"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "Restart, reconnect and resume find a conversation from this computer’s files for a local session and from the tab’s own events for a remote one, which is why they share a kind; it is the same only when none of them can pick a wrong conversation."
   },
   {
    "id": "K10",
@@ -1125,7 +1125,7 @@
     "D56",
     "D69"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "Switching the account carries a conversation through this computer’s account folders here and through the machine’s there, so the switch, the carry and the return to the first sign-in are held together."
   },
   {
    "id": "K11",
@@ -1134,7 +1134,7 @@
    "covers": [
     "D25"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "The transcript of a conversation is read from files on this computer, and a machine’s conversation is not carried here yet; this kind holds the transcript, its search, its export and a start from it, all as one gap."
   },
   {
    "id": "K12",
@@ -1146,7 +1146,7 @@
     "D36",
     "D37"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "What the app counts and reads of a session’s use is made from sessions that run on this computer, so the counts, the readings and the pages that show them are held as one kind, with the pages that say what they cover."
   },
   {
    "id": "K13",
@@ -1160,7 +1160,7 @@
     "D78",
     "D85"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "The machine’s name, the connection, and what close, quit and update keep exist only for a session on a machine, so most differences here are natural; the kind holds them in one place so none is mistaken for a gap."
   },
   {
    "id": "K14",
@@ -1175,7 +1175,7 @@
     "D84",
     "N1"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "A start is built by one function here and by another there, so the settings, permissions, variables and flags each gives, and every name scan B finds, fall under this kind; it is the same only when the two builders give the same."
   },
   {
    "id": "K15",
@@ -1193,7 +1193,7 @@
     "D70",
     "D71"
    ],
-   "why": "The kind lists what a person sees under it as the entries it covers; it stays different while any covered entry is not the same, and the scans and places that fall under it name it."
+   "why": "A config, a button and a page are made for this computer’s sessions and then asked to read a machine, so what a person sees on them when a session is remote is held under one kind, with the pages that read a machine."
   }
  ],
  "places": [

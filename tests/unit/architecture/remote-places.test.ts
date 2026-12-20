@@ -186,7 +186,7 @@ describe('where a place is, and its number', () => {
 
 describe('the whole of src/main and src/renderer', () => {
   // A scan that finds nothing passes every comparison with an empty list. This is its control: the app asks the question in a
-  // great many places (277 in 98 files when it was written), and one that asks in none would be a scan that has stopped working.
+  // great many places (258 in 98 files when it was written), and one that asks in none would be a scan that has stopped working.
   const all = scanPlaces()
 
   it('finds the places the app asks in, in both sides', () => {
