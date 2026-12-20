@@ -1,4 +1,7 @@
 import { create } from 'zustand'
+import { GATE_NOT_NOW } from '../utils/accountGateAnswers'
+
+export { GATE_NOT_NOW }
 
 // Transient (never persisted) store backing the pre-spawn account launch gate.
 // Before a session spawns for the first time this app-run, TerminalView asks
@@ -9,7 +12,7 @@ import { create } from 'zustand'
 /** Sentinel resolution meaning "the user cancelled the launch" — the awaiting
  *  spawn must NOT proceed (TerminalView closes the pending tab instead). */
 export const GATE_CANCELLED = '__account-gate-cancelled__' as const
-export type GateChoice = string | undefined | typeof GATE_CANCELLED
+export type GateChoice = string | undefined | typeof GATE_CANCELLED | typeof GATE_NOT_NOW
 
 export interface PendingAccountGate {
   sessionId: string
@@ -33,6 +36,14 @@ interface AccountGateState {
    *  session.profileId cannot tell the two apart (legacy config.profileId, and
    *  single-account sessions that carry no pin). Never persisted. */
   restored: string[]
+  /** 2.1.3-beta.42 (#820): sessions whose resume dialog was answered Not now,
+   *  and that nothing has started again since. A view that mounts for one
+   *  starts nothing and asks nothing (so a view torn down while the dialog
+   *  was open, or one a partner-terminal restart re-keys, never puts the
+   *  question up a second time by itself); an explicit Restart takes the mark
+   *  off and asks again. This run of the app only, never persisted: the next
+   *  app start restores the tab and asks again. */
+  notNowIds: string[]
 
   /** Enqueue a choice request; resolves when the modal is answered. */
   requestChoice: (
@@ -44,6 +55,14 @@ interface AccountGateState {
   resolveChoice: (profileId: string | undefined) => void
   /** Cancel the head request: the awaiting spawn aborts and the tab closes. */
   cancelChoice: () => void
+  /** Not now (#820), a resumed session's third answer: the head request is
+   *  answered GATE_NOT_NOW and its session marked, in one step. The next
+   *  request in the queue is the dialog's head then. */
+  notNow: () => void
+  /** Was this session answered Not now, and not started since? */
+  isNotNow: (sessionId: string) => boolean
+  /** Take the mark off (an explicit Restart, which asks again). */
+  clearNotNow: (sessionId: string) => void
   /** Re-entry guard: is a gate already queued for this session? */
   isPending: (sessionId: string) => boolean
   /** Mark the session's next spawn as predetermined (skip the gate once). */
@@ -60,6 +79,7 @@ export const useAccountGateStore = create<AccountGateState>((set, get) => ({
   queue: [],
   predetermined: [],
   restored: [],
+  notNowIds: [],
 
   requestChoice: (sessionId, sessionLabel, currentProfileId) =>
     new Promise<GateChoice>((resolve) => {
@@ -80,6 +100,21 @@ export const useAccountGateStore = create<AccountGateState>((set, get) => ({
     set((s) => ({ queue: s.queue.slice(1) }))
     head?.resolve(GATE_CANCELLED)
   },
+
+  notNow: () => {
+    const head = get().queue[0]
+    if (!head) return
+    set((s) => ({
+      queue: s.queue.slice(1),
+      notNowIds: s.notNowIds.includes(head.sessionId) ? s.notNowIds : [...s.notNowIds, head.sessionId],
+    }))
+    head.resolve(GATE_NOT_NOW)
+  },
+
+  isNotNow: (sessionId) => get().notNowIds.includes(sessionId),
+
+  clearNotNow: (sessionId) =>
+    set((s) => (s.notNowIds.includes(sessionId) ? { notNowIds: s.notNowIds.filter((id) => id !== sessionId) } : s)),
 
   isPending: (sessionId) => get().queue.some((p) => p.sessionId === sessionId),
 
