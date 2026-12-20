@@ -205,6 +205,22 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     t.pty.kill()
   })
 
+  it('a tab\'s first attach lets go of the machine\'s answer: the list asked for after it is a new look, and names the session', async () => {
+    const id = 'reach-start'
+    const w = world([id])
+    const clock = new FakeClock()
+    const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m) })
+    // The machine's list is asked for: no session yet. The answer is kept for 10 s.
+    const before = await reach.ask(MACHINE.did)
+    expect(before?.listing.ok && before.listing.sessions.length).toBe(0)
+    const t = tab(w, id, reach)
+    const holder = w.holders.get(id)!
+    await until('attached', () => holder.attached !== null)
+    const after = await reach.ask(MACHINE.did)
+    expect(after?.listing.ok && after.listing.sessions.length).toBe(1)
+    t.pty.kill()
+  })
+
   it('its session gone from the machine\'s list ends it as it always did: the session is over there, and nothing is started', async () => {
     const id = 'reach-gone'
     const w = world([id])

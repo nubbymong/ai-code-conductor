@@ -11,13 +11,16 @@
  * - a user opening a tab at a machine (or its Retry) is a press on the owner; a tab a restore brought back is not;
  * - a Check that passed tells the owner (RemoteMachines' `checked`), one that failed does not;
  * - a record whose last Check only could not reach its machine reads reachable again when a look listed there, and no other
- *   record is touched.
+ *   record is touched;
+ * - what a press changed is not answered from an old answer: the list asked for right after an End, or a Check, is a new look.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { forgetMachineReach, forgetRemoteHelperTab, listRemoteSessions, noteRestoredRemoteTabs, remoteHelperLiveness, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { endRemoteSession, forgetMachineReach, forgetRemoteHelperTab, listRemoteSessions, noteMachineChecked, noteRestoredRemoteTabs, remoteHelperLiveness, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { remoteSessionId } from '../../../src/main/remote-helper/session'
+import { FakeHolder } from '../main/session-helper-fake-holder'
 import type { Reach } from '../../../src/main/remote-helper/reach'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { setLinkRetryNotice } from '../../../src/main/session-helper/helper-pty'
@@ -267,5 +270,46 @@ describe('a record whose last Check only did not reach its machine', () => {
     expect(t.writes()).toBe(0)
     expect(t.m.get(other.did)?.check).toEqual(REFUSED)
     expect(t.m.get(MACHINE.did)?.check).toEqual({ at: 1, ok: true })
+  })
+})
+
+describe('a press that changes a machine lets go of the answer kept for it', () => {
+  const sessionsOf = (r: Awaited<ReturnType<typeof listRemoteSessions>>): number | undefined => (r[0] as { sessions?: unknown[] }).sessions?.length
+
+  it('End on the Machines card: the list asked for right after no longer shows the session', async () => {
+    plugIn()
+    const holder = new FakeHolder(remoteSessionId('left-running'), 'left-running', store)
+    holder.caps = ['core', 'local', 'away', 'screen', 'title']
+    ;(holder as unknown as { launch: unknown }).launch = { t: 'term.launch' }
+    const rec = () => ({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, away: null, lifetime: 'until-ended', child: 'running' })
+    ssh.host = {
+      answer: (c) => (c.script === 'list'
+        ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: holder.ended ? [] : [rec()], removed: 0, skipped: 0 })}\n` }
+        : { stdout: result(c.values[0], {}) }),
+      bridge: () => (holder.ended ? null : holder.connect()),
+    }
+    expect(sessionsOf(await listRemoteSessions())).toBe(1)
+    const ended = await endRemoteSession(MACHINE.did, holder.sid)
+    expect(ended.ok).toBe(true)
+    expect(holder.ended).toBe(true)
+    expect(sessionsOf(await listRemoteSessions())).toBe(0)
+  })
+
+  it('a Check that passed: a list that did not reach the machine, asked for just before, is not given again', async () => {
+    plugIn()
+    ssh.host = { answer: () => ({ code: 255, stderr: 'ssh: connect to host pi.lan port 22: Connection timed out\r\n' }) }
+    expect((await listRemoteSessions())[0].ok).toBe(false)
+    listing([])
+    noteMachineChecked(MACHINE.did)
+    expect((await listRemoteSessions())[0].ok).toBe(true)
+  })
+
+  it('a Check that did not pass: a list that reached the machine, asked for just before, is not given again', async () => {
+    plugIn()
+    listing([])
+    expect((await listRemoteSessions())[0].ok).toBe(true)
+    ssh.host = { answer: () => ({ code: 255, stderr: 'ssh: connect to host pi.lan port 22: Connection timed out\r\n' }) }
+    noteMachineChecked(MACHINE.did, false)
+    expect((await listRemoteSessions())[0].ok).toBe(false)
   })
 })
