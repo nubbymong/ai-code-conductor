@@ -94,7 +94,7 @@ than it is.
 - A change that adds a field to a status, a setting to a start, a tool, or a question in a component fails a test with a
   message that names the place, until the change either makes one rule serve both sides or adds the line with its
   reason. The cost lands on the author of the change, at the time, with the code open.
-- The list is long (a line for every place that asks, at the time of writing 276 in 98 files) and the first reading of a
+- The list is long (a line for every place that asks, at the time of writing 258 in 98 files) and the first reading of a
   new place is a few minutes. It is the price of a list that stays true. Most lines say that the place is the one rule for
   both sides, and are short.
 - A pull request that closes a difference edits the list in the same change, so what is left reads off the file: the
