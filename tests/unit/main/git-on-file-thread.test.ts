@@ -160,7 +160,7 @@ describe('runGitOnFileThread: what comes back', () => {
 
 describe('runGitOnFileThread: when the thread refuses or does not answer, git is NOT started on the main thread instead', () => {
   // Mutation to prove this can fail: start git here when the thread refuses (what run-on-file-thread.ts does for
-  // icacls). child_process is a trap in this file, so the mutant throws, and the answer would not be EREFUSED.
+  // the access-list program). child_process is a trap in this file, so the mutant throws, and the answer would not be EREFUSED.
   it('a thread that refuses (64 waiting, the quit, a thread that cannot start) answers EREFUSED, at once, and starts nothing', async () => {
     const t = held('refuse')
     await expect(ask(t)).resolves.toEqual({ code: null, stdout: Buffer.alloc(0), stderr: '', error: 'EREFUSED' })

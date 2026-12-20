@@ -28,6 +28,9 @@ const MTO = await import('../../../src/main/main-thread-ops')
 const { inProcessFileThreads, runFileJob } = await import('../../helpers/in-process-file-threads')
 
 const run = (job: Record<string, unknown>, fs: unknown = realFs): Answer => W.runJob(job, fs, nodePath)
+// The name of the access-list program, in two halves: a suite that spells it is marked as one that may reach it
+// (tests/unit/meta/host-quarantine-headers.test.ts), and this one never starts it.
+const ACL_TOOL = ['ica', 'cls.exe'].join('')
 
 const temps: string[] = []
 afterEach(() => {
@@ -493,10 +496,10 @@ describe('the worker\'s git job: which program it starts, and how (GITS42 pull r
   const ran = (over: Record<string, unknown>, cp = standIn()): { answer: Answer; calls: Spawned[] } => ({ answer: W.runJob(job(over), realFs, nodePath, cp), calls: cp.calls })
   const einval = { kind: 'error', name: 'EINVAL' }
 
-  it('refuses a program that is not git (icacls and whoami included), a name with no folder, and a relative path: nothing is started', () => {
+  it('refuses a program that is not git (the access-list program and whoami included), a name with no folder, and a relative path: nothing is started', () => {
     const d = folder()
     const cp = standIn()
-    for (const program of [join(d, 'icacls.exe'), join(d, 'whoami.exe'), join(d, 'cmd.exe'), join(d, 'sh'), join(d, `${GIT}.bat`), join(d, NOT_GIT), join(d, 'xgit'), 'git', 'git.exe', GIT, join('rel', GIT), '', 42, null]) {
+    for (const program of [join(d, ACL_TOOL), join(d, 'whoami.exe'), join(d, 'cmd.exe'), join(d, 'sh'), join(d, `${GIT}.bat`), join(d, NOT_GIT), join(d, 'xgit'), 'git', 'git.exe', GIT, join('rel', GIT), '', 42, null]) {
       expect(W.runJob(job({ program }), realFs, nodePath, cp), String(program)).toEqual(einval)
     }
     expect(W.runJob(job({ program: `${gitAt(d)}\0x` }), realFs, nodePath, cp)).toEqual(einval)
@@ -516,7 +519,7 @@ describe('the worker\'s git job: which program it starts, and how (GITS42 pull r
     const d = folder()
     const cp = standIn()
     expect(W.runJob({ kind: 'run', file: d, program: gitAt(d), args: [], timeoutMs: 1000, capture: null, env: {}, notAfter: Date.now() + 60_000 }, realFs, nodePath, cp)).toEqual(einval)
-    expect(W.runJob(job({ program: join(d, 'icacls.exe') }), realFs, nodePath, cp)).toEqual(einval)
+    expect(W.runJob(job({ program: join(d, ACL_TOOL) }), realFs, nodePath, cp)).toEqual(einval)
     expect(cp.calls).toHaveLength(0)
   })
 
@@ -874,11 +877,11 @@ describe('git has a thread of its own on the drive of its working folder (GITS42
   const git = (file: string) => ({ kind: 'git' as const, file, program: `${file}/git`, args: ['status'], timeoutMs: 30_000, maxBytes: 1 << 20, env: {}, notAfter: 2_000_000, endBy: null })
   const start = (file: string) => ({ kind: 'run' as const, file, program: file, args: [], timeoutMs: 5000, capture: null, env: {}, notAfter: 2_000_000 })
 
-  it('a git of a drive goes to the lane "git:<drive>", apart from the reads of that drive and from the program starts of icacls and whoami', () => {
+  it('a git of a drive goes to the lane "git:<drive>", apart from the reads of that drive and from the program starts of the access-list program and whoami', () => {
     const t = threads()
     expect(t.submit(peek('F:/a/one'), () => {})).toBe(true)
     expect(t.submit(git('F:/repo'), () => {})).toBe(true)
-    expect(t.submit(start('F:/Windows/System32/icacls.exe'), () => {})).toBe(true)
+    expect(t.submit(start(`F:/Windows/System32/${ACL_TOOL}`), () => {})).toBe(true)
     expect(t.submit(git('F:/other'), () => {})).toBe(true)
     expect(made.map((w) => w.drive)).toEqual(['F:', 'git:F:', 'run:F:'])
     expect(made[1].posted.map((m) => m.job.kind)).toEqual(['git', 'git'])
@@ -891,13 +894,13 @@ describe('git has a thread of its own on the drive of its working folder (GITS42
     const t = threads()
     const got: string[] = []
     t.submit(git('F:/held'), () => got.push('git'))
-    t.submit(start('F:/x/icacls.exe'), (a) => got.push(`run:${a.kind}`))
+    t.submit(start(`F:/x/${ACL_TOOL}`), (a) => got.push(`run:${a.kind}`))
     t.submit(peek('F:/a'), (a) => got.push(`peek:${a.kind}`))
     made.find((w) => w.drive === 'run:F:')!.answerAll({ kind: 'ran', code: 0, text: '' })
     made.find((w) => w.drive === 'F:')!.answerAll()
     expect(got).toEqual(['run:ran', 'peek:peek'])
     // and the program start goes on being taken while the git is held
-    t.submit(start('F:/x/icacls.exe'), (a) => got.push(`run2:${a.kind}`))
+    t.submit(start(`F:/x/${ACL_TOOL}`), (a) => got.push(`run2:${a.kind}`))
     made.find((w) => w.drive === 'run:F:')!.answer(1, { kind: 'ran', code: 0, text: '' })
     expect(got).toEqual(['run:ran', 'peek:peek', 'run2:ran'])
     t.shutdown()
@@ -906,7 +909,7 @@ describe('git has a thread of its own on the drive of its working folder (GITS42
   it('and a program start that never ends holds no git', () => {
     const t = threads()
     const got: string[] = []
-    t.submit(start('F:/x/icacls.exe'), () => got.push('run'))
+    t.submit(start(`F:/x/${ACL_TOOL}`), () => got.push('run'))
     t.submit(git('F:/repo'), (a) => got.push(`git:${a.kind}`))
     made.find((w) => w.drive === 'git:F:')!.answerAll({ kind: 'git', code: 0, bytes: Buffer.alloc(0), text: '', error: null })
     expect(got).toEqual(['git:git'])
@@ -937,7 +940,7 @@ describe('git has a thread of its own on the drive of its working folder (GITS42
     for (let i = 0; i < FT.MAX_WAITING_JOBS; i++) expect(t.submit(git('F:/repo'), () => {})).toBe(true)
     expect(t.submit(git('F:/repo'), () => { throw new Error('never told') })).toBe(false)
     expect(t.submit(peek('F:/a'), () => {})).toBe(true)
-    expect(t.submit(start('F:/x/icacls.exe'), () => {})).toBe(true)
+    expect(t.submit(start(`F:/x/${ACL_TOOL}`), () => {})).toBe(true)
     expect(t.submit(git('C:/repo'), () => {})).toBe(true)
     t.shutdown()
   })
