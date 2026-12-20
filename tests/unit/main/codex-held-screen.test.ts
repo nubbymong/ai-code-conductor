@@ -625,7 +625,7 @@ describe('7. a turn that really runs is never read as idle', () => {
 // then ran and ended on one spinner frame (Codex sets none after it); minutes later the next paste read a different
 // title, counted it as set just now, and held the tab busy for 15 s, where the door waits 5 s: 'busy', and for a
 // message 'busy-timeout'. The clock holds the moment the title was SET: the output knows it, and a read only helps where
-// the output never showed the change (src/shared/codex-screen.ts createCodexTitleWatch, one flag).
+// the output never showed the change (src/shared/codex-screen.ts createCodexTitleWatch, by the title's text).
 // The fake Codex: each key and typed text is drawn a moment later and fed through feedCodexScreen as the tab's output is;
 // Enter sends the composer; the test then runs the turn (`turn`), which sets its title a frame at a time in the output
 // and ends on a frame, and nothing sets it after. The turn runs after the door's last look, as the recheck's did.

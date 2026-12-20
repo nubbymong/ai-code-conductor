@@ -8,16 +8,17 @@
 //  - feed(chunk): stamps when the chunk ends a window title, OSC 0 or 2 ended by BEL or by ST, also when the
 //    sequence is split over any number of chunks at any byte; nothing else stamps it;
 //  - read(title): the title as a reader should take it (a spinner left standing is none after CODEX_TITLE_STALE_MS
-//    without a title set). A title that differs from the one read last stamps the clock only when the output has set
-//    no title since the last read (a title set where the output was not seen, as when the session was kept while the
-//    app was away): the clock holds the moment the title was SET, and a read only helps where the output never showed
-//    the change. ONE flag keeps that: feed() raises it when it stamps, read() lowers it (fix round 3: the recheck's
-//    second paste into a tab the app had typed into already, after a turn that ended on a spinner frame).
+//    without a title set). A title that differs from the one read last stamps the clock only when it is not the text of
+//    the last title the output set (a title set where the output was not seen): the clock holds the moment the title
+//    was SET, and a read only helps where the output never showed the change. feed() keeps that text (fix round 3's
+//    rule was a flag the output raised and each read lowered: the recheck's second paste into a tab the app had typed
+//    into already, after a turn that ended on a spinner frame; fix round 4 compares the text, because a look whose
+//    answer was taken before the turn's last frame lowered the flag for a title it had not seen).
 // The last section plays random sequences against a reference that knows each true moment.
 // Not checked here: where main's door and the live check get their clock (tests/unit/main/codex-held-screen.test.ts,
 // tests/unit/scripts/remote-helper-e2e-job.test.ts).
 import { describe, it, expect } from 'vitest'
-import { createCodexTitleWatch, CODEX_TITLE_STALE_MS, codexTitleBusy } from '../../../src/shared/codex-screen'
+import { createCodexTitleWatch, CODEX_TITLE_STALE_MS, CODEX_TITLE_TEXT_MAX, codexTitleBusy } from '../../../src/shared/codex-screen'
 
 const ESC = '\x1b'
 const SPIN_A = `${String.fromCharCode(0x280b)} project`
@@ -305,12 +306,12 @@ describe('read: the clock holds the moment the title was SET, and a read helps o
     expect(w.watch.read(SPIN_A)).toBeNull()
   })
 
-  it('the flag is lowered by a read: the next change the output did not show is timed from the read that saw it', () => {
+  it('a read does not make the next change the output did not show a title the output showed: that one is timed from the read that saw it', () => {
     const w = watched()
     w.watch.feed(OSC0('project'))
     expect(w.watch.read('project')).toBe('project')
     w.move(60_000)
-    // A title set where the output was not seen (the holder's own title moved between two reads): the flag is down.
+    // A title set where the output was not seen (the holder's own title moved between two reads): it is not the text the output set.
     expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
     expect(w.watch.sinceSetMs()).toBe(0)
     w.move(CODEX_TITLE_STALE_MS - 1)
@@ -319,7 +320,7 @@ describe('read: the clock holds the moment the title was SET, and a read helps o
     expect(w.watch.read(SPIN_A)).toBeNull()
   })
 
-  it('one title set in the output covers one read only: the read after it that sees another title the output did not show stamps', () => {
+  it('a title set in the output covers that title only: a read that sees another title the output did not show stamps', () => {
     const w = watched()
     w.watch.feed(OSC0(SPIN_A))
     expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
@@ -402,13 +403,46 @@ describe('read: the clock holds the moment the title was SET, and a read helps o
     expect(w.watch.sinceSetMs()).toBe(0)
   })
 
-  it('a read that sees no change does not stamp, with the flag up or down', () => {
+  it('the bound is a count of characters: a title of that many is kept and one more is not, and a long title spoils nothing after it', () => {
+    const spinner = (n: number): string => `${SPIN_A.slice(0, 2)}${'x'.repeat(n - 2)}`
+    const kept = spinner(CODEX_TITLE_TEXT_MAX)
+    const w1 = watched()
+    w1.watch.feed(OSC0('project'))
+    expect(w1.watch.read('project')).toBe('project')
+    w1.move(60_000)
+    w1.watch.feed(OSC0(kept))
+    w1.move(60_000)
+    expect(w1.watch.read(kept), 'kept: timed from the output').toBeNull()
+    expect(w1.watch.sinceSetMs()).toBe(60_000)
+
+    const w2 = watched()
+    const long = spinner(CODEX_TITLE_TEXT_MAX + 1)
+    w2.watch.feed(OSC0('project'))
+    expect(w2.watch.read('project')).toBe('project')
+    w2.move(60_000)
+    w2.watch.feed(OSC0(long))
+    w2.move(60_000)
+    expect(w2.watch.read(long), 'not kept: timed from the read').toBe(long)
+    expect(w2.watch.sinceSetMs()).toBe(0)
+    // A title with no text is no stand-in for the long one that was not kept.
+    w2.move(60_000)
+    expect(w2.watch.read('')).toBe('')
+    expect(w2.watch.sinceSetMs()).toBe(0)
+    // And the next title, an ordinary one, is kept again.
+    w2.watch.feed(OSC0(SPIN_B))
+    expect(w2.watch.read(SPIN_A), 'a look answered before it').toBe(SPIN_A)
+    w2.move(60_000)
+    expect(w2.watch.read(SPIN_B)).toBeNull()
+    expect(w2.watch.sinceSetMs()).toBe(60_000)
+  })
+
+  it('a read that sees no change does not stamp, whether or not the output set a title since the last read', () => {
     const w = watched()
     w.watch.feed(OSC0(SPIN_A))
     expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
     w.move(CODEX_TITLE_STALE_MS)
     expect(w.watch.read(SPIN_A)).toBeNull()
-    w.watch.feed(OSC0(SPIN_A)) // the same title again, set in the output: it counts, the flag is up
+    w.watch.feed(OSC0(SPIN_A)) // the same title again, set in the output: it counts
     expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
     w.move(CODEX_TITLE_STALE_MS)
     expect(w.watch.read(SPIN_A)).toBeNull()

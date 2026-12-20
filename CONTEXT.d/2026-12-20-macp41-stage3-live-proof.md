@@ -102,8 +102,8 @@ that undid itself at the first key the app pressed: the placeholder Codex draws 
 again for 15 s, longer than the picture's 10 s wait for its placeholder and the text's 5 s wait to be confirmed (a picture answered
 no-placeholder with the key sent, a text typed and taken back). The mend now (fix round 2): the clock is the last time a window title was SET
 (`createCodexTitleWatch`, src/shared/codex-screen.ts): a chunk of output stamps it only when it ends an OSC 0 or 2 title (BEL or ST), also
-when split over chunks at any byte, and a title read from the holder that differs from the one read last stamps it only while ONE flag is down
-(the output raises the flag when it stamps, each read lowers it; fix round 3 below); a spinner title
+when split over chunks at any byte, and a title read from the holder that differs from the one read last stamps it only when it is not the text of the
+last title the output set (fix rounds 3 and 4 below); a spinner title
 stands as a turn running only for CODEX_TITLE_STALE_MS (15 s) after that. A turn that runs sets its title every few hundred milliseconds
 (also when its titles are the only output, and when the same glyph is set twice running), so it keeps it. Main's door reads its title through
 that clock (a paste, a Snap, a message into a Codex session, on this computer or another); the live check's Codex tab waits through the run's own
@@ -189,9 +189,10 @@ on one spinner frame; a minute later the next paste read a different title, coun
 waits 5 s (a second picture answered busy, a second message busy-timeout; on a held run, a run on another machine and main's own pane). Each is its
 own commit, a red test first where code changed.
 - The rule, in one sentence: the clock holds the moment the title was SET. The output knows that moment; a read only helps where the output never showed
-  the change. One flag keeps it (`createCodexTitleWatch`): feed() raises it when it stamps; read() stamps on a title that differs from the one read last
-  only while it is down, and lowers it. Nothing else stamps, and the 15 s stays. The one difference no flag can avoid: a title the output never showed,
-  set after one it did within the same stretch between two reads, is timed from the earlier one (which came last is not known).
+  the change. One flag kept it (`createCodexTitleWatch`): feed() raised it when it stamped; read() stamped on a title that differs from the one read last
+  only while it was down, and lowered it. Nothing else stamps, and the 15 s stays. The flag had a hole that fix round 4 closed (below), and the difference
+  it said no flag could avoid: a title the output never showed, set after one it did within the same stretch between two reads, was timed from the
+  earlier one.
 - The red tests are a fake Codex that runs a turn after Enter and ends it on a spinner frame: a second picture and a second message a minute of moved
   clock later, on a held run, on a run on another machine and on main's own pane.
 - The class, not the case: a property test in the pure file (tests/unit/shared/codex-title-watch.test.ts) plays 10,000 random steps (100 sequences, a fixed
@@ -210,6 +211,25 @@ own commit, a red test first where code changed.
   differ from). A door test pins it: a run opened with a spinner title the output never showed, read for the first time after the limit, gives no title.
 - Two nits: a press in the terminal whose last look found no composer to read (Codex's transcript view open) now says the picture may already be
   there; the guard beside the title read says the readers return before they ask.
+
+### The review of fix round 3 (fix round 4, same branch)
+
+An independent review found one thing in the words and one in the rule. Each is its own commit, a red test first where code changed.
+- The known issue's clause for a session kept while the app was away was untrue of the first read. A run the app opens on taking a session back starts its
+  clock at its opening; its replay stamps it when that carries titles; the first read has no earlier title to differ from and stamps nothing. So the 15
+  seconds count from when the app took it back, and the known issue, the clock's comment, the pin in app-knowledge.test.ts and the line above now say so. A
+  door test pins it: a held run and a run on another machine, opened with a spinner title the output never showed, first read after the limit, give no
+  title.
+- The flag lost a title the output had set while a look's answer was on its way. The answer carried the earlier title, the output set the turn's last frame
+  meanwhile, and the read lowered the flag for a title it had not seen; the next paste a minute on saw a changed title with the flag down, counted it as
+  set just now, and answered busy for 15 s. (It needs the door's last look to overlap the turn's last frame by a few milliseconds; the old clock did the same.)
+  The flag is gone: feed() keeps the text of the last title the output set (at most CODEX_TITLE_TEXT_MAX, 1,024 characters; a longer title, or one begun and
+  never ended, keeps nothing that grows), and read() stamps a changed title only when it is not that text. So the in-flight case is timed from the output,
+  and a spinner the output never showed, read after the output set another title, is timed from the read, as a title the output never showed should be. A
+  title longer than the bound is timed from the read that saw it (the side that holds a session back). One case no text can tell: a title the output never
+  showed that is the very text the output set last is taken for the output's. The property test plays looks answered before the output's next titles, and its
+  reference no longer allows the old difference; five mutants of the new rule (never kept, a cancelled title kept, the bound off by one, a long title
+  poisoning the next, a long title kept as empty) are each caught.
 
 ### Open
 
