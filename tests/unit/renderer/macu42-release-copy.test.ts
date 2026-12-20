@@ -34,10 +34,13 @@ describe('a link in a terminal (#788), as the surfaces say it', () => {
       'a different scheme only (https shown, http behind) counts as another address',
       'now says Not opened in the tab\'s toast, where it was silent',
       'A link that names the computer it is read on (localhost or its loopback address) in a session on another machine is that machine\'s own address, so it opens nothing and the toast says On the other machine',
+      // What works after a forward: the click still opens nothing there, the address is opened by hand.
+      'On the other machine; forward its port to this computer, then open the address in your browser (right-click the link, Copy link address)',
       'A sign-in tab still opens https addresses only',
     ]) {
       expect(line, part).toContain(part)
     }
+    expect(line).not.toContain('to open it here')
     expect(source('CHANGELOG.md')).toContain(line)
     // The beta.42 entry names no address (tests/unit/renderer/macp41-picture-copy.test.ts holds the rule for the whole entry).
     expect(line).not.toMatch(/\b\d{1,3}(?:\.\d{1,3}){3}\b/)
@@ -75,7 +78,8 @@ describe('a link in a terminal (#788), as the surfaces say it', () => {
     const tip = tipBody('tip.terminal-links')
     expect(tip).toContain('**Click an http or https link** to open it in your default browser')
     expect(tip).toContain('a dev server\'s http://localhost address')
-    expect(tip).toContain('A localhost link printed on another machine is that machine\'s own, so it opens nothing (the tab says **On the other machine**); forward its port to this computer to open it here. Only http and https addresses open.')
+    expect(tip).toContain('A localhost link printed on another machine is that machine\'s own, so it opens nothing (the tab says **On the other machine**); forward its port to this computer, then open the address in your browser (right-click the link, **Copy link address**). Only http and https addresses open.')
+    expect(tip).not.toContain('to open it here')
     expect(tip).not.toContain('https-only by design')
     expect(tip).not.toContain('http links are still copyable')
   })
