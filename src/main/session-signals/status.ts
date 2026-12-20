@@ -96,8 +96,9 @@ function withKeptRead(data: StatuslineData, now: number): StatuslineData {
  * rest of it.
  * Windows with no key in common are left as they came: a provider whose limits
  * have other keys than these two is untouched, by key and not by name. Once one
- * key is shared, a live figure the read has no window for is drawn as well. The list
- * keeps the read's order; the same payload comes back when nothing changed.
+ * key is shared, a live figure the read has no window for is drawn as well. The
+ * session's own windows stand first, the 5-hour before the weekly, then the read's
+ * others in the read's order; the same payload comes back when nothing changed.
  * Only what is drawn: the filing (statuslineUsageOf) is not changed.
  */
 export function withLocalWindowsDrawn(data: StatuslineData, now: number): StatuslineData {
@@ -122,10 +123,15 @@ export function withLocalWindowsDrawn(data: StatuslineData, now: number): Status
   })
   const another = windowsAgainstHeld(live, read, now) === 'contradicts'
   const kept = windowsDrawn(live, [read], now)
-  const at = (b: UsageBucket) => read.findIndex((r) => r && r.key === b.key)
-  const out = [...kept].sort((a, b) => at(a) - at(b))
-  const same = !another && out.length === read.length && out.every((b, i) => b === read[i])
-  if (same) return data
+  // Nothing changed: every window of the read stands as it came (the list keeps the order the read had).
+  if (!another && kept.length === read.length && kept.every((b) => read.includes(b))) return data
+  // The session's own windows first (the 5-hour before the weekly, as helperFrameBuckets lists them), then the read's others in its order.
+  const ownAt = (b: UsageBucket) => own.findIndex((o) => o.key === b.key)
+  const readAt = (b: UsageBucket) => read.findIndex((r) => r && r.key === b.key)
+  const out = [
+    ...kept.filter((b) => ownAt(b) >= 0).sort((a, b) => ownAt(a) - ownAt(b)),
+    ...kept.filter((b) => ownAt(b) < 0).sort((a, b) => readAt(a) - readAt(b)),
+  ]
   // Another account's read: its extra usage is not this session's.
   const extra = another ? { rateLimitExtra: { ...EXTRA_USAGE_OFF }, rateLimitExtraAt: undefined } : {}
   return { ...data, usageBuckets: out as StatuslineData['usageBuckets'], ...extra }

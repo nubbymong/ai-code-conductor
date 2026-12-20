@@ -60,17 +60,17 @@ interface SessionStatusStripProps {
   sessionId: string
 }
 
-/** Defense in depth for the extra-usage block: the main-process sanitiser
- *  already drops a malformed rateLimitExtra, but this render reads
- *  `.usedUsd.toFixed()` etc., so guard the numeric fields at the point of use
- *  too -- a partial object (a hostile SSH host's `{enabled:true}`) must never
- *  reach `.toFixed` and blank the window via the ErrorBoundary (ADR-009 R1). */
 /** The age of the extra usage beside its amount ("3h old"), by the rule a window's is told by. */
 function extraAgeText(session: Session, now: number): React.ReactNode {
   const age = extraAge(session, now)
   return age ? <> <span data-testid="extra-usage-age">{age}</span></> : null
 }
 
+/** Defense in depth for the extra-usage block: the main-process sanitiser
+ *  already drops a malformed rateLimitExtra, but this render reads
+ *  `.usedUsd.toFixed()` etc., so guard the numeric fields at the point of use
+ *  too -- a partial object (a hostile SSH host's `{enabled:true}`) must never
+ *  reach `.toFixed` and blank the window via the ErrorBoundary (ADR-009 R1). */
 function validExtraUsage(e: Session['rateLimitExtra']): e is NonNullable<Session['rateLimitExtra']> {
   return !!e && e.enabled === true
     && typeof e.utilization === 'number' && typeof e.usedUsd === 'number' && typeof e.limitUsd === 'number'
