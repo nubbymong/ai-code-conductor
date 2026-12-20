@@ -22,7 +22,7 @@ on:
   # paste part to snap-e2e), paste-e2e when paste_e2e names its part,
   # remote-host-facts and remote-host-facts-linux when remote_host_facts is
   # set (plan 2.1.3-beta.30, step L7.1), and remote-host-facts-macos with them
-  # (2.1.3-beta.41, lane REACH41, PR 1), the claude-conformance job when
+  # (2.1.3-beta.42, lane REACH41, PR 1), the claude-conformance job when
   # claude_rc_version is set, the Windows test parts and the Windows build and
   # native tests when windows_tests is set, the macOS and Linux Test jobs when
   # posix_tests is set, the release/* test installer with
@@ -103,7 +103,7 @@ on:
         required: false
         default: false
       remote_host_facts:
-        description: 'Measure the first-hour Windows host facts of plan 2.1.3-beta.30 (remote-host-facts, section 6, step L7.1): on windows-2025 and windows-11-arm a localhost sshd and throwaway accounts set up on the runner, then each fact read over ssh under each outer shell, and F21 (Electron''s storage and a secret service) on ubuntu-latest; each leg uploads its journal and sums it up in its job summary. 2.1.3-beta.41 (lane REACH41, PR 1): on those three and one macOS runner too, what ssh and the app''s own ping say for each way a machine is out of reach (facts F23 and F24), each made on the runner itself and taken away at its end'
+        description: 'Measure the first-hour Windows host facts of plan 2.1.3-beta.30 (remote-host-facts, section 6, step L7.1): on windows-2025 and windows-11-arm a localhost sshd and throwaway accounts set up on the runner, then each fact read over ssh under each outer shell, and F21 (Electron''s storage and a secret service) on ubuntu-latest; each leg uploads its journal and sums it up in its job summary. 2.1.3-beta.42 (lane REACH41, PR 1): on those three and one macOS runner too, what ssh and the app''s own ping say for each way a machine is out of reach (facts F23 and F24), each made on the runner itself and taken away at its end'
         type: boolean
         required: false
         default: false
@@ -3731,7 +3731,7 @@ jobs:
           tail -n 5 "$FACTS_OUT/f12-x64-node-npm.log"
           F12_INSTALLED="$installed" F12_REPORT="$FACTS_OUT/f12-x64-node-vitest.json" node tests/live/remote-host-facts.mjs f12-node
 
-      # 2.1.3-beta.41 (lane REACH41, PR 1): facts F23 and F24, what ssh and the
+      # 2.1.3-beta.42 (lane REACH41, PR 1): facts F23 and F24, what ssh and the
       # app's own ping say when a machine is out of reach. Each scenario is a
       # step of its own with its own time limit, makes its condition on this
       # runner (a listener of its own, a firewall rule or route of its own, its
@@ -3893,7 +3893,7 @@ jobs:
           echo "with the GNOME keyring: $with"
           F21_WITHOUT="$without" F21_WITH="$with" node tests/live/remote-host-facts.mjs f21
 
-      # 2.1.3-beta.41 (lane REACH41, PR 1): facts F23 and F24, what ssh and the
+      # 2.1.3-beta.42 (lane REACH41, PR 1): facts F23 and F24, what ssh and the
       # app's own ping say when a machine is out of reach. Each scenario is a
       # step of its own with its own time limit, makes its condition on this
       # runner (a listener of its own, a firewall rule or route of its own, its
@@ -4036,7 +4036,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # 2.1.3-beta.41 (lane REACH41, PR 1): the same reach facts (F23, F24) on the
+  # 2.1.3-beta.42 (lane REACH41, PR 1): the same reach facts (F23, F24) on the
   # one macOS runner the helper table has an entry for, macos-15. Nothing here
   # is a gate: it only reads, on the runner itself, what ssh and the app's own
   # ping say for each way a machine is out of reach, and the macOS texts differ

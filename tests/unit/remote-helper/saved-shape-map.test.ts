@@ -185,7 +185,7 @@ const ROWS: Row[] = [
   // The machine's own state, a Standard key config.
   r('key', 'cli', 'none', NONE('notAdded')),
   r('key', 'cli', 'failed', NONE('notChecked')),
-  // 2.1.3-beta.41 (lane REACH41, PR 1): a Check that only did not reach its machine no longer stops the tab, this build's helper there or not.
+  // 2.1.3-beta.42 (lane REACH41, PR 1): a Check that only did not reach its machine no longer stops the tab, this build's helper there or not.
   r('key', 'cli', 'unreachable', H('away')),
   r('key', 'cli', 'unreachableOther', H('away', { otherHelper: true })),
   r('key', 'cli', 'noBuild', NONE('noHelper')),

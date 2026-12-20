@@ -1,4 +1,4 @@
-// What the feature map's judge reads (2.1.3-beta.41, lane FMAP): the map, the
+// What the feature map's judge reads (2.1.3-beta.42, lane FMAP): the map, the
 // renderer scan, and every list of the app the map is held against (menus,
 // settings, pages, shortcuts, harness items, usage ids, guide cards, tour steps,
 // knowledge sections, tips), read from the code. The judge (feature-map.test.ts)

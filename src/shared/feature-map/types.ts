@@ -1,4 +1,4 @@
-// The feature map's types (2.1.3-beta.41, lane FMAP): the app as layer >
+// The feature map's types (2.1.3-beta.42, lane FMAP): the app as layer >
 // feature > element, where an element is one thing a user can see or touch.
 // The map is data and these types; tests/unit/architecture/feature-map.test.ts
 // is its judge (every field below is read by it, none is decoration).

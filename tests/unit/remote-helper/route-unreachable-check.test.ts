@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.41 (lane REACH41, PR 1): a machine whose last Check only did not
+ * 2.1.3-beta.42 (lane REACH41, PR 1): a machine whose last Check only did not
  * REACH it (check.unreachable) no longer stops a tab at "not checked".
  *
  * A Check that fails because the machine was out of reach says nothing about

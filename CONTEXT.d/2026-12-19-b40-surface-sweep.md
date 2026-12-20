@@ -41,11 +41,11 @@ app closed, on Windows. The window that takes no click after a start was there a
   (CI run 50508506714, the Snap check) show an example account's email, an assistant's mark on every
   row and the label of 2.1.3-beta.39, so none of them went in.
 - The README has no new picture, for the same marks in the Statuses list and the sidebar.
-- Owed for beta.41, as no CI artifact holds a clean current shot: Logs, the GitHub panel, the
+- Owed for beta.42, as no CI artifact holds a clean current shot: Logs, the GitHub panel, the
   partner, Snap, the sketchpad, Insights, Tokenomics, the Statuses list and the sidebar. The Snap
   check's samples would have to leave out the email, the marks and the version.
 
-### Open, for beta.41
+### Open, for beta.42
 
 - The Logging switch reads on after a start with it off, though nothing is indexed until a restart.
 - Delete all works on runs, not on conversations: of a live conversation it keeps only what was

@@ -14,7 +14,7 @@
  *   node tests/live/remote-host-facts.mjs summary   the journal as a table in the job summary
  *   node tests/live/remote-host-facts.mjs f12-node  F12 under x64 Node: one unit file (F12_INSTALLED, F12_REPORT)
  *   node tests/live/remote-host-facts.mjs f21       F21 from the job's two Electron readings (F21_WITHOUT, F21_WITH)
- *   node tests/live/remote-host-facts.mjs reach <scenario>   F23.<scenario> (2.1.3-beta.41, REACH41 PR 1): what ssh says for one way a machine is out of reach
+ *   node tests/live/remote-host-facts.mjs reach <scenario>   F23.<scenario> (2.1.3-beta.42, REACH41 PR 1): what ssh says for one way a machine is out of reach
  *   node tests/live/remote-host-facts.mjs ping      F24 (REACH41 PR 1): the app's own ping on this system, through tests/live/remote-ping-facts.live.ts
  *
  * From the environment (no secret: passwords are read from the files the
@@ -968,7 +968,7 @@ async function measure() {
   await each('F7', 'f7', (v) => `${v.outer}: the longest command ${v.longest ?? 'none'} characters${v.firstRefused ? ` (refused at ${v.firstRefused} by ${v.refusedBy})` : ''}, a script of ${v.scriptText ?? '?'} characters`)
 }
 
-// ---------------------------------------------------------------- F23 and F24: how far ssh got (2.1.3-beta.41, lane REACH41, PR 1)
+// ---------------------------------------------------------------- F23 and F24: how far ssh got (2.1.3-beta.42, lane REACH41, PR 1)
 
 /*
  * Each scenario makes ONE way a machine is out of reach on the runner itself, runs ssh as the app runs it (the

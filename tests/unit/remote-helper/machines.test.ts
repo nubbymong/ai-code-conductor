@@ -1551,7 +1551,7 @@ describe('a machine where neither CLI is found', () => {
     expect(v).toMatchObject({ checked: false, reachable: false })
     expect(v.noCliNote).toBeUndefined()
     // 2.1.3-beta.38 (the remote cutover): the usual path until then; nothing started.
-    // 2.1.3-beta.41 (lane REACH41, PR 1): a Check that only did not reach the machine says nothing of it, so the tab goes through the helper and the start's own connection looks.
+    // 2.1.3-beta.42 (lane REACH41, PR 1): a Check that only did not reach the machine says nothing of it, so the tab goes through the helper and the start's own connection looks.
     expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'helper' })
   })
 

@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.41 (lane REACH41, PR 1): how a start that started nothing ended,
+ * 2.1.3-beta.42 (lane REACH41, PR 1): how a start that started nothing ended,
  * kept beside the tab's link (stores/tabLinkStore.ts `nothing`), and the dot
  * the header draws from the two (`dotOf`).
  *

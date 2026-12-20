@@ -562,7 +562,7 @@ type SshEnd = Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted' | '
 interface SshReading { state: ReachState; why: string }
 
 /**
- * 2.1.3-beta.41 (lane REACH41, PR 1): how far an exec's ssh got, read from the
+ * 2.1.3-beta.42 (lane REACH41, PR 1): how far an exec's ssh got, read from the
  * words ssh said; null when ssh itself did not fail. The one reading of
  * ssh's words: sshFailure and isFinalSshFailure are read off it, and so are
  * the failure openScriptStream rejects with and the answer listKept gives, so
@@ -1176,7 +1176,7 @@ export class ExecStream extends Duplex {
  * configuration, a sign-in refused or cancelled, a host key that does not match)
  * also carries `sshStop`: ssh stopped before the session helper was reached, so
  * there is no answer of the helper's (the caller's FinalError says it was not).
- * 2.1.3-beta.41 (lane REACH41, PR 1): a failure of ssh itself also carries
+ * 2.1.3-beta.42 (lane REACH41, PR 1): a failure of ssh itself also carries
  * `reach`, how far it got (reachOf); one of the launcher's or the helper's does
  * not, since the machine was reached.
  *

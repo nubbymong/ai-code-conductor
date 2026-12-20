@@ -1,4 +1,4 @@
-// The feature map's judge (2.1.3-beta.41, lane FMAP). src/shared/feature-map is
+// The feature map's judge (2.1.3-beta.42, lane FMAP). src/shared/feature-map is
 // the app as layer > feature > element, where an element is one thing a user
 // can see or touch, sorted by how it is used (nine kinds). This test reads the
 // code the map describes and holds five rules over it:

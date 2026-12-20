@@ -1,4 +1,4 @@
-## 2026-12-19 -- REACH41 PR 1: say what SSH really said (2.1.3-beta.41, lane REACH41)
+## 2026-12-19 -- REACH41 PR 1: say what SSH really said (2.1.3-beta.42, lane REACH41)
 
 How far a connection to a machine got, read once, from ssh's own words, so that every later part of the
 lane (the title bar, the tab, the machine's card) says the same thing. This PR builds the reading, measures

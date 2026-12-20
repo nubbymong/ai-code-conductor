@@ -1976,7 +1976,7 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
     expect(driver).toMatch(/\} finally \{\s*setShell\(SHELLS\(\)\[0\]\)\s*\}/)
   })
 
-  // 2.1.3-beta.41, lane REACH41, PR 1: facts F23 (what ssh says for each way a machine is out of reach) and F24 (the app's own ping),
+  // 2.1.3-beta.42, lane REACH41, PR 1: facts F23 (what ssh says for each way a machine is out of reach) and F24 (the app's own ping),
   // read on the runner itself. They are evidence for the words of src/shared/machine-reach.ts, never a gate, and never a fact a leg must answer.
   it('F23 and F24: each scenario step names one the driver has, runs whatever happened with a limit of its own, and one ping step closes each job', () => {
     const driver = read(FACTS_DRIVER)
@@ -2020,7 +2020,7 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
     // Every IPv4 literal in the scenarios, the ping file and the steps is 127.0.0.1 or in 192.0.2.0/24 (RFC 5737); every name is nosuch.invalid or the runner's.
     const ping = read('tests/live/remote-ping-facts.live.ts')
     const yml = read('.github/workflows/ci.yml')
-    const steps = yml.slice(yml.indexOf('# 2.1.3-beta.41 (lane REACH41, PR 1): facts F23 and F24'), yml.indexOf('  remote-helper-e2e:\n'))
+    const steps = yml.slice(yml.indexOf('# 2.1.3-beta.42 (lane REACH41, PR 1): facts F23 and F24'), yml.indexOf('  remote-helper-e2e:\n'))
     for (const [what, text] of [['the driver', block], ['the ping file', ping], ['ci.yml', steps]] as const) {
       const addresses = [...text.matchAll(/\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b/g)].map((m) => m[1])
       for (const a of addresses) expect(a === '127.0.0.1' || a.startsWith('192.0.2.') || a === '0.0.0.0', `${what}: ${a}`).toBe(true)

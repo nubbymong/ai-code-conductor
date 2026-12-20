@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.41 (lane REACH41, PR 1): a start that main refused is never
+ * 2.1.3-beta.42 (lane REACH41, PR 1): a start that main refused is never
  * green in the header. TerminalView says how each start ended into the tab's
  * link store (stores/tabLinkStore.ts `nothing`): a start main answered with
  * `started: false` (a provider that is off, a copy of a config already

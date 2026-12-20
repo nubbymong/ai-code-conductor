@@ -1,4 +1,4 @@
-## 2026-12-19 -- Feature map, PR 1: the scan, the judge, the tab strip and the page (2.1.3-beta.41, lane FMAP)
+## 2026-12-19 -- Feature map, PR 1: the scan, the judge, the tab strip and the page (2.1.3-beta.42, lane FMAP)
 
 The map of every layer, feature and element a user can see or touch, held against the code by a test
 (ADR-065). This PR builds the scanner, the types, the judge with its mutants, one mapped layer (the tab

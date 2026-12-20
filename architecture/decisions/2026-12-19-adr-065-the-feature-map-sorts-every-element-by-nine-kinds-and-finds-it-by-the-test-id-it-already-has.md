@@ -1,6 +1,6 @@
 # ADR-065: The feature map sorts every element by nine kinds and finds it by the test id it already has
 
-- Status: Accepted (2.1.3-beta.41, lane FMAP, PR 1)
+- Status: Accepted (2.1.3-beta.42, lane FMAP, PR 1)
 - Date: 2026-12-19
 - Related: ADR-009 (the adversarial pass is not needed: no runtime code); CONTEXT.d/2026-12-19-b41-feature-map-pr1.md
   (what was built and counted); docs/agent-conventions.md ("Feature map": how to add to it).

@@ -103,7 +103,7 @@ same giver (`start:<tab>`) stays. The listener ends with the toast (its own time
 With the hooks switch off (or the gateway down) the listener is registered but hears nothing, and the toast keeps its few
 seconds, as the paste hints do; only a window with no hook feed at all gets no listener. Not done here, on purpose: no pick
 flag on the launch options (a plain Claude Restart also sets `useResumePicker` and must keep resuming). The Ask header's Past discussions button makes the same `restartSessionNow`
-call and may have the same older limit (read from the code, not tested): beta.41's small list, untouched here.
+call and may have the same older limit (read from the code, not tested): beta.42's small list, untouched here.
 
 The app's own action (`appConversationNotFoundDeps().pick`) is tested for real now, with `restartSessionNow` mocked:
 it asks for `{ pickConversation: true, keepPartner: true }` (two mutants of those flags had survived).
@@ -131,7 +131,7 @@ saved remote tab takes the helper's record (session-resume-enrich.ts:292). Nothi
 
 Three cases start a new conversation and only the app log says so, and none is new here: a restored tab whose conversation
 is live in another tab, an Ask Conductor tab whose conversation ran in another help folder, and a Restart with no captured
-conversation whose list cannot open on Windows. No conversation is lost in any of them. They go on beta.41's small list (for
+conversation whose list cannot open on Windows. No conversation is lost in any of them. They go on beta.42's small list (for
 example an Open in another tab state on the same toast).
 
 ### Issue

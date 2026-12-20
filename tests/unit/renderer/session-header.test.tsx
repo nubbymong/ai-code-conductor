@@ -558,7 +558,7 @@ describe('the Local group (2.1.3-beta.37, UXS1)', () => {
     expect(s()).toBe('ok')
   })
 
-  // 2.1.3-beta.41 (lane REACH41, PR 1): the same for a tab on this computer.
+  // 2.1.3-beta.42 (lane REACH41, PR 1): the same for a tab on this computer.
   it('a start that started nothing: the part\'s dot is a ring for a refusal, red for one that did not reach, and green again at the next start', () => {
     render(makeSession())
     const s = () => machine()?.getAttribute('data-s')
@@ -913,7 +913,7 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     expect(s()).toBe('ok')
   })
 
-  // 2.1.3-beta.41 (lane REACH41, PR 1): the dot of a tab whose start started nothing is never green.
+  // 2.1.3-beta.42 (lane REACH41, PR 1): the dot of a tab whose start started nothing is never green.
   it('a start that started nothing: the machine\'s dot is red when it was not reached, a ring for any other refusal, and green again at the next start', async () => {
     const links = await import('../../../src/renderer/stores/tabLinkStore')
     render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: sshCfg }))

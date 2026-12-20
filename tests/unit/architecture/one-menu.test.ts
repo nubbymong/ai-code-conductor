@@ -30,7 +30,7 @@ import { MENU_WORDS, asks } from '../../../src/renderer/components/ui/menuWords'
 import { menuFiles, scanRenderer, scanSource, type Read } from './renderer-scan'
 import { CONTEXT, MOUNTS, MOVED, PART, RETIRED, TRIGGERS, WORD_FILES } from './menu-inventory'
 // The parser walk is renderer-scan.ts's and the inventory is menu-inventory.ts's
-// (2.1.3-beta.41, lane FMAP, which reads the same parse for the feature map):
+// (2.1.3-beta.42, lane FMAP, which reads the same parse for the feature map):
 // the five rules and their mutant sources stay here, unchanged.
 
 // --- the two mutant sources ---------------------------------------------------

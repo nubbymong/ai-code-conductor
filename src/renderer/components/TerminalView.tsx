@@ -482,7 +482,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     const off = window.electronAPI.ssh.onFlowState(sessionId, (msg) => {
       pushed = true
       noteHold(msg)
-      // 2.1.3-beta.41 (lane REACH41, PR 1): every start main refuses pushes this
+      // 2.1.3-beta.42 (lane REACH41, PR 1): every start main refuses pushes this
       // flow state with `nothing: true` (index.ts: startsNothing, notStarted,
       // helperOnlyNotStarted and the others), a KEPT tab's among them, which
       // has no route note. It is a refusal for the tab's own header dot; a
@@ -875,7 +875,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     }
     /** This start ended with nothing started (main refused it, or it ended
      *  before a process started): the tab is not a running session.
-     *  2.1.3-beta.41 (lane REACH41, PR 1): and its header's dot is never green
+     *  2.1.3-beta.42 (lane REACH41, PR 1): and its header's dot is never green
      *  (stores/tabLinkStore.ts `nothing`): a ring, the refusal main made. */
     const markNeverStarted = () => {
       useSessionStore.getState().updateSession(sessionId, { neverStarted: true })
@@ -2236,7 +2236,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             else if (note === OPENING_TEXT_NOT_SENT_NOTE) sayStartNote(sessionId, TOAST_WORDS.textRefused)
             return
           }
-          // 2.1.3-beta.41 (lane REACH41, PR 1): a route note for a reason that
+          // 2.1.3-beta.42 (lane REACH41, PR 1): a route note for a reason that
           // started nothing (not one of a tab that started, under tmux) is a
           // refusal, for the tab's own header dot; a partner terminal's is not
           // its tab's.

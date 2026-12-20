@@ -568,7 +568,7 @@ function routeOf(i: RouteInput): Route {
   // which a beta.31 build stored too) and whose helper file is another one
   // goes on to the update, as a machine with no failed Check does: its tab
   // is no longer stopped at "press Check" for a machine that was only out of
-  // reach. 2.1.3-beta.41 (lane REACH41, PR 1): and whatever helper is there.
+  // reach. 2.1.3-beta.42 (lane REACH41, PR 1): and whatever helper is there.
   // Such a record's Check never got to the machine, so it says nothing of the
   // machine: it is no reason to stop a tab (the start's own connection is the
   // better look, and says how far it got), and a build with no helper for the

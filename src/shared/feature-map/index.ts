@@ -1,4 +1,4 @@
-// The feature map (2.1.3-beta.41, lane FMAP): one typed, machine-readable map
+// The feature map (2.1.3-beta.42, lane FMAP): one typed, machine-readable map
 // of the app, layer > feature > element, in layer order. An element is one
 // thing a user can see or touch. tests/unit/architecture/feature-map.test.ts
 // judges it; docs/agent-conventions.md ("Feature map") says how to add to it;

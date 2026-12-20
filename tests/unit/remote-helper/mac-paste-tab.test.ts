@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.40 (owner report 19 Dec, issue 813; the route itself is beta.41's): a picture pasted
+ * 2.1.3-beta.40 (owner report 19 Dec, issue 813; the route itself is beta.42's): a picture pasted
  * into a tab on a Mac you added (Alt+V, or Snap) is refused, as it was, but the refusal now says
  * why, the way a Windows tab's old helper does (HOST_CLIPBOARD_OLD_HELPER, read by the paste route
  * as the tab's `notAvailable`). Before, the tab gave no reason, the route fell back to its own

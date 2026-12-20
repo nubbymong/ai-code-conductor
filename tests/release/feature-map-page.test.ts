@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The feature map's page (2.1.3-beta.41, lane FMAP). `npm run feature-map:page`
+// The feature map's page (2.1.3-beta.42, lane FMAP). `npm run feature-map:page`
 // draws the whole map as one self-contained file for the release sweep to put on
 // the Agent Canvas: layers > features > elements, each filtered by how it is
 // used, where it shows and what explains it. These tests draw a fake map (with

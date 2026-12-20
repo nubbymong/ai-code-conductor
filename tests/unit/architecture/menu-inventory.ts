@@ -1,5 +1,5 @@
 // The menu inventory (2.1.3-beta.38, lane MENU38, moved out of one-menu.test.ts
-// in 2.1.3-beta.41, lane FMAP): every right-click and "..." menu of the app by
+// in 2.1.3-beta.42, lane FMAP): every right-click and "..." menu of the app by
 // its number, its name, and the function that returns its entries; the numbers
 // retired; and the pins the one-menu scan holds (each mount of the part, each
 // trigger, each right-click). Two tests read it: one-menu.test.ts (its five

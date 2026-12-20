@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The feature map's tools (2.1.3-beta.41, lane FMAP).
+ * The feature map's tools (2.1.3-beta.42, lane FMAP).
  *
  *   node scripts/feature-map.mjs page [--out <file>]
  *

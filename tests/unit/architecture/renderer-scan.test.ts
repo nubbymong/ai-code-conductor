@@ -1,4 +1,4 @@
-// The renderer scan's site finder (2.1.3-beta.41, lane FMAP), over fixture
+// The renderer scan's site finder (2.1.3-beta.42, lane FMAP), over fixture
 // sources. A site is one intrinsic element a user can see or touch, or one
 // mount of a shared part; each carries its anchor (a test id literal, the
 // literal start of a template, or none) and the kinds its code shows. These

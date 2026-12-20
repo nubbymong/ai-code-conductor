@@ -1,4 +1,4 @@
-// The state vocabulary (2.1.3-beta.41, lane FMAP): the one place that says what
+// The state vocabulary (2.1.3-beta.42, lane FMAP): the one place that says what
 // a state word means. A word is listed once, so one word means one thing
 // everywhere. Where the app draws a state from a table of its own words
 // (CARD_STATE_SAY, LINK_WORDS, TOAST_WORDS), an element names the table and its

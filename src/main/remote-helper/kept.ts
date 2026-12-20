@@ -54,7 +54,7 @@ export interface KeptDeps {
 
 /**
  * One machine's sessions by list mode, or why they were not read.
- * 2.1.3-beta.41 (lane REACH41, PR 1): a listing that failed in ssh itself also
+ * 2.1.3-beta.42 (lane REACH41, PR 1): a listing that failed in ssh itself also
  * says how far it got (`how`, src/shared/machine-reach.ts); one the launcher or
  * the helper failed on does not, the machine having been reached.
  */

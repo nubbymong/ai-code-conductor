@@ -29,13 +29,13 @@ reason to throttle anything. The figures of this PR's own dispatch are written i
 Defaults taken (the plan's defaults, confirmed by the orchestrator; the plan's three questions to the owner stay open and can be
 answered later). Bars move by whole percents. The card's effects (gradient, masked edge,
 shadow) keep their look and are read again after this PR, when the drawing run shows what is left of the 21.3 and 62.6 points
-they took in the candidate. The Copilot chip bar is left to beta.41.
+they took in the candidate. The Copilot chip bar is left to beta.42.
 
 Other fed widths in the renderer, looked at and left (a `git grep` of inline widths set from a value, and of `transition-[width]`,
 `transition: width`, `transition-all`): `components/github/AiUsageChip.tsx` (the Copilot chip, `transition-[width]`),
 `AiUsagePopover.tsx`, `settings/CopilotMeterSettings.tsx` and `tokenomics/GitHubCopilotCard.tsx` (the Copilot pools'
 bars): their figures come from GitHub's poll, not from a status line, so they are not on the status line's path, and the
-chip bar is beta.41's by the plan's default. `command-bar/chips.tsx` (`ReservedLabel`, `transition: 'width 150ms ease'`; the grep for
+chip bar is beta.42's by the plan's default. `command-bar/chips.tsx` (`ReservedLabel`, `transition: 'width 150ms ease'`; the grep for
 `transition: width` did not match its quoted form, which the second review found): a measured label width, fed by the label's text
 and not by a share, so not on the status line's path. `tokenomics/CostByConfig.tsx`, `IndexingState.tsx`, `KpiRow.tsx`,
 `memory/ProjectsRankedList.tsx` and `TrainingWalkthrough.tsx`: fed by the page's own data or by a step, not by a status line.
@@ -60,7 +60,7 @@ ADR-009 note: no listed path is touched (renderer components for bars, one pure 
 User-facing surfaces: the changelog line only. The tips library, the Feature Guide knowledge (`app-knowledge.ts`) and the README
 name the context bar and the rate-limit meters but say nothing of how they move, so nothing else changes.
 
-Left for later PRs of the lane and other lanes: the title bar (its statuses are STAT40's), the tab row and the Copilot bars (beta.41). The card's
+Left for later PRs of the lane and other lanes: the title bar (its statuses are STAT40's), the tab row and the Copilot bars (beta.42). The card's
 effects are read again (see Run): the candidate's take 1.2 and 6.1 points at 1 and 10 busy tabs (beta.39 18.0 and 58.7). What the window still
 draws more than 2.1.2 is the terminal, and the guard still names the candidate in four counts (see Run, "What is left"): no throttle here.
 

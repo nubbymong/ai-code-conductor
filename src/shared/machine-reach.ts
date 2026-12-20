@@ -1,5 +1,5 @@
 /**
- * 2.1.3-beta.41 (lane REACH41, PR 1): how far a connection to a machine got.
+ * 2.1.3-beta.42 (lane REACH41, PR 1): how far a connection to a machine got.
  *
  * One closed list, read by one function (reachOf, src/main/remote-helper/
  * ssh-exec.ts) from what ssh said, so that the words of a start that failed,

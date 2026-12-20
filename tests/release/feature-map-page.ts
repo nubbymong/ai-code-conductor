@@ -1,4 +1,4 @@
-// The feature map's page (2.1.3-beta.41, lane FMAP): the whole map as ONE
+// The feature map's page (2.1.3-beta.42, lane FMAP): the whole map as ONE
 // self-contained file, for the release sweep to show on the Agent Canvas so the
 // owner can mark up the map itself. Layers > features > elements, each element
 // with its kinds, states (word and meaning), what it does, where it shows, its

@@ -1,4 +1,4 @@
-// Layer: the tab strip (2.1.3-beta.41, lane FMAP; PR 1 maps this one layer to
+// Layer: the tab strip (2.1.3-beta.42, lane FMAP; PR 1 maps this one layer to
 // element level, to prove the shape before the rest are filled). As the one
 // page tab of 2.1.3-beta.40 leaves it: the session tabs and their marks, the
 // page tab, More tabs, and the keys that move along the strip. The tab notice

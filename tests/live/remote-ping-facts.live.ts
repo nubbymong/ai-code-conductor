@@ -1,5 +1,5 @@
 /**
- * F24 (2.1.3-beta.41, lane REACH41, PR 1): what the app's own ping says on each
+ * F24 (2.1.3-beta.42, lane REACH41, PR 1): what the app's own ping says on each
  * system, for the readings the one-ping check of a later PR rests on.
  *
  * Run only by the dispatch-only remote-host-facts jobs of ci.yml, on GitHub's

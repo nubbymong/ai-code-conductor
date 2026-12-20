@@ -20,7 +20,7 @@
  * attach; the status line's Restart (components/RestartWord.tsx) reads
  * Restarting while the tab restarts.
  *
- * 2.1.3-beta.41 (lane REACH41, PR 1): beside the link, how a tab's last start
+ * 2.1.3-beta.42 (lane REACH41, PR 1): beside the link, how a tab's last start
  * that started nothing ended (`nothing`): any refusal main reports (`refused`:
  * the route's, a provider that is off, a start that was in the way), or the
  * machine not being reached (`unreached`). The header's dot reads both
