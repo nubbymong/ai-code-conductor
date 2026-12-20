@@ -24,7 +24,7 @@ const BASE_ORDER: Array<[string, string]> = [
   ['kill', 'kill'],
   ['profileHold', 'cleanup'], ['launchProvider', 'cleanup'], ['integrityCount', 'cleanup'],
   ['pastes', 'cleanup'], ['statusFile', 'cleanup'],
-  ['backgroundContext', 'cleanup'], ['resumeTarget', 'cleanup'], ['telemetry', 'cleanup'], ['idleMarks', 'cleanup'],
+  ['backgroundContext', 'cleanup'], ['resumeTarget', 'cleanup'], ['telemetry', 'cleanup'], ['idleMarks', 'cleanup'], ['keptRead', 'cleanup'],
   ['registrations', 'cleanup'], ['watchdog', 'cleanup'],
   ['integrityEnd', 'kill-tail'],
 ]

@@ -192,7 +192,7 @@ describe('D24: a local status draws its own windows over an older read of the sa
       expect(sent[sent.length - 1].usageBuckets).toBeUndefined()
     })
 
-    it('a session that never had a read has nothing kept; what is kept is for the session that read it, and bounded', () => {
+    it('a session that never had a read has nothing kept; what is kept is for the session that read it', () => {
       deliverStatus({ sessionId: 's-kept-none', rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
       expect(sent[sent.length - 1].usageBuckets).toBeUndefined()
       deliverStatus({ sessionId: 's-kept-a', usageBuckets: READ() } as StatuslineData, () => win as never)
@@ -200,12 +200,12 @@ describe('D24: a local status draws its own windows over an older read of the sa
       expect(sent[sent.length - 1].usageBuckets).toBeUndefined()
       deliverStatus({ sessionId: 's-kept-a', rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
       expect(drawnWindows().map((b) => b.key)).toEqual(['session:', 'weekly_all:', 'weekly_scoped:Fable'])
-      // Many sessions later the oldest is forgotten, the newest is not.
+      // Many sessions each keep theirs: none is pushed out by the others (a read goes with its run, not by a count).
       for (let i = 0; i < 400; i++) deliverStatus({ sessionId: `s-many-${i}`, usageBuckets: READ() } as StatuslineData, () => win as never)
-      deliverStatus({ sessionId: 's-many-399', rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
+      deliverStatus({ sessionId: 's-many-0', rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
       expect(drawnWindows()).toHaveLength(3)
       deliverStatus({ sessionId: 's-kept-a', rateLimitCurrent: 62, rateLimitCurrentResets: FIVE_H } as StatuslineData, () => win as never)
-      expect(sent[sent.length - 1].usageBuckets).toBeUndefined()
+      expect(drawnWindows()).toHaveLength(3)
     })
 
     it('the extra usage of the last read is kept with it: drawn with the time of that read, and switched off when the live figures contradict the read', () => {

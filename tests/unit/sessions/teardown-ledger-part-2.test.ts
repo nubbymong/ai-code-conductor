@@ -308,6 +308,7 @@ const { openWebview, webviewOpenForTest } = await import('../../../src/main/webv
 const { closeTab } = await import('../../../src/main/sessions/close-tab')
 const { setGateway } = await import('../../../src/main/hooks')
 const { startHookSignals, hookSignalStoresForTest, _resetHookSignalsForTest } = await import('../../../src/main/session-signals/hooks')
+const { deliverStatus, localReadsForTest } = await import('../../../src/main/session-signals/status')
 
 /** The transcript binder, stood in (logging/transcript-binder.ts): its registerRun is gated on the log supervisor, off here,
  *  so the run it would hold is opened by the test (seedNeighbours); its endRun is recorded; it names an exact transcript
@@ -397,6 +398,8 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'background mainTranscriptBySession': { store: 'background-context.ts:72', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).mainTranscriptBySession, held: 'backgroundContext' },
   'background toolDepthBySession': { store: 'background-context.ts:71', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).toolDepthBySession, held: 'backgroundContext' },
   'background namesAgentsBySession': { store: 'background-context.ts:75', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).namesAgentsBySession, held: 'backgroundContext' },
+  // PARI42 PR 2: the windows the status line script last read for a local tab, kept to be drawn under its live figures.
+  'status localReads': { store: 'session-signals/status.ts:52', klass: 'run', how: 'state', read: (id) => localReadsForTest().has(id), held: 'keptRead' },
   'effort lastBySession': { store: 'effort-tracker.ts:37', klass: 'end', how: 'state', read: (id) => effortHeldForTest(id), held: 'effort' },
   // Input and screens
   'input pasteQueues': { store: 'session-input/index.ts:794', klass: 'run', how: 'state', read: (id) => inputStoresForTest(id).pasteQueues, held: 'pastes' },
@@ -767,6 +770,7 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   take('mcp sessionCwds', () => {})
   take('name pendingNames', () => { rememberSessionName(id, 'ledger tab') })
   take('effort lastBySession', () => { emitEffort({ event: 'UserPromptSubmit', sessionId: id, payload: { effort: { level: 'high' } } } as never) })
+  take('status localReads', () => { deliverStatus({ sessionId: id, usageBuckets: [{ key: 'weekly_scoped:Ledger', label: 'Ledger', group: 'weekly', percent: 9, resetsAt: '', severity: 'normal' }] } as never, null) })
   take('background mainTranscriptBySession', () => { noteSessionStart(id, path.join(project, 'main.jsonl')) })
   take('background depthBySession', () => { noteSubagentStart(id) })
   take('background toolDepthBySession', () => { noteBackgroundToolStart(id) })
@@ -1459,6 +1463,7 @@ describe('S2.9: each door alone says what the tab holds (a dropped hold line fai
     ['idleMarks', 'second pending approvals', 'an approval request', (id) => { turn(id, 'PermissionRequest') }],
     ['idleMarks', 'second open calls', 'a tool call', (id) => { turn(id, 'PreToolUse') }],
     ['idleMarks', 'second idle marks', 'a turn\'s end', (id) => { turn(id, 'Stop') }],
+    ['keptRead', 'status localReads', 'a status that carries the windows the script read', (id) => { deliverStatus({ sessionId: id, usageBuckets: [{ key: 'weekly_scoped:Ledger', label: 'Ledger', group: 'weekly', percent: 9, resetsAt: '', severity: 'normal' }] } as never, null) }],
     ['effort', 'effort lastBySession', 'a turn\'s effort', (id) => { emitEffort({ event: 'UserPromptSubmit', sessionId: id, payload: { effort: { level: 'high' } } } as never) }],
     ['browserView', 'browser views', 'openWebview for an open tab', (id) => { openSession(id); void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) }],
   ]
@@ -1487,7 +1492,7 @@ describe('S2.9: each door alone says what the tab holds (a dropped hold line fai
 
 describe('S2.9\'s eleven things: held or fixed, as the table marks them', () => {
   it('each held row is marked held in the table; each fixed row is not, and says why', () => {
-    expect([...HELD_FACTS.keys()].sort()).toEqual(['backgroundContext', 'browserView', 'effort', 'idleMarks', 'pastes'])
+    expect([...HELD_FACTS.keys()].sort()).toEqual(['backgroundContext', 'browserView', 'effort', 'idleMarks', 'keptRead', 'pastes'])
     expect([...FIXED_FACTS.keys()].sort()).toEqual(['integrityCount', 'integrityEnd', 'registrations', 'servicesRecord', 'sessionName', 'statusFile', 'watchdog'])
     for (const row of HELD_FACTS.keys()) expect(tableRow(row)?.held, `${row} is held in the table`).toBe(true)
     for (const row of FIXED_FACTS.keys()) {

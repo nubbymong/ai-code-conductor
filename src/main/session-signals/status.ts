@@ -11,6 +11,7 @@ import { tryGetProvider } from '../providers'
 import { sentinelObserve } from '../sentinel/index'
 import { isBackgroundContext } from '../background-context'
 import { logWarn } from '../debug-logger'
+import { hold } from '../sessions/release-table'
 import { EXTRA_USAGE_OFF, helperFrameBuckets } from '../usage/remote-tab-usage'
 import { windowsAgainstHeld, windowsDrawn } from '../usage/reset-agreement'
 import { withWindowTime } from '../../shared/usage-labels'
@@ -47,10 +48,12 @@ export function statuslineUsageOf(data: StatuslineData): UsageBucket[] {
  *  came (PARI42 D24). */
 interface LocalRead { at: number; buckets: UsageBucket[]; extra?: RateLimitExtra }
 
-/** How many sessions' last reads are kept: a read is a few windows, and a
- *  session that ends leaves its entry to be pushed out by newer ones. */
-const LOCAL_READS_MAX = 128
+/** The last read of each tab, held under the release table's 'keptRead' row: it goes when the tab's run ends. */
 const localReads = new Map<string, LocalRead>()
+/** The row's one release: the tab's read is let go of. */
+const forgetKeptRead = (tabId: string): void => { localReads.delete(tabId) }
+/** The kept reads, for the teardown ledger. */
+export const localReadsForTest = (): ReadonlyMap<string, LocalRead> => localReads
 
 /**
  * A local status that carries the session's own windows and no read of the
@@ -62,17 +65,16 @@ const localReads = new Map<string, LocalRead>()
  * empty clears what was kept. Only what is drawn: the filing is not changed.
  */
 function withKeptRead(data: StatuslineData, now: number): StatuslineData {
-  const id = data.sessionId
-  if (!id) return data
+  if (!data.sessionId) return data
   if (Array.isArray(data.usageBuckets)) {
-    localReads.delete(id)
+    localReads.delete(data.sessionId)
     if (data.usageBuckets.length > 0) {
-      localReads.set(id, { at: now, buckets: data.usageBuckets as UsageBucket[], ...(data.rateLimitExtra ? { extra: data.rateLimitExtra } : {}) })
-      if (localReads.size > LOCAL_READS_MAX) localReads.delete(localReads.keys().next().value as string)
+      localReads.set(data.sessionId, { at: now, buckets: data.usageBuckets as UsageBucket[], ...(data.rateLimitExtra ? { extra: data.rateLimitExtra } : {}) })
+      hold(data.sessionId, 'keptRead', forgetKeptRead)
     }
     return data
   }
-  const kept = localReads.get(id)
+  const kept = localReads.get(data.sessionId)
   if (!kept || helperFrameBuckets(data).length === 0) return data
   // Each window of the read keeps the time of its own, else the time of the status that carried the read (usage-labels.ts withWindowTime).
   const timed = kept.buckets.map((b) => withWindowTime(b, kept.at))

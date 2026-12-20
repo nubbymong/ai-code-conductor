@@ -208,6 +208,9 @@
       "heard",
       "helperRuns"
     ],
+    "src/main/session-signals/status.ts": [
+      "localReads"
+    ],
     "src/main/sessions/carried-journals.ts": [
       "JournalCarries.accounts",
       "JournalCarries.ranOn",
@@ -281,6 +284,14 @@
           "<second>IdleMarks",
           "<second>PendingApprovals",
           "<second>OpenCalls"
+        ]
+      }
+    },
+    "keptRead": {
+      "holdIn": "src/main/session-signals/status.ts",
+      "stores": {
+        "src/main/session-signals/status.ts": [
+          "localReads"
         ]
       }
     },

@@ -120,6 +120,10 @@ export const RELEASE_ROWS = [
   /** A turn's pending idle mark goes with the run it was for (P3.10 Q1), with the approval and the open call. Held:
    *  the attention source says so where it sets each (attention-source.ts routeAttentionEvent). */
   { row: 'idleMarks', block: 'cleanup', held: true },
+  /** The windows the status line script last read for a local tab, kept to be drawn under its live figures (PARI42
+   *  D24): they are the run's, an account's, so the next run of the id (a Restart, a Switch account) starts without
+   *  them. Held: the status step says so where it keeps them (session-signals/status.ts withKeptRead). */
+  { row: 'keptRead', block: 'cleanup', held: true },
   /** The launch's registrations (MCP record, canvas roots and markers). */
   {
     row: 'registrations', block: 'cleanup',
