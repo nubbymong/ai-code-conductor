@@ -74,7 +74,7 @@ sentence changed.
   Connection timed out` (a read that timed out after the sign-in), `ssh_dispatch_run_fatal: Connection to X port N:
   Connection timed out` (a key exchange that stalls after the connection is made) and `client_loop: send
   disconnect: Connection timed out`; each is `lost`. Checked old against new over a list of ssh's lines: a text
-  with none of those words says what it said before.
+  with none of those words says what it said before, but for the Permission denied texts above.
 
 The unit test (`machine-reach.test.ts`) pins each of these. The plan allowed only the first to change; the others
 came with reading the state off ssh's own words and keeping one reading, so that a start, a look and a
