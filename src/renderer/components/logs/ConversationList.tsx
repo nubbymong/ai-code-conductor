@@ -199,7 +199,7 @@ function GroupSection({ by, group, label, now, version, openId, onOpen, onRows, 
   const left = rows ? group.count - rows.length : 0
   const body: ReactNode = !open ? null
     : failed ? <LogState words="Could not load" action="Retry" onAction={() => setAgain((n) => n + 1)} />
-    : rows === null ? <div className="lg-edge"><WaitEdge word="Loading" testId="logs-wait" /></div>
+    : rows === null ? <div className="lg-edge lg-edge--wait"><WaitEdge word="Loading" testId="logs-wait" /></div>
     : (
       <>
         <div className={by === 'recent' && group.key === 'live' ? 'lg-tray' : 'lg-rows'}>

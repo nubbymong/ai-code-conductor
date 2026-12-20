@@ -3306,7 +3306,8 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-page .lg-ic { width: 9px; height: 9px; color: var(--text-muted); }
 .lg-page:hover { color: var(--text-primary); background: var(--row-lit); }
 
-.lg-edge .wt-w { padding: 6px 10px 8px; }
+/* The wrapper of a place that waits, which pads its own box: the part is never styled from here. */
+.lg-edge--wait { padding: 6px 10px 8px; }
 /* A jump that could not be read: said at the top of what the reader sees, over the rows, wherever they have scrolled to */
 .lg-jumpfail { position: sticky; top: 0; z-index: 2; background: var(--surface-stage); border-bottom: 1px solid var(--border-subtle); }
 /* Plain: the same lines as text. One line a row; a rule beside each prompt; tool calls and quiet lines are one quiet line each. */
@@ -3326,7 +3327,6 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .lg-pd::before, .lg-pd::after { content: ''; flex: 1; height: 1px; background: var(--border-subtle); }
 .lg-pd[data-kind="resume"] { color: var(--text-secondary); }
 .lg-pd[data-kind="resume"]::before, .lg-pd[data-kind="resume"]::after { background: var(--border-strong); }
-.lg-plain .wt-text { padding: 8px 8px 0; }
 /* the open conversation's head: the view switch (the sidebar's two-way switch), where it ran, the chips with the facts beside them, and the Tools and Files lists */
 .lg-vsw { flex: none; width: auto; height: 24px; margin-right: 4px; }
 .lg-vsw .t-seg[aria-pressed="true"] { color: var(--text-primary); background-color: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--ctl-line), var(--highlight-inset); }

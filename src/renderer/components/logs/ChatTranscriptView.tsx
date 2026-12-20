@@ -696,7 +696,7 @@ export function ChatTranscriptView({
         className={`relative h-full overflow-y-auto overflow-x-hidden ${className ?? ''}`}
       >
         {/* Older: a button; the waiting line stands in the place of a page on its way; "Could not load" and Retry when it failed. */}
-        <div data-sentinel="top" className="lg-edge">
+        <div data-sentinel="top" className={loadingOlder ? 'lg-edge lg-edge--wait' : 'lg-edge'}>
           {loadingOlder ? (
             <WaitEdge word="Loading older" testId="logs-wait" />
           ) : pageError === 'older' ? (
@@ -729,7 +729,7 @@ export function ChatTranscriptView({
           <ChatBlocks blocks={blocks} marks={marks} holds={holds} pressOf={pressOf} onPress={press} />
         )}
 
-        <div data-sentinel="bottom" className="lg-edge">
+        <div data-sentinel="bottom" className={loadingNewer ? 'lg-edge lg-edge--wait' : 'lg-edge'}>
           {loadingNewer ? (
             <WaitEdge word="Loading newer" testId="logs-wait" />
           ) : pageError === 'newer' ? (
