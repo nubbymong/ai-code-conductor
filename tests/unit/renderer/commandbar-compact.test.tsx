@@ -339,6 +339,13 @@ describe('Compact on: the marks that matter stay, in the corners', () => {
     expect(all.hasAttribute('aria-label')).toBe(false)
   })
 
+  it('2.1.3-beta.42 (#819): the hover of a button saved for one side says that side', () => {
+    const base = { id: 'a', label: 'Review all', prompt: 'review', scope: 'global', kind: 'prompt', target: 'claude', broadcast: true } as const
+    expect(drawChip({ ...base, broadcastTo: 'remote' }, near).getAttribute('title')).toBe('Review all · Sends to every open session on another machine, or the ones you pick')
+    expect(drawChip({ ...base, broadcastTo: 'local' }, near).getAttribute('title')).toBe('Review all · Sends to every open session on this computer, or the ones you pick')
+    expect(drawChip({ ...base, broadcastTo: 'nowhere' as never }, near).getAttribute('title')).toBe(`Review all · ${BROADCAST_PILL_LABEL}`)
+  })
+
   it('a button that does not send to every session has no such words in its hover', () => {
     const c = drawChip({ id: 'p', label: 'Lint', prompt: 'npm run lint', scope: 'global', kind: 'shell', target: 'partner' }, near)
     expect(c.getAttribute('title')).not.toContain(BROADCAST_PILL_LABEL)

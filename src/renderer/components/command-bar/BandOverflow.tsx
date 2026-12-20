@@ -146,7 +146,7 @@ export default function BandOverflow({ plan, folded, caps, anchor, onRun, onCont
                     <span className="truncate">{cmd.label}</span>
                     {/* #399: the same pill as on the bar, so a folded broadcast
                         button is not mistaken for a single one. */}
-                    {!reason && isBroadcastButton(cmd) && <BroadcastPill />}
+                    {!reason && isBroadcastButton(cmd) && <BroadcastPill cmd={cmd} />}
                     <span className="ml-auto text-[10.5px] shrink-0" style={{ color: 'var(--text-muted)' }}>
                       {reason ? "can't run here" : [commandHoldsSecret(cmd) ? 'secret' : null, cmd.defaultArgs?.length ? 'args' : null, cmd.pinned ? 'pinned' : null].filter(Boolean).join(' · ')}
                     </span>

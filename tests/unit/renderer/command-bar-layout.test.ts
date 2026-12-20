@@ -150,13 +150,18 @@ describe('chip title = menu header, one string', () => {
     for (const caps of [local, codex, ssh]) expect(chipTitle(fix, caps)).not.toMatch(/claude|codex/i)
     expect(chipTitle(cmd({ id: 'D', label: 'Docs', kind: 'page', pageUrl: 'https://d/' }), local)).toBe('Docs — Page · https://d/ · All configs')
   })
-  it('a broadcast button says Send to all; the same record without the option does not', () => {
+  it('a broadcast button says Broadcast, and its side when it has one; the same record without the option does not', () => {
     const base = { id: 'Review', label: 'Review all', kind: 'prompt', target: 'claude' } as const
     const on = chipTitle(cmd({ ...base, broadcast: true }), local)
-    expect(on).toBe('Review all — Prompt · Agent · All configs · Send to all')
-    expect(chipTitle(cmd({ ...base }), local)).not.toContain('Send to all')
+    expect(on).toBe('Review all — Prompt · Agent · All configs · Broadcast')
+    expect(chipTitle(cmd({ ...base, broadcast: true, broadcastTo: 'remote' }), local)).toBe('Review all — Prompt · Agent · All configs · Broadcast remote')
+    expect(chipTitle(cmd({ ...base, broadcast: true, broadcastTo: 'local' }), local)).toBe('Review all — Prompt · Agent · All configs · Broadcast local')
+    // A side that is not one of ours reads as all.
+    expect(chipTitle(cmd({ ...base, broadcast: true, broadcastTo: 'both' as never }), local)).toBe(on)
+    expect(chipTitle(cmd({ ...base }), local)).not.toContain('Broadcast')
+    expect(chipTitle(cmd({ ...base, broadcastTo: 'remote' }), local)).not.toContain('Broadcast')
     // The option on a record that is not a simple prompt does nothing, so the title says nothing.
-    expect(chipTitle(cmd({ ...base, broadcast: true, defaultArgs: ['--strict'] }), local)).not.toContain('Send to all')
+    expect(chipTitle(cmd({ ...base, broadcast: true, defaultArgs: ['--strict'] }), local)).not.toContain('Broadcast')
   })
   it('pinnedFirst keeps relative order within each half', () => {
     expect(pinnedFirst([cmd({ id: 'a' }), cmd({ id: 'b', pinned: true }), cmd({ id: 'c' }), cmd({ id: 'd', pinned: true })]).map((c) => c.id)).toEqual(['b', 'd', 'a', 'c'])

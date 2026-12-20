@@ -629,3 +629,41 @@ describe('restoreSavedSessions -- main hears at the startup load which tabs an a
     }
   })
 })
+
+// 2.1.3-beta.42 (lane ASKS41, #820): a resumed session answered Not now is a
+// tab that was never started this run. It is saved like any other tab, with
+// its conversation, its account and its place, and says nothing about Not now,
+// so the next app start restores it and asks the account again.
+describe('restoreSavedSessions -- the next start after Not now (#820)', () => {
+  const notNowTab = () => ({
+    id: 'nn', label: 'api-server', workingDirectory: 'C:/work', color: '#89B4FA', identityColorKey: KEY, status: 'idle' as const, createdAt: 1,
+    sessionType: 'local' as const, provider: 'claude' as const,
+    profileId: 'p2', resumeUuid: 'conv-1', resumeCwd: 'C:/work', neverStarted: true, ptyExited: true,
+  })
+
+  it('saves the tab as it is: conversation, account and place kept, no Not now and no not-started field written', () => {
+    useSessionStore.setState({ sessions: [notNowTab()], activeSessionId: 'nn', isRestoring: false })
+    useAccountGateStore.setState({ notNowIds: ['nn'] })
+    const out = buildSessionState().sessions[0] as Record<string, unknown>
+    expect(out).toMatchObject({ id: 'nn', profileId: 'p2', resumeUuid: 'conv-1', resumeCwd: 'C:/work', workingDirectory: 'C:/work', label: 'api-server' })
+    expect(Object.keys(out).filter((k) => /notnow|neverstarted|ptyexited/i.test(k))).toEqual([])
+    expect(JSON.stringify(buildSessionState())).not.toMatch(/not.?now/i)
+  })
+
+  it("the next start restores it and asks again under 'ask': restored, not predetermined, no Not now mark carried over", async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, resumeAccountMode: 'ask' } })
+    useSessionStore.setState({ sessions: [notNowTab()], activeSessionId: 'nn', isRestoring: false })
+    useAccountGateStore.setState({ notNowIds: ['nn'] })
+    const written = structuredClone(buildSessionState())
+    // The app quits: nothing of the gate's memory survives.
+    useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: true })
+    useAccountGateStore.setState({ queue: [], predetermined: [], restored: [], notNowIds: [] })
+    expect(await restoreSavedSessions(written, ref(), deps())).toBe(true)
+    const gate = useAccountGateStore.getState()
+    expect(gate.wasRestored('nn')).toBe(true)
+    expect(gate.isNotNow('nn')).toBe(false)
+    expect(gate.consumePredetermined('nn')).toBe(false)
+    expect(useSessionStore.getState().getSession('nn')).toMatchObject({ profileId: 'p2', resumeUuid: 'conv-1', resumeCwd: 'C:/work', workingDirectory: 'C:/work' })
+    expect(useSessionStore.getState().getSession('nn')!.neverStarted).toBeUndefined()
+  })
+})

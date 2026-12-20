@@ -20,7 +20,7 @@ import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const gateState: any = { queue: [], restored: [], resolveChoice: vi.fn(), cancelChoice: vi.fn() }
+const gateState: any = { queue: [], restored: [], resolveChoice: vi.fn(), cancelChoice: vi.fn(), notNow: vi.fn() }
 const settings = { accountAliases: {}, accountColourOverrides: {}, lastUsedAccountId: undefined }
 
 vi.mock('../../../src/renderer/stores/accountGateStore', () => ({ useAccountGateStore: (sel: any) => sel(gateState) }))

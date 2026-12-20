@@ -175,7 +175,8 @@ instance of it. You can run many sessions from the same config.
   prompt runs in the **Agent**; a terminal-only tab offers **This terminal**
   first). **More** holds its icon, colour, section, **Shows in** (**All
   configs**, **This config only** or **Selected configs**), arguments,
-  secret, **Send to all** (a prompt in All configs with no arguments) and
+  secret, **Broadcast** (a prompt in All configs with no arguments, with a
+  switch beside it for the side it goes to: **All**, **Local** or **Remote**) and
   **Page watch**; closed, its
   line names what it holds beyond the defaults. **Secret** is for a
   Command (on a Prompt or a Page it says *Command only*), names the shell
@@ -198,7 +199,7 @@ instance of it. You can run many sessions from the same config.
   **Selected configs**: a list of your saved configs to tick, the tab's own
   already ticked. The button shows on the bar of each config ticked, its
   secret reaches the shells of those configs and no other, it runs where an
-  **All configs** button runs, and it cannot **Send to all**. One config
+  **All configs** button runs, and it cannot **Broadcast**. One config
   ticked saves it as **This config only** for that config. Deleting a config
   takes it off the button's list; a button left with one config is **This
   config only** for it. Settings, **Custom Commands** says *N configs* for
@@ -631,8 +632,10 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
 - **Announce**, the megaphone at the start of the Global buttons on every
   command bar but Ask Conductor's, sends one message you write to the open
   sessions. Write it in its box (**Shift+Enter** starts a new line; a message
-  holds up to 8,000 characters), press **Enter** or **Send**, and choose where
-  it goes in **Send announcement to**: **All**, or the sessions you pick. Each
+  holds up to 8,000 characters), pick **All**, **Local** (this computer) or
+  **Remote** (another machine) above its buttons, and press **Enter** or
+  **Send**: it goes at once to that side. **Choose sessions** opens
+  **Send announcement to**, on that side, to pick the sessions by hand. Each
   session takes it as it takes a prompt button's text, so a busy one can
   decline it, and the tab you sent from says how many sessions it reached.
   What you write stays in the box, in every tab, until it is sent. With

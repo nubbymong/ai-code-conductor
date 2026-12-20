@@ -292,6 +292,20 @@ describe('button menu actions', () => {
     expect(menus()).toHaveLength(0)
   })
 
+  it('Duplicate of a broadcast button keeps its option and its side (#819), and a button with no side gets none', async () => {
+    const BROADCASTS = { prompt: 'review the diff', scope: 'global', kind: 'prompt', target: 'claude', broadcast: true }
+    COMMANDS = [{ id: 'bl', label: 'Remote only', ...BROADCASTS, broadcastTo: 'remote' }, { id: 'ba', label: 'Everyone', ...BROADCASTS }]
+    await mount()
+    rightClick(chip('bl'))
+    click(byTestId('menu-duplicate'))
+    expect(store.addCommand.mock.calls.at(-1)![0]).toMatchObject({ label: 'Remote only copy', broadcast: true, broadcastTo: 'remote' })
+    rightClick(chip('ba'))
+    click(byTestId('menu-duplicate'))
+    const all = store.addCommand.mock.calls.at(-1)![0] as Rec
+    expect(all).toMatchObject({ label: 'Everyone copy', broadcast: true })
+    expect(all).not.toHaveProperty('broadcastTo')
+  })
+
   it('Pin to bar toggles the pin on that command', async () => {
     await mount()
     rightClick(chip('g1'))

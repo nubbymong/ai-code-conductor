@@ -3491,26 +3491,26 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(m).toContain('A Codex review asked for from such a tab runs on the machine (Linux x86-64 so far), and so does a Claude review asked for from a Codex session there, as Code review between Claude and Codex says.')
   })
 
-  it('the Feature Guide says Send to all sessions from a right-click, and where it is greyed out', () => {
+  it('the Feature Guide says Broadcast from a right-click, and where it is greyed out', () => {
     const k = body('shortcuts')
-    expect(k).toContain('right-click it and choose Send to all sessions: it works for any prompt button with no arguments that is not set to send to every session, a Global one or one that belongs to a single config, and asks in the same way.')
+    expect(k).toContain('right-click it and choose Broadcast: it works for any prompt button with no arguments that is not set to send to every session, a Global one or one that belongs to a single config, and asks in the same way, on All.')
     expect(k).toContain('Where it cannot send, for example for a button with arguments or in Ask Conductor, the item is greyed out, with its reason under it.')
     const tipText = TIPS_LIBRARY.find((x) => x.id === 'tip.command-send-to-all')!.variants.primary
-    expect(tipText.body).toContain('Right-click a **prompt button** that is not set to send to every session and choose **Send to all sessions**')
+    expect(tipText.body).toContain('Right-click a **prompt button** that is not set to send to every session and choose **Broadcast**')
     expect(tipText.body).toContain('the button itself does not change')
   })
 
   // The right-click item is not offered on a button already set to send to
   // every session (layout.ts sendToAllOffer), so no surface says "any".
-  it('no surface says the right-click Send to all sessions works on any prompt button', () => {
+  it('no surface says the right-click Broadcast works on any prompt button', () => {
     const b21 = changelog.find((e) => e.version === '2.1.3-beta.21')!
     const item = b21.changes.find((c) => c.description.includes('choose Send to all sessions'))!.description
     expect(item).toMatch(/^Right-click a prompt button that is not set to send to every session and choose Send to all sessions/)
-    const lines = JSON.stringify(trainingSteps).match(/Right-click a prompt button, then Send to all sessions[^"]*/g) ?? []
+    const lines = JSON.stringify(trainingSteps).match(/Right-click a prompt button, then Broadcast[^"]*/g) ?? []
     expect(lines.length).toBeGreaterThan(0)
     for (const line of lines) expect(line).toContain('the same for any prompt button with no arguments that is not set to send to every session')
     const readme = fs.readFileSync(path.resolve(__dirname, '../../../README.md'), 'utf8')
-    expect(readme).toContain('Right-click a prompt button with no arguments that is not set to send to every session and choose Send to all sessions')
+    expect(readme).toContain('Right-click a prompt button with no arguments that is not set to send to every session and choose Broadcast')
     expect(readme).not.toContain('Right-click any prompt button')
   })
 

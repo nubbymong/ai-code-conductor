@@ -224,6 +224,7 @@ const { default: TerminalView } = await import('../../../src/renderer/components
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useLaunchAckStore, grantLaunchAcknowledgement, consumeLaunchAcknowledgement } = await import('../../../src/renderer/stores/launchAckStore')
 const { useAccountGateStore } = await import('../../../src/renderer/stores/accountGateStore')
+const { NOT_NOW_LINE } = await import('../../../src/renderer/utils/accountGateAnswers')
 const { snapshot, provider, account, work, local } = await import('./accounts-snapshot-harness')
 const { forgetSpawnEnd } = await import('../../../src/renderer/utils/spawnEndNotice')
 const { noteSwitchOrigin, switchOrigin, forgetSwitchOrigin } = await import('../../../src/renderer/utils/switchOrigin')
@@ -299,7 +300,7 @@ beforeEach(() => {
   H.MockTerminal.last = null
   useProviderAccountsStore.setState({ snapshot: snapshot(), loaded: true })
   useLaunchAckStore.setState({ queue: [] })
-  useAccountGateStore.setState({ queue: [], predetermined: [], restored: [] })
+  useAccountGateStore.setState({ queue: [], predetermined: [], restored: [], notNowIds: [] })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -1598,6 +1599,188 @@ describe('the account picker for a Claude session (O9)', () => {
     await settle()
     await answerGate('p2')
     expect(H.lastUsed).toEqual([['s-1', 'p2', { recordMostRecent: true }]])
+  })
+
+  // 2.1.3-beta.42 (lane ASKS41, #820): a resumed session answered Not now
+  // starts NOTHING. The tab stays, not started, with its conversation (the
+  // restore target stays on its record, unspent), its saved account and its
+  // place; it reads Not started as a tab whose start was refused does (the one
+  // function that sets it, settleOwnStart); a Restart asks again.
+  describe('Not now on a resumed session (#820)', () => {
+    const resumed = (over: Record<string, unknown> = {}) => claudeSession({ profileId: 'p2', resumeUuid: 'conv-1', resumeCwd: 'C:/proj', ...over })
+    const notNow = async () => {
+      await act(async () => { useAccountGateStore.getState().notNow() })
+      await settle()
+    }
+    const patchesOf = (key: string) => H.updates.filter((u) => u.id === 's-1' && key in u.patch)
+    const startedNothing = () => {
+      expect(spawn).not.toHaveBeenCalled()
+      expect(H.spawned.has('s-1')).toBe(false)
+      expect(H.persisted).toEqual([])
+      expect(H.lastUsed).toEqual([])
+    }
+
+    it('asks first (the control), then Not now spawns nothing and records no account', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      expect(useAccountGateStore.getState().queue).toHaveLength(1)
+      expect(spawn).not.toHaveBeenCalled()
+      await notNow()
+      startedNothing()
+      expect(useAccountGateStore.getState().queue).toHaveLength(0)
+    })
+
+    it('the tab is Not started the way a refused start leaves it: neverStarted, ended, the line in the terminal, and the header link cleared', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await notNow()
+      expect(patchesOf('neverStarted').some((u) => u.patch.neverStarted === true)).toBe(true)
+      expect(exitedMarks().length).toBe(1)
+      expect(termLines()).toContain(NOT_NOW_LINE)
+      // The tab's own start is not held back for an output that never comes.
+      expect(useTabLinkStore.getState().links['s-1'] ?? null).toBeNull()
+    })
+
+    it('its conversation, account and place are untouched: no write to the restore target, the account or the folder, and no spawn that could spend the target', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await notNow()
+      for (const key of ['resumeUuid', 'resumeCwd', 'profileId', 'workingDirectory', 'customName', 'label', 'configId', 'providerAccountId']) {
+        expect(patchesOf(key), key).toEqual([])
+      }
+      // The only things written are the Not started state.
+      for (const u of H.updates) expect(Object.keys(u.patch).sort().every((k) => ['neverStarted', 'ptyExited'].includes(k)), JSON.stringify(u.patch)).toBe(true)
+    })
+
+    it('the restored mark stays (a lasting fact of the session), and no predetermined mark is left, so a start asks again', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await notNow()
+      expect(useAccountGateStore.getState().wasRestored('s-1')).toBe(true)
+      expect(useAccountGateStore.getState().predetermined).toEqual([])
+      expect(useAccountGateStore.getState().isNotNow('s-1')).toBe(true)
+    })
+
+    it('a Restart asks the account again, and Launch then starts it on the conversation the tab kept', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await notNow()
+      startedNothing()
+      // What a Restart does: the mark off, no predetermined account, a new view.
+      useAccountGateStore.getState().clearNotNow('s-1')
+      await restartTo(resumed({ neverStarted: true, ptyExited: true, createdAt: 2 }), 'again')
+      expect(useAccountGateStore.getState().queue).toHaveLength(1)
+      expect(useAccountGateStore.getState().queue[0].currentProfileId).toBe('p2')
+      expect(spawn).not.toHaveBeenCalled()
+      await answerGate('p2')
+      expect(spawn).toHaveBeenCalledTimes(1)
+      expect(spawn.mock.calls[0][1].resume).toEqual({ uuid: 'conv-1', cwd: 'C:/proj' })
+    })
+
+    it('Not now twice: the second answer is the same, nothing starts and the target is still on the record', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await notNow()
+      useAccountGateStore.getState().clearNotNow('s-1')
+      await restartTo(resumed({ neverStarted: true, ptyExited: true, createdAt: 2 }), 'again')
+      await notNow()
+      startedNothing()
+      expect(patchesOf('resumeUuid')).toEqual([])
+    })
+
+    it('a view re-keyed after Not now (a partner-terminal restart, not a Restart of the session) starts nothing and asks nothing', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await notNow()
+      H.updates.length = 0
+      await restartTo(resumed({ neverStarted: true, ptyExited: true, createdAt: 2 }), 'rekeyed')
+      expect(useAccountGateStore.getState().queue).toHaveLength(0)
+      startedNothing()
+      expect(termLines()).toContain(NOT_NOW_LINE)
+    })
+
+    it('a view torn down while the dialog was open: the remounted view asks nothing by itself, and Not now then starts nothing', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      expect(useAccountGateStore.getState().queue).toHaveLength(1)
+      // The tab's view is mounted again with the dialog still up.
+      await restartTo(resumed({ createdAt: 2 }), 'remounted')
+      expect(useAccountGateStore.getState().queue).toHaveLength(1)
+      expect(spawn).not.toHaveBeenCalled()
+      await notNow()
+      startedNothing()
+      expect(useAccountGateStore.getState().queue).toHaveLength(0)
+      expect(patchesOf('neverStarted').some((u) => u.patch.neverStarted === true)).toBe(true)
+      expect(termLines()).toContain(NOT_NOW_LINE)
+    })
+
+    it('Not now answered while NO view is mounted: the view that mounts next starts nothing and asks nothing', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      act(() => { root.render(null) })
+      await settle()
+      await notNow()
+      expect(useAccountGateStore.getState().isNotNow('s-1')).toBe(true)
+      H.MockTerminal.last = null
+      mount(resumed({ createdAt: 2 }), 'next')
+      await settle()
+      expect(useAccountGateStore.getState().queue).toHaveLength(0)
+      startedNothing()
+      expect(termLines()).toContain(NOT_NOW_LINE)
+    })
+
+    it('the account answered is unchanged by all of this: Launch spawns once with the account, and the resume target', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await answerGate('p2')
+      expect(spawn).toHaveBeenCalledTimes(1)
+      expect(spawn.mock.calls[0][1].resume).toEqual({ uuid: 'conv-1', cwd: 'C:/proj' })
+      expect(useAccountGateStore.getState().isNotNow('s-1')).toBe(false)
+    })
+
+    // Review finding 2: nothing in the dialog cancels a resumed session any
+    // more, but the one answer that closes a tab must never close or start a
+    // session the user chose to restore, whoever sends it. Red on e00b4b826,
+    // where a cancelled restored session was started on its saved account.
+    it('a RESTORED session whose gate is cancelled, by any caller, starts nothing and is never closed: it ends as Not now does', async () => {
+      const removeSession = vi.fn()
+      const before = H.sessionState.removeSession
+      H.sessionState.removeSession = removeSession
+      try {
+        useAccountGateStore.setState({ restored: ['s-1'] })
+        mount(resumed())
+        await settle()
+        await act(async () => { useAccountGateStore.getState().cancelChoice() })
+        await settle()
+        startedNothing()
+        expect(removeSession).not.toHaveBeenCalled()
+        expect(useAccountGateStore.getState().isNotNow('s-1')).toBe(true)
+        expect(patchesOf('neverStarted').some((u) => u.patch.neverStarted === true)).toBe(true)
+        expect(termLines()).toContain(NOT_NOW_LINE)
+        expect(useAccountGateStore.getState().queue).toHaveLength(0)
+      } finally {
+        H.sessionState.removeSession = before
+      }
+    })
+
+    it('a new session answered Cancel is not marked Not now (its tab is closed, as before)', async () => {
+      mount(claudeSession({ profileId: 'p2' }))
+      await settle()
+      await act(async () => { useAccountGateStore.getState().cancelChoice() })
+      await settle()
+      expect(useAccountGateStore.getState().isNotNow('s-1')).toBe(false)
+      expect(spawn).not.toHaveBeenCalled()
+    })
   })
 })
 

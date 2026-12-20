@@ -305,7 +305,7 @@ describe('#399, #413: a broadcast press asks, and All goes through the same prom
     await act(async () => { buttonNamed('Review all')!.click(); await new Promise((r) => setTimeout(r, 0)) })
     // #413: the press asks first; nothing is sent until the chooser is answered.
     expect(submitPrompt).not.toHaveBeenCalled()
-    await act(async () => { container.querySelector<HTMLElement>('[data-testid="broadcast-chooser-all"]')!.click(); await new Promise((r) => setTimeout(r, 0)) })
+    await act(async () => { container.querySelector<HTMLElement>('[data-testid="broadcast-chooser-send"]')!.click(); await new Promise((r) => setTimeout(r, 0)) })
     expect(submitPrompt.mock.calls.map((c) => (c as unknown[])[0])).toEqual([
       { sessionId: 's-1', text: 'review the open diff' },
       { sessionId: 'cx', text: 'review the open diff' },

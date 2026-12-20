@@ -2841,6 +2841,13 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .cb-seg:hover:not(:disabled), .cb-seg[aria-checked="true"] { color: var(--text-primary); }
 .cb-seg[aria-checked="true"] svg { color: var(--accent); }
 .cb-seg:disabled { opacity: .45; cursor: not-allowed; }
+/* The broadcast switches (2.1.3-beta.42, #819): the chooser's (.bc-side) and the button dialog's row (.cb-kind--row, KindSwitch
+   compact). The app's 60% accent ring is 2.0:1 against the track in the light theme, under the 3:1 a focus mark needs, so
+   their segments take the full accent as an inset ring, 3.3:1 or more on the track and on the lit segment in both themes. */
+.cb-kind--row { width: 168px; height: 22px; border-radius: 7px; }
+.cb-kind--row::before { border-radius: 4px; }
+.cb-kind--row .cb-seg { font-size: 11px; line-height: 14px; border-radius: 4px; }
+.bc-side .cb-seg:focus-visible, .cb-kind--row .cb-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; box-shadow: none; }
 .cb-dlg .nd-row-s { display: inline-flex; align-items: center; gap: 6px; }
 .cb-dlg .nd-row[data-folded] { height: 0; margin-top: -2px; padding-top: 0; padding-bottom: 0; overflow: hidden; opacity: 0; visibility: hidden; transition: height var(--m) var(--m-ease), margin var(--m) var(--m-ease), opacity var(--m) var(--m-ease), visibility 0s linear var(--m); }
 .cb-dlg .nd-row { transition: background-color var(--m) var(--m-ease), height var(--m) var(--m-ease), margin var(--m) var(--m-ease), opacity var(--m) var(--m-ease); }

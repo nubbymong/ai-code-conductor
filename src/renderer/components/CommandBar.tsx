@@ -52,7 +52,7 @@ import { writeSessionInput, dropTmuxCopyModeBelief } from './terminal/tmuxWheelS
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
-import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, type BroadcastTally } from '../lib/commandBroadcast'
+import { BROADCAST_SIDES, broadcastTargets, broadcastTargetsOn, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, savedBroadcastSide, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, type BroadcastSide, type BroadcastTally } from '../lib/commandBroadcast'
 import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentTo, sentWithout } from '../lib/tab-toast-words'
 import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
@@ -61,7 +61,7 @@ import { homeFolder } from '../utils/homeFolder'
 import { hasSpawned } from '../ptyTracker'
 import { isStartAwaited } from '../stores/tabLinkStore'
 import { tabRunStamp } from './TabToast'
-import BroadcastChooser from './command-bar/BroadcastChooser'
+import BroadcastChooser, { type BroadcastAnswer } from './command-bar/BroadcastChooser'
 
 // User-picked section colours are Mocha pastels tuned for dark surfaces;
 // rendered as bare text on the light theme they wash out. Darken them toward
@@ -235,12 +235,14 @@ type ConfirmState =
   | { kind: 'section-band'; sectionId: string; band: CommandBand }
   /** #413: every broadcast press asks, All or the sessions picked.
    *  `listed`: the sessions a broadcast reached when it asked, in tab order.
+   *  `side`: the side the chooser's switch opens on (#819): the button's
+   *  saved side, All for a one-off or a button with none.
    *  `press`: this press's number, the chooser's key, so each press starts
    *  from the default (design point 2: a button keeps no pick). */
-  | { kind: 'broadcast'; commandId: string; listed: string[]; press: number }
+  | { kind: 'broadcast'; commandId: string; listed: string[]; press: number; side: BroadcastSide }
   /** Announce's chooser, "Send announcement to". The text
    *  is the app's one draft (commandBarStore), read again at the answer. */
-  | { kind: 'announce'; listed: string[]; press: number }
+  | { kind: 'announce'; listed: string[]; press: number; side: BroadcastSide }
 
 export default function CommandBar({ sessionId, configId, sessionType = 'local', partnerEnabled, isPartnerActive, onTogglePartner, partnerSessionId, partnerInView, openPartners, onShowPartner, parentSessionId, mainPaneIsShell = false, configCount }: Props) {
   const webviewKey = parentSessionId ?? sessionId
@@ -293,6 +295,11 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // empty draft.
   const announceDraft = useCommandBarStore((s) => s.announceDraft) ?? ''
   const setAnnounceDraft = useCommandBarStore((s) => s.setAnnounceDraft)
+  // 2.1.3-beta.42 (#819): the side Announce's switch is on. A store mocked
+  // without it reads as All; anything but a side we know reads as All too.
+  const announceSideStored = useCommandBarStore((s) => s.announceSide)
+  const announceSide: BroadcastSide = BROADCAST_SIDES.includes(announceSideStored as BroadcastSide) ? announceSideStored : 'all'
+  const setAnnounceSide = useCommandBarStore((s) => s.setAnnounceSide)
   const [announceAt, setAnnounceAt] = useState<DOMRect | null>(null)
   // "Type it only" (Settings > Custom Commands > Prompt buttons): main reads
   // it at each send, so Announce types without sending too, and says so.
@@ -840,7 +847,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
 
   /**
    * Whether this button's prompt can go to all sessions
-   * ONCE, from its right-click menu's "Send to all sessions…": canBroadcast
+   * ONCE, from its right-click menu's "Broadcast…": canBroadcast
    * with broadcastBlocker's Global line left out (oneOffBroadcastBlocker), so
    * a Session prompt can too. The menu's enabled state (layout.ts
    * sendToAllOffer) must stay in step with this rule; the menu also hides the
@@ -886,7 +893,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    *  are read from the session store at the press, so the bar does not redraw
    *  on every session change to keep a list nobody is looking at. With no
    *  session to send to, the tab says so and nothing asks. `once`: asked
-   *  from the right-click menu's "Send to all sessions…" (#450), so the
+   *  from the right-click menu's "Broadcast…" (#450), so the
    *  answer is read again by that route's own rule. */
   const askedBroadcast = useRef<{ id: string; once: boolean } | null>(null)
   const broadcastPresses = useRef(0)
@@ -898,28 +905,47 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     }
     askedBroadcast.current = { id: cmd.id, once }
     broadcastPresses.current += 1
-    setConfirm({ kind: 'broadcast', commandId: cmd.id, listed, press: broadcastPresses.current })
+    // #819: it opens on the button's saved side (a one-off, and a button that
+    // does not broadcast, on All). The chooser changes the side for this press
+    // only: nothing here writes the button.
+    setConfirm({ kind: 'broadcast', commandId: cmd.id, listed, press: broadcastPresses.current, side: once ? 'all' : savedBroadcastSide(cmd) })
   }
-  const answerBroadcast = (picked: readonly string[] | null) => {
+  const answerBroadcast = (answer: BroadcastAnswer | null) => {
     const asked = askedBroadcast.current
     askedBroadcast.current = null
     setConfirm(null)
-    if (!picked || !asked) return
+    if (!answer || !asked) return
     // Read again: the button may have been edited while the chooser was up,
-    // and a picked session may have ended (it gets nothing). A one-off from
-    // the menu is read by the one-off rule, so a Session prompt still goes.
+    // and a picked session may have ended or changed side (it gets nothing:
+    // the side is read again with the ids). A one-off from the menu is read by
+    // the one-off rule, so a Session prompt still goes.
     const cmd = commands.find((c) => c.id === asked.id)
-    if (cmd && (asked.once ? canBroadcastOnce(cmd) : canBroadcast(cmd))) broadcastCommand(cmd, liveBroadcastPick(useSessionStore.getState().sessions, picked))
+    if (cmd && (asked.once ? canBroadcastOnce(cmd) : canBroadcast(cmd))) broadcastCommand(cmd, liveBroadcastPick(useSessionStore.getState().sessions, answer.ids, answer.side))
   }
 
   /**
    * 2.1.3-beta.31, changes 3 and 4: Announce's Send. The
    * gate is "is there an open agent session" (broadcastTargets), not "is this
    * tab an agent", so a terminal-only tab can announce too. With none, the tab
-   * says so, nothing asks and the draft stays; else the chooser asks, All or
-   * the sessions picked, titled "Send announcement to".
+   * says so, nothing asks and the draft stays.
+   *
+   * 2.1.3-beta.42 (#819): the box says where it goes (its switch: All, Local
+   * or Remote), so Send sends at once to the sessions of that side, read at
+   * the press (broadcastTargetsOn); the chooser no longer follows it. A side
+   * with none open sends nothing and never widens to All: the tab says so and
+   * the draft stays. Choose sessions (askAnnounce) opens the chooser's list
+   * for that side, titled "Send announcement to".
    */
   const announcePresses = useRef(0)
+  const sendAnnounce = (text: string) => {
+    setAnnounceAt(null)
+    const targets = broadcastTargetsOn(useSessionStore.getState().sessions, announceSide)
+    if (targets.length === 0) {
+      sayBroadcast(tallyBroadcast([]), '', true)
+      return
+    }
+    deliverAnnouncement(text, targets)
+  }
   const askAnnounce = () => {
     const listed = broadcastTargets(useSessionStore.getState().sessions)
     setAnnounceAt(null)
@@ -928,7 +954,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       return
     }
     announcePresses.current += 1
-    setConfirm({ kind: 'announce', listed, press: announcePresses.current })
+    setConfirm({ kind: 'announce', listed, press: announcePresses.current, side: announceSide })
   }
   /** The chooser's answer. Cancel (or Escape) goes back to the compose box,
    *  the text kept. A pick sends the draft to each session it still reaches,
@@ -936,21 +962,28 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    *  agent's submit rule and "Type it only" hold), clears the draft, and shows
    *  one note with the count on this tab. */
   const announceAnchor = useRef<DOMRect | null>(null)
-  const answerAnnounce = (picked: readonly string[] | null) => {
+  const answerAnnounce = (answer: BroadcastAnswer | null) => {
     setConfirm(null)
-    if (!picked) {
+    if (!answer) {
       if (announceAnchor.current) setAnnounceAt(announceAnchor.current)
       return
     }
     const text = announcementText(announceDraft)
     if (text === null) return
-    const targets = liveBroadcastPick(useSessionStore.getState().sessions, picked)
+    const targets = liveBroadcastPick(useSessionStore.getState().sessions, answer.ids, answer.side)
     if (targets.length === 0) {
       // Every session picked ended while the chooser was up: nothing went, so
       // the draft stays.
       sayBroadcast(tallyBroadcast([]), '', true)
       return
     }
+    deliverAnnouncement(text, targets)
+  }
+  /** One announcement to these sessions (already read at the press), by the
+   *  one path Send and the chooser share: the draft goes, the usage is counted,
+   *  each session takes it through its own prompt path, the tab says how many,
+   *  and the keyboard goes back to the pane this tab shows. */
+  const deliverAnnouncement = (text: string, targets: string[]) => {
     setAnnounceDraft?.('')
     // The broadcast feature's own id: an announcement is a send to many
     // sessions (a dedicated id needs its tips-store entry first).
@@ -1226,7 +1259,14 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             <AnnounceButton
               open={announceAt !== null}
               typeOnly={typeOnly}
-              onPress={(rect) => { announceAnchor.current = rect; setAnnounceAt((at) => (at ? null : rect)) }}
+              onPress={(rect) => {
+                announceAnchor.current = rect
+                // 2.1.3-beta.42 (#819): a box that opens with nothing written
+                // starts on All; one that opens on a draft kept stays where it
+                // was left.
+                if (announceAt === null && announcementText(announceDraft) === null) setAnnounceSide?.('all')
+                setAnnounceAt((at) => (at ? null : rect))
+              }}
               onKeyDown={announceKeyDown}
               compact={compact}
             />
@@ -1719,8 +1759,11 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           rect={announceAt}
           draft={announceDraft}
           typeOnly={typeOnly}
+          side={announceSide}
+          onSide={(side) => setAnnounceSide?.(side)}
           onDraft={(text) => setAnnounceDraft?.(text)}
-          onSend={askAnnounce}
+          onSend={sendAnnounce}
+          onChoose={askAnnounce}
           onClose={() => setAnnounceAt(null)}
         />
       )}
@@ -1802,6 +1845,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           label={confirmCmd.label}
           listed={confirm.listed}
           pressedId={sessionId}
+          side={confirm.side}
           onAnswer={answerBroadcast}
         />
       )}
@@ -1812,6 +1856,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           title="Send announcement to"
           listed={confirm.listed}
           pressedId={sessionId}
+          side={confirm.side}
+          startChoosing
           onAnswer={answerAnnounce}
         />
       )}

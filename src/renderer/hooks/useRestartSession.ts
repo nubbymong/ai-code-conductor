@@ -166,7 +166,20 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
   }
   // Restart (and switch, which routes through here) already determines the
   // account -- the re-spawn must NOT pop the pre-spawn account gate.
-  useAccountGateStore.getState().markPredetermined(session.id)
+  //
+  // 2.1.3-beta.42 (#820): except a resumed session answered Not now. Nothing
+  // chose its account then, so a plain Restart (its Start) leaves the account
+  // for the dialog to ask again; a Restart that names the account itself (a
+  // Switch account passes its profileId) has chosen it, and does not ask. The
+  // first Restart takes the mark off, so until the view it mounts has reached
+  // its decision the store holds the wait (askAgain): a second Restart, from
+  // any of the many things that restart a tab, still asks, and never reads the
+  // missing mark as an account already chosen (review finding 7).
+  const gate = useAccountGateStore.getState()
+  const answeredNotNow = gate.isNotNow(session.id) || gate.isAskAgain(session.id)
+  gate.clearNotNow(session.id)
+  if (answeredNotNow && !(overrides !== undefined && 'profileId' in overrides)) gate.armAskAgain(session.id)
+  else gate.markPredetermined(session.id)
   // Force re-mount with clean metadata: of the session's own view alone
   // while its partner runs on.
   remountSession(session, 'idle', overrides, options?.keepPartner ? { ownViewOnly: true } : undefined)
@@ -216,7 +229,9 @@ export function useRestartSession(
     if (session.sessionType === 'local' && !session.shellOnly) {
       markSessionForResumePicker(session.id)
     }
-    // Recover preserves the current account -- skip the pre-spawn gate.
+    // Recover preserves the current account -- skip the pre-spawn gate. A tab
+    // answered Not now (#820) is started by it, so the mark goes.
+    useAccountGateStore.getState().clearNotNow(session.id)
     useAccountGateStore.getState().markPredetermined(session.id)
     forceRemount('idle')
   }, [session, forceRemount])
