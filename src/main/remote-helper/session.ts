@@ -3407,9 +3407,10 @@ export class RemoteDriver implements HelperPtyDriver {
       this.reach.linked(this.hostDid)
       return conn
     } catch (err) {
-      // 2.1.3-beta.42 (PR 3): a start that only attaches (it waited for its machine), whose first attach finds the machine gone
-      // again, goes back to the owner of the tries: nothing falls back, nothing starts.
-      if (this.attachOnly && !this.closed && this.waitsOnOwner && classifyAttach(err, true).kind === 'machine') return this.waitOnOwner(record, hooks)
+      // 2.1.3-beta.42 (PR 3): a start that only attaches (it waited for its machine) or that adopted the session its machine keeps
+      // for the tab (a restored tab whose hold found it), whose first attach finds the machine gone again, goes back to the owner
+      // of the tries: nothing falls back, nothing starts.
+      if ((this.attachOnly || this.adopted) && !this.closed && this.waitsOnOwner && classifyAttach(err, true).kind === 'machine') return this.waitOnOwner(record, hooks)
       if (err instanceof GoneError) this.keptGone = true
       this.why = (err as Error).message
       throw err
