@@ -114,10 +114,13 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
-import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, sayRetryGaveUp, type HelperPtyDriver } from '../session-helper/helper-pty'
+import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, sayRetryGaveUp, type ConnectHooks, type HelperPtyDriver } from '../session-helper/helper-pty'
 import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, holdReasonLine, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
+import { isFinalReach, type ReachState } from '../../shared/machine-reach'
+import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
+import { createReach, systemAddresses, systemReachClock, type Reach, type ReachFailure, type ReachWaiter } from './reach'
 import { launchFolderProblem, remoteFolderProblem } from '../../shared/remote-names'
 import { windowsShellName } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers/ids'
@@ -125,7 +128,7 @@ import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperComman
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
 import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
 import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
-import { scriptHostOf, untilEnded } from './kept'
+import { listKept, scriptHostOf, untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
 import { sessionFilesInput } from './session-files'
 import { readHostForStart } from './host-reads'
@@ -1935,7 +1938,8 @@ export const STANDIN_READ_MS = 10_000
  *  A final answer of the bridge or the holder (no holder runs for the tab, its launcher refuses) is an answer, hence the
  *  default; a refusal built from a read that never reached the machine (refuseForAccount) is not, and says so. */
 class FinalError extends Error {
-  constructor(why: string, readonly answered: boolean = true) {
+  /** `reach` (2.1.3-beta.42): how far ssh got, when ssh itself stopped (a refused sign-in, a host key, its own configuration). */
+  constructor(why: string, readonly answered: boolean = true, readonly reach?: ReachState) {
     super(why)
   }
 }
@@ -1993,6 +1997,33 @@ export interface RemoteTabAccount {
 /** The bridge found no holder for the session (exit 3): it is gone. */
 class GoneError extends FinalError {}
 
+/**
+ * 2.1.3-beta.42: what an attach of a tab's own that failed says of its machine, for the owner of the tries (reach.ts): no
+ * holder runs for it (gone), ssh itself stopped (final: a refused sign-in, a host key, its own configuration), ssh did not
+ * reach the machine or lost it (machine: how far it got), the launcher or the helper there refused (helper), or the machine
+ * answered and the attach failed on another count (attach).
+ */
+function classifyAttach(err: unknown): ReachFailure {
+  if (err instanceof GoneError) return { kind: 'gone' }
+  const how = (err as { reach?: ReachState } | null)?.reach
+  if (how !== undefined) return isFinalReach(how) ? { kind: 'final', how } : { kind: 'machine', how }
+  if (err instanceof FinalError) return { kind: 'helper' }
+  return { kind: 'attach' }
+}
+
+/** The owner a tab makes for itself when it was given none: the app's clock and addresses, a look of its own over its runner. */
+function ownReach(o: RemoteSessionOptions): Reach {
+  const host = o.machine
+  return createReach({
+    clock: systemReachClock(),
+    look: async (_did, signal) => ({ listing: await listKept({ runner: o.runner, installId: o.installId, log: o.log }, host, signal) }),
+    addresses: systemAddresses,
+    label: (did) => `${host.did === did ? host.host : did}`,
+    givenUp: (did) => noteLinkGivenUp(did),
+    log: o.log,
+  })
+}
+
 /** What a start of a tab's session found: a holder it started (`attach`
  *  false: its launch follows), or one that runs until it is ended, kept for
  *  this tab's session (`attach` true: attached to, nothing launched). */
@@ -2031,6 +2062,11 @@ export interface RemoteSessionOptions {
   signals?: RemoteSignalDeps
   /** The back-off for a dropped link; tests shorten it. */
   reconnectDelaysMs?: readonly number[]
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 2): the one owner of trying a machine again (reach.ts), the app's own (index.ts). A tab
+   * whose session its machine keeps waits on it when its link drops; none: this tab's driver makes an owner of its own.
+   */
+  reach?: Reach
   sleep?: (ms: number) => Promise<void>
   /** The holder's kind (2.1.3-beta.19 section 1.2): `away` (a plain SSH
    *  tab's; the default) or `until-ended` (an SSH Persistent tab's). */
@@ -2166,8 +2202,18 @@ export function bundledConsoleUnusable(err: unknown, conn: Pick<HolderConnection
 
 /** HelperPty's driver for a remote tab: every step is an exec over ssh. */
 export class RemoteDriver implements HelperPtyDriver {
-  /** Set once the tab is closed: no new try starts. */
-  closed = false
+  /** Set once the tab is closed: no new try starts, and a wait on the owner of the tries ends. */
+  private closedFlag = false
+  get closed(): boolean { return this.closedFlag }
+  set closed(v: boolean) {
+    this.closedFlag = v
+    if (v) this.reach.leave(this.o.appPtyId)
+  }
+  /** 2.1.3-beta.42: the owner of the tries this tab waits on (reach.ts), the machine it waits for, and when its link last held. */
+  private readonly reach: Reach
+  private readonly hostDid: string
+  private linkAt = 0
+  private lastTryError: Error | undefined
   /** The bridge exec's ssh process now (for the host line and the e2e job). */
   linkPid: number | undefined
   /** The anchored hold's exec, open from the hold until the
@@ -2301,6 +2347,18 @@ export class RemoteDriver implements HelperPtyDriver {
     this.untilEnded = o.kind === 'until-ended'
     // A session kept until it is ended outlives every connection; an anchored one ends with its exec.
     if (o.anchored && o.kind === 'until-ended') throw new Error('a holder kept until it is ended is never anchored')
+    // The machine a tab's link is to is the HOST's, a container tab's too (`o.machine` is replaced when its container opens).
+    this.hostDid = o.machine.did
+    this.reach = o.reach ?? ownReach(o)
+  }
+
+  /**
+   * 2.1.3-beta.42: a tab whose session its machine keeps (until it is ended): the tries after its link drops are the
+   * owner's (reach.ts), and the tab stays until its machine answers. Not a partner terminal, a container tab or a
+   * step, which the machine's list never settles.
+   */
+  get waitsOnOwner(): boolean {
+    return this.untilEnded && !this.o.container && this.o.asStep !== true && !isPartnerPtyId(this.o.appPtyId)
   }
 
   /**
@@ -3172,13 +3230,15 @@ export class RemoteDriver implements HelperPtyDriver {
     return { ok: true }
   }
 
-  async connect(record: HolderRecord): Promise<HolderConnection> {
+  async connect(record: HolderRecord, hooks?: ConnectHooks): Promise<HolderConnection> {
     // A kept session let go of (its link stayed down, or no holder was found
     // for it) is ended only by End, over a link of its own (endKept): no link
     // is tried here for the end the tab's give-up sends, which wrapRequests
     // would refuse; it used to go through every try again.
     if (this.keptLost && this.untilEnded && !this.endAsked) throw new FinalError('a session kept until it is ended was let go of: only End ends it')
     const again = this.connected.has(record.nonce)
+    // 2.1.3-beta.42: a tab whose session its machine keeps waits on the owner of the tries for as long as it takes.
+    if (again && !this.closed && this.waitsOnOwner) return this.waitOnOwner(record, hooks)
     // A closed tab gets one try (its end, term.end); only a tab still open
     // waits out a dropped link.
     const delays = again && !this.closed ? [0, ...(this.o.reconnectDelaysMs ?? RECONNECT_DELAYS_MS)] : [0]
@@ -3189,6 +3249,7 @@ export class RemoteDriver implements HelperPtyDriver {
       try {
         const conn = await this.connectOnce(record, true, true)
         this.connected.add(record.nonce)
+        this.linkAt = this.reach.now()
         return conn
       } catch (err) {
         last = err as Error
@@ -3209,6 +3270,44 @@ export class RemoteDriver implements HelperPtyDriver {
     // nor a first link that was never made.
     if (again && !this.closed && !(last instanceof FinalError)) noteLinkGivenUp(this.o.machine.did)
     throw last
+  }
+
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 2): the wait of a tab whose link dropped, on the one owner of the tries (reach.ts). The
+   * owner looks at the machine, then attaches this tab by its own attempt once its session is listed there; a program is
+   * never started from here (connectOnce attaches to the holder this tab already has).
+   */
+  private async waitOnOwner(record: HolderRecord, hooks?: ConnectHooks): Promise<HolderConnection> {
+    const w: ReachWaiter<HolderConnection> = {
+      id: this.o.appPtyId,
+      did: this.hostDid,
+      kept: true,
+      sid: record.session,
+      launchedAt: () => this.linkAt,
+      attempt: async () => {
+        try {
+          const conn = await this.connectOnce(record, true, true)
+          this.connected.add(record.nonce)
+          this.linkAt = this.reach.now()
+          return conn
+        } catch (err) {
+          this.lastTryError = err as Error
+          throw err
+        }
+      },
+      classify: (err) => classifyAttach(err),
+      gone: () => new GoneError(`no holder runs for this tab on ${this.o.machine.host} any more`),
+      final: (how, cause) => (cause instanceof FinalError ? cause : new FinalError(cause instanceof Error ? cause.message : `it stopped the tries (${how})`, false, how)),
+      ...(hooks?.slowed ? { slowed: hooks.slowed } : {}),
+      discard: (c) => c.close(),
+    }
+    try {
+      return await this.reach.wait(w, hooks?.overBudget === true ? { overBudget: true } : {})
+    } catch (err) {
+      if (err instanceof GoneError) this.keptGone = true
+      this.why = (err as Error).message
+      throw err
+    }
   }
 
   /**
@@ -3309,7 +3408,7 @@ export class RemoteDriver implements HelperPtyDriver {
       if (typeof e.refused === 'string') throw new FinalError(launcherRefusedText(this.o.machine.host, refusalText(e.refused)))
       // What ssh itself ends on this computer (a bad line in its configuration, a sign-in refused or cancelled, a host key
       // that does not match) is final and is no answer of the machine's: a reconnect it stops reads gaveup, as a launch does.
-      throw e.final ? new FinalError(e.message, e.sshStop !== true) : e
+      throw e.final ? new FinalError(e.message, e.sshStop !== true, (e as { reach?: ReachState }).reach) : e
     }
     this.linkPid = opened.pid
     const asks = tabs ? this.signals?.asks : undefined
@@ -3566,6 +3665,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
       ...(step.ownFiles ? { ownFiles: step.ownFiles } : {}),
       programName: 'its post-connect command',
       ...(o.reconnectDelaysMs ? { reconnectDelaysMs: o.reconnectDelaysMs } : {}),
+      ...(o.reach ? { reach: o.reach } : {}),
       ...(o.sleep ? { sleep: o.sleep } : {}),
       kind: 'away',
       ...(step.anchored ? { anchored: true } : {}),
@@ -3630,7 +3730,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
         if (this.untilEnded && !this.driver.endAsked) {
           this.data.fire(this.driver.keptGone
             ? `\r\n[This tab's session on ${this.o.machine.host} is over: no session helper holds it there any more (it ended there, or the machine restarted). Restart starts a new session and resumes the conversation.]\r\n`
-            : `\r\n[This tab is no longer attached to its session on ${this.o.machine.host} (the link stayed down, or another tab took it). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]\r\n`)
+            : `\r\n[This tab is no longer attached to its session on ${this.o.machine.host} (another tab took it, or its sign-in or session helper there refused it). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]\r\n`)
         }
       }
       this.exited = true

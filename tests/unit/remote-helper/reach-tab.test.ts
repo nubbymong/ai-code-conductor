@@ -24,7 +24,7 @@ import type { HookEventFrame } from '../../../src/main/session-helper/protocol'
 import { REACH_SCHEDULE } from '../../../src/main/remote-helper/reach'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result } from './fake-ssh'
-import { FakeClock, testReach } from './reach-fixtures'
+import { FakeClock, testReach, tickOwner } from './reach-fixtures'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -116,21 +116,7 @@ async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> 
   }
 }
 
-/**
- * Fake time passes up to the owner's next timer, again and again, for `ms`; after each the fake ssh's own I/O (real, a few
- * milliseconds) settles, so what a try does has been done before the next one is due.
- */
-async function tick(clock: FakeClock, ms: number, _step = 0): Promise<void> {
-  const end = clock.t + ms
-  for (let guard = 0; guard < 10_000; guard++) {
-    const next = clock.nextOwnerAt()
-    if (next === null || next > end) break
-    await clock.advance(Math.max(0, next - clock.t))
-    await new Promise((r) => setTimeout(r, 40))
-  }
-  await clock.advance(Math.max(0, end - clock.t))
-  await new Promise((r) => setTimeout(r, 40))
-}
+async function tick(clock: FakeClock, ms: number, _step = 0): Promise<void> { await tickOwner(clock, ms) }
 
 const launches = (h: FakeHolder) => h.requests.filter((r) => r.t === 'term.launch').length
 const count = (w: ReturnType<typeof world>, script: string) => w.ssh.calls.filter((c) => c.script === script).length

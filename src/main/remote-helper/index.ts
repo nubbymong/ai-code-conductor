@@ -87,6 +87,9 @@ import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentence
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
+import { createReach, systemAddresses, systemReachClock, type Reach } from './reach'
+import { getActiveSessionId } from '../active-session'
+import { noteLinkGivenUp } from '../helper-health'
 import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate } from './helper-update'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
@@ -193,6 +196,33 @@ function retryPressOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   deps = d
   endsAsked.clear()
+  reach?.stop()
+  reach = d ? remoteReach(d) : null
+}
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 2): the ONE owner of trying a machine again for every tab of this app (reach.ts). A look
+ * is the helper's list mode over the plugged-in runner; the machine's list is told (machineSessions), once for each look
+ * that was not aborted. The tab in front settles first.
+ */
+let reach: Reach | null = null
+
+/** The owner of the tries the app's tabs wait on (none before the deps are plugged in: a tab then makes its own). */
+export function remoteReach(d: RemoteHelperDeps): Reach {
+  return createReach({
+    clock: systemReachClock(),
+    look: async (did, signal) => {
+      const m = d.machines.get(did)
+      if (!m) return null
+      const listing = await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m, signal)
+      return { listing, ...(signal.aborted ? {} : { view: machineSessions(did, listing) }) }
+    },
+    addresses: systemAddresses,
+    front: () => getActiveSessionId(),
+    label: (did) => { try { return d.machines.get(did)?.host ?? did } catch { return did } },
+    givenUp: (did) => noteLinkGivenUp(did),
+    log: d.log,
+  })
 }
 
 /** 2.1.3-beta.38 fix round (the remote cutover, ADR-046): why this run of the
@@ -245,6 +275,7 @@ function helperPtyOf(d: RemoteHelperDeps, o: Omit<ConstructorParameters<typeof R
   const m = o.machine
   return new RemoteHelperPty({
     ...o,
+    ...(reach ? { reach } : {}),
     onJobReading: (reading) => {
       try { d.machines.noteJobReading(m.did, reading) } catch (err) { d.log(`[remote-helper] ${m.host}: its record's job reading was not corrected (${(err as Error).message})`) }
     },
@@ -447,6 +478,8 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   // session under tmux ends that session first; the tab's next start is a new
   // session of the helper's, which never attaches, and waits for the End.
   if (restart) endUnderTmuxAtRestart(sessionId)
+  // 2.1.3-beta.42: a tab closed or restarted waits no more on the machine's owner of the tries.
+  reach?.leave(sessionId)
   forgetStart(sessionId)
   if (restart) return
   closedSignInTab(sessionId)

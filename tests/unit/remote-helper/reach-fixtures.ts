@@ -170,6 +170,22 @@ import { createReach, systemReachClock, type Reach, type ReachSchedule } from '.
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 
+/**
+ * Fake time passes up to the owner's next timer, again and again, for `ms`; after each, the fake ssh's own I/O (real, a few
+ * milliseconds) settles, so what a try does has been done before the next one is due.
+ */
+export async function tickOwner(clock: FakeClock, ms: number): Promise<void> {
+  const end = clock.t + ms
+  for (let guard = 0; guard < 10_000; guard++) {
+    const next = clock.nextOwnerAt()
+    if (next === null || next > end) break
+    await clock.advance(Math.max(0, next - clock.t))
+    await new Promise((r) => setTimeout(r, 40))
+  }
+  await clock.advance(Math.max(0, end - clock.t))
+  await new Promise((r) => setTimeout(r, 40))
+}
+
 /** The real schedule's shape at a scale a real clock can wait out: 2 quick tries 10 ms apart, 2 at 20 ms, then 40 ms. */
 export const TEST_SCHEDULE: ReachSchedule = { quickMs: [10, 10], minuteTries: 2, minuteMs: 20, slowMs: 40, slowLostMaxMs: 80 }
 

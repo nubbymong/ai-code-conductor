@@ -16,9 +16,10 @@
  * - a tab's re-attach that reaches the machine and finds no holder says the
  *   session is over at its first try, with no wait;
  * - a link that stays down 30 s, then comes back with the holder alive, is
- *   tried on until it is back, re-attaches to the same session, and the tab
- *   is never said to be over (a mutant that takes every failed try for a gone
- *   holder turns it red).
+ *   tried on by the machine's owner of the tries until it is back (2.1.3-beta.42:
+ *   a list for each try, then the tab's attach), re-attaches to the same
+ *   session, and the tab is never said to be over (a mutant that takes every
+ *   failed try for a gone holder turns it red).
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
@@ -28,6 +29,7 @@ import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId } from '../../../src
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result } from './fake-ssh'
+import { FakeClock, testReach, tickOwner } from './reach-fixtures'
 
 const SHA = 'a'.repeat(64)
 const INSTALL = 'f'.repeat(32)
@@ -58,6 +60,12 @@ function hostOf(holder: FakeHolder, cut: () => boolean = () => false): { ssh: Fa
   const ssh = new FakeSsh({
     answer: (c) => {
       const n = c.values[0]
+      // The owner's look (list mode): cut as the bridge is, listing the holder while it runs.
+      if (c.script === 'list') {
+        if (cut()) return { code: 255 }
+        const sessions = holder.launch && !holder.ended ? [{ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, away: null, lifetime: 'until-ended' }] : []
+        return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` }
+      }
       if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, away: null, lifetime: 'until-ended' })}\n` }
       return { stdout: result(n, {}) }
     },
@@ -112,14 +120,13 @@ describe('a kept tab whose session is gone from its machine, and one whose link 
     const id = 'kept-link-down-30s'
     const holder = new FakeHolder(remoteSessionId(id), id, store)
     holder.caps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status']
-    let clock = 0
-    let down = false
-    const { ssh, bridges } = hostOf(holder, () => down && clock < 30_000)
-    const slept: number[] = []
+    const clock = new FakeClock()
+    let downSince: number | null = null
+    // The link is cut for 30 s of the owner's clock; the attach after the first drop is cut too (its own first try).
+    const { ssh, bridges } = hostOf(holder, () => downSince !== null && clock.t - downSince < 30_000)
+    const reach = testReach({ runner: ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m) })
     const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
-    // The app's own back-off, on a clock of the test's: 1, 2, 4, 8 and 16 s
-    // reach 31 s, the 31.2 s the Rocky line read for a 30 s cut.
-    const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec, kind: 'until-ended', log: (m) => logs.push(m), sleep: async (ms) => { slept.push(ms); clock += ms } })
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec, kind: 'until-ended', log: (m) => logs.push(m), reach })
     let exit: number | null = null
     let shown = ''
     pty.onData((d) => { shown += d })
@@ -128,14 +135,18 @@ describe('a kept tab whose session is gone from its machine, and one whose link 
     holder.output('BEFORE THE CUT\r\n')
     await until('output', () => shown.includes('BEFORE THE CUT'))
     // The link goes down: the holder's connection drops, the holder runs on.
-    down = true
+    downSince = clock.t
     const first = holder.attached!
     holder.output('DURING THE CUT\r\n')
     first.close()
+    await tickOwner(clock, 0)
+    // The owner's tries are 1, 3, 7, 15 and 31 s after the first: the first four are cut, the fifth is the link back.
+    await tickOwner(clock, 40_000)
     await until('attached again', () => holder.attached !== null && holder.attached !== first)
     await until('the replay', () => shown.includes('DURING THE CUT'))
-    expect(slept).toEqual([1000, 2000, 4000, 8000, 16000])
-    expect(bridges()).toBe(7)
+    expect(ssh.calls.filter((c) => c.script === 'list')).toHaveLength(5)
+    // One bridge for the attach, one for the tab's own first try after the drop, one for the owner's attach.
+    expect(bridges()).toBe(3)
     expect(exit).toBeNull()
     expect(shown).not.toContain('is over')
     expect(shown).not.toContain('no longer attached')

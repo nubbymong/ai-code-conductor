@@ -38,6 +38,7 @@ import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machin
 import type { HolderKind } from '../../../src/main/remote-helper/scripts'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result } from './fake-ssh'
+import { TEST_SCHEDULE, testReach } from './reach-fixtures'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -89,7 +90,9 @@ function tab(id: string, kind: HolderKind, waits: Waits = {}): RemoteHelperPty {
   const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
   // The let-go's bound goes through the sleep seam: a test bound of 50 ms, unless set.
   const bound = waits.boundMs ?? 50
-  return new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec, kind, log: (m) => logs.push(m), reconnectDelaysMs: waits.reconnectDelaysMs ?? [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, bound))) })
+  // The owner's quick tries are the test's own delays (a kept tab waits on it; any other tab keeps its own tries).
+  const reach = testReach({ runner: ssh, machine: MACHINE, installId: INSTALL, log: (m) => logs.push(m), schedule: { ...TEST_SCHEDULE, quickMs: waits.reconnectDelaysMs ?? [10, 10] } })
+  return new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec, kind, log: (m) => logs.push(m), reach, reconnectDelaysMs: waits.reconnectDelaysMs ?? [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, bound))) })
 }
 
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {
@@ -232,7 +235,6 @@ describe('a write owed to a helper tab\'s session', () => {
 
   it('a close while the link is down: nothing owed can reach the holder, so the tab lets go at once, and the Enter answers false', async () => {
     const id = 'owed-link-down'
-    const sid = remoteSessionId(id)
     // Its tries at the dropped link wait 40 ms each: the close comes between them.
     const { holder, pty, exited } = await startedWithLine(id, 'until-ended', { reconnectDelaysMs: [40, 40] })
     const { after, open } = gate()
@@ -240,7 +242,7 @@ describe('a write owed to a helper tab\'s session', () => {
     const owed = pty.owedWrite('\r', after, () => { port.push('\r'); return true })
     linkDown = true
     holder.dropAll()
-    await until('the first try at the link', () => logs.some((l) => l.includes(`${sid}: the link to rocky.lan is not back yet`)))
+    await until('the first try at the link', () => logs.some((l) => l.includes('rocky.lan: not reached')))
     pty.kill()
     expect(pty.lettingGo).toBe(false)
     expect(logs.some((l) => l.includes('before it is let go of'))).toBe(false)
