@@ -72,6 +72,11 @@
 //      after the config folder's): "scan B (start) found a difference the list does not name: ..." with
 //      'B:<id>:env:CCC_NEW_PTY_VARIABLE' for each registered provider. Before the finish was read, the four variables it sets
 //      (CCC_CONFIG_DIR, GIT_CEILING_DIRECTORIES, CCC_GATED_DIRS, CCC_SESSION_WORKTREE) were not on the list.
+//  16  a `-c` key that is only the start of a longer remote one, added to the SECOND assistant's local start (`flags.push('-c', 'hooks.Pre=x')`
+//      beside its other `-c` keys, where the remote launch has `hooks.PreToolUse`): "scan B (start) found a difference the list does
+//      not name: ..." with 'B:<its id>:flag:-c hooks.Pre'. A remote key is taken for a local one only when it is the same key or sits
+//      under it after a dot (tests/wp1/remote-parity-drivers.ts); before that it was taken for any local key it started with, so
+//      this mutant was green.
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'

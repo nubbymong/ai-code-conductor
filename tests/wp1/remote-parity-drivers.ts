@@ -423,15 +423,20 @@ export function codexRemoteStartLaunch(): ReturnType<typeof remoteLaunchOf> {
     { configDir: '/home/dev/.aicc/accounts/p1', conversation: '0f8fad5b-d9cb-469f-a165-70867728950e' })
 }
 
-/** The remote start of the second provider: its variables, and its arguments as `-c key` and long flags. A local `-c` key that is
- *  the start of a longer remote one (a key the launch builds from a tool's name) is named by the local key, so the two compare. */
+/** Whether a remote `-c` key is the local key or sits under it: the same text, or the local key and then a dot (a local key built
+ *  from a tool's name ends in its own dot, so it is already followed by one). A key that merely starts with the local key's letters
+ *  (`model` and `model_reasoning_effort`) is another key. */
+const underLocalKey = (key: string, local: string): boolean => key === local || key.startsWith(local.endsWith('.') ? local : `${local}.`)
+
+/** The remote start of the second provider: its variables, and its arguments as `-c key` and long flags. A remote `-c` key under a
+ *  local one (a key the launch builds from a tool's name) is named by the local key, so the two compare. */
 export function codexRemoteStartNames(launch: ReturnType<typeof remoteLaunchOf> = codexRemoteStartLaunch(), localKeys: readonly string[] = []): StartNames {
   const args = launch.first.args as string[]
   const flags = new Set<string>()
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '-c' && i + 1 < args.length) {
       const key = /^([A-Za-z][A-Za-z0-9_.-]*)=?/.exec(args[i + 1])?.[1]
-      if (key) flags.add(`-c ${localKeys.find((l) => key.startsWith(l)) ?? key}`)
+      if (key) flags.add(`-c ${localKeys.find((l) => underLocalKey(key, l)) ?? key}`)
     } else if (/^--[a-z][a-z-]{2,}$/.test(args[i])) flags.add(args[i])
   }
   return { settings: [], allow: [], env: Object.keys(launch.spec.env as Record<string, string>).sort(), flags: [...flags].sort() }
