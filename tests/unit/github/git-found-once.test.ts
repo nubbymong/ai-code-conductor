@@ -15,10 +15,11 @@
  *  - no synchronous file call is made;
  *  - a runner given its own file test (the tests' seam) keeps its own lookup, as before.
  *
- * `node:fs/promises` stat is a fake over a set of files, and the process start is a fake that can say
- * ENOENT. Nothing real is read or started.
+ * `node:fs/promises` stat is a fake over a set of files, and the file thread that starts git is a stand-in
+ * that can say ENOENT (git is started on the file thread, GITS42, never here). Nothing real is read or started.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { gitThreads, gitOk, gitFailed } from '../../helpers/git-threads'
 
 const h = vi.hoisted(() => ({
   files: new Set<string>(),
@@ -52,20 +53,13 @@ vi.mock('node:fs', async (importOriginal) => {
   return { ...wrapped, default: wrapped }
 })
 
-vi.mock('node:child_process', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('node:child_process')>()),
-  spawn: (file: string, _args: string[], opts: { cwd: string }) => {
-    h.spawn.push({ file, cwd: opts.cwd })
-    const how = h.script.shift() ?? 'ok'
-    const on: Record<string, (v: unknown) => void> = {}
-    const outOn: Record<string, (v: unknown) => void> = {}
-    queueMicrotask(() => {
-      if (how === 'enoent') on.error?.(Object.assign(new Error(`spawn ${file} ENOENT`), { code: 'ENOENT' }))
-      else { outOn.data?.(Buffer.from('main\n')); on.close?.(0) }
-    })
-    return { stdout: { on: (ev: string, fn: (v: unknown) => void) => { outOn[ev] = fn } }, stderr: { on: () => {} }, on: (ev: string, fn: (v: unknown) => void) => { on[ev] = fn } }
-  },
-}))
+// git is started on the file thread (GITS42): the thread is a stand-in that records each start and can say ENOENT.
+const t = gitThreads((job) => {
+  h.spawn.push({ file: job.program, cwd: job.file })
+  return (h.script.shift() ?? 'ok') === 'enoent' ? gitFailed('ENOENT') : gitOk('main\n')
+})
+/** The runner under test, sending its git jobs to the stand-in. */
+const gitRun = (deps: Parameters<typeof defaultGitRun>[0] = {}): ReturnType<typeof defaultGitRun> => defaultGitRun({ ...deps, threads: () => t })
 
 import { defaultGitRun } from '../../../src/main/github/session/repo-detector'
 import { lookUpGit, _resetGitFoundForTest } from '../../../src/main/github/session/git-found-once'
@@ -89,7 +83,7 @@ describe('git is found once per process', () => {
     const dirs = folders(86)
     h.files.add('/opt/d85/git')
     const env = { PATH: posixPath(dirs) }
-    for (let i = 0; i < 20; i++) await defaultGitRun({ platform: 'linux', env })('/repo', ['rev-parse', 'HEAD'])
+    for (let i = 0; i < 20; i++) await gitRun({ platform: 'linux', env })('/repo', ['rev-parse', 'HEAD'])
     expect(h.stats).toHaveLength(86)
     expect(h.stats[0]).toBe('/opt/d0/git')
     expect(h.stats[85]).toBe('/opt/d85/git')
@@ -101,9 +95,9 @@ describe('git is found once per process', () => {
     h.files.add('/opt/d39/git')
     const env = { PATH: posixPath(folders(40)) }
     await Promise.all([
-      defaultGitRun({ platform: 'linux', env })('/a', ['status']),
-      defaultGitRun({ platform: 'linux', env })('/b', ['status']),
-      defaultGitRun({ platform: 'linux', env })('/c', ['status']),
+      gitRun({ platform: 'linux', env })('/a', ['status']),
+      gitRun({ platform: 'linux', env })('/b', ['status']),
+      gitRun({ platform: 'linux', env })('/c', ['status']),
     ])
     expect(h.stats).toHaveLength(40)
     expect(h.spawn.map((s) => s.cwd)).toEqual(['/a', '/b', '/c'])
@@ -114,14 +108,14 @@ describe('git is found once per process', () => {
     try {
       vi.setSystemTime(5_000_000_000_000)
       const env: Record<string, string> = { PATH: posixPath(folders(5)) }
-      await expect(defaultGitRun({ platform: 'linux', env })('/r', ['x'])).rejects.toThrow(/git was not found/)
+      await expect(gitRun({ platform: 'linux', env })('/r', ['x'])).rejects.toThrow(/git was not found/)
       expect(h.stats).toHaveLength(5)
-      await expect(defaultGitRun({ platform: 'linux', env })('/r', ['x'])).rejects.toThrow(/git was not found/)
+      await expect(gitRun({ platform: 'linux', env })('/r', ['x'])).rejects.toThrow(/git was not found/)
       expect(h.stats).toHaveLength(5) // the answer "none" is kept for a short while
       expect(h.spawn).toEqual([])
       h.files.add('/opt/d2/git')
       vi.setSystemTime(5_000_000_000_000 + 30_000)
-      await defaultGitRun({ platform: 'linux', env })('/r', ['x'])
+      await gitRun({ platform: 'linux', env })('/r', ['x'])
       expect(h.spawn.map((x) => x.file)).toEqual(['/opt/d2/git'])
     } finally {
       vi.useRealTimers()
@@ -134,7 +128,7 @@ describe('git is found once per process', () => {
     h.files.add('git')
     h.files.add('./git')
     const env = { PATH: ':.:rel:/usr/local/bin::/usr/bin' }
-    await defaultGitRun({ platform: 'linux', env })('/repo', ['status'])
+    await gitRun({ platform: 'linux', env })('/repo', ['status'])
     expect(h.stats).toEqual(['/usr/local/bin/git', '/usr/bin/git'])
     expect(h.spawn[0].file).toBe('/usr/bin/git')
   })
@@ -142,7 +136,7 @@ describe('git is found once per process', () => {
   it('Windows: the same folders as findGit, with git.exe, quoted entries unquoted and %-entries left out', async () => {
     h.files.add('d:\\tools\\git\\git.exe')
     const env = { Path: '.;rel\\bin;%X%\\bin;"C:\\Program Files\\Git\\cmd";D:\\Tools\\Git;\\\\srv\\share\\bin' }
-    await defaultGitRun({ platform: 'win32', env })('C:\\repo', ['status'])
+    await gitRun({ platform: 'win32', env })('C:\\repo', ['status'])
     expect(h.stats).toEqual(['C:\\Program Files\\Git\\cmd\\git.exe', 'D:\\Tools\\Git\\git.exe'])
     expect(h.spawn[0].file).toBe('D:\\Tools\\Git\\git.exe')
   })
@@ -150,7 +144,7 @@ describe('git is found once per process', () => {
   it('makes no synchronous file call', async () => {
     h.files.add('/opt/d3/git')
     const before = h.syncCalls
-    await defaultGitRun({ platform: 'linux', env: { PATH: posixPath(folders(4)) } })('/repo', ['status'])
+    await gitRun({ platform: 'linux', env: { PATH: posixPath(folders(4)) } })('/repo', ['status'])
     expect(h.syncCalls).toBe(before)
   })
 })
@@ -160,33 +154,33 @@ describe('looked up again', () => {
     h.files.add('/old/git')
     h.files.add('/new/git')
     const env: Record<string, string> = { PATH: '/old' }
-    await defaultGitRun({ platform: 'linux', env })('/repo', ['status'])
+    await gitRun({ platform: 'linux', env })('/repo', ['status'])
     expect(h.spawn[0].file).toBe('/old/git')
     env.PATH = '/new'
-    await defaultGitRun({ platform: 'linux', env })('/repo', ['status'])
+    await gitRun({ platform: 'linux', env })('/repo', ['status'])
     expect(h.spawn[1].file).toBe('/new/git')
     // And back: that is another PATH again.
     env.PATH = '/old'
-    await defaultGitRun({ platform: 'linux', env })('/repo', ['status'])
+    await gitRun({ platform: 'linux', env })('/repo', ['status'])
     expect(h.spawn[2].file).toBe('/old/git')
   })
 
   it('when a start says ENOENT: once, and the start is made again with what the new lookup found', async () => {
     h.files.add('/a/git')
     const env = { PATH: '/a:/b' }
-    await defaultGitRun({ platform: 'linux', env })('/repo', ['status'])
+    await gitRun({ platform: 'linux', env })('/repo', ['status'])
     expect(h.spawn.map((s) => s.file)).toEqual(['/a/git'])
     // git moves from /a to /b; the kept path no longer starts.
     h.files.delete('/a/git')
     h.files.add('/b/git')
     h.script = ['enoent']
     const before = h.stats.length
-    await expect(defaultGitRun({ platform: 'linux', env })('/repo', ['status'])).resolves.toBe('main\n')
+    await expect(gitRun({ platform: 'linux', env })('/repo', ['status'])).resolves.toBe('main\n')
     expect(h.spawn.map((s) => s.file)).toEqual(['/a/git', '/a/git', '/b/git'])
     expect(h.stats.length - before).toBe(2) // one lookup: /a then /b
     // The next run uses the new one, with no lookup.
     const mid = h.stats.length
-    await defaultGitRun({ platform: 'linux', env })('/repo', ['status'])
+    await gitRun({ platform: 'linux', env })('/repo', ['status'])
     expect(h.stats).toHaveLength(mid)
     expect(h.spawn.at(-1)!.file).toBe('/b/git')
   })
@@ -194,11 +188,11 @@ describe('looked up again', () => {
   it('a second ENOENT is the run\'s answer: no third start, and one lookup only', async () => {
     h.files.add('/a/git')
     const env = { PATH: '/a:/c' }
-    await defaultGitRun({ platform: 'linux', env })('/repo', ['status'])
+    await gitRun({ platform: 'linux', env })('/repo', ['status'])
     h.files.delete('/a/git')
     h.files.add('/c/git')
     h.script = ['enoent', 'enoent']
-    const run = defaultGitRun({ platform: 'linux', env })
+    const run = gitRun({ platform: 'linux', env })
     await expect(run('/repo', ['status'])).rejects.toMatchObject({ code: 'ENOENT' })
     expect(h.spawn.filter((s) => s.file === '/c/git')).toHaveLength(1)
     expect(h.spawn).toHaveLength(3)
@@ -208,7 +202,7 @@ describe('looked up again', () => {
     h.files.add('/a/git')
     const env = { PATH: '/a' }
     h.script = ['enoent']
-    await expect(defaultGitRun({ platform: 'linux', env })('/gone', ['status'])).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(gitRun({ platform: 'linux', env })('/gone', ['status'])).rejects.toMatchObject({ code: 'ENOENT' })
     expect(h.spawn).toHaveLength(1)
   })
 })
@@ -240,8 +234,8 @@ describe('the folders findGit searches, in its order', () => {
 
 describe('a runner given its own file test keeps its own lookup (the tests\' seam)', () => {
   it('two runners with different file tests find different gits, and neither is kept for the process', async () => {
-    await defaultGitRun({ platform: 'linux', env: { PATH: '/a' }, isFile: (p) => p === '/a/git' })('/r', ['x'])
-    await defaultGitRun({ platform: 'linux', env: { PATH: '/a' }, isFile: (p) => p === '/zzz' })('/r', ['x']).catch(() => {})
+    await gitRun({ platform: 'linux', env: { PATH: '/a' }, isFile: (p) => p === '/a/git' })('/r', ['x'])
+    await gitRun({ platform: 'linux', env: { PATH: '/a' }, isFile: (p) => p === '/zzz' })('/r', ['x']).catch(() => {})
     expect(h.spawn.map((s) => s.file)).toEqual(['/a/git'])
     expect(h.stats).toEqual([]) // the module's file test was never asked
   })
