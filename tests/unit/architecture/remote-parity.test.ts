@@ -25,7 +25,7 @@
 // through a name the finder does not know; what a program does once started, and what a machine answers; what is drawn; whether
 // a reason is right (it holds that one exists, is unique and is not a stub). Each of these is for the live checks and the review
 // of the pull request that adds the line.
-// MUTANTS (each applied by hand, seen red with the message given, taken back; all eleven were red when this was written):
+// MUTANTS (each applied by hand, seen red with the message given, taken back; every one was red when it was written):
 //   1  a field added to the local status mapping only (`foo: data.brand_new` in the deployed script's object):
 //      "scan A (status fields) found a difference the list does not name: ... [ 'A:claude:foo' ]".
 //   2  a field out of the remote keep list (context_window.used_percentage out of CLAUDE_STATUS_KEEP):
@@ -50,6 +50,9 @@
 //  10  a harness gap closed with its entry left (the sentinel's helper-there gap replaced by the local member): "an entry names a
 //      harness gap the contract has closed ... [ 'claude|sentinel|helperThere|versionOnMachine' ]".
 //  11  a scan that finds nothing (the keep list empty): "claude: no keep list", "scan A claude: the remote mapping found no field".
+//  12  an entry set to same with its issue and closer taken off and its scan name left (D14, effortLevel still found): "D14 says
+//      same over a difference that is still there" with "D14 is the same and a scan still finds its difference"; the same for a
+//      harness gap left on a same entry. (Found by the review of this pull request; before it the form test read neither.)
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -93,6 +96,11 @@ function sameProblems(e: Entry): string[] {
   if (e.issues !== undefined) out.push(`${e.id} is the same and names an issue`)
   if (e.closes !== undefined) out.push(`${e.id} is the same and names a closer`)
   if (e.natural !== undefined) out.push(`${e.id} is the same and natural`)
+  // The scans compare against the scan names of EVERY entry whatever its state, so a name left here would keep a difference that is
+  // still in the code looking listed; and a harness gap left here is a gap the contract still names, under an entry that says the
+  // difference is gone.
+  if ((e.scans?.length ?? 0) > 0) out.push(`${e.id} is the same and a scan still finds its difference (${e.scans!.join(', ')}): make the code the same, or the state different or missing`)
+  if ((e.gaps?.length ?? 0) > 0) out.push(`${e.id} is the same and the harness contract still names its gap (${e.gaps!.join(', ')}): close the gap in the package, or the state different or missing`)
   return out
 }
 
