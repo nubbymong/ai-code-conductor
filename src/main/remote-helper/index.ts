@@ -207,6 +207,16 @@ export function noteMachineChecked(did: string): void {
   try { reach?.checked(did) } catch { /* the owner's own */ }
 }
 
+/** The PC is going to sleep: the tries in flight are aborted and the owner's timer stays (reach.ts `suspend`). */
+export function suspendMachineReach(): void {
+  try { reach?.suspend() } catch { /* the owner's own */ }
+}
+
+/** The PC woke: the quick tries afresh, once (reach.ts `resume`). */
+export function resumeMachineReach(): void {
+  try { reach?.resume() } catch { /* the owner's own */ }
+}
+
 /** The machine was removed from the list: every wait on it ends now (reach.ts `forget`). */
 export function forgetMachineReach(did: string): void {
   try { reach?.forget(did) } catch { /* the owner's own */ }
