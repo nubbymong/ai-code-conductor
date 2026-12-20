@@ -20,7 +20,7 @@ import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
 import { useThroughHelper } from '../hooks/useThroughHelper'
 import { REMOTE_ACCOUNT_NOT_SHOWN_LABEL, REMOTE_ACCOUNT_NOT_SHOWN_TITLE } from '../lib/remoteHelperAccountText'
 import { dotOf, headerLampStyle, headerLineStyle, linkSay, useTabLinkStore } from '../stores/tabLinkStore'
-import { machineIn, standingIn, useReachStore } from '../stores/reachStore'
+import { standingIn, tabMachineIn, useReachStore } from '../stores/reachStore'
 import { Cap, CapAction, CapLogo, CapPart, CapSkeleton, type CapState } from './ui/Cap'
 import { CardGlyph, HarnessGlyph } from './sidebar/Badges'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
@@ -316,7 +316,7 @@ function SshGroup({ session }: { session: Session }) {
   const link = useTabLinkStore((s) => s.links[session.id])
   const nothing = useTabLinkStore((s) => s.nothing[session.id])
   const standing = useReachStore((s) => standingIn(s.view, session.id))
-  const machineState = useReachStore((s) => machineIn(s.view, machineDid)?.state)
+  const machineState = useReachStore((s) => tabMachineIn(s.view, session.id, machineDid)?.state)
   if (!ssh) return null
   const keptByHelper = session.remoteVia === 'helper'
   const kind = resolveTransportBadge({

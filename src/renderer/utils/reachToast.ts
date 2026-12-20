@@ -14,7 +14,7 @@
  * This does not use the held link's store (utils/heldLink.ts is for tabs on this computer): the toast is the tab's notice with its
  * own giver (`origin`), and goes when the tab leaves the lists or restarts.
  */
-import { useReachStore, machineIn, standingIn } from '../stores/reachStore'
+import { useReachStore, standingIn, tabMachineIn } from '../stores/reachStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { TOAST_WORDS } from '../lib/tab-toast-words'
@@ -41,7 +41,7 @@ function wordOf(view: ReachView, tabId: string, did: string | undefined): { text
   if (standing === 'ended') return { text: TOAST_WORDS.ended, press: false, restart: true }
   if (standing === 'notMade') return { text: TOAST_WORDS.launchNotMade, press: false, restart: true }
   if (standing !== 'waiting') return null
-  const m = machineIn(view, did)
+  const m = tabMachineIn(view, tabId, did)
   const how = m?.how !== undefined ? REACH_WORDS[m.how] ?? undefined : undefined
   const hover = how ? { hover: how } : {}
   switch (m?.state) {

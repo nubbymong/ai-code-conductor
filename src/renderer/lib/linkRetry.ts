@@ -41,7 +41,7 @@ import { tabMachineKey, type HelperCardModel } from '../components/services/serv
 import { useSessionStore } from '../stores/sessionStore'
 import { reconnectHeldTab, useHeldLinkStore } from '../utils/heldLink'
 import { pressFarTab } from '../utils/keptLink'
-import { machineIn, tabStanding, useReachStore } from '../stores/reachStore'
+import { tabMachineIn, tabStanding, useReachStore } from '../stores/reachStore'
 import type { ReachView } from '../../shared/reach-view'
 import { appRouteActionDeps, routeActionRun, type RouteActionDeps } from './routeStateToast'
 
@@ -92,7 +92,7 @@ function followReach(view: ReachView): void {
   const sessions = useSessionStore.getState().sessions
   const now: string[] = []
   for (const id of waiting) {
-    const m = machineIn(view, sessions.find((s) => s.id === id)?.remoteDid)
+    const m = tabMachineIn(view, id, sessions.find((s) => s.id === id)?.remoteDid)
     if (m && (m.state === 'unreachable' || m.state === 'needs-check')) now.push(id)
     else if (!reachWaits.has(id) && useLinkRetryStore.getState().waited[id] !== true) {
       reachWaits.set(id, setTimeout(() => {
@@ -331,7 +331,7 @@ function cardSays(card: HelperCardModel | undefined, s: PartSession): MachineSta
  *  Unreachable and Needs Check are news at once; Reconnecting and Checking only for a tab that has waited (LINK_WAIT_MS): a try never slides the part out. */
 function waitingSays(reach: ReachView | undefined, tabId: string, key: string, waited: MachinePartInput['waited']): MachineState | null {
   if (!reach || !reach.waiting.includes(tabId)) return null
-  const m = machineIn(reach, key)
+  const m = tabMachineIn(reach, tabId, key)
   if (m?.state === 'needs-check') return 'needs-check'
   if (m?.state === 'unreachable') return 'unreachable'
   if (waited?.[tabId] === undefined) return null

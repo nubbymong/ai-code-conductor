@@ -170,6 +170,12 @@ describe('the reader (the preload\'s one check of what main sent)', () => {
     ]) expect(readReachView(bad), JSON.stringify(bad)?.slice(0, 80)).toBeNull()
   })
 
+  it('the tabs that need a Check alone are read as strictly as the other lists, and may be absent', () => {
+    expect(readReachView({ ...good, check: ['a'] })).toEqual({ ...good, check: ['a'] })
+    expect(readReachView(good)).not.toHaveProperty('check')
+    for (const check of ['a', [1], [''], [{}], Array.from({ length: 4001 }, (_, i) => `t${i}`)]) expect(readReachView({ ...good, check })).toBeNull()
+  })
+
   it('an unknown extra field is left out, not passed on', () => {
     const out = readReachView({ ...good, extra: 'x', machines: [{ ...good.machines[0], host: 'pi.lan' }] })!
     expect(JSON.stringify(out)).not.toContain('pi.lan')

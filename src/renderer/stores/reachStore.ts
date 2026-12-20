@@ -37,6 +37,17 @@ export function machineIn(view: ReachView, did: string | undefined): ReachViewMa
   return did === undefined ? undefined : view.machines.find((m) => m.did === did)
 }
 
+/**
+ * How a tab's machine stands for THAT tab: Needs Check for a tab main parked alone (`check`: its own attach failed three times in a
+ * row while its machine answers; the machine is not marked), else the machine's own state. Every reader of a tab's words (its toast,
+ * the Statuses part, the header's dot) reads this, so the parked tab alone says Needs Check.
+ */
+export function tabMachineIn(view: ReachView, tabId: string, did: string | undefined): ReachViewMachine | undefined {
+  const m = machineIn(view, did)
+  if (!view.check?.includes(tabId)) return m
+  return { did: did ?? m?.did ?? '', state: 'needs-check', since: m?.since ?? 0, ...(m?.how !== undefined ? { how: m.how } : {}) }
+}
+
 let listening = false
 
 /** Main's view, heard once for the app and read once for a window that reloaded. */
