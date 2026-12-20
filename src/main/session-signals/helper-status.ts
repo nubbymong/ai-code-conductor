@@ -122,9 +122,12 @@ function judgeFrame(st: HelperAccount, key: string, data: StatuslineData, at: nu
     if (key === st.earlierWindows) return 'earlier'
     // Windows other than the earlier account's last: the replay is over. Of an
     // attach they are the status its holder kept, so held as kind (a) until
-    // others come; only a launch's are its own.
+    // others come; of a link that came back (noteHelperRelinked, which
+    // set `unsure`) they are the status the holder kept while it was down, held
+    // the same; only a launch's own, on a link that held, are drawn as new.
+    const relinked = st.unsure !== undefined
     st.earlierWindows = undefined
-    st.unsure = st.start?.applied && st.start.kind === 'attach' ? { key } : undefined
+    st.unsure = relinked || (st.start?.applied && st.start.kind === 'attach') ? { key } : undefined
     if (st.unsure) return 'held'
   }
   if (!st.start?.applied) {
