@@ -17,6 +17,7 @@ import { ProviderMark } from '../../sidebar/Badges'
 import { Section } from '../../SettingsPage'
 import { MutedLine, ErrorLine, RowButton, noBreakHyphens } from './accounts-ui'
 import { AddProviderAccountDialog } from './AddProviderAccountDialog'
+import { WaitEdge, WAIT_LATE_USER_MS } from '../../ui/Waiting'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 /** "12 Sep": the day it was archived, in local time. */
@@ -97,8 +98,8 @@ function PendingSetupRow({ setup, manageable, onResume, replacesName }: { setup:
         <div className="flex-1 min-w-0">
           <div className="text-[12.5px]" style={{ color: 'var(--text-primary)' }}>{again ? `Sign in again${replacesName ? ` for ${replacesName}` : ''}, not finished` : `${methodWord(setup.method)}, not finished`}</div>
           <MutedLine>
-            {setup.signingIn ? 'Signing in now'
-              : discardRunning ? 'Discarding now'
+            {setup.signingIn ? <span className="relative"><WaitEdge word="Signing in now" appearAfterMs={0} lateAfterMs={WAIT_LATE_USER_MS} testId="pending-setup-signing-wait" /></span>
+              : discardRunning ? <span className="relative"><WaitEdge word="Discarding now" appearAfterMs={0} testId="pending-setup-discarding-wait" /></span>
               : discarding ? 'Discarding did not finish; Discard finishes it'
               : again ? 'Discard it, then sign in again'
                 : setup.state === 'credentials-written' ? 'Signed in; it still needs a name' : 'Started ' + new Date(setup.createdAt).toLocaleString()}

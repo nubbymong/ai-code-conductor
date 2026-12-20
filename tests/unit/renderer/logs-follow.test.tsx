@@ -309,12 +309,12 @@ describe('a session\'s Logs pane', () => {
         expect(emptyReason()).toBeUndefined()
       })
 
-      it('a first question that is rejected does not say there is no conversation: grey bars stand there (no conversation to read yet), and the bind\'s push (count 0) names it and brings the messages', async () => {
+      it('a first question that is rejected does not say there is no conversation: the waiting line stands there (no conversation to read yet), and the bind\'s push (count 0) names it and brings the messages', async () => {
         let held: unknown[] = []
         answers = { 'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')), 'logs2.readMessages': () => held }
         await show(pane(true))
         expect(emptyReason()).toBeUndefined()
-        expect(container.querySelector('[data-testid="logs-skeleton"]')).toBeTruthy()
+        expect(container.querySelector('[data-testid="logs-pane-wait"]')).toBeTruthy()
         expect(callsTo('logs2.readMessages')).toBe(0)
         held = [{ runId: 1, idx: 0, ts: 1, role: 'assistant', kind: 'message', content: 'the first line of the conversation', toolName: null, toolMeta: null }]
         await act(async () => { fire({ sessionId: 's1', configId: 'c1', count: 0, conversationId: 7 }) })

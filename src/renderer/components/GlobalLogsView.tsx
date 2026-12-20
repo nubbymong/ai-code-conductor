@@ -7,7 +7,7 @@
 //
 // The page reads what it shows and nothing else: the groups' names and counts, the
 // rows of each open group, one conversation's messages (through the windowed hook),
-// its outline once its first page is in. Every state is a few words or grey bars.
+// its outline once its first page is in. Every state is a few words or the waiting line.
 //
 // Effects: each READS and sets what it read when the answer lands, never in the
 // effect's own body (the page host sets every effect up again at a show; a reading
@@ -17,7 +17,7 @@ import PageFrame from './PageFrame'
 import { ConversationList, focusListItem, type ListState } from './logs/ConversationList'
 import OpenConversation, { type JumpRequest } from './logs/OpenConversation'
 import LogState from './logs/LogState'
-import Skeleton from './logs/Skeleton'
+import { WaitColumn, WaitEdge } from './ui/Waiting'
 import { CLOCK_TICK_MS, countOf, LIST_REFRESH_MS, SEARCH_LIMIT } from './logs/list-words'
 import { exportNames, runExport, useFlash } from './logs/useConversationActions'
 import { FlashWord } from './logs/FlashWord'
@@ -225,7 +225,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
 
   // The search: read once the typing stops, tagged with the words it was read for. Not while the
   // one-time build is running (or has stopped on an error): the worker has not placed every row yet,
-  // so what it found would be too little and "No matches" would be wrong. The page shows grey bars
+  // so what it found would be too little and "No matches" would be wrong. The page shows the waiting line
   // for it, and the search is read when the build has ended (the list reads again at its notice).
   const q = query.trim()
   const buildWait = list.kind === 'loading' || (list.kind === 'ready' && list.building) || (list.kind === 'failed' && !!list.build)
@@ -354,7 +354,9 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   const pending = openId === null && (list.kind === 'loading' || (list.kind === 'ready' && (list.building || list.groups.length > 0)))
 
   const head = (
-    <div className="lg-acts">
+    <div className="lg-acts relative">
+      {/* The page's Export all, under way: the line along the lower edge of this row, there at once (the press asked for it). */}
+      {exporting && <WaitEdge word="Exporting" showWord={false} appearAfterMs={0} testId="logs-export-wait" />}
       <div className="lg-find" onClick={() => searchRef.current?.focus()}>
         <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden="true" focusable="false"><circle cx="6" cy="6" r="4.2" /><path d="M9.2 9.2L12.5 12.5" /></svg>
         <input
@@ -444,7 +446,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
             onOpenTokenomics={onOpenTokenomics}
           />
         ) : (
-          <div className="lg-conv">{pending && <Skeleton className="lg-rskel" />}</div>
+          <div className="lg-conv">{pending && <WaitColumn word="Loading" className="lg-rskel" testId="logs-page-wait" />}</div>
         )}
       </div>
       {ask && (

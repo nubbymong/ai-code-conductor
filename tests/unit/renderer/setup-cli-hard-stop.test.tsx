@@ -118,6 +118,15 @@ describe('first-run setup: the Claude CLI gate', () => {
     }
   })
 
+  it('while the probe is out, the screen is the waiting part: a column that says Checking for the Claude Code CLI, there at once', async () => {
+    setup.probeCli.mockImplementation(() => new Promise(() => {}))
+    await renderAtStep2()
+    const wait = byTest('setup-cli-checking')!
+    expect(wait.getAttribute('data-wait-form')).toBe('column')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('Checking for the Claude Code CLI')
+  })
+
   it('spawns NO setup PTY while blocked', async () => {
     setup.probeCli.mockResolvedValue({ installed: false, probe: 'where claude' })
     await renderAtStep2()

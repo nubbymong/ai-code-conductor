@@ -61,7 +61,7 @@ function heightOf(n: HTMLElement): number {
 function edgeHeight(el: Element, which: 'top' | 'bottom'): number {
   const e = el.querySelector(`[data-sentinel="${which}"]`)
   if (!e) return 0
-  if (e.querySelector('[data-testid="logs-skeleton"]')) return 64
+  if (e.querySelector('[data-testid="logs-older-wait"], [data-testid="logs-newer-wait"]')) return 64
   if (e.querySelector('[data-testid="logs-state"]')) return 40
   if (e.querySelector('button')) return 32
   return 8

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, DialogButton, useDialogEscape } from './ui/Dialog'
+import { WaitColumn } from './ui/Waiting'
 
 interface WindowInfo {
   id: string
@@ -32,7 +33,7 @@ export default function WindowPickerModal({ onCapture, onCancel }: Props) {
 
         <DialogBody className="flex-1">
           {loading ? (
-            <div className="text-center py-8" style={{ color: 'var(--text-secondary)' }}>Loading windows...</div>
+            <div className="py-8"><WaitColumn word="Loading windows" testId="window-picker-wait" /></div>
           ) : windows.length === 0 ? (
             <div className="text-center py-8" style={{ color: 'var(--text-secondary)' }} data-testid="window-picker-empty">
               {/* On a Mac an empty list is most often the Screen Recording permission, which main has just asked about. */}

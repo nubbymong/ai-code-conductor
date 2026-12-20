@@ -1389,7 +1389,7 @@ shown in Finder), **Open in Tokenomics** and **Delete**,
 which is off while the conversation is live; both Deletes ask first, and delete
 the app's index only, never the conversation's own files. The first start after an update that
 changes how conversations are kept builds them once, in the background, with
-grey bars in the list until it ends.
+a moving line and the words Building list in the list until it ends.
 
 The head of an open conversation says where it ran (its project, machine,
 harness, account and when). The chips under it, **Messages**, **Tools** and

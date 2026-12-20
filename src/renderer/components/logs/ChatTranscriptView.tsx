@@ -19,7 +19,7 @@
 // Responsibilities:
 //   - bottom-anchored initial render (opens at the tail),
 //   - an Older row at the top and a Newer row at the bottom, each a button that loads its
-//     page and also loads when the reader scrolls TOWARD that edge and reaches it (grey bars
+//     page and also loads when the reader scrolls TOWARD that edge and reaches it (the waiting line
 //     while it is on its way; "Could not load" and Retry in the same place when it failed). A
 //     scroll event is the reader's only if it moved the scroller toward the edge from where the
 //     view last left it: the view moves the scroller itself (a page that lands, the bottom
@@ -43,7 +43,7 @@ import { harnessName, HarnessPill } from '../sidebar/Badges'
 import { useOnChangeLayout } from '../../stores/paneOcclusionStore'
 import { DEFAULT_PROVIDER_ID, type ProviderId } from '../../../shared/providers/ids'
 import type { Logs2Message } from '../../hooks/useWindowedTurns'
-import Skeleton from './Skeleton'
+import { WaitColumn, WaitEdge } from '../ui/Waiting'
 import LogState from './LogState'
 import { buildChatBlocks, type BoundaryItem, type ChatBlock, type CompactionBlock, type FoldBlock, type FoldItem, type MessageBlock } from './chat-blocks'
 import { buildPlainLines, clockTime, isToolRow, QUIET_WORDS, rowKey, type PlainLine } from '../../../shared/logs-plain'
@@ -585,7 +585,7 @@ export function ChatTranscriptView({
     if (!atEnd && loadNewer && atBottomNow() && pageError !== 'newer' && pageError !== 'jump') askNewer(true)
   }, [messages, loading, atStart, atEnd, view, pageError, loadingOlder, loadingNewer])
 
-  // The press that was a button: its page has landed (or failed, or was the last), and the focus the grey bars took goes
+  // The press that was a button: its page has landed (or failed, or was the last), and the focus the waiting line took goes
   // back to the row that is there now, or to the log region when none is. A reader who has gone elsewhere is left there.
   useOnChangeLayout(() => {
     const which = refocus.current
@@ -695,10 +695,10 @@ export function ChatTranscriptView({
         data-mview={view}
         className={`relative h-full overflow-y-auto overflow-x-hidden ${className ?? ''}`}
       >
-        {/* Older: a button; grey bars stand in the place of a page on its way; "Could not load" and Retry when it failed. */}
-        <div data-sentinel="top" className="lg-edge">
+        {/* Older: a button; the waiting line stands in the place of a page on its way; "Could not load" and Retry when it failed. */}
+        <div data-sentinel="top" className={loadingOlder ? 'lg-edge lg-edge--wait' : 'lg-edge'}>
           {loadingOlder ? (
-            <Skeleton />
+            <WaitEdge word="Loading older" testId="logs-older-wait" />
           ) : pageError === 'older' ? (
             <LogState words="Could not load" action="Retry" onAction={() => askOlder(false)} />
           ) : (
@@ -716,7 +716,7 @@ export function ChatTranscriptView({
           </div>
         )}
 
-        {loading && messages.length === 0 && <Skeleton className="px-2" />}
+        {loading && messages.length === 0 && <WaitColumn word="Loading" className="px-2" testId="logs-conv-wait" />}
         {error && !loading && messages.length === 0 && (
           <LogState words="Could not load" action="Retry" onAction={retry} />
         )}
@@ -729,9 +729,9 @@ export function ChatTranscriptView({
           <ChatBlocks blocks={blocks} marks={marks} holds={holds} pressOf={pressOf} onPress={press} />
         )}
 
-        <div data-sentinel="bottom" className="lg-edge">
+        <div data-sentinel="bottom" className={loadingNewer ? 'lg-edge lg-edge--wait' : 'lg-edge'}>
           {loadingNewer ? (
-            <Skeleton />
+            <WaitEdge word="Loading newer" testId="logs-newer-wait" />
           ) : pageError === 'newer' ? (
             <LogState words="Could not load" action="Retry" onAction={() => askNewer(false)} />
           ) : (

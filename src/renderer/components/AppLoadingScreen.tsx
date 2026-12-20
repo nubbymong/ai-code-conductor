@@ -1,7 +1,8 @@
 import { WindowDragStrip, WINDOW_DRAG_STRIP_CLEARANCE } from './WindowControls'
+import { WaitCover } from './ui/Waiting'
 
 /**
- * App's own "Loading..." screen, shown while it checks the setup state and
+ * App's own Loading screen (the waiting part, a cover), shown while it checks the setup state and
  * loads the config. It replaces the whole app, title bar included, and the
  * main window has no frame on Windows and Linux, so it draws the bar the
  * setup screens and the Multi Spawn page draw (WindowDragStrip): minimize,
@@ -18,7 +19,7 @@ export function AppLoadingScreen() {
       data-testid="app-loading"
     >
       <WindowDragStrip />
-      <div className="text-overlay1">Loading...</div>
+      <WaitCover word="Loading" testId="app-loading-wait" />
     </div>
   )
 }

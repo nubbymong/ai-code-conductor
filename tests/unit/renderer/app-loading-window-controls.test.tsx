@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * follow-up 2: App's own "Loading..." early return (shown
+ * follow-up 2: App's own Loading early return (shown
  * while it checks the setup state and loads the config) replaces the whole
  * app, title bar included, and the main window has no frame on Windows and
  * Linux. Unlike the setup screens and the Multi Spawn page, it had no
@@ -14,7 +14,7 @@
  *   - on macOS (native traffic lights) no window buttons, and nothing is
  *     asked of the window; the bar still drags;
  *   - the bar is a drag region across the top of the screen, the controls a
- *     no-drag group inside it, the "Loading..." text below it (the screen
+ *     no-drag group inside it, the waiting cover (Loading) below it (the screen
  *     keeps the bar's height clear at its top), and nothing else on the
  *     screen declares a region (styles.css's own rules, drag-regions.ts);
  *   - App's loading early return renders this screen (App is too large to
@@ -72,7 +72,8 @@ describe('App\'s loading screen has the window controls and a drag bar', () => {
     it(`${platform}: minimize, maximize and close are in its top bar, each wired to the window`, async () => {
       ;(window as any).electronPlatform = platform
       await render()
-      expect(screen().textContent).toContain('Loading...')
+      expect(screen().textContent).toContain('Loading')
+      expect(screen().querySelector('[data-testid="app-loading-wait"]'), 'the waiting cover').not.toBeNull()
       expect(strip(), 'the top bar').not.toBeNull()
       expect(document.querySelectorAll('[data-testid="window-drag-strip"]'), 'one bar').toHaveLength(1)
       for (const label of LABELS) {
@@ -92,7 +93,7 @@ describe('App\'s loading screen has the window controls and a drag bar', () => {
   it('darwin: no window buttons (the native traffic lights stay), and nothing is asked of the window; the bar still drags', async () => {
     ;(window as any).electronPlatform = 'darwin'
     await render()
-    expect(screen().textContent).toContain('Loading...')
+    expect(screen().textContent).toContain('Loading')
     for (const label of LABELS) expect(control(label), label).toBeNull()
     expect(document.querySelector('[data-testid="window-controls"]')).toBeNull()
     expect(win.isMaximized).not.toHaveBeenCalled()
@@ -111,8 +112,8 @@ describe('App\'s loading screen has the window controls and a drag bar', () => {
     expect(screen().classList.contains('h-screen')).toBe(true)
     const group = bar.querySelector('[data-testid="window-controls"]') as HTMLElement
     expect(group.classList.contains('titlebar-no-drag')).toBe(true)
-    const text = Array.from(screen().querySelectorAll('div')).find((d) => d.textContent === 'Loading...')!
-    expect(text, 'the Loading... text').toBeDefined()
+    const text = screen().querySelector('[data-testid="app-loading-wait"]') as HTMLElement
+    expect(text, 'the waiting cover').not.toBeNull()
     expect(bar.contains(text), 'the text is not in the bar').toBe(false)
     expect(WINDOW_DRAG_STRIP_CLEARANCE).toBeGreaterThanOrEqual(40)
     expect(screen().style.paddingTop).toBe(`${WINDOW_DRAG_STRIP_CLEARANCE}px`)

@@ -29,6 +29,7 @@ import { PathHintNotice, pathHintIsNote } from '../../../onboarding/PathHintNoti
 import { openInstallTab, installTabRunning, useInstallTabRunning, type InstallTab } from '../../../utils/installTab'
 import { useSessionStore } from '../../../stores/sessionStore'
 import { useOnChange } from '../../../stores/paneOcclusionStore'
+import { WaitEdge } from '../../ui/Waiting'
 
 /** The user has not said whether they use the provider (Codex after an
  *  update, until they answer: owner decision 2026-09-26). The row never says
@@ -342,7 +343,7 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
           {tryGetRendererProvider(p.providerId)?.maturity === 'beta' && <Pill tone="beta" testId={`provider-beta-${p.providerId}`}>Beta</Pill>}
         </div>
         {hintReplaces ? notice
-          : lookingShown ? <StatusText tone="muted" testId={`provider-status-${p.providerId}`}>{`Checking for ${p.displayName}...`}</StatusText>
+          : lookingShown ? <StatusText tone="muted" testId={`provider-status-${p.providerId}`}><span className="relative"><WaitEdge word={`Checking for ${p.displayName}`} appearAfterMs={0} testId={`provider-checking-wait-${p.providerId}`} /></span></StatusText>
           : <StatusText tone={status.tone} testId={`provider-status-${p.providerId}`}>{status.text}</StatusText>}
         {unset && (
           <MutedLine testId={`provider-not-set-up-${p.providerId}`}>

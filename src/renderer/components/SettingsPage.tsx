@@ -40,6 +40,7 @@ import { useProviderAccountsStore, sentinelCodexAccountChoices, accountDisplayNa
 import { FOOTER_BARE_LABEL_PROVIDER, footerHiddenLabelsFor } from '../../shared/usage-labels'
 import type { ProviderId } from '../../shared/providers'
 import { SettingsRange } from './SettingsRange'
+import { WaitColumn } from './ui/Waiting'
 declare const __BUILD_TIME__: string
 declare const __BUILD_SHA__: string
 declare const __APP_VERSION__: string
@@ -1054,8 +1055,8 @@ function UsageBucketToggles(): React.ReactElement | null {
 
   if (labels === null) {
     return (
-      <div className="settings-card px-4 py-3 text-[11px] text-[var(--text-muted)]">
-        Loading your current usage limits…
+      <div className="settings-card px-4 py-3">
+        <WaitColumn word="Loading your current usage limits" testId="settings-limits-wait" />
       </div>
     )
   }
@@ -1298,8 +1299,8 @@ export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpda
     }
   }
 
+  // While a check runs the button itself says so (Checking...), and no status is shown beside it.
   const statusText =
-    status === 'checking' ? 'Checking...' :
     status === 'up-to-date' ? 'Up to date' :
     status === 'available' ? formatUpdateOffer(foundVersion) :
     status === 'failed' ? "Couldn't check" :
@@ -1338,7 +1339,7 @@ export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpda
             {status === 'checking' ? 'Checking...' : 'Check now'}
           </button>
         )}
-        {statusText && status !== 'checking' && (
+        {statusText && (
           <span className={`text-xs ${statusColor}`}>{statusText}</span>
         )}
         {status === 'failed' && (

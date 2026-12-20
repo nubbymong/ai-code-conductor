@@ -2036,7 +2036,8 @@ jobs:
   # to 75 (95 with the path route's third group). The Accounts layout check
   # (two hooks and three tests, each at the config's 30 s: 2.5 min) and the
   # window motion check (a start hook bound 150 s, two tests bound 180 s and
-  # a close hook at 30 s: 9 min) were not in that sum; each adds its slots,
+  # a close hook at 30 s: 9 min; its third test, 120 s, is counted further
+  # down) were not in that sum; each adds its slots,
   # 11.5 min together, so 57, 89 and 87 (45, 77.5 and 74.7, each plus 11.5,
   # rounded up). Raised for those slots, never to answer
   # a red run. The tab toast check (a start hook bound 150 s, five tests, two
@@ -2114,14 +2115,17 @@ jobs:
   # 162 = 253.8, rounded up). The Services spec's tenth test (2.1.3-beta.40, QUITTIME40:
   # the user's Close all in a second app, bound 120 s: 2 min) makes the checks 164, so
   # 209, 242 and 256 (45 + 164 = 209; 45 + 3.5 + 29 + 164 = 241.5, rounded up; 45 + 46.8 +
-  # 164 = 255.8, rounded up).
+  # 164 = 255.8, rounded up). The window motion spec's third test (2.1.3-beta.42, WAIT42
+  # PR 3: the waiting part's two loops, bound 120 s: 2 min) makes the checks 166, so
+  # 211, 244 and 258 (45 + 166 = 211; 45 + 3.5 + 29 + 166 = 243.5, rounded up; 45 + 46.8 +
+  # 166 = 257.8, rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 256 || inputs.snap_e2e_paste == 'probe' && 242 || 209 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 258 || inputs.snap_e2e_paste == 'probe' && 244 || 211 }}
     permissions:
       contents: read
     strategy:
@@ -2294,7 +2298,9 @@ jobs:
       # Plan 2.1.3-beta.32, L1.5 (facts F2 and
       # F3): the window's motion in the same built app, eight working tabs on
       # a CLI stand-in, part 1 focused and part 2 shown without focus, each
-      # with its mutant in the same run, whatever the checks above answered.
+      # with its mutant in the same run, and part 3 (2.1.3-beta.42, the waiting
+      # part: its loops run with another window in front and stop only when the
+      # window is hidden), whatever the checks above answered.
       # Same rules: retries off, and a retried or flaky test fails the job.
       # Its readings go into the folder that is uploaded.
       - name: Run the window motion check

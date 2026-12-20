@@ -114,11 +114,13 @@ const READ_ONLY_ALLOWED = new Set([
 
 let called: string[] = []
 let readonlyState: CanvasState | null = null
+/** The read has not been answered: the pane is waiting for it. */
+let readonlyPending = false
 
 const unsubscribe = () => () => {}
 const impls: Record<string, (...args: any[]) => unknown> = {
   getState: async () => ownState(),
-  getReadonly: async () => readonlyState,
+  getReadonly: () => (readonlyPending ? new Promise<CanvasState | null>(() => {}) : Promise.resolve(readonlyState)),
   reviewGetState: async () => null,
   libraryList: async () => ({ rows: [], truncated: false }),
   evidenceRead: async () => null,
@@ -325,6 +327,7 @@ beforeEach(() => {
   called = []
   notesPanelMounted = 0
   readonlyState = null
+  readonlyPending = false
   inspectChain = []
   askFrame.mockClear()
   createChannel.mockClear()
@@ -352,6 +355,20 @@ describe('opening a completed canvas this session does not own', () => {
     expect(byTestId('canvas-pane-root')).toBeTruthy()
     expect(byTestId('canvas-content-frame')).toBeTruthy()
     expect(byTestId('canvas-artifact-name')?.textContent).toBe('Onboarding flow')
+  })
+
+  it('while main has not answered, the pane is the waiting part, a column that says Opening', async () => {
+    readonlyPending = true
+    await render()
+    await act(async () => {
+      requestCanvasReadonlyView(SID, FOREIGN)
+    })
+    await act(async () => { await new Promise((r) => setTimeout(r, 330)) })
+    const wait = byTestId('canvas-readonly-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('column')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('Opening')
+    expect(byTestId('canvas-readonly-unavailable')).toBeTruthy()
   })
 
   it('says whose work it is, in the header', async () => {

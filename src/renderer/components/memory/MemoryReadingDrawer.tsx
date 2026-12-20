@@ -4,6 +4,7 @@ import { TypeBadge, fmt, fmtRel, renderMarkdown } from './memory-ui'
 import { SanitizedMarkdown } from '../github/SanitizedMarkdown'
 import { sanitizeMemoryHtml } from '../../utils/markdownSanitizer'
 import { useDialogEscape, scrim } from '../ui/Dialog'
+import { WaitColumn } from '../ui/Waiting'
 import { useOccludesNativePanes } from '../../stores/paneOcclusionStore'
 
 interface Props {
@@ -111,7 +112,7 @@ export default function MemoryReadingDrawer({ memory, content, onClose, onDelete
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4">
           {content === null ? (
-            <div className="text-[var(--text-muted)] font-mono text-xs">Loading...</div>
+            <WaitColumn word="Loading" testId="memory-wait" />
           ) : (
             // P2.6: route the (already entity-escaped + themed) memory markdown
             // through the single audited SanitizedMarkdown render site + DOMPurify

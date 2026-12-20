@@ -24,7 +24,7 @@ import path from 'path'
 import { createElement, type FunctionComponent } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
-  ALLOWED_LOOPS, ASKING_SIGNALS, PROGRESS_SIGNALS, TAILWIND_LOOPS,
+  ALLOWED_LOOPS, ASKING_SIGNALS, PROGRESS_SIGNALS, TAILWIND_LOOPS, WAIT_LOOPS,
 } from '../../../src/renderer/lib/windowMotion'
 import {
   injectAttentionStyles, ATTENTION_PULSE_REST, ATTENTION_PULSE_COUNT,
@@ -39,15 +39,63 @@ const RENDERER = path.join(ROOT, 'src', 'renderer')
  *  (plan section 3.1, the allow-list). A new use, or one in another file, is a
  *  loop in no list. */
 const TAILWIND_USES: Readonly<Record<string, number>> = {
-  'src/renderer/App.tsx': 1, // the closing overlay, for seconds
-  // CloudAgentsPage.tsx left this list in 2.1.3-beta.37: cloud agents is
-  // retired (replaced in 2.2), and its page is one line of text.
-  'src/renderer/components/InsightsPage.tsx': 3, // spinners during a run the user started
-  'src/renderer/components/ResumeSessionsPrompt.tsx': 1, // its refresh spinner
+  // 2.1.3-beta.42 (#823): every wait of the app is the waiting part (components/ui/Waiting.tsx),
+  // so the spinners and pulses of the closing overlay, Insights, the resume card, the SSH flow,
+  // Tokenomics and the browser pane are gone. One use stays, and it is no wait: a field that listens
+  // for a shortcut key waits for the user, not for the app.
   'src/renderer/components/SettingsPage.tsx': 1, // while a shortcut is recorded
-  'src/renderer/components/SshFlowOverlay.tsx': 1, // while the SSH flow runs
-  'src/renderer/components/TokenomicsPage.tsx': 3, // a loading skeleton
-  'src/renderer/components/WebviewPane.tsx': 1, // while a page loads
+}
+
+/** The two keyframes of the waiting part, each with the one selector that may run it. */
+const WAIT_KEYFRAMES: Readonly<Record<string, string>> = {
+  'wt-run': '.wt-light',
+  'wt-step': '.wt-d i',
+}
+/** The part's own file. Its class names are written nowhere else but in the list that names its two loops. */
+const WAITING_FILE = 'src/renderer/components/ui/Waiting.tsx'
+const WAIT_LIST_FILE = 'src/renderer/lib/windowMotion.ts'
+const WAIT_BLOCK_START = '/* The one waiting part (#823;'
+const WAIT_BLOCK_END = '  .wt-fill { transition: none; }\n}'
+const STYLES_FILE = 'src/renderer/styles.css'
+/** Selectors of the part (.wt-...) written in a stylesheet outside the part's one block. A place passes the part a className or
+ *  styles its own wrapper; it never styles the part's inside (a second way of styling the same thing). In the stylesheet that holds
+ *  the block (`whole` false) that is everything but the block; in any other stylesheet (`whole` true) the whole file is outside it. */
+function waitSelectorsOutsideBlock(css: string, whole = false): string[] {
+  const text = css.replace(/\r\n/g, '\n')
+  let outside = text
+  if (!whole) {
+    const a = text.indexOf(WAIT_BLOCK_START)
+    const end = text.indexOf(WAIT_BLOCK_END, a)
+    if (a < 0 || end < 0) return ['the part\'s block is not in the stylesheet']
+    outside = text.slice(0, a) + text.slice(end + WAIT_BLOCK_END.length)
+  }
+  outside = outside.replace(/\/\*[\s\S]*?\*\//g, '')
+  const found: string[] = []
+  for (const m of outside.matchAll(/([^{}]*)\{/g)) {
+    const selector = m[1].trim()
+    if (/(?<![\w-])\.wt(?:-[\w-]*)?(?![\w-])/.test(selector) && !selector.startsWith('@')) found.push(selector)
+  }
+  return found
+}
+/** The same, over every stylesheet of the renderer (styles.css and the four that sit beside a page or an overlay), by file. */
+function waitSelectorsOutsideBlockIn(sources: SourceFiles): string[] {
+  const found: string[] = []
+  for (const [file, css] of sources) {
+    if (!file.endsWith('.css')) continue
+    for (const selector of waitSelectorsOutsideBlock(css, file !== STYLES_FILE)) found.push(`${file}: ${selector}`)
+  }
+  return found
+}
+/** Every class of the part, read from its one block of the stylesheet (.wt, .wt-line, .wt--col, .wt-w--quiet ...): the one list of
+ *  them, so a class added to the block is guarded at once and one that does not exist is not listed. */
+function waitClassPattern(css: string): RegExp {
+  const text = css.replace(/\r\n/g, '\n')
+  const a = text.indexOf(WAIT_BLOCK_START)
+  const end = text.indexOf(WAIT_BLOCK_END, a)
+  const block = a >= 0 && end > a ? text.slice(a, end + WAIT_BLOCK_END.length) : ''
+  const names = new Set([...block.matchAll(/\.(wt(?:-[\w-]+)?)(?![\w-])/g)].map((m) => m[1]))
+  if (names.size === 0) return /(?!)/
+  return new RegExp(`(?<![\\w-])(?:${[...names].map((n) => n.replace(/[-]/g, '\\$&')).join('|')})(?![\\w-])`)
 }
 
 /** The Web Animations API, by file and count. A stylesheet rule cannot stop it, so a use is
@@ -171,6 +219,7 @@ function injectedSheet(): string {
 export function censusFindings(files: SourceFiles, injected: string): string[] {
   const found: string[] = []
   const sheets: Array<[string, string]> = [...files].filter(([f]) => f.endsWith('.css'))
+  const waitClass = waitClassPattern(files.get('src/renderer/styles.css') ?? '')
   sheets.push([`${STYLE_INJECTOR} (its stylesheet)`, injected])
   for (const [file, css] of sheets) {
     for (const d of readSheet(file, css).decls) {
@@ -178,12 +227,29 @@ export function censusFindings(files: SourceFiles, injected: string): string[] {
       if (runs <= 1) continue
       for (const sel of selectorsOf(d.selector)) {
         if (runs === Infinity) {
-          if (!(sel in ALLOWED_LOOPS)) found.push(`${file}: ${sel} loops for ever (${d.prop}: ${d.value}) and is in no list`)
+          if (!(sel in ALLOWED_LOOPS) && !(sel in WAIT_LOOPS)) found.push(`${file}: ${sel} loops for ever (${d.prop}: ${d.value}) and is in no list`)
         } else {
           const want = ASKING_SIGNALS[sel] ?? PROGRESS_SIGNALS[sel]
           if (want === undefined) found.push(`${file}: ${sel} repeats ${runs} times and is in no list`)
           else if (want !== runs) found.push(`${file}: ${sel} repeats ${runs} times; the list says ${want}`)
         }
+      }
+    }
+  }
+  // The part's two keyframes run under their own selector and no other, and the part's loops run under their own keyframes.
+  for (const [file, css] of sheets) {
+    for (const d of readSheet(file, css).decls) {
+      for (const [frames, only] of Object.entries(WAIT_KEYFRAMES)) {
+        if (!new RegExp(`(?<![\\w-])${frames}(?![\\w-])`).test(d.value)) continue
+        for (const sel of selectorsOf(d.selector)) {
+          if (sel !== only) found.push(`${file}: ${sel} runs the waiting part's keyframes ${frames}, which only ${only} may`)
+        }
+      }
+      if (runsOf(d.prop, d.value) !== Infinity) continue
+      for (const sel of selectorsOf(d.selector)) {
+        if (!(sel in WAIT_LOOPS)) continue
+        const own = Object.entries(WAIT_KEYFRAMES).find(([, only]) => only === sel)?.[0]
+        if (!own || !new RegExp(`(?<![\\w-])${own}(?![\\w-])`).test(d.value)) found.push(`${file}: ${sel} is a wait loop that does not run its own keyframes (${own ?? 'none'})`)
       }
     }
   }
@@ -217,6 +283,8 @@ export function censusFindings(files: SourceFiles, injected: string): string[] {
       /\.style\.animation/, // a DOM style set from code
       /setProperty\(\s*['"`]animation/,
     ]
+    // The part's classes are written in its own file only.
+    if (file !== WAITING_FILE && file !== WAIT_LIST_FILE && waitClass.test(code)) found.push(`${file}: a class of the waiting part (${waitClass.exec(code)![0]}); only ${WAITING_FILE} may write it, every other wait is its component`)
     if (file === STYLE_INJECTOR) continue // read by running it, above
     for (const re of inline) {
       if (re.test(code)) found.push(`${file}: an animation set from code (${re.source}); set it in a stylesheet by a class`)
@@ -249,11 +317,11 @@ describe('the motion census (#555, L1.4)', () => {
     expect(censusFindings(files, injected)).toEqual([])
   })
 
-  it('red: an animation set as an inline style (the usage index spinner as it was)', () => {
-    const file = 'src/renderer/components/tokenomics/IndexingState.tsx'
-    const was = (files.get(file) ?? '').replace('className="indexing-spin"', "style={{ animation: 'spin 1.4s linear infinite' }}")
-    expect(was).toContain("style={{ animation: 'spin 1.4s linear infinite' }}")
-    expect(censusFindings(withFile(file, was), injected).join('\n')).toMatch(/IndexingState\.tsx: an animation set from code/)
+  it('red: an animation set as an inline style (a spinner written as a fixture, as the usage index one was)', () => {
+    // The file stands for a component of the renderer that draws a spinner by a style it sets itself.
+    const file = 'src/renderer/components/tokenomics/IndexingFixture.tsx'
+    const was = 'export const Spin = () => <svg style={{ animation: \'spin 1.4s linear infinite\' }} />\n'
+    expect(censusFindings(withFile(file, was), injected).join('\n')).toMatch(/IndexingFixture\.tsx: an animation set from code/)
   })
 
   it('red: the working chip\'s endless pulse put back', () => {
@@ -282,19 +350,19 @@ describe('the motion census (#555, L1.4)', () => {
   })
 
   it('red: a Tailwind animate utility the unfocused rule does not reach, in a listed file at its listed count', () => {
-    // Each keeps WebviewPane.tsx at its one listed use, so a count alone passes
-    // it; none is matched by `.animate-pulse`, `.animate-ping` or `.animate-spin`.
-    const file = 'src/renderer/components/WebviewPane.tsx'
+    // Each keeps SettingsPage.tsx (the one file the list still names) at its one listed use,
+    // so a count alone passes it; none is matched by `.animate-pulse`, `.animate-ping` or `.animate-spin`.
+    const file = 'src/renderer/components/SettingsPage.tsx'
     const src = files.get(file) ?? ''
     expect(src.match(/(?<![.\w-])animate-pulse\b/g)).toHaveLength(1)
     for (const [use, why] of [
-      ['motion-safe:animate-pulse', /WebviewPane\.tsx: motion-safe:animate-pulse: a variant or an important mark/],
-      ['hover:animate-pulse', /WebviewPane\.tsx: hover:animate-pulse: a variant or an important mark/],
-      ['animate-pulse!', /WebviewPane\.tsx: animate-pulse!: a variant or an important mark/],
-      ['!animate-pulse', /WebviewPane\.tsx: !animate-pulse: a variant or an important mark/],
-      ['animate-bounce', /WebviewPane\.tsx: animate-bounce: the window rules name only/],
-      ['animate-[wiggle_1s_ease-in-out_infinite]', /WebviewPane\.tsx: animate-\[wiggle_1s_ease-in-out_infinite\]: the window rules name only/],
-      ['animate-(--my-loop)', /WebviewPane\.tsx: animate-\(--my-loop\): the window rules name only/],
+      ['motion-safe:animate-pulse', /SettingsPage\.tsx: motion-safe:animate-pulse: a variant or an important mark/],
+      ['hover:animate-pulse', /SettingsPage\.tsx: hover:animate-pulse: a variant or an important mark/],
+      ['animate-pulse!', /SettingsPage\.tsx: animate-pulse!: a variant or an important mark/],
+      ['!animate-pulse', /SettingsPage\.tsx: !animate-pulse: a variant or an important mark/],
+      ['animate-bounce', /SettingsPage\.tsx: animate-bounce: the window rules name only/],
+      ['animate-[wiggle_1s_ease-in-out_infinite]', /SettingsPage\.tsx: animate-\[wiggle_1s_ease-in-out_infinite\]: the window rules name only/],
+      ['animate-(--my-loop)', /SettingsPage\.tsx: animate-\(--my-loop\): the window rules name only/],
     ] as const) {
       const mutant = src.replace(/(?<![.\w-])animate-pulse\b/, use)
       expect(mutant, use).toContain(use)
@@ -319,6 +387,93 @@ describe('the motion census (#555, L1.4)', () => {
     const listed = 'src/renderer/components/orchestration-preview/Paths.tsx'
     const twice = (files.get(listed) ?? '') + '\nexport const again = (el: HTMLElement) => el.animate([], 100)\n'
     expect(censusFindings(withFile(listed, twice), injected).join('\n')).toMatch(/Paths\.tsx: an animation set from code \(\\\.animate\\\(\), 2 use\(s\), the list says 1\)/)
+  })
+
+  it('the waiting part: its two loops are in WAIT_LOOPS, each under its own keyframes, and the keyframes are in the stylesheet', () => {
+    expect(Object.keys(WAIT_LOOPS).sort()).toEqual(Object.values(WAIT_KEYFRAMES).sort())
+    const sheet = readSheet('styles.css', styles)
+    for (const [frames, sel] of Object.entries(WAIT_KEYFRAMES)) {
+      expect(sheet.keyframes.has(frames), frames).toBe(true)
+      const loops = sheet.decls.filter((d) => selectorsOf(d.selector).includes(sel) && runsOf(d.prop, d.value) === Infinity)
+      expect(loops.length, sel).toBeGreaterThan(0)
+      expect(loops.every((d) => d.value.includes(frames)), sel).toBe(true)
+    }
+    // The light and the digits move by transform and opacity alone: no other property is in their frames.
+    for (const frames of Object.keys(WAIT_KEYFRAMES)) {
+      const body = sheet.keyframes.get(frames) ?? ''
+      const props = [...body.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1])
+      expect(props.filter((p) => p !== 'transform' && p !== 'opacity'), frames).toEqual([])
+    }
+  })
+
+  it('red: the part\'s keyframes run by a selector that is not its own', () => {
+    const mutant = `${styles}\n.somewhere-else { animation: wt-run 1.6s linear infinite; }\n`
+    expect(censusFindings(withFile('src/renderer/styles.css', mutant), injected).join('\n'))
+      .toMatch(/\.somewhere-else runs the waiting part's keyframes wt-run, which only \.wt-light may/)
+  })
+
+  it('red: a wait loop that runs some other keyframes, and a loop of the part in no list', () => {
+    const other = `${styles}\n.wt-light { animation: statusline-pending-sweep 1.6s linear infinite; }\n`
+    expect(censusFindings(withFile('src/renderer/styles.css', other), injected).join('\n'))
+      .toMatch(/\.wt-light is a wait loop that does not run its own keyframes \(wt-run\)/)
+    const unlisted = `${styles}\n.wt-bounce { animation: statusline-pending-sweep 1s linear infinite; }\n`
+    expect(censusFindings(withFile('src/renderer/styles.css', unlisted), injected).join('\n'))
+      .toMatch(/\.wt-bounce loops for ever .* and is in no list/)
+  })
+
+  it('red: a class of the part written in a component that is not the part', () => {
+    const file = 'src/renderer/components/LogsPane.tsx'
+    const was = `${files.get(file) ?? ''}\nexport const lightClass = 'wt-light'\n`
+    expect(censusFindings(withFile(file, was), injected).join('\n')).toMatch(/LogsPane\.tsx: a class of the waiting part \(wt-light\)/)
+    // In the part's own file it is the part.
+    const own = 'src/renderer/components/ui/Waiting.tsx'
+    expect(censusFindings(withFile(own, `${files.get(own) ?? ''}\nexport const again = 'wt-light'\n`), injected)).toEqual([])
+  })
+
+  it('red: every class of the part, as its block names it, written in a component that is not the part', () => {
+    const file = 'src/renderer/components/LogsPane.tsx'
+    for (const cls of ['wt', 'wt--col', 'wt--edge', 'wt--block', 'wt-w--quiet', 'wt-sec', 'wt-fill', 'wt-act', 'wt-edge']) {
+      const was = `${files.get(file) ?? ''}\nexport const c = '${cls}'\n`
+      expect(censusFindings(withFile(file, was), injected).join('\n'), cls).toMatch(/LogsPane\.tsx: a class of the waiting part/)
+    }
+    // A word that only starts like one is no class of it.
+    const near = `${files.get(file) ?? ''}\nexport const c = 'wtf wt_x awt'\n`
+    expect(censusFindings(withFile(file, near), injected).join('\n')).not.toMatch(/a class of the waiting part/)
+  })
+
+  it('the part\'s selectors are in its one block of the stylesheet and nowhere else in it: a place styles its own wrapper, never the part', () => {
+    expect(styles.replace(/\r\n/g, '\n'), 'the part\'s block starts with its comment').toContain(WAIT_BLOCK_START)
+    expect(waitSelectorsOutsideBlock(styles)).toEqual([])
+  })
+
+  it('and in none of the other stylesheets of the renderer, which have no block of the part at all', () => {
+    expect([...files.keys()].filter((f) => f.endsWith('.css') && f !== STYLES_FILE).length, 'the stylesheets that sit beside a page or an overlay are read').toBeGreaterThan(0)
+    expect(waitSelectorsOutsideBlockIn(files)).toEqual([])
+  })
+
+  it('red: a rule of the part\'s in any other stylesheet is found, whole file outside the block; a comment is no rule', () => {
+    for (const sheet of ['src/renderer/components/memory/memory-page.css', 'src/renderer/components/orchestration-preview/orchestration-preview.css', 'src/renderer/onboarding/onboarding.css', 'src/renderer/snap-overlay/snap-overlay.css']) {
+      expect(files.has(sheet), sheet).toBe(true)
+      const was = files.get(sheet) ?? ''
+      expect(waitSelectorsOutsideBlockIn(withFile(sheet, `${was}\n.card .wt-w { padding: 4px; }\n`)), sheet).toEqual([`${sheet}: .card .wt-w`])
+      expect(waitSelectorsOutsideBlockIn(withFile(sheet, `${was}\n@media (max-width: 600px) { .wt--col { display: none; } }\n`)), sheet).toEqual([`${sheet}: .wt--col`])
+      expect(waitSelectorsOutsideBlockIn(withFile(sheet, `${was}\n/* the .wt-w word */\n`)), sheet).toEqual([])
+    }
+    // The stylesheet that holds the block keeps its block: the same rule inside it is the part, outside it is a finding.
+    expect(waitSelectorsOutsideBlockIn(withFile(STYLES_FILE, `${styles}\n.card .wt-w { padding: 4px; }\n`))).toEqual([`${STYLES_FILE}: .card .wt-w`])
+  })
+
+  it('red: a rule of a place that restyles the part\'s own word or text from outside the block', () => {
+    // The sheet as it should be, whatever it holds today.
+    const clean = styles.replace(/^\.lg-edge \.wt-w \{[^}]*\}\r?\n/m, '').replace(/^\.lg-plain \.wt-text \{[^}]*\}\r?\n/m, '')
+    expect(waitSelectorsOutsideBlock(clean)).toEqual([])
+    const word = `${clean}\n.lg-edge .wt-w { padding: 6px 10px 8px; }\n`
+    expect(waitSelectorsOutsideBlock(word)).toEqual(['.lg-edge .wt-w'])
+    const text = `${clean}\n.lg-plain .wt-text { padding: 8px 8px 0; }\n`
+    expect(waitSelectorsOutsideBlock(text)).toEqual(['.lg-plain .wt-text'])
+    // A comment that names a class is no rule.
+    expect(waitSelectorsOutsideBlock(`${clean}\n.row .wt:not([data-s]) { opacity: 1; }\n`)).toEqual(['.row .wt:not([data-s])'])
+    expect(waitSelectorsOutsideBlock(`${clean}\n/* the .wt-w word */\n`)).toEqual([])
   })
 
   it('reads a shorthand\'s count past a timing function\'s numbers', () => {

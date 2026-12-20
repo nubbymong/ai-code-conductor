@@ -1,6 +1,7 @@
 import SectionFrame from '../SectionFrame'
 import NotReadSection from './NotReadSection'
 import type { LocalGitRead } from '../../../hooks/useLocalGitRead'
+import { WaitEdge } from '../../ui/Waiting'
 import { relativeTime } from '../../../utils/relativeTime'
 
 interface Props {
@@ -28,7 +29,7 @@ export default function LocalGitSection({ sessionId, cwd, read }: Props) {
   if (!state) {
     return (
       <SectionFrame sessionId={sessionId} id="localGit" title="Local Git" emptyIndicator>
-        <div className="text-xs text-overlay0">Loading</div>
+        <div className="relative flex min-h-[24px] items-center pb-1"><WaitEdge word="Loading" testId="local-git-wait" /></div>
       </SectionFrame>
     )
   }

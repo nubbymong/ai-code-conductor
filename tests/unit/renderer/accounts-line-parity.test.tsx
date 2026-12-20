@@ -509,6 +509,11 @@ describe("a Codex account's sign-in, as its Settings row said it", () => {
   it('a sign-in running on it says Signing in now', async () => {
     await draw(withRegistry(ownerSeed(), 1, { signingIn: true }))
     expect(one('accounts-signing-in', rowOf(registryKey(1)))!.textContent).toBe('Signing in now')
+    // The word is the waiting part, an edge with the light running, drawn at once (a press started it, and it may last minutes).
+    const wait = one('accounts-signing-in-wait', rowOf(registryKey(1)))!
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('Signing in now')
   })
 
   it("this computer's own sign-in, signed out: how to sign it in again, and that it is being retired, with Add account", async () => {

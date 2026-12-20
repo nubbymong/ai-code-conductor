@@ -59,6 +59,7 @@ import { useDetachedRemotesStore } from './stores/detachedRemotesStore'
 import { pingAllDetachedHosts } from './stores/hostReachability'
 import { probeGoneSessions } from './stores/livenessStore'
 import { DialogOverlay, WINDOW_CLOSE_Z } from './components/ui/Dialog'
+import { WaitCover } from './components/ui/Waiting'
 import { useSessionStore, structuralSessionsEqual } from './stores/sessionStore'
 import { useStoreWithEqualityFn } from 'zustand/traditional'
 import { useConfigStore } from './stores/configStore'
@@ -1774,15 +1775,13 @@ export default function App() {
         {/* On the top layer with the close dialogs (WINDOW_CLOSE_Z), above
             the onboarding pages and the introduction too. */}
         {isClosing && (
-          <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} dim={0.9} testId="closing-overlay">
-            <div className="text-center">
-              <div className="text-2xl font-mono mb-4 animate-pulse" style={{ color: 'var(--brand)' }}>
-                {isUpdating ? 'Updating...' : 'Closing...'}
-              </div>
-              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                {isUpdating ? 'Installing update and restarting' : 'Please wait'}
-              </p>
-            </div>
+          <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} dim={0.97} testId="closing-overlay">
+            {/* The window while it closes or updates: the waiting part's cover, there at once, on 97% of the scrim (the page behind must not read through its words). */}
+            <WaitCover
+              word={isUpdating ? 'Updating' : 'Closing'}
+              step={isUpdating ? 'Installing update and restarting' : 'Please wait'}
+              testId="closing-wait"
+            />
           </DialogOverlay>
         )}
         {/* The app behind the window-covering surfaces (appCovered): inert

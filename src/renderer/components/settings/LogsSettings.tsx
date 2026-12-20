@@ -35,6 +35,7 @@ import { Section, Field, Toggle } from '../SettingsPage'
 import { ProviderMark } from '../sidebar/Badges'
 import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel, useDialogEscape } from '../ui/Dialog'
 import { PagePortal } from '../ui/PagePortal'
+import { WaitEdge } from '../ui/Waiting'
 import { DeleteDialog, type DeleteRefusal } from '../logs/DeleteDialog'
 import { exportNames, isBadWord, runExport } from '../logs/useConversationActions'
 import { countOf, numOf } from '../logs/list-words'
@@ -150,7 +151,7 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
   const reclaim = async () => {
     if (reclaiming) return
     setReclaiming(true)
-    setSaid({ word: 'Reclaiming', bad: false })
+    setSaid(NOTHING)
     try {
       const r = await window.electronAPI.logs2.reclaim()
       setSaid(reclaimWords(r))
@@ -243,7 +244,7 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
             {!read?.closed && <button type="button" className={BUTTON} onClick={() => void reclaim()} disabled={read === null || reclaiming} data-testid="settings-logs-reclaim">Reclaim space</button>}
             <button type="button" className={BUTTON} style={BAD} onClick={() => setDeleting({ busy: false, failed: null })} disabled={read === null || deleting !== null} data-testid="settings-logs-delete-all">Delete all</button>
             {/* the place for the word is always on the page, so a screen reader announces it when it comes */}
-            <span className={WORD} style={said.bad ? BAD : undefined} role="status" data-tone={said.bad ? 'bad' : undefined} data-testid="settings-logs-reclaimed">{said.word}</span>
+            <span className={WORD} style={said.bad ? BAD : undefined} role="status" data-tone={said.bad ? 'bad' : undefined} data-testid="settings-logs-reclaimed">{reclaiming ? <span className="relative"><WaitEdge word="Reclaiming" appearAfterMs={0} testId="settings-logs-reclaim-wait" /></span> : said.word}</span>
           </div>
         </Field>
       </Section>
@@ -305,7 +306,10 @@ function KeepDialog({ days, count, onDelete, onCancel }: { days: KeepDays; count
         <DialogFooter
           left={(
             <>
-              <DialogButton onClick={exportFirst} disabled={exporting} testId="settings-logs-keep-export">Export first</DialogButton>
+              <DialogButton onClick={exportFirst} disabled={exporting} className="relative overflow-hidden" testId="settings-logs-keep-export">
+                Export first
+                {exporting && <WaitEdge word="Exporting" showWord={false} appearAfterMs={0} testId="settings-logs-export-wait" />}
+              </DialogButton>
               <span className={WORD} style={said.bad ? BAD : undefined} role="status" data-tone={said.bad ? 'bad' : undefined} data-testid="settings-logs-keep-word">{said.word}</span>
             </>
           )}
