@@ -11,6 +11,11 @@
 // build, in place of the beta "Froze N s" toast (tests/unit/renderer/services-slow.test.ts
 // holds the rule; the cases at the end of "the Services part" hold what the part and the
 // overlay do with it).
+//
+// #827 (2.1.3-beta.42): a cause is SEEN when its row of This week was drawn while Services was open, in Advanced; not when
+// Services opens in Simple, where This week is not drawn. The tests that open Services in Advanced mount the real panel beside
+// the part (its feed reads what the panel tells the title bar's store); the cases for Simple, for a row that is not drawn, and for
+// the heal after an update are at the end of "the Services part of the title bar".
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -20,6 +25,7 @@ import { DEFAULT_SETTINGS, useSettingsStore, type AppSettings } from '../../../s
 import { usePasteHintStore } from '../../../src/renderer/stores/pasteHintStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { nextSeen, requestFreezesFocus, requestWeekFocus, seenOf, takeFreezesFocus, takeWeekFocus, unseenRaise } from '../../../src/renderer/lib/week-raise'
+import { useTitleStatusStore } from '../../../src/renderer/stores/titleStatusStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -54,15 +60,24 @@ function mockApi(first: DiagnosticsSnapshot): void {
     config: { save: vi.fn().mockResolvedValue(true) },
   }
 }
-/** The pill mounted with the settings loaded (`seen`: the causes the saved settings hold as seen; `loaded` false: not loaded yet). */
-async function mountPill(first: DiagnosticsSnapshot, onOpen: () => void = () => {}, open = false, seen?: string[], loaded = true) {
+/** The pill mounted with the settings loaded (`seen`: the causes the saved settings hold as seen; `loaded` false: not loaded yet).
+ *  `view` mounts the real panel beside the part while it is open, in the view the saved settings name: what the panel draws is
+ *  what the part's feed reads as seen (#827); without it only the part and its feed are mounted. */
+async function mountPill(first: DiagnosticsSnapshot, onOpen: () => void = () => {}, open = false, seen?: string[], loaded = true, view?: 'simple' | 'advanced') {
   mockApi(first)
   useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: false })
-  if (loaded) useSettingsStore.getState().hydrate(stored(seen ? { servicesWeekSeen: seen } : {}))
+  if (loaded) useSettingsStore.getState().hydrate(stored({ ...(seen ? { servicesWeekSeen: seen } : {}), ...(view ? { servicesView: view } : {}) }))
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  const show = async (o: boolean) => { await act(async () => { root!.render(React.createElement(ConductorHealthPill, { open: o, onOpen })) }); await settle() }
+  const show = async (o: boolean) => {
+    await act(async () => {
+      root!.render(React.createElement(React.Fragment, null,
+        React.createElement(ConductorHealthPill, { open: o, onOpen }),
+        view && o ? React.createElement(ConductorServicesPanel, { open: true, onClose: () => {} }) : null))
+    })
+    await settle()
+  }
   await show(open)
   const btn = () => container!.querySelector('[data-conductor-pill]') as HTMLButtonElement
   const push = async (s: DiagnosticsSnapshot) => { await act(async () => { for (const cb of pushed) cb(s) }); await settle() }
@@ -71,7 +86,7 @@ async function mountPill(first: DiagnosticsSnapshot, onOpen: () => void = () => 
 /** The word the part says now (a shut word is kept in the DOM, hidden: not said). */
 const said = (b: HTMLElement) => b.querySelector('.cap-word[data-on]')?.textContent ?? null
 
-beforeEach(() => { takeWeekFocus(); useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: false }) })
+beforeEach(() => { takeWeekFocus(); useTitleStatusStore.setState({ weekDrawn: [] }); useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: false }) })
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount() })
   container?.remove()
@@ -97,8 +112,8 @@ describe('the Services part of the title bar', () => {
     expect(p.btn().title).toBe('Services: all running')
   })
 
-  it('opening Services clears it, and it stays clear after it closes', async () => {
-    const p = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }))
+  it('opening Services in Advanced, where This week is drawn, clears it, and it stays clear after it closes', async () => {
+    const p = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }), () => {}, false, undefined, true, 'advanced')
     expect(said(p.btn())).toBe('Slow')
     await p.show(true)
     expect(said(p.btn())).toBeNull()
@@ -111,7 +126,7 @@ describe('the Services part of the title bar', () => {
   })
 
   it('a cause that is new after it was seen says it again; the old one does not', async () => {
-    const p = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }))
+    const p = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause] }), () => {}, false, undefined, true, 'advanced')
     await p.show(true)
     await p.show(false)
     await p.push(snap({ week: WEEK, raise: [WEEK[0].cause, WEEK[1].cause] }))
@@ -121,8 +136,8 @@ describe('the Services part of the title bar', () => {
     expect(said(p.btn())).toBeNull()
   })
 
-  it('a snapshot that arrives while Services is open is seen as it comes', async () => {
-    const p = await mountPill(snap(), () => {}, true)
+  it('a snapshot that arrives while Services is open in Advanced is seen as it comes', async () => {
+    const p = await mountPill(snap(), () => {}, true, undefined, true, 'advanced')
     await p.push(snap({ week: WEEK, raise: [WEEK[0].cause] }))
     expect(said(p.btn())).toBeNull()
     await p.show(false)
@@ -130,7 +145,7 @@ describe('the Services part of the title bar', () => {
   })
 
   it('a cause seen before a restart is not said again; one that left the raise and came back is', async () => {
-    const first = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause], weekRead: true }))
+    const first = await mountPill(snap({ week: WEEK, raise: [WEEK[0].cause], weekRead: true }), () => {}, false, undefined, true, 'advanced')
     expect(said(first.btn())).toBe('Slow')
     const saves = () => (window as any).electronAPI.config.save.mock.calls.length as number
     const before = saves()
@@ -170,19 +185,126 @@ describe('the Services part of the title bar', () => {
     expect(said(p.btn())).toBeNull()
   })
 
+  // #827: a cause is seen when its row of This week was drawn while Services was open, not when Services opens in a view that
+  // does not draw it.
+  describe('seen means its row of This week was drawn', () => {
+    const CAUSE = WEEK[0].cause
+    const raised = (over: Partial<DiagnosticsSnapshot> = {}) => snap({ week: WEEK, raise: [CAUSE], weekRead: true, ...over })
+    /** How many times the saved list of seen causes was replaced from here on. */
+    const watchSeen = () => {
+      let n = 0
+      const stop = useSettingsStore.subscribe((s, p) => { if (s.settings.servicesWeekSeen !== p.settings.servicesWeekSeen) n++ })
+      return { count: () => n, stop }
+    }
+    const drawn = () => useTitleStatusStore.getState().weekDrawn
+    const seenList = () => useSettingsStore.getState().settings.servicesWeekSeen ?? []
+
+    it('Services opened in Simple: the cause is still unseen, the part still says Slow, and nothing is saved', async () => {
+      const p = await mountPill(raised(), () => {}, false, undefined, true, 'simple')
+      expect(said(p.btn())).toBe('Slow')
+      const w = watchSeen()
+      await p.show(true)
+      expect(drawn()).toEqual([])
+      expect(said(p.btn())).toBe('Slow')
+      expect(p.btn().getAttribute('data-tone')).toBe('warn')
+      expect(seenList()).toEqual([])
+      expect(w.count()).toBe(0)
+      // Shut again, it is still said: nothing was shown.
+      await p.show(false)
+      expect(said(p.btn())).toBe('Slow')
+      w.stop()
+    })
+
+    it('then Advanced, with the week drawn: seen, saved once, the part quiet; shut and opened again it stays quiet', async () => {
+      const p = await mountPill(raised(), () => {}, true, undefined, true, 'simple')
+      expect(said(p.btn())).toBe('Slow')
+      const w = watchSeen()
+      await act(async () => { (container!.querySelector('[data-testid="services-view-advanced"]') as HTMLButtonElement).click() })
+      await settle()
+      expect(drawn()).toEqual([CAUSE])
+      expect(seenList()).toEqual([CAUSE])
+      expect(w.count()).toBe(1)
+      expect(said(p.btn())).toBeNull()
+      await p.show(false)
+      expect(drawn()).toEqual([])
+      expect(said(p.btn())).toBeNull()
+      await p.show(true)
+      expect(said(p.btn())).toBeNull()
+      expect(w.count()).toBe(1)
+      w.stop()
+    })
+
+    it('opened straight in Advanced (the view the user chose last) it is seen as it is drawn, and a switch back to Simple takes the drawing away', async () => {
+      const p = await mountPill(raised(), () => {}, false, undefined, true, 'advanced')
+      expect(said(p.btn())).toBe('Slow')
+      await p.show(true)
+      expect(drawn()).toEqual([CAUSE])
+      expect(seenList()).toEqual([CAUSE])
+      expect(said(p.btn())).toBeNull()
+      await act(async () => { (container!.querySelector('[data-testid="services-view-simple"]') as HTMLButtonElement).click() })
+      await settle()
+      expect(drawn()).toEqual([])
+    })
+
+    it('a raised cause whose row This week does not draw is not seen, however open Services is', async () => {
+      // Never sent by main (it keeps the raised rows first); the rule is that it takes the row to be drawn.
+      const p = await mountPill(raised({ week: [WEEK[1]] }), () => {}, true, undefined, true, 'advanced')
+      expect(drawn()).toEqual([WEEK[1].cause])
+      expect(seenList()).toEqual([])
+      expect(said(p.btn())).toBe('Slow')
+    })
+
+    it('the cause leaves the raise and returns: said again', async () => {
+      const p = await mountPill(raised(), () => {}, true, undefined, true, 'advanced')
+      expect(said(p.btn())).toBeNull()
+      await p.show(false)
+      await p.push(raised({ week: [WEEK[1]], raise: [] }))
+      expect(seenList()).toEqual([])
+      await p.push(raised())
+      expect(said(p.btn())).toBe('Slow')
+    })
+
+    it('after an update the saved list heals by itself: a cause no longer raised is dropped, one still raised stays, no migration', async () => {
+      const gone = ['existsSync of settings.json from silenceWindowMs', 'openSync of rollout-#.jsonl from readNew']
+      // The list beta.41 saved: three causes, two of them fixed since. Until the week is read whole nothing is dropped.
+      const p = await mountPill(snap({ week: [WEEK[1]], raise: [WEEK[1].cause] }), () => {}, false, [...gone, WEEK[1].cause])
+      expect(seenList()).toEqual([...gone, WEEK[1].cause])
+      const saves = () => (window as any).electronAPI.config.save.mock.calls.length as number
+      const before = saves()
+      const w = watchSeen()
+      // The week is read whole: the two that are no longer raised go, the one still raised stays, in one save, and nothing is said.
+      await p.push(snap({ week: [WEEK[1]], raise: [WEEK[1].cause], weekRead: true }))
+      expect(seenList()).toEqual([WEEK[1].cause])
+      expect(w.count()).toBe(1)
+      expect(saves()).toBe(before + 1)
+      expect(said(p.btn())).toBeNull()
+      // The same snapshot again changes nothing.
+      await p.push(snap({ week: [WEEK[1]], raise: [WEEK[1].cause], weekRead: true }))
+      expect(saves()).toBe(before + 1)
+      w.stop()
+      // And the rule itself: dropped only once the week was read whole, kept as it is otherwise.
+      expect(nextSeen([...gone, 'Not tracked'], snap({ raise: ['Not tracked'], weekRead: true }), [])).toEqual(['Not tracked'])
+      expect(nextSeen([...gone, 'Not tracked'], snap({ raise: [], weekRead: true }), [])).toEqual([])
+      expect(nextSeen([...gone, 'Not tracked'], snap({ raise: ['Not tracked'] }), [])).toBeNull()
+    })
+  })
+
   it('what is kept as seen is bounded, text only, each once', () => {
     expect(seenOf(['a', 'a', 7, '', null, 'b'])).toEqual(['a', 'b'])
     expect(seenOf('x')).toEqual([])
     expect(seenOf(Array.from({ length: 60 }, (_, i) => `c${i}`))).toHaveLength(32)
     expect(seenOf(['x'.repeat(101)])).toEqual([])
-    // Open: every raised cause joins; closed: none does; the oldest go past the bound.
-    expect(nextSeen([], snap({ raise: ['a', 'b'] }), true)).toEqual(['a', 'b'])
-    expect(nextSeen([], snap({ raise: ['a', 'b'] }), false)).toBeNull()
-    expect(nextSeen(['a'], snap({ raise: ['a'] }), true)).toBeNull()
-    expect(nextSeen(['a', 'x'], snap({ raise: ['a'], weekRead: true }), false)).toEqual(['a'])
-    expect(nextSeen(['a', 'x'], snap({ raise: ['a'] }), false)).toBeNull()
+    // The rows This week drew: every raised cause among them joins; none drawn: none does; the oldest go past the bound.
+    expect(nextSeen([], snap({ raise: ['a', 'b'] }), ['a', 'b'])).toEqual(['a', 'b'])
+    expect(nextSeen([], snap({ raise: ['a', 'b'] }), [])).toBeNull()
+    expect(nextSeen(['a'], snap({ raise: ['a'] }), ['a'])).toBeNull()
+    expect(nextSeen(['a', 'x'], snap({ raise: ['a'], weekRead: true }), [])).toEqual(['a'])
+    expect(nextSeen(['a', 'x'], snap({ raise: ['a'] }), [])).toBeNull()
+    // A raised cause whose row was not drawn is not seen; a drawn row that is not raised is not either.
+    expect(nextSeen([], snap({ raise: ['a', 'b'] }), ['a'])).toEqual(['a'])
+    expect(nextSeen([], snap({ raise: ['a'] }), ['z'])).toBeNull()
     const full = Array.from({ length: 32 }, (_, i) => `c${i}`)
-    expect(nextSeen(full, snap({ raise: ['new'] }), true)).toEqual([...full.slice(1), 'new'])
+    expect(nextSeen(full, snap({ raise: ['new'] }), ['new'])).toEqual([...full.slice(1), 'new'])
   })
 
   // A service that is down or degraded is said after 10 s of it (2.1.3-beta.40, the news rule): these wait for it.
@@ -443,6 +565,35 @@ describe('Services opened from a raise', () => {
     expect((scroll.mock.contexts[0] as Element).getAttribute('data-testid')).toBe('services-week')
     expect((window as any).electronAPI.config.save).not.toHaveBeenCalled()
     expect(useSettingsStore.getState().settings.servicesView).toBe('simple')
+  })
+
+  it('tells the title bar the causes of the rows it draws: open and in Advanced only, none in Simple, none once it is shut or gone', async () => {
+    const drawn = () => useTitleStatusStore.getState().weekDrawn
+    useSettingsStore.getState().hydrate(stored({ servicesView: 'advanced' }))
+    const c = await mountPanel(snap({ week: WEEK, raise: [WEEK[0].cause] }))
+    expect(drawn()).toEqual(WEEK.map((w) => w.cause))
+    await act(async () => { (c.querySelector('[data-testid="services-view-simple"]') as HTMLButtonElement).click() })
+    await settle()
+    expect(drawn()).toEqual([])
+    await act(async () => { (c.querySelector('[data-testid="services-view-advanced"]') as HTMLButtonElement).click() })
+    await settle()
+    expect(drawn()).toEqual(WEEK.map((w) => w.cause))
+    // Shut but still mounted (it fades out): not on show.
+    await act(async () => { root!.render(React.createElement(ConductorServicesPanel, { open: false, onClose: () => {} })) })
+    await settle()
+    expect(drawn()).toEqual([])
+    await act(async () => { root!.render(React.createElement(ConductorServicesPanel, { open: true, onClose: () => {} })) })
+    await settle()
+    expect(drawn()).toEqual(WEEK.map((w) => w.cause))
+    await act(async () => { root!.unmount() })
+    root = null
+    expect(drawn()).toEqual([])
+  })
+
+  it('a week with no rows (a stable build) is none drawn, in either view', async () => {
+    useSettingsStore.getState().hydrate(stored({ servicesView: 'advanced' }))
+    await mountPanel(snap())
+    expect(useTitleStatusStore.getState().weekDrawn).toEqual([])
   })
 
   it('without the ask it opens as it always did, and the ask is used once', async () => {
