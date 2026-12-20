@@ -23,7 +23,7 @@ import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../
 import { conductorToolsMasterOn } from '../conductor-tools-switch'
 import { beginHelperHooks, endHelperHooks, helperHookEvent } from '../session-signals/hooks'
 import { dispatchHelperStatus, endHelperAccount, noteHelperStart, setHelperAccount } from '../session-signals/helper-status'
-import { setRemoteHelperDeps, setRemoteMachinesUnavailable, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
+import { forgetMachineReach, noteMachineChecked, setRemoteHelperDeps, setRemoteMachinesUnavailable, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
 import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostAccountsListener } from '../remote-helper/host-accounts'
 import { listProfiles } from '../account-profiles'
@@ -337,7 +337,9 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // stops counting its account as In use. The list calls this as it
       // forgets the machine, on Remove and on Remove anyway, so a Remove that
       // outlives the door's wait (REMOTE_REMOVE_TIMEOUT_MS) is covered too.
-      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did) },
+      // 2.1.3-beta.42: and the waits on it end (the owner of the tries); a passed Check lets the owner go of what it kept.
+      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did); forgetMachineReach(did) },
+      checked: noteMachineChecked,
       // 2.1.3-beta.21: a Check reads the machine's Codex
       // version and model list by the Codex package's own rules.
       reviewer: codexRemoteReview,

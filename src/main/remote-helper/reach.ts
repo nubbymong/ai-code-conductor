@@ -829,14 +829,17 @@ export function createReach(deps: ReachDeps): Reach {
   async function ask(did: string): Promise<ReachLook | null> {
     if (stopped) return null
     const e = entryOf(did)
+    const t0 = now()
+    // The answer of the look this asker joined or made, never an older one (a look aborted by a suspend or a forget leaves none).
+    const mine = (): ReachLook | null => (e.answer && e.answer.endedAt >= t0 ? e.answer.look : null)
     if (e.flight) {
       e.flight.askers += 1
       await e.flight.done
-      return e.answer?.look ?? null
+      return mine()
     }
-    if (e.answer && now() - e.answer.endedAt < REACH_ANSWER_FRESH_MS) return e.answer.look
+    if (e.answer && t0 - e.answer.endedAt < REACH_ANSWER_FRESH_MS) return e.answer.look
     await runTry(e, 1)
-    return e.answer?.look ?? null
+    return mine()
   }
 
   function linked(did: string): void {

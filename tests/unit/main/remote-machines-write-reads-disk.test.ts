@@ -95,7 +95,7 @@ describe('RemoteMachines builds its writes on the disk', () => {
 
   it('every load a save follows is a fresh one (source-level: no write is built from a kept read)', () => {
     const src = readFileSync(join(__dirname, '..', '..', '..', 'src', 'main', 'remote-helper', 'machines.ts'), 'utf8').replace(/\r\n/g, '\n')
-    expect(src.match(/const f = this\.load\(true\)/g)?.length, 'the eight writers').toBe(8)
+    expect(src.match(/const f = this\.load\(true\)/g)?.length, 'the nine writers').toBe(9)
     expect(src, 'no writer loads from memory').not.toMatch(/const f = this\.load\(\)/)
   })
 })

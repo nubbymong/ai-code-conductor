@@ -697,6 +697,8 @@ describe('list mode on the machines: the Machines rows and a left-running entry\
       ['neither', () => ({ stdout: 'Welcome!\n' }), 'pi.lan did not answer the session helper'],
     ]
     for (const [name, answer, why] of cases) {
+      // The app's one owner of the looks gives an answer less than 10 s old again (reach.ts `ask`): each case is a new run.
+      plugIn(signals().deps)
       ssh.host = { answer: (c) => (c.script === 'list' ? answer(c) : { code: 1 }) }
       // 2.1.3-beta.32 (plan D57): the Sessions row's code, with the reason as data (one line, no full stop at its end).
       expect(await listRemoteSessions(), name).toEqual([{ did: MACHINE.did, ok: false, why, whyCode: 'sessions-not-listed', whyData: why }])
@@ -708,6 +710,8 @@ describe('list mode on the machines: the Machines rows and a left-running entry\
     const kept = holderFor('live-kept')
     listing([linuxRecord(kept)])
     expect(await remoteHelperLiveness({ host: 'pi.lan', port: 22, username: 'dev' }, ['live-kept', 'live-gone'])).toEqual({ outcome: 'verified', liveSessionIds: ['live-kept'] })
+    // A new run: the owner would give the answer less than 10 s old again.
+    plugIn(signals().deps)
     ssh.host = { answer: () => ({ code: 255, stderr: 'Connection timed out' }) }
     expect(await remoteHelperLiveness({ host: 'pi.lan', port: 22, username: 'dev' }, ['live-kept'])).toEqual({ outcome: 'unverified', liveSessionIds: [] })
   })

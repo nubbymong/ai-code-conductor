@@ -182,15 +182,34 @@ function passwordSignInOf(d: RemoteHelperDeps, ssh: Pick<SSHOptions, 'host' | 'p
 
 /** The user is at machine `m` (they opened a tab there): its ssh may ask them
  *  for a key passphrase or a password for a while (askpass.ts asking). */
-function askingOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'>): void {
+function askingOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'> & { did?: string }): void {
   try { d.runner.signIn?.asking?.({ host: m.host, port: m.port, user: m.user }) } catch { /* it asks nothing */ }
+  pressOn(m)
 }
 
 /** 2.1.3-beta.32 (lane L15 review, MAJOR): Retry after a helper update
  *  failed is the user's own press, as Check is (machines.ts check): a saved
  *  password the machine refused is tried again, and its ssh may ask them. */
-function retryPressOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'>): void {
+function retryPressOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'> & { did?: string }): void {
   try { d.runner.signIn?.retry({ host: m.host, port: m.port, user: m.user }) } catch { /* it asks nothing */ }
+  pressOn(m)
+}
+
+/** 2.1.3-beta.42 (lane REACH41, PR 2): the user is at the machine, so this is a press on the owner of the tries there (reach.ts
+ *  `press`): the quick tries afresh, now, and a machine that needed a Check tried again. Only these two doors call it, and both are
+ *  the user's own (a tab a restore brought back asks nothing): an automatic try never presses. */
+function pressOn(m: { did?: string }): void {
+  try { if (typeof m.did === 'string') reach?.press(m.did) } catch { /* the owner's own */ }
+}
+
+/** A Check (or the helper update a start runs) of the machine passed: the owner lets go of what it kept (reach.ts `checked`). */
+export function noteMachineChecked(did: string): void {
+  try { reach?.checked(did) } catch { /* the owner's own */ }
+}
+
+/** The machine was removed from the list: every wait on it ends now (reach.ts `forget`). */
+export function forgetMachineReach(did: string): void {
+  try { reach?.forget(did) } catch { /* the owner's own */ }
 }
 
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
@@ -221,6 +240,8 @@ export function remoteReach(d: RemoteHelperDeps): Reach {
     front: () => getActiveSessionId(),
     label: (did) => { try { return d.machines.get(did)?.host ?? did } catch { return did } },
     givenUp: (did) => noteLinkGivenUp(did),
+    // A look that listed: the machine's record that only did not reach it reads reachable again.
+    reached: (did) => { try { d.machines.noteLookAnswered(did) } catch { /* an older store, or the record's own */ } },
     log: d.log,
   })
 }
@@ -2399,6 +2420,9 @@ async function accountsLeftTextOf(m: RemoteMachineRecord, via: RemoteAccounts): 
 
 /** One machine's sessions, by list mode (2.1.3-beta.19 section 1.2). */
 async function sessionsOn(d: RemoteHelperDeps, m: RemoteMachineRecord): Promise<RemoteMachineSessions> {
+  // 2.1.3-beta.42 (lane REACH41, PR 2): the look in flight, or an answer less than 10 s old, or a new one: the machine's one owner's.
+  const look = await reach?.ask(m.did)
+  if (look?.view) return look.view as RemoteMachineSessions
   return machineSessions(m.did, await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m))
 }
 
@@ -2463,7 +2487,9 @@ export async function remoteHelperLiveness(target: { host: string; port: number;
   let m: RemoteMachineRecord | undefined
   try { m = d.machines.findByTarget(target) } catch { m = undefined }
   if (!m) return unverified
-  const listed = await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m)
+  // 2.1.3-beta.42 (lane REACH41, PR 2): through the machine's one owner of the looks, as the Machines page's list is.
+  const look = await reach?.ask(m.did)
+  const listed = look?.listing ?? await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m)
   if (!listed.ok) return unverified
   const held = new Set(listed.sessions.map((s) => s.session))
   return { outcome: 'verified', liveSessionIds: sessionIds.filter((id) => held.has(remoteSessionId(id))) }

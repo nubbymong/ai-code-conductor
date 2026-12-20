@@ -17,7 +17,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { forgetRemoteHelperTab, listRemoteSessions, noteRestoredRemoteTabs, remoteHelperLiveness, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { forgetMachineReach, forgetRemoteHelperTab, listRemoteSessions, noteRestoredRemoteTabs, remoteHelperLiveness, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import type { Reach } from '../../../src/main/remote-helper/reach'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { setLinkRetryNotice } from '../../../src/main/session-helper/helper-pty'
@@ -177,6 +177,23 @@ describe('a press tells the owner', () => {
   })
 })
 
+describe('a removed machine', () => {
+  it('ends the waits on it: the owner is told it was removed, and a look of it after that is not shared', async () => {
+    plugIn()
+    listing([])
+    const told: string[] = []
+    const orig = made[0].forget.bind(made[0])
+    made[0].forget = (did: string) => { told.push(did); orig(did) }
+    await listRemoteSessions()
+    forgetMachineReach(MACHINE.did)
+    expect(told).toEqual([MACHINE.did])
+    // Nothing waits on it, and a later ask makes a new look.
+    expect(made[0].snapshot().waiters).toBe(0)
+    await listRemoteSessions()
+    expect(lists()).toBe(2)
+  })
+})
+
 describe('a passed Check tells the owner', () => {
   const DID = MACHINE.did
   function host(passes: boolean): { answer: (c: ExecCall) => FakeAnswer } {
@@ -234,7 +251,9 @@ describe('a record whose last Check only did not reach its machine', () => {
     expect(t.m.get(MACHINE.did)?.check).toEqual({ at: 5, ok: true })
     t.m.noteLookAnswered(MACHINE.did)
     expect(t.writes()).toBe(1)
-    expect(t.m.list()[0]).toEqual({ ...MACHINE, check: { at: 5, ok: true } })
+    expect(t.m.list()[0]).toMatchObject({ did: MACHINE.did, host: MACHINE.host, helper: MACHINE.helper, check: { at: 5, ok: true } })
+    expect(t.m.list()[0].check).not.toHaveProperty('unreachable')
+    expect(t.m.list()[0].check).not.toHaveProperty('detail')
   })
 
   it('a machine whose Check failed for any other reason, one that passed, and one that is not listed are left as they are', () => {

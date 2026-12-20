@@ -1345,6 +1345,9 @@ export interface MachinesDeps {
   /** A machine Remove took off the list: what the app keeps of it for the
    *  run goes (its accounts' last read). */
   forgotten?: (did: string) => void
+  /** 2.1.3-beta.42 (lane REACH41, PR 2): a Check (or the helper update a tab's start runs) of this machine passed: the app's
+   *  one owner of the tries for it lets go of what it kept (remote-helper/reach.ts `checked`). Absent: none. */
+  checked?: (did: string) => void
   /** 2.1.3-beta.21: the reviewing package's review on
    *  another machine (core's ProviderRemoteReview: how its CLI's version and
    *  model list read). A Check reads the version of Codex there and its model
@@ -1693,6 +1696,22 @@ export class RemoteMachines {
     f.machines = f.machines.map((x) => (x.did === did ? { ...x, jobReading: reading } : x))
     this.saveSoon(f, `${did.slice(0, 8)}'s job reading`)
     this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${did.slice(0, 8)}): a session started there read its job reading as ${reading}, not the record's (${m.jobReading ?? 'none'}); the record now keeps ${reading}`)
+  }
+
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 2): a look at this machine listed its sessions (the app's one owner of the tries,
+   * remote-helper/reach.ts), so it answered and its helper ran: a record whose last Check only did not reach it (`unreachable`)
+   * reads reachable again, with the Check's own time. Any other record (a Check that failed for another reason, one that
+   * passed, none by that id) is left as it is, and so is a machine that is not reached. Writes the record only.
+   */
+  noteLookAnswered(did: string): void {
+    if (typeof did !== 'string' || !DID_RE.test(did)) return
+    const f = this.load(true)
+    const m = f.machines.find((x) => x.did === did)
+    if (!m || m.check.ok || m.check.unreachable !== true) return
+    f.machines = f.machines.map((x) => (x.did === did ? { ...x, check: { at: x.check.at, ok: true } } : x))
+    this.saveSoon(f, `${did.slice(0, 8)}'s reachability`)
+    this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${did.slice(0, 8)}): a look listed its sessions there, so its last Check's "not reached" no longer stands`)
   }
 
   /** The machine added for this host, port and user. */
@@ -2073,6 +2092,7 @@ export class RemoteMachines {
       // 2.1.3-beta.39: the entries as they are now (one saved while the Check ran counts).
       f.machines = f.machines.map((x) => (x.did === m.did ? withContainersOf(record, cur) : x))
       await this.save(f)
+      if (!failure) { try { this.deps.checked?.(m.did) } catch { /* the owner's own */ } }
       if (auto && failure) this.deps.log(`[remote-helper] ${key} (${m.did.slice(0, 8)}): its helper update did not pass (${failure.detail}); its record and its last Check stand`)
       else this.deps.log(`[remote-helper] checked ${key} (${m.did.slice(0, 8)}): ${record.check.ok ? 'passed' : `failed: ${record.check.detail ?? ''}`}`)
       // 2.1.3-beta.19 text smoke (#33): a Check that put this build's helper there says so.
