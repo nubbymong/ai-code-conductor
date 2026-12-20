@@ -302,6 +302,44 @@ describe('a kept tab whose own attach fails three times in a row while its machi
     pty.kill()
     forgetRemoteHelperTab(id)
   }, 40_000)
+
+  it('a start that waited, whose first attach loses its connection before the holder answers it: it waits on, nothing is ended, and the press attaches the SAME holder', async () => {
+    const id = 'stays-own-adopt-lost'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    const first = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    await shows(first, holder)
+    first.kill()
+    forgetRemoteHelperTab(id)
+    await pause(100)
+    const holdsBefore = holds()
+    noteRestoredRemoteTabs([{ id }])
+    silent()
+    const pty = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    let exit: unknown = null
+    pty.onExit((e: unknown) => { exit = e })
+    await until('it waits', () => remoteReachView().waiting.includes(id))
+    // The machine is back and lists the session; the holder takes the connection and leaves the attach unanswered, then the link drops.
+    holder.answerAttach = false
+    const attachesBefore = holder.requests.filter((r) => r.t === 'term.attach').length
+    host([holder])
+    await pressWait(() => holder.requests.filter((r) => r.t === 'term.attach').length > attachesBefore, id)
+    holder.dropAll()
+    await pause(800)
+    expect(exit).toBeNull()
+    expect(remoteReachView().waiting).toContain(id)
+    expect(holder.endsAsked).toBe(0)
+    expect(pressRemoteTab(id)).toBe('started')
+    holder.answerAttach = true
+    await pressWait(() => holder.attached !== null, id)
+    expect(exit).toBeNull()
+    expect(holder.endsAsked).toBe(0)
+    expect(launches(holder)).toBe(1)
+    expect(holds()).toBe(holdsBefore)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  }, 40_000)
 })
 
 /** The machine's answer is waited for by the owner's own tries (a real clock here): the quick tries, then each minute. */
