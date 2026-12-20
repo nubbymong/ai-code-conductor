@@ -77,7 +77,7 @@ describe("What's New, shown to someone coming from 2.1.2 (review finding 3)", ()
     const row = items.find((i) => i.since === '2.1.3-beta.21' && i.desc.startsWith('Right-click a prompt button'))!
     expect(row).toBeTruthy()
     expect(row.title).toBe('Broadcast.')
-    expect(row.desc).toBe('Right-click a prompt button: Broadcast sends one press to all, local or remote sessions, or to the ones you pick.')
+    expect(row.desc).toBe('Right-click a prompt button: Broadcast sends one press to all, local or remote sessions, or those you pick.')
     for (const i of items) expect(`${i.title} ${i.desc}`, i.title).not.toMatch(/Send to all sessions/)
   })
 })
