@@ -3719,7 +3719,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
         if (this.untilEnded && !this.driver.endAsked) {
           this.data.fire(this.driver.keptGone
             ? `\r\n[This tab's session on ${this.o.machine.host} is over: no session helper holds it there any more (it ended there, or the machine restarted). Restart starts a new session and resumes the conversation.]\r\n`
-            : `\r\n[This tab is no longer attached to its session on ${this.o.machine.host} (another tab took it, or its sign-in or session helper there refused it). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]\r\n`)
+            : `\r\n[This tab is no longer attached to its session on ${this.o.machine.host} (another tab took it, or ssh stopped it: a refused sign-in, a changed host key or this computer's ssh settings, or its session helper there did not run). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]\r\n`)
         }
       }
       this.exited = true
