@@ -1815,6 +1815,84 @@ button.grp-tw:hover { color: var(--text-primary); }
 }
 .indexing-spin { animation: indexing-spin 1.4s linear infinite; }
 
+/* The one waiting part (#823; components/ui/Waiting.tsx), one block. A 2px line
+   whose light travels while the app works, a word, and a number where there is a
+   real one; the seconds, as a column of digits, when the wait is long. The light
+   is the status line's own pending sweep (the same soft grey, half the line
+   wide), run end to end so the line is never empty; with a number the line also
+   fills to it, under the light. It is drawn from a transform and an opacity and
+   nothing else. Its two loops (.wt-light, .wt-d i) are windowMotion.ts's
+   WAIT_LOOPS: they run for as long as the window is shown, focused or not, so
+   neither is in the unfocused rule below, and the hidden rule below pauses them
+   with everything else. Where the mockup's sizes and places are: the approved
+   Waiting status v1, sections 2 and 4. */
+@keyframes wt-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes wt-run { from { transform: translateX(-50%); } to { transform: translateX(0); } }
+@keyframes wt-step { to { transform: translateY(-100%); } }
+.wt {
+  --wt-track: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  --wt-light: color-mix(in srgb, var(--text-primary) 64%, transparent);
+  --wt-fill: var(--text-secondary);
+  display: grid;
+  min-width: 0;
+  color: var(--text-primary);
+}
+.wt--col, .wt--block { animation: wt-in 220ms var(--m-ease) backwards; }
+.wt--edge { display: contents; }
+.wt--edge > * { animation: wt-in 220ms var(--m-ease) backwards; }
+.wt-line { position: relative; display: block; width: 100%; height: 2px; border-radius: 1px; overflow: hidden; background: var(--wt-track); contain: strict; }
+.wt-fill { position: absolute; inset: 0; background: var(--wt-fill); transform: scaleX(var(--wt-f, 0)); transform-origin: 0 50%; transition: transform 260ms linear, opacity var(--m) linear, background-color var(--m) var(--m-ease); }
+/* The fill is there only for a real number, or for a state that is over. */
+.wt:not([data-num], [data-s="stuck"], [data-s="done"]) .wt-fill { opacity: 0; }
+/* One strip twice the line's width with a light in each half: moved by one line's width, it runs end to end and starts over unseen. */
+.wt-light { position: absolute; top: 0; bottom: 0; left: 0; width: 200%; will-change: transform;
+  background: linear-gradient(90deg, transparent 0, transparent 12.5%, var(--wt-light) 25%, transparent 37.5%, transparent 62.5%, var(--wt-light) 75%, transparent 87.5%, transparent 100%);
+  animation: wt-run 1.6s linear infinite; }
+/* Not answering: the line is whole, amber and still. Done: whole, green. */
+.wt[data-s="stuck"] .wt-light, .wt[data-s="done"] .wt-light { animation: none; opacity: 0; }
+.wt[data-s="stuck"] .wt-fill { background: var(--status-warning); transition: background-color var(--m) var(--m-ease); }
+.wt[data-s="done"] .wt-fill { background: var(--status-success); }
+
+.wt-text { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 28px; font-size: 12px; line-height: 18px; white-space: nowrap; }
+.wt-w { font-weight: 600; color: var(--text-primary); }
+.wt-w--quiet { font-weight: 400; color: var(--text-muted); }
+.wt-n { font-family: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+/* The seconds: a column of digits, one step a second, started by the time already passed (--wt-since, set once). */
+.wt-sec { display: inline-flex; align-items: flex-start; height: 18px; overflow: hidden; font-weight: 400; }
+.wt-d { display: block; height: 18px; overflow: hidden; }
+.wt-d i { display: block; font-style: normal; will-change: transform; animation: wt-step 10s steps(10) infinite; animation-delay: calc(var(--wt-since, 0) * -1s); }
+.wt-d i > b { display: block; height: 18px; font-weight: inherit; }
+.wt-d10 i { animation-duration: 100s; }
+.wt-u { margin-left: 4px; }
+
+/* In a column or a page: the line across its top, the word under it, the number or the action at the far end. */
+.wt--col .wt-text { padding: 0 10px; }
+.wt--col .wt-n[data-wait-number], .wt--col .wt-act { margin-left: auto; }
+.wt-act { flex: none; height: 24px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--card-line); font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-secondary); transition: color 220ms, background-color 220ms; }
+.wt-act:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
+.wt-act:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+/* In a row or a card: the line alone on its lower edge, with the word the row already has. */
+.wt-line.wt-edge { position: absolute; left: 0; right: 0; bottom: 0; width: auto; border-radius: 0; }
+/* Over the window or a pane: the mark, the line, the word, the line of steps. */
+.wt--block { justify-items: center; width: 100%; text-align: center; }
+.wt-mark { display: block; width: 40px; height: 40px; margin-bottom: 22px; }
+/* The app's mark has one set of colours, made for dark: a light cover draws it from the theme. */
+[data-theme="light"] .wt-mark--dark, :root:not([data-theme="light"]) .wt-mark--themed { display: none; }
+.wt--block .wt-line { width: 230px; }
+.wt--block .wt-text { justify-content: center; min-height: 20px; margin-top: 16px; font-size: 14px; line-height: 20px; }
+.wt-ver { flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 8px; border-radius: 999px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--brand); background: color-mix(in srgb, var(--brand) 15%, transparent); }
+.wt-sub { display: flex; align-items: center; justify-content: center; min-height: 18px; margin-top: 5px; font-size: 12px; line-height: 18px; white-space: nowrap; color: var(--text-secondary); }
+.wt-sub > :not(:first-child)::before { content: '\00b7'; margin: 0 7px; color: var(--text-muted); }
+.wt-sub .wt-n { color: inherit; }
+/* Reduced motion: the light stands still in the middle of the line, a lit line; the words, the numbers and the seconds still change. */
+@media (prefers-reduced-motion: reduce) {
+  .wt-light { animation: none; transform: translateX(-50%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wt--col, .wt--block, .wt--edge > * { animation: none; }
+  .wt-fill { transition: none; }
+}
+
 /* The window's motion state (#555; plan 2.1.3-beta.32 L1.1, D15, D58), set on
    <html> by src/renderer/lib/windowMotion.ts from the window's own visibility
    and focus events. Two rules, no !important, and they touch no transition.

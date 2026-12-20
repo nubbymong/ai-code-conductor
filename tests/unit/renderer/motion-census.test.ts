@@ -55,8 +55,9 @@ const WAIT_KEYFRAMES: Readonly<Record<string, string>> = {
   'wt-run': '.wt-light',
   'wt-step': '.wt-d i',
 }
-/** The part's own file. Its class names are written nowhere else. */
+/** The part's own file. Its class names are written nowhere else but in the list that names its two loops. */
 const WAITING_FILE = 'src/renderer/components/ui/Waiting.tsx'
+const WAIT_LIST_FILE = 'src/renderer/lib/windowMotion.ts'
 const WAIT_CLASS = /(?<![\w-])wt-(?:light|line|fill|text|sec|d|d10|u|w|n|ver|sub|mark|act|edge|late)(?![\w-])/
 
 /** The Web Animations API, by file and count. A stylesheet rule cannot stop it, so a use is
@@ -187,12 +188,29 @@ export function censusFindings(files: SourceFiles, injected: string): string[] {
       if (runs <= 1) continue
       for (const sel of selectorsOf(d.selector)) {
         if (runs === Infinity) {
-          if (!(sel in ALLOWED_LOOPS)) found.push(`${file}: ${sel} loops for ever (${d.prop}: ${d.value}) and is in no list`)
+          if (!(sel in ALLOWED_LOOPS) && !(sel in WAIT_LOOPS)) found.push(`${file}: ${sel} loops for ever (${d.prop}: ${d.value}) and is in no list`)
         } else {
           const want = ASKING_SIGNALS[sel] ?? PROGRESS_SIGNALS[sel]
           if (want === undefined) found.push(`${file}: ${sel} repeats ${runs} times and is in no list`)
           else if (want !== runs) found.push(`${file}: ${sel} repeats ${runs} times; the list says ${want}`)
         }
+      }
+    }
+  }
+  // The part's two keyframes run under their own selector and no other, and the part's loops run under their own keyframes.
+  for (const [file, css] of sheets) {
+    for (const d of readSheet(file, css).decls) {
+      for (const [frames, only] of Object.entries(WAIT_KEYFRAMES)) {
+        if (!new RegExp(`(?<![\\w-])${frames}(?![\\w-])`).test(d.value)) continue
+        for (const sel of selectorsOf(d.selector)) {
+          if (sel !== only) found.push(`${file}: ${sel} runs the waiting part's keyframes ${frames}, which only ${only} may`)
+        }
+      }
+      if (runsOf(d.prop, d.value) !== Infinity) continue
+      for (const sel of selectorsOf(d.selector)) {
+        if (!(sel in WAIT_LOOPS)) continue
+        const own = Object.entries(WAIT_KEYFRAMES).find(([, only]) => only === sel)?.[0]
+        if (!own || !new RegExp(`(?<![\\w-])${own}(?![\\w-])`).test(d.value)) found.push(`${file}: ${sel} is a wait loop that does not run its own keyframes (${own ?? 'none'})`)
       }
     }
   }
@@ -226,6 +244,8 @@ export function censusFindings(files: SourceFiles, injected: string): string[] {
       /\.style\.animation/, // a DOM style set from code
       /setProperty\(\s*['"`]animation/,
     ]
+    // The part's classes are written in its own file only.
+    if (file !== WAITING_FILE && file !== WAIT_LIST_FILE && WAIT_CLASS.test(code)) found.push(`${file}: a class of the waiting part (${WAIT_CLASS.exec(code)![0]}); only ${WAITING_FILE} may write it, every other wait is its component`)
     if (file === STYLE_INJECTOR) continue // read by running it, above
     for (const re of inline) {
       if (re.test(code)) found.push(`${file}: an animation set from code (${re.source}); set it in a stylesheet by a class`)

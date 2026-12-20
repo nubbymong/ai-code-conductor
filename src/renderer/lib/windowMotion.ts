@@ -12,6 +12,13 @@
  *                not touched, and a change is still seen.
  *  - absent      shown and focused: everything runs.
  *
+ * The waiting part's two loops (WAIT_LOOPS) are in neither rule of styles.css's
+ * own list: they run while the window is shown, focused or not, because someone
+ * who waits often looks from another window, and stop only under `hidden`. A
+ * paused animation loses the time it was paused, so the part reads its seconds
+ * from the clock again when the window is shown after a hidden spell
+ * (onWindowShown).
+ *
  * Focus inside a frame of the page (the canvas, the browser pane) is focus:
  * `document.hasFocus()` answers true for it. The window's `blur` fires when
  * focus moves into such a frame, so every event is read again a moment later,
@@ -35,7 +42,7 @@ export type WindowMotion = 'hidden' | 'unfocused' | null
  * fails on any other loop or repeated signal in the stylesheets, and on any
  * animation set as an inline style; window-motion.test.ts holds the `unfocused`
  * rule in styles.css to exactly ALLOWED_LOOPS, TAILWIND_LOOPS and
- * ASKING_SIGNALS.
+ * ASKING_SIGNALS, and to none of WAIT_LOOPS.
  *
  * Not the app's, so not here: xterm's cursor blink. Its DOM renderer (used
  * where WebGL is not) sets `1s step-end infinite` on the cursor of the
@@ -52,6 +59,19 @@ export const ALLOWED_LOOPS: Readonly<Record<string, string>> = {
   '.indexing-spin': 'the usage index spinner, while the index the user asked for is built',
   '.ob-root .sv-wd-dot': 'the tour art, while the tour is open',
   '.ob-root .sv-caret': 'the tour art, while the tour is open',
+}
+
+/** The waiting part's two loops (components/ui/Waiting.tsx, #823): the light that
+ *  travels along its line, and the column of digits that counts the seconds.
+ *  They run for as long as the window is SHOWN, focused or not: they are in no
+ *  `unfocused` rule, and the `hidden` rule, which reaches every element, pauses
+ *  them. Allowed under Waiting.tsx only: the census accepts their two keyframes
+ *  under these two selectors and nowhere else, and the part's class names in no
+ *  other file. Every wait of the app is that part, so no other wait has a loop
+ *  of its own. */
+export const WAIT_LOOPS: Readonly<Record<string, string>> = {
+  '.wt-light': 'the light that travels along a waiting line, end to end in 1.6 s (keyframes wt-run)',
+  '.wt-d i': 'the column of digits that counts the seconds beside a late word, one step a second (keyframes wt-step)',
 }
 
 /** Tailwind's endless utilities. Each use is a spinner or a dot shown while an
@@ -117,6 +137,19 @@ function frameHoldsFocus(doc: Document): boolean {
 
 let stopCurrent: (() => void) | null = null
 
+const shownListeners = new Set<() => void>()
+
+/**
+ * Calls `listener` each time the page is shown again after a hidden spell (not
+ * for a change of focus). A paused animation loses the time it was paused, so
+ * something that counts time by an animation reads the clock again here.
+ * Answers the call that takes the listener away.
+ */
+export function onWindowShown(listener: () => void): () => void {
+  shownListeners.add(listener)
+  return () => { shownListeners.delete(listener) }
+}
+
 /**
  * Starts marking `doc` from `win`'s events, once; a second call answers the
  * first one's stop. Answers a stop that removes the listeners and the mark.
@@ -125,9 +158,15 @@ export function startWindowMotion(doc: Document = document, win: Window = window
   if (stopCurrent) return stopCurrent
   let settleTimer: ReturnType<typeof setTimeout> | null = null
   let frameTimer: ReturnType<typeof setInterval> | null = null
+  let wasHidden = false
 
   const update = (): void => {
-    applyWindowMotion(doc, readWindowMotion(doc))
+    const state = readWindowMotion(doc)
+    applyWindowMotion(doc, state)
+    const hidden = state === 'hidden'
+    const shown = wasHidden && !hidden
+    wasHidden = hidden
+    if (shown) for (const listener of [...shownListeners]) listener()
     // Not gated on focus: focus that comes back into the frame sends no event.
     const watchFrame = !doc.hidden && frameHoldsFocus(doc)
     if (watchFrame && !frameTimer) {

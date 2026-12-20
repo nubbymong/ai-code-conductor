@@ -6,11 +6,13 @@
 import { LAYERS } from './layers'
 import { SETTINGS_FEATURES } from './settings'
 import { TAB_STRIP_FEATURES } from './tab-strip'
+import { WAITING_FEATURES } from './waiting'
 import type { MapLayer } from './types'
 
 export const FEATURE_MAP: readonly MapLayer[] = [
   { ...LAYERS[0], features: TAB_STRIP_FEATURES },
   { ...LAYERS[1], features: SETTINGS_FEATURES },
+  { ...LAYERS[2], features: WAITING_FEATURES },
 ]
 
 /** What is not on the map yet. Every other list (menus, settings, pages,

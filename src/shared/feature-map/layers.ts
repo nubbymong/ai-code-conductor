@@ -4,6 +4,7 @@
 export const LAYERS = [
   { id: 'tab-strip', name: 'Tab strip', where: 'the strip of tabs above the terminal, with the page tab at its right end' },
   { id: 'settings', name: 'Settings', where: 'the Settings page, a group of switches under each tab' },
+  { id: 'waiting', name: 'Waiting', where: 'a line with a light under or over whatever is working: a list or a page, a row, the window while it closes or updates' },
 ] as const
 
 export type LayerId = (typeof LAYERS)[number]['id']

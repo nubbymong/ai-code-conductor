@@ -120,7 +120,8 @@ function windowRuleProblems(css: string, others: Iterable<string> = otherSheets(
     const want = new Set([...Object.keys(ALLOWED_LOOPS), ...TAILWIND_LOOPS, ...Object.keys(ASKING_SIGNALS)])
     for (const s of want) if (!named.has(s)) problems.push(`the unfocused rule does not name ${s}`)
     for (const s of named) {
-      if (Object.prototype.hasOwnProperty.call(PROGRESS_SIGNALS, s)) problems.push(`the unfocused rule names a progress signal: ${s}`)
+      if (Object.prototype.hasOwnProperty.call(WAIT_LOOPS, s)) problems.push(`the unfocused rule names a wait loop: ${s}`)
+      else if (Object.prototype.hasOwnProperty.call(PROGRESS_SIGNALS, s)) problems.push(`the unfocused rule names a progress signal: ${s}`)
       else if (!want.has(s)) problems.push(`the unfocused rule names ${s}, which is no allow-listed loop and no asking signal`)
     }
   }
