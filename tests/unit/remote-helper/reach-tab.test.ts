@@ -167,6 +167,44 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     t.pty.kill()
   })
 
+  it('a drop soon after a long outage ended is told like the first: the tab says it waits, and what is typed meanwhile is kept to 1 MB', async () => {
+    const id = 'reach-cap'
+    const said = words(id)
+    const w = world([id])
+    const clock = new FakeClock()
+    const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m) })
+    const t = tab(w, id, reach)
+    const holder = w.holders.get(id)!
+    await until('attached', () => holder.attached !== null)
+    w.state.up = false
+    holder.attached!.close()
+    await tick(clock, 0)
+    await tick(clock, 200 * S)
+    expect(said).toEqual(['retrying', 'gaveup'])
+    // The machine is back, the tab attached; 10 s later the link drops again.
+    w.state.up = true
+    for (let i = 0; i < 40 && holder.attached === null; i++) await tick(clock, 5 * S)
+    await until('attached again', () => holder.attached !== null)
+    await tick(clock, 10 * S)
+    w.state.up = false
+    holder.attached!.close()
+    await tick(clock, 0)
+    await tick(clock, 2 * HOUR)
+    expect(said.slice(-2)).toEqual(['retrying', 'gaveup'])
+    expect(t.seen.exit).toBeNull()
+    // Four megabytes typed while it waits: a megabyte is kept, the rest is dropped, as for a tab whose link is off.
+    const typedBefore = holder.input.reduce((n, b) => n + b.length, 0)
+    for (let i = 0; i < 40; i++) t.pty.write('x'.repeat(100_000))
+    w.state.up = true
+    await tick(clock, 6 * MIN)
+    await until('attached once more', () => holder.attached !== null)
+    await new Promise((r) => setTimeout(r, 400))
+    const typed = holder.input.reduce((n, b) => n + b.length, 0) - typedBefore
+    expect(typed).toBeGreaterThan(0)
+    expect(typed).toBeLessThanOrEqual(1024 * 1024)
+    t.pty.kill()
+  })
+
   it('its session gone from the machine\'s list ends it as it always did: the session is over there, and nothing is started', async () => {
     const id = 'reach-gone'
     const w = world([id])

@@ -299,6 +299,35 @@ describe('a press, and a link that comes and goes', () => {
     expect(r.counter.starts.length).toBe(looks + 1)
     expect(r.counter.starts.at(-1)! - at).toBe(MIN)
     expect(tb.state).toBe('pending')
+    // It is past its quick part, and the tab is told so, as a tab that drops into an outage that is on is.
+    expect(b.slowedCount).toBe(1)
+  })
+
+  it('a blip mended by the tab\'s own attach long after an old outage starts the quick part afresh, not at the old outage\'s step', async () => {
+    const m = silent()
+    const r = rig({ m })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', script: [machineLost] })
+    track(r.reach.wait(a))
+    await settle()
+    // A long outage, mended: the entry remembers the step it had reached.
+    await r.clock.advance(3 * HOUR)
+    m.answer = () => listedWith([holder('rmA')])
+    await r.clock.advance(6 * MIN)
+    // A day later a blip: the tab's own attach gets through at once.
+    await r.clock.advance(24 * HOUR)
+    const b = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA' })
+    const tb = track(r.reach.wait(b))
+    await settle()
+    expect(tb.state).toBe('resolved')
+    // Thirty seconds later it drops for real, and its own attach does not get through.
+    await r.clock.advance(30 * S)
+    m.answer = () => notReached('silent')
+    const c = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', script: [machineLost] })
+    track(r.reach.wait(c))
+    await settle()
+    const at = r.clock.t
+    expect(r.reach.stateOf('m')?.nextAt).toBe(at + 1 * S)
+    expect(c.slowedCount).toBe(0)
   })
 
   it('a link that held for a minute starts the quick part afresh at its next drop', async () => {
