@@ -16,7 +16,7 @@ import { act } from 'react'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const gateState: any = { queue: [], restored: [], resolveChoice: vi.fn(), cancelChoice: vi.fn() }
+const gateState: any = { queue: [], restored: [], resolveChoice: vi.fn(), cancelChoice: vi.fn(), notNow: vi.fn() }
 const profilesState: any = { profiles: [] }
 const settingsState: any = { settings: { accountAliases: {}, accountColourOverrides: {}, lastUsedAccountId: undefined } }
 

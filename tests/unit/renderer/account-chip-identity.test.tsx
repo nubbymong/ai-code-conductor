@@ -32,7 +32,7 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', async (importOrigin
   return { ...(await importOriginal<object>()), useAccountProfilesStore }
 })
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
-const gateState: any = { queue: [], restored: [], resolveChoice: vi.fn(), cancelChoice: vi.fn() }
+const gateState: any = { queue: [], restored: [], resolveChoice: vi.fn(), cancelChoice: vi.fn(), notNow: vi.fn() }
 vi.mock('../../../src/renderer/stores/accountGateStore', () => ({ useAccountGateStore: (sel: any) => sel(gateState) }))
 
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
