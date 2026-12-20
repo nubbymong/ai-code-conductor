@@ -17,7 +17,8 @@ added machine": the live proof. No change to what a tab does; the product code c
   runner's own OpenSSH with the same two assistants. Reports go in each job's summary; a test that did not run, or did not pass,
   fails the job.
 - E20 in `tests/e2e/remote-app-machine.spec.ts`: the built app pastes one picture into a Claude Code tab on the machine (the
-  fake CLI drawing Claude Code's prompt) on Linux x64, macOS arm64 and Windows x64, and no picture path appears in a log line.
+  fake CLI drawing Claude Code's prompt) on Linux x64, macOS arm64 and Windows x64, and no picture path appears in a line the
+  paste module logged (tagged [paste] or [clipboard-paste]; at least one such line is required, two were logged on each leg).
 - `remote-helper-e2e-wsl`: the Windows to Linux probe, a job of its own (dispatch input `remote_helper_wsl`), 30 minutes at
   most, `contents: read`, no `needs`: a static Linux helper built on the Windows runner, a pinned Ubuntu 24.04 WSL root
   filesystem (SHA-256 checked) imported as WSL version 1, the two assistants unpacked from their npm tarballs (integrity
@@ -126,9 +127,28 @@ signed apt archive (one package, openssh-server); and the route fix in `helper-r
 key). Stage 2's surfaces (connection input queue, the one-use press, `file.done` only from the sending connection, closed
 answers) are unchanged.
 
+### After the independent review (fix round, same branch)
+
+An independent reviewer read the stage and found seven things; each is its own commit, a red test first where code changed.
+- The second pair of the two-tabs claim (both tabs say the same sentence) now names each tab's own run, so a swapped picture
+  fails; before, only the first pair did. The test is a pin on the live file's source, since the file runs on CI only.
+- What a Mac reader is told: the known issue, the changelog and the Feature Guide say only what was run: an Apple silicon Mac
+  with macOS 26, two Claude Code tabs at once, a Claude Code tab and a Codex session at once, the cut link under Claude Code.
+- The Feature Guide's known issue no longer lists a Windows arm64 machine among those a whole paste ran on without saying that
+  twice in nine runs a Codex prompt that sat idle was not read as ready. The cause is still not found (open, below).
+- E20 reads every line the paste module logged since the paste, and fails when there is none (it passed on nothing before).
+- The probe job's test is named for what it counts (three direct downloads) and a second check says the set-up script installs
+  openssh-server and no other package; one more package added for one run made it fail.
+- A comment in the cut-link test says what it shows; a carried key is proved by `session-helper-picture-key.test.ts`.
+- The run of this round is on the branch's tip; its number is in the stage 3 fix report, since a commit cannot cite its own run.
+
 ### Open
 
-- The Windows Arm reading above stays open until a red carries the kind and the titles.
+- The Windows Arm reading above is not isolated, and needs a maintainer's ruling: hold the first release
+  until a soak (a fresh Codex session, a new CODEX_HOME, for each round, with the kind and titles 270e26bdb keeps) names the
+  cause and the title reading is mended with a red test, or ship with the known issue as it reads now and an issue for it.
+  No workaround has been tried on that leg: the hint under "Not pasted: session busy" (press the paste key) is the product's
+  own and was not tried there.
 - The threat model's rows for the app side are not updated yet (stage 2 left it). The helper crate says 0.4.0 where the docs
   say 0.5.0.
 - Stages 4 to 7 (Windows and Linux behind `picture`, the setup guidance #814) are not started.
