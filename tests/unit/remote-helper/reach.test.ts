@@ -1594,3 +1594,18 @@ describe('a link that came up is proof the machine answers', () => {
     expect(r.logs.some((l) => /a link came up; its tries are let go of/.test(l))).toBe(true)
   })
 })
+
+describe('the cap on the machines the owner keeps an entry for', () => {
+  it('a machine a tab waits on is never let go of to make room: 300 other machines asked after leave its wait standing', async () => {
+    const machines: Record<string, FakeMachine> = { m0: silent() }
+    for (let i = 1; i <= 300; i++) machines[`m${i}`] = { answer: () => listedWith([]), lookMs: 10 * MIN }
+    const r = rig(machines)
+    const w = fakeWaiter(r.clock, { id: 'tab-1', did: 'm0', stays: true, script: [machineLost] })
+    const t = track(r.reach.wait(w))
+    await settle()
+    for (let i = 1; i <= 300; i++) void r.reach.ask(`m${i}`)
+    await settle()
+    expect(t.state).toBe('pending')
+    expect(r.reach.stateOf('m0')).toMatchObject({ waiting: 1 })
+  })
+})
