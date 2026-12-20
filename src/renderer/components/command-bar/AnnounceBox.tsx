@@ -56,7 +56,9 @@ function KeyCap({ cap, does }: { cap: string; does: string }) {
  * with none is off, and one asked for that has none stays lit with Send off:
  * it is never widened to All). Send (Type) sends to that side at once, so the
  * chooser no longer follows it; Choose sessions, a quiet third button, opens
- * the chooser's list for the side chosen. With no open agent session at all
+ * the chooser's list for the side chosen. Enter answers Send (Type) in the
+ * field and on the switch's segments alike (a click or an arrow key leaves the
+ * focus on one: write, pick Remote, Enter); a held key sends once. With no open agent session at all
  * every side is off and Send says so on the tab, as before.
  *
  * The draft is the app's one draft (commandBarStore's announceDraft), so
@@ -178,7 +180,7 @@ export function AnnounceBox({ rect, draft, typeOnly, side, onSide, onDraft, onSe
             {cut ? ANNOUNCE_WORDS.cut(max) : ANNOUNCE_WORDS.atCap(max)}
           </div>
         )}
-        <BroadcastSideSwitch className="mt-2" counts={counts} value={side} onPick={onSide} testId="announce-side" />
+        <BroadcastSideSwitch className="mt-2" counts={counts} value={side} onPick={onSide} onEnter={send} testId="announce-side" />
         <div className="mt-2 flex justify-end gap-1.5">
           <DialogButton variant="ghost" className="mr-auto" onClick={choose} disabled={text === null || counts[side] === 0} testId="announce-choose">{ANNOUNCE_WORDS.choose}</DialogButton>
           <button type="button" onClick={onClose} className="h-7 px-3 rounded-md text-xs" style={{ background: 'var(--surface-raised)', color: 'var(--text-secondary)' }} data-testid="announce-cancel">Cancel</button>

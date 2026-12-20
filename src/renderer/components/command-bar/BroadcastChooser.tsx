@@ -38,13 +38,14 @@ const SIDE_HOVER: Readonly<Record<BroadcastSide, string>> = {
  * full-strength one (styles.css .bc-side). The lit side stays lit when it
  * has none, so a side asked for is never widened to All.
  */
-export function BroadcastSideSwitch({ counts, value, onPick, testId, className = '' }: { counts: Readonly<Record<BroadcastSide, number>>; value: BroadcastSide; onPick: (side: BroadcastSide) => void; testId: string; className?: string }) {
+export function BroadcastSideSwitch({ counts, value, onPick, testId, className = '', onEnter }: { counts: Readonly<Record<BroadcastSide, number>>; value: BroadcastSide; onPick: (side: BroadcastSide) => void; testId: string; className?: string; onEnter?: () => void }) {
   return (
     <KindSwitch
       className={`bc-side ${className}`.trim()}
       label={CHOOSER_WORDS.switchName}
       value={value}
       onPick={(key) => onPick(key as BroadcastSide)}
+      onEnter={onEnter}
       testId={testId}
       items={BROADCAST_SIDES.map((s) => ({
         key: s,
@@ -85,7 +86,9 @@ export interface BroadcastAnswer {
  * Enter answers the primary button of what is shown: All, or Send once the
  * list is open, so an Enter after unticking a session never reaches it. It is
  * taken wherever focus is, so it never reaches the terminal underneath, except
- * on a button in the card: a focused button answers its own Enter. A held
+ * on a button in the card: a focused button answers its own Enter, except a
+ * segment of the switch, which a click or an arrow key leaves focused and which
+ * answers the primary button as anywhere else (review finding 1). A held
  * key's repeat is swallowed and answers nothing: holding Enter on a chip opens
  * the chooser on the first keydown, and its repeats must not answer it before
  * it is read.
@@ -162,7 +165,10 @@ export default function BroadcastChooser({ label, title, listed, pressedId, side
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || e.isComposing) return
       const t = e.target
-      if (t instanceof Element && t.closest('[data-testid="broadcast-chooser"] button')) return
+      // A button of the card answers its own Enter; a segment of the switch
+      // does not (a click or an arrow key leaves the focus on it, and pick,
+      // then Enter, is the natural order): it answers the primary button.
+      if (t instanceof Element && t.closest('[data-testid="broadcast-chooser"] button:not([role="radio"])')) return
       e.preventDefault()
       e.stopPropagation()
       if (e.repeat) return

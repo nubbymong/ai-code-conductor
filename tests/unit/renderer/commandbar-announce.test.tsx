@@ -555,6 +555,7 @@ describe('the side of an announcement (#819)', () => {
 
     it('under "Type it only" it is Type: the same one send, to the side chosen', async () => {
       useSettingsStore.setState((s: any) => ({ settings: { ...s.settings, commandPromptButtons: 'type' } }))
+      ANSWERS = { 's-1': { outcome: 'typed' } }
       render()
       await click('command-announce')
       type(TWO_LINES)
