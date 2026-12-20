@@ -81,7 +81,9 @@ OpenSSH_for_Windows_9.5p2 LibreSSL 3.8.2 (x64 and Arm alike). All exit 255 (a cu
   but one: a listener that accepts and resets says `kex_exchange_identification: read: Unknown error` and
   `banner exchange: Connection to 127.0.0.1 port P: Unknown error`. ssh's own words on the first line say the
   connection was made and cut short, so R refused (a2c3e039c: they outrank a connect line whose reason is not
-  known).
+  known). The run after (50560750423) read the same Arm leg as `kex_exchange_identification: read: Connection
+  reset` and `Connection reset by 127.0.0.1 port P`: the words of that line vary from run to run, and both read
+  refused.
 
 ### What ping says (probe F24; the part PR 6 needs)
 

@@ -96,6 +96,8 @@ const MEASURED: Row[] = [
   { scenario: 'jump-closed', system: 'windows', ssh: WIN, run: RUN1, stderr: 'channel 0: open failed: administratively prohibited: open failed\r\nstdio forwarding failed\r\nConnection closed by UNKNOWN port 65535\r\n', state: 'lost', says: SSH_NOT_CONNECTED },
   // Windows on Arm says a reset in other words than x64 does: the system's reason is Unknown error, on the key exchange line and on a banner exchange line. ssh's own words say the connection was made and cut short.
   { scenario: 'accept-reset', system: 'windows', ssh: WIN, run: RUN2, stderr: 'kex_exchange_identification: read: Unknown error\r\nbanner exchange: Connection to 127.0.0.1 port 50706: Unknown error\r\n', state: 'refused', says: SSH_NOT_CONNECTED },
+  // The same reset on Windows on Arm in the run after, said in the other systems' words but for the system's reason (Connection reset).
+  { scenario: 'accept-reset', system: 'windows', ssh: WIN, run: '50560750423', stderr: 'kex_exchange_identification: read: Connection reset\r\nConnection reset by 127.0.0.1 port 56456\r\n', state: 'refused', says: SSH_NOT_CONNECTED },
   // Windows, second run: the sshd processes stopped under a signed-in link (the first run's restart of the service left it up).
   { scenario: 'cut-close', system: 'windows', ssh: WIN, run: RUN2, stderr: 'client_loop: send disconnect: Connection reset\r\n', state: 'lost', says: SSH_NOT_CONNECTED },
   // macOS, second run: the sshd end of a signed-in link cut. The link was up, then it was not: ssh says so after the fact.
