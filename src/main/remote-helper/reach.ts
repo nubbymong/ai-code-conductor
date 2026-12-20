@@ -331,6 +331,8 @@ export function createReach(deps: ReachDeps): Reach {
   let lastSig: string | null = null
   let lastWake = -Infinity
   let stopped = false
+  /** This computer is going to sleep (suspend) and has not woken (resume, or the timer's next firing): no try is made, the timer stays. */
+  let sleeping = false
 
   /**
    * The owner's own time: the clock's, but never set back. A clock that is set back (the user, a time service) would make every
@@ -543,7 +545,8 @@ export function createReach(deps: ReachDeps): Reach {
       return
     }
     const t = now()
-    const at = Math.min(due, t + REACH_TIMER_MAX_MS)
+    // While the PC goes to sleep nothing is tried (a try opened now would be cut as it sleeps); the timer stays, a minute off.
+    const at = sleeping ? t + REACH_TIMER_MAX_MS : Math.min(due, t + REACH_TIMER_MAX_MS)
     if (timer !== undefined) clock.clearTimer(timer)
     if (lastSig === null) lastSig = safeAddresses()
     timerAt = Math.max(at, t)
@@ -557,6 +560,8 @@ export function createReach(deps: ReachDeps): Reach {
   function onFire(): void {
     timer = undefined
     if (stopped) return
+    // The first firing after a suspend ends the sleep, whether or not a resume came: nothing can stop for good in silence.
+    sleeping = false
     const t = now()
     // A firing more than a minute late is a wake: this computer slept (or the clock jumped).
     if (t - timerAt > REACH_TIMER_MAX_MS) wake(t)
@@ -978,10 +983,13 @@ export function createReach(deps: ReachDeps): Reach {
   }
 
   function suspend(): void {
+    sleeping = true
     for (const e of entries.values()) if (e.flight) { e.flight.dead = true; e.flight.ac.abort(); e.flight = null }
+    rearm()
   }
 
   function resume(): void {
+    sleeping = false
     wake(now())
     rearm()
   }
