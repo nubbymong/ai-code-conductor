@@ -624,6 +624,40 @@ describe('the footer says how old each limit is', () => {
     expect(pillOf('b@x.com').querySelectorAll('[data-testid="rate-limit-age"]')).toHaveLength(0)
   })
 
+  it('the pill\'s tooltip says the age of an old figure, and so do the dots\' own titles in dots mode; a figure read just now says none', () => {
+    const DASH = String.fromCharCode(0x2014)
+    const MIDDOT = String.fromCharCode(0xb7)
+    const sessions = () => [
+      claude('a@x.com', { usageReadAt: Date.now() - 3 * 3_600_000, usageBuckets: [bucket('5h', 10), bucket('Weekly', 20), bucket('Fable', 30, { key: 'weekly:Fable' })] }),
+      claude('b@x.com', { usageReadAt: Date.now() - 1_000, rateLimitCurrent: 1, rateLimitWeekly: 2 }),
+    ]
+    show(sessions())
+    const lines = pillOf('a@x.com').title.split('\n')
+    expect(lines.filter((l) => l.includes('3h old'))).toHaveLength(3)
+    expect(lines.find((l) => l.startsWith('5h'))).toContain(` ${DASH} 3h old`)
+    expect(pillOf('b@x.com').title).not.toContain('old')
+    act(() => root.render(null))
+    settings({ footerAccountDisplay: 'dots' })
+    show(sessions())
+    // A pill of dots is named by its alias.
+    const dots = Array.from(pillOf('Alpha').querySelectorAll('[data-testid="account-usage-dot"]')) as HTMLElement[]
+    expect(dots.map((d) => d.title)).toEqual([`5h 10% 3h old ${MIDDOT} Weekly 20% 3h old`, 'Fable 30% 3h old'])
+    expect(pillOf('Alpha').title).toContain(`5h ${DASH} 10% ${DASH} 3h old`)
+    expect(Array.from(pillOf('Bravo').querySelectorAll('[data-testid="account-usage-dot"]')).map((d) => (d as HTMLElement).title)).toEqual([`5h 1% ${MIDDOT} Weekly 2%`])
+  })
+
+  it('a footer of dots with a figure that has a time redraws once a minute, so the age in their titles moves', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const spy = vi.spyOn(globalThis, 'setInterval')
+    settings({ footerAccountDisplay: 'dots' })
+    show([claude('a@x.com', { usageReadAt: Date.now() - 9 * 60_000, usageBuckets: [bucket('5h', 10)] }), claude('b@x.com', { usageReadAt: Date.now(), rateLimitCurrent: 1 })])
+    expect(spy.mock.calls.filter((c) => c[1] === 60_000).length).toBe(1)
+    const title = () => (pillOf('Alpha').querySelector('[data-testid="account-usage-dot"]') as HTMLElement).title
+    expect(title()).toBe('5h 10%')
+    act(() => { vi.advanceTimersByTime(2 * 60_000) })
+    expect(title()).toBe('5h 10% 11m old')
+  })
+
   it('at an equal percent of one window the known time wins, then the newest, whichever session is listed first', () => {
     const n = Date.now()
     const at = future(2)
