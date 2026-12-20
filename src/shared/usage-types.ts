@@ -20,10 +20,10 @@ export interface UsageBucket {
    *  window carries wherever it is known (usage-labels.ts withWindowTime, the
    *  one rule). A window a newer reading did not report is kept from an older
    *  one with its own age; a helper tab's own windows have the time their
-   *  frame came (session-signals/helper-status.ts); a Codex limit's windows
-   *  have the time of that limit's report (providers/codex/rate-limits.ts
-   *  readingToBuckets). The strip, the footer and the Accounts page say how old
-   *  the figure is from it ("3h old", usage-labels.ts windowShown). */
+   *  frame came (session-signals/helper-status.ts); a window of a provider
+   *  that reports several limits has the time of its own limit's report (the
+   *  provider's readingToBuckets). The strip, the footer and the Accounts page
+   *  say how old the figure is from it ("3h old", usage-labels.ts windowShown). */
   readingAt?: number
   /** True when the time of this window's figure is not known: the status a
    *  machine kept and sent again after an attach or a link that came back
