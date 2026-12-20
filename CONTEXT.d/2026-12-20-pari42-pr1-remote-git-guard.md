@@ -35,9 +35,12 @@ A session enabled here and then started on a machine also kept its sync timer.
   from. For a session main did not read, the header says Not read in place of the branch, the section says Not read, and
   nothing is asked again (the next ask is armed only when the last one said to go on). The panel's data is kept by
   repository, not by session, so the Pull request, Checks, Reviews and Issues sections would draw whatever another session of
-  this computer synced for the same repository, and the header its sync state: for a session that is not read the panel mounts
-  none of those four sections, draws Not read in their place (`NotReadSection`, which the Local Git section uses too) and shows
-  the sync state as idle.
+  this computer synced for the same repository, and the header its sync state; and Session Context asks main for the session's
+  context when it is drawn and every 20 seconds after, each ask loading the saved sessions. For a session that is not read the
+  panel mounts none of those five sections (Session Context, Pull request, Checks, Reviews and Issues), draws Not read in their
+  place (`NotReadSection`, which the Local Git section uses too) and shows the sync state as idle. Notifications stays: it is the
+  account's, not a session's, so the header and every section but Notifications say Not read. A session main answered notRead
+  for asks Session Context once, at its first draw, before the answer; a fresh tab on a machine asks it nothing.
 - Deleted: `src/main/github/session/ssh-repo-detector.ts` with its test (nothing imported it); the removed baseline test is
   mapped in the ledger (`claudeTestChanges`).
 
@@ -48,7 +51,7 @@ they read goes behind `runsElsewhere` and `useLocalGitRead`. The list of every p
 make exact: how many places in the app ask the question (that is the list's), and how many sessions on a machine carry a
 saved GitHub repository (no record reads it).
 
-**Proof.** 65 cases in `tests/unit/main/github-remote-guard.test.ts` (ten doors, two ways a session is known to run on a machine, with a control for a local session in every door, a session not saved yet included), 5 in `tests/unit/github/sync-orchestrator-elsewhere.test.ts` (fake clock), 8 in `tests/unit/renderer/github-detect-session-id.test.tsx`, 22 in `tests/unit/renderer/github-panel-not-read.test.tsx`. Each was written red first (commits "red first"), and each of these mutants turns a case red: the helper record ignored; the saved type ignored; the start-of-app skip removed; the branch reader's guard removed; the tick guard removed; one button's guard removed; the poll armed after notRead; the banner or the settings field not passing the id; the header ignoring notRead. The four buttons' guard was written with the doors and covered by cases in a later commit (shown red by its mutant), not red first.
+**Proof.** 65 cases in `tests/unit/main/github-remote-guard.test.ts` (ten doors, two ways a session is known to run on a machine, with a control for a local session in every door, a session not saved yet included), 5 in `tests/unit/github/sync-orchestrator-elsewhere.test.ts` (fake clock), 8 in `tests/unit/renderer/github-detect-session-id.test.tsx`, 26 in `tests/unit/renderer/github-panel-not-read.test.tsx`. The cases that show the fault were written red first (commits "red first" and "RED"); the controls (a session that runs here, drawn and polled as before) passed before the change and after it. Each of these mutants turns a case red: the helper record ignored; the saved type ignored; the start-of-app skip removed; the branch reader's guard removed; the tick guard removed; one button's guard removed; the poll armed after notRead; the banner or the settings field not passing the id; the header ignoring notRead. The four buttons' guard was written with the doors and covered by cases in a later commit (shown red by its mutant), not red first. The guards added in the review rounds (the window's hook for a tab on a machine, the remembered saved type, the refused words, the sections that are not mounted) are held by cases that were red on the tip before each fix; their mutants were not run, so they are not in the list above.
 
 **ADR-009 note.** Touches IPC handlers (`src/main/ipc/github-handlers.ts`: what they answer for a session on another machine;
 they only lose reach), the preload bridge (two channels take one more argument) and the orchestrator's tick. No secret, no
@@ -61,6 +64,6 @@ buttons pressed for a session on a machine. Not covered: a window naming a LOCAL
 the trusted window may ask about any folder here).
 
 **Surface sweep.** `src/renderer/changelog.ts` and `CHANGELOG.md`: one line. `src/shared/app-knowledge.ts`: one sentence in the
-GitHub panel's paragraph; no known-issue entry, because nothing here ships with a live workaround. `src/renderer/tips-library.ts`,
+GitHub panel's paragraph (the header and every section but Notifications say Not read); no known-issue entry, because nothing here ships with a live workaround. `src/renderer/tips-library.ts`,
 the guided tour, the Feature Guide cards and `README.md`: nothing they say is made untrue. The feature map needs nothing (the new
 elements are not sites: no title, role or handler).
