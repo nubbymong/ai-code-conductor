@@ -15,6 +15,9 @@
  * - not kept (a plain terminal): `gone`, and it is never in the lists the window reads, beside a kept tab of the same machine;
  * - closed: `gone`, and it leaves the lists.
  *
+ * THE DOT: the start reports how it ended in the flow state it pushes: `nothing` with `unreached` where the machine was not reached (red), `nothing`
+ * alone where it answered and refused (a ring), `clear` when the tab attached after it waited.
+ *
  * The facts live on the tab's transport part (TransportPart.standing / attachNext), so a close lets go of both.
  *
  * Mutants this must catch: a press that starts a program (a launch, a hold with no session to attach); `taken` answered `started`;
@@ -55,7 +58,12 @@ const provider = {
 let store = ''
 let ssh: FakeSsh
 let logs: string[] = []
-const win = { webContents: { send: () => {} }, isDestroyed: () => false }
+/** Every flow state main pushed for a tab (ssh:flowState:<id>), in order. */
+let flows: Array<{ id: string; msg: Record<string, unknown> }> = []
+const win = {
+  webContents: { send: (ch: string, d: unknown) => { const m = /^ssh:flowState:(.+)$/.exec(ch); if (m) flows.push({ id: m[1], msg: d as Record<string, unknown> }) } },
+  isDestroyed: () => false,
+}
 const signalDeps: RemoteSignalDeps = {
   toolsServed: () => true, status: () => {}, event: () => {}, serve: () => true, ended: () => {}, account: () => {}, started: () => {},
 }
@@ -134,6 +142,7 @@ const holds = () => ssh.calls.filter((c) => c.script === 'hold').length
 beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-door-'))
   logs = []
+  flows = []
   registerProvider(provider)
   plugIn()
 })
@@ -334,6 +343,71 @@ describe('the press on a tab of another machine', () => {
 
   it('a tab that was never started, or an id of nothing: gone', () => {
     expect(pressRemoteTab('door-nothing')).toBe('gone')
+  })
+})
+
+describe('the dot: what the flow state says of a start that waits or started nothing', () => {
+  const of = (id: string) => flows.filter((f) => f.id === id).map((f) => f.msg)
+
+  it('a new tab that waits for a machine that does not answer says nothing started and the machine was not reached; the machine back with no session of it, nothing started and it answered (a ring)', async () => {
+    const id = 'dot-flow-wait'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    silent()
+    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    await until('unreached', () => of(id).some((m) => m.nothing === true && m.unreached === true))
+    host([holder])
+    await pressWait(() => of(id).filter((m) => m.nothing === true).length >= 2, id)
+    expect(of(id).filter((m) => m.nothing === true).map((m) => m.unreached === true)).toEqual([true, false])
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  }, 20_000)
+
+  it('a restored tab that waits and is attached when the machine answers says clear, and nothing after', async () => {
+    const id = 'dot-flow-clear'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    const first = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    await shows(first, holder)
+    first.kill()
+    await until('let go', () => holder.attached === null)
+    forgetRemoteHelperTab(id, true)
+    noteRestoredRemoteTabs([{ id }])
+    flows = []
+    silent()
+    const second = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    await until('unreached', () => of(id).some((m) => m.unreached === true))
+    host([holder])
+    await pressWait(() => holder.attached !== null, id)
+    await until('clear', () => of(id).some((m) => m.clear === true))
+    expect(of(id).at(-1)).toMatchObject({ clear: true })
+    second.kill()
+    forgetRemoteHelperTab(id)
+  }, 25_000)
+
+  it('a refused sign-in says nothing started, with no word of not reaching it (a ring)', async () => {
+    const id = 'dot-flow-refused'
+    forgetRemoteHelperTab(id)
+    ssh.host = { answer: (c) => (c.script === 'reads' ? { stdout: result(c.values[0], {}) } : { code: 255, stderr: 'dev@pi.lan: Permission denied (publickey).' }) }
+    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    await until('refused', () => of(id).some((m) => m.nothing === true))
+    expect(of(id).some((m) => m.unreached === true)).toBe(false)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a tab that attaches normally says neither', async () => {
+    const id = 'dot-flow-ok'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    await until('attached', () => holder.attached !== null)
+    await pause(100)
+    expect(of(id).some((m) => m.nothing === true || m.unreached === true)).toBe(false)
+    pty.kill()
+    forgetRemoteHelperTab(id)
   })
 })
 

@@ -12,15 +12,15 @@
  * draws as a ring. A note about a tab that DID start (attached to its session
  * under tmux) and a start that began are no refusal; the next start clears it.
  *
- * NOT covered here: a start that fails at its hold, whatever the kind. It
- * reaches the window only as a note and an exit, with no word of how it ended
- * (the spawn has already answered as started), so this reading does not see
- * it and its dot is as it was (green). That is two kinds, and neither is built
- * in this PR: a machine that was not reached (it did not answer: the dot
- * should be red), and one that answered and refused at the hold (a helper file
- * that fails its hash check, a launcher that refused, a refused sign-in, an
- * account folder that cannot be used, a holder that did not start: the dot
- * should be a ring). The lane's third part makes main report both.
+ * A start that fails at its hold, whatever the kind, reaches the window as a
+ * note and an exit (the spawn has already answered as started); 2.1.3-beta.42
+ * (lane REACH41, PR 3) main says how it ended in the flow state it pushes,
+ * so the dot is never green for it: a machine that was not reached (it did not
+ * answer) is `nothing` with `unreached`, red; one that answered and refused at
+ * the hold (a helper file that fails its hash check, a launcher that refused, a
+ * refused sign-in, an account folder that cannot be used, a holder that did
+ * not start) is `nothing` alone, a ring. A tab that waited for its machine
+ * and attached says `clear`. Tested below, last.
  *
  * The harness is terminalview-extra-args-left-out.test.tsx's: a mock
  * terminal, the stores and the spawn tracker mocked, main's IPC a stub whose
@@ -399,5 +399,54 @@ describe('a tab whose start main refused says so by its flow state, kept or not'
     act(() => { noteStartIssued('s-1', 100) })
     act(() => { useTabLinkStore.getState().set('s-1', null) })
     expect(dot()).toBe('ok')
+  })
+})
+
+describe('a start that failed at its hold, by its flow state (REACH41 PR 3): red where the machine was not reached, a ring where it answered and refused', () => {
+  it('not reached: red, not a ring, and the link does not hide it', async () => {
+    keptSession()
+    await mounted({ cwd: undefined, ssh: SSH })
+    outputLanded()
+    act(() => { flowCbs.get('s-1')?.({ ...NOTHING_FLOW, kept: KEPT_ID, unreached: true }) })
+    expect(nothing()).toBe('unreached')
+    expect(dot()).toBe('down')
+    // The kept mark the same push carries is still taken.
+    expect(dot()).not.toBe('ok')
+  })
+
+  it('answered and refused: a ring, never red', async () => {
+    keptSession()
+    await mounted({ cwd: undefined, ssh: SSH })
+    outputLanded()
+    act(() => { flowCbs.get('s-1')?.({ ...NOTHING_FLOW, kept: KEPT_ID }) })
+    expect(nothing()).toBe('refused')
+    expect(dot()).toBe('off')
+  })
+
+  it('a machine reached after it was not (the tab attached): the reading is cleared, and the dot is green', async () => {
+    keptSession()
+    await mounted({ cwd: undefined, ssh: SSH })
+    outputLanded()
+    act(() => { flowCbs.get('s-1')?.({ ...NOTHING_FLOW, kept: KEPT_ID, unreached: true }) })
+    expect(dot()).toBe('down')
+    act(() => { flowCbs.get('s-1')?.({ state: 'through-helper', kept: KEPT_ID, clear: true }) })
+    expect(nothing()).toBeUndefined()
+    expect(dot()).toBe('ok')
+  })
+
+  it('a refusal said after not reaching it does not soften it, and a clear of a refusal that is not about reaching leaves it (the next start clears it)', async () => {
+    keptSession()
+    await mounted({ cwd: undefined, ssh: SSH })
+    outputLanded()
+    act(() => { flowCbs.get('s-1')?.({ ...NOTHING_FLOW, unreached: true }) })
+    act(() => { flowCbs.get('s-1')?.(NOTHING_FLOW) })
+    expect(nothing()).toBe('unreached')
+  })
+
+  it('a partner terminal\'s reading is not its tab\'s', async () => {
+    keptSession()
+    await mounted({ cwd: undefined, ssh: SSH })
+    act(() => { flowCbs.get('s-1-partner')?.({ ...NOTHING_FLOW, unreached: true }) })
+    expect(useTabLinkStore.getState().nothing['s-1-partner']).toBeUndefined()
   })
 })
