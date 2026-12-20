@@ -5782,10 +5782,14 @@ jobs:
           sudo createhomedir -c -u "$u" >/dev/null 2>&1 || sudo mkdir -p "/Users/$u"
           sudo install -d -o "$u" -g staff -m 700 "/Users/$u/.ssh"
           sudo install -o "$u" -g staff -m 600 ~/.ssh/id_ed25519.pub "/Users/$u/.ssh/authorized_keys"
+          # The job's sshd reads the runner's own authorized_keys (AuthorizedKeysFile, an absolute path) as the account that signs in, so this
+          # throwaway account must be able to read that public-key file: a runner's public key only, never its private one.
+          chmod 711 ~/.ssh && chmod 644 ~/.ssh/authorized_keys
           if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then sudo dseditgroup -o edit -a "$u" -t user com.apple.access_ssh; fi
           sudo dscacheutil -flushcache
-          said=$(ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -p "$PORT" "$u@127.0.0.1" 'echo SECOND_UP' 2>/dev/null | tail -n 1)
-          [ "$said" = SECOND_UP ] || { echo "::error::the second account does not answer over ssh"; exit 1; }
+          log="$RUNNER_TEMP/second-ssh.log"
+          said=$(ssh -v -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -p "$PORT" "$u@127.0.0.1" 'echo SECOND_UP' 2>"$log" | tail -n 1 || true)
+          [ "$said" = SECOND_UP ] || { echo "::error::the second account does not answer over ssh"; tail -n 25 "$log"; exit 1; }
           echo "the second account answers over ssh; the desktop's user is $(stat -f%Su /dev/console)"
 
       # Lane MACP41, stage 3 (issue 813): a picture into a Claude Code tab and
@@ -5825,6 +5829,7 @@ jobs:
         if: ${{ always() && matrix.leg == 'macos-arm64' }}
         shell: bash
         run: |
+          chmod 700 ~/.ssh; chmod 600 ~/.ssh/authorized_keys
           sudo dscl . -delete /Users/aiccnodesk 2>/dev/null || true
           sudo rm -rf /Users/aiccnodesk 2>/dev/null || true
           dscl . -read /Users/aiccnodesk >/dev/null 2>&1 && echo "::warning::the second account is still there" || echo "the second account is gone"

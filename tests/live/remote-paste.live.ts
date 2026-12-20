@@ -620,7 +620,9 @@ beforeAll(async () => {
     '',
     ...spellings.flatMap((p) => [`[projects.'${p}']`, 'trust_level = "trusted"', '']),
   ].join('\n'))
-  const codexVersion = sshRun(ACTIONS.programVersion(codex))
+  // Codex's npm launcher runs under `node`, which a machine's login shell finds through its rc file and an exec on a Mac does not
+  // (the exec's PATH is the system's): where there is a shell to ask (not on Windows), the version is read as the tab starts it, by the account's own interactive login shell.
+  const codexVersion = sshRun(WINDOWS ? ACTIONS.programVersion(codex) : `"\${SHELL:-/bin/sh}" -ilc ${ACTIONS.quoted(`${ACTIONS.quoted(codex)} --version`)} </dev/null 2>&1`)
   note('codex-version', codexVersion.out.trim())
   if (!codexVersion.out.includes(CODEX_VERSION)) throw new Error(`REMOTE_PASTE_CODEX is not Codex ${CODEX_VERSION}: ${codexVersion.out.slice(0, 200)} ${codexVersion.err.slice(0, 200)}`)
   if (WINDOWS) {
