@@ -31,7 +31,8 @@ dialog had two buttons, Keep this session's account and Launch, that both starte
   empty draft, stays where it was left while a draft is kept, and is held in memory only.
 - Enter with the focus on a segment of the switch (where a click or an arrow key leaves it) answers the primary button,
   Send (Type) in Announce's box and Send (N) in the chooser, and keeps the browser from pressing the segment again; a
-  held key answers once, and Space and the arrow keys still pick the side.
+  held key answers once, Enter with Shift, Alt, Ctrl or Meta answers nothing (Shift+Enter is the box's new line, so it
+  must not send half a line from a segment, as its field does not), and Space and the arrow keys still pick the side.
 
 **Resume dialog (#820).**
 - The gate store has a third answer, not now, beside an account and cancelled. Cancelled keeps its meaning for a new tab
@@ -43,7 +44,8 @@ dialog had two buttons, Keep this session's account and Launch, that both starte
   open, or no view at all when the answer comes, ends in the same state; a remounted view does not ask twice.
 - A plain Restart (and the Start of a not-started tab) takes the mark off and asks the account again, and a second
   Restart before the view it mounts has reached its decision still asks (the store holds the wait, `askAgainIds`,
-  until the view reads `consumePredetermined`); a Restart that
+  until the view reads `consumePredetermined`); Not now itself takes off a chosen-account mark that a Restart set while the
+  dialog was still up, so the next Restart asks too; a Restart that
   names the account (Switch account) has chosen it and does not ask; a Recover carries on with the account it has.
 - The dialog for a reopened session has Not now and Launch whatever the state of its account (its own, removed,
   switched off, none saved). Escape is Not now from any control, except while the account menu is open (the menu closes
