@@ -305,21 +305,13 @@ export function pressRemoteTab(sessionId: string): HeldReconnectAnswer {
     retryPressFor(did)
     return 'started'
   }
-  if (stand === 'taken') {
-    setTransport(sessionId, 'attachNext', true)
-    return 'restart'
-  }
-  if (open) return open.linkUp ? 'linked' : 'gone'
+  // Another connection took the session: the terminal stayed, its link off, and the press attaches the SAME holder again, in place.
+  if (stand === 'taken') return open?.retake() ? 'started' : 'gone'
+  // Attached: the connection is closed and made again to the same holder (nothing is held or launched).
+  if (open) return open.linkUp ? (open.linkAgain() ? 'started' : 'linked') : 'gone'
   // A kept tab's start that ended with nothing started (a refusal of its own): its Restart is the way on. A tab that is not kept is
   // not the press's (its Check and Restart are as they were).
   return part?.started && keptOn.has(sessionId) ? 'restart' : 'gone'
-}
-
-/** The tab's one use of "attach only" (a session another connection took): true once, then gone. */
-function takeAttachNext(sessionId: string): boolean {
-  if (!transportOf(sessionId)?.attachNext) return false
-  setTransport(sessionId, 'attachNext', false)
-  return true
 }
 
 /** A press on a waiting tab is the user's own: its machine's quick tries afresh, now, and a refused saved password asked again (pressOn, retryPressOn). */
@@ -432,17 +424,16 @@ function helperPtyOf(d: RemoteHelperDeps, o: Omit<ConstructorParameters<typeof R
  *  renderer's kill door (before S2.8 heldAs). 2.1.3-beta.42 (lane REACH41, PR 3), two more facts of the tab, on its record and not
  *  in a store of this file's own: `standing`, where the tab stands for the window while it waits for its machine, took, or has
  *  nothing to attach to (shared/reach-view.ts; set by the tab's own start, so a tab that is not kept never has one), kept across a
- *  Restart (the new start sets it again) and gone at the tab's close; `attachNext`, a session another connection took, which the
- *  tab's next start only attaches to (one use). */
-interface TransportPart { open: RemoteHelperPty | null; started: IPty | null; held: HelperHold | null; standing: TabStanding | null; attachNext: boolean }
+ *  Restart (the new start sets it again) and gone at the tab's close. */
+interface TransportPart { open: RemoteHelperPty | null; started: IPty | null; held: HelperHold | null; standing: TabStanding | null }
 function transportOf(sessionId: string): TransportPart | null {
   return transportPartOf<TransportPart>(sessionId)
 }
 const holdsNothing = (part: TransportPart): boolean =>
-  part.open === null && part.started === null && part.held === null && part.standing === null && !part.attachNext
+  part.open === null && part.started === null && part.held === null && part.standing === null
 /** The tab's `fact` is `value` now; a write that leaves its part holding nothing lets go of the part. */
 function setTransport<K extends keyof TransportPart>(sessionId: string, fact: K, value: TransportPart[K]): void {
-  const part = value === null || value === false ? transportOf(sessionId) : transportPartOf(sessionId, (): TransportPart => ({ open: null, started: null, held: null, standing: null, attachNext: false }))
+  const part = value === null ? transportOf(sessionId) : transportPartOf(sessionId, (): TransportPart => ({ open: null, started: null, held: null, standing: null }))
   if (!part) return
   part[fact] = value
   if (holdsNothing(part)) dropTransportPart(sessionId)
@@ -621,7 +612,6 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   // 2.1.3-beta.42: a tab closed or restarted waits no more on the machine's owner of the tries.
   reach?.leave(sessionId)
   setStanding(sessionId, null)
-  if (!restart) setTransport(sessionId, 'attachNext', false)
   forgetStart(sessionId)
   if (restart) return
   closedSignInTab(sessionId)
@@ -1458,7 +1448,6 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // took is attached to again with a start that only attaches.
       ...(restoredTabs.has(sessionId) ? { restored: true } : {}),
       ...(kind === 'until-ended' && (keptShown.has(sessionId) || ssh.reconnect === true || conversations.has(sessionId)) ? { ranBefore: true } : {}),
-      ...(takeAttachNext(sessionId) ? { attachOnly: true as const } : {}),
       ...(kind === 'until-ended' ? { onStanding: (s: TabStanding | null) => setStanding(sessionId, s), onNothing: nothingReporter(win, sessionId) } : {}),
       log: d.log,
     })
@@ -2661,6 +2650,6 @@ export function remoteTabStoresForTest(sessionId: string): Readonly<Record<strin
     statusModels: statusModels.has(sessionId), promptsSeen: promptsSeen.has(sessionId),
     lastPath: lastPath.has(sessionId), restoredTabs: restoredTabs.has(sessionId), keptOn: keptOn.has(sessionId),
     keptShown: keptShown.has(sessionId), clockShown: clockShown.has(sessionId), conversations: conversations.has(sessionId),
-    standings: !!transportOf(sessionId)?.standing, attachNext: !!transportOf(sessionId)?.attachNext,
+    standings: !!transportOf(sessionId)?.standing,
   }
 }

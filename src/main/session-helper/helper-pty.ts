@@ -125,6 +125,8 @@ export interface HelperPtyDriver {
   hold(sid: string, label: string, abandoned: () => boolean): Promise<HolderRecord>
   /** Open a checked connection to a holder. `hooks`: given by a terminal's attach again (see ConnectHooks), never by the end it sends over a link of its own. */
   connect(record: HolderRecord, hooks?: ConnectHooks): Promise<HolderConnection>
+  /** 2.1.3-beta.42 (REACH41 PR 3): another connection took this terminal, and it waits for a press (retakeByHand): the tab stands as taken. A driver that has no such tab never gets it. */
+  taken?(): void
   /** 2.1.3-beta.42: a tab whose session its machine keeps: its link, once dropped, is tried again by the machine's one owner
    *  for as long as it takes, so it stays (reads Disconnected after the quick tries) instead of ending with its link. */
   readonly waitsOnOwner?: boolean
@@ -1257,7 +1259,7 @@ export class HelperPty implements IPty {
         // of the tab opened, which closeRetry does not know) says gaveup, here, before the terminal ends. Nothing is said
         // while no retry is open for the tab.
         this.endOpenRetry(false)
-        this.giveUp('another connection took this terminal', false)
+        this.takenAway()
       } else void this.reconnect('the connection closed')
       return
     }
@@ -1686,9 +1688,50 @@ export class HelperPty implements IPty {
       // A request waiting on this connection decides what happens (the usual
       // way, an attach again, or an end).
       if (this.attaching || !this.everAttached) return
-      if (this.replaced) { this.giveUp('another connection took this terminal', false); return }
+      if (this.replaced) { this.takenAway(); return }
       void this.reconnect(conn.closedAfterBusy ? 'the connection fell behind its output' : 'the connection closed')
     })
+  }
+
+  /**
+   * 2.1.3-beta.42 (REACH41 PR 3, review round): another connection took this terminal. A tab on another machine whose session its
+   * machine keeps stays: its link off, its holder untouched, its tab standing as taken. Nothing attaches it by itself (two would
+   * take it from each other for ever); a press attaches it to the same holder again, in place (retakeByHand). Any other terminal
+   * gives up as it always did, without ending the holder (it is the other connection's now).
+   */
+  private takenAway(): void {
+    if (this.driver.waitsOnOwner !== true || this.ending || this.exited || this.released) { this.giveUp('another connection took this terminal', false); return }
+    // The tab reads Disconnected, with Reconnect, whether or not a retry was open before: the word is said here.
+    this.waitForReconnect('another connection took this terminal')
+    try { this.driver.taken?.() } catch { /* the tab's own */ }
+  }
+
+  /**
+   * 2.1.3-beta.42 (REACH41 PR 3, review round): the press on a tab of another machine that another connection took (index.ts
+   * pressRemoteTab): it attaches to the SAME holder again, in place, through the machine's owner of the tries, from the last byte
+   * seen. Nothing is held, launched or ended; a holder that is gone by then ends the tab as Ended (the driver's own words). Only a
+   * terminal parked by takenAway answers started.
+   */
+  retakeByHand(): HandReconnect {
+    if (this.inner || this.exited || this.ending || this.released || !this.record || !this.replaced || !this.linkOff) return 'gone'
+    this.replaced = false
+    this.linkOff = false
+    this.reattachTimes = []
+    void this.reconnect('Reconnect was pressed')
+    return 'started'
+  }
+
+  /**
+   * 2.1.3-beta.42 (REACH41 PR 3, review round): the press on a tab of another machine that is attached: its connection is closed and
+   * made again to the same holder (the close starts the attach again through the machine's owner of the tries). Nothing is held,
+   * launched or ended. False when there is no live connection to close.
+   */
+  linkAgain(): boolean {
+    const conn = this.conn
+    if (this.inner || this.exited || this.ending || this.released || this.replaced || this.linkOff || this.reconnecting || !this.attached || !conn || conn.isClosed) return false
+    this.reattachTimes = []
+    conn.close()
+    return true
   }
 
   /** Attach again on a new connection, from the last byte seen. */

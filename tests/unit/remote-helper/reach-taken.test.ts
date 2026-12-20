@@ -16,6 +16,7 @@ import * as path from 'path'
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import { setLinkRetryNotice } from '../../../src/main/session-helper/helper-pty'
 import { forgetRemoteHelperTab, pressRemoteTab, remoteHelperPty, remoteReachView, remoteTabStoresForTest, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -132,6 +133,7 @@ beforeEach(() => {
   plugIn()
 })
 afterEach(() => {
+  setLinkRetryNotice(undefined)
   setRemoteHelperDeps(null)
   fs.rmSync(store, { recursive: true, force: true })
 })
@@ -157,17 +159,22 @@ describe('a kept tab another connection took stays, and the press takes it back 
     await shows(pty, holder)
     const holdsBefore = holds()
     const attachesBefore = attachesOf(holder)
+    const words: string[] = []
+    setLinkRetryNotice((sid, w) => { if (sid === id) words.push(w) })
     takeOver(holder)
     await until('taken', () => remoteReachView().taken.includes(id))
     await pause(200)
+    // With no retry open before it, the window still hears the tab is Disconnected (its link off, with Reconnect).
+    expect(words).toEqual(['gaveup'])
     expect(exit).toBeNull()
     expect(pressRemoteTab(id)).toBe('started')
     await until('attached again, in place', () => attachesOf(holder) > attachesBefore && holder.attached !== null)
+    await until('its notice closes', () => words[words.length - 1] === 'back')
+    setLinkRetryNotice(undefined)
     expect(exit).toBeNull()
     expect(launches(holder)).toBe(1)
     expect(holds()).toBe(holdsBefore)
     expect(remoteReachView().taken).not.toContain(id)
-    expect(remoteTabStoresForTest(id).attachNext).toBe(false)
     pty.kill()
     forgetRemoteHelperTab(id)
   })
@@ -196,19 +203,27 @@ describe('a kept tab another connection took stays, and the press takes it back 
     forgetRemoteHelperTab(id)
   }, 20_000)
 
-  it('a press that the window never follows with a Restart leaves nothing set for a later, ordinary Restart', async () => {
-    const id = 'taken-nothing-left'
+  it('the tab\'s own Restart after it was taken is an ordinary start: it holds as any start does, and attaches to the session kept there (nothing is left set by the press)', async () => {
+    const id = 'taken-restart'
     forgetRemoteHelperTab(id)
     const holder = holderFor(id)
     host([holder])
-    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
-    await shows(pty, holder)
+    const first = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    await shows(first, holder)
     takeOver(holder)
     await until('taken', () => remoteReachView().taken.includes(id))
-    pressRemoteTab(id)
+    expect(pressRemoteTab(id)).toBe('started')
     await until('attached again', () => remoteReachView().taken.length === 0)
-    expect(remoteTabStoresForTest(id).attachNext).toBe(false)
-    pty.kill()
+    // A Restart (a close that is a Restart, then a start of the same tab) is the user's own start, as ever.
+    first.kill()
+    forgetRemoteHelperTab(id, true)
+    const holdsBefore = holds()
+    const second = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    await until('attached', () => holder.attached !== null)
+    await until('its hold', () => holds() > holdsBefore)
+    expect(launches(holder)).toBe(1)
+    expect(remoteTabStoresForTest(id).standings).toBe(false)
+    second.kill()
     forgetRemoteHelperTab(id)
   })
 })

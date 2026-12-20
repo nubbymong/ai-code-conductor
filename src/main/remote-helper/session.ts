@@ -2127,11 +2127,6 @@ export interface RemoteSessionOptions {
    * with no proof the tab never ran, and its launch was not made.
    */
   ranBefore?: boolean
-  /**
-   * 2.1.3-beta.42: this start only attaches, from its first try (a press on a tab another connection took, which attaches to
-   * that same holder and never starts one): the machine's list is read first, and nothing is held, launched or ended.
-   */
-  attachOnly?: true
   /** 2.1.3-beta.42: where the tab stands for the window (waiting, taken, ended, launch not made), or null when it stands in none. */
   onStanding?: (standing: TabStanding | null) => void
   /**
@@ -2387,7 +2382,6 @@ export class RemoteDriver implements HelperPtyDriver {
     // The machine a tab's link is to is the HOST's, a container tab's too (`o.machine` is replaced when its container opens).
     this.hostDid = o.machine.did
     this.reach = o.reach ?? ownReach(o)
-    if (o.attachOnly === true) this.attachOnly = true
   }
 
   /**
@@ -2403,7 +2397,7 @@ export class RemoteDriver implements HelperPtyDriver {
    * 2.1.3-beta.42 (lane REACH41, PR 3): this start only attaches. It is set, one way, when the tab's own try did not reach its
    * machine and the tab waits for it: from then on nothing starts a holder or launches a program for the tab; a start that finds
    * its session kept attaches to it, and one that finds none does not make one (attachKept). The user's own Restart makes a new
-   * start (a new driver), which is not this one.
+   * start (a new driver), which is not this one. (A spawn flag that sets it from the first try is PR 4's.)
    */
   attachOnly = false
   /** 2.1.3-beta.42: this start's link dropped and was attached again at least once (index.ts: the "start again" word is not sent for it). */
@@ -2418,6 +2412,11 @@ export class RemoteDriver implements HelperPtyDriver {
   /** Where the tab stands for the window now (waiting, taken, ended, launch not made), or null. */
   stand(standing: TabStanding | null): void {
     try { this.o.onStanding?.(standing) } catch { /* the app's own */ }
+  }
+
+  /** Another connection took this tab's terminal (HelperPty.takenAway): the tab stands as taken, its terminal kept, link off. */
+  taken(): void {
+    this.stand('taken')
   }
 
   /** The device id of the machine this tab's link is to (a container tab's is its host's). */
@@ -4084,6 +4083,10 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   get tookOver(): boolean { return this.inner?.tookOver === true }
   /** Where this tab's machine is (its host's device id, a container tab's included). */
   get hostDid(): string { return this.driver.machineId }
+  /** The press on a tab another connection took: it attaches to the same holder again, in place (true when it started). */
+  retake(): boolean { return this.inner?.retakeByHand() === 'started' }
+  /** The press on an attached tab: its connection is closed and made again to the same holder (true when it started). */
+  linkAgain(): boolean { return this.inner?.linkAgain() === true }
   /** 2.1.3-beta.21: this start wrote the clipboard stand-in (RemoteDriver clipStandInReady). */
   get clipStandInReady(): boolean { return this.driver.clipStandInReady }
   /** 2.1.3-beta.21 (plan block 5.1): the stand-in serves this tab's CLI, as

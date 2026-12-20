@@ -6,9 +6,9 @@
  * Answers: started (the tab waits for its machine: the owner tries it now), linked, ended, restart, gone.
  *
  * - waiting (its start did not reach the machine; its link dropped): `started`, and the owner tries the machine at once;
- * - linked: `linked`, nothing asked of the machine;
- * - taken by another connection: it stays, `restart`, and the Restart that follows only attaches to the SAME holder (no new launch);
- *   when that holder has ended by then the tab is Ended, not started;
+ * - attached (a far kept tab): `started`, its connection is closed and made again to the SAME holder (reach-taken.test.ts);
+ * - taken by another connection: its terminal stays, its link off, and the press takes the SAME holder back in place (`started`);
+ *   a holder gone by then ends the tab as Ended (reach-taken.test.ts);
  * - refused at its start: `restart` (nothing is held to attach to);
  * - launch not made (a new tab whose machine came back with no session of it): `restart`, never Ended;
  * - ended (a session of it ran there and is gone): `ended`, and nothing is started;
@@ -18,11 +18,10 @@
  * THE DOT: the start reports how it ended in the flow state it pushes: `nothing` with `unreached` where the machine was not reached (red), `nothing`
  * alone where it answered and refused (a ring), `clear` when the tab attached after it waited.
  *
- * The facts live on the tab's transport part (TransportPart.standing / attachNext), so a close lets go of both.
+ * The fact lives on the tab's transport part (TransportPart.standing), so a close lets go of it.
  *
- * Mutants this must catch: a press that starts a program (a launch, a hold with no session to attach); `taken` answered `started`;
- * the attach-only start of a taken tab that launches; a not kept tab in a list; a closed tab that keeps its standing or its one
- * attach-only start; Ended said for a tab that never ran.
+ * Mutants this must catch: a press that starts a program (a launch, a hold with no session to attach); a not kept tab in a list; a
+ * closed tab that keeps its standing; Ended said for a tab that never ran.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
@@ -182,75 +181,11 @@ describe('the press on a tab of another machine', () => {
     host([holder])
     await pressWait(() => holder.attached !== null, id)
     expect(launches(holder)).toBe(1)
-    expect(pressRemoteTab(id)).toBe('linked')
-    pty.kill()
-    forgetRemoteHelperTab(id)
-  })
-
-  it('linked: it answers linked and asks nothing of the machine', async () => {
-    const id = 'door-linked'
-    forgetRemoteHelperTab(id)
-    const holder = holderFor(id)
-    host([holder])
-    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
-    await until('attached', () => holder.attached !== null)
-    await pause(50)
-    const calls = ssh.calls.length
-    expect(pressRemoteTab(id)).toBe('linked')
-    expect(ssh.calls.length).toBe(calls)
-    expect(remoteReachView().waiting).not.toContain(id)
-    pty.kill()
-    forgetRemoteHelperTab(id)
-  })
-
-  it('taken by another connection: it stays, the press answers restart, and the Restart that follows attaches to the SAME holder with no new launch', async () => {
-    const id = 'door-taken'
-    forgetRemoteHelperTab(id)
-    const holder = holderFor(id)
-    host([holder])
-    const first = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
-    await shows(first, holder)
-    // Another connection takes the terminal: the holder tells the tab so and closes its link.
-    const conn = holder.attached!
-    conn.sendJson({ t: 'error', code: 'replaced', text: 'a newer connection attached to this terminal' })
-    conn.close()
-    await until('taken', () => remoteReachView().taken.includes(id))
-    expect(pressRemoteTab(id)).toBe('restart')
-    // The window runs the tab's own Restart: a close that is a Restart, then a start; it only attaches.
-    first.kill()
-    forgetRemoteHelperTab(id, true)
-    const holdsBefore = holds()
-    const second = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
-    await until('attached again', () => holder.attached !== null)
+    // Attached now: the press closes the connection and attaches again to the same holder, launching nothing.
+    expect(pressRemoteTab(id)).toBe('started')
+    await pressWait(() => holder.attached !== null, id)
     expect(launches(holder)).toBe(1)
-    expect(holds()).toBe(holdsBefore)
-    // The one attach-only start is spent.
-    expect(remoteTabStoresForTest(id).attachNext).toBe(false)
-    expect(remoteReachView().taken).not.toContain(id)
-    second.kill()
-    forgetRemoteHelperTab(id)
-  })
-
-  it('taken, and its holder ended meanwhile: its attach-only start finds nothing, so the tab is Ended and nothing is launched', async () => {
-    const id = 'door-taken-ended'
-    forgetRemoteHelperTab(id)
-    const holder = holderFor(id)
-    host([holder])
-    const first = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
-    await shows(first, holder)
-    const conn = holder.attached!
-    conn.sendJson({ t: 'error', code: 'replaced', text: 'a newer connection attached to this terminal' })
-    conn.close()
-    await until('taken', () => remoteReachView().taken.includes(id))
-    expect(pressRemoteTab(id)).toBe('restart')
-    holder.ended = true
-    first.kill()
-    forgetRemoteHelperTab(id, true)
-    const second = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
-    await until('ended', () => pressRemoteTab(id) === 'ended')
-    expect(launches(holder)).toBe(1)
-    expect(remoteReachView().ended).toContain(id)
-    second.kill()
+    pty.kill()
     forgetRemoteHelperTab(id)
   })
 
@@ -328,7 +263,7 @@ describe('the press on a tab of another machine', () => {
     forgetRemoteHelperTab(plain)
   })
 
-  it('closed: the press answers gone, and the tab leaves the lists; its attach-only start is not left for a tab opened under the same id', async () => {
+  it('closed: the press answers gone, and the tab leaves the lists', async () => {
     const id = 'door-closed'
     forgetRemoteHelperTab(id)
     silent()
@@ -338,7 +273,7 @@ describe('the press on a tab of another machine', () => {
     forgetRemoteHelperTab(id)
     expect(pressRemoteTab(id)).toBe('gone')
     expect(remoteReachView().waiting).not.toContain(id)
-    expect(remoteTabStoresForTest(id)).toMatchObject({ standings: false, attachNext: false })
+    expect(remoteTabStoresForTest(id)).toMatchObject({ standings: false })
   })
 
   it('a tab that was never started, or an id of nothing: gone', () => {
