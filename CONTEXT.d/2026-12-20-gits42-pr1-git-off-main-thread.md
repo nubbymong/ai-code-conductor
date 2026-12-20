@@ -38,6 +38,12 @@ macOS and Linux, the Linux clipboard tools and the terminal starts of the setup.
 redesign (beta.43), the number of polls (the Local Git section still asks five runs every 15 s) and anything shown
 are not changed here.
 
+**The quit.** A git, or an access-list run, that has been out for a quarter second or more at the quit counts as a held
+file thread, as any lane does (`heldAtQuit`): the app then ends its own process after the line `[freeze] a drive is slow
+to answer at the quit`. With the Local Git section open on a repository whose status takes seconds, that can happen on an
+ordinary quit, and the line then blames a drive that is fine; it means a git that is running. The end is safe, because it
+comes after the teardown. The line is not reworded here: the e2e hang record and its unit checks find it by its words.
+
 **What a stalled git looks like now.** The window keeps answering. The Local Git section keeps its last state for as
 long as git does not answer, and asks again at its next poll; a look still out is joined by the next poll. An address or a
 branch asked for while git does not answer is none or the old one, as for a git that says no.

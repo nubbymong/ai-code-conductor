@@ -44,7 +44,11 @@
 //    threads itself first: an update install and SIGTERM leave through app.exit,
 //    which skips the quit teardown, and a second shutdown is harmless (it finds
 //    nothing waiting and keeps the larger figure). The threads are unref'd, so
-//    a quiet one never holds the process.
+//    a quiet one never holds the process. Every lane counts alike: a git (lane
+//    `git:<drive>`) or a program run out for HELD_AT_QUIT_MS at the quit makes the
+//    same figure, so the guard's line ("a drive is slow to answer at the quit") can
+//    then mean a git that is running on a drive that is fine. The end after it is
+//    safe, as it comes after the teardown.
 //
 // Paths come from the main process only: nothing a window sent reaches a job.
 // To add a job: write it in file-thread-worker.cjs as one synchronous call
