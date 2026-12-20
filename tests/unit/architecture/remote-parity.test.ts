@@ -11,8 +11,10 @@
 // THE FOUR SCANS (each compared with the list both ways; each has a control that must find something, so a scan that stopped
 // working fails instead of passing on nothing):
 //  A  status fields: for each registered provider, one recorded status through the local mapping and through the remote one
-//     (the keep list, then the mapping), by the field names (tests/wp1/remote-parity-drivers.ts). A name on one side only is a
-//     difference, but for what the receiver stamps on every status (sessionId, timestamp) and the conversation's two names.
+//     (the keep list, then the mapping), by the field names (tests/wp1/remote-parity-drivers.ts). For Claude Code the local names
+//     are every name the WHOLE deployed script sets on the status, the shared gather included (the keys of its object and each
+//     `s.name =` anywhere), not a slice of it. A name on one side only is a difference, but for what the receiver stamps on every
+//     status (sessionId, timestamp) and the conversation's two names.
 //  B  what a start is given, for Claude Code: the remote side is the real launch (remoteLaunchOf) on a fixture machine with every
 //     option of a start set; the local side is read from the source of the functions that build the local start (its settings
 //     file's keys, the permissions it allows, the variables, the flags), because the local start writes under the owner's folder
@@ -22,7 +24,8 @@
 //  D  places: remote-places.ts, the finder of every question about where a session runs, by file, function, text and number.
 // WHAT THE TEST CANNOT SEE: a difference that asks nothing and has no field of its own (a feature built for a local session only,
 // with no question about where it is: the places miss it, and only a person reading the comparison finds it); a question asked
-// through a name the finder does not know; what a program does once started, and what a machine answers; what is drawn; whether
+// through a name the finder does not know; a field put on the local status by another way than a named assignment (Object.assign,
+// a spread); what a program does once started, and what a machine answers; what is drawn; whether
 // a reason is right (it holds that one exists, is unique and is not a stub). Each of these is for the live checks and the review
 // of the pull request that adds the line.
 // MUTANTS (each applied by hand, seen red with the message given, taken back; every one was red when it was written):
@@ -53,6 +56,9 @@
 //  12  an entry set to same with its issue and closer taken off and its scan name left (D14, effortLevel still found): "D14 says
 //      same over a difference that is still there" with "D14 is the same and a scan still finds its difference"; the same for a
 //      harness gap left on a same entry. (Found by the review of this pull request; before it the form test read neither.)
+//  13  a field set on the local status one line below where the old reading stopped (`s.foo = 1;` after the seven_day line of the deployed
+//      script): "scan A (status fields) found a difference the list does not name: ... [ 'A:claude:foo' ]". Before the script was
+//      read whole this was green, and so were the account's email, the extra usage and the model buckets the gather sets.
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'

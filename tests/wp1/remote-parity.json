@@ -83,7 +83,10 @@
     829
    ],
    "closes": "PARI42 PR 5",
-   "why": "Here: src/main/claude-account-identity.ts looks every 5 seconds. On a machine: Read at a start or an attach only: src/main/remote-helper/signals.ts, src/main/session-signals/helper-status.ts. The comment at src/renderer/hooks/useStatuslineSubscription.ts is out of date. Closed by PARI42 PR 5: Read the account again when the session's events show a sign-in, or every few minutes while it works."
+   "why": "Here: src/main/claude-account-identity.ts looks every 5 seconds. On a machine: Read at a start or an attach only: src/main/remote-helper/signals.ts, src/main/session-signals/helper-status.ts. The comment at src/renderer/hooks/useStatuslineSubscription.ts is out of date. The status itself differs the same way: the local status line script sets accountEmail from the signed-in file at every status (src/main/providers/claude/statusline-gather.ts), while a remote tab has it only from main, which stamps what the account read at a start or an attach gave (src/main/session-signals/helper-status.ts helperAccountFields); scan A finds it as a field of the local status the machine does not send. Closed by PARI42 PR 5: Read the account again when the session's events show a sign-in, or every few minutes while it works.",
+   "scans": [
+    "A:claude:accountEmail"
+   ]
   },
   {
    "id": "D9",
@@ -308,14 +311,18 @@
   },
   {
    "id": "D30",
-   "what": "Claude extra usage",
+   "what": "Claude extra usage, and the weekly limit of each model, as fields of the tab’s status",
    "state": "missing",
    "issues": [
     828,
     829
    ],
    "closes": "PARI42 PR 8",
-   "why": "Here: src/main/providers/claude/statusline-gather.ts. On a machine: src/main/usage/remote-tab-usage.ts: drawn only from a reading no running session made. Closed by PARI42 PR 8: With #828."
+   "why": "Here: src/main/providers/claude/statusline-gather.ts. On a machine: src/main/usage/remote-tab-usage.ts: drawn only from a reading no running session made. The status differs the same way: the local status line script sets rateLimitExtra and usageBuckets itself from the account’s usage (applyUsage in src/main/providers/claude/statusline-gather.ts), while the status a machine sends carries neither, and main joins both from this computer’s last reading of the account (src/main/session-signals/helper-status.ts helperAccountFields); scan A finds them as fields of the local status the machine does not send, and they stay on this entry until the machine’s own figure is what reaches the tab. Closed by PARI42 PR 8: With #828.",
+   "scans": [
+    "A:claude:rateLimitExtra",
+    "A:claude:usageBuckets"
+   ]
   },
   {
    "id": "D31",
