@@ -1088,6 +1088,25 @@ describe('D9: windows held back until they are known to be new', () => {
     expect(filed()).toEqual([['reading', 'profile-work', [42, 40]]])
   })
 
+  it('an attach with no account read for the tab: its kept status is drawn muted all the same, and the next with other windows is not', async () => {
+    // The start's account read was refused (nothing named for the tab): its attach is still told.
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    sent = []
+    dispatchHelperStatus('tab-remote', frame(40))
+    expect(sent[0]).toMatchObject({ rateLimitCurrent: 40, windowsTimeUnknown: true })
+    dispatchHelperStatus('tab-remote', frame(40))
+    expect(sent[1].windowsTimeUnknown).toBe(true)
+    dispatchHelperStatus('tab-remote', frame(41))
+    expect(sent[2].windowsTimeUnknown).toBeUndefined()
+    // A launch with no account read has nothing held: its first status is its own.
+    endHelperAccount('tab-remote')
+    sent = []
+    noteHelperStart('tab-remote', 'launch', DID)
+    dispatchHelperStatus('tab-remote', frame(40))
+    expect(sent[0].windowsTimeUnknown).toBeUndefined()
+  })
+
   it('the earlier account\'s windows, replayed at a start on another account: neither drawn nor filed, whether the kind is known before or after them, and a launch does not let go of them', async () => {
     for (const kindFirst of [true, false]) {
       RESET_USAGE(); landed = []
