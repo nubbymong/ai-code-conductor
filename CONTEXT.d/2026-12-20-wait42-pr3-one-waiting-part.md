@@ -19,10 +19,10 @@ lists, they keep running while another window is in front, and the `hidden` rule
 
 **The places (commits in order).** The Logs page's nine grey bars (`Skeleton.tsx` and `.lg-skel` are gone). The six
 still Loading words: the app's loading screen, the setup dialog's first look, the Git panel's local git, the memory
-reading drawer, the saved screen of a canvas recall, the Usage sessions table. The pulses and spinners of eleven waits:
+reading drawer, the saved screen of a canvas recall, the Usage sessions table. The pulses and spinners of twelve waits:
 the closing and updating cover (still a `DialogOverlay`, now holding the part's cover), the Usage summary, the first
 index of usage data (a real number, `3 of 10 files`), Insights (running, New run, report), SSH connect, the browser pane's
-three, and the refresh button of the resume prompt. Then the comment's other waits: the window picker, a canvas opening
+four (the account check, the account page loading, a page loading, waiting for the page), and the refresh button of the resume prompt. Then the comment's other waits: the window picker, a canvas opening
 read-only and loading content, a note decrypting, GitHub config, the usage limits, a captured run, the GitHub device
 sign-in, the setup dialog's two CLI checks, the add-account dialog's status line, log and two Stopping, "Signing in now"
 in two places, the providers card's checking, Codex setup, Find Claude; and the buttons of a long job gain the line along
@@ -53,7 +53,7 @@ browser-pane red cases run on the real `SettingsPage.tsx`, not on a fixture. (8)
 "nothing for 300 ms, except a press" is wider in the code: 29 mounts are drawn at once, and the registry says which kind each is:
 20 are the answer to a press the user just made, 6 are a status word standing where a state word stands (a pill, a row's
 line, the strip of the browser pane), 3 are a step that opens on its check (Find Claude, Codex setup, the Setup CLI check).
-The quiet 300 ms stays for every load. The changelog says so.
+The quiet 300 ms stays for every load, and a cover is drawn at once on top of the 29. The changelog says so.
 
 **What the net cannot see, and what holds it.** `tests/unit/architecture/waiting-part.test.ts` reads source: a word that
 comes from another file or the main process, or a branch that never runs, is not found; an -ing word with no ellipsis that is
@@ -61,8 +61,8 @@ not in its word list is not a finding either (that is how "Discarding now" got b
 comes from a .ts file is not read. `tests/unit/renderer/waiting-places.test.tsx` names 58 places, one per mount, each found
 by its own test id (a mount with no id, an id used twice, a mount nobody registered or one that is gone fails), with its
 form, its word, why it is drawn at once if it is, whether it is a wait the user is doing (a late point of 60 s) and whether
-it is a button's own line. Each place names the test file that draws it in its waiting state and that file must name its
-id and its word: 57 are drawn by a test (the two render files beside the registry, `waiting-places-a.test.tsx` and
+it is a button's own line. Each place names the test file that draws it in its waiting state, and one test of that file must name its
+id and say its word: 57 are drawn by a test (the two render files beside the registry, `waiting-places-a.test.tsx` and
 `-c.test.tsx`, and the existing tests of the Logs page, the accounts dialogs, the browser pane, the canvas pane, the Setup
 dialog, Settings and the rest). One place is held without a drawing: the cover of the whole app closing, which only `App`
 draws and `App` is too large to draw in a unit test; the registry holds its mount, id, form and words. The window-motion spec gained a part 3 (another window in front: the
@@ -84,13 +84,13 @@ no id.
 
 **User-facing surfaces.** Changelog and `CHANGELOG.md`: one line under 2.1.3-beta.42. App knowledge: the known issue about
 the list being grey bars after the update now says a moving line with the words Building list, and its workaround says
-to wait for the moving line (it still says the list is built once in the background); the session-cards paragraph's motion
-sentence names the waiting line as the one repeating motion that keeps moving while the window has no focus. `docs/USER_GUIDE.md`: the same
-sentence. Tips, the guided tour, the Feature Guide cards and the README: nothing to change (no page or control is new;
+to wait for the moving line (it still says the list is built once in the background); `docs/USER_GUIDE.md` carries the same known-issue sentence
+(its only change). The session-cards paragraph's motion sentence, in app knowledge only, names the waiting line as the one
+repeating motion that keeps moving while the window has no focus. Tips, the guided tour, the Feature Guide cards and the README: nothing to change (no page or control is new;
 the browser button's pulse and a card's needs-you pulse stay as they were).
 
 **ADR-009.** Touches none of the ADR-009 concerns (no IPC channel, preload, MCP server, PTY argument, credential code,
-updater, `webPreferences` or runtime dependency). Renderer components, a stylesheet block, two test files and a spec. No
+updater, `webPreferences` or runtime dependency). Renderer components, a stylesheet block, eight new test files (five tests and three helpers), edits to the tests whose words moved, and a spec. No
 adversarial pass is run for this beta; the live SSH matrix is not owed (the SSH overlay is a component of the renderer,
 not the statusline path).
 
