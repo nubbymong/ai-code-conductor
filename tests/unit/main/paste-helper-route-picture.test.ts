@@ -22,7 +22,7 @@ import {
   HELPER_NOT_CONNECTED_NOTE, HELPER_NOT_SENT_NOTE, HELPER_NO_KEY_NOTE, HELPER_NO_READER_NOTES, HELPER_TOO_LARGE_NOTE, MACHINE_BUSY_RETRY_MS, MACHINE_BUSY_WAIT_MS,
   helperPasteRoute, type HelperRouteDeps, type HelperTabPaste,
 } from '../../../src/main/paste/helper-route'
-import { PASTE_NOTES } from '../../../src/shared/clipboard-paste'
+import { PASTE_NOTES, notPasted } from '../../../src/shared/clipboard-paste'
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 9, 9])
@@ -115,6 +115,24 @@ describe('the machine\'s turn is taken: asked again every 500 ms for up to 10 s,
     expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: HELPER_NOT_CONNECTED_NOTE })
     expect(puts).toBe(3)
     expect(doorCalls).toEqual([])
+  })
+
+  // Left from the review of stage 2: a tab that closed while the route waited for the machine's turn is no
+  // longer there to be told "not connected, try again once it is back".
+  it('busy, then "not connected", with the tab gone by then: the session is gone (the tab is asked again)', async () => {
+    putErrors = [busy(), busy(), new HolderError('not-connected', 'x')]
+    let asked = 0
+    const route = helperPasteRoute({ ...deps(), tab: () => { asked++; return puts >= 3 ? null : tab } })
+    expect(await route.paste('h1', { press: { sessionId: 'h1', chord: 'image', focused: false } })).toEqual(notPasted('session-gone'))
+    expect(puts).toBe(3)
+    expect(asked).toBeGreaterThan(1)
+    expect(doorCalls).toEqual([])
+  })
+
+  it('busy, then "not connected", with the tab still there: "not connected, try again" as before', async () => {
+    putErrors = [busy(), new HolderError('not-connected', 'x')]
+    const route = helperPasteRoute({ ...deps(), tab: () => tab })
+    expect(await route.paste('h1', { press: { sessionId: 'h1', chord: 'image', focused: false } })).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: HELPER_NOT_CONNECTED_NOTE })
   })
 })
 
