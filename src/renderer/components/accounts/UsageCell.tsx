@@ -503,8 +503,9 @@ export function UsageCell(props: UsageCellProps) {
  *  "Usage read" row merged into the heading): "Live · 2 min ago" for a
  *  reading from a session open on the account now, else "Last reading 4 min
  *  ago". Its title keeps the rest, never drawn as a sentence: where the
- *  figure is from, the note that changes what it means, and the age of any
- *  window kept from an older reading. Null with no reading. */
+ *  figure is from and the note that changes what it means. The age of a
+ *  window kept from an older reading is on its own line (windowOldAge).
+ *  Null with no reading. */
 export function usageAside(props: UsageCellProps): { text: string; title: string; live: boolean } | null {
   if (props.item.source !== 'profile' && !usageKindKnown(props.item.view)) return null
   const at = lastReadingAt(props.item)

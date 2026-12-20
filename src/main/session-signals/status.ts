@@ -178,7 +178,8 @@ export interface DeliverStatusOptions {
    *  statusline-watcher.ts joins from what main already holds. They go to the
    *  strip, never to the usage sink, which would file main's own reading back
    *  as the tab's live one. The tab's own windows reach its account through
-   *  noteHelperReading and recordHelperTabUsage instead. */
+   *  fileHelperWindows (session-signals/helper-status.ts) and
+   *  recordHelperTabUsage instead. */
   usageIsThisComputers?: boolean
 }
 
