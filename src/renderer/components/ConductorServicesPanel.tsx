@@ -275,7 +275,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const focusShown = focusAt === 'week' ? (snap?.week?.length ?? 0) > 0 : focusAt === 'freezes' ? (snap?.freezes?.length ?? 0) > 0 : false
   useEffect(() => {
     if (!focusAt || !focusShown) return
-    const el = ref.current?.querySelector(`[data-testid="services-${focusAt}"]`)
+    // At This week the raised row itself (#827), else the section's head; Freezes today is the section.
+    const el = (focusAt === 'week' ? ref.current?.querySelector('[data-testid="services-week"] [data-raised]') : null) ?? ref.current?.querySelector(`[data-testid="services-${focusAt}"]`)
     if (!el) return
     el.scrollIntoView?.({ block: 'nearest' })
     setFocusAt(null)

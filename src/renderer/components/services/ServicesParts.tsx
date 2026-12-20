@@ -1,6 +1,7 @@
 import React from 'react'
 import { DotsButton, type MenuAt } from '../ui/ItemMenu'
 import { MachineMark } from '../MachineMark'
+import { SLOW_WORD } from '../../lib/week-raise'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
 import {
   HELPER_ACTION, KEEPS_INLINE_MAX, SPARK_H, SPARK_W, bytesText, clockText, freezeLengthText, freezesCopyText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText, weekCopyText, weekLengthText,
@@ -250,7 +251,13 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
  *  (Cause, Times, Length), a New mark on a cause the week before did not have,
  *  and one Copy (`onCopyText`, absent: none is drawn) that puts the rows on the
  *  clipboard and nothing else. A cause that raised the title bar is in the hot
- *  colour the table already has; no colour of its own and no sentence. */
+ *  colour the table already has; no colour of its own and no sentence.
+ *
+ *  2.1.3-beta.42 (#827): the row of a raised cause is marked as the title bar's part is: a dot in the same amber
+ *  (data-raised-mark, named Slow to assistive technology for whoever cannot tell the colour; no title, which would be
+ *  a hover site the feature map counts) beside the cause, and data-raised on the row,
+ *  which the panel scrolls to when it is opened from the part. The mark stays for as long as the cause is in the
+ *  snapshot's raise, seen or not: it is the one list, `raise`, compared by cause. */
 export function AdvancedColumn({ snap, lines, scope, sessionName, onCopyText }: { snap: DiagnosticsSnapshot | null; lines: LogLine[]; scope: { key: string; name: string } | null; sessionName: (id: string) => string; onCopyText?: (text: string) => void }) {
   const pty = snap?.pty
   const dog = snap?.watchdog
@@ -349,9 +356,10 @@ export function AdvancedColumn({ snap, lines, scope, sessionName, onCopyText }: 
             <div className="svc-tbl svc-tbl--wk" role="table" aria-label="This week">
               <div className="svc-tr svc-th" role="row"><span className="svc-td-n">Cause</span><span>Times</span><span>Length</span></div>
               {week.map((w) => (
-                <div className="svc-tr" role="row" key={w.cause} data-new={w.isNew ? '' : undefined}>
+                <div className="svc-tr" role="row" key={w.cause} data-new={w.isNew ? '' : undefined} data-raised={raised.has(w.cause) ? '' : undefined}>
                   <span className="svc-td-n svc-wk-c">
                     <span data-cell title={w.cause} data-reason>{w.cause}</span>
+                    {raised.has(w.cause) && <span data-raised-mark role="img" aria-label={SLOW_WORD} />}
                     {w.isNew && <span data-new-mark>New</span>}
                   </span>
                   <span data-cell>{w.times}</span>
