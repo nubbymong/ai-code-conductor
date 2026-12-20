@@ -403,10 +403,12 @@ export interface CodexTitleWatch {
    *  title was SET: the output knows it, and a read only helps where the output never showed the change.
    *  So a title that differs from the one read last stamps the clock only while the output has set no title
    *  since the last read (ONE flag: feed() raises it when it stamps, read() lowers it): a title set where the
-   *  output was not seen, as when the session was kept while the app was away, is timed from the first read
-   *  that saw it. A title the output did set, read later, is timed from the output, however much later: the
-   *  turn that ends on a spinner frame, then a paste a minute on. The first read has none to differ from;
-   *  a read that gave no screen is not a read (the readers return before they ask). One flag cannot say
+   *  output was not seen is timed from the read that saw it. A title the output did set, read later, is timed
+   *  from the output, however much later: the turn that ends on a spinner frame, then a paste a minute on.
+   *  A session kept while the app was away is timed from when the app took it back: the run's clock starts at
+   *  its opening, and its replay stamps it when that carries titles; the first read has none to differ from,
+   *  so it stamps nothing, and a read stamps only a later change the output did not show. A read that gave
+   *  no screen is not a read (the readers return before they ask). One flag cannot say
    *  which came last when a title the output never showed follows one it did within the same stretch
    *  between two reads: that one is timed from the earlier. */
   read(title: string | null | undefined): string | null

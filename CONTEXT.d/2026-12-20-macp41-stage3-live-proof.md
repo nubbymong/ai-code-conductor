@@ -205,7 +205,9 @@ own commit, a red test first where code changed.
   check's test 7 already pastes a second picture (Snap) into the same Codex tab after the first one's turn has ended (the model stand-in answers it, no
   model is called) and test 8 a third; what changed is that the wait between them now goes through the run's clock. A paste also notes whether a stale
   title was set aside during it.
-- The known issue's sentence is true of the code: 15 seconds from the title was set, from the first time the app read it for a title it did not see set.
+- The known issue's sentence is true of the code: 15 seconds from the title was set; for a session kept while the app was away, from when the app took it
+  back (the run's clock starts at its opening, its replay stamps it when that carries titles, and the first read stamps nothing: it has no earlier title to
+  differ from). A door test pins it: a run opened with a spinner title the output never showed, read for the first time after the limit, gives no title.
 - Two nits: a press in the terminal whose last look found no composer to read (Codex's transcript view open) now says the picture may already be
   there; the guard beside the title read says the readers return before they ask.
 

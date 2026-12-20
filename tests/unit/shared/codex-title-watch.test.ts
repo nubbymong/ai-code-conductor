@@ -310,7 +310,7 @@ describe('read: the clock holds the moment the title was SET, and a read helps o
     w.watch.feed(OSC0('project'))
     expect(w.watch.read('project')).toBe('project')
     w.move(60_000)
-    // A title set where the output was not seen (the session was kept while the app was away): the flag is down.
+    // A title set where the output was not seen (the holder's own title moved between two reads): the flag is down.
     expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
     expect(w.watch.sinceSetMs()).toBe(0)
     w.move(CODEX_TITLE_STALE_MS - 1)
