@@ -341,6 +341,30 @@ describe('a key the holder took is forgotten, not kept to the close', () => {
     await until(() => keysHeld(c) === 0, 'the pong that counts the key taken')
     expect(c.keys()).toHaveLength(2)
   })
+
+  // Left from the review of stage 2: the boundary of the pong's count. A pong counts the frames before
+  // the last `refused` ones as taken (slice(0, length - refused)), and the last `refused` as sent back.
+  // Five typed frames, then the key, then one `busy`: the one refused frame is the KEY, the five typed
+  // ones were taken. Cut at the wrong end (slice(refused)), the key is forgotten as taken and a close
+  // then carries it to the next connection, where it would paste somebody else's picture.
+  it('five typed frames, then the key, one busy and the pong: the five are counted taken, the key (the one sent back) is still held; a close then carries nothing', async () => {
+    const c = await connected(NEW)
+    const s = await stored(c)
+    for (let i = 0; i < 5; i++) c.conn.sendInput(Buffer.from('a'))
+    await expect(s.press.press(KEY)).resolves.toBe('sent')
+    await until(() => c.keys().length === 1, 'the key')
+    expect(keysHeld(c)).toBe(1)
+    c.pongs.manual = true
+    c.refuseTyped()
+    await until(() => c.pongs.queued.length === 1, 'the ping after the refusal')
+    c.answer()
+    await until(() => resending(c), 'the resend wait')
+    // The key was the refused frame: held for its resend, not forgotten with the five that were taken.
+    expect(keysHeld(c)).toBe(1)
+    c.conn.close()
+    expect(c.conn.takeUnsent()).toEqual([])
+    expect(keysHeld(c)).toBe(0)
+  })
 })
 
 describe('the deadline: 15 s after file.stored, a key that has not been written is never written', () => {
