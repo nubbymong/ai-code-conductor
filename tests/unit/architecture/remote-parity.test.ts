@@ -183,6 +183,16 @@ describe('the list is well formed', () => {
     }
   })
 
+  it('each kind says in its own words what it holds together, not one sentence for all', () => {
+    const kinds = entries.filter((e) => /^K\d+$/.test(e.id))
+    const seen = new Map<string, string>()
+    for (const k of kinds) {
+      const why = k.why.trim().toLowerCase()
+      expect(seen.get(why), `${k.id} has the reason of ${seen.get(why)}: a kind's reason says what its entries share`).toBeUndefined()
+      seen.set(why, k.id)
+    }
+  })
+
   it('the twelve kinds of the issue are there, and every difference of the comparison is under a kind', () => {
     const kinds = entries.filter((e) => /^K\d+$/.test(e.id))
     for (const [i, name] of KINDS.entries()) expect(kinds.find((k) => k.id === `K${i + 1}`)?.what.startsWith(`${name}:`), `K${i + 1} is not ${name}`).toBe(true)
