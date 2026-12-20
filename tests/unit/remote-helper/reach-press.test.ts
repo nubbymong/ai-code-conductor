@@ -8,7 +8,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { createReach, type Reach, type ReachDeps } from '../../../src/main/remote-helper/reach'
-import { FakeClock, fakeLook, fakeWaiter, holder, listedWith, notReached, settle, type FakeMachine, type LookCounter } from './reach-fixtures'
+import { FakeClock, fakeLook, fakeWaiter, helperDidNotRun, holder, listedWith, notReached, settle, type FakeMachine, type LookCounter } from './reach-fixtures'
 
 const S = 1000
 
@@ -128,5 +128,146 @@ describe('a look owed to a wait that is over is owed to nobody', () => {
     await settle()
     await r.clock.advance(8 * S)
     expect(r.counter.starts.slice(before).map((t) => (t - from) / S)).toEqual([1, 3, 7])
+  })
+})
+
+describe('a tab the helper refuses every time stops at the third refusal in a row, however the machine\'s list answers', () => {
+  it('the list answers and lists the session each time, the attach is refused each time: three attaches, two looks, then Needs Check, and nothing more by night', async () => {
+    const sid = 'a'.repeat(32)
+    const m: FakeMachine = { answer: () => listedWith([holder(sid)]), lookMs: 0 }
+    const r = rig({ m })
+    const refused = { kind: 'helper' } as const
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid, script: [refused, refused, refused, refused, refused] })
+    const ta = track(r.reach.wait(a))
+    await settle()
+    await r.clock.advance(20 * S)
+    expect(ta.state).toBe('rejected')
+    expect(a.attempts.length).toBe(3)
+    expect(r.counter.starts.length).toBe(2)
+    expect(r.reach.stateOf('m')).toMatchObject({ mode: 'needs-check', how: 'helper' })
+    const looks = r.counter.starts.length
+    await r.clock.advance(12 * 60 * 60 * S)
+    expect(r.counter.starts.length).toBe(looks)
+    expect(a.attempts.length).toBe(3)
+    expect(r.clock.armed).toBe(0)
+  })
+
+  it('a press, or a wake, starts the count afresh: two refusals, a press, two more refusals, and the tab still waits', async () => {
+    for (const act of [(r: Rig) => r.reach.press('m'), (r: Rig) => r.reach.resume()]) {
+      const sid = 'a'.repeat(32)
+      const m: FakeMachine = { answer: () => listedWith([holder(sid)]), lookMs: 0 }
+      const r = rig({ m })
+      const refused = { kind: 'helper' } as const
+      const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid, script: [refused, refused, refused, refused, refused, refused] })
+      const ta = track(r.reach.wait(a))
+      await settle()
+      // Two refusals so far: the attach of its own at 0 s and the one after the look at 1 s.
+      await r.clock.advance(1 * S)
+      expect(a.attempts.length).toBe(2)
+      expect(ta.state).toBe('pending')
+      act(r)
+      await settle()
+      await r.clock.advance(2 * S)
+      expect(a.attempts.length).toBeGreaterThanOrEqual(3)
+      expect(ta.state).toBe('pending')
+    }
+  })
+})
+
+describe('what the owner says in its log, and what it keeps when a machine goes while an attach is open', () => {
+  it('says once that a machine was not reached, with how far it got and how many wait, and again only when how far changes', async () => {
+    let how: 'silent' | 'name' = 'silent'
+    const m: FakeMachine = { answer: () => notReached(how), lookMs: 0 }
+    const r = rig({ m })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', script: [machineLost] })
+    const b = fakeWaiter(r.clock, { id: 'b', did: 'm' })
+    track(r.reach.wait(a))
+    track(r.reach.wait(b))
+    await settle()
+    await r.clock.advance(2 * S)
+    const lines = r.logs.filter((l) => l.includes('not reached'))
+    expect(lines).toEqual(['[remote-helper] host-m: not reached (No answer); 2 waiting'])
+    how = 'name'
+    await r.clock.advance(10 * S)
+    const after = r.logs.filter((l) => l.includes('not reached'))
+    expect(after).toEqual(['[remote-helper] host-m: not reached (No answer); 2 waiting', '[remote-helper] host-m: not reached (Name not found); 2 waiting'])
+  })
+
+  it('a reading with no word says it with no brackets', async () => {
+    const m: FakeMachine = { answer: () => notReached('lost'), lookMs: 0 }
+    const r = rig({ m })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', script: [{ kind: 'machine', how: 'lost' }] })
+    track(r.reach.wait(a))
+    await settle()
+    await r.clock.advance(2 * S)
+    expect(r.logs.filter((l) => l.includes('not reached'))).toEqual(['[remote-helper] host-m: not reached; 1 waiting'])
+  })
+
+  it('a look made beside a round of attaches that lists tells the machine\'s record it answered, and starts no attach of its own', async () => {
+    const sidA = 'a'.repeat(32)
+    const sidB = 'b'.repeat(32)
+    const m: FakeMachine = { answer: () => listedWith([holder(sidA), holder(sidB)]), lookMs: 0 }
+    const reached: string[] = []
+    const r = rig({ m }, { reached: (did) => { reached.push(did) } })
+    // Tab A's own attach is open (the first try of the machine), and tab B waits for its result.
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: sidA, attemptMs: 5 * S })
+    const b = fakeWaiter(r.clock, { id: 'b', did: 'm', sid: sidB })
+    track(r.reach.wait(a))
+    track(r.reach.wait(b))
+    await settle()
+    expect(r.reach.stateOf('m')?.busy).toBe(true)
+    await r.clock.advance(1 * S)
+    r.reach.stale('m')
+    const before = reached.length
+    const look = await r.reach.ask('m')
+    expect(look?.listing.ok).toBe(true)
+    expect(reached.length).toBe(before + 1)
+    expect(b.attempts.length).toBe(0)
+  })
+
+  it('a machine removed while an attach is open keeps its entry until that attach ends, so a tab that drops meanwhile attaches after it, never beside it', async () => {
+    const sidC = 'c'.repeat(32)
+    const m: FakeMachine = { answer: () => listedWith([holder(sidC)]), lookMs: 0 }
+    const r = rig({ m })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', attemptMs: 5 * S })
+    const ta = track(r.reach.wait(a))
+    await settle()
+    await r.clock.advance(1 * S)
+    r.reach.forget('m')
+    await settle()
+    expect(ta.state).toBe('rejected')
+    expect(r.reach.snapshot().entries).toBe(1)
+    const c = fakeWaiter(r.clock, { id: 'c', did: 'm', sid: sidC })
+    const tc = track(r.reach.wait(c))
+    await settle()
+    expect(c.attempts.length).toBe(0)
+    await r.clock.advance(10 * S)
+    expect(tc.state).toBe('resolved')
+    expect(c.attempts.length).toBe(1)
+    // The attach that was open when the machine was removed settled nobody: its connection is let go of.
+    expect(a.discarded.length).toBe(1)
+  })
+})
+
+describe('a press and a wake start a tab\'s own count of attaches that failed on its own account afresh', () => {
+  const tab = (sid: string) => ({ kind: 'attach' } as const)
+  it.each([['a press', (r: Rig) => r.reach.press('m')], ['a wake', (r: Rig) => r.reach.resume()]] as const)('%s: two such failures, the machine out, then two more: the tab still waits', async (_name, act) => {
+    const sid = 'a'.repeat(32)
+    let helperRuns = 0
+    // The machine's list lists the session, except for one look in which the helper there did not run (the machine is out, the tab's count stands).
+    let n = 0
+    const m: FakeMachine = { answer: () => (++n === 3 && helperRuns === 0 ? (helperRuns++, helperDidNotRun()) : listedWith([holder(sid)])), lookMs: 0 }
+    const r = rig({ m })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid, script: [tab(sid), tab(sid), tab(sid), tab(sid), tab(sid), tab(sid)] })
+    const ta = track(r.reach.wait(a))
+    await settle()
+    await r.clock.advance(3200)
+    expect(ta.state).toBe('pending')
+    expect(r.reach.stateOf('m')?.mode).toBe('out')
+    act(r)
+    await settle()
+    await r.clock.advance(1 * S)
+    // The count started afresh: the failures after it are the first and the second again, not the third and the fourth.
+    expect(ta.state).toBe('pending')
   })
 })
