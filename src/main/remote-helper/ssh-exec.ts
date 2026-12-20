@@ -609,10 +609,21 @@ const BANNER_TIMEOUT_LINE = /^(?:Connection timed out during banner exchange|Con
 /**
  * A connection closed or reset with no peer address (port 65535): the
  * connection ssh was given (a user's ProxyCommand's pipe, a jump's channel)
- * closed, and only a local program did. The machine never refused, whatever
- * the proxy program said before it (its own words are not ssh's).
+ * closed, and only a local program did. The machine never refused, and what
+ * the proxy program said before it is not ssh's own word: its refused, timed
+ * out or name-not-known text, and its Permission denied (a connect it was
+ * refused, a program it may not run), read as lost. Only the lines ssh itself
+ * prints still count: a program that IS ssh (a jump host, ssh -W) says its own
+ * connect and name lines, and a refused sign-in in ssh's own form (below).
  */
 const NO_PEER_LINE = /^Connection (?:closed|reset) by UNKNOWN port 65535\b/m
+/**
+ * A refused sign-in as ssh itself says it: "user@host: Permission denied
+ * (methods)." (older ssh says it without the user and the host). With the
+ * no-peer line present, it is the only Permission denied that counts as a
+ * sign-in: a jump host's refused sign-in is then still final.
+ */
+const SIGN_IN_REFUSED_LINE = /^(?:\S+@\S+: )?Permission denied \(/m
 /** A key exchange or banner cut short, or a connection closed or reset before the sign-in. */
 const CUT_SHORT_LINE = /^(?:(?:[A-Za-z_]+: )*(?:kex_exchange_identification|ssh_exchange_identification): |Connection (?:closed|reset) by \S+ port \d+)/m
 
@@ -623,7 +634,12 @@ function readSshStderr(stderr: string, signInNote?: string): SshReading {
   // port N: Permission denied' is this computer's own firewall or a forbidden
   // route (nothing answered), not a sign-in.
   const connects = [...stderr.matchAll(CONNECT_LINE)].map((m) => m[1])
-  if (/Permission denied/i.test(stderr.replace(CONNECT_LINE, ''))) return { state: 'sign-in', why: signInNote ?? KEY_SIGN_IN_REFUSED }
+  // Through a proxy program (the no-peer line) a Permission denied that is not
+  // ssh's own form is the program's (nc refused, sh not allowed to run it), not
+  // the machine's sign-in: it falls through to lost below.
+  const outsideConnects = stderr.replace(CONNECT_LINE, '')
+  const signInRefused = NO_PEER_LINE.test(stderr) ? SIGN_IN_REFUSED_LINE.test(outsideConnects) : /Permission denied/i.test(outsideConnects)
+  if (signInRefused) return { state: 'sign-in', why: signInNote ?? KEY_SIGN_IN_REFUSED }
   if (NAME_LINE.test(stderr)) return { state: 'name', why: 'its host name was not found' }
   // A jump that was reached while the machine behind it was not: its closed banner is no refusal of the machine's.
   if (FORWARD_LINE.test(stderr)) return { state: 'lost', why: SSH_NOT_CONNECTED }

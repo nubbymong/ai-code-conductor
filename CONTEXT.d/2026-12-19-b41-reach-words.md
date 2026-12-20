@@ -14,7 +14,10 @@ wrong. No word is put on screen yet (the mockup decides the words; they wait for
 - `reachOf` in `src/main/remote-helper/ssh-exec.ts`: one reading of an exec's end. Only ssh's own words before
   the colon say what kind of line it is; the reason after the colon is the system's, so a reason this does not
   know is `lost`, never a guess. A jump host's forwarding failure is `lost`, never `refused`, and so is a
-  connection that closed with no peer address (port 65535: a ProxyCommand's pipe). The app's own time-out is
+  connection that closed with no peer address (port 65535: a ProxyCommand's pipe), except for what ssh itself
+  says in it: a program that is ssh (a jump host, ssh -W) is read from its own connect and name lines, and a
+  refused sign-in in ssh's own form (`user@host: Permission denied (methods)`) stays final. A proxy program's
+  own Permission denied (nc, sh) is lost. The app's own time-out is
   `silent` only when nothing came from the machine (runScript's stdout empty, no byte on the bridge's stream);
   after the machine said something it is `lost`, in the same words. `sshFailure` and `isFinalSshFailure` read off
   it and say the same sentences as before, but for the lines listed under "The sentences that change". The two
@@ -51,9 +54,14 @@ say what they said before, and so does every unmeasured text that the old and th
   timed-out or no-route one and "its host name was not found" for one that could not name the machine behind
   it (not measured). The Windows jump row ("administratively prohibited") said the generic sentence already.
 - A connection through the user's own ProxyCommand that closed with no peer address (`Connection closed by
-  UNKNOWN port 65535`) is `lost` and says "ssh could not connect to it", whatever the program said first. It
-  said the sentence of the program's own words (refused, timed out, name not known) and read as refused. Not
-  measured: the runners have no proxy program of the user's; the rows in the test are ssh's known words.
+  UNKNOWN port 65535`) is `lost` and says "ssh could not connect to it", whatever words the program said first:
+  they are the program's, not ssh's. It said the sentence of the program's own words (refused, timed out, name
+  not known) and read as refused; a program saying Permission denied (nc refused a connect, sh not allowed to
+  run it) read as a refused sign-in and as FINAL, so no try followed. Two things are read from ssh's own lines
+  here, as anywhere: a program that is ssh itself (a jump host, ssh -W) says its own connect and name lines
+  (refused, silent, name), and a refused sign-in in ssh's own form (`user@host: Permission denied (methods).`,
+  or older ssh's without the user and host) stays the sign-in and final, a jump host's included. Not measured:
+  the runners have no proxy program of the user's; the rows in the test are ssh's known words.
 - A read that timed out after the sign-in (`Read from remote host X: Connection timed out`) is `lost` and says
   "ssh could not connect to it". It said "it did not answer". Not measured.
 
@@ -135,8 +143,11 @@ was not stopped before ssh started and the failure is not final (`!r.notStarted 
 tab, a wrong hash and a refused launcher included. The other loosening is `Permission denied` on a connect line
 no longer being final: it can only make the app try again, never start anything the machine did not answer.
 The two readings added after the first review (a connection closed with no peer address, and the app's own
-time-out after the machine had said something) both give `lost`, which is never final, so neither can stop or
-start a tab. The window now also reads the existing flow-state push (`nothing: true`) for the header dot: no
+time-out after the machine had said something) give `lost`, which is never final, so neither can stop or start
+a tab. The first has two exceptions that read from ssh's own lines, as anywhere: a program that is ssh itself
+(a jump host, ssh -W) says its own connect and name lines, and a refused sign-in in ssh's own form stays
+final, a jump host's included. A proxy program's own Permission denied (nc, sh) is `lost` and no longer a
+refused sign-in that stops the tries. The window now also reads the existing flow-state push (`nothing: true`) for the header dot: no
 channel, field or preload surface is added, and it only ever draws a ring.
 
 ### Known gap, and what is left for the later parts of the lane

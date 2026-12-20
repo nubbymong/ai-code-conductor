@@ -26,9 +26,16 @@
  *     behind it (the last two not measured);
  *   - a connection through the user's own ProxyCommand that closed with no
  *     peer address (port 65535) is lost, 'ssh could not connect to it',
- *     whatever its program said first. It said the matching sentence of the
- *     program's words (refused, timed out, name not known), and read as
- *     refused (not measured);
+ *     whatever its program said first: that program's words are not ssh's.
+ *     It said the matching sentence of the program's words (refused, timed
+ *     out, name not known), and read as refused; a program saying Permission
+ *     denied (nc refused a connect, sh not allowed to run it) read as a
+ *     refused sign-in and as FINAL, so no try followed (not measured). Two
+ *     things are still read from ssh's own lines, as anywhere: a program that
+ *     is ssh itself (a jump host, ssh -W) says its own connect and name
+ *     lines, and a refused sign-in in ssh's own form ('user@host: Permission
+ *     denied (methods).', or older ssh's without the user and host) stays the
+ *     sign-in and final, a jump host's included;
  *   - a read that timed out after the sign-in ('Read from remote host X:
  *     Connection timed out') is lost, 'ssh could not connect to it'. It said
  *     'it did not answer' (not measured).
@@ -36,7 +43,8 @@
  * so are marked.
  *
  * Mutants this must catch: a sign-in read from the connect line's Permission
- * denied; a refusal read from a jump's closed banner; a silence read from an
+ * denied; a sign-in read from a proxy program's own Permission denied; a
+ * jump host's refused sign-in read as lost; a refusal read from a jump's closed banner; a silence read from an
  * unknown reason (a localized Windows one); a state final that is not; a
  * refused sign-in read as anything but final; a state said for an ssh that
  * did not fail.
@@ -221,7 +229,7 @@ describe('a connection through the user\'s own ProxyCommand', () => {
   // program it runs ends (its own words first, then ssh's: the connection it was given closed at once, with no peer address).
   const proxied = (own: string) => `${own}\r\nkex_exchange_identification: Connection closed by remote host\r\nConnection closed by UNKNOWN port 65535\r\n`
 
-  it('a target the proxy could not reach, whatever its own program said, is lost: only the local program closed, the machine never refused', () => {
+  it('a target the proxy could not reach, whatever its own program said (its Permission denied too), is lost: only the local program closed, the machine never refused', () => {
     for (const own of [
       'nc: connect to build.lan port 22 (tcp) failed: Connection timed out',
       'nc: connect to build.lan port 22 (tcp) failed: Connection refused',
