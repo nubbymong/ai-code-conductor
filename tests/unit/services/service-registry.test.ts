@@ -70,7 +70,7 @@ describe('service registry: the rows', () => {
 
     const all = createServiceRegistry(sources({
       hooks: () => supervised(row('hooks', 'Hooks gateway', 'utility-process')),
-      logging: () => supervised(row('logging', 'Session logging', 'utility-process')),
+      logging: () => supervised(row('logging', 'Transcripts', 'utility-process')),
       tokenomics: () => supervised(row('tokenomics', 'Tokenomics', 'utility-process')),
       watchdog: () => watchdog(),
       mcp: () => ({ running: true, port: 19333 }),
@@ -84,7 +84,7 @@ describe('service registry: the rows', () => {
     const s = createServiceRegistry(sources()).snapshot()
     expect(s.services.map((x) => [x.id, x.label, x.state])).toEqual([
       ['hooks', 'Hooks gateway', 'stopped'],
-      ['logging', 'Session logging', 'stopped'],
+      ['logging', 'Transcripts', 'stopped'],
       ['tokenomics', 'Tokenomics', 'stopped'],
       ['watchdog', 'Watchdog', 'stopped'],
       ['mcp', 'MCP server', 'stopped'],
@@ -116,7 +116,7 @@ describe('service registry: the rows', () => {
     const measured = { cpuPercent: 1.5, filesTouchedLastScan: 340, sampledAt: 99 }
     const reg = createServiceRegistry(sources({
       tokenomics: () => supervised({ ...row('tokenomics', 'Tokenomics', 'utility-process'), measured }),
-      logging: () => supervised(row('logging', 'Session logging', 'utility-process')),
+      logging: () => supervised(row('logging', 'Transcripts', 'utility-process')),
     }))
     const s = reg.snapshot()
     expect(s.services.find((x) => x.id === 'tokenomics')?.measured).toEqual(measured)
@@ -287,7 +287,7 @@ describe('service registry: a source that cannot be read', () => {
   const boom = (): never => { throw new Error('boom') }
   const running = (over: Partial<ServiceRegistrySources>) => createServiceRegistry(sources({
     hooks: () => supervised(row('hooks', 'Hooks gateway', 'utility-process')),
-    logging: () => supervised(row('logging', 'Session logging', 'utility-process')),
+    logging: () => supervised(row('logging', 'Transcripts', 'utility-process')),
     tokenomics: () => supervised(row('tokenomics', 'Tokenomics', 'utility-process')),
     watchdog: () => watchdog(),
     mcp: () => ({ running: true, port: 19333 }),
@@ -298,7 +298,7 @@ describe('service registry: a source that cannot be read', () => {
 
   const cases: Array<[id: string, label: string, host: ServiceHost, over: Partial<ServiceRegistrySources>]> = [
     ['hooks', 'Hooks gateway', 'utility-process', { hooks: boom }],
-    ['logging', 'Session logging', 'utility-process', { logging: () => ({ getDiagnosticsSnapshot: boom, manualRestart: () => ({ ok: true }) }) }],
+    ['logging', 'Transcripts', 'utility-process', { logging: () => ({ getDiagnosticsSnapshot: boom, manualRestart: () => ({ ok: true }) }) }],
     ['tokenomics', 'Tokenomics', 'utility-process', { tokenomics: boom }],
     ['watchdog', 'Watchdog', 'in-process', { watchdog: () => ({ ...watchdog(), getMonitorSnapshot: boom }) }],
     ['mcp', 'MCP server', 'in-process', { mcp: boom }],
@@ -345,7 +345,7 @@ describe('service registry: a source that cannot be read', () => {
 describe('service registry: restart goes to whatever owns the row', () => {
   function wired() {
     const hooks = supervised(row('hooks', 'Hooks gateway', 'utility-process'))
-    const logging = supervised(row('logging', 'Session logging', 'utility-process'))
+    const logging = supervised(row('logging', 'Transcripts', 'utility-process'))
     const tokenomics = supervised(row('tokenomics', 'Tokenomics', 'utility-process'))
     const wd = watchdog()
     const reg = createServiceRegistry(sources({
@@ -400,7 +400,7 @@ describe('service registry: restart goes to whatever owns the row', () => {
   // Relaunch goes to the MCP server's own keeper, and to nobody else.
   it('the MCP server\'s Relaunch goes to its keeper alone, with the keeper\'s answer', () => {
     const hooks = supervised(row('hooks', 'Hooks gateway', 'utility-process'))
-    const logging = supervised(row('logging', 'Session logging', 'utility-process'))
+    const logging = supervised(row('logging', 'Transcripts', 'utility-process'))
     const tokenomics = supervised(row('tokenomics', 'Tokenomics', 'utility-process'))
     const wd = watchdog()
     const mcpRelaunch = vi.fn(() => ({ ok: true }))

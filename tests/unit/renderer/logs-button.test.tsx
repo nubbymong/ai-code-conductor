@@ -46,7 +46,7 @@ describe('LogsButton', () => {
     const a = await render(<LogsButton sessionId="s1" structuralReason={codex.logsEmptyReason} />)
     const btn = a.container.querySelector('button')!
     expect(btn.getAttribute('data-dimmed')).toBeNull()
-    expect(btn.getAttribute('title')).toBe('Open session logs')
+    expect(btn.getAttribute('title')).toBe('Open transcripts')
     a.cleanup()
     const ssh = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', sshConfig: { host: 'box' } } as never)
     const b = await render(<LogsButton sessionId="s2" structuralReason={ssh.logsEmptyReason} remoteHost={ssh.remoteHost} />)
@@ -85,7 +85,7 @@ describe('LogsButton', () => {
 
     it('the shell\'s tooltip is unchanged', async () => {
       const { container, cleanup } = await render(<LogsButton sessionId="s6" structuralReason="shell-only" />)
-      expect(titleOf(container)).toBe('Logs — nothing to show here: a shell has no transcript')
+      expect(titleOf(container)).toBe('Transcripts — nothing to show here: a shell has no transcript')
       cleanup()
     })
   })

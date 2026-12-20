@@ -21,7 +21,7 @@ function CanvasVignette() {
       <div className="sv-toolrow">
         <span className="sv-toolchip">Snap</span>
         <span className="sv-toolchip sv-amber">Review needed · 2</span>
-        <span className="sv-toolchip">Logs</span>
+        <span className="sv-toolchip">Transcripts</span>
         <span className="sv-toolchip">Browser</span>
       </div>
       <div className="sv-body">
@@ -83,7 +83,7 @@ function OneRowVignette() {
         <span className="sv-toolchip">+ Add</span>
         <span className="sv-toolchip">Snap</span>
         <span className="sv-toolchip">Canvas</span>
-        <span className="sv-toolchip">Logs</span>
+        <span className="sv-toolchip">Transcripts</span>
         <span className="sv-toolchip">Browser</span>
         <span className="sv-sep" />
         <span className="sv-toolchip sv-blue">build</span>

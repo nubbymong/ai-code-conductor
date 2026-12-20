@@ -128,7 +128,7 @@ describe('ConductorServicesPanel: the App section', () => {
     const st = (id: string, label: string, state: ServiceState) => ({ ...createInitialHealth(id, label, 'utility-process'), state })
     mockApi({
       capturedAt: 1,
-      services: [st('hooks', 'Hooks gateway', 'stopped'), st('logging', 'Session logging', 'restarting'), st('tokenomics', 'Tokenomics', 'crashed'), st('watchdog', 'Watchdog', 'starting'), st('mcp', 'MCP server', 'degraded'), st('other', 'Other', 'stopped')],
+      services: [st('hooks', 'Hooks gateway', 'stopped'), st('logging', 'Transcripts', 'restarting'), st('tokenomics', 'Tokenomics', 'crashed'), st('watchdog', 'Watchdog', 'starting'), st('mcp', 'MCP server', 'degraded'), st('other', 'Other', 'stopped')],
       log: [],
     })
     const r = await renderPanel({ onClose: () => {} })
@@ -275,7 +275,7 @@ describe('ConductorServicesPanel: the App section', () => {
       capturedAt: 1,
       services: [
         up('hooks', 'Hooks gateway', 'utility-process'),
-        up('logging', 'Session logging', 'utility-process'),
+        up('logging', 'Transcripts', 'utility-process'),
         up('tokenomics', 'Tokenomics', 'utility-process'),
         up('watchdog', 'Watchdog', 'in-process'),
         { ...up('mcp', 'MCP server', 'in-process'), port: 19333 },
@@ -321,7 +321,7 @@ describe('ConductorServicesPanel: the App section', () => {
 
   it('a row with no child up shows a dash for its PID and Up, never a zero or NaN', async () => {
     const down = (id: string, label: string, state: ServiceState) => ({ ...createInitialHealth(id, label, 'utility-process'), state })
-    mockApi({ capturedAt: 1, services: [down('hooks', 'Hooks gateway', 'crashed'), down('logging', 'Session logging', 'restarting'), down('tokenomics', 'Tokenomics', 'starting')], log: [] })
+    mockApi({ capturedAt: 1, services: [down('hooks', 'Hooks gateway', 'crashed'), down('logging', 'Transcripts', 'restarting'), down('tokenomics', 'Tokenomics', 'starting')], log: [] })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
     for (const id of ['hooks', 'logging', 'tokenomics']) {
@@ -342,7 +342,7 @@ describe('ConductorServicesPanel: the App section', () => {
 
   it('a row\'s measured cost follows its counters when it has one, only the figures it was given', async () => {
     const tk = { ...createInitialHealth('tokenomics', 'Tokenomics', 'utility-process'), state: 'listening' as ServiceState, measured: { cpuPercent: 1.25, filesTouchedLastScan: 340, sampledAt: Date.now() - 12_000 } }
-    const logging = { ...createInitialHealth('logging', 'Session logging', 'utility-process'), state: 'listening' as ServiceState, measured: { filesTouchedLastScan: 0, sampledAt: Date.now() } }
+    const logging = { ...createInitialHealth('logging', 'Transcripts', 'utility-process'), state: 'listening' as ServiceState, measured: { filesTouchedLastScan: 0, sampledAt: Date.now() } }
     mockApi({ capturedAt: 1, services: [tk, logging], log: [] })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
@@ -362,7 +362,7 @@ describe('ConductorServicesPanel: the App section', () => {
   it('no measured figures on a row without one, or with none that can be shown', async () => {
     const hooks = { ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' as ServiceState }
     const tk = { ...createInitialHealth('tokenomics', 'Tokenomics', 'utility-process'), state: 'listening' as ServiceState, measured: { sampledAt: Date.now() } }
-    const logging = { ...createInitialHealth('logging', 'Session logging', 'utility-process'), state: 'listening' as ServiceState, measured: { cpuPercent: 'lots', filesTouchedLastScan: null, sampledAt: 'now' } as never }
+    const logging = { ...createInitialHealth('logging', 'Transcripts', 'utility-process'), state: 'listening' as ServiceState, measured: { cpuPercent: 'lots', filesTouchedLastScan: null, sampledAt: 'now' } as never }
     mockApi({ capturedAt: 1, services: [hooks, tk, logging], log: [] })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
@@ -370,7 +370,7 @@ describe('ConductorServicesPanel: the App section', () => {
       const labels = counterLabels(r.container, id) ?? []
       expect(labels.filter((l) => ['CPU', 'Files', 'Measured'].includes(l))).toEqual([])
     }
-    expect(row(r.container, 'logging').textContent).toContain('Session logging')
+    expect(row(r.container, 'logging').textContent).toContain('Transcripts')
   })
 
   it('a click on a row opens it, its light on and its counters out; a second click closes it; Enter does the same', async () => {
@@ -391,7 +391,7 @@ describe('ConductorServicesPanel: the App section', () => {
   it('Show log opens Advanced with the row open and its lines alone', async () => {
     const snap: DiagnosticsSnapshot = {
       capturedAt: 1,
-      services: [{ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' }, { ...createInitialHealth('logging', 'Session logging', 'utility-process'), state: 'listening' }],
+      services: [{ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' }, { ...createInitialHealth('logging', 'Transcripts', 'utility-process'), state: 'listening' }],
       log: [{ ts: 1, serviceId: 'hooks', level: 'info', code: 'listening', message: 'hooks up' }, { ts: 2, serviceId: 'logging', level: 'warn', code: 'worker', message: 'logging slow' }],
     }
     mockApi(snap)

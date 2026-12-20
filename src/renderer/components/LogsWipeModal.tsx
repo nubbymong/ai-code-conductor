@@ -72,17 +72,17 @@ export default function LogsWipeModal({ totalBytes, onComplete }: Props) {
         style={{ maxWidth: '28rem' }}
         className={`transition-all duration-200 ease-out ${visible ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 translate-y-2'}`}
       >
-        <DialogHeader titleId="logs-wipe-heading" title="Beta log reset" />
+        <DialogHeader titleId="logs-wipe-heading" title="Beta transcript reset" />
         <DialogBody>
           <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            AI Code Conductor&apos;s recorded terminal logs from previous betas will now be deleted
-            ({formatGiB(totalBytes)}). This is not recoverable. Claude&apos;s own
-            conversation transcripts are not affected.
+            AI Code Conductor&apos;s recorded terminal transcripts from previous betas will now be deleted
+            ({formatGiB(totalBytes)}). This is not recoverable. The conversations
+            Claude keeps are not affected.
           </p>
         </DialogBody>
         <DialogFooter>
           <DialogButton size="md" variant="primary" onClick={proceed} disabled={busy}>
-            {busy ? 'Deleting…' : 'Delete old logs'}
+            {busy ? 'Deleting…' : 'Delete old transcripts'}
           </DialogButton>
         </DialogFooter>
       </DialogPanel>

@@ -158,7 +158,7 @@ describe('GuidedTour: every card, per assistants in use', () => {
     // P4.3: with both on, Ask runs on the one chosen in Settings, so the card names neither.
     expect(cards.get('Help lives here')).toBe('The Feature Guide explains every feature in depth whenever you want it and can hand your question to Ask Conductor, a session that knows the app.')
     // Accounts is on the rail, after Machines.
-    expect(cards.get('Everything has a home')).toContain('The Orchestration preview, Insights, Tokenomics, Machines, Accounts, Memory, Logs and Agent tools all live on this rail. Accounts holds every account, with its usage and its sign-ins.')
+    expect(cards.get('Everything has a home')).toContain('The Orchestration preview, Insights, Tokenomics, Machines, Accounts, Memory, Transcripts and Agent tools all live on this rail. Accounts holds every account, with its usage and its sign-ins.')
     expect(cards.get('Change anything, anytime')).toContain('Most of what you just set up lives in Settings: your assistants under Accounts, GitHub and the status line. Your accounts themselves are on the Accounts page.')
   })
 

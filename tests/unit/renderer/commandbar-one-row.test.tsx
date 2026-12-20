@@ -329,7 +329,7 @@ describe('Core tools follow the capabilities matrix and the hide list (D3, D9, D
     expect(byTestId('snap-mock', snap!)).not.toBeNull()
     expect(logsButton()).not.toBeNull()
     expect(byTestId('core-tool-logs')!.querySelector('[data-dimmed]')).toBeNull()
-    expect(logsButton()!.title).toBe('Open session logs')
+    expect(logsButton()!.title).toBe('Open transcripts')
   })
 
   it('the Notes tool is drawn LAST in Core; hidden, it leaves the row and the Add menu loses "Add note…"', async () => {
@@ -410,7 +410,7 @@ describe('the words come from the session, not from a hard-coded "Claude" (D2, D
     expect(logsButton()).not.toBeNull()
     expect(dimmedLogs()).toBeNull()
     expect(byTestId('core-tool-logs')!.querySelector('[data-dimmed]')).toBeNull()
-    expect(logsButton()!.title).toBe('Open session logs')
+    expect(logsButton()!.title).toBe('Open transcripts')
   })
 
   // #86 (2.1.1): an SSH session's partner shell runs on the host, so nothing

@@ -23,7 +23,7 @@ interface Props {
 /** What a dimmed button's tooltip says: a shell's reason; a remote session's machine, not read. */
 const dimTitle = (reason: LogsEmptyReason, machineName?: string, remoteHost?: string): string => {
   switch (reason) {
-    case 'shell-only': return 'Logs — nothing to show here: a shell has no transcript'
+    case 'shell-only': return 'Transcripts — nothing to show here: a shell has no transcript'
     case 'ssh': {
       const where = machineName || remoteHost
       return where ? `${where}: not read` : 'Not read'
@@ -53,7 +53,7 @@ export default function LogsButton({ sessionId, structuralReason = null, remoteH
           : 'bg-surface0/60 border-surface1/80 hover:bg-surface1 text-overlay1 hover:text-text'
       }`}
       style={dim ? { opacity: 0.5 } : undefined}
-      title={isOpen ? 'Hide session logs' : dim ? dimTitle(structuralReason!, machineName, remoteHost) : 'Open session logs'}
+      title={isOpen ? 'Hide transcripts' : dim ? dimTitle(structuralReason!, machineName, remoteHost) : 'Open transcripts'}
       data-testid="logs-toggle"
       data-dimmed={dim ? 'true' : undefined}
     >
@@ -63,7 +63,7 @@ export default function LogsButton({ sessionId, structuralReason = null, remoteH
         <line x1="8" y1="13" x2="16" y2="13" />
         <line x1="8" y1="17" x2="16" y2="17" />
       </svg>
-      Logs
+      Transcripts
     </button>
   )
 }

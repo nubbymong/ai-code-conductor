@@ -1379,7 +1379,7 @@ const TYPOGRAPHY_REGIONS: { key: TypographyRegionKey; label: string; hint: strin
   { key: 'status', label: 'Status bars', hint: 'Per-session strip and the bottom footer' },
   { key: 'sidebar', label: 'Sidebar', hint: 'Session list and the collapsed nav rail' },
   { key: 'header', label: 'Session header + tabs', hint: 'Tab strip and the header above the terminal' },
-  { key: 'panels', label: 'Panels', hint: 'Settings, Tokenomics, Memory, Insights, Agent tools, Logs, Machines' },
+  { key: 'panels', label: 'Panels', hint: 'Settings, Tokenomics, Memory, Insights, Agent tools, Transcripts, Machines' },
 ]
 
 function asPercent(scale: number): string {

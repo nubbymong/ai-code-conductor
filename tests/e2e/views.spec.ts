@@ -87,7 +87,7 @@ const RAIL_PAGES: Array<{ view: string; title: string }> = [
   { view: 'machines', title: 'Machines' },
   { view: 'vision', title: 'Agent tools' },
   { view: 'memory', title: 'Memory' },
-  { view: 'logs', title: 'Logs' },
+  { view: 'logs', title: 'Transcripts' },
   { view: 'settings', title: 'Settings' },
 ]
 

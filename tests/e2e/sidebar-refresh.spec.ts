@@ -625,7 +625,7 @@ test.describe('The sidebar, beside mockup v8', () => {
     const wide = await readPages()
     record('page-tabs', wide)
     expect(wide.pinned).toEqual([true, true, false])
-    expect(wide.names).toEqual(['Insights, pinned', 'Logs, pinned', 'Tokenomics'])
+    expect(wide.names).toEqual(['Insights, pinned', 'Transcripts, pinned', 'Tokenomics'])
     // The page tab, the one the next page replaces, is italic; a pinned tab is upright.
     expect(wide.fontStyle).toEqual(['normal', 'normal', 'italic'])
     // The page tab alone has the fixed width (136px); a pinned tab is as wide as its name, so

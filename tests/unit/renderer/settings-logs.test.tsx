@@ -121,11 +121,11 @@ describe('Settings, General: the Logs group', () => {
   const dialog = () => document.querySelector('[data-testid="settings-logs-keep-dialog"]') as HTMLElement | null
   const dialogButton = (text: string) => ([...(dialog()?.querySelectorAll('button') ?? [])] as HTMLElement[]).find((b) => b.textContent?.trim() === text)
 
-  it('one group "Logs" straight after Sentinel, with a row each for Logging, every assistant, Index subagents, Keep for and Size, in that order', async () => {
+  it('one group "Transcripts" straight after Sentinel, with a row each for Indexing, every assistant, Index subagents, Keep for and Size, in that order', async () => {
     await render()
     expect(section()).not.toBeNull()
     expect(byId('settings-sentinel').nextElementSibling).toBe(section())
-    expect(section().firstElementChild!.textContent).toBe('Logs')
+    expect(section().firstElementChild!.textContent).toBe('Transcripts')
     const body = section().lastElementChild as HTMLElement
     expect([...body.children].map((r) => r.getAttribute('data-testid'))).toEqual([
       'settings-logs-row-logging',
@@ -136,9 +136,9 @@ describe('Settings, General: the Logs group', () => {
     ])
   })
 
-  it('Logging says one word and has no sentence; each assistant row says "Index" and its registry name beside its mark; Index subagents likewise', async () => {
+  it('Indexing says one word and has no sentence; each assistant row says "Index" and its registry name beside its mark; Index subagents likewise', async () => {
     await render()
-    expect(byId('settings-logs-row-logging').textContent).toBe('Logging')
+    expect(byId('settings-logs-row-logging').textContent).toBe('Indexing')
     for (const id of PROVIDER_IDS) {
       const row = byId(`settings-logs-row-${id}`)
       expect(row.textContent).toBe(`Index ${PROVIDER_NAMES[id]}`)

@@ -8,7 +8,7 @@
  * and refusal, as the old dialog had them: the harness's permission list, the
  * extra arguments as chips under their rule, After connecting, the terminal's
  * command and arguments, Persistent, the tri-state Multi spawn with its
- * copies, Index logs, Auto memory, Quick Start, Group and Section.
+ * copies, Index transcripts, Auto memory, Quick Start, Group and Section.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { composeRendererProviders } from '../../../src/renderer/providers'
@@ -61,7 +61,7 @@ describe('GROUPS: the fold', () => {
     const e = await mount({ initial: savedConfig({ provider: FIRST, allowMultiSpawn: true, multiSpawnCount: 2, pinned: true, groupId: 'maps' }) })
     const line = (g: string) => e.ux(`group-${g}`)!.querySelector('summary .ce-gs')!.textContent
     expect(line('permissions')).toBe('Ask each time')
-    expect(line('session')).toBe('Multi spawn \u00d72 \u00b7 logs indexed \u00b7 Quick Start pin')
+    expect(line('session')).toBe('Multi spawn \u00d72 \u00b7 transcripts indexed \u00b7 Quick Start pin')
     expect(line('organise')).toBe('Group: Maps')
   })
 })
@@ -166,7 +166,7 @@ describe('GROUPS: Session behaviour', () => {
     expect(saved(n).multiSpawnCount).toBe(8)
   })
 
-  it('Index logs is a row where the harness says (off is stored, on is the default); Auto memory is its member\'s row; Quick Start is saved as pinned', async () => {
+  it('Index transcripts is a row where the harness says (off is stored, on is the default); Auto memory is its member\'s row; Quick Start is saved as pinned', async () => {
     const n = await mount({ initial: savedConfig({ provider: FIRST }) })
     expect(n.ux('session-logs')).not.toBeNull()
     n.press('session-logs')

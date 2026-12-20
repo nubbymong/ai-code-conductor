@@ -232,7 +232,7 @@ describe('LogsPane (logs2)', () => {
   })
 
   // LOGS40 PR 4: main refuses a harness the Logs group's Index row turned off (shouldRegisterRun) and stops a run of it that is going
-  // (applyLoggingSwitches), so the pane's rule, which mirrors it, says the same: Logging is off, never a watch for a transcript that
+  // (applyLoggingSwitches), so the pane's rule, which mirrors it, says the same: Indexing is off, never a watch for a transcript that
   // will not come, and never a Live mark over lines nothing follows.
   it('a session whose harness is turned off in Settings shows the logging-off state, with a Turn on that turns that harness back on and keeps the others off', async () => {
     offProviders = ['claude', 'some-later-one']
@@ -243,7 +243,7 @@ describe('LogsPane (logs2)', () => {
     expect(container.textContent).not.toMatch(/Watching/)
     expect(container.querySelector('[title="Live-following the conversation"]')).toBeNull()
     const state = container.querySelector('[data-testid="logs-state"]') as HTMLElement
-    expect(state.querySelector('span')!.textContent).toBe('Logging is off')
+    expect(state.querySelector('span')!.textContent).toBe('Indexing is off')
     await act(async () => { (state.querySelector('button') as HTMLElement).click(); await new Promise((r) => setTimeout(r, 10)) })
     expect(updateSettings).toHaveBeenCalledWith({ loggingOffProviders: ['some-later-one'] })
     cleanup()
@@ -373,8 +373,8 @@ describe('LogsPane: the tab\'s conversation, in the page\'s own view', () => {
     globalLogging = false
     const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
     const state = container.querySelector('[data-testid="logs-state"]') as HTMLElement
-    expect(state.querySelector('span')!.textContent).toBe('Logging is off')
-    expect(container.textContent).not.toMatch(/indexing/i)
+    expect(state.querySelector('span')!.textContent).toBe('Indexing is off')
+    expect(container.textContent).not.toMatch(/\bindexing\b(?! is off)/i)
     expect(emptyReason(container)).toBe('logging-off')
     expect(conversationForSession).not.toHaveBeenCalled()
     await act(async () => { (state.querySelector('button') as HTMLElement).click(); await new Promise((r) => setTimeout(r, 10)) })
@@ -386,7 +386,7 @@ describe('LogsPane: the tab\'s conversation, in the page\'s own view', () => {
     config = { ...config, claudeOptions: { loggingEnabled: false } }
     const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
     const state = container.querySelector('[data-testid="logs-state"]') as HTMLElement
-    expect(state.querySelector('span')!.textContent).toBe('Logging is off')
+    expect(state.querySelector('span')!.textContent).toBe('Indexing is off')
     expect(state.querySelector('button')).toBeNull()
     cleanup()
   })

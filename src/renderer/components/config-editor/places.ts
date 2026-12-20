@@ -235,7 +235,7 @@ export const FIELDS: readonly FieldSpec[] = [
   { name: 'Effort', row: 'field-effort', each: true },
   { name: 'Permissions', row: 'permissions-mode', each: true },
   { name: 'Extra arguments', row: 'startup-arguments', each: true },
-  { name: 'Index logs', row: 'session-logs', each: true },
+  { name: 'Index transcripts', row: 'session-logs', each: true },
   { name: 'Account on this computer', row: 'field-account', account: true },
   { name: 'Account on that machine', row: 'field-account', account: true },
   { name: 'Launch confirmation', row: 'account-confirm', account: true },

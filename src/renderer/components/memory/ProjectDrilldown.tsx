@@ -293,7 +293,7 @@ export default function ProjectDrilldown({
                   style={{ color: 'var(--accent)' }}
                   onClick={() => onOpenSessionLogs(s.sessionId)}
                 >
-                  logs {String.fromCodePoint(0x2192)}
+                  transcript {String.fromCodePoint(0x2192)}
                 </button>
               </div>
             ))

@@ -219,9 +219,9 @@ describe('Transparency, the Sentinel card (P3.9)', () => {
   })
 })
 
-// P3.12 (row 31; left by P3.4): the "Index conversation logs" card names what
+// P3.12 (row 31; left by P3.4): the "Index transcripts" card names what
 // is indexed: Claude's transcripts, Codex's, or both, by the assistants in use.
-describe('Transparency, the log indexing card (P3.12)', () => {
+describe('Transparency, the transcript indexing card (P3.12)', () => {
   let container: HTMLDivElement
   let root: Root
   beforeEach(() => {
@@ -235,8 +235,8 @@ describe('Transparency, the log indexing card (P3.12)', () => {
     container.remove()
   })
   const cardText = (): string => {
-    const title = [...container.querySelectorAll('.tc-t')].find((e) => e.textContent === 'Index conversation logs')
-    expect(title, 'the log indexing card').toBeTruthy()
+    const title = [...container.querySelectorAll('.tc-t')].find((e) => e.textContent === 'Index transcripts')
+    expect(title, 'the transcript indexing card').toBeTruthy()
     return title!.parentElement!.querySelector('.tc-d')!.textContent ?? ''
   }
   const renderWith = (over: Partial<Settings>) => {
@@ -247,7 +247,7 @@ describe('Transparency, the log indexing card (P3.12)', () => {
   // 2.1.3-beta.34 (lane MB): the Memory page v2 no longer reads this index.
   it('Claude Code alone: the Logs page, and Tokenomics has an index of its own', () => {
     renderWith({})
-    expect(cardText().replace(/\s+/g, ' ')).toBe("Powers the Logs page by indexing Claude's own transcripts (~/.claude/projects). Tokenomics reads them with an index of its own, which this switch does not change. Indexing is local; turning it off stops it at once, and turning it on applies to sessions started after. Your conversations stay in Claude's files either way.")
+    expect(cardText().replace(/\s+/g, ' ')).toBe("Powers the Transcripts page by indexing Claude's own transcripts (~/.claude/projects). Tokenomics reads them with an index of its own, which this switch does not change. Indexing is local; turning it off stops it at once, and turning it on applies to sessions started after. Your conversations stay in Claude's files either way.")
   })
 
   // P3.16a (U2): this index does not power Tokenomics: the Tokenomics cost index

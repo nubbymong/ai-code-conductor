@@ -1184,8 +1184,8 @@ const PINS: Pin[] = [
   {
     n: 17, menu: 'Core tool', setup: barStores,
     states: [
-      { state: 'Logs', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Logs]', ...TOOL_TAIL.slice(1)] },
-      { state: 'Logs, Hide this tool open', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Logs]', ...TOOL_TAIL.slice(1)], 'Hide this tool', ['In this session', 'Everywhere']) },
+      { state: 'Logs', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Transcripts]', ...TOOL_TAIL.slice(1)] },
+      { state: 'Logs, Hide this tool open', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Transcripts]', ...TOOL_TAIL.slice(1)], 'Hide this tool', ['In this session', 'Everywhere']) },
       // R2: a press that opens the confirm card asks first, so its two places end in the ellipsis: the Partner tool, and Canvas or Browser while their pane is open.
       { state: 'Partner, Hide this tool open', open: async () => { await commandBar(); await rightClick(byTest('core-tool-partner')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Partner]', 'Partner terminal', ...TOOL_TAIL], 'Hide this tool', ['In this session…', 'Everywhere…']) },
       { state: 'Canvas pane open, Hide this tool open', open: async () => { useExcalidrawStore.getState().setOpen('s-1', true); await commandBar(); await rightClick(byTest('core-tool-canvas')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Canvas]', ...TOOL_TAIL.slice(1)], 'Hide this tool', ['In this session…', 'Everywhere…']) },
@@ -1269,7 +1269,7 @@ const PINS: Pin[] = [
         state: 'a tool hidden, Show hidden tools open',
         open: async () => { await commandBar({ bar: { hiddenCoreTools: { everywhere: ['logs'], bySession: {} } } }); await rightClick(byTest('command-bar')); await press(byTest('bar-show-hidden')); return byTest('bar-menu') },
         read: menuLines,
-        lines: withSub(BAR_LINES.filter((l) => l !== '(None hidden)').map((l) => (l === 'Show hidden tools · off' ? 'Show hidden tools 1' : l)), 'Show hidden tools 1', ['Show Logs']),
+        lines: withSub(BAR_LINES.filter((l) => l !== '(None hidden)').map((l) => (l === 'Show hidden tools · off' ? 'Show hidden tools 1' : l)), 'Show hidden tools 1', ['Show Transcripts']),
       },
       {
         state: 'the Ask Conductor bar',
