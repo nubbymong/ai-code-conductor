@@ -11,31 +11,48 @@ question.
   pull request, 39 missing with their issue, 21 natural with their reason, and D53, which is the same since the broadcast lane),
   14 sames, the twelve kinds of the issue and three more (connection and machine, what a start is given, configs and pages),
   and N1, which the scans found and the comparison had not: agent templates reach a local start only (`--agents`). Places: every
-  line of `src/main` and `src/renderer` that asks whether a session is remote, with the reason it asks, each read in its context.
+  place the finder finds (`remote-places.ts`) in `src/main` and `src/renderer` that asks whether a session is remote, with the
+  reason it asks, each read in its context; a question asked through an alias or a name the finder does not know is not found.
 - `tests/unit/architecture/remote-places.ts` (and its own tests on made-up source): the finder of those places.
 - `tests/unit/architecture/remote-parity.test.ts` (+ `tests/wp1/remote-parity-drivers.ts`, where the provider-specific functions
   live, as the legacy-assistant gate leaves that folder out): the form of the list, then scan A (status fields, each provider's
-  local mapping against the keep list and the remote mapping, on one recorded status), scan B (what a start is given: the real
-  remote launch on a fixture machine against the local launch's source), scan C (tools: every row of the remote tool list not
+  local mapping against the keep list and the remote mapping, on one recorded status; Claude Code's local names come from the
+  whole deployed script, the shared gather included), scan B (what a start is given, for each provider by its id, a provider with
+  no driver failing: the real remote launch on a fixture machine against the local launch's source and the variables pty-manager
+  finishes every local start with), scan C (tools: every row of the remote tool list not
   served), scan D (the places), and the tie to the harness contract's helper-there gaps. Each both ways round, each with a
   control. Run time about 6 seconds.
 - ADR-067 (the rule, the three states, why it extends ADR-045 and ADR-050, what the test cannot see) and a line in CONTRIBUTING.
 
-**What the scans found at this base (18 findings, each on an entry).** A: effort level and fast mode (Claude Code), cost, credits,
-the model buckets and their age (the second assistant). B: the setting that turns workflows off, the canvas tools' permissions,
-the session id, the Ask and secret variables, the plugin folder and agent templates. C: the Ask tool alone is not served.
+**What the scans found at this base (42 findings, each on an entry).** A (9): effort level, fast mode, the account's email, extra
+usage and the model buckets (Claude Code); cost, credits, the model buckets and their age (the second assistant). B (32): for Claude
+Code the setting that turns workflows off, the canvas tools' permissions, the session id and the worktree, the Ask and secret
+variables, the plugin folder, agent templates and the variables pty-manager finishes a start with; for the second assistant 15
+variables and flags of its own start (the resume list's program, the hook forwarder's file, the tool server's token, Ask's limits)
+and the same finishing variables. C (1): the Ask tool alone is not served.
 
 **Where it differs from the plan.** The base is newer than the plan's (it holds GITS42 PR 1, REACH41 PR 1 and 2, MACP41 stages
 1 to 3, ASKS41 PR 1 and WAIT42 PR 2): 258 places in 98 files, not about 245 in 89. The finder reads `ssh-tmux`, `where` and
 `conn` as well as `sessionType`, and a read that is turned to a boolean. Scan B reads the local side from source, because the
 local start writes under the owner's folder with its permissions hardened and types into a terminal; the remote side is the real
-function. The second assistant's start is not scanned (its places and status fields are). The tie reads the claims of the
+function. The second assistant's start is scanned the same way, but its flags one way only (what its own start gives and the remote
+one does not), because most of them come from builders both launches call, and its local start is not called: it needs the app's
+tool server, the deployed hook forwarder and this computer's files. The tie reads the claims of the
 registered packages directly instead of exporting from the conformance test. D53 is closed in this base, so it is `same`.
 
-**Pull requests of the lane not in this base.** PR 1 (`fix/b42-remote-git-guard`) makes D1 the same and adds four places, which
-the merge must put on the list: `runs-elsewhere.ts` (runsElsewhere), `github-handlers.ts` (rememberSavedType, elsewhereIn),
-`useRunsOnAMachine.ts`. PR 2 (`fix/b42-limits-age`) makes D2, D3, D9, D10 and D24 the same and adds no place. D6 is REACH41 PR 3;
+**Pull requests of the lane not in this base.** PR 1 (`fix/b42-remote-git-guard`) makes D1 the same and adds seven places, which
+the merge must put on the list, each with its own reason: `runs-elsewhere.ts` (runsElsewhere), `github-handlers.ts`
+(rememberSavedType, elsewhereIn), `useRunsOnAMachine.ts` (the hook's own question), and the three calls of that hook, which the
+finder reads since the review of this pull request: `AutoDetectBanner.tsx`, `SessionGitHubConfig.tsx` and `useLocalGitRead.ts`
+(each `useRunsOnAMachine(sessionId)`). PR 2 (`fix/b42-limits-age`) makes D2, D3, D9, D10 and D24 the same and adds no place. D6 is REACH41 PR 3;
 D11 stays until PARI42 PR 7. Each later pull request takes its own entries from different or missing to same in its own change.
+
+**What the review of this pull request changed.** Scan A reads the whole deployed status line script (the gather snippet was not read,
+so the account's email, extra usage and the model buckets were invisible; they are on D8 and D30 now). Scan B runs for every
+registered assistant by its id (a driver each, a missing one fails), reads the variables pty-manager finishes every local start
+with (CCC_SESSION_WORKTREE is on D46 for both assistants), and compares the second assistant's start. An entry that says `same`
+may carry no scan name and no harness gap, or a difference still in the code would look listed. The finder reads the hook that
+the remote git guard asks with (`useRunsOnAMachine`). Each kind has a reason of its own. 115 entries and 258 places, as before.
 
 **ADR-009 note.** PR 3 touches no ADR-009 path (no IPC, preload, MCP server, PTY argv, credential, updater or webPreferences
 code; it reads sources and writes tests and a list). What an attacker should try: a scan that passes on nothing (each has a
