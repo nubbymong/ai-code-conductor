@@ -357,3 +357,18 @@ export function claudeRemoteStartNames(launch: ReturnType<typeof claudeRemoteSta
     flags: flagsInLiterals(launch.first.args).sort(),
   }
 }
+
+export interface StartDriver {
+  /** What the local start names, read from the source of the functions that build it. */
+  readonly local: () => StartNames
+  /** What the remote start names, from the real launch on a fixture machine. */
+  readonly remote: () => StartNames
+}
+
+/** The drivers by provider id. A registered provider with no driver is a failure of scan B, named. */
+export const START_DRIVERS: Readonly<Record<string, StartDriver>> = {
+  claude: {
+    local: () => claudeLocalStartNames(),
+    remote: () => claudeRemoteStartNames(),
+  },
+}

@@ -70,7 +70,7 @@ import { HARNESS_SEAM_GAP } from '../../../src/shared/providers/harness'
 import { claimCells } from '../../../src/main/providers/core/harness'
 import { composeProviders } from '../../../src/main/providers/compose'
 import { listProviderPackages, _resetProviderRegistryForTest } from '../../../src/main/providers/core'
-import { STATUS_DRIVERS, KEEP_LISTS, CLAUDE_RECORDED_STATUS, cutToKeep, claudeLocalStartNames, claudeRemoteStartNames } from '../../wp1/remote-parity-drivers'
+import { STATUS_DRIVERS, START_DRIVERS, KEEP_LISTS, CLAUDE_RECORDED_STATUS, cutToKeep, type StartNames } from '../../wp1/remote-parity-drivers'
 
 type State = 'same' | 'different' | 'missing'
 interface Entry {
@@ -258,26 +258,40 @@ describe('scan A: the fields of a status', () => {
   })
 })
 
-describe('scan B: what a start is given (Claude Code)', () => {
-  const local = claudeLocalStartNames()
-  const remote = claudeRemoteStartNames()
+describe('scan B: what a start is given', () => {
   /** Variables both sides have, whichever function sets them: the host account's own on a machine, the app's environment's here;
    *  the account's own folder (CLAUDE_CONFIG_DIR) is set locally by the profile's launch environment (the harness's accountIsolation). */
   const INHERITED = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'PATH', 'LANG', 'TERM', 'COLORTERM', 'CLAUDE_CONFIG_DIR']
   const found = new Set<string>()
-  for (const n of onlyOne(local.settings, remote.settings)) found.add(`B:settings:${n}`)
-  for (const n of onlyOne(local.allow, remote.allow)) found.add(`B:allow:${n}`)
-  for (const n of onlyOne(local.env, remote.env)) if (!INHERITED.includes(n)) found.add(`B:env:${n}`)
-  for (const n of onlyOne(local.flags, remote.flags)) found.add(`B:flag:${n}`)
+  const counts: Array<[string, StartNames, StartNames]> = []
+  for (const id of PROVIDER_IDS) {
+    const driver = START_DRIVERS[id]
+    if (!driver) continue
+    const local = driver.local()
+    const remote = driver.remote()
+    counts.push([id, local, remote])
+    for (const n of onlyOne(local.settings, remote.settings)) found.add(`B:${id}:settings:${n}`)
+    for (const n of onlyOne(local.allow, remote.allow)) found.add(`B:${id}:allow:${n}`)
+    for (const n of onlyOne(local.env, remote.env)) if (!INHERITED.includes(n)) found.add(`B:${id}:env:${n}`)
+    for (const n of onlyOne(local.flags, remote.flags)) found.add(`B:${id}:flag:${n}`)
+  }
 
-  it('control: both launches give flags, variables and a settings file, or the scan has stopped working', () => {
-    expect(local.flags.length, 'scan B: the local launch names no flag').toBeGreaterThanOrEqual(6)
-    expect(remote.flags.length, 'scan B: the remote launch gave no flag').toBeGreaterThanOrEqual(6)
-    expect(local.env.length, 'scan B: the local launch names no variable').toBeGreaterThanOrEqual(6)
-    expect(remote.env.length, 'scan B: the remote launch gave no variable').toBeGreaterThanOrEqual(6)
-    expect(local.settings).toContain('statusLine')
-    expect(remote.settings).toContain('statusLine')
-    expect(remote.flags).toEqual(expect.arrayContaining(['--settings', '--mcp-config', '--effort', '--model', '--permission-mode', '--name', '--resume']))
+  it('every registered provider has a start driver, which a third assistant must bring with it', () => {
+    for (const id of PROVIDER_IDS) expect(START_DRIVERS[id], `provider ${id} has no start driver in tests/wp1/remote-parity-drivers.ts: scan B cannot compare its two starts`).toBeDefined()
+  })
+
+  it('control: both launches of each provider give flags and variables, or the scan has stopped working', () => {
+    for (const [id, local, remote] of counts) {
+      expect(local.flags.length, `scan B ${id}: the local launch names no flag`).toBeGreaterThanOrEqual(6)
+      expect(remote.flags.length, `scan B ${id}: the remote launch gave no flag`).toBeGreaterThanOrEqual(6)
+      expect(local.env.length, `scan B ${id}: the local launch names no variable`).toBeGreaterThanOrEqual(4)
+      expect(remote.env.length, `scan B ${id}: the remote launch gave no variable`).toBeGreaterThanOrEqual(4)
+    }
+    const claude = counts.find(([id]) => id === 'claude')
+    expect(claude, 'scan B has no driver for the first provider').toBeDefined()
+    expect(claude![1].settings).toContain('statusLine')
+    expect(claude![2].settings).toContain('statusLine')
+    expect(claude![2].flags).toEqual(expect.arrayContaining(['--settings', '--mcp-config', '--effort', '--model', '--permission-mode', '--name', '--resume']))
   })
 
   it('what only one launch gives is on the list, and what the list names is still different', () => {

@@ -186,7 +186,7 @@
    "closes": "PARI42 PR 6",
    "why": "Here: src/main/providers/claude/local-launch.ts and src/main/hooks/per-session-settings.ts apply it. On a machine: src/main/providers/claude/remote-launch.ts never read it. Closed by PARI42 PR 6: Write the same setting into the machine's session settings.",
    "scans": [
-    "B:settings:disableWorkflows"
+    "B:claude:settings:disableWorkflows"
    ]
   },
   {
@@ -477,10 +477,10 @@
    "closes": "PARI42 PR 6",
    "why": "Here: src/main/hooks/per-session-settings.ts, src/main/providers/claude/local-launch.ts. On a machine: Not in the machine's session settings (src/main/providers/claude/remote-launch.ts). Codex has them (src/main/providers/codex/remote-launch.ts). Closed by PARI42 PR 6: Write the same entries.",
    "scans": [
-    "B:allow:mcp__conductor__canvas_inbox",
-    "B:allow:mcp__conductor__canvas_review",
-    "B:allow:mcp__conductor__canvas_snapshot",
-    "B:settings:permissions"
+    "B:claude:allow:mcp__conductor__canvas_inbox",
+    "B:claude:allow:mcp__conductor__canvas_review",
+    "B:claude:allow:mcp__conductor__canvas_snapshot",
+    "B:claude:settings:permissions"
    ]
   },
   {
@@ -493,7 +493,7 @@
    "closes": "PARI42 PR 6",
    "why": "Here: src/main/providers/claude/local-launch.ts. On a machine: src/main/providers/claude/remote-launch.ts and src/main/providers/codex/remote-launch.ts send none. Closed by PARI42 PR 6: Send the skill folder with the session's files. For the second assistant it is not built in beta.42 (stays missing).",
    "scans": [
-    "B:flag:--plugin-dir"
+    "B:claude:flag:--plugin-dir"
    ]
   },
   {
@@ -506,7 +506,7 @@
    "closes": "PARI42 PR 6",
    "why": "Here: src/main/providers/claude/spawn.ts, src/main/pty-manager.ts. On a machine: src/main/remote-helper/session.ts and src/main/providers/claude/remote-launch.ts set neither. Closed by PARI42 PR 6: Send the id; the worktree only once there is one on the machine.",
    "scans": [
-    "B:env:CLAUDE_MULTI_SESSION_ID"
+    "B:claude:env:CLAUDE_MULTI_SESSION_ID"
    ]
   },
   {
@@ -740,7 +740,7 @@
    "natural": true,
    "why": "Natural, by reason: Secrets of this computer do not go to a machine. Here: Put in the session's environment. On a machine: Not sent.",
    "scans": [
-    "B:env:CCC_ARG_SECRET"
+    "B:claude:env:CCC_ARG_SECRET"
    ]
   },
   {
@@ -815,8 +815,8 @@
    "natural": true,
    "why": "Natural, by reason: It reads this app. Here: On this computer. On a machine: Not served: src/main/remote-helper/remote-tools.ts.",
    "scans": [
-    "B:allow:mcp__conductor__app_state",
-    "B:env:CCC_ASK_PROMPT",
+    "B:claude:allow:mcp__conductor__app_state",
+    "B:claude:env:CCC_ASK_PROMPT",
     "C:app_state"
    ]
   },
@@ -872,7 +872,7 @@
    "closes": "later",
    "why": "Found by scan B, not in the comparison of 20 December: a local start gives Claude Code its agent templates with --agents (the templates travel in a variable the launch line reads), and the remote launch builds no such flag, so a remote session has none. No pull request of beta.42 closes it; it stays listed.",
    "scans": [
-    "B:flag:--agents"
+    "B:claude:flag:--agents"
    ]
   },
   {
