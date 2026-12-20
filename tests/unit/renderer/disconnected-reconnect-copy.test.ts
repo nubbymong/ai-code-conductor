@@ -48,7 +48,7 @@ describe('the known issues that ship with a workaround', () => {
     expect(known).toMatch(/once the tab runs again, press Restart on it/)
   })
 
-  // Lane MACP41 (2.1.3-beta.41, issue 813): the Mac took no picture in beta.40 and said so with Not on Macs yet. Now it
+  // Lane MACP41 (2.1.3-beta.42, issue 813): the Mac took no picture in beta.40 and said so with Not on Macs yet. Now it
   // takes pictures, and the known issue says how far that was tried; the beta.40 warning above stays as that release said it.
   it('image paste into a tab on a Mac says how far it was tried, what an old holder says, and the workaround (issue 813)', () => {
     expect(known).toMatch(/Image paste into a tab on a Mac you added was tried whole on an Apple silicon Mac with macOS 26 only\./)

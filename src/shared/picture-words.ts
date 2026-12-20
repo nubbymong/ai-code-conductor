@@ -1,5 +1,5 @@
 // The words of the rows a picture into a tab on another machine adds (lane MACP41, stage 2 of the
-// first lane of 2.1.3-beta.41, issue 813; the design's section 7, "Words on screen"). A closed
+// first lane of 2.1.3-beta.42, issue 813; the design's section 7, "Words on screen"). A closed
 // list of codes, each with the state a user sees, the one or two words of action beside it, and the
 // sentence behind it for the hover. They are read by code, never by matching a sentence (the
 // sentence rules of renderer/lib/tab-toast-words.ts stay for the rows that exist; stage 10 moves

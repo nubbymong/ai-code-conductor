@@ -1,4 +1,4 @@
-## 2026-12-20 -- MACP41 stage 3: the picture paste proved with real Claude Code and Codex on a machine of each system, in CI (2.1.3-beta.41, #813)
+## 2026-12-20 -- MACP41 stage 3: the picture paste proved with real Claude Code and Codex on a machine of each system, in CI (2.1.3-beta.42, #813)
 
 Built on feat/b41-picture-live (from feat/b41-picture-app, 3352a4edf). Stage 3 of "image paste and Snap into a tab on any
 added machine": the live proof. No change to what a tab does; the product code changed in one place (below).

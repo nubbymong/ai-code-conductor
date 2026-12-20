@@ -444,7 +444,7 @@ get on with it i trust your judgement", 2026-12-08.
   build kept carry no mark and are never swept; Settings shows their count
   and size, with Clear, while the folder holds any.
 
-## Amendment, 2.1.3-beta.41: the macOS host row is built (stage 1, the helper)
+## Amendment, 2.1.3-beta.42: the macOS host row is built (stage 1, the helper)
 
 Lane MACP41 (issue #813), stage 1: the helper only. The app does not change in
 this stage; the stages after it move the app, and then Windows and Linux,

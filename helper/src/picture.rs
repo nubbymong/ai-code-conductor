@@ -19,7 +19,7 @@
 //!
 //! The Mac part. Nobody signed in at the Mac's desktop has no clipboard, and
 //! the holder does not load the pasteboard service to make one (ADR-032, the
-//! 2.1.3-beta.41 amendment): a look-up of the service in the holder's own bootstrap, before
+//! 2.1.3-beta.42 amendment): a look-up of the service in the holder's own bootstrap, before
 //! any byte is asked for, says so (`signed-out`). The picture never has a
 //! name: the upload's partial file is made in the session's own folder and
 //! its name removed before the first byte, and the holder starts itself once

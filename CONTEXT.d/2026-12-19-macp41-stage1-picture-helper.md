@@ -1,4 +1,4 @@
-## 2026-12-19 -- MACP41 stage 1: the helper puts a picture on a Mac's clipboard behind one request, and nothing in the app uses it yet (2.1.3-beta.41, #813)
+## 2026-12-19 -- MACP41 stage 1: the helper puts a picture on a Mac's clipboard behind one request, and nothing in the app uses it yet (2.1.3-beta.42, #813)
 
 Built on feat/b41-picture-helper (from 2.1.3-beta.40). Stage 1 of the issue "image paste and Snap into a tab on any
 added machine": the helper only. The app, Windows and Linux behave exactly as they did; only a Mac holder offers the

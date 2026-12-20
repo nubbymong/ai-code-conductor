@@ -1,5 +1,5 @@
 // The paste route's side of the one request for a picture (lane MACP41, stage 2 of the first lane of
-// 2.1.3-beta.41, issue 813; the design's sections 2.2 to 2.3 and 7): src/main/paste/helper-route.ts,
+// 2.1.3-beta.42, issue 813; the design's sections 2.2 to 2.3 and 7): src/main/paste/helper-route.ts,
 // against a fake tab whose `put` gives the one-use press (src/main/session-helper/picture-press.ts)
 // and a fake door, with a clock that is passed in (no test waits for a real deadline).
 //  - The machine's turn is taken (`busy` at put): asked again every 500 ms, up to 10 s, then

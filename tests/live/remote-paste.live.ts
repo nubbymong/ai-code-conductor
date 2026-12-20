@@ -1,7 +1,7 @@
 /**
  * A picture into a Claude Code tab and a Codex tab through the session helper,
  * on a Linux, a Mac or a Windows machine (lane MACP41, stage 3 of the first
- * lane of 2.1.3-beta.41, issue 813; ADR-032; docs/remote/helper-protocol.md
+ * lane of 2.1.3-beta.42, issue 813; ADR-032; docs/remote/helper-protocol.md
  * section 15): the app's own paste route, its file.put and the paste key
  * bound to the connection that took the picture, under Node, against the REAL
  * Claude Code 2.1.332 and the REAL Codex 0.157.1 on a real machine over real

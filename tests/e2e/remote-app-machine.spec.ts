@@ -95,7 +95,7 @@
  *      first for a Linux machine or a Mac, which needs a Linux row's file
  *      (every package carries every row). That Add, asked again for Windows,
  *      runs in tests/live/remote-windows-host.live.ts on both Windows legs.
- *   E20 (2.1.3-beta.41, lane MACP41, stage 3; before E15) A picture pasted by the
+ *   E20 (2.1.3-beta.42, lane MACP41, stage 3; before E15) A picture pasted by the
  *      built app into a Claude Code tab on the machine E1 added: a config whose
  *      post-connect command makes the fake CLI draw Claude Code's prompt box;
  *      the app's own route (the picture on this computer's clipboard, the
@@ -352,7 +352,7 @@ const WIN_RELAUNCH_USER_DATA = 'electron-userdata-relaunched'
 
 const KEY = { id: 'cfg-e2e-app-key', label: 'E2E key' }
 const POST = { id: 'cfg-e2e-app-post', label: 'E2E post-connect' }
-/** E20 (2.1.3-beta.41, lane MACP41, stage 3): a Claude Code config on the machine whose post-connect command makes the fake CLI draw Claude Code's prompt box, so the app's paste route reads it ready. */
+/** E20 (2.1.3-beta.42, lane MACP41, stage 3): a Claude Code config on the machine whose post-connect command makes the fake CLI draw Claude Code's prompt box, so the app's paste route reads it ready. */
 const PICTURE = { id: 'cfg-e2e-app-picture', label: 'E2E picture' }
 // Of the app's own id shape (plain letters and digits): the credentials door takes no other key (src/main/credential-key.ts).
 const PASSWORD = { id: 'cfgE2eAppPassword', label: 'E2E password' }
@@ -1764,7 +1764,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await closeTab(page, POST.label, false)
   })
 
-  // E20 (2.1.3-beta.41, lane MACP41, stage 3): the built app pastes a picture into a Claude Code tab on the machine
+  // E20 (2.1.3-beta.42, lane MACP41, stage 3): the built app pastes a picture into a Claude Code tab on the machine
   // the app added, through the session helper, on every leg of the three jobs that has the app (linux-x64, macos-arm64,
   // windows-x64). The assistant here is the fake CLI drawn as Claude Code (its post-connect command says so), and it
   // reads no clipboard: what this row shows is that the BUILT app's route (its queue, its door, its press of the key

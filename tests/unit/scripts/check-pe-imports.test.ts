@@ -507,7 +507,7 @@ const runsCargoBuild = (s: Step) => CARGO_BUILD.test(s.run ?? '')
  *  runner still makes a PE. */
 const buildsNoWindowsProgram = (name: string, job: Job, s: Step): boolean => {
   if (/--target[\s=]+\S*windows/i.test(s.run ?? '')) return false
-  // A build for a Linux or an Apple target makes an ELF or a Mach-O program, whichever system builds it (2.1.3-beta.41, lane MACP41, stage 3: the Windows to Linux probe builds the static Linux helper on a Windows runner).
+  // A build for a Linux or an Apple target makes an ELF or a Mach-O program, whichever system builds it (2.1.3-beta.42, lane MACP41, stage 3: the Windows to Linux probe builds the static Linux helper on a Windows runner).
   if (/--target[\s=]+\S*(linux|apple-darwin)/i.test(s.run ?? '')) return true
   const runsOn = typeof job['runs-on'] === 'string' ? job['runs-on'] : ''
   return /mac|linux/i.test(name) || /runner\.os == '(macOS|Linux)'/.test(s.if ?? '') || /^(ubuntu|macos)-/i.test(runsOn)

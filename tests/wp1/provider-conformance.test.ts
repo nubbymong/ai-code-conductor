@@ -457,7 +457,7 @@ describe('the harness contract: each registered package claims a level, and is h
    *  starts here: first it extends this list by surface, then it empties it.
    *  A gap may sit on a cell where the package HAS the members the other Full
    *  harness names (Codex's status line at helperThere): see SAME_MEMBER_GAPS.
-   *  Image paste on a machine (both harnesses): lane MACP41 (2.1.3-beta.41,
+   *  Image paste on a machine (both harnesses): lane MACP41 (2.1.3-beta.42,
    *  issue 813) closed the gap this list held for it (`pictureOnMacMachine`):
    *  one request serves every machine the app adds, a Mac's too, so the cells
    *  at helperThere name the members that do it (the remote launch, and the

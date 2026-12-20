@@ -1,5 +1,5 @@
 // The one-use key of a picture, and the end of its turn (lane MACP41, stage 2 of the first lane
-// of 2.1.3-beta.41, issue 813; docs/remote/helper-protocol.md section 15, "The session's picture").
+// of 2.1.3-beta.42, issue 813; docs/remote/helper-protocol.md section 15, "The session's picture").
 //
 // On a machine the account's sessions share one clipboard, a picture's paste key that arrives late
 // pastes somebody else's picture. So the key is not typed through the tab's write (which queues

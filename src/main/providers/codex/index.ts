@@ -681,7 +681,7 @@ const CODEX_MODEL_EFFORT: HarnessCell = { members: ['descriptor.modelControl'] }
  *  this computer, held or not. A tab on a machine does not take that rule: the paste module hands it to the app's
  *  remote route (paste/helper-route.ts) before it reads the provider's rule, and the route's key and the way the CLI
  *  reads a picture (`pictures`, and on Linux the data-control socket) come from the remote launch; the key is then
- *  pressed through the run screen's own clipboard member (which reads the placeholder). Lane MACP41 (2.1.3-beta.41):
+ *  pressed through the run screen's own clipboard member (which reads the placeholder). Lane MACP41 (2.1.3-beta.42):
  *  one request serves every machine the app adds, a Mac's too, so the gap this cell held for a macOS machine
  *  (`pictureOnMacMachine`) is closed. */
 const CODEX_IMAGE_PASTE: HarnessCell = { members: ['session.clipboardPaste'] }

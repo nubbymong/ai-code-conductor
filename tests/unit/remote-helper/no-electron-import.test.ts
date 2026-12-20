@@ -94,7 +94,7 @@ describe('the modules the remote helper device check imports', () => {
       // 2.1.3-beta.36 (lane SVB): the usage reader the live file reads a
       // machine's helper and sessions with, over the same links.
       import('../../../src/main/helper-usage'),
-      // 2.1.3-beta.41 (lane MACP41, stage 3): the Codex composer's picture
+      // 2.1.3-beta.42 (lane MACP41, stage 3): the Codex composer's picture
       // placeholder reader, which the paste check reads each tab's claim with.
       import('../../../src/shared/codex-image-screen'),
     ])

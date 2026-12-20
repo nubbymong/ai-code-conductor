@@ -174,7 +174,7 @@ reports 811 and 813):
     notice nothing ended: it is now said on the run it was raised in (the session run for a session
     terminal's wait, the whole run for a partner terminal's), the same rule as the notices above. Red first
     (helper-update-view.test.tsx), a changelog clause on the same line.
-- Issue 813 (the route itself is beta.41's): a picture pasted into a tab on a Mac you added is refused, as
+- Issue 813 (the route itself is beta.42's; beta.41 went out without it): a picture pasted into a tab on a Mac you added is refused, as
   it was, but the refusal has its reason now, the way a Windows tab's old helper does:
   `HOST_CLIPBOARD_MAC` ("the session helper does not paste pictures into a Mac yet") is the tab's
   `notAvailable` when nothing serves it, no socket reason was read and the machine record is Darwin

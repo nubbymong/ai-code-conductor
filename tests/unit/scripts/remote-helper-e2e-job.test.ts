@@ -1724,7 +1724,7 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(live).toMatch(/await untilHost\('the command\\'s sleep to run on the host', running\('sleep 117'\), '1'\)\n(?:(?![^\n]*ctrlCThenShell)[^\n]*\n)*\s+const shellMs = await ctrlCThenShell\(/)
     expect(live).toMatch(/await untilHost\('the typed sleep to run on the host', running\('sleep 116'\), '1'\)\n(?:(?![^\n]*ctrlCThenShell)[^\n]*\n)*\s+const typedMs = await ctrlCThenShell\(/)
     expect(live.match(/\.clipStandInReady, standInLines\(\)\)\.toBe\(standIn\)/g)).toHaveLength(2)
-    // 2.1.3-beta.41 (MACP41): a Mac has no stand-in, but its holder offers the picture request, so its tab is ready for pictures.
+    // 2.1.3-beta.42 (MACP41): a Mac has no stand-in, but its holder offers the picture request, so its tab is ready for pictures.
     expect(live).toContain("expect(second.pasteStandIn, standInLines()).toBe(standIn || LEG.os === 'Darwin')")
     expect(live).not.toMatch(/(clipStandInReady|pasteStandIn), standInLines\(\)\)\.toBe\(true\)/)
   })

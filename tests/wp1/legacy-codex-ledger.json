@@ -1836,7 +1836,7 @@
       ],
       "category": "OTHER",
       "disposition": "added",
-      "evidence": "2.1.3-beta.41 lane MACP41 stage 3 (issue 813): the set-up script of the Windows-to-WSL probe job in ci.yml (an ssh server, an account and the two assistants unpacked inside a throwaway distribution on a CI runner); dispatch-only, never shipped; no legacy Codex code path; its only mention of Codex is the path of the unpacked binary (WP1.68); tests/unit/scripts/remote-helper-e2e-job.test.ts",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 3 (issue 813): the set-up script of the Windows-to-WSL probe job in ci.yml (an ssh server, an account and the two assistants unpacked inside a throwaway distribution on a CI runner); dispatch-only, never shipped; no legacy Codex code path; its only mention of Codex is the path of the unpacked binary (WP1.68); tests/unit/scripts/remote-helper-e2e-job.test.ts",
       "note": "names Codex as one of the two assistants it unpacks and the path it writes down"
     },
     {
@@ -2055,7 +2055,7 @@
       ],
       "category": "OTHER",
       "disposition": "added",
-      "evidence": "2.1.3-beta.41 lane MACP41 stage 1 (issue 813): the helper's one picture request (prepare, ready, turn, deliver per system); new code whose only mention of Codex is a comment on the reader value that says the assistant reads the system's clipboard itself, with no legacy Codex code path (WP1.68); helper/src/picture.rs unit tests and helper/tests (cargo test), tests/unit/main/session-helper-protocol.test.ts",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 1 (issue 813): the helper's one picture request (prepare, ready, turn, deliver per system); new code whose only mention of Codex is a comment on the reader value that says the assistant reads the system's clipboard itself, with no legacy Codex code path (WP1.68); helper/src/picture.rs unit tests and helper/tests (cargo test), tests/unit/main/session-helper-protocol.test.ts",
       "note": "P14: one doc comment on the clipboard reader names Codex as the assistant that reads it"
     },
     {
@@ -6867,7 +6867,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.1.3-beta.41 lane MACP41 stage 3 (issue 813): the machine check gains E20, one picture pasted by the built app into a Claude Code tab on the machine; two of its comments name the real Claude Code and Codex that tests/live/remote-paste.live.ts runs; no legacy Codex code path (WP1.68); tests/e2e/remote-app-machine.spec.ts",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 3 (issue 813): the machine check gains E20, one picture pasted by the built app into a Claude Code tab on the machine; two of its comments name the real Claude Code and Codex that tests/live/remote-paste.live.ts runs; no legacy Codex code path (WP1.68); tests/e2e/remote-app-machine.spec.ts",
       "note": "P13: two comments name the real Codex of the live paste check"
     },
     {
@@ -13228,7 +13228,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.41 lane MACP41 stage 2 (issue 813) test: the changelog entry, the known issues, the tip, the user guide, the README and the running log say that a picture into a tab on another machine, a Mac included, goes by one request in Claude Code and Codex alike, with the notices it adds (WP1.68); tests/unit/renderer/macp41-picture-copy.test.ts",
+      "evidence": "new 2.1.3-beta.42 lane MACP41 stage 2 (issue 813) test: the changelog entry, the known issues, the tip, the user guide, the README and the running log say that a picture into a tab on another machine, a Mac included, goes by one request in Claude Code and Codex alike, with the notices it adds (WP1.68); tests/unit/renderer/macp41-picture-copy.test.ts",
       "note": ""
     },
     {
@@ -14818,7 +14818,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.1.3-beta.41 lane MACP41 stage 3 (issue 813): the unit test of codexTitleStanding, the title the Codex reader is given (src/shared/codex-screen.ts), on the stream of window titles that run 50587885101 recorded on a Windows machine; no legacy Codex code path (WP1.68); tests/unit/shared/codex-screen-title-stale.test.ts",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 3 (issue 813): the unit test of codexTitleStanding, the title the Codex reader is given (src/shared/codex-screen.ts), on the stream of window titles that run 50587885101 recorded on a Windows machine; no legacy Codex code path (WP1.68); tests/unit/shared/codex-screen-title-stale.test.ts",
       "note": "P01 and P13: the file name and its lines name the Codex reader and its screens"
     },
     {

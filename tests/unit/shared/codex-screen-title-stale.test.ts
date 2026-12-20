@@ -1,4 +1,4 @@
-// 2.1.3-beta.41, lane MACP41 stage 3: a spinner title that a session left standing.
+// 2.1.3-beta.42, lane MACP41 stage 3: a spinner title that a session left standing.
 //
 // What the live runs showed (the Windows legs of the picture check, run 50574675586 on arm64 and run 50587885101 on
 // x64): a Codex session idle at its empty composer, its answer "ok" above it, read as busy for as long as the check

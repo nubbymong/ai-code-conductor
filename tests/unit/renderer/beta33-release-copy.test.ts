@@ -212,7 +212,7 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
 
   it('has the known issues with their workarounds: a Mac tried whole on an Apple silicon Mac with macOS 26 only (it took no picture in beta.33), the canvas and a remote file path, a machine not read yet', () => {
     const k = section('known-issues')
-    // Lane MACP41 (2.1.3-beta.41): a Mac takes pictures now; the issue is how far a whole paste there was tried (an Apple silicon Mac with macOS 26, in CI).
+    // Lane MACP41 (2.1.3-beta.42): a Mac takes pictures now; the issue is how far a whole paste there was tried (an Apple silicon Mac with macOS 26, in CI).
     expect(k).toContain('Image paste into a tab on a Mac you added was tried whole on an Apple silicon Mac with macOS 26 only.')
     expect(k).not.toContain('Image paste into a tab on a Mac you added is not available yet.')
     expect(k).toContain('Workaround: restart the tab; if a paste still does not work, copy the picture to that Mac another way (a shared folder, AirDrop or scp), then type its path in the prompt')

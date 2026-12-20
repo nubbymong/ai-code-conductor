@@ -1,5 +1,5 @@
 // The connection's side of the picture's key and its turn (lane MACP41, stage 2 of the first lane
-// of 2.1.3-beta.41, issue 813; docs/remote/helper-protocol.md section 15, "The session's picture";
+// of 2.1.3-beta.42, issue 813; docs/remote/helper-protocol.md section 15, "The session's picture";
 // the design's section 2.3, "The key belongs to the connection that answered file.stored").
 //
 // A key that pastes a picture is not typed: `putPicture` answers `file.stored` with a ONE-USE press

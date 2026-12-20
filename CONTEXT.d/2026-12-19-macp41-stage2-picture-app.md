@@ -1,4 +1,4 @@
-## 2026-12-19 -- MACP41 stage 2: the app asks for a picture the same way on every machine, and a Mac tab takes it (2.1.3-beta.41, #813)
+## 2026-12-19 -- MACP41 stage 2: the app asks for a picture the same way on every machine, and a Mac tab takes it (2.1.3-beta.42, #813)
 
 Built on feat/b41-picture-app (from feat/b41-picture-helper, 8db923135). Stage 2 of "image paste and Snap into a tab on
 any added machine": the app side of the one request. No Windows or Linux way of making the picture readable changed
@@ -95,7 +95,7 @@ link closed after `file.stored`: no `file.done`. An assistant whose key cannot b
   and say "Not pasted: session not running" first.
 - A key the holder took stayed in the connection's table until the connection closed. The pong that counts it taken
   lets it go; a key sent back stays for its resend.
-- The beta.41 "Changed" line said an older helper's tab says the same words on every system. It now says the words reach
+- The beta.42 "Changed" line said an older helper's tab says the same words on every system. It now says the words reach
   a Mac tab kept from before the update, and that Linux and Windows tabs go on taking pictures as before.
 - Four places that carry the press on, or time the placeholder wait from the write, had no test that failed when the
   line was lost: the IPC handler, Codex's door member, Claude Code's wait, and "the program has ended" as a reason the
