@@ -2418,20 +2418,28 @@ export class RemoteDriver implements HelperPtyDriver {
   attachOnly = false
   /** 2.1.3-beta.42: this start's link dropped and was attached again at least once (index.ts: the "start again" word is not sent for it). */
   linkDropped = false
+  /** 2.1.3-beta.42: the record of this tab's session as the restored start's first look listed it (firstLook), taken once by startHolder. */
+  private listed: HolderRecord | undefined
 
   /**
    * 2.1.3-beta.42 (REACH41 PR 3, review round): the first start of a restored tab asks the owner of the tries for a look before it makes
    * a try of its own: the look the machine's other restored tabs joined, or an answer less than 10 s old, so ten tabs make one.
    * Returns what a start that did not reach its machine throws (how far ssh got); null when the machine answered, whatever it said (the
    * start then goes on as it always did) or is not known to the owner; `left` when the tab was closed meanwhile. It starts nothing.
+   * A look that lists this tab's session `sid` (kept until it is ended, its program launched: keptFor's rule) leaves its record for the
+   * start (startHolder), which attaches to it from that record with no hold exec of its own (plan 3.2).
    */
-  async firstLook(): Promise<StartFailure | 'left' | null> {
+  async firstLook(sid: string): Promise<StartFailure | 'left' | null> {
     let stop: () => void = () => {}
     const left = new Promise<'left'>((resolve) => { stop = () => resolve('left'); this.whenClosed.push(stop) })
     try {
       const look = await Promise.race([this.reach.ask(this.hostDid), left])
       if (look === 'left') return 'left'
       const l = look?.listing
+      if (l?.ok) {
+        const found = l.sessions.find((s) => s.session === sid)
+        if (found && untilEnded(found) && found.child !== 'waiting' && this.o.replaceKept !== true) this.listed = found
+      }
       if (!l || l.ok || l.how === undefined) return null
       this.why = l.why
       return new StartFailure(l.why, false, l.how)
@@ -3246,6 +3254,14 @@ export class RemoteDriver implements HelperPtyDriver {
   private async startHolder(sid: string, label: string, abandoned: () => boolean): Promise<HeldStart> {
     if (this.attachOnly) return this.attachKept(sid)
     const host = this.o.machine.host
+    // 2.1.3-beta.42 (REACH41 PR 3): the restored start's first look listed this tab's session: it is attached to from that record,
+    // with no hold exec (the helper would answer it with code 3, and its list would be asked again). Never after a Restart of its CLI.
+    const listed = this.listed
+    this.listed = undefined
+    if (listed && listed.session === sid && this.o.replaceKept !== true) {
+      this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${host} (its machine's list said so); attaching to it, nothing is launched`)
+      return { record: listed, attach: true }
+    }
     // The launcher's refusal (scripts.ts EXISTING, before its
     // hash line) is named, as a Check names it (machines.ts launchFailure).
     // None of these sentences says what to do next: the tab's note (direct)
@@ -3877,7 +3893,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     const driver = this.driver
     let first: unknown
     try {
-      const looked = driver.waitsOnOwner && this.o.restored === true ? await driver.firstLook() : null
+      const looked = driver.waitsOnOwner && this.o.restored === true ? await driver.firstLook(this.sid) : null
       if (looked === 'left' || (looked !== null && abandoned())) throw new NothingStartedError('the tab was closed while it started')
       if (looked !== null) throw looked
       return await driver.prepare(this.sid, this.o.appPtyId, abandoned)
