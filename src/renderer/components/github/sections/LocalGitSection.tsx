@@ -1,4 +1,5 @@
 import SectionFrame from '../SectionFrame'
+import NotReadSection from './NotReadSection'
 import type { LocalGitRead } from '../../../hooks/useLocalGitRead'
 import { relativeTime } from '../../../utils/relativeTime'
 
@@ -22,13 +23,7 @@ export default function LocalGitSection({ sessionId, cwd, read }: Props) {
 
   // A session that runs on another machine is not read here: its git is read where it
   // runs, or not at all.
-  if (notRead) {
-    return (
-      <SectionFrame sessionId={sessionId} id="localGit" title="Local Git" summary="Not read" emptyIndicator>
-        <div className="text-xs text-overlay0">Not read</div>
-      </SectionFrame>
-    )
-  }
+  if (notRead) return <NotReadSection sessionId={sessionId} id="localGit" title="Local Git" />
 
   if (!state) {
     return (

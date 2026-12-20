@@ -11,6 +11,7 @@ import CISection from './sections/CISection'
 import ReviewsSection from './sections/ReviewsSection'
 import IssuesSection from './sections/IssuesSection'
 import LocalGitSection from './sections/LocalGitSection'
+import NotReadSection from './sections/NotReadSection'
 import NotificationsSection from './sections/NotificationsSection'
 import RateLimitBanner from './RateLimitBanner'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../../shared/identity-colors'
@@ -53,6 +54,11 @@ function PanelBody({
   sessionId, cwd, repoSlug, branch, ahead, behind, dirty, syncState, syncedAt, nextResetAt, onCollapse,
 }: BodyProps) {
   const git = useLocalGitRead(sessionId, cwd)
+  // The panel's data is kept by repository: a session that is not read would draw the sync
+  // state, the pull request, the checks, the reviews and the issues that another session on
+  // this computer synced for the same repository. It draws none of them.
+  const shownSync: SyncState = git.notRead ? 'idle' : syncState
+  const shownResetAt = git.notRead ? undefined : nextResetAt
   return (
     <>
       <PanelHeader
@@ -61,23 +67,34 @@ function PanelBody({
         ahead={ahead}
         behind={behind}
         dirty={dirty}
-        syncState={syncState}
-        syncedAt={syncedAt}
-        nextResetAt={nextResetAt}
+        syncState={shownSync}
+        syncedAt={git.notRead ? undefined : syncedAt}
+        nextResetAt={shownResetAt}
         onRefresh={() => void window.electronAPI.github.syncNow(sessionId)}
         onCollapse={onCollapse}
         // branch / ahead / behind / dirty still come from props; PR 3b wires
         // them to a local-git poller so the header reflects live state.
       />
-      {syncState === 'rate-limited' && nextResetAt && (
-        <RateLimitBanner resetAt={nextResetAt} />
+      {shownSync === 'rate-limited' && shownResetAt && (
+        <RateLimitBanner resetAt={shownResetAt} />
       )}
       <div className="flex-1 overflow-y-auto" aria-live="polite">
         <SessionContextSection sessionId={sessionId} />
-        <ActivePRSection sessionId={sessionId} slug={repoSlug} />
-        <CISection sessionId={sessionId} slug={repoSlug} />
-        <ReviewsSection sessionId={sessionId} slug={repoSlug} />
-        <IssuesSection sessionId={sessionId} slug={repoSlug} />
+        {git.notRead ? (
+          <>
+            <NotReadSection sessionId={sessionId} id="activePR" title="Active PR" />
+            <NotReadSection sessionId={sessionId} id="ci" title="CI / Actions" />
+            <NotReadSection sessionId={sessionId} id="reviews" title="Reviews & Comments" />
+            <NotReadSection sessionId={sessionId} id="issues" title="Issues" />
+          </>
+        ) : (
+          <>
+            <ActivePRSection sessionId={sessionId} slug={repoSlug} />
+            <CISection sessionId={sessionId} slug={repoSlug} />
+            <ReviewsSection sessionId={sessionId} slug={repoSlug} />
+            <IssuesSection sessionId={sessionId} slug={repoSlug} />
+          </>
+        )}
         <LocalGitSection sessionId={sessionId} cwd={cwd} read={git} />
         <NotificationsSection sessionId={sessionId} />
       </div>

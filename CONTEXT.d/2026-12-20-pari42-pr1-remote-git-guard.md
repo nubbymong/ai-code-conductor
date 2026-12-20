@@ -33,19 +33,22 @@ A session enabled here and then started on a machine also kept its sync timer.
   emit, no timer left. The orchestrator's branch reader answers none for such a session.
 - The panel: one read of the session's local git (`useLocalGitRead`), which the header and the Local Git section both draw
   from. For a session main did not read, the header says Not read in place of the branch, the section says Not read, and
-  nothing is asked again (the next ask is armed only when the last one said to go on).
+  nothing is asked again (the next ask is armed only when the last one said to go on). The panel's data is kept by
+  repository, not by session, so the Pull request, Checks, Reviews and Issues sections would draw whatever another session of
+  this computer synced for the same repository, and the header its sync state: for a session that is not read the panel mounts
+  none of those four sections, draws Not read in their place (`NotReadSection`, which the Local Git section uses too) and shows
+  the sync state as idle.
 - Deleted: `src/main/github/session/ssh-repo-detector.ts` with its test (nothing imported it); the removed baseline test is
   mapped in the ledger (`claudeTestChanges`).
 
 **Left for later.** Reading a session's git ON the machine where it runs, and the panel's own redesign, are other work: what
 they read goes behind `runsElsewhere` and `useLocalGitRead`. The list of every place that asks whether a session is remote
-(PARI42 pull request 3) takes the one new place this adds (`sessionType === 'ssh'` in `runs-elsewhere.ts`) and the doors'
-calls of `runsElsewhere`; the GitHub panel's Pull request, Checks, Reviews and Issues sections still draw what the cache holds
-for the repository, so for a session on another machine they stay as empty as its sync is. Two numbers this lane could not
+(PARI42 pull request 3) takes the two places this adds (`sessionType === 'ssh'` in `runs-elsewhere.ts`, in main, and the same question in the window's
+`useRunsOnAMachine`, which only holds a question back) and the doors' calls of `runsElsewhere`. Two numbers this lane could not
 make exact: how many places in the app ask the question (that is the list's), and how many sessions on a machine carry a
 saved GitHub repository (no record reads it).
 
-**Proof.** 51 cases in `tests/unit/main/github-remote-guard.test.ts` (ten doors, two ways a session is known to run on a machine, with a control for a local session in every door, a session not saved yet included), 5 in `tests/unit/github/sync-orchestrator-elsewhere.test.ts` (fake clock), 5 in `tests/unit/renderer/github-detect-session-id.test.tsx`, 9 in `tests/unit/renderer/github-panel-not-read.test.tsx`. Each was written red first (commits "red first"), and each of these mutants turns a case red: the helper record ignored; the saved type ignored; the start-of-app skip removed; the branch reader's guard removed; the tick guard removed; one button's guard removed; the poll armed after notRead; the banner or the settings field not passing the id; the header ignoring notRead. The four buttons' guard was written with the doors and covered by cases in a later commit (shown red by its mutant), not red first.
+**Proof.** 63 cases in `tests/unit/main/github-remote-guard.test.ts` (ten doors, two ways a session is known to run on a machine, with a control for a local session in every door, a session not saved yet included), 5 in `tests/unit/github/sync-orchestrator-elsewhere.test.ts` (fake clock), 8 in `tests/unit/renderer/github-detect-session-id.test.tsx`, 22 in `tests/unit/renderer/github-panel-not-read.test.tsx`. Each was written red first (commits "red first"), and each of these mutants turns a case red: the helper record ignored; the saved type ignored; the start-of-app skip removed; the branch reader's guard removed; the tick guard removed; one button's guard removed; the poll armed after notRead; the banner or the settings field not passing the id; the header ignoring notRead. The four buttons' guard was written with the doors and covered by cases in a later commit (shown red by its mutant), not red first.
 
 **ADR-009 note.** Touches IPC handlers (`src/main/ipc/github-handlers.ts`: what they answer for a session on another machine;
 they only lose reach), the preload bridge (two channels take one more argument) and the orchestrator's tick. No secret, no
