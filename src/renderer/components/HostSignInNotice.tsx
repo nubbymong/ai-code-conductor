@@ -126,7 +126,7 @@ function AdoptDialog({ ask }: { ask: HostAdoptAsk }) {
         <DialogBody><p className="text-[12.5px] leading-snug" style={{ color: 'var(--text-primary)' }}>{adoptConfirmText(ask.machineName, ask.profileIds.map(nameOf))}</p></DialogBody>
         <DialogFooter>
           <DialogButton variant="secondary" onClick={cancel} disabled={busy} testId="host-adopt-cancel" autoFocus>Cancel</DialogButton>
-          <DialogButton variant="primary" onClick={() => { void run() }} disabled={busy} className="relative overflow-hidden" testId="host-adopt-run">{busy ? 'Adopting...' : 'Adopt'}{busy && <WaitEdge word="Adopting" lineOnly appearAfterMs={0} />}</DialogButton>
+          <DialogButton variant="primary" onClick={() => { void run() }} disabled={busy} className="relative overflow-hidden" testId="host-adopt-run">{busy ? 'Adopting...' : 'Adopt'}{busy && <WaitEdge word="Adopting" lineOnly appearAfterMs={0} testId="host-adopt-wait" />}</DialogButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>

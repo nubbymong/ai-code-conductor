@@ -95,7 +95,7 @@ function Listed({ state, testId, empty, children }: {
 }) {
   return (
     <div className="lg-pane" data-testid={testId}>
-      {state.kind === 'loading' && <WaitColumn word="Loading" testId="logs-wait" />}
+      {state.kind === 'loading' && <WaitColumn word="Loading" testId="logs-part-wait" />}
       {state.kind === 'failed' && <LogState words="Could not load" action="Retry" onAction={state.retry} />}
       {state.kind === 'ready' && (empty(state) ? <LogState words="None" /> : children(state))}
     </div>

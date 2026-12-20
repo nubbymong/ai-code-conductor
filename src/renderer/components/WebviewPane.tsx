@@ -668,8 +668,8 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
           <span className="text-xs font-medium text-[var(--text-primary)] shrink-0" data-testid="account-pane-service">{serviceLabel}</span>
           <span className="flex items-center gap-1.5 min-w-0 flex-1">
             <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: authDot }} aria-hidden />
-            <span className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }} data-testid="account-pane-auth">{shownAuthWord ?? <WaitEdge word="checking" appearAfterMs={0} />}</span>
-            {page?.loading && <span className="text-[10px] shrink-0"><WaitEdge word="loading" /></span>}
+            <span className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }} data-testid="account-pane-auth">{shownAuthWord ?? <WaitEdge word="checking" appearAfterMs={0} testId="account-pane-checking-wait" />}</span>
+            {page?.loading && <span className="text-[10px] shrink-0"><WaitEdge word="loading" testId="account-pane-loading-wait" /></span>}
           </span>
           <button onClick={() => { void window.electronAPI.accountWeb?.paneReload?.(sessionId) }} className={`${toolBtn} ${toolBtnIdle}`} title="Reload" aria-label="Reload" data-testid="account-pane-reload">{Icon.reload}</button>
           <button
@@ -821,7 +821,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
               aria-invalid={!!addressError}
               data-testid="browser-address"
             />
-            {page?.loading && <span className="text-[10px] shrink-0"><WaitEdge word="loading" /></span>}
+            {page?.loading && <span className="text-[10px] shrink-0"><WaitEdge word="loading" testId="browser-loading-wait" /></span>}
           </div>
           {addressError && <div className="text-[10px] text-[var(--status-danger)] mt-0.5 px-1" role="alert" data-testid="browser-address-error">{addressError}</div>}
         </div>
@@ -829,7 +829,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
         {watchPill && (
           <span className={`flex items-center gap-1 px-1.5 h-5 rounded-full border text-[10px] shrink-0 ${watchPill.cls}`} title={state.watchUrl ? `Watching ${state.watchUrl}` : undefined} data-testid="browser-watch">
             <span className={`inline-block w-1.5 h-1.5 rounded-full ${watchPill.dot}`} aria-hidden />
-            {watchPill.text ?? <WaitEdge word="waiting for the page" appearAfterMs={0} />}
+            {watchPill.text ?? <WaitEdge word="waiting for the page" appearAfterMs={0} testId="browser-watch-wait" />}
           </span>
         )}
 

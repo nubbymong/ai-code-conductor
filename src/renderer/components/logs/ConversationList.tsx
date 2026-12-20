@@ -199,7 +199,7 @@ function GroupSection({ by, group, label, now, version, openId, onOpen, onRows, 
   const left = rows ? group.count - rows.length : 0
   const body: ReactNode = !open ? null
     : failed ? <LogState words="Could not load" action="Retry" onAction={() => setAgain((n) => n + 1)} />
-    : rows === null ? <div className="lg-edge lg-edge--wait"><WaitEdge word="Loading" testId="logs-wait" /></div>
+    : rows === null ? <div className="lg-edge lg-edge--wait"><WaitEdge word="Loading" testId="logs-group-wait" /></div>
     : (
       <>
         <div className={by === 'recent' && group.key === 'live' ? 'lg-tray' : 'lg-rows'}>
@@ -270,7 +270,7 @@ export function ConversationList({ by, onBy, list, search, now, version, openId,
   let body: ReactNode
   if (search) {
     const hits = search.hits
-    body = hits === null ? <WaitColumn word="Searching" testId="logs-wait" />
+    body = hits === null ? <WaitColumn word="Searching" testId="logs-search-wait" />
       : hits === 'failed' ? <LogState words="Search failed" action="Retry" onAction={onRetrySearch} />
       : hits.length === 0 ? <LogState words="No matches" />
       : (
@@ -282,7 +282,7 @@ export function ConversationList({ by, onBy, list, search, now, version, openId,
         </section>
       )
   } else if (list.kind === 'loading' || (list.kind === 'ready' && list.building)) {
-    body = <WaitColumn word={list.kind === 'ready' ? 'Building list' : 'Loading'} testId="logs-wait" />
+    body = <WaitColumn word={list.kind === 'ready' ? 'Building list' : 'Loading'} testId="logs-list-wait" />
   } else if (list.kind === 'failed') {
     body = <LogState words="Could not load" action="Retry" onAction={onRetry} />
   } else if (list.groups.length === 0) {

@@ -335,7 +335,7 @@ function SignInProgress({ prefix, lines, method, providerName, phase, accountOf 
       ) : (
         // Nothing printed yet: the program is starting, and the part says so where its output will be.
         <div className="rounded-[8px] border px-2.5 py-2" style={{ borderColor: 'var(--border-subtle)', background: 'var(--surface-sunken)' }} data-testid={`${prefix}-log`}>
-          <WaitColumn word={`Starting ${providerName}`} appearAfterMs={0} />
+          <WaitColumn word={`Starting ${providerName}`} appearAfterMs={0} testId={`${prefix}-starting-wait`} />
         </div>
       )}
     </div>
@@ -551,7 +551,7 @@ export function AddProviderAccountDialog({ provider, resume, initialMethod, over
       <DialogHeader title={`Add ${provider.displayName} account`} titleId="add-account-title" onClose={() => { void runner.exit() }} closeTestId="add-account-close" />
       <DialogBody>
         {runner.leaving ? (
-          <WaitColumn word="Stopping" appearAfterMs={0} testId="sign-in-stopping" />
+          <WaitColumn word="Stopping" appearAfterMs={0} testId="add-account-stopping-wait" />
         ) : (
           <>
             {step === 'method' && (
@@ -801,7 +801,7 @@ export function SignInAgainDialog({ provider, account, name, nameInSentence, onC
       <DialogHeader title={`Sign in to ${nameInSentence} again`} titleId="sign-in-again-title" onClose={() => { void runner.exit() }} closeTestId="sign-in-again-close" />
       <DialogBody>
         {runner.leaving ? (
-          <WaitColumn word="Stopping" appearAfterMs={0} testId="sign-in-stopping" />
+          <WaitColumn word="Stopping" appearAfterMs={0} testId="sign-in-again-stopping-wait" />
         ) : (
           <>
             {step === 'method' && (

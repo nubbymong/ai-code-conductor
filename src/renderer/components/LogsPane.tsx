@@ -221,7 +221,7 @@ export default function LogsPane({ sessionId }: Props) {
       ) : here === 'failed' ? (
         <LogState className="lg-off" words="Could not load" action="Retry" onAction={() => { setConv(null); setTries((n) => n + 1) }} />
       ) : (
-        <WaitColumn word="Loading" className="lg-rskel" testId="logs-wait" />
+        <WaitColumn word="Loading" className="lg-rskel" testId="logs-pane-wait" />
       )}
     </div>
   )

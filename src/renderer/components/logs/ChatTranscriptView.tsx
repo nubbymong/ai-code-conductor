@@ -698,7 +698,7 @@ export function ChatTranscriptView({
         {/* Older: a button; the waiting line stands in the place of a page on its way; "Could not load" and Retry when it failed. */}
         <div data-sentinel="top" className={loadingOlder ? 'lg-edge lg-edge--wait' : 'lg-edge'}>
           {loadingOlder ? (
-            <WaitEdge word="Loading older" testId="logs-wait" />
+            <WaitEdge word="Loading older" testId="logs-older-wait" />
           ) : pageError === 'older' ? (
             <LogState words="Could not load" action="Retry" onAction={() => askOlder(false)} />
           ) : (
@@ -716,7 +716,7 @@ export function ChatTranscriptView({
           </div>
         )}
 
-        {loading && messages.length === 0 && <WaitColumn word="Loading" className="px-2" testId="logs-wait" />}
+        {loading && messages.length === 0 && <WaitColumn word="Loading" className="px-2" testId="logs-conv-wait" />}
         {error && !loading && messages.length === 0 && (
           <LogState words="Could not load" action="Retry" onAction={retry} />
         )}
@@ -731,7 +731,7 @@ export function ChatTranscriptView({
 
         <div data-sentinel="bottom" className={loadingNewer ? 'lg-edge lg-edge--wait' : 'lg-edge'}>
           {loadingNewer ? (
-            <WaitEdge word="Loading newer" testId="logs-wait" />
+            <WaitEdge word="Loading newer" testId="logs-newer-wait" />
           ) : pageError === 'newer' ? (
             <LogState words="Could not load" action="Retry" onAction={() => askNewer(false)} />
           ) : (

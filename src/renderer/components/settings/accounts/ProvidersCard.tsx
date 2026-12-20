@@ -343,7 +343,7 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
           {tryGetRendererProvider(p.providerId)?.maturity === 'beta' && <Pill tone="beta" testId={`provider-beta-${p.providerId}`}>Beta</Pill>}
         </div>
         {hintReplaces ? notice
-          : lookingShown ? <StatusText tone="muted" testId={`provider-status-${p.providerId}`}><span className="relative"><WaitEdge word={`Checking for ${p.displayName}`} appearAfterMs={0} /></span></StatusText>
+          : lookingShown ? <StatusText tone="muted" testId={`provider-status-${p.providerId}`}><span className="relative"><WaitEdge word={`Checking for ${p.displayName}`} appearAfterMs={0} testId={`provider-checking-wait-${p.providerId}`} /></span></StatusText>
           : <StatusText tone={status.tone} testId={`provider-status-${p.providerId}`}>{status.text}</StatusText>}
         {unset && (
           <MutedLine testId={`provider-not-set-up-${p.providerId}`}>

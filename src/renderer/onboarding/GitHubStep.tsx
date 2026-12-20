@@ -361,7 +361,7 @@ export function GitHubStep({ onNext, onBack }: { onNext: () => void; onBack: () 
                     {ghUsers.map((u) => (
                       <button className="run relative overflow-hidden" key={u} onClick={() => void adoptGh(u)} disabled={busy} type="button">
                         {busy ? 'Connecting…' : `Use ${u} →`}
-                        {busy && <WaitEdge word="Connecting" lineOnly appearAfterMs={0} />}
+                        {busy && <WaitEdge word="Connecting" lineOnly appearAfterMs={0} testId="gh-step-connect-wait" />}
                       </button>
                     ))}
                   </div>
@@ -392,7 +392,7 @@ export function GitHubStep({ onNext, onBack }: { onNext: () => void; onBack: () 
                     </div>
                     <button className="run relative overflow-hidden" onClick={() => void startOAuth()} disabled={busy} type="button">
                       {busy ? 'Starting…' : 'Sign in with GitHub →'}
-                      {busy && <WaitEdge word="Starting" lineOnly appearAfterMs={0} />}
+                      {busy && <WaitEdge word="Starting" lineOnly appearAfterMs={0} testId="gh-step-start-wait" />}
                     </button>
                   </div>
                 )}
@@ -423,7 +423,7 @@ export function GitHubStep({ onNext, onBack }: { onNext: () => void; onBack: () 
                     />
                     <button className="run relative overflow-hidden" onClick={() => void submitPat()} disabled={busy || !patToken} type="button">
                       {busy ? 'Verifying…' : 'Verify & save →'}
-                      {busy && <WaitEdge word="Verifying" lineOnly appearAfterMs={0} />}
+                      {busy && <WaitEdge word="Verifying" lineOnly appearAfterMs={0} testId="gh-step-verify-wait" />}
                     </button>
                   </div>
                 )}

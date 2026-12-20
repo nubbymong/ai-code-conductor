@@ -446,7 +446,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
             onOpenTokenomics={onOpenTokenomics}
           />
         ) : (
-          <div className="lg-conv">{pending && <WaitColumn word="Loading" className="lg-rskel" testId="logs-wait" />}</div>
+          <div className="lg-conv">{pending && <WaitColumn word="Loading" className="lg-rskel" testId="logs-page-wait" />}</div>
         )}
       </div>
       {ask && (

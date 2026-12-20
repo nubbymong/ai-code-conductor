@@ -234,7 +234,7 @@ export function CodexSetupStep({ onNext, onBack, stepAside, returns }: {
     // show for a moment before the notice that Codex is installed takes
     // their place.
     view = 'checking'
-    body = <div data-testid="codex-setup-checking"><WaitColumn word="Checking for the Codex CLI" appearAfterMs={0} /></div>
+    body = <div data-testid="codex-setup-checking"><WaitColumn word="Checking for the Codex CLI" appearAfterMs={0} testId="codex-setup-checking-wait" /></div>
   } else if (install.kind === 'missing' || install.kind === 'update') {
     // Still not found after a command this page ran ended, or after the
     // user's own Check again: what to do, once that check has answered. (A
@@ -373,7 +373,7 @@ export function CodexSetupStep({ onNext, onBack, stepAside, returns }: {
           {needsCli && (
             <button className="back relative overflow-hidden" type="button" onClick={() => { setUserChecked(true); void checkAgain() }} disabled={checking} data-autofocus="" data-testid="codex-setup-check-again">
               {checking ? 'Checking...' : 'Check again'}
-              {checking && <WaitEdge word="Checking" lineOnly appearAfterMs={0} />}
+              {checking && <WaitEdge word="Checking" lineOnly appearAfterMs={0} testId="codex-check-again-wait" />}
             </button>
           )}
           {done ? (

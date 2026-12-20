@@ -98,8 +98,8 @@ function PendingSetupRow({ setup, manageable, onResume, replacesName }: { setup:
         <div className="flex-1 min-w-0">
           <div className="text-[12.5px]" style={{ color: 'var(--text-primary)' }}>{again ? `Sign in again${replacesName ? ` for ${replacesName}` : ''}, not finished` : `${methodWord(setup.method)}, not finished`}</div>
           <MutedLine>
-            {setup.signingIn ? <span className="relative"><WaitEdge word="Signing in now" appearAfterMs={0} /></span>
-              : discardRunning ? <span className="relative"><WaitEdge word="Discarding now" appearAfterMs={0} /></span>
+            {setup.signingIn ? <span className="relative"><WaitEdge word="Signing in now" appearAfterMs={0} testId="pending-setup-signing-wait" /></span>
+              : discardRunning ? <span className="relative"><WaitEdge word="Discarding now" appearAfterMs={0} testId="pending-setup-discarding-wait" /></span>
               : discarding ? 'Discarding did not finish; Discard finishes it'
               : again ? 'Discard it, then sign in again'
                 : setup.state === 'credentials-written' ? 'Signed in; it still needs a name' : 'Started ' + new Date(setup.createdAt).toLocaleString()}
