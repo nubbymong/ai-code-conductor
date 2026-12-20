@@ -479,6 +479,10 @@ export function codexRemoteStartNames(launch: ReturnType<typeof remoteLaunchOf> 
   return { settings: [], allow: [], env: Object.keys(launch.spec.env as Record<string, string>).sort(), flags: [...flags].sort() }
 }
 
+/** The second provider's remote start under a name that says no assistant, for the controls of the drivers (tests/unit/architecture/
+ *  remote-parity-drivers.test.ts), which name none. */
+export const secondRemoteStartNames = codexRemoteStartNames
+
 export interface StartDriver {
   /** What the local start names, read from the source of the functions that build it. */
   readonly local: () => StartNames

@@ -1,11 +1,12 @@
-// The controls of the provider drivers of the remote parity test (2.1.3-beta.42, ADR-067). The parity test itself
-// (tests/unit/architecture/remote-parity.test.ts) names no assistant; what must be held about the drivers (tests/wp1/
-// remote-parity-drivers.ts) lives here, in the folder the legacy-assistant manifest leaves out.
+// The controls of the provider drivers of the remote parity test (2.1.3-beta.42, ADR-067): what must be held about the drivers
+// (tests/wp1/remote-parity-drivers.ts) apart from the scans themselves (tests/unit/architecture/remote-parity.test.ts). Like the
+// scans it names no assistant, so it stays out of the legacy-assistant manifest; and it lives here, not in tests/wp1, whose test
+// files the WP1 traceability manifest names one by one.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ROOT, parseSource } from '../unit/architecture/renderer-scan'
-import { START_DRIVERS, codexRemoteStartNames, localAccountNames, variablesSetBy } from './remote-parity-drivers'
+import { ROOT, parseSource } from './renderer-scan'
+import { START_DRIVERS, secondRemoteStartNames, localAccountNames, variablesSetBy } from '../../wp1/remote-parity-drivers'
 
 const drivers = readFileSync(join(ROOT, 'tests/wp1/remote-parity-drivers.ts'), 'utf8')
 
@@ -25,10 +26,10 @@ describe('the drivers read syntax trees through the one walker the architecture 
 
 describe('a local -c key names a remote one only on a boundary', () => {
   /** A launch with only the arguments the reader looks at. */
-  const launchOf = (args: string[]): Parameters<typeof codexRemoteStartNames>[0] => ({ first: { args }, spec: { env: {} } }) as never
+  const launchOf = (args: string[]): Parameters<typeof secondRemoteStartNames>[0] => ({ first: { args }, spec: { env: {} } }) as never
 
   it('the same key, and a key under a local one (a dot after it), take the local key; a key that only starts with it keeps its own', () => {
-    const flags = codexRemoteStartNames(
+    const flags = secondRemoteStartNames(
       launchOf(['-c', 'project_root_markers=[]', '-c', 'mcp_servers.tool.url=x', '-c', 'model_reasoning_effort=high', '-c', 'model=m']),
       ['project_root_markers', 'mcp_servers', 'model'],
     ).flags
@@ -39,7 +40,7 @@ describe('a local -c key names a remote one only on a boundary', () => {
   })
 
   it('a local key built from a name (it ends in a dot) takes every remote key under it', () => {
-    const flags = codexRemoteStartNames(launchOf(['-c', 'mcp_servers.alpha.url=x', '-c', 'mcp_servers_other.url=y']), ['mcp_servers.']).flags
+    const flags = secondRemoteStartNames(launchOf(['-c', 'mcp_servers.alpha.url=x', '-c', 'mcp_servers_other.url=y']), ['mcp_servers.']).flags
     expect(flags).toContain('-c mcp_servers.')
     expect(flags, 'a different name that shares the letters before the dot').toContain('-c mcp_servers_other.url')
   })
