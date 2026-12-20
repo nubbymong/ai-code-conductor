@@ -127,6 +127,14 @@ describe('the Statuses part', () => {
     expect(parts(view({ machines: [machine('unreachable')] }))).toEqual([])
     expect(parts(view({ ended: ['t1'], notMade: ['t2'] }))).toEqual([])
   })
+
+  it('a tab main parked alone (its own attach failed three times while its machine answers) reads Needs Check with Reconnect; its machine is not marked, so the other tab that waits there does not', () => {
+    // The shape tests/unit/remote-helper/reach-stays.test.ts reads from remoteReachView: both wait, one is in `check`, no machine state.
+    const out = parts(view({ waiting: ['t1', 't2'], check: ['t1'] }))
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ key: DID, state: 'needs-check', word: 'Needs Check' })
+    expect(out[0].tabs.map((t) => [t.id, t.reconnect])).toEqual([['t1', true]])
+  })
 })
 
 describe('Reconnect on a part', () => {
@@ -222,6 +230,13 @@ describe('the tab\'s toast', () => {
     syncReachToasts(view({ machines: [machine('needs-check', 'sign-in')], waiting: ['t1'] }))
     expect(noticeOf('t1')).toMatchObject({ text: 'Needs Check', action: { label: 'Reconnect' } })
     expect(noticeOf('t1').title).toBeUndefined()
+  })
+
+  it('a tab main parked alone says Needs Check with Reconnect; the other tab that waits on the same machine still says Reconnecting', () => {
+    syncReachToasts(view({ waiting: ['t1', 't2'], check: ['t1'] }))
+    expect(noticeOf('t1')).toMatchObject({ text: 'Needs Check', action: { label: 'Reconnect' } })
+    expect(noticeOf('t2')).toMatchObject({ text: 'Reconnecting' })
+    expect(noticeOf('t2').action).toBeUndefined()
   })
 
   it('Reconnect on the toast asks the door once, for that tab', async () => {
