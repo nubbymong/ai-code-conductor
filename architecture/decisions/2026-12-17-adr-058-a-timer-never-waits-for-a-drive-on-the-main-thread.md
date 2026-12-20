@@ -149,12 +149,13 @@ timer starts waits.
 - **Falling back to a main-thread read when the thread is refused.** That is the call
   this decision removes.
 
-## Amendment, 2.1.3-beta.42 (lane GITS42, #826): a start of a program is a wait too, and a press counts as well as a timer
+## Amendment, 2.1.3-beta.42 (lane GITS42, #826): a start nobody waits for holds the thread too, and a press counts as well as a timer
 
-**What the first version left out.** The last line of "What this does not cover" excluded "a program started by
-something the user pressed. The rule is for timers", and the rule's own sentence spoke of file calls. Both read as
-if only a read waits. They do not. On beta.41 one start of git.exe held the window 14.1 s and another 22.5 s, and
-the 37.3 s start of git in the freeze records above is the same defect. A program's start is made on the thread that
+**What the first version left out.** Its rule forbids a timer to "start a program and wait for it", and its title says
+"a drive or a program". It did not say that a start nobody waits for holds the thread too, and the last line of
+"What this does not cover" excluded "a program started by something the user pressed. The rule is for timers." On
+beta.41 one start of git.exe held the window 14.1 s and another 22.5 s, and the 37.3 s start of git in the freeze
+records above is the same defect. A program's start is made on the thread that
 asks for it, and the call returns when the system has made the process: when the drive that holds git.exe, or the
 folder git runs in, does not answer, the thread waits with it. A press does not make that shorter. The window is as
 held for a user who has just pressed a button as for a timer's tick, and the user cannot press anything else

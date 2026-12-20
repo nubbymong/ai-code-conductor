@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - The dot in a tab's header, the machine's on a tab on another machine and the part's on a local tab, is no longer green when the app refused to start the tab before it connected (a machine whose last Check failed, a provider that is off): it shows as a ring until the tab is started again.
-- A slow start of git no longer holds the window. The address of a session's GitHub repository, the Local Git section, a session's branch and the list of worktrees a launch with the resume picker reads first now ask git away from the part of the app that draws the window; when git is slow they wait, or keep what they showed, and the window goes on answering. On the last version one such start held the window for 14 and 22 seconds. The diff of a review is not moved yet.
+- A slow start of git no longer holds the window. The address of a session's GitHub repository, the Local Git section, a session's branch and the list of worktrees a launch with the resume picker reads first now ask git away from the part of the app that draws the window, and the window goes on answering while git is slow. The Local Git section keeps what it showed until git answers. A launch with the resume picker goes on without its list after 5 seconds. A repository address git did not answer for is offered again when you open that screen again. On the last version two such starts held the window for 14 and 22 seconds. The diff of a review is not moved yet.
 - A tab on a Mac that was kept running from before this update now says Image paste not available here, with restart tab under it, in place of Not on Macs yet. Tabs kept on Linux and Windows machines go on taking pictures as before.
 
 ### Fixed

@@ -3,15 +3,16 @@
 **What was wrong.** A process is made on the thread that calls spawn, so even an asynchronous spawn holds the main
 thread for as long as the system takes to start the program. The records of beta.41 hold two such starts of git.exe:
 14.1 s and 22.5 s, on a PC 80 to 97 % busy, with the app's own processor time 141 and 31 ms. The window did not
-move for that long. ADR-058 had said a timer never waits for a drive; it had left out a program's start and a press.
+move for that long. ADR-058 had said a timer never waits for a drive or for a program it starts and waits for; it
+had left out a start nobody waits for, which holds the thread just the same, and a press.
 
 **What changed.**
 - The file thread (`src/main/file-thread.ts`, `file-thread-worker.cjs`) has a new job `git`, on a lane of its own
   per drive of the working folder (`git:<drive>`), so a held git never holds an access-list run or a file read of
   that drive, and they never hold it. The worker takes git by an absolute path only, named git (git.exe on Windows),
   with a list of arguments, no shell, no window, no input, a time limit of 1 to 120 s, output bounded to 16 MiB,
-  and on Windows `NoDefaultCurrentDirectoryInExePath=1`. It answers with the working folder's exit code, the output
-  as bytes, the error text, and the error's own name (ENOENT told apart).
+  and on Windows `NoDefaultCurrentDirectoryInExePath=1`. It answers with git's exit code, the output as bytes,
+  the error text, and the error's own name (ENOENT told apart).
 - `src/main/git-on-file-thread.ts` is the main side (`runGitOnFileThread`): it never rejects and never starts git.
   A thread that refuses (64 waiting, the quit, cannot start), fails or does not answer in time is an answer the
   caller reads as "git said nothing". The same question (program, folder, arguments, limits, environment) asked while
@@ -28,9 +29,12 @@ move for that long. ADR-058 had said a timer never waits for a drive; it had lef
 
 **Left for later.** (1) A review's diff still starts git on the main thread: it is cancellable, and a thread blocked
 in one synchronous start cannot be told to end it; it needs an asynchronous start in the worker and a message that
-ends it. (2) Every other program the main thread still starts (the access-list program and `whoami` outside the off-
-thread proofs, `taskkill`, `reg.exe`, Windows PowerShell, `ssh`, the session helper, the CLIs' version and sign-in
-checks, `gh`, `npm`) is as it was: an asynchronous start is made on the calling thread too. (3) The Git panel's own
+ends it. (2) Every other program the main thread still starts is as it was (an asynchronous start is made on the calling
+thread too). Among them: the access-list program and `whoami` outside the off-thread proofs, `taskkill`, `reg.exe`,
+Windows PowerShell, `ssh`, `ping`, `gh`, `npm`, the session helper, the Claude and Codex CLIs' version, sign-in and
+headless runs, the browsers the app opens for sign-in and for Vision, the updater's installer, the login shells on
+macOS and Linux, the Linux clipboard tools and the terminal starts of the setup. The list that counts is the
+`src/main` entries of `tests/unit/main/spawn-site-inventory.json`, one per start. (3) The Git panel's own
 redesign (beta.43), the number of polls (the Local Git section still asks five runs every 15 s) and anything shown
 are not changed here.
 
