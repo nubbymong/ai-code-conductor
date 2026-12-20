@@ -104,6 +104,17 @@ describe('what slides Statuses out for a machine tabs wait for', () => {
     expect(partsNow(trying)).toMatchObject([{ state: 'checking' }])
   })
 
+  it('a kept tab with no remoteDid finds its machine by its target, as the part does: Unreachable puts it on the bar at once', () => {
+    const bare = { ...tab('t1'), remoteDid: undefined }
+    useSessionStore.setState({ sessions: [bare], activeSessionId: null })
+    useHostAccountsStore.setState({ machines: [BOX] } as never)
+    const out = view({ machines: [machine('unreachable')], waiting: ['t1'] })
+    applyReachView(out)
+    expect(useLinkRetryStore.getState().waited).toEqual({ t1: true })
+    const parts = machinePartsOf({ reach: out, incidents: {}, waited: useLinkRetryStore.getState().waited, sessions: [bare], machines: [BOX], heldLinks: {}, cards: null, platform: 'win32' })
+    expect(parts).toMatchObject([{ key: DID, state: 'unreachable' }])
+  })
+
   it('a tab that left the waiting list is let go: no timer is left to put it on the bar', () => {
     applyReachView(view({ machines: [machine('reconnecting')], waiting: ['t1'] }))
     applyReachView(view({}))
