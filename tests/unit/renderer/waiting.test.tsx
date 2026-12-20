@@ -387,6 +387,30 @@ describe('the live region', () => {
     expect(q('.wt-line')!.getAttribute('aria-hidden')).toBe('true')
   })
 
+  it('the region is there before its word: a reader that announces only what changes in a region that already exists says the first word too', () => {
+    // A region created holding its word is not a change of anything; it is created empty and the word is put in it.
+    for (const [form, el] of [
+      ['column', <WaitColumn key="c" word="Loading" />],
+      ['edge', <WaitEdge key="e" word="Loading" />],
+      ['cover', <WaitCover key="v" word="Loading" />],
+    ] as const) {
+      act(() => { root.unmount() })
+      host.replaceChildren()
+      root = createRoot(host)
+      const records: MutationRecord[] = []
+      const watch = new MutationObserver((r) => { records.push(...r) })
+      watch.observe(host, { childList: true, subtree: true, characterData: true })
+      show(el)
+      tick(300)
+      records.push(...watch.takeRecords())
+      watch.disconnect()
+      const region = q('output')!
+      expect(region.textContent, form).toBe('Loading')
+      // The word came into a region that was already in the page: a change inside it, seen by a reader.
+      expect(records.some((r) => r.target === region && (r.type === 'characterData' || r.addedNodes.length > 0)), form).toBe(true)
+    }
+  })
+
   it('a count that changes four times a second is not announced: the number is outside the region', () => {
     show(<WaitColumn word="Building list" done={1} total={10} appearAfterMs={0} />)
     expect(q('output')!.textContent).toBe('Building list')
