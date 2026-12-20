@@ -263,6 +263,7 @@ beforeEach(async () => {
     getWindow: () => current as never,
     loadSessions: async () => [],
     saveSessions: async () => {},
+    isRemoteTab: () => false,
   })
   await turns(5)
   h.calls.length = 0

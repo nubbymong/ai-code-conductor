@@ -2,6 +2,8 @@ import { relativeTime } from '../../utils/relativeTime'
 
 interface Props {
   branch?: string
+  /** Main did not read the session's git (it runs on another machine): Not read stands in place of the branch. */
+  notRead?: boolean
   ahead?: number
   behind?: number
   dirty?: number
@@ -14,6 +16,7 @@ interface Props {
 
 export default function PanelHeader({
   branch,
+  notRead,
   ahead,
   behind,
   dirty,
@@ -30,13 +33,19 @@ export default function PanelHeader({
       className="flex items-center gap-2 px-3 py-2 border-b"
       style={{ background: 'var(--surface-overlay)', borderColor: 'var(--border-subtle)' }}
     >
-      {branch && (
-        <span
-          className="text-sm bg-surface0 px-2 py-0.5 rounded truncate max-w-[60%]"
-          title={branch}
-        >
-          {branch}
+      {notRead ? (
+        <span data-testid="gh-header-not-read" className="text-sm text-overlay0 px-2 py-0.5">
+          Not read
         </span>
+      ) : (
+        branch && (
+          <span
+            className="text-sm bg-surface0 px-2 py-0.5 rounded truncate max-w-[60%]"
+            title={branch}
+          >
+            {branch}
+          </span>
+        )
       )}
       {typeof ahead === 'number' && ahead > 0 && (
         <span

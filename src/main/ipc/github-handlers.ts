@@ -26,6 +26,7 @@ import { detectRepoFromCwd, defaultGitRun } from '../github/session/repo-detecto
 import { branchOf } from '../github/session/branch-from-head'
 import { lookAtLocalGit } from '../github/session/local-git-look'
 import { isGitNotAnswered } from '../github/session/git-not-answered'
+import { runsElsewhere, NOT_READ, NOT_READ_REFUSED } from '../github/session/runs-elsewhere'
 import { validateSlug } from '../github/security/slug-validator'
 import { CacheStore } from '../github/cache/cache-store'
 import { EtagCache } from '../github/client/etag-cache'
@@ -77,6 +78,11 @@ interface RegisterDeps {
   /** P3.12 (row 65): the rollout a Codex session's watcher holds (pty-manager),
    *  which its Session Context reads; absent = none. */
   codexRolloutFor?: (sessionId: string) => { path: string; sessionsDir: string } | null
+  /** The helper's own record of the tab: true while the tab was last started
+   *  through the helper (remote-helper isRemoteHelperTab), also once that start
+   *  failed. With the saved session's type it says which sessions run on another
+   *  machine (github/session/runs-elsewhere.ts), and those are read nowhere here. */
+  isRemoteTab: (sessionId: string) => boolean
 }
 
 /** What a refused request on an `{ ok }` channel is answered. */
@@ -146,6 +152,48 @@ export interface GitHubHandlersHandle {
 
 export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle {
   const configStore = new GitHubConfigStore(deps.resourcesDir)
+
+  // Does this session run on another machine? Asked FIRST by every door below that
+  // runs git, opens a conversation, sends a GitHub request for a session or
+  // registers a sync, and answered from main's own records (runs-elsewhere.ts),
+  // never from the window's word. A session that runs elsewhere is read nowhere
+  // here and the door answers notRead. A session's git is read where it runs, or
+  // not at all.
+  // A door that has loaded the saved sessions already asks with its own list
+  // (elsewhereIn); the others ask here. The helper's record is asked first, every time
+  // (it is in memory and is how a tab started on a machine is caught). Only then the
+  // saved type, which is read from disk (the saved file is parsed on the main thread)
+  // once for each session: the Local Git read asks every 15 seconds while the panel is
+  // open, and a session's type does not change after it is created. A session that is
+  // not saved yet is not remembered, so it is looked up again at its next question.
+  // Asking is the guard: a session that runs elsewhere is dropped from the orchestrator
+  // at once, so a session enabled here and then started on a machine keeps no tick.
+  const SAVED_TYPES_MAX = 512
+  const savedTypeOf = new Map<string, SavedSession['sessionType']>()
+  const rememberSavedType = (session: Pick<SavedSession, 'id' | 'sessionType'>): void => {
+    savedTypeOf.delete(session.id)
+    savedTypeOf.set(session.id, session.sessionType === 'ssh' ? 'ssh' : 'local')
+    if (savedTypeOf.size > SAVED_TYPES_MAX) {
+      const oldest = savedTypeOf.keys().next().value
+      if (oldest !== undefined) savedTypeOf.delete(oldest)
+    }
+  }
+  const elsewhereIn = (sessions: ReadonlyArray<Pick<SavedSession, 'id' | 'sessionType'>>, sessionId: string): boolean => {
+    const away = runsElsewhere(sessionId, sessions, deps.isRemoteTab)
+    const saved = sessions.find((s) => s.id === sessionId)
+    if (saved) rememberSavedType(saved)
+    if (away) dropSession(sessionId)
+    return away
+  }
+  const elsewhere = async (sessionId: string): Promise<boolean> => {
+    if (deps.isRemoteTab(sessionId)) {
+      dropSession(sessionId)
+      return true
+    }
+    const kept = savedTypeOf.get(sessionId)
+    if (kept !== undefined) return elsewhereIn([{ id: sessionId, sessionType: kept }], sessionId)
+    return elsewhereIn(await deps.loadSessions(), sessionId)
+  }
 
   // Every change to github-config.json goes through this store's lock: the
   // account edits, the settings patch (GITHUB_CONFIG_UPDATE) and the start-up
@@ -369,7 +417,17 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     getConfig: getCachedConfig,
     emitData: (p) => { send(IPC.GITHUB_DATA_UPDATE, p) },
     emitSyncState: (p: SyncStateEvent) => { send(IPC.GITHUB_SYNC_STATE_UPDATE, p) },
+    // The tick asks the helper's own record (in memory) whether the tab has been started
+    // on a machine since the session was registered. A session saved as one on a machine
+    // is never registered (the doors and the start of the app), so that record is enough.
+    isElsewhere: (sessionId) => {
+      const away = deps.isRemoteTab(sessionId)
+      if (away) forgetSession(sessionId)
+      return away
+    },
     getBranch: async (sessionId) => {
+      // Never a git start in a folder here for a session that runs on another machine.
+      if (deps.isRemoteTab(sessionId)) return null
       const cwd = cwdBySession.get(sessionId)
       if (!cwd) return null
       try {
@@ -399,6 +457,18 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
         }),
     },
   })
+
+  /** What the handlers keep for a session besides the orchestrator's own record. */
+  function forgetSession(sessionId: string): void {
+    profileIdBySession.delete(sessionId)
+    cwdBySession.delete(sessionId)
+  }
+  /** A session that runs on another machine keeps nothing here: no timer, no token
+   *  profile, no folder. The orchestrator drops its own record and clears its timer. */
+  function dropSession(sessionId: string): void {
+    forgetSession(sessionId)
+    orchestrator.unregisterSession(sessionId)
+  }
 
   // --- AI-credits (Copilot) usage meter -------------------------------------
   // Best-effort, default-off. The scheduler refreshes the billed-usage report
@@ -898,8 +968,14 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     return { ok: true, users }
   })
 
-  ipcMain.handle(IPC.GITHUB_REPO_DETECT, async (e, cwd: string) => {
+  // The detection and the Local Git read take the session's id beside its folder: the
+  // folder alone cannot say whose it is. A call that names no session is not from a
+  // session's panel and is refused. A session main's records do not know (a fresh
+  // local one, not saved yet) runs here and is read as before.
+  ipcMain.handle(IPC.GITHUB_REPO_DETECT, async (e, cwd: string, sessionId: string) => {
     if (!trusted(e)) return refused('repo detect', { ok: false, slug: null })
+    if (typeof sessionId !== 'string' || sessionId === '') return { ok: false, slug: null }
+    if (await elsewhere(sessionId)) return { ok: true, slug: null, ...NOT_READ }
     const slug = await detectRepoFromCwd(cwd, defaultGitRun())
     return { ok: true, slug }
   })
@@ -918,11 +994,16 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       const merged: SessionGitHubIntegration = { ...current, ...patch }
       sessions[idx] = { ...sessions[idx], githubIntegration: merged }
       await deps.saveSessions(sessions)
+      // A repository the user set by hand stays saved for a session that runs on
+      // another machine, but it is not synced: the sync asks for the session's
+      // branch, which is read where the session runs. Such a session is never
+      // registered here.
+      const away = elsewhereIn(sessions, sessionId)
       // Register or refresh the orchestrator's view of this session. On
       // disable/slug-clear, unregister so its timer doesn't keep firing.
       // registerSession already clears any prior timer for this id, so no
       // explicit unregister-then-register dance.
-      if (merged.enabled && merged.repoSlug) {
+      if (merged.enabled && merged.repoSlug && !away) {
         const branch = await readCurrentBranch(sessions[idx].workingDirectory)
         if (merged.authProfileId) profileIdBySession.set(sessionId, merged.authProfileId)
         else profileIdBySession.delete(sessionId)
@@ -946,17 +1027,19 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
         if (focusedSessionResolver() === sessionId) {
           orchestrator.setFocus(sessionId, true)
         }
-      } else {
-        profileIdBySession.delete(sessionId)
-        cwdBySession.delete(sessionId)
-        orchestrator.unregisterSession(sessionId)
+      } else if (!away) {
+        // Disabled or no repository: nothing is kept for it. (A session that runs elsewhere
+        // was dropped by the question above.)
+        dropSession(sessionId)
       }
-      return { ok: true }
+      return away ? { ok: true, ...NOT_READ } : { ok: true }
     },
   )
 
-  ipcMain.handle(IPC.GITHUB_LOCALGIT_GET, async (e, cwd: string) => {
+  ipcMain.handle(IPC.GITHUB_LOCALGIT_GET, async (e, cwd: string, sessionId: string) => {
     if (!trusted(e)) return refused('local git read', { ok: false, state: null })
+    if (typeof sessionId !== 'string' || sessionId === '') return { ok: false, state: null }
+    if (await elsewhere(sessionId)) return { ok: true, state: null, ...NOT_READ }
     try {
       const state = await lookAtLocalGit(cwd, defaultGitRun())
       return { ok: true, state }
@@ -982,6 +1065,8 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     // the current integration and auto-register so manual refresh always
     // works rather than silently no-op'ing.
     const sessions = await deps.loadSessions()
+    // Nothing is read or registered for a session that runs on another machine.
+    if (elsewhereIn(sessions, sessionId)) return { ...NOT_READ_REFUSED }
     const session = sessions.find((s) => s.id === sessionId)
     const integration = session?.githubIntegration
     if (integration?.enabled && integration.repoSlug) {
@@ -1012,6 +1097,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     // isn't tracked yet. Without this, the Settings > Sync button would
     // silently no-op when the focused session hadn't been sync-ed yet.
     const sessions = await deps.loadSessions()
+    if (elsewhereIn(sessions, id)) return { ...NOT_READ_REFUSED }
     const session = sessions.find((s) => s.id === id)
     const integration = session?.githubIntegration
     if (!integration?.enabled || !integration.repoSlug) {
@@ -1068,6 +1154,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
   ipcMain.handle(IPC.GITHUB_SESSION_CONTEXT_GET, async (e, sessionId: string) => {
     if (!trusted(e)) return refused('session context', { ok: false, data: null })
     const sessions = await deps.loadSessions()
+    if (elsewhereIn(sessions, sessionId)) return { ok: true, data: null, ...NOT_READ }
     const session = sessions.find((s) => s.id === sessionId)
     const integration = session?.githubIntegration
     // Validate slug shape before interpolating into REST paths (enrichIssue,
@@ -1170,6 +1257,9 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       }
       const id = focusedSessionResolver()
       if (!id) return { ok: false, error: 'no-focused-session' }
+      // A button of the panel acts with the focused session's token: for a session
+      // that runs on another machine no request is sent from here.
+      if (await elsewhere(id)) return { ...NOT_READ_REFUSED }
       try {
         // rerun-failed-jobs re-runs only the failed jobs from the run, which
         // is the action users click 'Re-run' for 99% of the time. Use /rerun
@@ -1205,6 +1295,9 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       }
       const id = focusedSessionResolver()
       if (!id) return { ok: false, error: 'no-focused-session' }
+      // A button of the panel acts with the focused session's token: for a session
+      // that runs on another machine no request is sent from here.
+      if (await elsewhere(id)) return { ...NOT_READ_REFUSED }
       try {
         const r = await githubFetch(`/repos/${slug}/pulls/${prNumber}/merge`, {
           tokenFn: tokenFnForSession(id),
@@ -1241,6 +1334,9 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       }
       const id = focusedSessionResolver()
       if (!id) return { ok: false, error: 'no-focused-session' }
+      // A button of the panel acts with the focused session's token: for a session
+      // that runs on another machine no request is sent from here.
+      if (await elsewhere(id)) return { ...NOT_READ_REFUSED }
       try {
         // Draft→ready canonically lives behind the GraphQL mutation
         // markPullRequestReadyForReview. First resolve the PR's GraphQL
@@ -1282,6 +1378,9 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       if (!body || typeof body !== 'string') return { ok: false, error: 'empty-body' }
       const id = focusedSessionResolver()
       if (!id) return { ok: false, error: 'no-focused-session' }
+      // A button of the panel acts with the focused session's token: for a session
+      // that runs on another machine no request is sent from here.
+      if (await elsewhere(id)) return { ...NOT_READ_REFUSED }
       // threadId here is the root-comment id of the review thread (the shape
       // populated by PR 3c when fetchPRReviewComments is wired in). The
       // /comments/{id}/replies endpoint posts under the same thread.
@@ -1340,6 +1439,9 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       const sessions = await deps.loadSessions()
       for (const s of sessions) {
         const integ = s.githubIntegration
+        // A session saved as one on another machine, or whose tab is already started
+        // there, is not registered: its git is read where it runs, or not at all.
+        if (elsewhereIn([s], s.id)) continue
         if (integ?.enabled && integ.repoSlug) {
           const branch = await readCurrentBranch(s.workingDirectory)
           if (integ.authProfileId) profileIdBySession.set(s.id, integ.authProfileId)

@@ -129,10 +129,14 @@ describe('conversations over runs with gaps in their row numbers', () => {
     expectJoined()
   })
 
+  // Each of the 60 databases is in memory: made on disk one after another they took 4 to 9
+  // seconds on the hosted Windows runners, and once 16, past this file's limit of 15. What
+  // the build and the join read does not depend on where the rows are kept. The named cases
+  // above and the live case below stay on files.
   it('the build ends and joins the two files for 60 made-up patterns of gaps', () => {
     for (let seed = 1; seed <= 60; seed++) {
       db.close()
-      db = openTranscriptsDb(join(dir, `t${seed}.db`))
+      db = openTranscriptsDb(':memory:')
       reads = 0
       seedBoth(numbered(randomGaps(seed)))
       expect(build().flatMap((s) => s.failedRuns ?? []), `pattern ${seed}`).toEqual([])

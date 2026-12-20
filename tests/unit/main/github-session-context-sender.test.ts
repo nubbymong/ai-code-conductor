@@ -89,6 +89,7 @@ beforeEach(async () => {
     getWindow: () => current as never,
     loadSessions,
     saveSessions: async () => {},
+    isRemoteTab: () => false,
   })
   // Registration reads the sessions once in the background; let it settle,
   // so only the context handler's own reads are counted below.

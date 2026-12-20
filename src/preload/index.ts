@@ -1199,12 +1199,12 @@ interface GitHubBridge {
   oauthCancel: (flowId: string) => Promise<{ ok: boolean }>
   reauthProfile: (profileId: string) => Promise<import('../shared/github-types').ReauthResult>
   ghcliDetect: () => Promise<{ ok: boolean; users: string[] }>
-  repoDetect: (cwd: string) => Promise<{ ok: boolean; slug: string | null }>
+  repoDetect: (cwd: string, sessionId: string) => Promise<{ ok: boolean; slug: string | null; notRead?: boolean }>
   updateSessionConfig: (
     sessionId: string,
     patch: unknown,
   ) => Promise<{ ok: boolean; error?: string }>
-  getLocalGit: (cwd: string) => Promise<{ ok: boolean; state: unknown }>
+  getLocalGit: (cwd: string, sessionId: string) => Promise<{ ok: boolean; state: unknown; notRead?: boolean }>
   syncNow: (sessionId: string) => Promise<{ ok: boolean }>
   syncFocusedNow: () => Promise<{ ok: boolean }>
   syncPause: () => Promise<{ ok: boolean }>
@@ -1931,10 +1931,10 @@ const electronAPI: ElectronAPI = {
     oauthCancel: (flowId) => ipcRenderer.invoke(IPC.GITHUB_OAUTH_CANCEL, flowId),
     reauthProfile: (profileId) => ipcRenderer.invoke(IPC.GITHUB_REAUTH_PROFILE, profileId),
     ghcliDetect: () => ipcRenderer.invoke(IPC.GITHUB_GHCLI_DETECT),
-    repoDetect: (cwd) => ipcRenderer.invoke(IPC.GITHUB_REPO_DETECT, cwd),
+    repoDetect: (cwd, sessionId) => ipcRenderer.invoke(IPC.GITHUB_REPO_DETECT, cwd, sessionId),
     updateSessionConfig: (sessionId, patch) =>
       ipcRenderer.invoke(IPC.GITHUB_SESSION_CONFIG_UPDATE, sessionId, patch),
-    getLocalGit: (cwd) => ipcRenderer.invoke(IPC.GITHUB_LOCALGIT_GET, cwd),
+    getLocalGit: (cwd, sessionId) => ipcRenderer.invoke(IPC.GITHUB_LOCALGIT_GET, cwd, sessionId),
     syncNow: (sessionId) => ipcRenderer.invoke(IPC.GITHUB_SYNC_NOW, sessionId),
     syncFocusedNow: () => ipcRenderer.invoke(IPC.GITHUB_SYNC_FOCUSED_NOW),
     notifyFocusChanged: (sessionId: string | null) =>
