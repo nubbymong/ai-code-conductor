@@ -614,9 +614,10 @@ function readSshStderr(stderr: string, signInNote?: string): SshReading {
   // A refusal says more than a silence (an address that did not answer beside one that said no): the machine was reached.
   if (connects.some((c) => /Connection refused/i.test(c))) return { state: 'refused', why: 'it refused the connection' }
   if (connects.some((c) => NOTHING_ANSWERED.test(c))) return { state: 'silent', why: 'it did not answer' }
-  if (connects.length > 0) return { state: 'lost', why: SSH_NOT_CONNECTED }
   if (BANNER_TIMEOUT_LINE.test(stderr)) return { state: 'silent', why: 'it did not answer' }
+  // ssh's own words that the connection was made and then cut short (Windows on Arm says a reset as "kex_exchange_identification: read: Unknown error" and a banner exchange line with the same reason) outrank a connect line whose reason this does not know.
   if (CUT_SHORT_LINE.test(stderr)) return { state: 'refused', why: SSH_NOT_CONNECTED }
+  if (connects.length > 0) return { state: 'lost', why: SSH_NOT_CONNECTED }
   return { state: 'lost', why: SSH_NOT_CONNECTED }
 }
 
