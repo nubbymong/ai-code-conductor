@@ -23,7 +23,7 @@ export const SHOWS_IN_WORDS = Object.freeze({
   /** scope 'config' with a list (configIds): on the bar of the tabs started
    *  from each config picked. */
   selected: 'Selected configs',
-  /** What only an All configs button can do (Send to all), as a refusal. */
+  /** What only an All configs button can do (Broadcast), as a refusal. */
   globalOnly: 'All configs only',
 } as const)
 

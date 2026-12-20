@@ -183,7 +183,7 @@ export function commandSecretIds(cmd: SecretFields): string[] {
 }
 
 /** Whether a button holds any secret, its unnamed one or a named one (the
- *  lock on its chip, Send to all's refusal, the greyed reason where a
+ *  lock on its chip, Broadcast's refusal, the greyed reason where a
  *  secret cannot arrive). */
 export function commandHoldsSecret(cmd: SecretFields): boolean {
   return cmd.hasSecretArg === true || namedSecretsOf(cmd).length > 0

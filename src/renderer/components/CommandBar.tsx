@@ -1012,9 +1012,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     }
     // #413: every broadcast press asks, All or the sessions picked (the
     // owner: "they should be given the option of all or select session"): a
-    // plain press (or a Shift+click) of a button set to "Send to every open
-    // session", and a Shift+click on any other simple Global prompt. A slip
-    // sends nothing.
+    // plain press (or a Shift+click) of a button set to Broadcast, and a
+    // Shift+click on any other simple Global prompt. A slip sends nothing.
     if (canBroadcast(cmd) && (shift || isBroadcastButton(cmd))) { askBroadcast(cmd); return }
     sendCommand(cmd, buildFullCommand(cmd))
   }
