@@ -23,8 +23,9 @@
  * user's that sits in front of ssh may say anything) doubles its 5 minutes each
  * time, up to 15, so no kind of try goes on at a steady rate for ever. A final
  * answer (sign-in refused, host key, ssh's own configuration) stops at once; a
- * helper that did not run stops at the third in a row. Stopped is Needs Check: only
- * a press, a Check that succeeded or a link that came up starts again, so an account
+ * helper that did not run stops at the third in a row, and so does a tab the helper refuses three times in a row, whatever the
+ * machine's list answered between (a look that lists resets the machine's count of such refusals, never the tab's own). Stopped is
+ * Needs Check: only a press, a Check that succeeded, a link that came up or a list that answered starts again, so an account
  * is never locked out by retries. An attach that fails on its own tab's account (its
  * container stopped, its holder said nothing) says nothing of the machine: it
  * counts for that tab alone, and the other tabs go on.
@@ -241,6 +242,8 @@ interface Waiter<C> {
   tries: number
   /** Attaches in a row that failed on this tab's own account while the machine answered (a kept tab: the third ends it). */
   own: number
+  /** Attaches in a row the helper refused for this tab, whatever its machine's list said between (a look that lists resets the machine's count, never this one): the third stops it. */
+  refused: number
   /** When its own next quick time is. */
   dueAt: number
   lastError: unknown
@@ -593,7 +596,7 @@ export function createReach(deps: ReachDeps): Reach {
       e.quickSaid = false
       e.minuteSaid = false
       e.givenUpSaid = false
-      for (const wt of e.waiters.values()) { wt.slowedSaid = false; wt.own = 0; if (!wt.w.kept) wt.tries = 0; wt.dueAt = t }
+      for (const wt of e.waiters.values()) { wt.slowedSaid = false; wt.own = 0; wt.refused = 0; if (!wt.w.kept) wt.tries = 0; wt.dueAt = t }
     }
   }
 
@@ -814,8 +817,11 @@ export function createReach(deps: ReachDeps): Reach {
           missed(e, f.how, (err as Error).message, true)
           return 'stop'
         case 'helper':
+          wt.refused += 1
           e.helperRun += 1
-          if (e.helperRun >= REACH_HELPER_TRIES) { finalAnswer(e, 'helper', err); return 'stop' }
+          // The third refusal in a row for this tab stops it, whatever the machine's list answered between: a look that lists resets the
+          // machine's count (helperRun), never the tab's own.
+          if (e.helperRun >= REACH_HELPER_TRIES || wt.refused >= REACH_HELPER_TRIES) { finalAnswer(e, 'helper', err); return 'stop' }
           missed(e, 'helper', (err as Error).message, true)
           return 'stop'
         case 'attach':
@@ -856,7 +862,7 @@ export function createReach(deps: ReachDeps): Reach {
       const was = before === undefined ? undefined : entries.get(before)
       const stale = was?.waiters.get(w.id)
       if (was && stale) { rejectWait(was, stale, new ReachLeft('a newer wait of the tab took its place')); if (was !== e) leftOver(was) }
-      const wt: Waiter<unknown> = { w: w as ReachWaiter<unknown>, since: now(), order: ++seq, settled: false, resolve: resolve as (c: unknown) => void, reject, tries: 0, own: 0, dueAt: now(), lastError: undefined, slowedSaid: false }
+      const wt: Waiter<unknown> = { w: w as ReachWaiter<unknown>, since: now(), order: ++seq, settled: false, resolve: resolve as (c: unknown) => void, reject, tries: 0, own: 0, refused: 0, dueAt: now(), lastError: undefined, slowedSaid: false }
       e.waiters.set(w.id, wt)
       byWaiter.set(w.id, e.did)
       if (e.mode === 'needs-check') { rejectWait(e, wt, w.final(e.how ?? 'lost')); return }
@@ -980,7 +986,7 @@ export function createReach(deps: ReachDeps): Reach {
     e.quickSaid = false
     e.minuteSaid = false
     e.extraAt = null
-    for (const wt of e.waiters.values()) { wt.slowedSaid = false; wt.own = 0; if (!wt.w.kept) wt.tries = 0; wt.dueAt = t }
+    for (const wt of e.waiters.values()) { wt.slowedSaid = false; wt.own = 0; wt.refused = 0; if (!wt.w.kept) wt.tries = 0; wt.dueAt = t }
     rearm()
   }
 
