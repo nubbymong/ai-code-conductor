@@ -117,16 +117,6 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     expect(THE_EIGHT_THAT_STAY).toHaveLength(8)
   })
 
-  it('no file but the part and the motion lists writes the part\'s own classes', () => {
-    const own: string[] = []
-    for (const full of sourceFiles(RENDERER)) {
-      const file = relative(ROOT, full).split(sep).join('/')
-      if (file === PART_FILE || file === 'src/renderer/lib/windowMotion.ts') continue
-      if (/['"`\s]wt-(?:light|line|d|w|text|num|col)\b/.test(readFileSync(full, 'utf8'))) own.push(file)
-    }
-    expect(own).toEqual([])
-  })
-
   it('the part is mounted by at least the places that were converted (a part taken out of one place is seen)', () => {
     const mounts = new Map<string, number>()
     for (const full of sourceFiles(RENDERER)) {

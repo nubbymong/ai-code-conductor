@@ -67,11 +67,21 @@ function waitSelectorsOutsideBlock(css: string): string[] {
   const found: string[] = []
   for (const m of outside.matchAll(/([^{}]*)\{/g)) {
     const selector = m[1].trim()
-    if (/(?<![\w-])\.wt-[\w-]+/.test(selector) && !selector.startsWith('@')) found.push(selector)
+    if (/(?<![\w-])\.wt(?:-[\w-]*)?(?![\w-])/.test(selector) && !selector.startsWith('@')) found.push(selector)
   }
   return found
 }
-const WAIT_CLASS = /(?<![\w-])wt-(?:light|line|fill|text|sec|d|d10|u|w|n|ver|sub|mark|act|edge|late)(?![\w-])/
+/** Every class of the part, read from its one block of the stylesheet (.wt, .wt-line, .wt--col, .wt-w--quiet ...): the one list of
+ *  them, so a class added to the block is guarded at once and one that does not exist is not listed. */
+function waitClassPattern(css: string): RegExp {
+  const text = css.replace(/\r\n/g, '\n')
+  const a = text.indexOf(WAIT_BLOCK_START)
+  const end = text.indexOf(WAIT_BLOCK_END, a)
+  const block = a >= 0 && end > a ? text.slice(a, end + WAIT_BLOCK_END.length) : ''
+  const names = new Set([...block.matchAll(/\.(wt(?:-[\w-]+)?)(?![\w-])/g)].map((m) => m[1]))
+  if (names.size === 0) return /(?!)/
+  return new RegExp(`(?<![\\w-])(?:${[...names].map((n) => n.replace(/[-]/g, '\\$&')).join('|')})(?![\\w-])`)
+}
 
 /** The Web Animations API, by file and count. A stylesheet rule cannot stop it, so a use is
  *  only ever a SINGLE RUN, never a loop, and is listed. */
@@ -194,6 +204,7 @@ function injectedSheet(): string {
 export function censusFindings(files: SourceFiles, injected: string): string[] {
   const found: string[] = []
   const sheets: Array<[string, string]> = [...files].filter(([f]) => f.endsWith('.css'))
+  const waitClass = waitClassPattern(files.get('src/renderer/styles.css') ?? '')
   sheets.push([`${STYLE_INJECTOR} (its stylesheet)`, injected])
   for (const [file, css] of sheets) {
     for (const d of readSheet(file, css).decls) {
@@ -258,7 +269,7 @@ export function censusFindings(files: SourceFiles, injected: string): string[] {
       /setProperty\(\s*['"`]animation/,
     ]
     // The part's classes are written in its own file only.
-    if (file !== WAITING_FILE && file !== WAIT_LIST_FILE && WAIT_CLASS.test(code)) found.push(`${file}: a class of the waiting part (${WAIT_CLASS.exec(code)![0]}); only ${WAITING_FILE} may write it, every other wait is its component`)
+    if (file !== WAITING_FILE && file !== WAIT_LIST_FILE && waitClass.test(code)) found.push(`${file}: a class of the waiting part (${waitClass.exec(code)![0]}); only ${WAITING_FILE} may write it, every other wait is its component`)
     if (file === STYLE_INJECTOR) continue // read by running it, above
     for (const re of inline) {
       if (re.test(code)) found.push(`${file}: an animation set from code (${re.source}); set it in a stylesheet by a class`)
@@ -429,6 +440,7 @@ describe('the motion census (#555, L1.4)', () => {
     const text = `${clean}\n.lg-plain .wt-text { padding: 8px 8px 0; }\n`
     expect(waitSelectorsOutsideBlock(text)).toEqual(['.lg-plain .wt-text'])
     // A comment that names a class is no rule.
+    expect(waitSelectorsOutsideBlock(`${clean}\n.row .wt:not([data-s]) { opacity: 1; }\n`)).toEqual(['.row .wt:not([data-s])'])
     expect(waitSelectorsOutsideBlock(`${clean}\n/* the .wt-w word */\n`)).toEqual([])
   })
 
