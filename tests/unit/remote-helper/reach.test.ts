@@ -1047,6 +1047,21 @@ describe('tabs that are not kept', () => {
     expect(t.state).toBe('resolved')
   })
 
+  it('a machine that answers with its helper not running on the last of its quick tries lets it attach first: the try is not spent before its own attach', async () => {
+    const m = silent()
+    const r = rig({ m })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', kept: false, script: [machineLost] })
+    const t = track(r.reach.wait(a))
+    await settle()
+    // Six looks have not reached the machine (its first attach and these are seven tries); the next one is its last.
+    await r.clock.advance(70 * S)
+    expect(t.state).toBe('pending')
+    m.answer = () => helperDidNotRun()
+    await r.clock.advance(40 * S)
+    expect(t.state).toBe('resolved')
+    expect(a.attempts.length).toBe(2)
+  })
+
   it('a holder that is gone ends it as today', async () => {
     const m = silent()
     const r = rig({ m })
