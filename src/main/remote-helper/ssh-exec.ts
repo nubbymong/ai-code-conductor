@@ -556,7 +556,7 @@ export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEn
 }
 
 /** The fields of an exec's end that say how far its ssh got. */
-type SshEnd = Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted' | 'signInNote' | 'signInCancelled'>
+type SshEnd = Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted' | 'signInNote' | 'signInCancelled'> & Partial<Pick<ExecResult, 'stdout'>>
 
 /** One reading of an ssh's end: how far it got (src/shared/machine-reach.ts), and the words sshFailure says for it. */
 interface SshReading { state: ReachState; why: string }
@@ -581,7 +581,10 @@ export function reachOf(r: SshEnd): ReachState | null {
 
 function readSshEnd(r: SshEnd): SshReading | null {
   if (r.notStarted) return { state: 'this-pc', why: SSH_NOT_STARTED }
-  if (r.timedOut) return { state: 'silent', why: 'the machine did not answer in time' }
+  // The app's own time-out is silence only when nothing came from the machine:
+  // what it had printed (the launcher's hash line, an rc file's text) says it
+  // answered, and then the link was lost, not silent. The words are the same.
+  if (r.timedOut) return { state: r.stdout ? 'lost' : 'silent', why: 'the machine did not answer in time' }
   if (r.signInCancelled) return { state: 'sign-in', why: r.signInNote ?? KEY_SIGN_IN_REFUSED }
   if (r.code !== 255) return null
   return readSshStderr(r.stderr, r.signInNote)
@@ -1037,6 +1040,7 @@ export class ExecStream extends Duplex {
   private passed = false
   private head = Buffer.alloc(0)
   private ended = false
+  private heard = false
 
   constructor(private readonly child: ChildProcess, private readonly nonce: string, private readonly onHashLine: (state: string, hex: string) => void) {
     // Not half open: once the host's side has ended and been read, the stream
@@ -1051,6 +1055,7 @@ export class ExecStream extends Duplex {
   }
 
   private fromHost(c: Buffer): void {
+    this.heard = true
     if (this.passed) { if (!this.push(c)) this.child.stdout?.pause(); return }
     this.head = Buffer.concat([this.head, c])
     const marker = Buffer.from(`AICC-HASH ${this.nonce} `)
@@ -1085,6 +1090,9 @@ export class ExecStream extends Duplex {
   }
 
   get started(): boolean { return this.passed }
+
+  /** Whether the host's side has sent any byte at all (what an own time-out reads silence by: reachOf). */
+  get heardFromHost(): boolean { return this.heard }
 
   override _read(): void { this.child.stdout?.resume() }
 
@@ -1199,7 +1207,7 @@ export async function openScriptStream(
       stream.destroy()
       reject(Object.assign(new Error(why), { final, ...(startError === undefined ? {} : { startError }), ...(refused === undefined ? {} : { refused }), ...(sshStop ? { sshStop: true as const } : {}), ...(reach === undefined ? {} : { reach }) }))
     }
-    const timer = waitingTimer(() => fail('the machine did not answer in time', false, undefined, undefined, undefined, 'silent'), timeoutMs, lease)
+    const timer = waitingTimer(() => fail('the machine did not answer in time', false, undefined, undefined, undefined, stream.heardFromHost ? 'lost' : 'silent'), timeoutMs, lease)
     stream.on('error', (e) => {
       if (child.pid === undefined) fail(SSH_NOT_STARTED, false, e.message, undefined, undefined, 'this-pc')
       else {
