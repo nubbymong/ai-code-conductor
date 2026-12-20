@@ -389,14 +389,46 @@ describe('the note a tab ends on names the control that takes a press: Reconnect
   describe('a tab its machine keeps, no answer from the machine: Restart is held back', () => {
     beforeEach(() => { machine = KEEPS })
 
-    it('its accounts could not be read (no route to the machine)', async () => {
+    it('its accounts could not be read (no route to the machine): its start waits for its machine as a tab tied to no account does (it ends nothing, says nothing more, and a press tries the machine now)', async () => {
       const id = 'note-kept-unread'
       await lose(id, kept)
-      const { words, note } = await startAgain(id, kept)
-      expect(words).toEqual(['retrying', 'gaveup'])
-      expect(note).toContain(UNREAD)
-      expect(note).toContain('Press Check on the Machines page, then Reconnect.')
-      expect(note).not.toContain('Restart')
+      // 2.1.3-beta.42 (PR 3, review round): the accounts read that never reached the machine says nothing of its accounts, so the tab waits.
+      const second = start(id, kept)
+      let note = ''
+      second.onData((d) => { note += d })
+      await until(() => pressRemoteTab(id) === 'started', 20_000, 'the start waits')
+      await pause(250)
+      expect(wordsOf(id)).toEqual(['retrying'])
+      expect(note).toBe('')
+      second.kill()
+      forgetRemoteHelperTab(id)
+    }, 40_000)
+
+    it('its machine answers later with its account signed out there: it attaches to its kept session (the attach starts no CLI, so the account is not asked), and launches nothing', async () => {
+      const id = 'note-kept-unread-later'
+      const first = start(id, kept)
+      await until(() => launchOf() !== null, 8000, 'the first launch')
+      const kept1 = holder
+      first.kill()
+      await pause(100)
+      ssh.host = down()
+      // A start of the tab, with its machine down: it waits.
+      const second = remoteHelperPty(win, id, { ssh: KEPT_TAB, ...onAccount, remoteVia: 'helper' } as never, 100, 30)!
+      let exit: unknown = null
+      second.onExit((e) => { exit = e })
+      await until(() => pressRemoteTab(id) === 'started', 20_000, 'the start waits')
+      expect(exit).toBeNull()
+      // The machine is back: it holds the session, and the account is signed out there now.
+      folders.delete('profile-personal')
+      const listed = { ...kept1.record(), endpoint: `/tmp/aicc-1000/${kept1.sid}-0123456789abcdef.sock`, away: null, lifetime: 'until-ended' }
+      ssh.host = up((c) => (c.script === 'list' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: [listed], removed: 0, skipped: 0 })}\n` } : undefined))
+      const began = Date.now()
+      while (kept1.attached === null && Date.now() - began < 20_000) { pressRemoteTab(id); await pause(100) }
+      expect(kept1.attached).not.toBeNull()
+      expect(exit).toBeNull()
+      expect(kept1.requests.filter((r) => r.t === 'term.launch')).toHaveLength(1)
+      second.kill()
+      forgetRemoteHelperTab(id)
     }, 40_000)
 
     it('its account is stopped on this computer (the machine is not read)', async () => {
