@@ -189,16 +189,16 @@ describe('app knowledge after P3.11', () => {
 // conversation. Nothing still says Codex conversations are not indexed.
 describe('app knowledge after P3.12', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
-  it('says the Logs page indexes Codex conversations, each from its own account folder, with the per-config switch', () => {
-    expect(body('codex')).toMatch(/The Logs page indexes a local Codex session's conversation as it does a Claude session's/)
+  it('says the Transcripts page indexes Codex conversations, each from its own account folder, with the per-config switch', () => {
+    expect(body('codex')).toMatch(/The Transcripts page indexes a local Codex session's conversation as it does a Claude session's/)
     expect(body('codex')).toMatch(/read from that session's own Codex account folder, never another account's/)
-    expect(body('codex')).toMatch(/the Index logs switch in a Codex config's Session behaviour group turns it off for that config/)
+    expect(body('codex')).toMatch(/the Index transcripts switch in a Codex config's Session behaviour group turns it off for that config/)
     expect(body('codex')).toMatch(/A Codex session's GitHub Session Context reads its own conversation too/)
-    expect(body('pages')).toMatch(/Logs is a list of your Claude and Codex conversations, with one open beside it and full-text search/)
+    expect(body('pages')).toMatch(/Transcripts \(called Logs before 2\.1\.3\) is a list of your Claude and Codex conversations, with one open beside it and full-text search\. Its switch, Indexing \(called Logging before 2\.1\.3\), is in Settings, General, Transcripts\./)
     expect(body('privacy')).toMatch(/reads Claude's and Codex's own transcript files locally/)
   })
-  // 2.1.3-beta.40, lane LOGS40 PR 1: the Logs page lists conversations; what it says is what is built.
-  it('says the Logs page lists conversations five ways, with the outline, the search matches in the list and Delete', () => {
+  // 2.1.3-beta.40, lane LOGS40 PR 1: the Logs page (Transcripts since 2.1.3-beta.42) lists conversations; what it says is what is built.
+  it('says the Transcripts page lists conversations five ways, with the outline, the search matches in the list and Delete', () => {
     const pages = body('pages')
     expect(pages).toMatch(/five ways \(Recent, Projects, Machines, Accounts, Dates\)/)
     expect(pages).toMatch(/A conversation that was resumed into a new file is one conversation, and the copy is hidden/)
@@ -209,13 +209,13 @@ describe('app knowledge after P3.12', () => {
   })
   it('says the first start builds the conversations once, in the background, and the known limits of it', () => {
     const issues = body('known-issues')
-    expect(issues).toMatch(/Logs, right after the update \(from 2.1.3-beta.40\): the first start builds the list of conversations once, in the background/)
+    expect(issues).toMatch(/Transcripts, right after the update \(from 2.1.3-beta.40\): the first start builds the list of conversations once, in the background/)
     expect(issues).toMatch(/Nothing is lost and nothing is asked/)
     expect(issues).toMatch(/listed as a conversation of its own, not joined to the older one/)
     expect(issues).not.toMatch(/the timeline beside an older conversation can be empty/)
   })
-  it('says a conversation on another machine is not in Logs yet, as a known limit and not only in the pages entry', () => {
-    expect(body('known-issues')).toMatch(/A conversation on another machine is not in Logs yet\./)
+  it('says a conversation on another machine is not in Transcripts yet, as a known limit and not only in the pages entry', () => {
+    expect(body('known-issues')).toMatch(/A conversation on another machine is not in Transcripts yet\./)
     expect(body('pages')).toMatch(/another machine/)
   })
   // 2.1.3-beta.40 (issue 806, the release sweep): a gap that ships with a live workaround is a known issue.
@@ -633,11 +633,11 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(tip('tip.multi-account').variants.primary.body).toMatch(/moves between your Codex accounts the same way/)
   })
 
-  it('the guide cards: the Codex card, the Logs card and the cards that name both assistants', () => {
+  it('the guide cards: the Codex card, the Transcripts card and the cards that name both assistants', () => {
     const codex = stepText('codex-provider')
     expect(codex).not.toMatch(/gpt-5\.4|gpt-5 series|Six gpt-5 models/)
     expect(codex).not.toMatch(/does not index Codex conversations yet/)
-    expect(codex).toMatch(/the Logs page indexes Codex conversations as it does Claude/)
+    expect(codex).toMatch(/the Transcripts page indexes Codex conversations as it does Claude/)
     expect(codex).toMatch(/Switch Account/)
     expect(codex).toMatch(/Plan mode/)
     // The model list is read from the Codex that is
@@ -845,7 +845,7 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(guide).not.toMatch(/for Claude Code also Insights|Insights is unavailable/)
     expect(guide).not.toMatch(/for Claude Code also cloud agents and Insights/)
     // The guide wraps its lines, so a phrase is matched across a line break.
-    const known = guide.slice(guide.indexOf('## Known issues with Codex'), guide.indexOf('## Logs & transcript viewer')).replace(/\s+/g, ' ')
+    const known = guide.slice(guide.indexOf('## Known issues with Codex'), guide.indexOf('## Transcripts viewer')).replace(/\s+/g, ' ')
     for (const said of [/On the Auto preset, Codex refuses the app's own tools/, /CCC copies its three canvas skills into your own Codex skills folder/, /cannot pass on emoji/, /documentation folder cannot be rebuilt/]) expect(known).toMatch(said)
     expect(known).not.toMatch(/cloud agent/i)
     // 2.1.3-beta.35 (CXSB fix round, review MINOR): the old advice to choose
@@ -1330,7 +1330,7 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
 
   it('these known issues ship with their workarounds', () => {
     const k = body('known-issues')
-    expect(k).toMatch(/With session-log indexing turned off, a restored tab can come back to the resume picker instead of its own conversation\. Pick the conversation there, or run \/resume in the tab\./)
+    expect(k).toMatch(/With indexing turned off, a restored tab can come back to the resume picker instead of its own conversation\. Pick the conversation there, or run \/resume in the tab\./)
     // 2.1.3-beta.39: a partner through the session helper is waited for by its start, never by its prompt, so the banner with a box is no issue.
     expect(k).not.toMatch(/partner command buttons type nothing/)
     expect(k).toMatch(/After a crash, the app's Something went wrong page has no minimize, maximize or close buttons on Windows and Linux/)
@@ -5075,11 +5075,11 @@ describe('2.1.3-beta.40: the Feature Guide holds no word of the old SSH start', 
 describe('2.1.3-beta.40 (the release sweep): known issues with a workaround, and Keep for after a gap', () => {
   const issues = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n')
 
-  it('Logging after a start with it off, a Reconnect that starts anew, Files of a Codex conversation, a browser left after a close', () => {
+  it('Indexing after a start with it off, a Reconnect that starts anew, Files of a Codex conversation, a browser left after a close', () => {
     for (const [start, way] of [
-      ['Logging turned on after the app was started with it off does nothing until the app restarts', 'Workaround: restart the app after you turn Logging on.'],
+      ['Indexing turned on after the app was started with it off does nothing until the app restarts', 'Workaround: restart the app after you turn Indexing on.'],
       ['Reconnect on a tab on another machine whose session is no longer kept there', 'Workaround: after a Reconnect, read the last lines in the tab'],
-      ['Logs, a Codex conversation: Files reads 0', 'Workaround: press Tools to see what it ran'],
+      ['Transcripts, a Codex conversation: Files reads 0', 'Workaround: press Tools to see what it ran'],
       ['On Windows, a browser that Vision was still starting when the app closed', 'Workaround: start the app again'],
     ]) {
       const own = issues().filter((p) => p.startsWith(start))

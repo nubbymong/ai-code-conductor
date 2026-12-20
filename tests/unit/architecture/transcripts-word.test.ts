@@ -11,7 +11,7 @@
 //  - each JSX text, and each string or template that has a space in it or starts with a capital letter (a user-read
 //    string, not an id: `logs`, `logs-view` and `logging-off` are ids and stay), but not a line for the app's own log (a
 //    console call, or a string that starts with its [tag]) and not a class, a selector or an import;
-//  - README.md and docs/USER_GUIDE.md, line by line.
+//  - README.md, PRIVACY.md and docs/USER_GUIDE.md, line by line.
 // It fails on the words Logs, Log, Logging (any case; `log in` and `log out` are not the noun) unless the find is in
 // ALLOWED with its reason. A find is the word with 40 characters either side of it, so one long string (the app's
 // knowledge is one line of 430 KB) is judged word by word, and a failure prints 80 characters, never the line.
@@ -133,10 +133,11 @@ const SOURCE_FILES = [
   join(ROOT, 'src/main/hooks/bound-feed-payload.ts'),
   join(ROOT, 'src/main/ipc/logs2-actions.ts'),
 ].filter((f) => !f.endsWith(`${sep}changelog.ts`))
-const MARKDOWN_FILES = ['README.md', 'docs/USER_GUIDE.md']
+const MARKDOWN_FILES = ['README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']
 
 /** The app's own log, and history. file -> [the words around the find, why it keeps the word]. */
 const OWN = 'the app\'s own log or its data folder, not a conversation'
+const OLD_NAME = 'the old name once, beside the new, so the Feature Guide, the tips and Ask Conductor find the page by it'
 const HISTORY = 'a dated What\'s New line: history, as the changelog is'
 const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/components/CapturedRunModal.tsx': [['Stop showing this log', 'the output of a command the user ran, not a conversation']],
@@ -155,17 +156,20 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/onboarding/WhatsNewV2Step.tsx': [
     ['Compact and Logs work', HISTORY], ['Logs open at once', HISTORY], ['Logs by conversation', HISTORY], ['Logs lists your conversations', HISTORY],
   ],
-  'src/renderer/tips-library.ts': [['Tail a log file', 'a log file of the user\'s own, tailed in a shell'], ['the log tailer', 'a log tailer of the user\'s own, in a shell']],
-  'src/renderer/training-steps.ts': [['watch logs', 'a user\'s own logs, watched in a side shell']],
+  'src/renderer/tips-library.ts': [['Tail a log file', 'a log file of the user\'s own, tailed in a shell'], ['the log tailer', 'a log tailer of the user\'s own, in a shell'], ['called Logs before 2.1.3', OLD_NAME]],
+  'src/renderer/training-steps.ts': [['watch logs', 'a user\'s own logs, watched in a side shell'], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME]],
   'src/shared/app-knowledge.ts': [
     ['sign-in log', 'an assistant\'s own log file'], ['its session log', 'an assistant\'s own log file'],
+    ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME],
     ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['now logs the rule', 'the verb: the app writes it to its own log'],
     ['(sessions, logs and configuration', OWN], ['sessions and logs from before', OWN], ['(sessions, logs, CONFIG', OWN], ['sessions, logs and resources folders', OWN],
   ],
-  'docs/USER_GUIDE.md': [['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['sessions and logs from before', OWN], ['`logs`, `CONFIG`', OWN]],
+  'docs/USER_GUIDE.md': [['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['sessions and logs from before', OWN], ['`logs`, `CONFIG`', OWN], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME]],
+  'README.md': [['called Logs before 2.1.3', OLD_NAME]],
+  'PRIVACY.md': [['logs nothing from that file', 'the verb: the app writes nothing of it to its log'], ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['- application logs', 'the app\'s own log files'], ['writes it to disk or to a log', 'the app\'s own log: the sign-in secret is never written to it']],
 }
 /** The most entries ALLOWED may hold: a new entry raises it here, where a reviewer sees it. */
-const MAX_ALLOWED = 31
+const MAX_ALLOWED = 43
 
 function allFinds(): Find[] {
   const out: Find[] = []

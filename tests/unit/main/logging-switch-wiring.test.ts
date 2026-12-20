@@ -117,7 +117,7 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
     const flat = (s: string) => s.replace(/\s+/g, ' ')
     // The premise the texts follow: app knowledge says the two indexes are separate.
     expect(flat(knowledgeSource)).toMatch(/the Tokenomics cost index, which reads Claude and Codex transcripts locally, is separate and not affected by that switch/)
-    const tipAt = tipsSource.indexOf("title: 'Session Activity Logging'")
+    const tipAt = tipsSource.indexOf("title: 'Transcript indexing'")
     expect(tipAt).toBeGreaterThan(-1)
     const bodyAt = tipsSource.indexOf('body:', tipAt)
     const tipBody = tipsSource.slice(bodyAt, tipsSource.indexOf('\n', bodyAt))
@@ -125,7 +125,7 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
     expect(privacyAt).toBeGreaterThan(-1)
     const surfaces: Record<string, string> = {
       'log-index-text.ts': logIndexTextSource,
-      'the Session Activity Logging tip': tipBody,
+      'the Transcript indexing tip': tipBody,
       'PRIVACY.md (the index entry)': privacySource.slice(privacyAt).split(/\r?\n- /)[0],
     }
     // A sentence that names Tokenomics beside power/powered/used to power would

@@ -54,7 +54,7 @@ instance of it. You can run many sessions from the same config.
   ready. A close asks each session on this computer to exit and stops what still
   runs after 5 seconds.
 - **Pages open in one page tab** (from 2.1.3-beta.40). A page from the left rail
-  (Tokenomics, Logs, Memory, Settings and the others) opens in the page tab, at
+  (Tokenomics, Transcripts, Memory, Settings and the others) opens in the page tab, at
   the right end of the tab strip after your sessions, and the next page you open
   takes its place and closes the page it replaces (switching to a session tab
   keeps the page as it was). A page with a form half filled or a sign-in running
@@ -75,7 +75,7 @@ instance of it. You can run many sessions from the same config.
   opened it in keeps it and the first tab comes back on the resume list. A tab
   that would resume a conversation another tab's Claude Code is still running
   on starts a new conversation instead. CCC sees a `/resume` only while
-  session logging is on, which is the default; with it off, a saved tab list
+  indexing is on, which is the default; with it off, a saved tab list
   that already holds two tabs on one conversation is still put right at the
   start.
 - **The header bar** (below the tabs) shows the active session's name, working
@@ -731,7 +731,7 @@ e.g. `IM-8315 keychain fix`. The name:
 - is cleared when you **close** the session in CCC;
 - is **independent of the config** — renaming a session never renames its saved
   config;
-- shows up in the **logs/history** tab too, so past sessions stay identifiable.
+- shows up in the **Transcripts** tab too, so past sessions stay identifiable.
 
 **How to rename** (any of these):
 
@@ -1355,11 +1355,11 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   command Codex started in the background still runs. Close the tab: that ends
   the command too.
 
-## Logs & transcript viewer
+## Transcripts viewer
 
 Every local Claude and Codex session's conversation is indexed locally (never
 leaves your machine); a Codex session's is read from its own Codex account's
-folder. The **Logs** tab is a
+folder. The **Transcripts** tab (called Logs before 2.1.3) is a
 list of conversations with a chat-style transcript viewer and search beside it.
 A conversation that was resumed into a new file is one conversation, and the
 copy is hidden. A conversation is called by the name
@@ -1375,8 +1375,8 @@ it was resumed and a line for each new day; click a tick to jump to it. Search
 (press **/** to put the cursor in the field) shows its matches in the list, with
 the word marked; they stay until you clear the field. **More** on the page has
 **Export all** (one Markdown file for each conversation, in a folder you pick,
-never over a file already there), **Logging settings** (opens Settings, General,
-at the Logs group) and **Delete all**, and **More** on an open
+never over a file already there), **Transcripts settings** (opens Settings, General,
+at the Transcripts group) and **Delete all**, and **More** on an open
 conversation has **Rename** (the title becomes a field; an empty name puts the
 title back), **Open project folder** (on a Mac, one that may be a bundle is
 shown in Finder), **Open in Tokenomics** and **Delete**,
@@ -1393,7 +1393,7 @@ with its count; beside them are its
 prompts, replies, hours of work and runs, and its cost when Tokenomics has it.
 **Chat** and **Plain**, beside **More**, draw the messages as chat or as one
 line of text each (the time, who and the words); the line at the top stays
-where it was when you switch, and your choice is kept. A session's Logs pane
+where it was when you switch, and your choice is kept. A session's Transcripts pane
 opens the conversation of its tab, drawn the same way. A long conversation
 loads older and newer pages as you scroll, or when you press **Older** or
 **Newer**.
@@ -1413,22 +1413,22 @@ conversation as **Markdown** or **JSON** through the save dialog, or **Copy
 text** copies exactly what Plain shows; an export takes the place of a file
 only when it is whole, and the page keeps answering while an
 export runs. **Export all**, in the page's More, writes a Markdown file for
-each conversation into a new folder named Logs and the day, inside the folder
+each conversation into a new folder named Transcripts and the day, inside the folder
 you pick, says **Exporting** while it works, then how many it saved and how
 many failed. A word that says a press did not do what it said (**Failed**,
 **Gone**) is red and stays until your next press or until you dismiss it.
 
-Logs follows a running conversation live only while a Logs view is on screen,
-the Logs tab or a session's Logs pane. With none on screen the app reads a
+Transcripts follows a running conversation live only while a Transcripts view is on screen,
+the Transcripts tab or a session's Transcripts pane. With none on screen the app reads a
 running session's transcript about once a minute, and a view that opens catches
 up, so a conversation can trail by up to a minute until then. A session on
-another machine is not read: its Logs pane says the machine's name over
+another machine is not read: its Transcripts pane says the machine's name over
 **Not read**.
 
-**Logging** (Settings, General, in the Logs group after Sentinel, or one saved
+**Indexing** (called Logging before 2.1.3; Settings, General, in the Transcripts group after Sentinel, or one saved
 config's own setting) turns indexing off at once, for sessions already running
 too; turning it on applies to sessions started after, and after a start with
-Logging off it takes effect once you restart the app (until then the Logs page
+Indexing off it takes effect once you restart the app (until then the Transcripts page
 says *Could not load*). What a session writes
 while indexing is off is never indexed, and a conversation a session resumes
 carries on in the index where it left off, for Claude and Codex alike. The same
@@ -1439,14 +1439,14 @@ which gives the index's unused room back to the drive and says how much it
 freed, or says **Not enough room** with how much it needs, and **Delete all**,
 which removes everything from the index, after a dialog, but what a running
 session has written since its tab, or the app, last started: a live conversation
-that was resumed loses its earlier part from Logs.
+that was resumed loses its earlier part from Transcripts.
 A row is shown for the assistants you use.
-With **Logging** off the group keeps only Logging and Size, with Reclaim space and
-Delete all: the Logs page cannot be opened then. They work when Logging is on, or
-was turned off during the same run. After the app is started with Logging off there
+With **Indexing** off the group keeps only Indexing and Size, with Reclaim space and
+Delete all: the Transcripts page cannot be opened then. They work when Indexing is on, or
+was turned off during the same run. After the app is started with Indexing off there
 is no index to open, so Size is read from the stored index files, **Reclaim space**
 is not shown (nothing is open to compact), and Delete all removes those files
-without turning Logging on or restarting.
+without turning Indexing on or restarting.
 
 **Keep for** (same group) removes the conversations older than 1 year, 90 days
 or 30 days from the index; **Forever**, the default, removes none. Choosing a
@@ -1473,7 +1473,7 @@ the drive letter in upper case). For a folder typed in another mix of upper
 and lower case than it has on disk, with a lower-case drive letter, or by its
 short 8.3 name, CCC can look for the session's conversation in another folder
 than Claude Code writes it to, so a restored tab may not reopen its own
-conversation, and with the app's hooks and status line off the Logs page may
+conversation, and with the app's hooks and status line off the Transcripts page may
 not show it. The conversation itself stays in Claude Code's files.
 
 ### Codex usage
@@ -1559,7 +1559,7 @@ prompt** and **Copy output**.
 ## Best practices
 
 - **Name every long-lived session** (`F2`). It pays off in the tab strip, the
-  window picker, and the logs tab weeks later.
+  window picker, and the Transcripts tab weeks later.
 - **One config per project/role**, then spin up sessions as needed — don't create
   a new config for every run.
 - **Keep configs as stable templates.** Rename the *session* for per-window work;
