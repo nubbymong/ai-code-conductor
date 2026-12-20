@@ -381,6 +381,21 @@ describe('the key was pressed and no placeholder was seen: what the answer says 
     expect(datas(s.writes)).toEqual([ESC_V])
   })
 
+  // The recheck of fix round 2: for a press in the terminal (no sentence) the word was added only when the read gave no rows. Rows
+  // that came with no prompt on them (Codex's transcript view open at the end of the wait) were an unread prompt all the same.
+  it('a press in the terminal, rows read at the end of the wait but no prompt on them (the transcript view is open): the prompt could not be read, so the picture may already be at it', async () => {
+    const s = sim({ clipboard: null })
+    const deps = readAfterKey(s, () => [plain('  Transcript (ctrl + t to close)'), plain('  user: look at this'), plain('  assistant: I will')])
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(datas(s.writes)).toEqual([ESC_V])
+  })
+
+  it('the same screen with a sentence says the same, as before', async () => {
+    const s = sim({ clipboard: null })
+    const deps = readAfterKey(s, () => [plain('  Transcript (ctrl + t to close)'), plain('  user: look at this'), plain('  assistant: I will')])
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+  })
+
   it('the prompt read at the end of the wait, empty, with no picture in it: the session did not show it (no word added)', async () => {
     const s = sim({ clipboard: null })
     expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)).toEqual({ outcome: 'no-placeholder' })
