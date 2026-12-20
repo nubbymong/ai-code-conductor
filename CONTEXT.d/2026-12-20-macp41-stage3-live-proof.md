@@ -66,7 +66,7 @@ prevents; nothing here shows it. No Linux "Connect" instruction was drawn for WS
 
 ### What the runs found
 
-The live jobs found no fault in the product's picture path. One reading is open, on Windows Arm (below). Four faults in the checks and jobs, each read from a run and mended
+The live jobs found no fault in the product's picture path. One reading was open (Windows Arm, then Windows x64): isolated and mended in the fix round (below). Four faults in the checks and jobs, each read from a run and mended
 in new code: (1) Mac, the second account did not answer over ssh (50564673092); the job's sshd reads the runner's own authorized keys by
 an absolute path, which the account could not read, and with the runner's key folder opened to read it answered (50566763434);
 the cause is inferred, no log of the first refusal was kept; (2) Mac, Codex's npm launcher found no `node` in an ssh exec, so its version and sign-in are now read as the
@@ -75,7 +75,7 @@ tab, whose launch carries no picture request by design, so it never reached the 
 (50569425019); (4) the WSL job's env named the runner's temp folder, which a job env cannot (the dispatch was refused), and its
 stop step failed on an empty list of distributions.
 
-### One reading left open: Windows Arm, the Codex tab idle yet not ready
+### One reading first left open: Windows Arm, the Codex tab idle yet not ready (isolated on x64, mended)
 
 On the Windows Arm leg the check's wait for the Codex tab to be back at its composer, with no picture in it, timed out (180 s) in
 two of nine runs: 50569425019 (on 9556599c1, test 8, after test 7 had passed whole) and 50574675586 (on 5b59f6004, tests 7 and 8,
@@ -89,9 +89,19 @@ run has shown it. 270e26bdb makes the next red keep it: the reader's kind, the w
 last output, and the last thirty titles the stream set. Run 50581320129 then ran twelve more turns on one Codex tab on each
 Windows leg (a commit taken out again after): 9 of 9 on both, and the stream's titles on Arm ran from a spinner (also in a
 doubled form, such as two spinner glyphs, a bar and the folder's name) to the bare folder's name, three times, at the end of each
-turn. So more turns on one tab did not find it; the failed waits were the first minutes of a session. Not isolated. What it would
-mean if it is the title: a Codex tab on Windows Arm that reads busy while it rests, so the app would type nothing into it. That
-would be a fault of the title reading (2.1.3-beta.13, B2) on that system's console, not of the picture path.
+turn. So more turns on one tab did not find it; the failed waits were the first minutes of a session.
+
+Isolated by the fix round's own run, 50587885101 on 2ae56ca02, where the same wait timed out on Windows x64 (tests 7 and 8), with
+270e26bdb's readings: the reader said busy, the title was one spinner frame (a braille character, then " | " and the folder's name),
+the session had given no output for 366 s, and the stream's last titles ended on the reset to the bare folder's name (the turn's end)
+and then ONE MORE spinner frame, 81 characters on in the stream. The title reading (2.1.3-beta.13, B2) holds a spinner title as the busy sign, so the
+frame set after the reset held an idle session busy for good: a fault of the title reading on the Windows console, not of the picture path (seen
+with its titles on x64; on arm64 the same reading is the likeliest, whose titles were not recorded then). The mend: `codexTitleStanding` (src/shared/codex-screen.ts) gives the reader no title when it is a spinner
+frame and the session has been quiet for CODEX_TITLE_STALE_MS (15 s); main's door counts the quiet time from the run's last output.
+A turn that runs redraws its spinner every few hundred milliseconds, so it keeps its title. The live check's Codex tab waits by the
+same title. Not changed: the renderer's own readings (the close and Restart warnings read the same title in the renderer's own
+terminal and would still say "working" for such a session). Left to the beta: a turn that is silent for more than 15 s while Codex
+streams (not seen); a message sent then is queued by Codex.
 
 ### A unit test that passed only sometimes (not this lane's)
 
@@ -135,7 +145,9 @@ An independent reviewer read the stage and found seven things; each is its own c
 - What a Mac reader is told: the known issue, the changelog and the Feature Guide say only what was run: an Apple silicon Mac
   with macOS 26, two Claude Code tabs at once, a Claude Code tab and a Codex session at once, the cut link under Claude Code.
 - The Feature Guide's known issue no longer lists a Windows arm64 machine among those a whole paste ran on without saying that
-  twice in nine runs a Codex prompt that sat idle was not read as ready. The cause is still not found (open, below).
+  a Codex prompt that sat idle was not read as ready (twice there, once on x64); it says what was found and what the app does now.
+- The Windows reading itself: isolated by run 50587885101 and mended (above), a red test first (the pure rule on the recorded stream,
+  the held run's door with the clock moved, and a pin that the live check's Codex tab reads the same title).
 - E20 reads every line the paste module logged since the paste, and fails when there is none (it passed on nothing before).
 - The probe job's test is named for what it counts (three direct downloads) and a second check says the set-up script installs
   openssh-server and no other package; one more package added for one run made it fail.
@@ -144,11 +156,9 @@ An independent reviewer read the stage and found seven things; each is its own c
 
 ### Open
 
-- The Windows Arm reading above is not isolated, and needs a maintainer's ruling: hold the first release
-  until a soak (a fresh Codex session, a new CODEX_HOME, for each round, with the kind and titles 270e26bdb keeps) names the
-  cause and the title reading is mended with a red test, or ship with the known issue as it reads now and an issue for it.
-  No workaround has been tried on that leg: the hint under "Not pasted: session busy" (press the paste key) is the product's
-  own and was not tried there.
+- The Windows title reading is mended in code and unit tests; the live proof is the run on the branch's tip (both Windows legs
+  and the Mac and Linux legs, one run). A hint for a session that still reads busy (press the paste key) is the product's own and
+  was not tried on a Windows leg.
 - The threat model's rows for the app side are not updated yet (stage 2 left it). The helper crate says 0.4.0 where the docs
   say 0.5.0.
 - Stages 4 to 7 (Windows and Linux behind `picture`, the setup guidance #814) are not started.
