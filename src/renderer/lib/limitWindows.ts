@@ -1,0 +1,48 @@
+// The windows a session shows, with the time each was read (PARI42 PR 2). The
+// strip and the footer draw each through WindowMeter (windowShown decides).
+import { windowShown, type LimitWindow } from '../../shared/usage-labels'
+
+type MeterWindow = LimitWindow
+
+/** How often a strip or footer that shows a limit with a time draws again, so
+ *  the age on it moves: once a minute (hooks/useRenderEvery.ts). */
+export const LIMIT_AGE_TICK_MS = 60_000
+
+/** What a session knows of when its last status came (sessionStore Session). */
+export interface SessionWindowTime {
+  usageReadAt?: number
+  usageTimeUnknown?: boolean
+}
+
+/** A window with the time its session's last status came where it has none
+ *  of its own (nor a mark that its time is not known). The same object when
+ *  nothing is added, so a bar that did not change skips its render. */
+export function timedWindow<T extends MeterWindow>(w: T, s: SessionWindowTime | null | undefined): T {
+  if (!s || typeof w.readingAt === 'number' || w.timeUnknown === true) return w
+  if (s.usageTimeUnknown === true) return { ...w, timeUnknown: true }
+  return typeof s.usageReadAt === 'number' ? { ...w, readingAt: s.usageReadAt } : w
+}
+
+/** The 5-hour or weekly window of a session's own fields (the strip's
+ *  own-figures branch), timed as the session's status was; null when the
+ *  session has no such window. */
+export function ownWindow(s: (SessionWindowTime & { rateLimitCurrent?: number; rateLimitCurrentResets?: string; rateLimitWeekly?: number; rateLimitWeeklyResets?: string }) | null | undefined, which: 'current' | 'weekly'): MeterWindow | null {
+  if (!s) return null
+  const percent = which === 'current' ? s.rateLimitCurrent : s.rateLimitWeekly
+  if (typeof percent !== 'number') return null
+  const resetsAt = (which === 'current' ? s.rateLimitCurrentResets : s.rateLimitWeeklyResets) ?? ''
+  return timedWindow({ percent, resetsAt }, s)
+}
+
+/** The tick a strip or footer needs for the windows it shows at `now`: once a
+ *  minute while any of them has a time that moves (a figure with its age, or
+ *  one still read recently), else none: a window past its reset, one whose
+ *  time is not known and the waiting look need no clock (a reset has its own
+ *  timer, hooks/useRenderAtNextReset.ts). */
+export function limitAgeTick(windows: ReadonlyArray<LimitWindow>, now: number): number | null {
+  for (const w of windows) {
+    const kind = windowShown(w, now).kind
+    if (kind === 'current' || kind === 'aged') return LIMIT_AGE_TICK_MS
+  }
+  return null
+}

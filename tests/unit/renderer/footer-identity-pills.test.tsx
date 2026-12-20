@@ -475,7 +475,9 @@ describe('MultiAccountStatusline, one pill per identity (usage track MP5)', () =
     const still = dee.querySelector('[data-testid="rate-limit-no-reading"]') as HTMLElement
     expect(still).not.toBeNull()
     expect(still.querySelector('.statusline-pending-track')).toBeNull()
-    expect(still.title).toMatch(/no reading since/)
+    // PARI42 PR 2: it says Not read, with no bar and no percent.
+    expect(still.title).toMatch(/Not read, reset /)
+    expect(still.textContent).toMatch(/Not read$/)
     expect(Array.from(dee.querySelectorAll('[role="progressbar"][aria-valuenow]')).map((b) => b.getAttribute('aria-valuenow'))).toEqual(['40'])
   })
 
@@ -583,11 +585,11 @@ describe('MultiAccountStatusline, one pill per identity (usage track MP5)', () =
   })
 
   // MP5 review S3: a dot's title in the drawn form, no dash.
-  it('a no-reading dot\'s title reads "5h reset <time>, no reading since"', () => {
+  it('a no-reading dot\'s title reads "5h Not read, reset <time>"', () => {
     settings({ footerAccountDisplay: 'dots' })
     const past = new Date(Date.now() - 60_000).toISOString()
     show([codex({ providerAccountId: 'cx-3', usageBuckets: [bucket('5h', 10, { key: 'codex/300:', resetsAt: past })] }), claude('b@x.com', { rateLimitCurrent: 1 })])
-    expect((pillOf('Dee').querySelector('[data-testid="account-usage-dot-no-reading"]') as HTMLElement).title).toBe(`5h reset ${formatResetTime(past)}, no reading since`)
+    expect((pillOf('Dee').querySelector('[data-testid="account-usage-dot-no-reading"]') as HTMLElement).title).toBe(`5h Not read, reset ${formatResetTime(past)}`)
   })
 
   it('two Codex accounts on one identity: one Codex group in the pill, its meters the worst case, its tooltip the method behind it', () => {

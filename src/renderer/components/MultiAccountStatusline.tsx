@@ -10,7 +10,7 @@ import {
   canonicaliseEmail,
 } from '../../shared/account-chip-color'
 import { resolveIdentityColor, type IdentityColorKey } from '../../shared/identity-colors'
-import { RateLimitBar, RateLimitBarPending, RateLimitBarNoReading, RateLimitNotReported } from './terminal/RateLimitBar'
+import { RateLimitBarPending, RateLimitNotReported, WindowMeter } from './terminal/RateLimitBar'
 import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
 import type { AccountProfile } from '../../shared/account-types'
 import type { UsageBucket } from '../../shared/usage-types'
@@ -24,6 +24,9 @@ import { usesCodex } from '../onboarding/provider-choice'
 import { PROVIDER_NAMES } from '../provider-names'
 import { sessionProviderAccount } from '../utils/accountChip'
 import { useRenderAtNextReset } from '../hooks/useRenderAtNextReset'
+import { useRenderEvery } from '../hooks/useRenderEvery'
+import { limitAgeTick, timedWindow } from '../lib/limitWindows'
+import { windowShown } from '../../shared/usage-labels'
 import { ProviderMark } from './sidebar/Badges'
 import { NoReadingDot, PendingDot, RAG_WORD, UsageDot, ragFor, type RagState } from './usage-dots'
 
@@ -50,13 +53,15 @@ export interface LiveAccount {
  * rateLimitCurrent/Weekly fields so pre-usageBuckets sessions still show 5h/Weekly.
  */
 function sessionUsageBuckets(s: Session): UsageBucket[] {
-  if (s.usageBuckets && s.usageBuckets.length > 0) return s.usageBuckets
+  // Each window carries the time of its session's last status where it has
+  // none of its own (PARI42 PR 2), so the footer says how old a limit is.
+  if (s.usageBuckets && s.usageBuckets.length > 0) return s.usageBuckets.map((b) => timedWindow(b, s))
   const out: UsageBucket[] = []
   if (typeof s.rateLimitCurrent === 'number') {
-    out.push({ key: '5h', label: '5h', group: 'session', percent: s.rateLimitCurrent, resetsAt: s.rateLimitCurrentResets ?? '', severity: 'normal' })
+    out.push(timedWindow({ key: '5h', label: '5h', group: 'session', percent: s.rateLimitCurrent, resetsAt: s.rateLimitCurrentResets ?? '', severity: 'normal' } as UsageBucket, s))
   }
   if (typeof s.rateLimitWeekly === 'number') {
-    out.push({ key: 'weekly', label: 'Weekly', group: 'weekly', percent: s.rateLimitWeekly, resetsAt: s.rateLimitWeeklyResets ?? '', severity: 'normal' })
+    out.push(timedWindow({ key: 'weekly', label: 'Weekly', group: 'weekly', percent: s.rateLimitWeekly, resetsAt: s.rateLimitWeeklyResets ?? '', severity: 'normal' } as UsageBucket, s))
   }
   return out
 }
@@ -642,14 +647,14 @@ function providerNameOf(providerId: ProviderId, snapshot: AccountsSnapshot | nul
   return providerView(snapshot, providerId)?.displayName ?? PROVIDER_NAMES[providerId]
 }
 
-/** A reset time as the pill tooltips say it ("5h -- reset 3:10 pm, no reading since"). */
+/** A reset time as the pill tooltips say it ("5h -- Not read, reset 3:10 pm"). */
 function pastLine(b: UsageBucket): string {
-  return `${b.label} ${DASH} reset ${formatResetTime(b.resetsAt)}, no reading since`
+  return `${b.label} ${DASH} Not read, reset ${formatResetTime(b.resetsAt)}`
 }
 
-/** The same for a dot's own title, as drawn ("5h reset 3:10 pm, no reading since"). */
+/** The same for a dot's own title, as drawn ("5h Not read, reset 3:10 pm"). */
 function pastDotLine(b: UsageBucket): string {
-  return `${b.label} reset ${formatResetTime(b.resetsAt)}, no reading since`
+  return `${b.label} Not read, reset ${formatResetTime(b.resetsAt)}`
 }
 
 function tooltip(
@@ -852,11 +857,7 @@ function groupContent(
       </>
     )
   }
-  const meters = shown.map((b) =>
-    past(b)
-      ? <RateLimitBarNoReading key={b.key} label={b.label} resetsAt={b.resetsAt} compact={compact} />
-      : <RateLimitBar key={b.key} label={b.label} pct={b.percent} resets={b.resetsAt || undefined} compact={compact} />,
-  )
+  const meters = shown.map((b) => <WindowMeter key={b.key} label={b.label} bucket={b} now={opts.now} compact={compact} />)
   // The credits after the meters, where the strip has them (in dots mode
   // they are in the pill's tooltip: the dots carry no text).
   return credits ? <>{meters}{credits}</> : meters
@@ -1181,6 +1182,13 @@ export default function MultiAccountStatusline() {
     return out
   }, [sessions])
   useRenderAtNextReset(resets)
+  // PARI42 PR 2: the age on a limit moves while nothing else changes: the
+  // footer draws again once a minute while it shows a meter whose time moves
+  // (never for dots, which carry no age), and starts no timer with none.
+  const meterWindows = minimal ? [] : identities.flatMap((i) => i.groups.flatMap((g) => shownBuckets(g, hidden)))
+  useRenderEvery(limitAgeTick(meterWindows, now))
+  // An age on a meter changes its width, as a window past its reset does.
+  const ageSignature = meterWindows.map((b) => { const w = windowShown(b, now); return w.kind === 'aged' ? w.age : '' }).join(',')
 
   // What a pill SHOWS decides its width: the denylist, minimal mode, the
   // pending placeholder and a window past its reset all change it without
@@ -1188,7 +1196,7 @@ export default function MultiAccountStatusline() {
   const pastSignature = identities.map((i) => i.groups.map((g) => g.buckets.filter((b) => bucketPastReset(b, now)).length).join('.')).join(',')
   // The credits and a report with no window change it too (CXF38 part 2).
   const reportSignature = identities.map((i) => i.groups.map((g) => `${g.reported ? 'r' : ''}${g.credits ?? ''}`).join('.')).join(',')
-  const contentSignature = `${hidden.join(',')}|${minimal ? 'dots' : 'meters'}|${statusLineEnabled ? 'p' : '-'}|${pastSignature}|${reportSignature}`
+  const contentSignature = `${hidden.join(',')}|${minimal ? 'dots' : 'meters'}|${statusLineEnabled ? 'p' : '-'}|${pastSignature}|${reportSignature}|${ageSignature}`
   const { layout, rootRef, pillRef } = useMeasuredFooterRows(identities, contentSignature)
   const { rows, overflow } = layout
 

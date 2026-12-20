@@ -506,6 +506,14 @@ export interface StatuslineData {
    *  returns limits[]; the strip renders one bar per bucket (minus the user's
    *  hidden set). Legacy rateLimit* fields stay for older CLIs + the footer. */
   usageBuckets?: import('./usage-types').UsageBucket[]
+  /** Main's mark on a status of a tab through the session helper: the
+   *  windows it carries (rateLimitCurrent, rateLimitWeekly) are a status the
+   *  machine kept and sent again (the first after an attach, or after a link
+   *  that came back), so when they were read is not known. The strip draws
+   *  them muted with no age and nothing files them (session-signals/
+   *  helper-status.ts). Main's own: dropped from every payload a host or a
+   *  file sends (status-post.ts). */
+  windowsTimeUnknown?: boolean
   /** When the allowance in `usageBuckets` was reported, epoch ms: the time of
    *  the event that carried it (Codex: the rollout's token_count), so a figure
    *  from an idle session can be told apart from a fresh one. */

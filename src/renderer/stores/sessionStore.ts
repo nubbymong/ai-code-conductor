@@ -136,6 +136,16 @@ export interface Session {
   }
   /** Dynamic usage buckets from the statusline bridge (limits[] discovery). */
   usageBuckets?: import('../../shared/usage-types').UsageBucket[]
+  /** When the last status that carried this session's own windows came
+   *  (epoch ms, this computer's clock): the time of a window that has none
+   *  of its own, so the strip and the footer say how old a limit is
+   *  (usage-labels.ts windowShown; PARI42 PR 2). Runtime only; a Restart
+   *  clears it. */
+  usageReadAt?: number
+  /** The windows of the last such status are of a time not known (the status
+   *  a machine kept, StatuslineData.windowsTimeUnknown): drawn muted with no
+   *  age. Runtime only; a Restart clears it. */
+  usageTimeUnknown?: boolean
   /** Nothing will report this session's allowance (D3; Codex: no rollout was
    *  claimed): the footer says so instead of a placeholder. */
   usageUnavailable?: 'no-reading'
@@ -639,6 +649,8 @@ export const NEW_RUN_CLEARED = {
   // (which routes through this same remount) until a later tick overwrote
   // it. Clear them like the rateLimit* siblings.
   usageBuckets: undefined,
+  usageReadAt: undefined,
+  usageTimeUnknown: undefined,
   usageUnavailable: undefined,
   // CXF38 part 2 (2.1.3-beta.38): the last run's report and its credits.
   allowanceReported: undefined,

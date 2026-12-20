@@ -122,6 +122,9 @@ export function usedNow(bucket: Pick<UsageBucket, 'percent' | 'resetsAt'>, now: 
  *  own reader keeps an answer for (PARI42, scope section 4). */
 export const WINDOW_FRESH_MS = 10 * 60_000
 
+/** The fields of a window that decide what it shows (windowShown). */
+export type LimitWindow = Pick<UsageBucket, 'percent' | 'resetsAt' | 'readingAt' | 'timeUnknown'>
+
 /** What one limit window shows, decided here and nowhere else (PARI42 PR 2):
  *  the strip, the footer and the Accounts page draw it.
  *  - `current`: the figure alone (read under WINDOW_FRESH_MS ago; a time in
@@ -155,10 +158,7 @@ export function ageOld(ms: number): string {
  * decides first: a figure of the window before is not this window's. Pure:
  * no clock but `now`.
  */
-export function windowShown(
-  window: Pick<UsageBucket, 'percent' | 'resetsAt' | 'readingAt' | 'timeUnknown'> | null | undefined,
-  now: number,
-): WindowShown {
+export function windowShown(window: LimitWindow | null | undefined, now: number): WindowShown {
   if (!window || typeof window.percent !== 'number' || !Number.isFinite(window.percent)) return { kind: 'waiting' }
   const readAt = typeof window.readingAt === 'number' && Number.isFinite(window.readingAt) && window.timeUnknown !== true ? window.readingAt : null
   if (bucketPastReset(window, now)) return { kind: 'not-read', readAt, resetsAt: window.resetsAt }

@@ -312,11 +312,11 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
     host.style.cssText = `position:fixed;left:0;bottom:0;width:${stripWidth}px;z-index:99999;`
     const weekly = (label: string) => (label === 'Weekly' ? ' data-probe-weekly' : '')
     const weeklyPct = (label: string) => (label === 'Weekly' ? ' data-probe-weekly-pct' : '')
-    // RateLimitBarPending's markup.
+    // RateLimitBarPending's markup (PARI42 PR 2: it has no figure text, so the
+    // weekly one's right edge is its bar's).
     const waiting = (label: string) =>
       `<span class="flex items-center gap-1.5"${weekly(label)}><span class="text-subtext0 opacity-60">${label}:</span>` +
-      `<span class="inline-block bg-surface1 rounded-sm" style="width:64px;height:6px"></span>` +
-      `<span class="text-subtext0 tabular-nums opacity-60"${weeklyPct(label)}>--%</span></span>`
+      `<span class="inline-block bg-surface1 rounded-sm" style="width:64px;height:6px"${weeklyPct(label)}></span></span>`
     // RateLimitBar's markup with a reading and its reset time, before fix round 10 and now.
     const live = (label: string, pct: string, at: string) =>
       c.bar === 'old'

@@ -133,7 +133,8 @@ export function sanitiseStatusPayload(v: unknown): StatuslineData | null {
     if (key === 'sessionId') continue
     // A helper tab's not-shown reasons are main's own (setHelperAccount),
     // never a payload's: whatever a host or a file says of them is dropped.
-    if (key === 'remoteAccountNotShown' || key === 'remoteUsageNotShown') continue
+    // Nor is the mark that a status's windows are of a time not known.
+    if (key === 'remoteAccountNotShown' || key === 'remoteUsageNotShown' || key === 'windowsTimeUnknown') continue
     // The remote account label. A hostile remote controls this field, and the
     // renderer prefers it where more than one source gives one: it is run
     // through the one display validator, and anything that fails is DROPPED.

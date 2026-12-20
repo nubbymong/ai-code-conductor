@@ -56,6 +56,19 @@ export function useStatuslineSubscription(sessionId: string) {
       // Dynamic usage buckets (limits[] discovery). Copy even when empty so a
       // bucket that disappeared upstream clears from the strip.
       if (data.usageBuckets) updates.usageBuckets = data.usageBuckets
+      // The time this status came (PARI42 PR 2), for each window that has no
+      // time of its own: the strip and the footer say how old a limit is. Only
+      // a status that carries the session's own windows, or windows with no
+      // time, is a reading of something (an account's fields alone are not,
+      // and buckets main gave a time or a mark carry their own). Windows main
+      // marks as of a time not known are not stamped.
+      const timed = (b: { readingAt?: unknown; timeUnknown?: unknown }) => typeof b.readingAt === 'number' || b.timeUnknown === true
+      const ownWindows = data.rateLimitCurrent != null || data.rateLimitWeekly != null
+      const untimedBuckets = Array.isArray(data.usageBuckets) && data.usageBuckets.some((b: { readingAt?: unknown; timeUnknown?: unknown }) => !!b && typeof b === 'object' && !timed(b))
+      if (ownWindows || untimedBuckets) {
+        if (data.windowsTimeUnknown === true) { updates.usageReadAt = undefined; updates.usageTimeUnknown = true }
+        else { updates.usageReadAt = Date.now(); updates.usageTimeUnknown = undefined }
+      }
       // Usage track MP5: that nothing will report the allowance (D3), for the
       // multi-account footer and the strip. The mark is sent once, and a
       // reading can still arrive after it (the CLI's own
