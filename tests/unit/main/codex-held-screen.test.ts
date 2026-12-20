@@ -575,6 +575,8 @@ describe('7. a turn that really runs is never read as idle', () => {
   })
 
   it('a read that fails in between is no title and does not make the next read of the same title count as new', async () => {
+    // The behaviour, not one guard: every reader returns before it asks for the title when the settle gave no screen, so the guard
+    // beside title() in session-screen.ts is the second line and this test does not reach it alone.
     const clock = skewClock()
     try {
       const holder = new Terminal({ cols: 100, rows: 30, allowProposedApi: true })

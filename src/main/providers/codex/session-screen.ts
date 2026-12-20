@@ -447,7 +447,9 @@ function screenReader(run: RunScreen, live: () => boolean): ScreenReader {
       return source.kind === 'holder' && shot ? shot.lines : null
     },
     // A spinner title is a turn running only while the session keeps setting its title: one left standing after the turn is no busy sign.
-    // A read that gave no screen is no reading of the title either (it must not look like a title that changed).
+    // A read that gave no screen is no reading of the title either (it must not look like a title that changed): the clock is not
+    // asked then. (Every reader returns before it asks for the title when its settle gave no screen, so this guard is the second line;
+    // tests/unit/main/codex-held-screen.test.ts keeps the behaviour.)
     title: () => {
       if (!live()) return null
       const source = run.source
@@ -655,6 +657,8 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
 
   // 3. Codex's placeholder for the picture.
   let placeholder: string | null = null
+  // A press in the terminal: whether the last look found no composer to read (its draft is none).
+  let noDraft = false
   for (;;) {
     await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
     if (!deps.live()) return { outcome: 'session-gone' }
@@ -666,12 +670,14 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     } else {
       let draft: string | null = null
       try { draft = codexComposerDraft(shot.lines, models) } catch { draft = null }
+      noDraft = draft === null
       if (draftPlaceholders(draft) > before) return { outcome: 'placeholder' }
     }
     if (deps.now() >= keyAt + Math.max(0, opts.placeholderWaitMs)) {
-      // The prompt was not read to the end of the wait when the last look gave no rows or, with a sentence, no ready composer
-      // (a turn running over it, text in it): the placeholder may be there all the same, so the hint must not say it was not shown.
-      const unread = shot.lines === null || (sentence !== null && state(shot) !== 'ready')
+      // The prompt was not read to the end of the wait when the last look gave no rows or no composer to read (with a sentence:
+      // no ready one, a turn running over it or text in it; without: none at all, as when Codex's transcript view is open): the
+      // placeholder may be there all the same, so the hint must not say it was not shown.
+      const unread = shot.lines === null || (sentence !== null ? state(shot) !== 'ready' : noDraft)
       return unread ? { outcome: 'no-placeholder', why: MAY_BE_SENT_WHY } : { outcome: 'no-placeholder' }
     }
   }
