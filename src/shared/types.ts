@@ -506,13 +506,14 @@ export interface StatuslineData {
    *  returns limits[]; the strip renders one bar per bucket (minus the user's
    *  hidden set). Legacy rateLimit* fields stay for older CLIs + the footer. */
   usageBuckets?: import('./usage-types').UsageBucket[]
-  /** Main's mark on a status of a tab through the session helper: the
-   *  windows it carries (rateLimitCurrent, rateLimitWeekly) are a status the
-   *  machine kept and sent again (the first after an attach, or after a link
-   *  that came back), so when they were read is not known. The strip draws
-   *  them muted with no age and nothing files them (session-signals/
-   *  helper-status.ts). Main's own: dropped from every payload a host or a
-   *  file sends (status-post.ts). */
+  /** Main's mark on a status whose own windows (rateLimitCurrent,
+   *  rateLimitWeekly) were read at a time that is not known: a status of a
+   *  tab through the session helper that the machine kept and sent again
+   *  (the first after an attach, or after a link that came back), or a
+   *  default limit that carries no time. The strip draws them muted with no
+   *  age (usage-labels.ts withWindowTime) and, for a tab through the helper,
+   *  nothing files them (session-signals/helper-status.ts). Main's own:
+   *  dropped from every payload a host or a file sends (status-post.ts). */
   windowsTimeUnknown?: boolean
   /** When the extra usage in `rateLimitExtra` was read (epoch ms, this
    *  computer's clock), where it is not as current as the status that carries
@@ -520,9 +521,12 @@ export interface StatuslineData {
    *  from, or of the status a local tab's last read came with. Main's own:
    *  dropped from every payload a host or a file sends (status-post.ts). */
   rateLimitExtraAt?: number
-  /** When the allowance in `usageBuckets` was reported, epoch ms: the time of
-   *  the event that carried it (Codex: the rollout's token_count), so a figure
-   *  from an idle session can be told apart from a fresh one. */
+  /** When the status's own windows (rateLimitCurrent, rateLimitWeekly) were
+   *  reported, epoch ms: the time of the event that carried them (Codex: the
+   *  rollout's token_count of the default limit they come from), so a figure
+   *  from an idle session can be told apart from a fresh one. It is the
+   *  last resort for a window with no time of its own (usage-labels.ts
+   *  withWindowTime): every bucket a builder makes carries its own. */
   rateLimitsAt?: number
   /** Sent once when nothing will report this session's allowance: 'no-reading'
    *  (Codex: no rollout was claimed within 30 s). D3 of the usage UX. */

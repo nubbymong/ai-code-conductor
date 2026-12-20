@@ -13,6 +13,7 @@ import { isBackgroundContext } from '../background-context'
 import { logWarn } from '../debug-logger'
 import { EXTRA_USAGE_OFF, helperFrameBuckets } from '../usage/remote-tab-usage'
 import { windowsAgainstHeld, windowsDrawn } from '../usage/reset-agreement'
+import { withWindowTime } from '../../shared/usage-labels'
 import type { RateLimitExtra, StatuslineData } from '../../shared/types'
 import type { UsageBucket } from '../../shared/usage-types'
 
@@ -73,7 +74,8 @@ function withKeptRead(data: StatuslineData, now: number): StatuslineData {
   }
   const kept = localReads.get(id)
   if (!kept || helperFrameBuckets(data).length === 0) return data
-  const timed = kept.buckets.map((b) => (typeof b.readingAt === 'number' || b.timeUnknown === true ? b : { ...b, readingAt: kept.at }))
+  // Each window of the read keeps the time of its own, else the time of the status that carried the read (usage-labels.ts withWindowTime).
+  const timed = kept.buckets.map((b) => withWindowTime(b, kept.at))
   // Its extra usage comes back with it and the time of that read, unless this status has its own.
   const extra = data.rateLimitExtra === undefined && kept.extra ? { rateLimitExtra: kept.extra, rateLimitExtraAt: kept.at } : {}
   return { ...data, usageBuckets: timed as StatuslineData['usageBuckets'], ...extra }

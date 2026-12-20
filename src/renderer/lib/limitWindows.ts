@@ -1,6 +1,6 @@
 // The windows a session shows, with the time each was read (PARI42 PR 2). The
 // strip and the footer draw each through WindowMeter (windowShown decides).
-import { windowShown, type LimitWindow } from '../../shared/usage-labels'
+import { windowShown, withWindowTime, type LimitWindow } from '../../shared/usage-labels'
 
 type MeterWindow = LimitWindow
 
@@ -8,19 +8,22 @@ type MeterWindow = LimitWindow
  *  the age on it moves: once a minute (hooks/useRenderEvery.ts). */
 export const LIMIT_AGE_TICK_MS = 60_000
 
-/** What a session knows of when its last status came (sessionStore Session). */
+/** What a session knows of when its own 5-hour and weekly figures were read
+ *  (sessionStore Session): the status that carried them. */
 export interface SessionWindowTime {
   usageReadAt?: number
   usageTimeUnknown?: boolean
 }
 
-/** A window with the time its session's last status came where it has none
- *  of its own (nor a mark that its time is not known). The same object when
- *  nothing is added, so a bar that did not change skips its render. */
+/** A window with the time its session's own figures were read where it has
+ *  none of its own (nor a mark that its time is not known), by the one rule
+ *  (usage-labels.ts withWindowTime): the session's own two figures, and a
+ *  window stored with no time. The windows the subscription stores carry
+ *  theirs. The same object when it has its own time, so a bar that did not
+ *  change skips its render. */
 export function timedWindow<T extends MeterWindow>(w: T, s: SessionWindowTime | null | undefined): T {
-  if (!s || typeof w.readingAt === 'number' || w.timeUnknown === true) return w
-  if (s.usageTimeUnknown === true) return { ...w, timeUnknown: true }
-  return typeof s.usageReadAt === 'number' ? { ...w, readingAt: s.usageReadAt } : w
+  if (!s) return w
+  return withWindowTime(w, s.usageTimeUnknown === true ? undefined : s.usageReadAt)
 }
 
 /** The 5-hour or weekly window of a session's own fields (the strip's

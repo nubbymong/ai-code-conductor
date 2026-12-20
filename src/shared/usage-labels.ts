@@ -127,6 +127,27 @@ export function readingTimeOf(b: Pick<UsageBucket, 'readingAt' | 'timeUnknown'>,
   return typeof b.readingAt === 'number' && Number.isFinite(b.readingAt) ? b.readingAt : NaN
 }
 
+/**
+ * THE RULE OF A WINDOW'S TIME, stated here and read by every place that puts a
+ * time on a window (PARI42 PR 2; the third fault of one kind, a figure drawn
+ * with a time that is not its own, closed as a class):
+ *
+ *  1. a window on screen carries the time at which THAT window's figure was
+ *     read: its own `readingAt`, or its own mark `timeUnknown`;
+ *  2. a time that belongs to the whole status (or reading) it came with, `at`,
+ *     is used only for a window that has none of its own;
+ *  3. with no such time either, the window is marked as of a time not known:
+ *     it says so, and never borrows another window's or the status's clock.
+ *
+ * The same object comes back when the window has its own time, so a bar that
+ * did not change skips its render. Asked by field, never by provider.
+ */
+export function withWindowTime<T extends Pick<UsageBucket, 'readingAt' | 'timeUnknown'>>(window: T, at: number | null | undefined): T {
+  if (typeof window.readingAt === 'number' || window.timeUnknown === true) return window
+  if (typeof at === 'number' && Number.isFinite(at)) return { ...window, readingAt: at }
+  return { ...window, timeUnknown: true }
+}
+
 /** How long a figure is "the figure alone": read less than this ago it says
  *  nothing of its age. Ten minutes, twice the five the local status line's
  *  own reader keeps an answer for (PARI42, scope section 4). */

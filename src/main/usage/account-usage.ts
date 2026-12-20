@@ -55,7 +55,7 @@ import { USAGE_HOST, usageHostPauses } from './usage-rate-limit'
 import { UsageChecker, IDLE_CHECK_INTERVAL_MS, type CheckOutcome, type CheckSchedule } from './usage-checker'
 import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo, type UsageRefreshOutcome, type UsageRefreshRequest, type UsageRefreshResult } from '../../shared/usage-types'
 import type { ProviderAccountUsageView } from '../../shared/providers'
-import { noReadingSinceReset } from '../../shared/usage-labels'
+import { noReadingSinceReset, withWindowTime } from '../../shared/usage-labels'
 import { judgedBucket } from '../../shared/sentinel-account-pick'
 import { isValidProfileId } from '../../shared/profile-id'
 import { isOpaqueId } from '../../shared/providers/ids'
@@ -191,7 +191,7 @@ export function mergeReadings(newer: UsageSnapshot, older: UsageSnapshot | undef
   const keys = new Set(newer.buckets.map((b) => b.key))
   const kept = older.buckets
     .filter((b) => !keys.has(b.key))
-    .map((b) => ({ ...b, readingAt: b.readingAt ?? older.fetchedAt }))
+    .map((b) => withWindowTime(b, older.fetchedAt))
   const out: UsageSnapshot = { buckets: kept.length > 0 ? [...newer.buckets, ...kept] : newer.buckets, fetchedAt: newer.fetchedAt }
   if (newer.credits) {
     out.credits = newer.credits
@@ -650,11 +650,11 @@ function openSessionFigure(profileId: string): LiveUsageEntry | undefined {
       if (keys.has(b.key)) continue
       keys.add(b.key)
       // The window keeps its own time, else the time of the reading it came
-      // from (PARI42 D2): without it the window would pose as read when the
-      // newest session's figure was. Set only when older than that figure,
-      // as readingAt means (usage-types.ts).
-      const at = b.readingAt ?? r.fetchedAt
-      more.push(at < best.fetchedAt ? { ...b, readingAt: at } : b)
+      // from (PARI42 D2, usage-labels.ts withWindowTime): without it the
+      // window would pose as read when the newest session's figure was. Said
+      // only when older than that figure.
+      const timed = withWindowTime(b, r.fetchedAt)
+      more.push(typeof timed.readingAt === 'number' && timed.readingAt < best.fetchedAt ? timed : b)
     }
   }
   return more.length === 0 ? best : { buckets: [...best.buckets, ...more], fetchedAt: best.fetchedAt }

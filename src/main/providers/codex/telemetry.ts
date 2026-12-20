@@ -577,9 +577,12 @@ export function mapTokenCountToStatusline(
 /**
  * Put a session's allowance on a status line update (usage track MP2), from
  * the validated reading only: `usageBuckets` (one per window, labelled from
- * its length), `rateLimitsAt` (how old the reading is: its oldest limit's
- * event time, so a figure left behind never looks fresh), and the
- * legacy `rateLimitCurrent` / `rateLimitWeekly` pair from the default limit.
+ * its length, each with the time of its own limit's report: a figure left
+ * behind by a switch to another model's limit keeps its old time, and the
+ * limit now reported its new one), and the legacy `rateLimitCurrent` /
+ * `rateLimitWeekly` pair from the default limit with `rateLimitsAt`, that
+ * limit's own time (or the mark `windowsTimeUnknown` when it has none), never
+ * the oldest limit's: the pair is as old as the limit it comes from.
  * These are the only source of those fields (mapTokenCountToStatusline sets
  * none of them). With no reading none of them is set. Exported for tests.
  *
@@ -602,8 +605,12 @@ export function withAllowance(sl: StatuslineData, reading: AllowanceReading | nu
   if (!reading) return out
   const buckets = readingToBuckets(reading)
   if (buckets.length > 0) out.usageBuckets = buckets
-  if (reading.readingAt !== null) out.rateLimitsAt = reading.readingAt
   const main = reading.limits.find((l) => l.limitId === CODEX_DEFAULT_LIMIT_ID)
+  // The pair's time is the default limit's own (PARI42 PR 2): not the reading's, which is the oldest limit's.
+  if (main?.primary || main?.secondary) {
+    if (main.readingAt !== null) out.rateLimitsAt = main.readingAt
+    else out.windowsTimeUnknown = true
+  }
   if (main?.primary) {
     out.rateLimitCurrent = Math.round(main.primary.usedPercent)
     const iso = isoFromEpochMs(main.primary.resetsAt)

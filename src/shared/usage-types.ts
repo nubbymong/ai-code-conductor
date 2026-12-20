@@ -16,12 +16,14 @@ export interface UsageBucket {
   resetsAt: string
   /** API-provided colour hint; the renderer may map this or use its own ramp. */
   severity: UsageSeverity
-  /** When this window's figure was read (epoch ms), set only when it is older
-   *  than the reading it is shown with: a window a newer reading did not
-   *  report, kept from an older one with its own age; and on a helper tab's
-   *  own windows, the time their frame came (session-signals/helper-status.ts).
-   *  The strip, the footer and the Accounts page say how old the figure is
-   *  from it ("3h old", usage-labels.ts windowShown). */
+  /** When this window's figure was read (epoch ms): its own time, which the
+   *  window carries wherever it is known (usage-labels.ts withWindowTime, the
+   *  one rule). A window a newer reading did not report is kept from an older
+   *  one with its own age; a helper tab's own windows have the time their
+   *  frame came (session-signals/helper-status.ts); a Codex limit's windows
+   *  have the time of that limit's report (providers/codex/rate-limits.ts
+   *  readingToBuckets). The strip, the footer and the Accounts page say how old
+   *  the figure is from it ("3h old", usage-labels.ts windowShown). */
   readingAt?: number
   /** True when the time of this window's figure is not known: the status a
    *  machine kept and sent again after an attach or a link that came back

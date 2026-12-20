@@ -140,15 +140,17 @@ export interface Session {
   rateLimitExtraAt?: number
   /** Dynamic usage buckets from the statusline bridge (limits[] discovery). */
   usageBuckets?: import('../../shared/usage-types').UsageBucket[]
-  /** When the last status that carried this session's own windows came
-   *  (epoch ms, this computer's clock): the time of a window that has none
-   *  of its own, so the strip and the footer say how old a limit is
-   *  (usage-labels.ts windowShown; PARI42 PR 2). Runtime only; a Restart
-   *  clears it. */
+  /** When the session's own 5-hour and weekly figures (rateLimitCurrent,
+   *  rateLimitWeekly) were read (epoch ms, this computer's clock): the time of
+   *  the status that carried them, or the time that status says its reading
+   *  was made (rateLimitsAt), so the strip and the footer say how old a limit
+   *  is (usage-labels.ts windowShown; PARI42 PR 2). The windows in
+   *  `usageBuckets` carry their own times, set as they are stored. Runtime
+   *  only; a Restart clears it. */
   usageReadAt?: number
-  /** The windows of the last such status are of a time not known (the status
-   *  a machine kept, StatuslineData.windowsTimeUnknown): drawn muted with no
-   *  age. Runtime only; a Restart clears it. */
+  /** The session's own figures were read at a time that is not known (the
+   *  status a machine kept, StatuslineData.windowsTimeUnknown): drawn muted
+   *  with no age. Runtime only; a Restart clears it. */
   usageTimeUnknown?: boolean
   /** Nothing will report this session's allowance (D3; Codex: no rollout was
    *  claimed): the footer says so instead of a placeholder. */

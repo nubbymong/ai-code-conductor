@@ -6,6 +6,8 @@ import { autoCompactLevel, nextAutoCompactBounds } from '../components/terminal/
 import { forgetSessionNamePickup, sessionNamePickup } from '../lib/sessionNamePickup'
 import { currentSpawnToken } from '../ptyTracker'
 import { allowanceCreditsOf } from '../components/accounts/usage-parts'
+import { withWindowTime } from '../../shared/usage-labels'
+import type { UsageBucket } from '../../shared/usage-types'
 
 /**
  * Subscribe to statusline API updates for a session.
@@ -57,27 +59,27 @@ export function useStatuslineSubscription(sessionId: string) {
         updates.rateLimitExtra = data.rateLimitExtra
         updates.rateLimitExtraAt = typeof data.rateLimitExtraAt === 'number' && Number.isFinite(data.rateLimitExtraAt) ? data.rateLimitExtraAt : Date.now()
       }
+      // The time of each window on screen (PARI42 PR 2), by the one rule of
+      // usage-labels.ts withWindowTime: a window keeps the time of its own (a
+      // limit's report, a frame's arrival, a kept read's), the mark of a time
+      // not known included; the time of the status as a whole (rateLimitsAt: a
+      // resumed conversation's last reading can be a day old; else the time it
+      // came) goes only to a window that has none of its own, and a status
+      // main marks as of a time not known (windowsTimeUnknown) gives such a
+      // window the mark. It is put on the buckets HERE, as they are stored,
+      // and not read later from the session: a later status's time is never
+      // laid over the windows of an earlier one. By the field and not by the
+      // provider.
+      const statusAt = data.windowsTimeUnknown === true ? undefined : typeof data.rateLimitsAt === 'number' && Number.isFinite(data.rateLimitsAt) ? data.rateLimitsAt : Date.now()
       // Dynamic usage buckets (limits[] discovery). Copy even when empty so a
       // bucket that disappeared upstream clears from the strip.
-      if (data.usageBuckets) updates.usageBuckets = data.usageBuckets
-      // The time of the reading (PARI42 PR 2), for each window that has no
-      // time of its own: the strip and the footer say how old a limit is. It is
-      // the time the status says its reading was made (rateLimitsAt: a resumed
-      // conversation's last reading can be a day old), else the time the status
-      // came, by the field and not by the provider. Only
-      // a status that carries the session's own windows, or windows with no
-      // time, is a reading of something (an account's fields alone are not,
-      // and buckets main gave a time or a mark carry their own). Windows main
-      // marks as of a time not known are not stamped.
-      const timed = (b: { readingAt?: unknown; timeUnknown?: unknown }) => typeof b.readingAt === 'number' || b.timeUnknown === true
-      const ownWindows = data.rateLimitCurrent != null || data.rateLimitWeekly != null
-      const untimedBuckets = Array.isArray(data.usageBuckets) && data.usageBuckets.some((b: { readingAt?: unknown; timeUnknown?: unknown }) => !!b && typeof b === 'object' && !timed(b))
-      if (ownWindows || untimedBuckets) {
-        if (data.windowsTimeUnknown === true) { updates.usageReadAt = undefined; updates.usageTimeUnknown = true }
-        else {
-          updates.usageReadAt = typeof data.rateLimitsAt === 'number' && Number.isFinite(data.rateLimitsAt) ? data.rateLimitsAt : Date.now()
-          updates.usageTimeUnknown = undefined
-        }
+      if (data.usageBuckets) updates.usageBuckets = data.usageBuckets.map((b: UsageBucket) => (b && typeof b === 'object' ? withWindowTime(b, statusAt) : b))
+      // The session's own 5-hour and weekly figures take the same time: the
+      // status's. Only a status that carries them is a reading of them (an
+      // account's fields alone are not).
+      if (data.rateLimitCurrent != null || data.rateLimitWeekly != null) {
+        if (statusAt === undefined) { updates.usageReadAt = undefined; updates.usageTimeUnknown = true }
+        else { updates.usageReadAt = statusAt; updates.usageTimeUnknown = undefined }
       }
       // Usage track MP5: that nothing will report the allowance (D3), for the
       // multi-account footer and the strip. The mark is sent once, and a
