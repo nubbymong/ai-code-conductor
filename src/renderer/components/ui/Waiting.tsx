@@ -260,7 +260,9 @@ function useWait(form: Form, p: WaitProps): Shown {
     forceLate: state === 'late',
     startedAt: p.since,
   })
-  const isLate = !known && (state === 'late' || clock.late)
+  // Late only while there is no number to show: a count that arrives after the late point ends it
+  // (the word, the seconds and the count never stand together).
+  const isLate = !known && (state === 'late' || (clock.late && number === null))
   return {
     form,
     dataS: state === 'not-answering' ? 'stuck' : state === 'done' ? 'done' : isLate ? 'late' : 'work',
