@@ -3276,7 +3276,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // Fix round 3: the clock holds the moment the title was SET (the app saw it set). A session kept while the app was away is timed from when the app took it back (its run's opening, or its replay when that carries titles): the first read stamps nothing, so the 15 seconds are not counted from it.
     expect(k).toContain('From 2.1.3-beta.42, when the app types into a Codex session, for a paste, a Snap or a message, it takes a spinner title as a turn running only while the session keeps setting its title, and not once 15 seconds have passed since the last one was set; for a session kept while the app was away, the 15 seconds count from when the app took it back.')
     expect(k).toContain('The close and Restart warnings, and, for a Codex session on this computer, the status strip\'s Compact button, the command bar\'s model pill and Plan mode at launch, still read the title as before, so they may call such a session working.')
-    expect(k).toContain('No run has met a stale title since this change; it rests on a replay of the titles that were recorded.')
+    // The merge's own CI run (the Windows arm64 leg) met a stale title: the third wait at the Codex prompt set it aside (6.7 s), and the Codex paste next was sent whole.
+    expect(k).toContain('One run has met a stale title since this change, on a Windows arm64 machine, where the app set it aside and the paste into the Codex session went through; apart from that run, it rests on a replay of the titles that were recorded.')
+    expect(k).not.toContain('No run has met a stale title')
     expect(k).toContain('If it happens again, a paste with its sentence into that Codex session says Not pasted: session busy and types nothing until 15 seconds have passed counted that way; the hint under that, to press the paste key, was not tried there.')
     expect(k).not.toContain('have passed since the title was set;')
     expect(k).toContain('A turn that runs for more than 15 seconds without setting its title was not seen; the app would read it as idle, and a message typed then is queued by Codex.')
