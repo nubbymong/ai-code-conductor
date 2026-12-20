@@ -1,7 +1,9 @@
 /**
  * Plan 2.1.3-beta.32, lane L9.1 (D50, A10): a link a program
  * marks itself (OSC 8) opens through the same door as a link the app finds,
- * https only, and never when its text shows another web address. These are
+ * http and https only (https only until 2.1.3-beta.42, MACU42 pull request 1:
+ * a dev server's http://localhost:3000 opens), and never when its text shows
+ * another web address. These are
  * the pure rules in terminalLinks.ts; TerminalView's wiring is in
  * terminalview-marked-links.test.tsx, the recorded sign-in screens (fact F11)
  * in terminal-marked-links-f11.test.ts.
@@ -22,14 +24,22 @@ const click = (button: number, ctrlKey = false) => ({ button, ctrlKey }) as Mous
 const LEFT = click(0)
 const ROW: IBufferRange = { start: { x: 1, y: 1 }, end: { x: SIGN_IN.length, y: 1 } }
 
-describe('the one door: https only (D50)', () => {
+describe('the one door: http and https only (D50, MACU42 pull request 1)', () => {
   it('an https address passes, parsed and normalised', () => {
     expect(terminalLinkHref(SIGN_IN)).toBe(SIGN_IN)
     expect(terminalLinkHref('HTTPS://Claude.AI/x')).toBe('https://claude.ai/x')
   })
 
+  it('an http address passes too, parsed and normalised (the address a dev server prints)', () => {
+    expect(terminalLinkHref('http://localhost:3000')).toBe('http://localhost:3000/')
+    expect(terminalLinkHref('HTTP://Claude.AI/x')).toBe('http://claude.ai/x')
+    const opener = vi.fn()
+    expect(openTerminalLink('http://localhost:3000/app?x=1', opener)).toBe(true)
+    expect(opener).toHaveBeenCalledExactlyOnceWith('http://localhost:3000/app?x=1')
+  })
+
   it('every other scheme, and text that does not parse, opens nothing', () => {
-    for (const bad of ['http://claude.ai/x', 'file:///C:/Windows/system32/calc.exe', 'javascript:alert(1)', 'ms-msdt:/id', 'data:text/html,x', 'ftp://x.dev/a', 'not a url', '']) {
+    for (const bad of ['file:///C:/Windows/system32/calc.exe', 'javascript:alert(1)', 'ms-msdt:/id', 'data:text/html,x', 'ftp://x.dev/a', 'ws://localhost:3000/', 'vscode://file/x', 'not a url', '', 'http://user:pass@localhost:3000/']) {
       const opener = vi.fn()
       expect(openTerminalLink(bad, opener), bad).toBe(false)
       expect(opener, bad).not.toHaveBeenCalled()
@@ -40,6 +50,22 @@ describe('the one door: https only (D50)', () => {
     const opener = vi.fn()
     expect(openTerminalLink(SIGN_IN, opener)).toBe(true)
     expect(opener).toHaveBeenCalledExactlyOnceWith(SIGN_IN)
+  })
+
+  it('an address the door refuses is said to the one that asked, once, and never opened (never silence)', () => {
+    for (const bad of ['file:///C:/x', 'javascript:alert(1)', 'not a url', 'http://user:pass@localhost:3000/']) {
+      const opener = vi.fn()
+      const refused = vi.fn()
+      expect(openTerminalLink(bad, opener, refused), bad).toBe(false)
+      expect(opener, bad).not.toHaveBeenCalled()
+      expect(refused, bad).toHaveBeenCalledExactlyOnceWith(bad)
+    }
+  })
+
+  it('an address the door passes is not said to be refused', () => {
+    const refused = vi.fn()
+    expect(openTerminalLink('http://localhost:3000/', vi.fn(), refused)).toBe(true)
+    expect(refused).not.toHaveBeenCalled()
   })
 })
 
@@ -53,6 +79,17 @@ describe('a marked link whose text shows another web address is not opened (A10)
     ['Open https://claude.ai/login now', 'https://example.org/'],
     ['https://claude.ai/settings', 'https://claude.ai/oauth/authorize?x'],
     ['https://claude.ai/oauth/authorize?x', 'http://claude.ai/oauth/authorize?x'],
+    // MACU42 pull request 1: http is a target now, so the rule reads it as it
+    // reads https. A change of scheme only is misleading, both ways round.
+    ['http://claude.ai/oauth/authorize?x', 'https://claude.ai/oauth/authorize?x'],
+    ['https://localhost:3000/', 'http://localhost:3000/'],
+    ['http://localhost:3000/', 'https://localhost:3000/'],
+    ['http://localhost:3000/', 'http://example.org/steal'],
+    ['http://localhost/', 'http://localhost.example.org/'],
+    ['http://example.org/a', 'http://example.org/b'],
+    ['Open http://localhost:3000 now', 'http://example.org/'],
+    ['example.org', 'http://example.org.evil.example/'],
+    ['http://127.0.0.1:3000/', 'http://127.0.0.2:3000/'],
     // Fail closed: a label that reads as a host is taken for one, even where
     // the target's path holds it (else `claude.ai` over
     // `https://example.org/claude.ai` would pass).
@@ -188,6 +225,14 @@ describe('a marked link whose text shows another web address is not opened (A10)
     ['HTTPS://CLAUDE.AI/oauth/authorize?x', 'https://claude.ai/oauth/authorize?x'],
     ['(see https://claude.ai/oauth/authorize?x).', 'https://claude.ai/oauth/authorize?x'],
     ['Sign in', SIGN_IN],
+    // MACU42 pull request 1: an http target whose label shows the same address.
+    ['http://localhost:3000', 'http://localhost:3000/'],
+    ['http://localhost:3000/app', 'http://localhost:3000/app?x=1'],
+    ['HTTP://LOCALHOST:3000/', 'http://localhost:3000/'],
+    ['Open http://localhost:3000 in your browser', 'http://localhost:3000/'],
+    ['localhost:3000', 'http://localhost:3000/'],
+    ['example.org', 'http://example.org/x'],
+    ['Docs at example.org/x', 'http://example.org/x'],
     // The fail-closed scope, pinned: a dotted name whose last part is a file
     // type no domain has is a name, not an address, in a label or alone.
     ['Node.js docs', 'https://nodejs.org/en/docs'],
@@ -477,10 +522,34 @@ describe('the marked-link handler (xterm\'s linkHandler option)', () => {
     expect(make().h.allowNonHttpProtocols).toBe(false)
   })
 
-  it('a non-https target given to the door opens nothing', () => {
+  it('a target that is neither http nor https, given to the door, opens nothing', () => {
     const opener = vi.fn()
-    const h = createMarkedLinkHandler({ open: (uri) => { openTerminalLink(uri, opener) }, onHover: () => {}, onLeave: () => {}, shownText: () => 'http://claude.ai/x' })
-    h.activate(LEFT, 'http://claude.ai/x', ROW)
+    const h = createMarkedLinkHandler({ open: (uri) => { openTerminalLink(uri, opener) }, onHover: () => {}, onLeave: () => {}, shownText: () => 'file:///C:/x' })
+    h.activate(LEFT, 'file:///C:/x', ROW)
     expect(opener).not.toHaveBeenCalled()
+  })
+
+  it('an http target opens through the door, as an https one does', () => {
+    const opener = vi.fn()
+    const h = createMarkedLinkHandler({ open: (uri) => { openTerminalLink(uri, opener) }, onHover: () => {}, onLeave: () => {}, shownText: () => 'http://localhost:3000' })
+    h.activate(LEFT, 'http://localhost:3000/', ROW)
+    expect(opener).toHaveBeenCalledExactlyOnceWith('http://localhost:3000/')
+  })
+
+  it('a link whose text shows another address is said to be refused, once, never silently dropped', () => {
+    const open = vi.fn()
+    const refused = vi.fn()
+    const h = createMarkedLinkHandler({ open, refused, onHover: () => {}, onLeave: () => {}, shownText: () => 'http://localhost:3000/' })
+    h.activate(LEFT, 'http://example.org/steal', ROW)
+    expect(open).not.toHaveBeenCalled()
+    expect(refused).toHaveBeenCalledExactlyOnceWith('http://example.org/steal')
+  })
+
+  it('a right or middle click is no refusal: nothing was asked, so nothing is said', () => {
+    const refused = vi.fn()
+    const h = createMarkedLinkHandler({ open: vi.fn(), refused, onHover: () => {}, onLeave: () => {}, shownText: () => 'http://localhost:3000/' })
+    h.activate(click(2), 'http://example.org/steal', ROW)
+    h.activate(click(1), 'http://example.org/steal', ROW)
+    expect(refused).not.toHaveBeenCalled()
   })
 })
