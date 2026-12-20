@@ -24,7 +24,7 @@ import path from 'path'
 import { createElement, type FunctionComponent } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
-  ALLOWED_LOOPS, ASKING_SIGNALS, PROGRESS_SIGNALS, TAILWIND_LOOPS,
+  ALLOWED_LOOPS, ASKING_SIGNALS, PROGRESS_SIGNALS, TAILWIND_LOOPS, WAIT_LOOPS,
 } from '../../../src/renderer/lib/windowMotion'
 import {
   injectAttentionStyles, ATTENTION_PULSE_REST, ATTENTION_PULSE_COUNT,
@@ -49,6 +49,15 @@ const TAILWIND_USES: Readonly<Record<string, number>> = {
   'src/renderer/components/TokenomicsPage.tsx': 3, // a loading skeleton
   'src/renderer/components/WebviewPane.tsx': 1, // while a page loads
 }
+
+/** The two keyframes of the waiting part, each with the one selector that may run it. */
+const WAIT_KEYFRAMES: Readonly<Record<string, string>> = {
+  'wt-run': '.wt-light',
+  'wt-step': '.wt-d i',
+}
+/** The part's own file. Its class names are written nowhere else. */
+const WAITING_FILE = 'src/renderer/components/ui/Waiting.tsx'
+const WAIT_CLASS = /(?<![\w-])wt-(?:light|line|fill|text|sec|d|d10|u|w|n|ver|sub|mark|act|edge|late)(?![\w-])/
 
 /** The Web Animations API, by file and count. A stylesheet rule cannot stop it, so a use is
  *  only ever a SINGLE RUN, never a loop, and is listed. */
@@ -319,6 +328,47 @@ describe('the motion census (#555, L1.4)', () => {
     const listed = 'src/renderer/components/orchestration-preview/Paths.tsx'
     const twice = (files.get(listed) ?? '') + '\nexport const again = (el: HTMLElement) => el.animate([], 100)\n'
     expect(censusFindings(withFile(listed, twice), injected).join('\n')).toMatch(/Paths\.tsx: an animation set from code \(\\\.animate\\\(\), 2 use\(s\), the list says 1\)/)
+  })
+
+  it('the waiting part: its two loops are in WAIT_LOOPS, each under its own keyframes, and the keyframes are in the stylesheet', () => {
+    expect(Object.keys(WAIT_LOOPS).sort()).toEqual(Object.values(WAIT_KEYFRAMES).sort())
+    const sheet = readSheet('styles.css', styles)
+    for (const [frames, sel] of Object.entries(WAIT_KEYFRAMES)) {
+      expect(sheet.keyframes.has(frames), frames).toBe(true)
+      const loops = sheet.decls.filter((d) => selectorsOf(d.selector).includes(sel) && runsOf(d.prop, d.value) === Infinity)
+      expect(loops.length, sel).toBeGreaterThan(0)
+      expect(loops.every((d) => d.value.includes(frames)), sel).toBe(true)
+    }
+    // The light and the digits move by transform and opacity alone: no other property is in their frames.
+    for (const frames of Object.keys(WAIT_KEYFRAMES)) {
+      const body = sheet.keyframes.get(frames) ?? ''
+      const props = [...body.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1])
+      expect(props.filter((p) => p !== 'transform' && p !== 'opacity'), frames).toEqual([])
+    }
+  })
+
+  it('red: the part\'s keyframes run by a selector that is not its own', () => {
+    const mutant = `${styles}\n.somewhere-else { animation: wt-run 1.6s linear infinite; }\n`
+    expect(censusFindings(withFile('src/renderer/styles.css', mutant), injected).join('\n'))
+      .toMatch(/\.somewhere-else runs the waiting part's keyframes wt-run, which only \.wt-light may/)
+  })
+
+  it('red: a wait loop that runs some other keyframes, and a loop of the part in no list', () => {
+    const other = `${styles}\n.wt-light { animation: statusline-pending-sweep 1.6s linear infinite; }\n`
+    expect(censusFindings(withFile('src/renderer/styles.css', other), injected).join('\n'))
+      .toMatch(/\.wt-light is a wait loop that does not run its own keyframes \(wt-run\)/)
+    const unlisted = `${styles}\n.wt-bounce { animation: statusline-pending-sweep 1s linear infinite; }\n`
+    expect(censusFindings(withFile('src/renderer/styles.css', unlisted), injected).join('\n'))
+      .toMatch(/\.wt-bounce loops for ever .* and is in no list/)
+  })
+
+  it('red: a class of the part written in a component that is not the part', () => {
+    const file = 'src/renderer/components/LogsPane.tsx'
+    const was = `${files.get(file) ?? ''}\nexport const lightClass = 'wt-light'\n`
+    expect(censusFindings(withFile(file, was), injected).join('\n')).toMatch(/LogsPane\.tsx: a class of the waiting part \(wt-light\)/)
+    // In the part's own file it is the part.
+    const own = 'src/renderer/components/ui/Waiting.tsx'
+    expect(censusFindings(withFile(own, `${files.get(own) ?? ''}\nexport const again = 'wt-light'\n`), injected)).toEqual([])
   })
 
   it('reads a shorthand\'s count past a timing function\'s numbers', () => {
