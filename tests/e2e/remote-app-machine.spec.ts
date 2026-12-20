@@ -1741,8 +1741,9 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
   // already runs (no hold, no launch: no second banner), and nobody presses anything. Written for the Linux entry, where the
   // job's own key sshd is a process this spec may stop and start (REMOTE_APP_SSHD_DIR); the owner's timings are proved on a
   // fake clock (tests/unit/remote-helper/reach.test.ts), this is the one time it is seen against a real sshd.
-  test('E3b: its machine out of reach past the quick tries, then back: the tab attaches again by itself to the same program, no press', async () => {
-    test.skip(SSHD_DIR === '', 'needs the Linux job\'s own key sshd (REMOTE_APP_SSHD_DIR): the stop and start of an sshd are the job\'s, not another entry\'s')
+  // Registered only where the job gives the sshd's folder (the Linux entries; the job's own step gives it, and
+  // tests/unit/scripts/remote-helper-e2e-job.test.ts holds that it does): the stop and start of an sshd are that job's.
+  if (SSHD_DIR !== '') test('E3b: its machine out of reach past the quick tries, then back: the tab attaches again by itself to the same program, no press', async () => {
     test.setTimeout(480_000)
     const page = pageOf()
     const id = run.keyTab!
