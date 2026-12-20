@@ -24,8 +24,11 @@ was filed as this account's reading and drawn as current.
   only when its own time is older than that. So a reading all of one age says it once, in the heading, and no line
   repeats it (one limit read 20 hours ago: "Last reading 20 h ago" and no age on its line; a live reading 30 minutes
   old: no age on any line); with a limit read 20 hours ago and another just now the heading is the newer time, "20h
-  old" stands on the first limit's lines and nothing on the second's. The account's freshness (its order, the stale
-  judgement, the card) keeps the reading's own time exactly as before (`lastReadingAt`).
+  old" stands on the first limit's lines and nothing on the second's. That time is worked out once for an account
+  (`headingAtOf`, UsageCell.tsx) and every text of the heading reads it: its words, its hover (`readingLine` for
+  Codex, `inSessionLine`, `estimateLine` and "Updated" for Claude Code, each given the time) and the age a line says
+  against it, so the hover never says another age than the heading beside it, live or last seen. The account's
+  freshness (its order, the stale judgement, the card) keeps the reading's own time exactly as before (`lastReadingAt`).
 - `windowShown(window, now)` (shared/usage-labels.ts) is the one rule of what a window shows: the figure alone while it
   is under 10 minutes old, the figure with its age (`3h old`), the figure muted with no age when its time is not known
   (`UsageBucket.timeUnknown`), `Not read` past its reset, or the waiting look. `WindowMeter` draws it on the strip, the
