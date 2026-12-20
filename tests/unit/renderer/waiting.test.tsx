@@ -229,6 +229,35 @@ describe('the late word and the seconds', () => {
     expect(q('.wt-sec .wt-d')).toBeNull()
   })
 
+  it('a number that arrives after the late word ends it: the late word is only for a wait with no number to show for it', () => {
+    show(<WaitColumn word="Building list" appearAfterMs={0} />)
+    tick(6000)
+    expect(word()).toBe('Still building list')
+    expect(q('.wt-sec')).not.toBeNull()
+    // The count comes in at 6 s: the word, the seconds and the number never stand together.
+    show(<WaitColumn word="Building list" done={3} total={10} unit="files" appearAfterMs={0} />)
+    expect(word()).toBe('Building list')
+    expect(q('.wt-sec')).toBeNull()
+    expect(q('.wt-n')!.textContent).toBe('3 of 10 files')
+    expect(q('[data-s="late"]')).toBeNull()
+    expect(q('[data-s="work"]')).not.toBeNull()
+    // It stays so while the number is there, however long.
+    tick(30_000)
+    expect(word()).toBe('Building list')
+    expect(q('.wt-sec')).toBeNull()
+  })
+
+  it('a number that goes again after the late point finds the wait late again, counting from its own start', () => {
+    show(<WaitColumn word="Building list" appearAfterMs={0} />)
+    tick(6000)
+    show(<WaitColumn word="Building list" done={3} total={10} appearAfterMs={0} />)
+    tick(2000)
+    show(<WaitColumn word="Building list" appearAfterMs={0} />)
+    expect(word()).toBe('Still building list')
+    // 8 s have passed since the wait began, not the 5 s at which it first turned late.
+    expect(since()).toBeCloseTo(8, 1)
+  })
+
   it('a word that changes with the part still mounted keeps the clock of the wait', () => {
     show(<WaitColumn word="Loading" appearAfterMs={0} />)
     tick(4000)
