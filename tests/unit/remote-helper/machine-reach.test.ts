@@ -266,6 +266,8 @@ describe('a connection through the user\'s own ProxyCommand', () => {
     for (const own of [
       'alice@jump.lan: Permission denied (publickey).',
       'alice@jump.lan: Permission denied (publickey,keyboard-interactive).',
+      // ssh prints the user name as it is: a Windows account name may hold a space.
+      'alice smith@jump.lan: Permission denied (publickey).',
       // Older ssh says it without the user and the host.
       'Permission denied (publickey).',
     ]) {
