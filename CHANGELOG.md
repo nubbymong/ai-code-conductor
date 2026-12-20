@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.1.3-beta.42] - 2026-12-20
 
 ### Changed
+- A session a machine keeps for a tab (an SSH Persistent tab) no longer ends after about 95 seconds when its connection drops. One owner for each machine goes on trying it by itself, one try at a time however many tabs wait on it (quickly at first, then every minute, then every five minutes), and attaches the tab to the program it already runs once the machine answers. It never starts a program by itself. A machine that refuses your sign-in, or whose host key changed, is not tried again until you press Check or open a tab there. While it waits the tab reads Disconnected, and its Reconnect is still the restart it was, so leave the tab alone until it comes back. Any other tab on a machine (a plain terminal, a container, a tmux session) still ends after about 95 seconds, as before.
 - The dot in a tab's header, the machine's on a tab on another machine and the part's on a local tab, is no longer green when the app refused to start the tab before it connected (a machine whose last Check failed, a provider that is off): it shows as a ring until the tab is started again.
 
 ### Fixed

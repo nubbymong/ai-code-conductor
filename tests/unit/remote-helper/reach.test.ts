@@ -832,6 +832,10 @@ describe('a night: 12 hours, two dead machines, ten tabs', () => {
     expect(r.clock.armed).toBe(0)
     for (const t of tabs) track(r.reach.wait(t))
     await settle()
+    // The heap before and after the night, where the run exposes gc (node --expose-gc: the cost is written in the fragment, measured once).
+    const gc = (globalThis as { gc?: () => void }).gc
+    gc?.()
+    const heap0 = process.memoryUsage().heapUsed
     let timersAtMost = 0
     for (let i = 0; i < 12 * 60; i++) {
       await r.clock.advance(MIN)
@@ -839,7 +843,9 @@ describe('a night: 12 hours, two dead machines, ten tabs', () => {
     }
     const per = (did: string): number => r.counter.byDid[did].length + 1
     const counts = { m1: per('m1'), m2: per('m2'), ssh: r.counter.starts.length + 2, maxAtOnce: r.counter.maxInFlight, logs: r.logs.length, entries: r.reach.snapshot().entries, waiters: r.reach.snapshot().waiters, timers: timersAtMost }
-    if (process.env.REACH_NIGHT) process.stdout.write(`REACH-NIGHT ${JSON.stringify({ ...counts, log: r.logs })}\n`)
+    gc?.()
+    const heapGrowthKb = gc ? Math.round((process.memoryUsage().heapUsed - heap0) / 1024) : null
+    if (process.env.REACH_NIGHT) process.stdout.write(`REACH-NIGHT ${JSON.stringify({ ...counts, heapGrowthKb, log: r.logs })}\n`)
     // The plan's estimate is about 160 each (320 in all) and six lines; a tab that is not kept would add none after its 95 s.
     expect(counts.m1).toBeGreaterThanOrEqual(150)
     expect(counts.m1).toBeLessThanOrEqual(165)

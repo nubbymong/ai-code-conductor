@@ -1,0 +1,71 @@
+# ADR-066: One owner tries a machine again, and a try the app makes by itself can only attach
+
+- Status: Accepted (2.1.3-beta.42, lane REACH41, PR 2)
+- Date: 2026-12-20
+- Related: CONTEXT.d/2026-12-20-b41-reach-owner.md (what was built, the measured cost, what is left);
+  CONTEXT.d/2026-12-19-b41-reach-words.md (the reading of how far a connection got, PR 1);
+  src/main/remote-helper/reach.ts; ADR-009 (the adversarial pass, asked for the remote helper's link path).
+
+## Context
+
+A tab on another machine whose link dropped used to try again by itself for about 95 seconds (seven waits, 1 to
+32 seconds), and then ended. Every tab did this on its own. Ten tabs on one machine that had gone to sleep made
+ten tries at once, each opening its own ssh; and a machine that was back after 96 seconds was never found, so a
+session that still ran there was left, and the user had to find it and press something on each tab.
+
+What the lane wants is the opposite: a kept session whose machine is out of reach is waited for, however long
+that takes, and attached again when the machine answers. That is a promise about every tab and every machine,
+kept for hours, with nobody looking, and it has two dangers. It can cost too much (every tab trying every few
+seconds, all night), and it can do too much (a try that reaches the machine at the wrong moment starts a program
+there, or attaches a tab to something it was not).
+
+## Decision
+
+1. **One owner for each machine, not one timer for each tab.** `src/main/remote-helper/reach.ts` keeps one
+   entry for each machine and one timer for the whole app. A tab whose link dropped does not retry; it registers a
+   waiter with its own attempt and waits. The first try is the first dropped tab's own attach. After it the
+   owner looks at the machine (the helper's list mode, one ssh) and, when the machine answers, attaches each
+   waiter by that waiter's own attempt, one at a time, the tab in front first.
+2. **The schedule counts from the end of each try:** seven quick tries after 1, 2, 4, 8, 16, 32 and 32
+   seconds, then 15 tries a minute apart, then every 5 minutes while anything waits. A machine whose connection
+   ended for a reason ssh did not name (`lost`) has its 5 minutes grow to 15. Every kind of try has a
+   cap or a growing wait. A change of this computer's addresses, a link that came up elsewhere, or a Check that
+   passed adds one try (not before 10 seconds after the last); a wake of the PC starts the quick tries again.
+3. **A try the owner makes can only look and attach.** It calls two things on a machine: the look the app
+   plugged in (list mode, which only reads) and a waiter's own attempt, which for a tab is `connectOnce`, the
+   attach to the holder the tab already has. The owner has no way to hold, launch, start or send a program,
+   and a test (tests/unit/architecture/remote-starts.test.ts) holds that: every timer under src/main/remote-helper
+   is named, only the owner's own clock makes a try, and reach.ts names nothing that can start. A tab whose
+   session is not listed on a machine that answers is ended as it always was (the session is over there), but only
+   by a look that began after the tab began waiting and after its last launch or attach; an older look looks again.
+4. **A machine that answered and said no is not tried again by itself.** A refused sign-in, a changed host key,
+   and a setting of ssh on this computer are final: the machine is marked Needs Check and its waiters end. A
+   helper that did not run three times in a row, and an attach that failed three times in a row on a machine
+   that answers, are the same. Only a press (opening a tab there, Retry) or a passed Check lets it be tried again.
+5. **A tab that is not kept does what it did.** A plain or partner terminal, a container tab and its step, a tab
+   under tmux and a machine whose logind ends the user's processes keep their 95 seconds and their words, count
+   their own failed tries, and are never settled by the machine's list. They join their host machine's
+   entry, so ten of them on one dead machine make one try at a time, and their giving up is told once to the Services
+   card as before.
+6. **Everyone who asks about a machine joins the same look:** the start-up list, the Machines page's list and
+   the update notice's question take the look in flight, or an answer less than 10 seconds old, so an
+   asker never adds an ssh while the owner's is out. A look that listed tells the machine's record that only failed
+   to reach it that it answered.
+
+## Consequences
+
+- A kept tab comes back by itself when its machine does, to the same program, with nothing pressed. Until the
+  next part of the lane (PR 3) the tab reads Disconnected while it waits, and its Reconnect is still the restart
+  it was. PR 3 gives the start that waits and the press that only attaches.
+- The cost is bounded and was measured on a fake clock for a night: 12 hours, two machines that never answer, ten
+  tabs: 159 tries a machine (318 ssh in all), never more than two at once, one timer, six log lines, two entries.
+  The plan's estimate was about 320 and six. The fragment has the numbers.
+- A machine that never comes back is tried about 160 times a night and costs a log line three times; a tab on it
+  waits for good, and ending it (End, closing the tab, removing the machine) stops the waiting at once.
+- The owner depends on a tab's `connectOnce` attaching and never starting. That holds today because a try
+  passes through the holder record the tab already has; PR 3 adds the guard in the start path itself (a start
+  that can only attach), and the architecture test then holds both ends.
+- A look that is final for one tab (its session is gone) ends only that tab. A late answer settles nobody: every
+  entry has a generation, a flight that was left is marked dead, and a removed machine drops its entry.
+- What this does not do: it does not say anything on screen beyond what a tab said before, it does not touch
+  the machines' cards, and it does not make a start wait. Those are the later parts of the lane.
