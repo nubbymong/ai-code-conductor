@@ -494,7 +494,6 @@ export function createReach(deps: ReachDeps): Reach {
 
   /** Not-kept waiters count a failed try each; one whose quick times are spent ends as it always has. */
   function countTry(e: Entry, why: string): void {
-    const t = now()
     for (const wt of [...e.waiters.values()]) {
       if (wt.w.kept || wt.settled) continue
       // A try that ended before the tab's own time came (the machine's own schedule, an asker's look) is not one of its tries.
@@ -503,7 +502,7 @@ export function createReach(deps: ReachDeps): Reach {
       if (wt.tries > sched.quickMs.length) {
         try { deps.givenUp(e.did) } catch { /* the card's own */ }
         rejectWait(e, wt, wt.w.spent?.(why) ?? (wt.lastError instanceof Error ? wt.lastError : new Error(why)))
-      } else wt.dueAt = t + sched.quickMs[wt.tries - 1]
+      } else wt.dueAt = e.lastTryEnd + sched.quickMs[wt.tries - 1] // from the end of the try, as the machine's own step is
     }
   }
 
