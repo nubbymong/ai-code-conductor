@@ -234,9 +234,12 @@ An independent review found one thing in the words and one in the rule. Each is 
 ### Open
 
 - The Windows title reading is mended in code and unit tests (the recorded titles replayed, a fake Codex whose echo is fed through
-  the run and that runs a turn and ends on a spinner frame, a running turn for six minutes of moved clock, a random-sequence property). NO RUN has met a stale title since the mend: a green run proves only that the
-  mend broke nothing. The run of the branch's tip notes each Codex wait (`codex-tab-waits`) with whether a stale title was set aside, so a
-  run that meets it shows it. A hint for a session that still reads busy (press the paste key) is the product's own and was not tried on
+  the run and that runs a turn and ends on a spinner frame, a running turn for six minutes of moved clock, a random-sequence property). Until the merge's own run, NO RUN had met a stale title since the mend (a green run proves only that the
+  mend broke nothing). That run (the beta.42 aggregate, 6bd4f8734, the Windows arm64 leg of the paste check) met one: the third wait at the
+  Codex prompt took 6.7 s with a spinner title set aside as stale, and the Codex paste after it (a Claude Code tab and the Codex tab at once) was
+  sent whole, its placeholder seen; that leg passed 8 of 8. On the other five legs no title was set aside. So the mend has met the real stale
+  title once, on one leg, and held. The run of a branch's tip notes each Codex wait (`codex-tab-waits`) with whether a stale title was set aside,
+  so a run that meets it shows it. A hint for a session that still reads busy (press the paste key) is the product's own and was not tried on
   a Windows leg.
 - The threat model's rows for the app side are not updated yet (stage 2 left it). The helper crate says 0.4.0 where the docs
   say 0.5.0.
