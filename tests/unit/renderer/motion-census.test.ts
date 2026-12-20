@@ -404,6 +404,17 @@ describe('the motion census (#555, L1.4)', () => {
     expect(censusFindings(withFile(own, `${files.get(own) ?? ''}\nexport const again = 'wt-light'\n`), injected)).toEqual([])
   })
 
+  it('red: every class of the part, as its block names it, written in a component that is not the part', () => {
+    const file = 'src/renderer/components/LogsPane.tsx'
+    for (const cls of ['wt', 'wt--col', 'wt--edge', 'wt--block', 'wt-w--quiet', 'wt-sec', 'wt-fill', 'wt-act', 'wt-edge']) {
+      const was = `${files.get(file) ?? ''}\nexport const c = '${cls}'\n`
+      expect(censusFindings(withFile(file, was), injected).join('\n'), cls).toMatch(/LogsPane\.tsx: a class of the waiting part/)
+    }
+    // A word that only starts like one is no class of it.
+    const near = `${files.get(file) ?? ''}\nexport const c = 'wtf wt_x awt'\n`
+    expect(censusFindings(withFile(file, near), injected).join('\n')).not.toMatch(/a class of the waiting part/)
+  })
+
   it('the part\'s selectors are in its one block of the stylesheet and nowhere else in it: a place styles its own wrapper, never the part', () => {
     expect(styles.replace(/\r\n/g, '\n'), 'the part\'s block starts with its comment').toContain(WAIT_BLOCK_START)
     expect(waitSelectorsOutsideBlock(styles)).toEqual([])
