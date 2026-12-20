@@ -30,15 +30,17 @@
  *     It said the matching sentence of the program's words (refused, timed
  *     out, name not known), and read as refused; a program saying Permission
  *     denied (nc refused a connect, sh not allowed to run it) read as a
- *     refused sign-in and as FINAL, so no try followed (not measured). What ssh
- *     ITSELF prints there is still read first, as anywhere: its own
+ *     refused sign-in and as FINAL, so no try followed (not measured). These
+ *     lines of ssh's own are still read first there, as anywhere: its own
  *     configuration lines (this-pc) and its host key lines (host-key), both
  *     final; its connect, name and banner time-out lines (a program that is ssh
  *     itself, a jump host or ssh -W, says them: refused, silent, name), none
  *     final; and a refused sign-in in ssh's own form ('user@host: Permission
  *     denied (methods).', the user name as it is, a space in it included, or
  *     older ssh's without the user and host), the sign-in and final, a jump
- *     host's included;
+ *     host's included. A jump's own closed or reset connection ('Connection
+ *     closed by 192.0.2.9 port 22', 'kex_exchange_identification: read:
+ *     Connection reset by peer') is not among them: it is lost;
  *   - any other text that names a time-out, a refusal, no route, a network
  *     that is unreachable or a name not known, and is not on ssh's own
  *     connect line, name line or banner time-out line, says the generic
