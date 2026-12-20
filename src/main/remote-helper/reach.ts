@@ -26,7 +26,8 @@
  * helper that did not run stops at the third in a row, and so does a tab the helper refuses three times in a row, whatever the
  * machine's list answered between (a look that lists resets the machine's count of such refusals, never the tab's own). Stopped is
  * Needs Check: only a press, a Check that succeeded, a link that came up or a list that answered starts again, so an account
- * is never locked out by retries. An attach that fails on its own tab's account (its
+ * is never locked out by retries. A waiter that `stays` (a kept tab: its terminal is shown, or its start already waited) is not ended by
+ * a stop: it is parked, with no tries, and the same four things go on from there; a tab that is not kept ends as it always did. An attach that fails on its own tab's account (its
  * container stopped, its holder said nothing) says nothing of the machine: it
  * counts for that tab alone, and the other tabs go on.
  *
@@ -149,6 +150,13 @@ export interface ReachWaiter<C> {
   slowed?(): void
   /** A connection an attempt made after the wait was over: closed here. */
   discard?(c: C): void
+  /**
+   * A kept tab whose terminal is shown, or whose start already waited: a final answer (a refused sign-in, a changed host key, ssh's own
+   * configuration, a helper that refused three times) does NOT end its wait. It stays, with no tries, until a press, a Check that
+   * passed, a link that came up or a list that answered goes on (the machine reads Needs Check meanwhile). Its tab keeps its terminal,
+   * and nothing starts. Not set for a tab that is not kept, which ends as it always did.
+   */
+  readonly stays?: boolean
 }
 
 /** What a wait ends with when its tab leaves (closed, ended, restarted) or its machine is removed. */
@@ -533,7 +541,8 @@ export function createReach(deps: ReachDeps): Reach {
     e.nextAt = null
     e.extraAt = null
     log(`[remote-helper] ${deps.label(e.did)}: stopped trying (${how === 'helper' ? 'its session helper did not run' : 'a final answer'}); it needs a Check`)
-    for (const wt of [...e.waiters.values()]) rejectWait(e, wt, wt.w.final(how, cause ?? wt.lastError))
+    // A wait that stays is parked: no more tries by itself, and a press, a Check that passed, a link or a list that answered goes on.
+    for (const wt of [...e.waiters.values()]) if (wt.w.stays !== true) rejectWait(e, wt, wt.w.final(how, cause ?? wt.lastError))
     rearm()
   }
 
@@ -889,7 +898,12 @@ export function createReach(deps: ReachDeps): Reach {
       const wt: Waiter<unknown> = { w: w as ReachWaiter<unknown>, since: now(), order: ++seq, settled: false, resolve: resolve as (c: unknown) => void, reject, tries: 0, own: 0, refused: 0, dueAt: now(), lastError: undefined, slowedSaid: false }
       e.waiters.set(w.id, wt)
       byWaiter.set(w.id, e.did)
-      if (e.mode === 'needs-check') { rejectWait(e, wt, w.final(e.how ?? 'lost')); return }
+      if (e.mode === 'needs-check') {
+        // A wait that stays is parked at once (no tries); any other ends with the final answer it would have got.
+        if (w.stays === true) { rearm(); return }
+        rejectWait(e, wt, w.final(e.how ?? 'lost'))
+        return
+      }
       if (e.mode === 'out') {
         // A tab that drops into an outage that is on: the quick part has been said already, or is still to come.
         if (e.quickSaid) { wt.slowedSaid = true; if (w.kept) { try { w.slowed?.() } catch { /* the tab's own */ } } }

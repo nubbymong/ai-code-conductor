@@ -133,11 +133,12 @@ export interface FakeWaiter extends ReachWaiter<string> {
   launched: number
 }
 
-export function fakeWaiter(clock: FakeClock, o: { id: string; did: string; kept?: boolean; sid?: string; script?: Array<string | ReachFailure>; attemptMs?: number; launchedAt?: number; observe?: (w: FakeWaiter, phase: 'start' | 'end') => void }): FakeWaiter {
+export function fakeWaiter(clock: FakeClock, o: { id: string; did: string; kept?: boolean; stays?: boolean; sid?: string; script?: Array<string | ReachFailure>; attemptMs?: number; launchedAt?: number; observe?: (w: FakeWaiter, phase: 'start' | 'end') => void }): FakeWaiter {
   const w: FakeWaiter = {
     id: o.id,
     did: o.did,
     kept: o.kept ?? true,
+    ...(o.stays === true ? { stays: true } : {}),
     sid: o.sid ?? `rm${o.id.padEnd(30, '0')}`.slice(0, 32),
     attempts: [],
     attached: [],

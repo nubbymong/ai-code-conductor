@@ -388,7 +388,7 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     forgetRemoteHelperTab(id)
   })
 
-  it('a link that ssh itself stops lets go of it: no term.end, even when the link is back for the end; the app is told its holder runs on', async () => {
+  it('a link that ssh itself stops keeps the tab waiting (Needs Check), and closing it then lets go of its holder: no term.end, even when the link is back for the end', async () => {
     const id = 'kept-lost'
     const holder = holderFor(id)
     const s = signals()
@@ -414,26 +414,27 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     await until('attached', () => holder.attached !== null)
     // The link drops on the holder's side.
     holder.attached!.close()
-    await until('given up', () => exit !== null)
-    // 2.1.3-beta.42 (REACH41 PR 3): the tab writes no sentence of its own at this exit any more (the words of a tab let go of with its
-    // session running on are the toast's and the status line's: Disconnected with Reconnect, and Needs Check): ssh stopped it here (this
-    // computer's ssh settings; also a refused sign-in or a changed host key), another tab took it, or the session helper there did not run.
-    expect(shownAtExit).not.toContain('is no longer attached')
-    expect(shownAtExit).not.toContain('another tab took it')
-    expect(shownAtExit).not.toContain('Restart attaches')
+    await until('ssh stopped it', () => bridges >= 2)
+    // 2.1.3-beta.42 (REACH41 PR 3, review round): the tab does not exit at this answer (a refused sign-in, a changed host key, this
+    // computer's ssh settings): it stays, its link off, and says nothing of its own. The words are the toast's and the status line's.
+    await new Promise((r) => setTimeout(r, 300))
+    expect(exit).toBeNull()
+    expect(shown).not.toContain('is no longer attached')
+    expect(shown).not.toContain('another tab took it')
+    expect(shown).not.toContain('Restart attaches')
+    // Closed while it waits: it lets go of its holder (the link is back by now), and nothing is ended.
+    pty.kill()
+    await until('the tab ended', () => exit !== null)
     // Time for any end it might send over the link that is back.
     await new Promise((r) => setTimeout(r, 150))
+    expect(shownAtExit).not.toContain('is no longer attached')
     expect(holder.endsAsked).toBe(0)
     expect(holder.ended).toBe(false)
-    // The account its launch was on stays kept for the Restart's attach.
-    await until('the tab\'s end told', () => s.endings.length > 0)
-    expect(s.endings).toEqual([[id, true]])
   })
 
-  // 2.1.3-beta.40 (issue 805, review NIT 3): the tab's strip reads Disconnected with Reconnect from the `gaveup` word, so
-  // main says it BEFORE the text the tab writes and before the exit, which carries no exit line of Restart's (the exit
-  // is -1 for a tab kept until it is ended, and the tab draws nothing for it).
-  it('a link that ssh itself stops says gaveup before the tab\'s note and before its exit', async () => {
+  // 2.1.3-beta.42 (REACH41 PR 3, review round): a link that ssh itself stops no longer says `gaveup` or exits: the tab stays,
+  // and where it stands is main's view of its machine (Needs Check), not a word of its terminal's.
+  it('a link that ssh itself stops says no gaveup, writes no note and does not exit: the tab stays', async () => {
     const id = 'kept-lost-order'
     const holder = holderFor(id)
     const s = signals()
@@ -457,12 +458,14 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
       pty.onExit((e) => { exit = e.exitCode; events.push(`exit:${e.exitCode}`) })
       await until('attached', () => holder.attached !== null)
       holder.attached!.close()
-      await until('given up', () => exit !== null)
-      expect(events.filter((e) => e === 'word:gaveup')).toHaveLength(1)
-      // The word comes first, then the exit; no sentence of the tab's own between them (REACH41 PR 3).
+      await until('ssh stopped it', () => bridges >= 2)
+      await new Promise((r) => setTimeout(r, 300))
+      expect(exit).toBeNull()
+      expect(events).not.toContain('word:gaveup')
       expect(events).not.toContain('note')
-      expect(events.indexOf('word:gaveup')).toBeLessThan(events.findIndex((e) => e.startsWith('exit:')))
-      expect(events.filter((e) => e.startsWith('exit:'))).toHaveLength(1)
+      expect(events.filter((e) => e.startsWith('exit:'))).toHaveLength(0)
+      pty.kill()
+      await until('the tab ended', () => exit !== null)
     } finally {
       setLinkRetryNotice(undefined)
     }

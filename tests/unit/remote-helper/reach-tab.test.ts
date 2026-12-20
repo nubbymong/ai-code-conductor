@@ -304,7 +304,7 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     for (const x of tabs) x.pty.kill()
   })
 
-  it('a refused sign-in ends the tab at once, as a final answer did, and no try follows by itself, however long', async () => {
+  it('a refused sign-in parks the tab (it does not exit), and no try follows by itself, however long; a press goes on, and the machine back, it attaches to the same holder', async () => {
     const id = 'reach-final'
     const w = world([id])
     const clock = new FakeClock()
@@ -316,11 +316,27 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     w.state.stderr = 'dev@pi.lan: Permission denied (publickey).\r\n'
     holder.attached!.close()
     await tick(clock, 0)
-    await until('the tab ended', () => t.seen.exit !== null)
+    await until('the machine needs a Check', () => reach.stateOf(MACHINE.did)?.mode === 'needs-check')
     const execs = w.ssh.calls.length
     await tick(clock, 12 * HOUR, 30 * MIN)
+    // The tab stays (its terminal did not exit) and nothing is tried: the wait is parked, with no timer.
+    expect(t.seen.exit).toBeNull()
     expect(w.ssh.calls.length).toBe(execs)
-    expect(reach.snapshot()).toMatchObject({ waiters: 0, timers: 0 })
+    expect(reach.snapshot()).toMatchObject({ waiters: 1, timers: 0 })
+    // A press goes on through the owner; still refused, it parks again with no tries by itself.
+    reach.press(MACHINE.did)
+    await tick(clock, 30 * S, 1 * S)
+    expect(reach.stateOf(MACHINE.did)?.mode).toBe('needs-check')
+    expect(t.seen.exit).toBeNull()
+    // The machine back, a press: the same holder is attached to.
+    w.state.up = true
+    w.state.stderr = ''
+    reach.press(MACHINE.did)
+    await tick(clock, 70 * S, 1 * S)
+    await until('attached again', () => holder.attached !== null)
+    expect(t.seen.exit).toBeNull()
+    expect(count(w, 'hold')).toBe(1)
+    t.pty.kill()
   })
 
   it('a tab closed while it waits ends its wait, and nothing stays armed', async () => {

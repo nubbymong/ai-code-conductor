@@ -751,6 +751,84 @@ describe('what stops the tries', () => {
     expect(r.reach.stateOf('m')?.mode).toBe('up')
   })
 
+  it('a wait that stays is parked at a final answer, not ended: no try follows by itself; a press goes on and attaches it, and a list that answered or a link that came up lets go of the machine and attaches it', async () => {
+    let signIn = true
+    const r = rig({ m: { answer: () => (signIn ? notReached('sign-in', 'it refused the sign-in') : listedWith([holder(w.sid)])), lookMs: 0 } })
+    const w: FakeWaiter = fakeWaiter(r.clock, { id: 'stay-1', did: 'm', stays: true, script: [machineLost] })
+    const t = track(r.reach.wait(w))
+    await settle()
+    await r.clock.advance(1 * S)
+    // The machine needs a Check; the wait is still open, and nothing tries again by itself.
+    expect(r.reach.stateOf('m')).toMatchObject({ mode: 'needs-check', how: 'sign-in', waiting: 1 })
+    expect(t.state).toBe('pending')
+    const looks = r.counter.starts.length
+    await r.clock.advance(12 * HOUR)
+    expect(r.counter.starts.length).toBe(looks)
+    expect(r.clock.armed).toBe(0)
+    // A press goes on: still refused, it parks again with no tries by itself.
+    r.reach.press('m')
+    await settle()
+    await r.clock.advance(1 * S)
+    expect(r.reach.stateOf('m')?.mode).toBe('needs-check')
+    expect(t.state).toBe('pending')
+    // The sign-in is mended; a press tries, and the tab attaches.
+    signIn = false
+    r.reach.press('m')
+    await settle()
+    await r.clock.advance(1 * S)
+    await settle()
+    expect(t.state).toBe('resolved')
+    expect(w.attached.length).toBe(1)
+  })
+
+  it('a wait that stays is let go of by a link that came up, or a Check that passed, and tried then', async () => {
+    const r = rig({ m: { answer: () => notReached('sign-in', 'it refused the sign-in'), lookMs: 0 } })
+    const w = fakeWaiter(r.clock, { id: 'stay-1', did: 'm', stays: true, script: [machineLost] })
+    const t = track(r.reach.wait(w))
+    await settle()
+    await r.clock.advance(1 * S)
+    expect(r.reach.stateOf('m')?.mode).toBe('needs-check')
+    // Another tab's link came up: the sign-in works, and the parked tab is owed a try.
+    const before = r.counter.starts.length
+    r.reach.linked('m')
+    await settle()
+    await r.clock.advance(10 * S)
+    expect(r.counter.starts.length).toBeGreaterThan(before)
+    expect(t.state).toBe('pending')
+  })
+
+  it('a wait that stays, begun while the machine needs a Check, is parked at once: not ended, no attempt of its own, until a press', async () => {
+    const r = rig({ m: { answer: () => notReached('sign-in', 'it refused the sign-in'), lookMs: 0 } })
+    const first = fakeWaiter(r.clock, { id: 'first', did: 'm', stays: true, script: [machineLost] })
+    track(r.reach.wait(first))
+    await settle()
+    await r.clock.advance(1 * S)
+    expect(r.reach.stateOf('m')?.mode).toBe('needs-check')
+    const late = fakeWaiter(r.clock, { id: 'late', did: 'm', stays: true })
+    const tl = track(r.reach.wait(late))
+    await settle()
+    expect(tl.state).toBe('pending')
+    expect(late.attempts.length).toBe(0)
+    expect(r.reach.stateOf('m')).toMatchObject({ mode: 'needs-check', waiting: 2 })
+  })
+
+  it('a tab that is not kept, or does not stay, ends at a final answer as before, beside one that stays', async () => {
+    const r = rig({ m: { answer: () => notReached('sign-in', 'it refused the sign-in'), lookMs: 0 } })
+    const stays = fakeWaiter(r.clock, { id: 'stays', did: 'm', stays: true, script: [machineLost] })
+    const plain = fakeWaiter(r.clock, { id: 'plain', did: 'm', kept: false })
+    const ts = track(r.reach.wait(stays))
+    const tp = track(r.reach.wait(plain))
+    await settle()
+    await r.clock.advance(1 * S)
+    expect(tp.state).toBe('rejected')
+    expect(ts.state).toBe('pending')
+    // Begun after it: the same.
+    const plain2 = fakeWaiter(r.clock, { id: 'plain2', did: 'm', kept: false })
+    const tp2 = track(r.reach.wait(plain2))
+    await settle()
+    expect(tp2.state).toBe('rejected')
+  })
+
   it('a final answer to a tab\'s own attach (a refused sign-in, a host key) stops the machine for every tab', async () => {
     const r = rig({ m: silent() })
     const a = fakeWaiter(r.clock, { id: 'a', did: 'm', script: [{ kind: 'final', how: 'host-key' }] })

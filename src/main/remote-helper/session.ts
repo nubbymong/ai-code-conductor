@@ -3347,6 +3347,8 @@ export class RemoteDriver implements HelperPtyDriver {
       spent: (why) => this.lastTryError ?? new Error(why),
       final: (how, cause) => (cause instanceof FinalError ? cause : new FinalError(cause instanceof Error ? cause.message : `it stopped the tries (${how})`, false, how)),
       ...(hooks?.slowed ? { slowed: hooks.slowed } : {}),
+      // A start that waited stays at a final answer too: Needs Check, and a press goes on from there.
+      stays: true,
     }
     return this.reach.wait(w)
   }
@@ -3449,6 +3451,8 @@ export class RemoteDriver implements HelperPtyDriver {
       final: (how, cause) => (cause instanceof FinalError ? cause : new FinalError(cause instanceof Error ? cause.message : `it stopped the tries (${how})`, false, how)),
       ...(hooks?.slowed ? { slowed: hooks.slowed } : {}),
       discard: (c) => c.close(),
+      // A kept tab does not end at a final answer: its terminal stays, with no tries, and a press goes on through the owner.
+      ...(kept ? { stays: true } : {}),
     }
     this.linkDropped = true
     if (kept) this.stand('waiting')
@@ -4011,6 +4015,10 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
             : null
           if (text !== null) this.data.fire(text)
         }
+      } else if (this.driver.waitsOnOwner && !this.driver.closed && !this.driver.endAsked && this.driver.wasAttached) {
+        // 2.1.3-beta.42: a kept tab that showed its session saw its program exit: the session is over there. It stands as Ended, the
+        // press answers ended, and nothing is held or launched (Restart is the tab's own control).
+        this.driver.stand('ended')
       }
       this.exited = true
       this.exit.fire(e)
