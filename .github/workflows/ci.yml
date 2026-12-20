@@ -2036,7 +2036,8 @@ jobs:
   # to 75 (95 with the path route's third group). The Accounts layout check
   # (two hooks and three tests, each at the config's 30 s: 2.5 min) and the
   # window motion check (a start hook bound 150 s, two tests bound 180 s and
-  # a close hook at 30 s: 9 min) were not in that sum; each adds its slots,
+  # a close hook at 30 s: 9 min; its third test, 120 s, is counted further
+  # down) were not in that sum; each adds its slots,
   # 11.5 min together, so 57, 89 and 87 (45, 77.5 and 74.7, each plus 11.5,
   # rounded up). Raised for those slots, never to answer
   # a red run. The tab toast check (a start hook bound 150 s, five tests, two
@@ -2297,7 +2298,9 @@ jobs:
       # Plan 2.1.3-beta.32, L1.5 (facts F2 and
       # F3): the window's motion in the same built app, eight working tabs on
       # a CLI stand-in, part 1 focused and part 2 shown without focus, each
-      # with its mutant in the same run, whatever the checks above answered.
+      # with its mutant in the same run, and part 3 (2.1.3-beta.42, the waiting
+      # part: its loops run with another window in front and stop only when the
+      # window is hidden), whatever the checks above answered.
       # Same rules: retries off, and a retried or flaky test fails the job.
       # Its readings go into the folder that is uploaded.
       - name: Run the window motion check

@@ -353,7 +353,15 @@ const waitLoops = (): Promise<{ running: string[]; paused: string[] }> => ctx!.p
   return { running: all.filter((a) => a.playState === 'running').map(named).sort(), paused: all.filter((a) => a.playState === 'paused').map(named).sort() }
 })
 
-/** A cover as the part draws it, in the app's own stylesheet: the line with its light, the late word's column of digits. */
+/**
+ * A cover as the part draws it, in the app's own stylesheet: the line with its light, the late word's column of digits.
+ * The markup is a COPY of what components/ui/Waiting.tsx draws (its class names: wt-line, wt-light, wt-d), made by hand
+ * because the harness page cannot mount a component of the renderer. If the part renames one of those classes this spec
+ * keeps passing on a page that no longer looks like it: motion-census.test.ts reads the part's classes from the stylesheet
+ * and tests/unit/renderer/waiting.test.tsx holds the markup the part draws, so a rename fails there first.
+ * The hidden state is reached the same way when the harness window's page will not read hidden (it sits off every
+ * display): the mark is set by hand on the page and the reading says so.
+ */
 const mountCover = (): Promise<void> => ctx!.page.evaluate(() => {
   document.getElementById('motion-e2e-wait')?.remove()
   const cover = document.createElement('div')
