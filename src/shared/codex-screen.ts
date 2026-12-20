@@ -399,9 +399,16 @@ export interface CodexTitleWatch {
    *  was begun and never ended. Each chunk is looked at once, and nothing is kept but a few flags. */
   feed(data: string): void
   /** `title`, as a reader read it from the session's screen (the holder's, or main's own pane), as the
-   *  reader should take it: the title, or none for a spinner left standing. A title that differs from
-   *  the one read last stamps the clock (a title set where the output was not seen, as when the
-   *  session was kept while the app was away); the first read has none to differ from. */
+   *  reader should take it: the title, or none for a spinner left standing. The clock holds the moment the
+   *  title was SET: the output knows it, and a read only helps where the output never showed the change.
+   *  So a title that differs from the one read last stamps the clock only while the output has set no title
+   *  since the last read (ONE flag: feed() raises it when it stamps, read() lowers it): a title set where the
+   *  output was not seen, as when the session was kept while the app was away, is timed from the first read
+   *  that saw it. A title the output did set, read later, is timed from the output, however much later: the
+   *  turn that ends on a spinner frame, then a paste a minute on. The first read has none to differ from;
+   *  a read that gave no screen is not a read (the readers return before they ask). One flag cannot say
+   *  which came last when a title the output never showed follows one it did within the same stretch
+   *  between two reads: that one is timed from the earlier. */
   read(title: string | null | undefined): string | null
   /** How long since a title was last set, in ms (since the opening, until one is). */
   sinceSetMs(): number
@@ -419,6 +426,8 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
   let setAt = now()
   /** The last title read from the screen (undefined: none yet). */
   let lastRead: string | null | undefined
+  /** The flag: the output has set a title since the last read. */
+  let outputSetSinceRead = false
   /** Where a title sequence stood at the end of the last chunk: 0 none, 1 after ESC, 2 after ESC ], 3 after
    *  ESC ] 0 or ESC ] 2, 4 inside the title's text. */
   let at = 0
@@ -446,7 +455,7 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
           if (!m) return
           const c = data.charCodeAt(m.index)
           at = 0
-          if (c === BEL_CODE || c === ESC_CODE) setAt = now()
+          if (c === BEL_CODE || c === ESC_CODE) { setAt = now(); outputSetSinceRead = true }
           // An ESC begins what follows (the backslash of ST, or a new sequence): looked at again from it.
           i = c === ESC_CODE ? m.index : m.index + 1
         }
@@ -454,7 +463,9 @@ export function createCodexTitleWatch(now: () => number = () => Date.now()): Cod
     },
     read(title) {
       const seen = typeof title === 'string' ? title : null
-      if (lastRead !== undefined && seen !== lastRead) setAt = now()
+      // A change the output showed was timed when the output set it; only one it never showed is timed from here.
+      if (lastRead !== undefined && seen !== lastRead && !outputSetSinceRead) setAt = now()
+      outputSetSinceRead = false
       lastRead = seen
       return codexTitleStanding(seen, now() - setAt)
     },

@@ -531,8 +531,8 @@ const anyOutput: WatchMaker = (now) => {
   return { feed: (d) => { inner.feed(d); inner.feed(OSC0('x')) }, read: (title) => inner.read(title), sinceSetMs: () => inner.sinceSetMs() }
 }
 
-const SEEDS = Array.from({ length: 60 }, (_, i) => 0x813 + i * 7919)
-const STEPS = 120
+const SEEDS = Array.from({ length: 100 }, (_, i) => 0x813 + i * 7919)
+const STEPS = 100
 
 describe('property: the clock holds the moment the title was set (random sequences, a reference that knows each true moment)', () => {
   const totals = (make: WatchMaker): { played: Played[]; failure?: string } => {
@@ -547,9 +547,9 @@ describe('property: the clock holds the moment the title was set (random sequenc
     // A pass that played too little is no pass: the sequences must reach each case many times.
     expect(SEEDS.length * STEPS).toBeGreaterThanOrEqual(5_000)
     expect(sum('reads')).toBeGreaterThan(1_500)
-    expect(sum('setAside'), 'spinners left standing and set aside').toBeGreaterThan(150)
-    expect(sum('kept'), 'spinners of a turn running and kept').toBeGreaterThan(150)
-    expect(sum('fromTheRead'), 'titles the output never showed, timed from the read that saw them').toBeGreaterThan(100)
+    expect(sum('setAside'), 'spinners left standing and set aside').toBeGreaterThan(100)
+    expect(sum('kept'), 'spinners of a turn running and kept').toBeGreaterThan(500)
+    expect(sum('fromTheRead'), 'titles the output never showed, timed from the read that saw them').toBeGreaterThan(50)
     expect(sum('either'), 'reads where the app could not know which moment').toBeGreaterThan(0)
     expect(sum('either'), 'the allowed difference is rare, not the rule').toBeLessThan(sum('reads') / 5)
   })
