@@ -42,7 +42,7 @@ they hold.)
 the Mac probe, Services' Idle state: none of it is here. Neither are a browser picker (it belongs to the Settings work) nor
 the other machine's localhost opened by a forward (the user forwards the port, as the Known issues entry says).
 
-**Proof.** `tests/unit/shared/terminal-link.test.ts` 69 cases (the rule: http, https, any case, credentials, 18 schemes that
+**Proof.** `tests/unit/shared/terminal-link.test.ts` 69 cases (the rule: http, https, any case, credentials, 18 addresses of 16 schemes that
 open nothing, text that does not parse, very long; 22 spellings of this computer and 16 addresses that are not),
 `tests/unit/main/terminal-link-handlers.test.ts` 69 (main: the rule again, the other machine's localhost for 14 spellings by
 the helper's record and by the saved type, partner terminals, extra arguments, a window that is not the app's, the shared
