@@ -57,7 +57,10 @@ interface Row {
 
 const MAC = 'OpenSSH_9.9p2, LibreSSL 3.3.6'
 const WIN = 'OpenSSH_for_Windows_9.5p2, LibreSSL 3.8.2'
+const LINUX = 'OpenSSH_10.2p1 Ubuntu-2ubuntu3.8, OpenSSL 3.5.5 27 Jan 2026'
 const RUN1 = '50554616464'
+/** The second dispatch, on the commit that mended the linux sshd step and the cuts: its linux and macOS readings. */
+const RUN2 = '50556228385'
 
 const NAME_NOT_FOUND = 'its host name was not found'
 const REFUSED = 'it refused the connection'
@@ -91,6 +94,29 @@ const MEASURED: Row[] = [
   { scenario: 'wrong-key', system: 'windows', ssh: WIN, run: RUN1, stderr: 'aicc-std@127.0.0.1: Permission denied (publickey).\r\n', state: 'sign-in', says: KEY_SIGN_IN_REFUSED },
   // The runner's sshd does not allow forwarding: the jump host was reached, the machine behind it was not asked.
   { scenario: 'jump-closed', system: 'windows', ssh: WIN, run: RUN1, stderr: 'channel 0: open failed: administratively prohibited: open failed\r\nstdio forwarding failed\r\nConnection closed by UNKNOWN port 65535\r\n', state: 'lost', says: SSH_NOT_CONNECTED },
+  // Windows, second run: the sshd processes stopped under a signed-in link (the first run's restart of the service left it up).
+  { scenario: 'cut-close', system: 'windows', ssh: WIN, run: RUN2, stderr: 'client_loop: send disconnect: Connection reset\r\n', state: 'lost', says: SSH_NOT_CONNECTED },
+  // macOS, second run: the sshd end of a signed-in link cut. The link was up, then it was not: ssh says so after the fact.
+  { scenario: 'cut-close', system: 'macos', ssh: MAC, run: RUN2, stderr: 'Connection to 127.0.0.1 closed by remote host.\r\n', state: 'lost', says: SSH_NOT_CONNECTED },
+  // Linux (ubuntu-latest, run RUN2; the runner's own sshd where it signed in).
+  { scenario: 'name', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'ssh: Could not resolve hostname nosuch.invalid: Name or service not known\r\n', state: 'name', says: NAME_NOT_FOUND },
+  { scenario: 'closed', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'ssh: connect to host 127.0.0.1 port 33671: Connection refused\r\n', state: 'refused', says: REFUSED },
+  { scenario: 'silent', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'ssh: connect to host 192.0.2.1 port 22: Connection timed out\r\n', state: 'silent', says: DID_NOT_ANSWER },
+  { scenario: 'accept-close', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'Connection closed by 127.0.0.1 port 38911\r\n', state: 'refused', says: SSH_NOT_CONNECTED },
+  { scenario: 'accept-reset', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'kex_exchange_identification: read: Connection reset by peer\r\nConnection reset by 127.0.0.1 port 34131\r\n', state: 'refused', says: SSH_NOT_CONNECTED },
+  { scenario: 'accept-silent', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'Connection timed out during banner exchange\r\nConnection to 127.0.0.1 port 36601 timed out\r\n', state: 'silent', says: DID_NOT_ANSWER },
+  { scenario: 'route-unreachable', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'ssh: connect to host 192.0.2.40 port 22: No route to host\r\n', state: 'silent', says: DID_NOT_ANSWER },
+  // The runner's own route table said prohibit: ssh's connect() was refused with Permission denied, as Windows' firewall block was.
+  { scenario: 'route-prohibit', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'ssh: connect to host 192.0.2.41 port 22: Permission denied\r\n', state: 'silent', says: DID_NOT_ANSWER },
+  { scenario: 'firewall-drop', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'ssh: connect to host 192.0.2.42 port 22: Connection timed out\r\n', state: 'silent', says: DID_NOT_ANSWER },
+  { scenario: 'firewall-reject', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'ssh: connect to host 192.0.2.43 port 22: No route to host\r\n', state: 'silent', says: DID_NOT_ANSWER },
+  { scenario: 'no-network', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'ssh: connect to host 192.0.2.1 port 22: Network is unreachable\r\n', state: 'silent', says: DID_NOT_ANSWER },
+  { scenario: 'unused-address', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'ssh: connect to host 192.0.2.77 port 22: No route to host\r\n', state: 'silent', says: DID_NOT_ANSWER },
+  { scenario: 'wrong-key', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'runner@127.0.0.1: Permission denied (publickey,keyboard-interactive).\r\n', state: 'sign-in', says: KEY_SIGN_IN_REFUSED },
+  { scenario: 'jump-closed', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'channel 0: open failed: connect failed: Connection refused\r\nstdio forwarding failed\r\nConnection closed by UNKNOWN port 65535\r\n', state: 'lost', says: SSH_NOT_CONNECTED },
+  // A signed-in link cut by the machine, and one that went silent after the sign-in: lost either way (the link was up; tried again).
+  { scenario: 'cut-close', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'Connection to 127.0.0.1 closed by remote host.\r\n', state: 'lost', says: SSH_NOT_CONNECTED },
+  { scenario: 'cut-silent', system: 'linux', ssh: LINUX, run: RUN2, stderr: 'Timeout, server 127.0.0.1 not responding.\r\n', state: 'lost', says: SSH_NOT_CONNECTED },
 ]
 
 const end = (stderr: string) => ({ code: 255, stderr, timedOut: false })
@@ -119,10 +145,12 @@ describe('what ssh said on the runners, exactly (probe F23)', () => {
   }
 
   it('every system measured has its rows for the ways in which a machine is out of reach', () => {
-    for (const system of ['macos', 'windows'] as const) {
+    for (const system of ['macos', 'windows', 'linux'] as const) {
       const have = new Set(MEASURED.filter((r) => r.system === system).map((r) => r.scenario))
       for (const s of ['name', 'closed', 'silent', 'accept-close', 'accept-reset', 'accept-silent', 'wrong-key', 'jump-closed']) expect(have.has(s), `${system} ${s}`).toBe(true)
     }
+    // The reading of the probe's own readings is by the run that made it: none without its run.
+    for (const r of MEASURED) expect(r.run, `${r.system} ${r.scenario}`).toMatch(/^\d{11}$/)
     // Every state a text can give is read from a measured row, but the ones that are not read from ssh's words.
     const said = new Set(MEASURED.map((r) => r.state))
     for (const s of ['name', 'silent', 'refused', 'lost', 'sign-in'] as const) expect(said.has(s), s).toBe(true)
