@@ -18,6 +18,7 @@ import type {
 import type { HeldSession, HelperState, MachineStatus } from '../../../shared/machines'
 import { machineShownName } from '../../../shared/container-rows'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
+import type { ReachViewState } from '../../../shared/reach-view'
 import { thisComputerKind, type MachineKind } from '../../../shared/machine-kinds'
 import { lastCheckLine, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
 import { sessionMachine } from '../../utils/hostAccounts'
@@ -369,6 +370,10 @@ export interface HelperCardsInput {
    *  (endedTabsByMachine), by its device id: a link that was given up on
    *  leaves its tab so, and the machine reads lost while one is there. */
   endedTabs?: ReadonlyMap<string, number>
+  /** 2.1.3-beta.42 (REACH41 PR 3): where main's owner of the tries stands with each machine tabs wait for (reachStatesOf), by its
+   *  device id. Where it has a word for a machine the card says it: Checking while a try runs or tabs reconnect (a card has no
+   *  link, so never Reconnecting), Unreachable, Needs Check. A machine it has no word for reads as before. */
+  reach?: ReadonlyMap<string, ReachViewState>
   /** The registry's Session helper row: live (main pushes it at each change
    *  of the helper), so This computer's state follows it; the status adds
    *  the reason, the system and the version. */
@@ -407,6 +412,11 @@ export function waitStarts(prev: ReadonlyMap<string, number>, snap: HelperHealth
     if (v.inUse > 0 && (holders.get(v.did) ?? 0) === 0) out.set(v.did, prev.get(v.did) ?? snap.capturedAt)
   }
   return out
+}
+
+/** Each machine's state main's owner reports (shared/reach-view.ts), by its device id, for helperCards' `reach`. */
+export function reachStatesOf(machines: ReadonlyArray<{ did: string; state: ReachViewState }>): Map<string, ReachViewState> {
+  return new Map(machines.map((m) => [m.did, m.state] as const))
 }
 
 /** What endedTabsByMachine reads of a tab in the session store. */
@@ -579,7 +589,11 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
     // The loss itself, whatever the card says: see HelperCardModel.linkLost.
     const linkLost = snap !== null && holders === 0 && typeof m?.lostAt === 'number' && seenOf(v) <= m.lostAt && (input.endedTabs?.get(v.did) ?? 0) > 0
     const waitFrom = Math.max(seen, snap?.since ?? 0, input.waitingSince?.get(v.did) ?? 0)
-    const state: ItemState = !v.reachable ? { tone: 'needs', word: 'unreachable' }
+    const owned = input.reach?.get(v.did)
+    const state: ItemState = owned === 'needs-check' ? { tone: 'needs', word: 'needs check' }
+      : owned === 'unreachable' ? { tone: 'needs', word: 'unreachable' }
+      : owned === 'checking' || owned === 'reconnecting' ? { tone: 'busy', word: 'checking' }
+      : !v.reachable ? { tone: 'needs', word: 'unreachable' }
       : !v.checked ? { tone: 'needs', word: 'needs check' }
       : waiting ? (at - waitFrom < HELPER_HEALTH_RECONNECT_MS ? { tone: 'busy', word: 'reconnecting' } : { tone: 'needs', word: 'unreachable' })
       : gaveUp ? { tone: 'needs', word: 'unreachable' }

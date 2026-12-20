@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useSessionStore } from '../stores/sessionStore'
+import { useReachStore } from '../stores/reachStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useConductorMcpStore } from '../stores/conductorMcpStore'
 import { HELPER_HEALTH_READ_EVERY_MS, SERVICE_ID } from '../../shared/service-health'
@@ -10,7 +11,7 @@ import type { MachineStatus } from '../../shared/machines'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { SERVICES_CSS } from './services/servicesCss'
 import {
-  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, endedTabsByMachine, helperCards, helperKey, logLines, machineUsageGroups, restartOf, serviceKey, servicesViewOf, terminalName, uniqueSlugs, usageSlug, waitStarts,
+  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, endedTabsByMachine, helperCards, helperKey, logLines, machineUsageGroups, reachStatesOf, restartOf, serviceKey, servicesViewOf, terminalName, uniqueSlugs, usageSlug, waitStarts,
   type HelperCardModel, type UsageName,
 } from './services/servicesModel'
 import { AdvancedColumn, HelperCard, ServiceRow, type HelperCardUsage } from './services/ServicesParts'
@@ -140,6 +141,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const alive = useRef(true)
   const noteTimer = useRef<number | null>(null)
   const sessions = useSessionStore((s) => s.sessions)
+  const reach = useReachStore((s) => s.view.machines)
   // When this panel first read each machine with tabs open and no link to its
   // helper (waitStarts): the wait for a first link counts from there.
   const waits = useRef<ReadonlyMap<string, number>>(new Map())
@@ -292,8 +294,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
       platform: window.electronPlatform,
       waitingSince: waits.current,
       endedTabs: endedTabsByMachine(sessions, machines),
+      reach: reachStatesOf(reach),
     })
-  }, [helpers, status, machines, snap, sessions])
+  }, [helpers, status, machines, snap, sessions, reach])
   const names = useMemo(() => new Map(cards.map((c) => [c.key, c.name] as const)), [cards])
   // Each card's id part, unique in this list (the usage block's id and test ids).
   const slugs = useMemo(() => uniqueSlugs(cards.map((c) => usageSlug(c.name) || usageSlug(c.key) || 'machine')), [cards])
