@@ -7687,7 +7687,11 @@ jobs:
           $log = Join-Path $env:REMOTE_HELPER_OUT 'wsl-probe.txt'
           function Say([string]$t) { $t | Tee-Object -FilePath $log -Append }
           $sshdOut = Join-Path $env:REMOTE_HELPER_OUT 'wsl-sshd.log'
-          $proc = Start-Process -FilePath 'wsl.exe' -ArgumentList @('-d', 'probe', '-u', 'root', '--', '/usr/sbin/sshd', '-D', '-e', '-f', '/etc/ssh/sshd_config.probe') -RedirectStandardError $sshdOut -RedirectStandardOutput (Join-Path $env:REMOTE_HELPER_OUT 'wsl-sshd.out') -PassThru -WindowStyle Hidden
+          $exitFile = Join-Path $env:REMOTE_HELPER_OUT 'wsl-sshd-exit.txt'
+          # The ssh server is held by a pwsh that writes when the wsl.exe under it ends, and with what exit code.
+          $hold = "('started ' + (Get-Date -Format o)) | Out-File -LiteralPath '$exitFile'; & wsl.exe -d probe -u root -- /usr/sbin/sshd -D -e -f /etc/ssh/sshd_config.probe 2>> '$sshdOut'; ('ended ' + (Get-Date -Format o) + ' exit ' + `$LASTEXITCODE) | Out-File -LiteralPath '$exitFile' -Append"
+          $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($hold))
+          $proc = Start-Process -FilePath 'pwsh' -ArgumentList @('-NoProfile', '-NonInteractive', '-EncodedCommand', $enc) -PassThru -WindowStyle Hidden
           "SSHD_WSL_PID=$($proc.Id)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $up = $false
           foreach ($i in 1..60) {
@@ -7706,6 +7710,9 @@ jobs:
             Say "$p --version: $($v.Trim())"
           }
           Say ('the ssh program the app will take: ' + (Get-Command ssh).Source)
+          # One ssh session that writes a heartbeat in the distribution until it ends.
+          Start-Process -FilePath 'ssh' -ArgumentList @('-o', 'BatchMode=yes', '-p', '2223', 'probe@127.0.0.1', '/opt/probe/hb.sh') -WindowStyle Hidden | Out-Null
+          Say "the ssh server is up at $(Get-Date -Format o)"
           $hosts = @{ host = '127.0.0.1'; user = 'probe'; port = 2223 } | ConvertTo-Json -Compress
           Set-Content -LiteralPath (Join-Path $env:REMOTE_HELPER_OUT 'hosts.json') -Value $hosts -Encoding utf8
 
@@ -7734,7 +7741,7 @@ jobs:
           $said = & ssh -o BatchMode=yes -p 2223 probe@127.0.0.1 $turn 2>&1 | Out-String
           Say "one run of Claude Code against that listener: $($said.Trim())"
           Say "ssh server answers after: $(Test-Sshd)"
-          & wsl.exe -l -v 2>&1 | Out-String | Say
+          Say ((& wsl.exe -l -v 2>&1 | Out-String).Trim())
           Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
 
       # The same live file as the three jobs above: paste and Snap into a Claude
@@ -7771,11 +7778,17 @@ jobs:
           Say '## after the check'
           Say "ssh server answers: $(Test-Sshd)"
           Say "the wsl.exe that holds the ssh server: $(if (Get-Process -Id ([int]$env:SSHD_WSL_PID) -ErrorAction SilentlyContinue) { 'still running' } else { 'ended' })"
-          & wsl.exe -l -v 2>&1 | Out-String | Say
+          Say ((& wsl.exe -l -v 2>&1 | Out-String).Trim())
           $look = @'
-          echo "up: $(cat /proc/uptime 2>&1)"; ps -eo pid,ppid,etime,stat,cmd 2>&1 | head -40; echo '-- kernel log'; dmesg 2>&1 | tail -15; echo '-- logs'; find /home/probe /tmp /var/log -maxdepth 3 -name '*.log' 2>/dev/null | head -20
+          echo "up: $(cat /proc/uptime 2>&1)"; echo '-- heartbeat, last seconds'; tail -n 3 /tmp/hb.log 2>&1; cat /tmp/hb.last 2>&1 | head -45; echo '-- now'; ps -eo pid,ppid,etime,stat,cmd 2>&1 | head -40; echo '-- kernel log'; dmesg 2>&1 | tail -15; echo '-- logs'; find /home/probe /tmp /var/log -maxdepth 3 -name '*.log' 2>/dev/null | head -20
           '@
-          & wsl.exe -d probe -u root -- sh -c $look 2>&1 | Out-String | Say
+          Say ((& wsl.exe -d probe -u root -- sh -c $look 2>&1 | Out-String).Trim())
+          Say "read at $(Get-Date -Format o)"
+          Say ('the pwsh that holds the ssh server wrote: ' + ((Get-Content -Raw -LiteralPath (Join-Path $env:REMOTE_HELPER_OUT 'wsl-sshd-exit.txt') -ErrorAction SilentlyContinue) -replace '\s+', ' '))
+          try {
+            $ev = Get-WinEvent -FilterHashtable @{ LogName = 'System'; StartTime = (Get-Date).AddMinutes(-40) } -ErrorAction Stop | Where-Object { $_.ProviderName -match 'Lxss|WSL|Service Control Manager' -or $_.Message -match 'Lxss|WSL' } | Select-Object -First 15 | ForEach-Object { "$($_.TimeCreated.ToString('o')) $($_.ProviderName): $(($_.Message -split "`n")[0])" }
+            Say ('system events about the subsystem: ' + ($ev -join ' | '))
+          } catch { Say "system events: none read ($($_.Exception.Message))" }
 
       - name: Put the probe's readings in the job's summary
         if: always()
@@ -7801,6 +7814,8 @@ jobs:
           & wsl.exe --terminate probe 2>&1 | Out-Null
           & wsl.exe --unregister probe 2>&1 | Out-Null
           & wsl.exe -l -v 2>&1 | Out-String | Write-Output
+          # wsl.exe -l -v exits 1 when no distribution is left, which is what this step wants: it is not a failure.
+          exit 0
 
       - name: Upload the readings
         if: always()

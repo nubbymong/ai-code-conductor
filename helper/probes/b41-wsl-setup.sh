@@ -66,8 +66,18 @@ AuthorizedKeysFile .ssh/authorized_keys
 AllowTcpForwarding no
 UsePAM no
 StrictModes no
-LogLevel VERBOSE
+LogLevel DEBUG2
 PidFile /run/sshd-probe.pid
 CONF
 /usr/sbin/sshd -t -f /etc/ssh/sshd_config.probe
+# A heartbeat the Windows side holds open by one ssh session: if the instance ends, the last second it wrote is when.
+cat > /opt/probe/hb.sh <<'HB'
+#!/bin/sh
+while :; do
+  { date +%T.%N; ps -eo pid,ppid,etime,stat,cmd | head -40; } > /tmp/hb.last
+  date +%T >> /tmp/hb.log
+  sleep 1
+done
+HB
+chmod 755 /opt/probe/hb.sh
 say "set up"
