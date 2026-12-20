@@ -104,6 +104,9 @@ describe('the Statuses part', () => {
   // A tab that has waited LINK_WAIT_MS is in `waited` (lib/linkRetry.ts, reach-statuses-news.test.tsx pins the 10 s): here every tab has.
   const parts = (reach: ReachView) => machinePartsOf({ reach, incidents: {}, waited: { t1: true, t2: true }, sessions: [tab('t1'), tab('t2')], machines: [BOX], heldLinks: {}, cards: null, platform: 'win32' })
 
+  // The views fed here are the shapes main pushes (tests/unit/remote-helper/reach-stays.test.ts reads them from remoteReachView): a tab that
+  // waits stays in `waiting` while its machine Needs Check (the tries are stopped, nothing ends the tab); Unreachable and the two tries are
+  // the same list with the machine's state.
   for (const [state, word, offersReconnect] of [
     ['reconnecting', 'Reconnecting', false], ['checking', 'Checking', false], ['unreachable', 'Unreachable', true], ['needs-check', 'Needs Check', true],
   ] as const) {

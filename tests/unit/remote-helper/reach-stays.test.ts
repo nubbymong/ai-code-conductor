@@ -159,6 +159,8 @@ describe('a kept tab whose machine stopped the tries: it stays, with no tries, a
     // The terminal stays: it did not exit, and it stands in the list of the tabs that wait.
     expect(exit).toBeNull()
     expect(remoteReachView().waiting).toContain(id)
+    // The view the window is given for it: this tab waiting, its machine Needs Check (the shape tests/unit/renderer/reach-words.test.tsx reads).
+    expect(remoteReachView()).toMatchObject({ waiting: [id], machines: [{ did: MACHINE.did, state: 'needs-check' }], taken: [], ended: [], notMade: [] })
     // Nothing is tried by itself while the machine needs a Check.
     const calls = ssh.calls.length
     await pause(1500)

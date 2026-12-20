@@ -77,7 +77,10 @@ function world(ids: string[]) {
       if (!state.up) return down()
       const n = c.values[0]
       if (c.script === 'hold') {
-        const h = [...holders.values()].find((x) => c.values.includes(x.sid))!
+        const [hid, held] = [...holders.entries()].find(([, x]) => c.values.includes(x.sid))!
+        let h = held
+        // A hold on a session whose holder ended makes a new one, as the helper does (a stray holder that was ended is no longer stray).
+        if (h.ended) { state.stray.delete(h.sid); h = holderFor(hid); holders.set(hid, h) }
         if (state.stray.has(h.sid)) return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 3 }
         if (h.launch && !h.ended) return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 3 }
         state.holdsAnswered += 1
@@ -235,11 +238,15 @@ describe('a start that does not reach its machine waits, and only attaches', () 
     await until('settled', () => last(t) === 'notMade' || last(t) === 'ended')
     expect(launches(holder)).toBe(0)
     expect(holder.attached).toBeNull()
-    // Restart: the user's own start ends the holder left there, and starts.
-    w.state.stray.delete(holder.sid)
+    expect(holder.endsAsked).toBe(0)
+    // Restart: the user's own start ends the holder left there (it is still there for the Restart to find), and starts.
     const again = tab(w, id, reach, { replaceKept: true })
-    await until('started', () => holder.attached !== null)
-    expect(launches(holder)).toBe(1)
+    await until('started', () => w.holders.get(id)!.attached !== null)
+    expect(holder.endsAsked).toBe(1)
+    expect(holder.ended).toBe(true)
+    const fresh = w.holders.get(id)!
+    expect(fresh).not.toBe(holder)
+    expect(launches(fresh)).toBe(1)
     again.pty.kill()
   })
 })

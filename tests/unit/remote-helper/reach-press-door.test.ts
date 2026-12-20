@@ -3,7 +3,10 @@
  * pty:reconnectHeld). It only attaches, or says what the tab's own control is; it never starts a program. Through the real
  * remoteHelperPty with a fake holder and a fake ssh: one test for each standing a tab can be in.
  *
- * Answers: started (the tab waits for its machine: the owner tries it now), linked, ended, restart, gone.
+ * Answers: started (the tab waits for its machine: the owner tries it now; or it is attached and its connection is made again; or another
+ * connection took it and it is taken back), linked (an attached tab whose connection cannot be made again: nothing to do), ended, restart, gone.
+ * What the press never answers `restart` for, and a program that exited under a kept tab (`ended`), are proved through this same door in
+ * reach-stays.test.ts.
  *
  * - waiting (its start did not reach the machine; its link dropped): `started`, and the owner tries the machine at once;
  * - attached (a far kept tab): `started`, its connection is closed and made again to the SAME holder (reach-taken.test.ts);
