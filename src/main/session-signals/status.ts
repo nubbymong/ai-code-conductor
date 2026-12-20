@@ -41,6 +41,41 @@ export function statuslineUsageOf(data: StatuslineData): UsageBucket[] {
   return missing.length > 0 ? [...missing, ...out] : out
 }
 
+/** What the status line script last read for one local session: the windows it
+ *  read and the time the status that carried them came (PARI42 D24). */
+interface LocalRead { at: number; buckets: UsageBucket[] }
+
+/** How many sessions' last reads are kept: a read is a few windows, and a
+ *  session that ends leaves its entry to be pushed out by newer ones. */
+const LOCAL_READS_MAX = 128
+const localReads = new Map<string, LocalRead>()
+
+/**
+ * A local status that carries the session's own windows and no read of the
+ * script's (its usage read paused, failed or timed out, which Claude Code's
+ * own figures do not wait for) is drawn over the last read the session had,
+ * each window with the time of the status that carried it (readingAt), so the
+ * limit by model says how old it is and the live figures are laid over what
+ * the read has of the same windows (withLocalWindowsDrawn). A read that came
+ * empty clears what was kept. Only what is drawn: the filing is not changed.
+ */
+function withKeptRead(data: StatuslineData, now: number): StatuslineData {
+  const id = data.sessionId
+  if (!id) return data
+  if (Array.isArray(data.usageBuckets)) {
+    localReads.delete(id)
+    if (data.usageBuckets.length > 0) {
+      localReads.set(id, { at: now, buckets: data.usageBuckets as UsageBucket[] })
+      if (localReads.size > LOCAL_READS_MAX) localReads.delete(localReads.keys().next().value as string)
+    }
+    return data
+  }
+  const kept = localReads.get(id)
+  if (!kept || helperFrameBuckets(data).length === 0) return data
+  const timed = kept.buckets.map((b) => (typeof b.readingAt === 'number' || b.timeUnknown === true ? b : { ...b, readingAt: kept.at }))
+  return { ...data, usageBuckets: timed as StatuslineData['usageBuckets'] }
+}
+
 /**
  * What a LOCAL tab's strip draws of the windows its status carries
  * (PARI42 D24): the strip draws the windows the status line script read first
@@ -61,7 +96,8 @@ export function withLocalWindowsDrawn(data: StatuslineData, now: number): Status
   const live: UsageBucket[] = []
   for (const o of helperFrameBuckets(data)) {
     const was = read.find((b) => b && typeof b === 'object' && b.key === o.key)
-    if (was) live.push({ ...was, percent: o.percent, resetsAt: o.resetsAt || was.resetsAt })
+    // The live figure is as current as the status: it takes nothing of the time of the read it stands in for.
+    if (was) { const { readingAt: _at, timeUnknown: _unknown, ...rest } = was; live.push({ ...rest, percent: o.percent, resetsAt: o.resetsAt || was.resetsAt }) }
   }
   if (live.length === 0) return data
   const kept = windowsDrawn(live, [read], now)
@@ -156,7 +192,10 @@ export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWin
   }
   // A local tab's windows as the strip draws them (PARI42 D24); a helper tab's
   // are joined in helper-status.ts from its own windows and the reading held.
-  if (!opts.usageIsThisComputers) forDisplay = withLocalWindowsDrawn(forDisplay, Date.now())
+  if (!opts.usageIsThisComputers) {
+    const now = Date.now()
+    forDisplay = withLocalWindowsDrawn(withKeptRead(forDisplay, now), now)
+  }
   // The window send and the provider's step are guarded as the three sinks
   // below are, each on its own: a window torn down between
   // the check and the send, or a provider that throws, must not stop the
