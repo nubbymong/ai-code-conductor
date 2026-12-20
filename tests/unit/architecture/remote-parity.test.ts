@@ -94,10 +94,10 @@
 //      lacks variables the scan must read". Before that launch was read, the name was found through pty-manager's finish, which that
 //      start does not pass through, so the line could have gone with the scan still green.
 import { describe, it, expect } from 'vitest'
-import { readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { join, relative, sep } from 'node:path'
 import list from '../../wp1/remote-parity.json'
-import { ROOT, parseSource } from './renderer-scan'
+import { ROOT, parseSource, sourceFiles, walk } from './renderer-scan'
 import { scanPlaces, type Place } from './remote-places'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 import { HARNESS_SEAM_GAP } from '../../../src/shared/providers/harness'
@@ -340,41 +340,26 @@ describe('scan B: what a start is given', () => {
 })
 
 describe('scan C: the tools a remote session is served', () => {
-  /** The rows of a tool list a source file declares: `{ name: '...', ..., servedToRemote: bool }`. */
+  /** The rows of a tool list a source file declares: `{ name: '...', ..., servedToRemote: bool }`, found inside the declaration of the list. */
   const rowsOf = (file: string, listName: string): Array<{ name: string; served: boolean }> => {
     const program = parseSource(readFileSync(join(ROOT, file), 'utf8'), file)
     const rows: Array<{ name: string; served: boolean }> = []
-    const visit = (n: any, inList: boolean): void => {
-      if (!n || typeof n !== 'object') return
-      if (n.type === 'VariableDeclarator' && n.id?.name === listName) inList = true
-      if (inList && n.type === 'ObjectExpression') {
+    walk(program, (declarator) => {
+      if (declarator.type !== 'VariableDeclarator' || declarator.id?.name !== listName || !declarator.init) return
+      walk(declarator.init, (n) => {
+        if (n.type !== 'ObjectExpression') return
         const name = n.properties.find((p: any) => p.key?.name === 'name')?.value
         const served = n.properties.find((p: any) => p.key?.name === 'servedToRemote')?.value
         if (name?.type === 'StringLiteral' && served?.type === 'BooleanLiteral') rows.push({ name: name.value as string, served: served.value as boolean })
-      }
-      for (const k of Object.keys(n)) {
-        if (k === 'loc' || k === 'extra') continue
-        const v = n[k]
-        if (Array.isArray(v)) v.forEach((c) => visit(c, inList))
-        else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v, inList)
-      }
-    }
-    visit(program, false)
+      })
+    })
     return rows
   }
   /** The files under src/main that declare the list (found by the declaration, not named here). */
-  const filesDeclaring = (listName: string): string[] => {
-    const out: string[] = []
-    const walk = (dir: string): void => {
-      for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
-        const rel = `${dir}/${entry.name}`
-        if (entry.isDirectory()) walk(rel)
-        else if (/\.ts$/.test(entry.name) && new RegExp(`export const ${listName}\\b`).test(readFileSync(join(ROOT, rel), 'utf8'))) out.push(rel)
-      }
-    }
-    walk('src/main')
-    return out
-  }
+  const filesDeclaring = (listName: string): string[] =>
+    sourceFiles(join(ROOT, 'src/main'))
+      .filter((full) => full.endsWith('.ts') && new RegExp(`export const ${listName}\\b`).test(readFileSync(full, 'utf8')))
+      .map((full) => relative(ROOT, full).split(sep).join('/'))
   const own = filesDeclaring('REMOTE_TOOLS').flatMap((f) => rowsOf(f, 'REMOTE_TOOLS'))
   const review = filesDeclaring('REVIEW_REMOTE_TOOLS').flatMap((f) => rowsOf(f, 'REVIEW_REMOTE_TOOLS'))
   const rows = [...own, ...review]

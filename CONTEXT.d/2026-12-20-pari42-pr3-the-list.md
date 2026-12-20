@@ -75,7 +75,10 @@ difference no code makes, and credited the second assistant's worktree to pty-ma
 is counted for Claude Code only, and the second assistant's own start function is read (the launch's `CCC_SESSION_WORKTREE`,
 found where it is set; the control names it, and a mutant that takes the line out is red). D84, D46, the drivers' comments, the
 header of the test and ADR-067 (Decision B, and a new bullet on what a driver does not read) say what is true for each start. 116
-entries; 50 scan findings (A 9, B 40: Claude Code 24, second assistant 16; C 1).
+entries; 50 scan findings (A 9, B 40: Claude Code 24, second assistant 16; C 1). Scan C, the one reader still walking a tree by hand,
+reads the tool lists with the architecture tests' walker and finds its files with their `sourceFiles` (what it read before and after:
+the two files that declare the lists and their 29 and 2 rows, byte for byte), and the control that no reader walks a tree by hand
+now reads the scans as well as the drivers.
 
 **ADR-009 note.** PR 3 touches no ADR-009 path (no IPC, preload, MCP server, PTY argv, credential, updater or webPreferences
 code; it reads sources and writes tests and a list). What an attacker should try: a scan that passes on nothing (each has a
