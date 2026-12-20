@@ -47,11 +47,15 @@ the first new field.
      by their keys. Claude Code's local names are every name its whole deployed status line script sets on the status,
      the shared gather included, not a slice of it.
    - B: what a start is given, for each assistant (a driver by provider id; an assistant with no driver fails the test):
-     the remote start is the real launch on a fixture machine with every option set, the local start is read from the
-     source of the functions that build it, of the code that finishes a local start's environment (`pty-manager.ts`)
-     and, for Claude Code, of the functions that set the variables of its account's launch (`account-profiles.ts`:
-     the home it runs in, the stores moved with it, the git and npm pins), compared by the settings file's top-level
-     keys, its allowed permissions, the environment's names and the flags' names. The second assistant's flags are
+     the remote start is the real launch on a fixture machine with every option set; the local start is read from the
+     source of the code its own start leaves through, compared by the settings file's top-level keys, its allowed
+     permissions, the environment's names and the flags' names. For Claude Code that is the functions that build it,
+     the finish `pty-manager.ts` gives its environment (the config folder, the gate's folders, the worktree, the git
+     ceiling of an Ask session) and the functions that set the variables of its account's launch
+     (`account-profiles.ts`: the home it runs in, the stores moved with it, the git and npm pins). The second
+     assistant's start leaves through its package's own local launch, which pty-manager does not finish: its builder and
+     that launch's start function are read (the launch sets the worktree it designates), and the finish is not counted
+     for it. The second assistant's flags are
      compared one way, because most of them come from builders both launches call. The two sides keep an account apart
      in different ways (this computer: a profile home with its stores and pins; a machine: its own folder, named by
      `CLAUDE_CONFIG_DIR`), and that is one natural entry (N2) under the account kind, with the true reason read from
@@ -95,6 +99,9 @@ than it is.
 - **What a start takes away.** An account's start strips the ambient variables its package names (an inherited
   `CLAUDE_CONFIG_DIR` among them) and gives values; scan B compares the names a start sets. A variable whose name
   is held in another variable (the PATH the account's launch extends) is not named either.
+- **What a driver does not read.** Each driver names the functions its assistant's local start is built and finished by;
+  a variable set anywhere else is not seen. A third assistant's driver reads its own launch, not Claude Code's finish,
+  and a driver that reads too little finds too little: its control names what the scan must find.
 - **What a program does.** The assistant's own program, the helper on the other machine and the machine itself are not
   run. The scans build the same inputs for both sides and compare what the app produces; whether the machine then
   answers is for the live checks.

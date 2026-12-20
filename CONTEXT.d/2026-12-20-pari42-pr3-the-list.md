@@ -20,19 +20,19 @@ question.
   live, as the legacy-assistant gate leaves that folder out): the form of the list, then scan A (status fields, each provider's
   local mapping against the keep list and the remote mapping, on one recorded status; Claude Code's local names come from the
   whole deployed script, the shared gather included), scan B (what a start is given, for each provider by its id, a provider with
-  no driver failing: the real remote launch on a fixture machine against the local launch's source, the variables pty-manager
-  finishes a local start with and, for Claude Code, the variables its account's launch sets), scan C (tools: every row of the remote tool list not
+  no driver failing: the real remote launch on a fixture machine against the local launch's source; for Claude Code also the
+  variables pty-manager finishes its start with and the variables its account's launch sets, for the second assistant the
+  variables its own local launch sets), scan C (tools: every row of the remote tool list not
   served), scan D (the places), and the tie to the harness contract's helper-there gaps. Each both ways round, each with a
   control. Run time under 10 seconds.
 - ADR-067 (the rule, the three states, why it extends ADR-045 and ADR-050, what the test cannot see) and a line in CONTRIBUTING.
 
-**What the scans found at this base (51 findings, each on an entry).** A (9): effort level, fast mode, the account's email, extra
-usage and the model buckets (Claude Code); cost, credits, the model buckets and their age (the second assistant). B (41): for Claude
+**What the scans found at this base (50 findings, each on an entry).** A (9): effort level, fast mode, the account's email, extra
+usage and the model buckets (Claude Code); cost, credits, the model buckets and their age (the second assistant). B (40): for Claude
 Code the setting that turns workflows off, the canvas tools' permissions, the session id and the worktree, the Ask and secret
-variables, the plugin folder, agent templates, the variables pty-manager finishes a start with and the nine that keep an account
-apart (N2); for the second assistant 15
-variables and flags of its own start (the resume list's program, the hook forwarder's file, the tool server's token, Ask's limits)
-and the same finishing variables. C (1): the Ask tool alone is not served.
+variables, the plugin folder, agent templates, the variables pty-manager finishes its start with and the nine that keep an account
+apart (N2); for the second assistant 16 variables and flags of its own start (the resume list's program, the hook forwarder's file,
+the tool server's token, Ask's limits, the worktree its own launch designates). C (1): the Ask tool alone is not served.
 
 **Where it differs from the plan.** The base is newer than the plan's (it holds GITS42 PR 1, REACH41 PR 1 and 2, MACP41 stages
 1 to 3, ASKS41 PR 1 and WAIT42 PR 2): 258 places in 98 files, not about 245 in 89. The finder reads `ssh-tmux`, `where` and
@@ -54,8 +54,9 @@ D11 stays until PARI42 PR 7. Each later pull request takes its own entries from 
 
 **What the review of this pull request changed.** Scan A reads the whole deployed status line script (the gather snippet was not read,
 so the account's email, extra usage and the model buckets were invisible; they are on D8 and D30 now). Scan B runs for every
-registered assistant by its id (a driver each, a missing one fails), reads the variables pty-manager finishes every local start
-with (CCC_SESSION_WORKTREE is on D46 for both assistants), and compares the second assistant's start. An entry that says `same`
+registered assistant by its id (a driver each, a missing one fails), reads the variables pty-manager finishes Claude Code's start
+with (CCC_SESSION_WORKTREE is on D46 for both assistants, each found where it is set: see the third round), and compares the
+second assistant's start. An entry that says `same`
 may carry no scan name and no harness gap, or a difference still in the code would look listed. The finder reads the hook that
 the remote git guard asks with (`useRunsOnAMachine`). Each kind has a reason of its own.
 
@@ -63,9 +64,18 @@ the remote git guard asks with (`useRunsOnAMachine`). Each kind has a reason of 
 functions of `account-profiles.ts` that set the home it runs in, the stores moved with it and the git and npm pins, the way the
 finish of the launch is read. `CLAUDE_CONFIG_DIR` is no longer exempted as a variable both sides have (no local start sets it; an
 account's start removes it, and only the machine's launch sets it), so the nine names are on one natural entry, N2, with the
-reason read from both launches: 116 entries, and 51 scan findings (A 9, B 41, C 1). The drivers read syntax trees with the one
+reason read from both launches: 116 entries, and 51 scan findings then (A 9, B 41, C 1; 50 after the third round). The drivers read syntax trees with the one
 walker the architecture tests have (`renderer-scan.ts`), and a remote `-c` key is taken for a local one only when it is the same key
 or sits under it after a dot.
+
+**What the third review round changed.** The four variables pty-manager sets at the finish of a local start (the config folder,
+the git ceiling, the gate's folders, the worktree) belong to Claude Code's start alone: the second assistant leaves through its
+package's own local launch before that finish. Scan B had counted them on both, so it listed `B:codex:env:CCC_GATED_DIRS`, a
+difference no code makes, and credited the second assistant's worktree to pty-manager when its own launch sets it. Now the finish
+is counted for Claude Code only, and the second assistant's own start function is read (the launch's `CCC_SESSION_WORKTREE`,
+found where it is set; the control names it, and a mutant that takes the line out is red). D84, D46, the drivers' comments, the
+header of the test and ADR-067 (Decision B, and a new bullet on what a driver does not read) say what is true for each start. 116
+entries; 50 scan findings (A 9, B 40: Claude Code 24, second assistant 16; C 1).
 
 **ADR-009 note.** PR 3 touches no ADR-009 path (no IPC, preload, MCP server, PTY argv, credential, updater or webPreferences
 code; it reads sources and writes tests and a list). What an attacker should try: a scan that passes on nothing (each has a
