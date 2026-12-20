@@ -327,3 +327,37 @@ describe('GITHUB_REPO_DETECT and GITHUB_LOCALGIT_GET take the session\'s id besi
     expect(answer.notRead).toBeUndefined()
   })
 })
+
+describe('a session enabled here and then moved to a machine keeps no timer (D1)', () => {
+  /** Booted while the session runs here and its sync is registered; then its tab is started on a machine. */
+  async function moved(): Promise<void> {
+    await boot([local('moving')])
+    expect(h.calls).toContain('sync.registerSession:moving')
+    h.remoteTabs.add('moving')
+    h.calls.length = 0
+  }
+
+  it.each(DOORS.map((d) => [d.name, d] as const))('%s: the door drops what the orchestrator holds for it, and registers nothing', async (_n, d) => {
+    await moved()
+    const answer = await d.run('moving')
+    expect(answer?.notRead).toBe(true)
+    expect(h.calls).toContain('sync.unregisterSession:moving')
+    expect(h.calls.filter((c) => c.startsWith('sync.registerSession') || c.startsWith('sync.syncNow'))).toEqual([])
+  })
+
+  it('the orchestrator is asked at each tick whether the session still runs here, and the answer is the helper\'s record', async () => {
+    await boot([local('moving')])
+    const deps = (h as unknown as { orchestratorDeps: { isElsewhere?: (id: string) => boolean | Promise<boolean> } }).orchestratorDeps
+    expect(typeof deps.isElsewhere).toBe('function')
+    expect(await deps.isElsewhere!('moving')).toBe(false)
+    h.remoteTabs.add('moving')
+    expect(await deps.isElsewhere!('moving')).toBe(true)
+  })
+
+  it('the branch of a session that has moved is not read for the next tick', async () => {
+    await moved()
+    const deps = (h as unknown as { orchestratorDeps: { getBranch: (id: string) => Promise<string | null> } }).orchestratorDeps
+    expect(await deps.getBranch('moving')).toBeNull()
+    expect(reaches('git.')).toEqual([])
+  })
+})
