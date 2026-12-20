@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-20T19:56:38.494Z",
-  "head": "0b69e16ad1b96dfe784875b34871f403e157d922",
-  "tree": "e55e3ece9a635f81b6c570d7bbf8b8e8513ad0f7",
+  "generatedAt": "2026-12-20T22:41:10.508Z",
+  "head": "d7bfe1749aa6e17ee4e51eb3105aac4089160845",
+  "tree": "48376e0ed9c527e1bac0dafb43b1411eb2b1b3ad",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5863,
-  "excludedFileCount": 1087,
-  "scannedFileCount": 4776,
+  "trackedFileCount": 5877,
+  "excludedFileCount": 1089,
+  "scannedFileCount": 4788,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -8315,7 +8315,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 21
+      "lineCount": 39
     },
     {
       "path": "tests/unit/renderer/accounts-widths.test.ts",
@@ -8907,7 +8907,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 22
+      "lineCount": 25
     },
     {
       "path": "tests/unit/renderer/logging-consent.test.tsx",
