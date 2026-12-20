@@ -22,6 +22,9 @@ import type { FreezeRecord } from '../../../src/main/freeze-record'
 const H = 3_600_000
 const DAY = 24 * H
 const NOW = Date.UTC(2026, 11, 17, 12, 0, 0)
+/** The build that is running, and one that ran before it (a record carries the build that wrote it, in `app`). */
+const RUNNING = '2.1.3-beta.42'
+const OLD = '2.1.3-beta.39'
 
 let seq = 0
 function rec(o: Partial<FreezeRecord> & { agoMs?: number }): FreezeRecord {
@@ -29,7 +32,7 @@ function rec(o: Partial<FreezeRecord> & { agoMs?: number }): FreezeRecord {
   const atMs = NOW - (agoMs ?? DAY) - seq++ * 1_000
   return {
     v: 1, at: new Date(atMs).toISOString(), atMs, kind: 'main', ms: 3_000, what: 'x',
-    window: { unresponsive: false, unresponsiveMs: 0, longTasks: null }, poolwatch: null, app: '2.1.3-beta.40',
+    window: { unresponsive: false, unresponsiveMs: 0, longTasks: null }, poolwatch: null, app: RUNNING,
     ...rest,
   }
 }
@@ -69,6 +72,11 @@ function fixture(): FreezeRecord[] {
   ]
 }
 const light = (rs: FreezeRecord[]) => rs.map(W.lightOf)
+/** The week as the running build reads it. */
+const weekOf = (f: readonly W.WeekFreeze[], h: readonly W.HourlyProcs[], now: number, running: string = RUNNING) => W.weekOf(f, h, now, running)
+/** A record written by an older build, and one from before the build was written into a record. */
+const byOld = (r: FreezeRecord): FreezeRecord => ({ ...r, app: OLD })
+const noApp = (r: FreezeRecord): FreezeRecord => { const { app: _a, ...rest } = r; return rest as FreezeRecord }
 
 beforeEach(() => { seq = 0; W._resetFreezeWeekForTest() })
 
@@ -208,7 +216,7 @@ describe('the week', () => {
   it('27 freezes group into the 8 causes, with their times and lengths, longest first', () => {
     const recs = fixture()
     expect(recs).toHaveLength(27)
-    const w = W.weekOf(light(recs), [], NOW)
+    const w = weekOf(light(recs), [], NOW)
     expect(w.rows.map((r) => [r.cause, r.times, r.ms])).toEqual([
       ['existsSync of settings.json from silenceWindowMs', 13, 178_000],
       ['existsSync of settings.json, no stack', 2, 56_000],
@@ -222,9 +230,9 @@ describe('the week', () => {
   })
 
   it('a cause is raised at 3 times or 60 s in the week: not at 2 times, not at 59.9 s', () => {
-    const w = W.weekOf(light(fixture()), [], NOW)
+    const w = weekOf(light(fixture()), [], NOW)
     expect(w.raise).toEqual(['existsSync of settings.json from silenceWindowMs', 'openSync of rollout-#.jsonl from readNew', 'Not tracked'])
-    const at = (rs: FreezeRecord[]) => W.weekOf(light(rs), [], NOW).raise
+    const at = (rs: FreezeRecord[]) => weekOf(light(rs), [], NOW).raise
     expect(at(N(2, () => fsOp('readFileSync', 'configs.json', 10_000, undefined)))).toEqual([])
     expect(at(N(3, () => fsOp('readFileSync', 'configs.json', 2_000, undefined)))).toEqual(['readFileSync of configs.json, no stack'])
     expect(at([fsOp('readFileSync', 'configs.json', 59_900, undefined)])).toEqual([])
@@ -234,7 +242,7 @@ describe('the week', () => {
   })
 
   it("'Not tracked' and 'App' count as causes; 'PC busy' and a window freeze never raise", () => {
-    const at = (rs: FreezeRecord[]) => W.weekOf(light(rs), [], NOW)
+    const at = (rs: FreezeRecord[]) => weekOf(light(rs), [], NOW)
     expect(at(N(3, () => rec({ ms: 2_500 })) ).raise).toEqual(['Not tracked'])
     expect(at(N(3, () => rec({ ms: 2_500, cpu: { mainMs: 2_400 } }))).raise).toEqual(['App'])
     const busy = at(N(20, () => rec({ ms: 9_000, cpu: { mainMs: 50, lateMs: 2_000, pcPct: 95 } })))
@@ -248,19 +256,19 @@ describe('the week', () => {
   it('only a freeze in the 7 days counts; a cause is new when the week before had none', () => {
     const recent = [fsOp('readFileSync', 'configs.json', 5_000, undefined, DAY), rec({ ms: 3_000, agoMs: 2 * DAY })]
     const before = [rec({ ms: 3_000, agoMs: 9 * DAY }), rec({ ms: 3_000, agoMs: 20 * DAY })]
-    const w = W.weekOf(light([...recent, ...before]), [], NOW)
+    const w = weekOf(light([...recent, ...before]), [], NOW)
     expect(w.rows.map((r) => [r.cause, r.times, r.isNew === true])).toEqual([
       ['readFileSync of configs.json, no stack', 1, true],
       ['Not tracked', 1, false],
     ])
     // A freeze 8 days ago is the week before's; one 15 days ago is neither.
-    expect(W.weekOf(light(before), [], NOW).rows).toEqual([])
+    expect(weekOf(light(before), [], NOW).rows).toEqual([])
   })
 
   it('with nothing from the week before, nothing is new (there is no baseline to be new against)', () => {
-    const w = W.weekOf(light(fixture()), [], NOW)
+    const w = weekOf(light(fixture()), [], NOW)
     expect(w.rows.some((r) => r.isNew)).toBe(false)
-    const withBase = W.weekOf(light([...fixture(), rec({ ms: 3_000, agoMs: 10 * DAY })]), [], NOW)
+    const withBase = weekOf(light([...fixture(), rec({ ms: 3_000, agoMs: 10 * DAY })]), [], NOW)
     // The record of the week before is a 'Not tracked': that cause is not new, the other 7 are.
     expect(withBase.rows.filter((r) => r.isNew).map((r) => r.cause)).not.toContain('Not tracked')
     expect(withBase.rows.filter((r) => r.isNew)).toHaveLength(7)
@@ -271,7 +279,7 @@ describe('the week', () => {
     const many = N(12, (i) => fsOp('readFileSync', names[i], 5_000 + i * 1_000, undefined))
     // A short cause seen three times is raised.
     const small = N(3, () => fsOp('readFileSync', 'kpis.json', 1_000, undefined))
-    const w = W.weekOf(light([...many, ...small]), [], NOW)
+    const w = weekOf(light([...many, ...small]), [], NOW)
     expect(w.rows).toHaveLength(8)
     expect(w.rows.some((r) => r.cause === 'readFileSync of kpis.json, no stack')).toBe(true)
     expect(w.raise).toEqual(['readFileSync of kpis.json, no stack'])
@@ -281,14 +289,87 @@ describe('the week', () => {
   })
 })
 
+// #827: the mark said Slow for freezes an update had already fixed. Each record carries the build that wrote it (app); the
+// row counts every build's freezes, and only the running build's can raise.
+describe('only a freeze of the running build raises; the row lists them all', () => {
+  const settings = (ms: number) => fsOp('existsSync', 'settings.json', ms, settingsFromTimer('run'))
+  const CAUSE = 'existsSync of settings.json from silenceWindowMs'
+
+  it('three freezes of one cause written by an older build, none by this one: the row is there with 3 times, nothing is raised', () => {
+    const w = weekOf(light(N(3, () => byOld(settings(4_000)))), [], NOW)
+    expect(w.rows.map((r) => [r.cause, r.times, r.ms])).toEqual([[CAUSE, 3, 12_000]])
+    expect(w.raise).toEqual([])
+  })
+
+  it('three freezes of that cause by the running build raise', () => {
+    const w = weekOf(light(N(3, () => settings(4_000))), [], NOW)
+    expect(w.rows.map((r) => [r.cause, r.times])).toEqual([[CAUSE, 3]])
+    expect(w.raise).toEqual([CAUSE])
+  })
+
+  it('two old and one new of 30 s each: the row counts all three (90 s), the raise only the one, so it is not raised', () => {
+    const w = weekOf(light([byOld(settings(30_000)), byOld(settings(30_000)), settings(30_000)]), [], NOW)
+    expect(w.rows.map((r) => [r.cause, r.times, r.ms])).toEqual([[CAUSE, 3, 90_000]])
+    expect(w.raise).toEqual([])
+  })
+
+  it('two old and two new do not add up either: the old ones are in the row and never in the raise', () => {
+    const w = weekOf(light([byOld(settings(20_000)), byOld(settings(20_000)), settings(20_000), settings(20_000)]), [], NOW)
+    expect(w.rows.map((r) => [r.times, r.ms])).toEqual([[4, 80_000]])
+    expect(w.raise).toEqual([])
+  })
+
+  it('61 s by the running build in one freeze raises; the same freeze by an older build does not; 59 s old and 1 s new do not', () => {
+    expect(weekOf(light([settings(61_000)]), [], NOW).raise).toEqual([CAUSE])
+    expect(weekOf(light([byOld(settings(61_000))]), [], NOW).raise).toEqual([])
+    expect(weekOf(light([byOld(settings(59_000)), settings(1_000)]), [], NOW).raise).toEqual([])
+  })
+
+  it('a record with no app field is an older one: it counts for its row and never for the raise', () => {
+    const none = N(3, () => noApp(settings(4_000)))
+    expect(W.lightOf(none[0]).app).toBeUndefined()
+    const w = weekOf(light(none), [], NOW)
+    expect(w.rows.map((r) => [r.cause, r.times])).toEqual([[CAUSE, 3]])
+    expect(w.raise).toEqual([])
+    // With the running build's own two beside them, the row has five and the raise still has two.
+    expect(weekOf(light([...none, settings(4_000), settings(4_000)]), [], NOW).raise).toEqual([])
+  })
+
+  it('a cause is new by the week before whichever build wrote it, and stays new when only an older build wrote this week\'s', () => {
+    const recent = byOld(fsOp('readFileSync', 'configs.json', 5_000, undefined, DAY))
+    const before = rec({ ms: 3_000, agoMs: 9 * DAY })
+    const w = weekOf(light([recent, before]), [], NOW)
+    expect(w.rows.map((r) => [r.cause, r.isNew === true])).toEqual([['readFileSync of configs.json, no stack', true]])
+  })
+
+  it('the build the week is read for is the one given, not a fixed one', () => {
+    const recs = light(N(3, () => byOld(settings(4_000))))
+    expect(weekOf(recs, [], NOW, RUNNING).raise).toEqual([])
+    expect(weekOf(recs, [], NOW, OLD).raise).toEqual([CAUSE])
+  })
+
+  it('more raised causes than rows: the raised are kept first, so every cause in the raise has its row, and a longer old one is cut', () => {
+    const names = ['settings.json', 'configs.json', 'reviews.json', 'profiles.json', 'accounts.json', 'canvas.json', 'commands.json', 'history.jsonl', 'tokenomics.db', 'logs.db']
+    const raised = names.flatMap((n) => N(3, () => fsOp('readFileSync', n, 1_000, undefined)))
+    const longerOld = ['registry.json', 'window-state.json', 'kpis.json'].map((n) => byOld(fsOp('readFileSync', n, 50_000, undefined)))
+    const w = weekOf(light([...raised, ...longerOld]), [], NOW)
+    expect(w.rows).toHaveLength(8)
+    expect(w.raise).toHaveLength(8)
+    const rowCauses = new Set(w.rows.map((r) => r.cause))
+    for (const c of w.raise) expect(rowCauses.has(c)).toBe(true)
+    // None of the old, longer ones displaced a raised cause.
+    expect(w.rows.some((r) => /registry|window-state|kpis/.test(r.cause))).toBe(false)
+  })
+})
+
 describe('a background process over 5 % of a core for six hours', () => {
   /** `n` hourly lines ending `endAgo` ago: `cpu` seconds for one label each. */
   const hours = (n: number, rows: Array<[string, number, number]>, endAgo = H, skip: number[] = []): W.HourlyProcs[] =>
     Array.from({ length: n }, (_, k) => k).filter((k) => !skip.includes(k)).map((k) => {
       const atMs = NOW - endAgo - (n - 1 - k) * H
-      return { atMs, fromMs: atMs - H, rows }
+      return { atMs, fromMs: atMs - H, rows, app: RUNNING }
     })
-  const raiseOf = (hs: W.HourlyProcs[]) => W.weekOf([], hs, NOW).raise
+  const raiseOf = (hs: W.HourlyProcs[]) => weekOf([], hs, NOW).raise
 
   it('six hours in a row raise; five do not; 4.7 % does not', () => {
     expect(raiseOf(hours(6, [['Utility tokenomics', 200, 150]]))).toEqual(['Utility tokenomics CPU'])
@@ -309,26 +390,60 @@ describe('a background process over 5 % of a core for six hours', () => {
   })
 
   it('the table names it by label with the hours it was hot: Times in hours, Length their sum', () => {
-    const w = W.weekOf([], hours(7, [['Utility tokenomics', 200, 150], ['Utility other', 10, 50]]), NOW)
+    const w = weekOf([], hours(7, [['Utility tokenomics', 200, 150], ['Utility other', 10, 50]]), NOW)
     expect(w.rows).toEqual([{ cause: 'Utility tokenomics CPU', times: 7, ms: 7 * H }])
   })
 
   it('the window, the GPU and the main process never raise (they are listed, not raised)', () => {
     const rows: Array<[string, number, number]> = [['Browser', 900, 300], ['GPU', 900, 300], ['Tab', 900, 300]]
-    const w = W.weekOf([], hours(12, rows), NOW)
+    const w = weekOf([], hours(12, rows), NOW)
     expect(w.raise).toEqual([])
     expect(w.rows.map((r) => r.cause).sort()).toEqual(['Browser CPU', 'GPU CPU', 'Tab CPU'])
   })
 
   it('a span that is not an hour is measured by its own length', () => {
     // 100 s in 30 minutes is 5.6 %: hot; six of them in a row are 3 hours, not 6.
-    const half = Array.from({ length: 6 }, (_, k) => ({ atMs: NOW - H - (5 - k) * H / 2, fromMs: NOW - H - (6 - k) * H / 2, rows: [['Utility tokenomics', 100, 1]] as Array<[string, number, number]> }))
+    const half = Array.from({ length: 6 }, (_, k) => ({ atMs: NOW - H - (5 - k) * H / 2, fromMs: NOW - H - (6 - k) * H / 2, rows: [['Utility tokenomics', 100, 1]] as Array<[string, number, number]>, app: RUNNING }))
     expect(raiseOf(half)).toEqual([])
     expect(raiseOf([...half, ...hours(3, [['Utility tokenomics', 200, 1]], H + 3 * H)])).toEqual(['Utility tokenomics CPU'])
   })
 
   it('a line older than 7 days is not read', () => {
     expect(raiseOf(hours(6, [['Utility tokenomics', 200, 150]], 8 * DAY))).toEqual([])
+  })
+
+  // #827: only the hours the running build wrote can make the six.
+  const HOT: Array<[string, number, number]> = [['Utility tokenomics', 200, 150]]
+  const by = (hs: W.HourlyProcs[], app: string | undefined): W.HourlyProcs[] => hs.map((h) => { const { app: _a, ...rest } = h; return app === undefined ? rest : { ...rest, app } })
+
+  it('six hot hours written by an older build: the row is there with 6 hours, nothing is raised', () => {
+    const w = weekOf([], by(hours(6, HOT), OLD), NOW)
+    expect(w.rows).toEqual([{ cause: 'Utility tokenomics CPU', times: 6, ms: 6 * H }])
+    expect(w.raise).toEqual([])
+  })
+
+  it('three old hours and three new in a row: the row says 6 hours, the raise has only 3 and does not raise', () => {
+    const run = hours(6, HOT)
+    const mixed = [...by(run.slice(0, 3), OLD), ...run.slice(3)]
+    const w = weekOf([], mixed, NOW)
+    expect(w.rows).toEqual([{ cause: 'Utility tokenomics CPU', times: 6, ms: 6 * H }])
+    expect(w.raise).toEqual([])
+  })
+
+  it('six new hours raise, with older ones before them or not', () => {
+    expect(raiseOf(hours(6, HOT))).toEqual(['Utility tokenomics CPU'])
+    const run = hours(9, HOT)
+    expect(raiseOf([...by(run.slice(0, 3), OLD), ...run.slice(3)])).toEqual(['Utility tokenomics CPU'])
+  })
+
+  it('an hour with no app field is an older one: its row, never its raise', () => {
+    const w = weekOf([], by(hours(6, HOT), undefined), NOW)
+    expect(w.rows).toHaveLength(1)
+    expect(w.raise).toEqual([])
+  })
+
+  it('a process that the window, the GPU or the main process names is still never raised, by any build', () => {
+    expect(weekOf([], hours(12, [['GPU', 900, 300]]), NOW).raise).toEqual([])
   })
 })
 
@@ -345,7 +460,8 @@ function files(map: Record<string, string>) {
   return { asked, readTail }
 }
 const lines = (rs: FreezeRecord[]) => rs.map((r) => JSON.stringify(r)).join('\n') + '\n'
-const hourLine = (atMs: number, rows: Array<[string, number, number]>) => JSON.stringify({ v: 1, at: new Date(atMs).toISOString(), hourMs: atMs - H, app: 'x', procs: { fromMs: atMs - H, rows } })
+/** An hourly line of the counts file; `app` null writes none (a line from before the build was written into it). */
+const hourLine = (atMs: number, rows: Array<[string, number, number]>, app: string | null = RUNNING) => JSON.stringify({ v: 1, at: new Date(atMs).toISOString(), hourMs: atMs - H, ...(app === null ? {} : { app }), procs: { fromMs: atMs - H, rows } })
 
 describe('reading seven days of the files, off the main thread', () => {
   it('reads the file and its rotations, the counts file and its rotations; groups what it finds', async () => {
@@ -357,7 +473,7 @@ describe('reading seven days of the files, off the main thread', () => {
       'freeze-counts.jsonl': Array.from({ length: 7 }, (_, k) => hourLine(NOW - H - k * H, [['Utility tokenomics', 200, 150]])).reverse().join('\n') + '\n',
     })
     let changed = 0
-    await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: f.readTail, changed: () => { changed++ } })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: true, wallNow: () => NOW, readTail: f.readTail, changed: () => { changed++ } })
     const s = W.freezeWeekNow()!
     // The freezes longest first, then the process; the 9 are cut to 8 by dropping the shortest that is not raised.
     expect(s.week.map((r) => r.cause)).toEqual([
@@ -376,19 +492,62 @@ describe('reading seven days of the files, off the main thread', () => {
     expect(names).toEqual(expect.arrayContaining(['freezes.jsonl', 'freezes.jsonl.1', 'freezes.jsonl.2', 'freezes.jsonl.3', 'freeze-counts.jsonl', 'freeze-counts.jsonl.1']))
   })
 
+  it('the files\' lines of older builds, or with no build, give rows and no raise; the running build\'s give both (#827)', async () => {
+    const older = N(3, () => byOld(fsOp('readFileSync', 'configs.json', 4_000, undefined)))
+    const nameless = N(3, () => noApp(fsOp('readFileSync', 'hooks.json', 4_000, undefined)))
+    const notText = N(3, () => ({ ...fsOp('readFileSync', 'kpis.json', 4_000, undefined), app: 7 as unknown as string }))
+    const mine = N(3, () => fsOp('readFileSync', 'reviews.json', 1_000, undefined))
+    // One line an hour: each build's seven hours are their own, a run apart.
+    const hot = (app: string | null, label: string, from: number) => Array.from({ length: 7 }, (_, k) => hourLine(NOW - (from + k) * H, [[label, 200, 150]], app)).reverse()
+    const f = files({
+      'freezes.jsonl': lines([...older, ...nameless, ...notText, ...mine]),
+      'freeze-counts.jsonl': [...hot(OLD, 'Utility old', 17), ...hot(null, 'Utility none', 9), ...hot(RUNNING, 'Utility mine', 1)].join('\n') + '\n',
+    })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: true, wallNow: () => NOW, readTail: f.readTail })
+    const s = W.freezeWeekNow()!
+    expect(s.week.map((r) => r.cause).sort()).toEqual([
+      'readFileSync of configs.json, no stack', 'readFileSync of hooks.json, no stack', 'readFileSync of kpis.json, no stack', 'readFileSync of reviews.json, no stack',
+      'Utility mine CPU', 'Utility none CPU', 'Utility old CPU',
+    ].sort())
+    expect(s.raise.slice().sort()).toEqual(['readFileSync of reviews.json, no stack', 'Utility mine CPU'].sort())
+  })
+
+  it('a version longer than a record keeps of it still matches: the record writes the first 40 characters (#827)', async () => {
+    const long = RUNNING + '-' + 'x'.repeat(60)
+    const mine = N(3, () => ({ ...fsOp('readFileSync', 'configs.json', 4_000, undefined), app: long.slice(0, 40) }))
+    const f = files({ 'freezes.jsonl': lines(mine) })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: long, showFreezes: true, wallNow: () => NOW, readTail: f.readTail })
+    expect(W.freezeWeekNow()!.raise).toEqual(['readFileSync of configs.json, no stack'])
+  })
+
+  it('a live freeze counts for the raise whatever its record says: it was made by this run (#827)', async () => {
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: true, wallNow: () => NOW, readTail: async () => null })
+    for (let i = 0; i < 3; i++) W.noteFreezeForWeek(fsOp('readFileSync', 'configs.json', 2_000, undefined))
+    for (let i = 0; i < 3; i++) W.noteFreezeForWeek(noApp(fsOp('readFileSync', 'hooks.json', 2_000, undefined)))
+    const s = W.freezeWeekNow()!
+    expect(s.raise.slice().sort()).toEqual(['readFileSync of configs.json, no stack', 'readFileSync of hooks.json, no stack'])
+  })
+
+  it('a stable build with a version given still reads nothing and sends nothing', async () => {
+    const f = files({ 'freezes.jsonl': lines(N(3, () => fsOp('readFileSync', 'configs.json', 4_000, undefined))) })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: '2.1.3', showFreezes: false, wallNow: () => NOW, readTail: f.readTail })
+    expect(f.asked).toEqual([])
+    expect(W.freezeWeekNow()).toBeNull()
+  })
+
   it('is bounded: each read asks for a tail of at most 4 MB, the first line of a cut tail is dropped, a broken line is skipped', async () => {
     const cutOff = fsOp('readFileSync', 'hooks.json', 5_000, undefined)
     const good = fsOp('readFileSync', 'configs.json', 5_000, undefined)
     const text = lines([cutOff]) + `{"v":1,"atMs":${NOW - H},"ms":5000,"kind":"ma\n` + 'not json at all\n' + `{"v":2,"atMs":${NOW - H},"ms":1,"kind":"main","what":"x","at":"x","window":{}}\n` + lines([good])
     const f = files({ 'freezes.jsonl': text })
     const cut = async (file: string, maxBytes: number): Promise<Tail> => { const r = await f.readTail(file, maxBytes); return r ? { ...r, truncated: true } : r }
-    await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: cut })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: true, wallNow: () => NOW, readTail: cut })
     // Cut: the first line starts inside a record, so it is dropped; the broken and the foreign-version lines are skipped.
     expect(W.freezeWeekNow()!.week.map((r) => [r.cause, r.times])).toEqual([['readFileSync of configs.json, no stack', 1]])
     for (const a of f.asked) expect(a.maxBytes).toBeLessThanOrEqual(4 * 1024 * 1024)
     expect(f.asked.length).toBeGreaterThan(0)
     // Whole: the same file gives both.
-    await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: f.readTail })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: true, wallNow: () => NOW, readTail: f.readTail })
     expect(W.freezeWeekNow()!.week.map((r) => r.cause).sort()).toEqual(['readFileSync of configs.json, no stack', 'readFileSync of hooks.json, no stack'])
   })
 
@@ -396,7 +555,7 @@ describe('reading seven days of the files, off the main thread', () => {
     const old = rec({ ms: 9_000, agoMs: 20 * DAY })
     const bad = JSON.stringify(old).replace('"v":1', '"v":1,"x":' + '9'.repeat(10)) // still valid JSON
     const f = files({ 'freezes.jsonl': bad + '\n' + lines([fsOp('readFileSync', 'configs.json', 5_000, undefined)]) })
-    await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: f.readTail })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: true, wallNow: () => NOW, readTail: f.readTail })
     expect(W.freezeWeekNow()!.week).toHaveLength(1)
   })
 
@@ -405,7 +564,7 @@ describe('reading seven days of the files, off the main thread', () => {
     let release: () => void = () => {}
     const gate = new Promise<void>((r) => { release = r })
     const slow = async (file: string, max: number) => { await gate; return f.readTail(file, max) }
-    const done = W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: slow })
+    const done = W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: true, wallNow: () => NOW, readTail: slow })
     expect(W.freezeWeekNow()!.read).toBe(false)
     W.noteFreezeForWeek(fsOp('readFileSync', 'kpis.json', 5_000, undefined))
     expect(W.freezeWeekNow()!.read).toBe(false)
@@ -413,14 +572,14 @@ describe('reading seven days of the files, off the main thread', () => {
     await done
     expect(W.freezeWeekNow()!.read).toBe(true)
     // A start begins again from nothing.
-    const again = W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: async () => { throw new Error('EBUSY') } })
+    const again = W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: true, wallNow: () => NOW, readTail: async () => { throw new Error('EBUSY') } })
     await again
     expect(W.freezeWeekNow()!.read).toBe(false)
   })
 
   it('a stable build reads nothing and sends nothing', async () => {
     const f = files({ 'freezes.jsonl': lines(fixture()) })
-    await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: false, wallNow: () => NOW, readTail: f.readTail })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: false, wallNow: () => NOW, readTail: f.readTail })
     expect(f.asked).toEqual([])
     expect(W.freezeWeekNow()).toBeNull()
     W.noteFreezeForWeek(fsOp('readFileSync', 'configs.json', 5_000, undefined))
@@ -430,7 +589,7 @@ describe('reading seven days of the files, off the main thread', () => {
   it('a freeze recorded after the start joins the week once; the file read does not count it again', async () => {
     const early = fsOp('readFileSync', 'configs.json', 5_000, undefined)
     const f = files({ 'freezes.jsonl': lines([early]) })
-    await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: f.readTail })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: true, wallNow: () => NOW, readTail: f.readTail })
     W.noteFreezeForWeek(early)
     const later = rec({ ms: 6_000, agoMs: 0 })
     W.noteFreezeForWeek(later)
@@ -447,7 +606,7 @@ describe('reading seven days of the files, off the main thread', () => {
     const gate = new Promise<void>((r) => { release = r })
     const f = files({ 'freezes.jsonl': lines([early]) })
     const slow = async (file: string, max: number) => { await gate; return f.readTail(file, max) }
-    const done = W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: slow })
+    const done = W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: true, wallNow: () => NOW, readTail: slow })
     W.noteFreezeForWeek(early)
     expect(W.freezeWeekNow()!.week).toHaveLength(1)
     release()
@@ -456,14 +615,14 @@ describe('reading seven days of the files, off the main thread', () => {
   })
 
   it('a read that fails leaves the week as it was, and says nothing is wrong', async () => {
-    await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: async () => { throw new Error('EBUSY') } })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: true, wallNow: () => NOW, readTail: async () => { throw new Error('EBUSY') } })
     // Not read whole: the week says so, and the title bar drops nothing it has seen.
     expect(W.freezeWeekNow()).toEqual({ week: [], raise: [], read: false })
   })
 
   it('an hour of processes noted live joins the run, and tells the panel', async () => {
     let changed = 0
-    await W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW, readTail: async () => null, changed: () => { changed++ } })
+    await W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: true, wallNow: () => NOW, readTail: async () => null, changed: () => { changed++ } })
     for (let k = 6; k >= 1; k--) W.noteHourlyProcs({ atMs: NOW - k * H + H, fromMs: NOW - k * H, rows: [['Utility tokenomics', 200, 150]] })
     expect(W.freezeWeekNow()!.raise).toEqual(['Utility tokenomics CPU'])
     expect(changed).toBeGreaterThan(0)
@@ -489,7 +648,7 @@ describe('the reader the app uses, when a file cannot be opened', () => {
       if (r instanceof Error) throw r
       return r
     }) as never)
-  const start = () => W.startFreezeWeek({ logDir: () => 'LOG', showFreezes: true, wallNow: () => NOW })
+  const start = () => W.startFreezeWeek({ logDir: () => 'LOG', version: RUNNING, showFreezes: true, wallNow: () => NOW })
   afterEach(() => { vi.restoreAllMocks() })
 
   it.each(['EBUSY', 'EPERM', 'EACCES'])('an open that fails %s is not "the file is not there": the week is not said to be read whole', async (code) => {
