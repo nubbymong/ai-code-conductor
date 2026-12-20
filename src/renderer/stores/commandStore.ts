@@ -122,6 +122,15 @@ export interface CustomCommand {
    *  (broadcastBlocker); on any other record it is ignored, and a move to
    *  the Session band clears it. Absent means a single press. */
   broadcast?: boolean
+  /** 2.1.3-beta.42 (#819): which sessions a broadcast button goes to: only
+   *  those that run on this computer ('local') or only those that run on
+   *  another machine ('remote'). Absent means all, as every button saved
+   *  before. Read only on a button that broadcasts, and by one reader
+   *  (lib/commandBroadcast savedBroadcastSide), which takes any other value as
+   *  absent; a press never writes it, and it goes with `broadcast` (a move to
+   *  the Session band clears both). A build that does not know it ignores it:
+   *  the button asks, All or the sessions picked, as before. */
+  broadcastTo?: 'local' | 'remote'
 }
 
 export interface CommandSection {
@@ -241,7 +250,7 @@ export const useCommandStore = create<CommandState>((set, get) => ({
         ? moved
         : band === 'global'
           ? { ...moved, scope: 'global', configId: undefined, configIds: undefined }
-          : { ...moved, scope: 'config', configId, configIds: undefined, broadcast: undefined }
+          : { ...moved, scope: 'config', configId, configIds: undefined, broadcast: undefined, broadcastTo: undefined }
       const others = bandMembers(state.commands, band, configId).filter((c) => c.id !== movedId)
       const at = beforeId ? others.findIndex((c) => c.id === beforeId) : -1
       const ordered = at === -1 ? [...others, rescoped] : [...others.slice(0, at), rescoped, ...others.slice(at)]
