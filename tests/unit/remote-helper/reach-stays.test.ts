@@ -355,3 +355,51 @@ async function pressWait(ok: () => boolean, id: string): Promise<void> {
     await pause(100)
   }
 }
+
+describe('a program that ends: as on this computer while the tab is linked, Ended with Restart only for a session that ended out of its sight', () => {
+  it('a linked tab whose program exits by itself: the press answers ended, and the window is told nothing of it (no Ended notice, no ring), as a tab on this computer shows the same exit', async () => {
+    const id = 'stays-exit-linked'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    let exit: unknown = null
+    pty.onExit((e: unknown) => { exit = e })
+    await shows(pty, holder)
+    const holdsBefore = holds()
+    holder.exitChild(0)
+    await until('it exited', () => exit !== null)
+    expect(exit).toMatchObject({ exitCode: 0 })
+    expect(pressRemoteTab(id)).toBe('ended')
+    const v = remoteReachView()
+    for (const list of [v.waiting, v.taken, v.ended, v.notMade, v.check ?? []]) expect(list).not.toContain(id)
+    expect(holds()).toBe(holdsBefore)
+    expect(launches(holder)).toBe(1)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a session that ended while its tab was not linked: Ended, with the window told (its Restart), the press answers ended, and nothing is held or launched', async () => {
+    const id = 'stays-ended-away'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    let exit: unknown = null
+    pty.onExit((e: unknown) => { exit = e })
+    await shows(pty, holder)
+    const holdsBefore = holds()
+    silent()
+    holder.dropAll()
+    await until('it waits', () => remoteReachView().waiting.includes(id))
+    // Its session ends there while the link is down: the machine answers again and no longer lists it.
+    host([])
+    await pressWait(() => remoteReachView().ended.includes(id), id)
+    expect(pressRemoteTab(id)).toBe('ended')
+    expect(holds()).toBe(holdsBefore)
+    expect(launches(holder)).toBe(1)
+    await until('it exited', () => exit !== null)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  }, 30_000)
+})
