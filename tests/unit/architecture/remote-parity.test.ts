@@ -64,13 +64,14 @@
 //      script): "scan A (status fields) found a difference the list does not name: ... [ 'A:claude:foo' ]". Before the script was
 //      read whole this was green, and so were the account's email, the extra usage and the model buckets the gather sets.
 //  14  a variable, a `-c` key or a long flag added to the SECOND assistant's local start only (`setOwned(env, 'CCC_NEW_VARIABLE', ...)`,
-//      `flags.push('-c', 'new.key=1')`, `flags.push('--new-flag')` in buildCodexSpawnCommand): "scan B (start) found a difference the list
-//      does not name: ..." with 'B:codex:env:CCC_NEW_VARIABLE', 'B:codex:flag:-c new.key' and 'B:codex:flag:--new-flag'. A registered
-//      provider with no start driver: "provider <id> has no start driver ... scan B cannot compare its two starts".
+//      `flags.push('-c', 'new.key=1')`, `flags.push('--new-flag')` in the function that builds that start, which its driver in
+//      tests/wp1/remote-parity-drivers.ts names): "scan B (start) found a difference the list does not name: ..." with
+//      'B:<its id>:env:CCC_NEW_VARIABLE', 'B:<its id>:flag:-c new.key' and 'B:<its id>:flag:--new-flag'. A registered provider with
+//      no start driver: "provider <id> has no start driver ... scan B cannot compare its two starts".
 //  15  a variable put on the environment of every local start where pty-manager finishes it (`finalSpawnEnv.CCC_NEW_PTY_VARIABLE = 'x'`
 //      after the config folder's): "scan B (start) found a difference the list does not name: ..." with
-//      'B:claude:env:CCC_NEW_PTY_VARIABLE' and 'B:codex:env:CCC_NEW_PTY_VARIABLE'. Before the finish was read, the four variables it
-//      sets (CCC_CONFIG_DIR, GIT_CEILING_DIRECTORIES, CCC_GATED_DIRS, CCC_SESSION_WORKTREE) were not on the list.
+//      'B:<id>:env:CCC_NEW_PTY_VARIABLE' for each registered provider. Before the finish was read, the four variables it sets
+//      (CCC_CONFIG_DIR, GIT_CEILING_DIRECTORIES, CCC_GATED_DIRS, CCC_SESSION_WORKTREE) were not on the list.
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
