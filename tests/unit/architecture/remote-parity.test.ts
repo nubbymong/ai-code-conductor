@@ -25,25 +25,31 @@
 // through a name the finder does not know; what a program does once started, and what a machine answers; what is drawn; whether
 // a reason is right (it holds that one exists, is unique and is not a stub). Each of these is for the live checks and the review
 // of the pull request that adds the line.
-// MUTANTS (each applied, seen red with the message given, taken back):
-//  1  a field added to the local status mapping only (a `foo: data.brand_new` in the deployed script): "scan A found a difference
-//     the list does not name: A:claude:foo".
-//  2  a field taken out of the remote keep list (context_window.used_percentage out of CLAUDE_STATUS_KEEP): "scan A found ...
-//     A:claude:contextUsedPercent" (before PR 6; effort.level is not in the list at all, which is entry D14).
-//  3  a setting, a permission, a variable or a flag added to the local launch only (`sesCfg.newSetting`, a fourth canvas tool in
-//     CANVAS_TOOL_PERMISSIONS, `env.CCC_NEW_VARIABLE`, a `--new-flag` in the launch line): "scan B found ... B:settings:newSetting",
-//     "B:allow:...", "B:env:CCC_NEW_VARIABLE", "B:flag:--new-flag".
-//  4  a tool's servedToRemote set false (vision_status): "scan C found ... C:vision_status".
-//  5  one more `=== 'ssh'` in a component that has no line: "a new place asks whether a session is remote: make one rule serve
-//     both, or add it here with its reason" with its file, function and text.
-//  6  a second question in an already listed function (the same text twice, or another text): the same message, with its number.
-//  7  the old condition of the canvas stamp, `if (!options?.ssh)`, put in a function that has no line: the same message.
-//  8  an entry removed (D14): "a place names an entry that is not on the list" and "scan A found ... A:claude:effortLevel".
-//  9  an entry left after its difference is gone (effort.level kept in the status mapping): "the list names a difference no scan
-//     finds any more: A:claude:effortLevel".
-// 10  a harness gap closed with its entry left (the gap taken out of a package's claim): "an entry names a harness gap the contract
-//     has closed" naming it.
-// 11  a scan that finds nothing (the status mapping's segment emptied): the control fails: "scan A ... found no field".
+// MUTANTS (each applied by hand, seen red with the message given, taken back; all eleven were red when this was written):
+//   1  a field added to the local status mapping only (`foo: data.brand_new` in the deployed script's object):
+//      "scan A (status fields) found a difference the list does not name: ... [ 'A:claude:foo' ]".
+//   2  a field out of the remote keep list (context_window.used_percentage out of CLAUDE_STATUS_KEEP):
+//      "scan A ... found a difference the list does not name: ... [ 'A:claude:contextUsedPercent' ]". (effort.level is not in
+//      the list at all today: that is entry D14, and the mutant of its own closing is 9.)
+//   3  a setting, a permission, a variable or a flag added to the local launch only (`sesCfg.newSetting`; a fourth canvas tool in
+//      CANVAS_TOOL_PERMISSIONS; `env.CCC_NEW_VARIABLE`; ` --new-flag` on the launch line): "scan B (start) found a difference the
+//      list does not name: ..." with 'B:settings:newSetting', 'B:allow:mcp__conductor__canvas_extra', 'B:env:CCC_NEW_VARIABLE'
+//      and 'B:flag:--new-flag'.
+//   4  a tool's servedToRemote set false (vision_status): "scan C (tools) found a difference the list does not name: ...
+//      [ 'C:vision_status' ]".
+//   5  one more `=== 'ssh'` in a component with no line: "a new place asks whether a session is remote: make one rule serve both,
+//      or add it here with its reason (tests/wp1/remote-parity.json, places)", naming its file, function and text.
+//   6  a second question in a function that has a line: another text (`|| caps.mainRunsOn === 'remote'`): the same message, naming
+//      it; the same text again: the same message with "(number 1)" and "(number 2)", and "the list names a place that no longer
+//      asks, or asks in another function or with another text", since the line had no number.
+//   7  the old condition of the canvas stamp, `if (!options?.ssh)`, in a function with no line: the same message ("!options?.ssh").
+//   8  an entry removed (D14): "D14 is not on the list" and "scan A ... found a difference the list does not name:
+//      [ 'A:claude:effortLevel' ]".
+//   9  an entry left after its difference is gone (effort.level kept and mapped on the remote side): "the list names a difference
+//      no scan A finds any more: take it out of its entry ... [ 'A:claude:effortLevel' ]".
+//  10  a harness gap closed with its entry left (the sentinel's helper-there gap replaced by the local member): "an entry names a
+//      harness gap the contract has closed ... [ 'claude|sentinel|helperThere|versionOnMachine' ]".
+//  11  a scan that finds nothing (the keep list empty): "claude: no keep list", "scan A claude: the remote mapping found no field".
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
