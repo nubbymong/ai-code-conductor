@@ -15,8 +15,9 @@ wrong. No word is put on screen yet (the mockup decides the words; they wait for
   the colon say what kind of line it is; the reason after the colon is the system's, so a reason this does not
   know is `lost`, never a guess. A jump host's forwarding failure is `lost`, never `refused`, and so is a
   connection that closed with no peer address (port 65535: a ProxyCommand's pipe), except for what ssh itself
-  says in it: a program that is ssh (a jump host, ssh -W) is read from its own connect and name lines, and a
-  refused sign-in in ssh's own form (`user@host: Permission denied (methods)`) stays final. A proxy program's
+  prints in it, which is still read first, as anywhere: its own-configuration and host key lines (final), its
+  connect, name and banner time-out lines (a program that is ssh, a jump host or ssh -W, says them) and a
+  refused sign-in in ssh's own form (`user@host: Permission denied (methods)`, final). A proxy program's
   own Permission denied (nc, sh) is lost. The app's own time-out is `silent` only when no standard output came
   from the machine (runScript's stdout empty, no byte on the bridge's stream); after the machine printed
   something there it is `lost`, in the same words. A login banner arrives on standard error and is not read, so
@@ -59,11 +60,13 @@ sentence changed.
   UNKNOWN port 65535`) is `lost` and says "ssh could not connect to it", whatever words the program said first:
   they are the program's, not ssh's. It said the sentence of the program's own words (refused, timed out, name
   not known) and read as refused; a program saying Permission denied (nc refused a connect, sh not allowed to
-  run it) read as a refused sign-in and as FINAL, so no try followed. Two things are read from ssh's own lines
-  here, as anywhere: a program that is ssh itself (a jump host, ssh -W) says its own connect and name lines
-  (refused, silent, name), and a refused sign-in in ssh's own form (`user@host: Permission denied (methods).`,
-  or older ssh's without the user and host) stays the sign-in and final, a jump host's included. Not measured:
-  the runners have no proxy program of the user's; the rows in the test are ssh's known words.
+  run it) read as a refused sign-in and as FINAL, so no try followed. What ssh itself prints is still read
+  first, here as anywhere (a program that is ssh itself, a jump host or ssh -W, says them): its own
+  configuration lines (`this-pc`) and its host key lines (`host-key`), both final; its connect, name and banner
+  time-out lines (refused, silent, name), none final; and a refused sign-in in ssh's own form (`user@host:
+  Permission denied (methods).`, the user name as it is with a space in it too, or older ssh's without the user
+  and the host), the sign-in and final, a jump host's included. Not measured: the runners have no proxy program
+  of the user's; the rows in the test are ssh's known words.
 - Any other text that names a time-out, a refusal, no route, a network that is unreachable or a name not known,
   and is not on ssh's own connect line, name line or banner time-out line, says the generic "ssh could not
   connect to it". One of those words anywhere in the text used to pick the sentence ("it did not answer", "it
@@ -152,9 +155,11 @@ tab, a wrong hash and a refused launcher included. The other loosening is `Permi
 no longer being final: it can only make the app try again, never start anything the machine did not answer.
 The two readings added after the first review (a connection closed with no peer address, and the app's own
 time-out after the machine had said something) give `lost`, which is never final, so neither can stop or start
-a tab. The first has two exceptions that read from ssh's own lines, as anywhere: a program that is ssh itself
-(a jump host, ssh -W) says its own connect and name lines, and a refused sign-in in ssh's own form stays
-final, a jump host's included. A proxy program's own Permission denied (nc, sh) is `lost` and no longer a
+a tab, but for what ssh itself prints, which the first still reads first, as anywhere: its connect, name and
+banner time-out lines (a program that is ssh itself, a jump host or ssh -W, says them), none final, and three
+that are final: a host key that is not the known one, a bad line in its own configuration, and a refused
+sign-in in ssh's own form, a jump host's included. A jump host whose key is unknown or changed therefore
+stops a tab, as before. A proxy program's own Permission denied (nc, sh) is `lost` and no longer a
 refused sign-in that stops the tries. The window now also reads the existing flow-state push (`nothing: true`) for the header dot: no
 channel, field or preload surface is added, and it only ever draws a ring.
 

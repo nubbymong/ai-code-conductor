@@ -615,9 +615,12 @@ const BANNER_TIMEOUT_LINE = /^(?:Connection timed out during banner exchange|Con
  * closed, and only a local program did. The machine never refused, and what
  * the proxy program said before it is not ssh's own word: its refused, timed
  * out or name-not-known text, and its Permission denied (a connect it was
- * refused, a program it may not run), read as lost. Only the lines ssh itself
- * prints still count: a program that IS ssh (a jump host, ssh -W) says its own
- * connect and name lines, and a refused sign-in in ssh's own form (below).
+ * refused, a program it may not run), read as lost. What ssh itself prints is
+ * still read first, as anywhere (a program that IS ssh, a jump host or ssh -W,
+ * says them): its own-configuration lines (this-pc) and its host key lines
+ * (host-key), both final; its connect, name and banner time-out lines
+ * (refused, silent, name), none final; and a refused sign-in in ssh's own form
+ * (below), final.
  */
 const NO_PEER_LINE = /^Connection (?:closed|reset) by UNKNOWN port 65535\b/m
 /**
