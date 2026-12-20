@@ -31,8 +31,10 @@ dialog had two buttons, Keep this session's account and Launch, that both starte
   empty draft, stays where it was left while a draft is kept, and is held in memory only.
 - Enter with the focus on a segment of the switch (where a click or an arrow key leaves it) answers the primary button,
   Send (Type) in Announce's box and Send (N) in the chooser, and keeps the browser from pressing the segment again; a
-  held key answers once, Enter with Shift, Alt, Ctrl or Meta answers nothing (Shift+Enter is the box's new line, so it
-  must not send half a line from a segment, as its field does not), and Space and the arrow keys still pick the side.
+  held key answers once, and Space and the arrow keys still pick the side. In Announce's box only, Enter with Shift, Alt,
+  Ctrl or Meta answers nothing (Shift+Enter is the box's new line, so it must not send half a line from a segment, as
+  its field does not). The chooser has no text and no new line, and its window-level Enter handler never looked at a
+  modifier: there Enter sends with or without one, as it did before this lane, and no test pins it either way.
 
 **Resume dialog (#820).**
 - The gate store has a third answer, not now, beside an account and cancelled. Cancelled keeps its meaning for a new tab
