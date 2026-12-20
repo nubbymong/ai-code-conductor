@@ -1222,6 +1222,39 @@ describe('D9: windows held back until they are known to be new', () => {
     expect(filed()).toEqual([['reading', 'profile-home', [34, 40]]])
   })
 
+  // The recheck's probe N1, the case beside R2: the status that follows a link's return is the replay of the earlier
+  // account's windows, consumed as the earlier account's. That uses the link's mark up: the new account's first status
+  // after it is the launch's own, drawn with its time and filed, as it is when no link had come back.
+  for (const relink of [false, true]) {
+    it(`a launch on another account, ${relink ? 'a link that came back whose replay is' : 'no link that came back, the replay is'} the earlier account's windows: the new account's first status is drawn with its time and filed`, async () => {
+      setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
+      noteHelperStart('tab-remote', 'launch', DID)
+      await settle()
+      dispatchHelperStatus('tab-remote', frame(30))
+      await settle()
+      _resetTabLaunchAccountsForTest()
+      landed = []; sent = []
+      setHelperAccount('tab-remote', { account: 'home@example.com' }, src())
+      noteHelperStart('tab-remote', 'launch', DID)
+      await settle()
+      if (relink) noteHelperRelinked('tab-remote')
+      // The status the holder kept: the earlier account's last windows, neither drawn nor filed.
+      sent = []
+      dispatchHelperStatus('tab-remote', frame(30))
+      await settle()
+      expect(sent.filter((s) => s.rateLimitCurrent !== undefined), 'the replay is not drawn').toEqual([])
+      expect(filed(), 'the replay is not filed').toEqual([])
+      // The new account's own first status.
+      now += 5_000
+      sent = []
+      dispatchHelperStatus('tab-remote', frame(33))
+      await settle()
+      expect(sent[0].windowsTimeUnknown, 'drawn with its time').toBeUndefined()
+      expect(own(sent[0]).every((b) => b.readingAt !== undefined), 'each window with its time').toBe(true)
+      expect(filed(), 'filed under the new account').toEqual([['reading', 'profile-home', [33, 40]]])
+    })
+  }
+
   it('windows held back do not stop the account\'s reading being read again once it is due: a working attach whose two percents stand still keeps up with this computer\'s newer reading', async () => {
     answer = async () => usageOk({ buckets: [{ key: 'session:', label: '5h', group: 'session', percent: 12, resetsAt: RESET, severity: 'normal' }] })
     setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
