@@ -42,8 +42,8 @@ gives it; it is one element of the feature map, in a new Settings layer that hol
 Indexing) holds no old word.
 
 **The guard.** `tests/unit/architecture/transcripts-word.test.ts` reads the JSX text and the strings and templates that
-are sentences (a space in them, or a capital letter first) in `src/renderer` and `src/shared`, and, of `src/main`, four files only (the hook's line, the export
-folder's name, the not-indexed divider and the transcripts service's event log lines and query errors, which the Services overlay draws as written), and README.md, PRIVACY.md and
+are sentences (a space in them, or a capital letter first) in `src/renderer` and `src/shared`, and, of `src/main`, five files only (the hook's line, the export
+folder's name, the not-indexed divider, the transcripts service's event log lines and query errors, which the Services overlay draws as written, and the handlers' error when there is no service at all), and README.md, PRIVACY.md and
 docs/USER_GUIDE.md line by line, and fails on Logs, Log or Logging of conversations. What it does not read: a single
 lower-case word in a string (an id), a class, a selector, a console line, a line that starts with its own [tag], and any
 other text the main process writes for a screen. The app's own log is told apart by a fixed list of its phrases;
@@ -79,11 +79,15 @@ tabs it had.
 (the export folder's name) and `tests/unit/renderer/logs/log-empty-state.test.tsx` ("logging is off"); the rename's
 tests are now found by what imports a changed file or names the old words, not by the plan's list.
 
-**ADR-009.** Touches none of the ADR-009 paths (no IPC channel, preload, MCP server, PTY argument, credential code,
+**ADR-009.** Touches none of the ADR-009 concerns (no IPC channel, preload, MCP server, PTY argument, credential code,
 updater, `webPreferences` or runtime dependency). Display strings and tests only. The main-process changes are text and nothing
 else: the hook feed's line, the export folder's name, the not-indexed divider's words for rows stored from now on
 (`src/main/logging/transcripts-worker.ts`), and the transcripts service's event log lines and query errors
-(`src/main/logging/log-supervisor.ts`). No adversarial pass is owed. The live SSH matrix is not owed.
+(`src/main/logging/log-supervisor.ts`), and the text of the two errors the handlers throw when there is no transcripts service
+(`src/main/ipc/logs2-handlers.ts`: "transcripts service not running"). That last file is under `src/main/ipc`, which the
+adversarial review's path table lists; the edit is the text of two thrown errors, with no channel, schema, validation or
+handler logic touched, as with the export folder's name in `logs2-actions.ts`, so no pass is run for this beta and the
+file is named here for the pre-stable one. The live SSH matrix is not owed.
 
 **Still to come in this lane.** PR 3 (the waiting part, its animation and its places) and PR 4 (the process that does not
 answer, its Restart and the list's build count) are not started here, nor are PR 5 to PR 8.

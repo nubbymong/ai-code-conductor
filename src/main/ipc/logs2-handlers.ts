@@ -107,7 +107,7 @@ const RECLAIM_TIMEOUT_MS = 10 * 60_000
  *  renderer never hangs. */
 async function q(kind: string, args: Record<string, unknown>): Promise<unknown[]> {
   const sup = getLogSupervisor()
-  if (!sup) throw new Error('logging service not running')
+  if (!sup) throw new Error('transcripts service not running')
   return sup.query(kind, args)
 }
 
@@ -241,7 +241,7 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
   handle(IPC.LOGS2_RECLAIM, async (_e, ...args: unknown[]) => {
     noArgs.parse(args)
     const sup = getLogSupervisor()
-    if (!sup) throw new Error('logging service not running')
+    if (!sup) throw new Error('transcripts service not running')
     const rows = await sup.query('reclaim', {}, RECLAIM_TIMEOUT_MS)
     return rows[0] ?? { before: 0, after: 0 }
   })
