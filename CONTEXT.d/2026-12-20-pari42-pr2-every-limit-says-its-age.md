@@ -44,9 +44,11 @@ was filed as this account's reading and drawn as current.
   start on another account stay neither drawn nor filed, and a launch does not let go of them.
 - The feature map's count of `RateLimitBar.tsx` went from 7 to 6 (the two `--%` spans left, one text span stayed).
 
-**What was not run here.** The one end-to-end spec that builds the waiting meter's markup by hand
-(`tests/e2e/session-strip-1280.spec.ts`) was changed to the new markup, with one more shape whose meters carry an age,
-and could not be run on this PC (it runs in the Snap end-to-end job). No machine was
+**What was not run here.** The one end-to-end spec that builds the meters' markup by hand
+(`tests/e2e/session-strip-1280.spec.ts`) has one more shape whose meters carry an age, checked inside the working-meters
+test, and could not be run on this PC (it runs in the Snap end-to-end job). Its waiting meters keep the `--%` of the
+release smoke's row: that row is the calibration of the controls' width, and a first try with the new markup moved that
+width and dropped the cost of two working rows in the Snap job. No machine was
 reached. No live check of a real tab was made.
 
 **ADR-009 note.** This pull request touches none of the paths that need the pass: no IPC channel or preload, no

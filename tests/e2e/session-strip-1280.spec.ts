@@ -314,11 +314,19 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
     host.style.cssText = `position:fixed;left:0;bottom:0;width:${stripWidth}px;z-index:99999;`
     const weekly = (label: string) => (label === 'Weekly' ? ' data-probe-weekly' : '')
     const weeklyPct = (label: string) => (label === 'Weekly' ? ' data-probe-weekly-pct' : '')
-    // RateLimitBarPending's markup (PARI42 PR 2: it has no figure text, so the
-    // weekly one's right edge is its bar's).
+    // The waiting meters of the release smoke's row, with the "--%" the app drew
+    // then. This is the spec's CALIBRATION, kept as the smoke measured it: the
+    // controls' width (smokeControls) is chosen from this row, and the working
+    // rows' exact placements below (which figures drop at 1024 px) are pinned to
+    // that width. RateLimitBarPending no longer draws the "--%" (PARI42 PR 2); a
+    // narrower waiting meter only gives the row more room than this one, so
+    // this row is the stricter one, and taking the text out here moved the
+    // controls' width by two meters' worth and dropped the cost of both
+    // working rows (the Snap job's run on the first tip of this change).
     const waiting = (label: string) =>
       `<span class="flex items-center gap-1.5"${weekly(label)}><span class="text-subtext0 opacity-60">${label}:</span>` +
-      `<span class="inline-block bg-surface1 rounded-sm" style="width:64px;height:6px"${weeklyPct(label)}></span></span>`
+      `<span class="inline-block bg-surface1 rounded-sm" style="width:64px;height:6px"></span>` +
+      `<span class="text-subtext0 tabular-nums opacity-60"${weeklyPct(label)}>--%</span></span>`
     // RateLimitBar's markup with a reading and its reset time, before fix round 10 and now.
     // An age beside the figure (WindowMeter, PARI42 PR 2) is its own item that keeps its width.
     const live = (label: string, pct: string, at: string, age?: string) =>
