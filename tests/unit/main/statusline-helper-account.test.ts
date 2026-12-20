@@ -35,6 +35,7 @@ import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machin
 import type { RemoteLaunchPlan } from '../../../src/main/remote-helper/session'
 import type { RemoteAccountUsage } from '../../../src/main/providers/types'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
+import { EXTRA_USAGE_OFF } from '../../../src/main/usage/remote-tab-usage'
 
 const h = vi.hoisted(() => ({
   dir: (() => {
@@ -820,5 +821,94 @@ describe('launch or attach: the account a tab\'s usage is filed under', () => {
     new RemoteSignals({ ...base, machineId: DID }).started('launch')
     new RemoteSignals(base).started('attach')
     expect(told).toEqual([['tab-remote', 'launch', DID]])
+  })
+})
+
+// PARI42 PR 2, D10: what a helper tab draws of its account's limits. The
+// tab's own two windows (its last frames' 5-hour and weekly figures, with the
+// time they came) and the reading this computer holds of the account are one
+// list (usage/reset-agreement.ts windowsDrawn; pinned on its own in
+// windows-drawn.test.ts). What is filed is not changed by it: a frame the
+// held reading contradicts is refused whole by recordHelperTabUsage
+// (account-usage-keeps-readings.test.ts, F1.1) as before.
+describe('D10: a helper tab draws its own windows with its account\'s reading', () => {
+  const RESET = '2026-11-27T10:00:00.000Z'
+  const OTHER_DAY = '2026-11-28T10:00:00.000Z'
+  const real = (key: string, label: string, group: string, percent: number, resetsAt = RESET): UsageBucket => ({ key, label, group, percent, resetsAt, severity: 'normal' })
+  const READING = (): UsageBucket[] => [real('session:', '5h', 'session', 12), real('weekly_all:', 'Weekly', 'weekly', 40), real('weekly_scoped:Fable', 'Fable', 'weekly', 63)]
+  const frame = (five: number, week: number, fiveReset = RESET, weekReset = RESET) => ({ model: 'Opus', rateLimitCurrent: five, rateLimitCurrentResets: fiveReset, rateLimitWeekly: week, rateLimitWeeklyResets: weekReset })
+  /** A source that files each frame (so a new window is read again at once), as Claude Code's does. */
+  const filing = (): RemoteAccountUsage => ({ ...SOURCE, tabSession: async () => {}, tabReading: async () => {} })
+  const drawn = (p: Record<string, unknown>) => (p.usageBuckets as UsageBucket[]).map((b) => `${b.key}=${b.percent}`)
+
+  it('a frame the reading contradicts (another account\'s): its own two are drawn and nothing of the reading, from the frame\'s first delivery and after the re-read; no extra usage of it', async () => {
+    answer = async () => usageOk({ buckets: READING(), credits: { currency: 'USD', used: 5, limit: 20, remaining: 15, enabled: true } })
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, filing())
+    await settle()
+    sent = []
+    dispatchHelperStatus('tab-remote', frame(40, 50, OTHER_DAY, OTHER_DAY))
+    // The first delivery already draws them: the tab's windows are noted before it.
+    expect(drawn(sent[0])).toEqual(['session:=40', 'weekly_all:=50'])
+    await settle()
+    // The reading came again (a new window asks for it); the last delivery is the one the strip keeps.
+    expect(sent.length).toBeGreaterThan(1)
+    expect(drawn(last())).toEqual(['session:=40', 'weekly_all:=50'])
+    expect(last().rateLimitExtra).toEqual({ ...EXTRA_USAGE_OFF })
+    expect(last().remoteUsageNotShown).toBeUndefined()
+  })
+
+  it('a frame the reading agrees with: its own two lead (the higher percent of each window), the reading\'s limit by model stays', async () => {
+    answer = async () => usageOk({ buckets: READING() })
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, filing())
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(70, 35))
+    await settle()
+    expect(drawn(last())).toEqual(['session:=70', 'weekly_all:=40', 'weekly_scoped:Fable=63'])
+  })
+
+  it('a figure that stood at 40% gives way to the reading of the same window at 70%, and says the reading\'s time', async () => {
+    answer = async () => usageOk({ buckets: [real('session:', '5h', 'session', 70), real('weekly_all:', 'Weekly', 'weekly', 40)], fetchedAt: 777 })
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, filing())
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(40, 40))
+    await settle()
+    const out = last().usageBuckets as UsageBucket[]
+    expect(out.map((b) => b.percent)).toEqual([70, 40])
+    expect(out[0].readingAt).toBe(777)
+  })
+
+  it('its own windows keep the time their frame came: a later delivery says so, not the time of the delivery', async () => {
+    answer = async () => usageOk({ buckets: READING() })
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, filing())
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(70, 50))
+    await settle()
+    expect((last().usageBuckets as UsageBucket[])[0].readingAt).toBe(1_000_000)
+    // Three hours on, a frame with no window asks for the reading again (it is due): the tab's windows are three hours old.
+    now += 3 * 3_600_000
+    dispatchHelperStatus('tab-remote', { model: 'Opus' })
+    await settle()
+    const out = last().usageBuckets as UsageBucket[]
+    expect(out.map((b) => `${b.key}=${b.percent}`)).toEqual(['session:=70', 'weekly_all:=50', 'weekly_scoped:Fable=63'])
+    expect(out[0].readingAt).toBe(1_000_000)
+  })
+
+  it('an account this computer does not hold: no reading to join, its own two stand beside the note (guard)', async () => {
+    setHelperAccount('tab-remote', { account: 'stranger@example.com' }, filing())
+    await settle()
+    sent = []
+    dispatchHelperStatus('tab-remote', frame(40, 50))
+    expect(sent[0]).toMatchObject({ rateLimitCurrent: 40, rateLimitWeekly: 50, usageBuckets: [], remoteUsageNotShown: 'own-sign-in' })
+  })
+
+  it('what is filed is as it was: the frame\'s windows, with no time of their own, go to the tab\'s source', async () => {
+    const filed: unknown[] = []
+    const src: RemoteAccountUsage = { ...SOURCE, tabSession: async () => {}, tabReading: async (_t, _id, buckets) => { filed.push(buckets) } }
+    answer = async () => usageOk({ buckets: READING() })
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(70, 50))
+    await settle()
+    expect(filed).toEqual([[real('session:', '5h', 'session', 70), real('weekly_all:', 'Weekly', 'weekly', 50)]])
   })
 })
