@@ -1300,3 +1300,23 @@ describe('one attach at a time for a machine, whatever asked for it', () => {
     expect(a.attempts.length).toBe(2)
   })
 })
+
+describe('an asker is never left to look for itself', () => {
+  it('the last tab that waited leaves while the asker shares its look: the asker is answered by that look, not told "not known"', async () => {
+    const r = rig({ m: silent(8 * S) })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', script: [machineLost] })
+    track(r.reach.wait(a))
+    await settle()
+    // The look made for the tab is open (1 s to 9 s); an asker joins it, and the tab leaves.
+    await r.clock.advance(3 * S)
+    const asked = r.reach.ask('m')
+    await settle()
+    r.reach.leave('a')
+    await r.clock.advance(20 * S)
+    const answer = await asked
+    expect(answer).not.toBeNull()
+    expect(answer?.listing).toMatchObject({ ok: false, how: 'silent' })
+    expect(r.counter.starts.length).toBe(1)
+    expect(r.counter.aborted).toBe(0)
+  })
+})
