@@ -207,6 +207,22 @@ describe('no screen, tip or guide calls conversations logs', () => {
     expect(markdownFinds('You can log in. Then open the Logs page.\nNo log out here.', 'x.md').map((f) => `${f.line}:${f.word}`)).toEqual(['1:Logs'])
   })
 
+  // Two ways a guard like this lets a wrong word through, each tried with a text a person could write.
+  const leftOf = (text: string, file: string): Find[] => findsIn(text, file, 1).filter((f) => !allowedBy(f))
+
+  it('"Open logs" and "Show log" are words of the app\'s own menus: only the files that own them may say them', () => {
+    // the session's button hover, written as the menus' words: the guard must not let it by
+    expect(leftOf('Open logs', 'src/renderer/components/LogsButton.tsx').map((f) => f.word)).toEqual(['logs'])
+    expect(leftOf('Show log', 'src/renderer/components/LogsPane.tsx').map((f) => f.word)).toEqual(['log'])
+    expect(leftOf('Open logs', 'src/renderer/components/ui/menuWords.ts')).toEqual([])
+    expect(leftOf('Show log', 'src/renderer/components/ui/menuWords.ts')).toEqual([])
+  })
+
+  it('an allowed phrase excuses the word it contains and no other near it', () => {
+    expect(leftOf('Transcripts (called Logs before 2.1.3) keeps each', 'src/renderer/tips-library.ts')).toEqual([])
+    expect(leftOf('(called Logs before 2.1.3) and Logs keeps each', 'src/renderer/tips-library.ts').map((f) => f.word)).toEqual(['Logs'])
+  })
+
   it('every user-read find is the app\'s own log or history, with its reason', () => {
     const left = allFinds().filter((f) => !allowedBy(f))
     expect(left.map(show), `${left.length} places still say Logs, Log or Logging of conversations`).toEqual([])
