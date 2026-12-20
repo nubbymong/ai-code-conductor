@@ -342,3 +342,48 @@ describe('the key through a press (a tab on another machine)', () => {
     expect(datas(s.writes)[0]).toBe(ESC_V)
   })
 })
+
+// Lane MACP41, stage 3 (fix round 2): the key was pressed and the wait for the placeholder ended with none seen. The
+// answer is `no-placeholder` either way, and its hint says "the session did not show it, press Alt+V" (Alt+V again
+// can put a second copy of a picture that IS at the prompt). That is true when the prompt was read to the end of the
+// wait and showed no picture. It is not true when the app could not read the prompt then (a read that failed, a turn
+// running over it, text in it): the picture may be at the prompt, which is what Claude Code's door says in that case
+// (shared/clipboard-paste.ts PASTE_MAY_BE_SENT_WHY). Nothing else changes: the key only, no sentence, no take-back.
+describe('the key was pressed and no placeholder was seen: what the answer says about the picture', () => {
+  const MAY_BE_SENT = 'may-be-sent'
+  /** The simulated composer, read normally until the key is written, and then through `after`. */
+  function readAfterKey(s: ReturnType<typeof sim>, after: (read: () => Line[]) => Line[]): Deps {
+    return { ...s.deps, readScreen: () => (s.writes.length === 0 ? s.deps.readScreen() : after(() => s.deps.readScreen())) }
+  }
+
+  it('the prompt cannot be read after the key (every read fails): the picture may already be at it', async () => {
+    const s = sim({ clipboard: null })
+    const deps = readAfterKey(s, () => { throw new Error('the connection closed') })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(datas(s.writes)).toEqual([ESC_V])
+  })
+
+  it('the same for a press in the terminal, which has no sentence', async () => {
+    const s = sim({ clipboard: null })
+    const deps = readAfterKey(s, () => { throw new Error('the connection closed') })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(datas(s.writes)).toEqual([ESC_V])
+  })
+
+  it('a turn running over the prompt when the wait ends: the placeholder could be under it, so the picture may already be at the prompt', async () => {
+    const s = sim({ clipboard: null })
+    const deps = readAfterKey(s, (read) => [plain('\u2022 Working (2s \u2022 esc to interrupt)'), ...read()])
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(datas(s.writes)).toEqual([ESC_V])
+  })
+
+  it('the prompt read at the end of the wait, empty, with no picture in it: the session did not show it (no word added)', async () => {
+    const s = sim({ clipboard: null })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)).toEqual({ outcome: 'no-placeholder' })
+  })
+
+  it('a press in the terminal, the prompt read to the end and no more pictures in it than before: the session did not show it (no word added)', async () => {
+    const s = sim({ clipboard: null, typed: 'look ' })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, s.deps, OPTS)).toEqual({ outcome: 'no-placeholder' })
+  })
+})
