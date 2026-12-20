@@ -8,13 +8,13 @@
  *
  * What a run does: tabs of two machines (some kept, some not) drop, leave, restart while they wait, or take another tab's place; a
  * look lists, misses, is refused or hangs; an attach links, fails on its own account, fails on the machine's, is told its session
- * is gone, or hangs; the PC sleeps and wakes; the addresses change; askers look; a link comes up elsewhere; a Check passes; a press;
+ * is gone, or hangs (a tab whose container is stopped fails on its own account every time); the PC sleeps and wakes; the addresses change; askers look; a link comes up elsewhere; a Check passes; a press;
  * a machine is removed and added again. After every step it checks, besides the rule:
  *  - no tab is tried twice at once, and no attach is made for a tab whose wait is over or that left;
  *  - a tab that is not kept is never ended by the machine's list and never before its 95 seconds;
  *  - a machine that needs a Check is never tried by itself, and a press, a Check or a link that came up releases it;
  *  - an asker is never answered "not known" for a machine that is known;
- *  - every tab the owner waits for has a wait that is not over, and one timer serves the whole app.
+ *  - every wait that is not over is the owner's (one a newer wait replaced is settled at once), and one timer serves the whole app.
  * At the end every machine answers and every tab is linked or ended, and every connection an attach made was given to its tab or
  * closed, once. The counts it reaches are asserted, so a run that reaches nothing cannot pass.
  */
@@ -35,7 +35,7 @@ class Final extends Error {}
 
 interface Mach { known: boolean; mode: Mode; hang: boolean; keeps: Set<string>; removals: number; looksOpen: number; attachesOpen: number }
 interface Rec { tab: Tab; w: ReachWaiter<string>; since: number; state: 'pending' | 'linked' | 'ended'; left: boolean }
-interface Tab { id: string; did: string; kept: boolean; sid: string; lastLinkAt: number; rec: Rec | null }
+interface Tab { id: string; did: string; kept: boolean; sid: string; lastLinkAt: number; rec: Rec | null; cursed: boolean }
 
 /** mulberry32: a small seeded generator, so a run is the same every time. */
 function prng(seed: number): () => number {
@@ -67,7 +67,7 @@ async function play(seed: number, steps: number): Promise<{ reached: Reached; tr
   for (const did of ['m1', 'm2']) machines[did] = { known: true, mode: 'up', hang: false, keeps: new Set(), removals: 0, looksOpen: 0, attachesOpen: 0 }
   const tabs: Tab[] = [
     ['k1', 'm1', true], ['k2', 'm1', true], ['k3', 'm1', true], ['k4', 'm2', true], ['k5', 'm2', true], ['n1', 'm1', false], ['n2', 'm2', false], ['n3', 'm2', false],
-  ].map(([id, did, kept]) => ({ id: id as string, did: did as string, kept: kept as boolean, sid: `rm${id}`, lastLinkAt: clock.t, rec: null }))
+  ].map(([id, did, kept]) => ({ id: id as string, did: did as string, kept: kept as boolean, sid: `rm${id}`, lastLinkAt: clock.t, rec: null, cursed: false }))
   for (const t of tabs) if (t.kept) machines[t.did].keeps.add(t.sid)
 
   const reached = Object.fromEntries(REACHED.map((k) => [k, 0])) as unknown as Reached
@@ -76,6 +76,8 @@ async function play(seed: number, steps: number): Promise<{ reached: Reached; tr
   const bad = (m: string): void => { violations.push(`${m} [step ${reached.steps}, t=${clock.t - 1_000_000}]`) }
   const openByTab: Record<string, number> = {}
   const askPending: Record<string, number> = { m1: 0, m2: 0 }
+  /** Every wait ever made, so one a newer wait replaced and nobody settled is seen. */
+  const recs: Rec[] = []
   const made = new Set<string>()
   const delivered = new Set<string>()
   const discarded = new Set<string>()
@@ -143,6 +145,7 @@ async function play(seed: number, steps: number): Promise<{ reached: Reached; tr
             if (!m.known || m.mode === 'silent' || m.mode === 'lost') out = { kind: 'machine', how: m.known ? (m.mode === 'silent' ? 'silent' : 'lost') : 'lost' }
             else if (m.mode === 'sign-in') out = { kind: 'final', how: 'sign-in' }
             else if (m.mode === 'helper') out = { kind: 'helper' }
+            else if (tab.cursed) out = { kind: 'attach' }
             else if (tab.kept && !m.keeps.has(tab.sid) && rng() < 0.85) out = { kind: 'gone' }
             else out = weighted<'link' | ReachFailure>([['link', 70], [{ kind: 'attach' }, 18], [{ kind: 'machine', how: 'lost' }, 6], [{ kind: 'gone' }, 6]])
           }
@@ -183,6 +186,7 @@ async function play(seed: number, steps: number): Promise<{ reached: Reached; tr
     const rec: Rec = { tab, w: undefined as never, since: clock.t, state: 'pending', left: false }
     rec.w = waiter(rec)
     tab.rec = rec
+    recs.push(rec)
     if (tab.kept) reached.droppedKept += 1
     else reached.droppedNotKept += 1
     if (m.attachesOpen > 0) reached.waitsBesideAttach += 1
@@ -225,6 +229,7 @@ async function play(seed: number, steps: number): Promise<{ reached: Reached; tr
     ['a tab drops over its own budget', 2, () => { const t = idle(null); if (t.length) drop(pick(t), true) }],
     ['a tab leaves', 6, () => { const t = waiting(); if (t.length) { const x = pick(t); x.rec!.left = true; reached.leaves += 1; reach.leave(x.id) } }],
     ['a restart while the tab waits', 5, () => { const t = waiting(); if (t.length) { const x = pick(t); x.rec!.left = true; reached.restarts += 1; reach.leave(x.id); if (rng() < 0.75) drop(x) } }],
+    ['a container stops or starts under a tab', 4, () => { const t = pick(tabs); t.cursed = rng() < 0.5 ? !t.cursed : t.kept ? false : true }],
     ['a link comes up', 4, () => { const did = pick(machineIds); reached.linkUps += 1; const was = reach.stateOf(did)?.mode; reach.linked(did); if (was === 'needs-check') reached.released += 1; if (reach.stateOf(did)?.mode === 'needs-check') bad(`${did}: a link that came up did not release the Check it needed`) }],
     ['an asker looks', 6, () => {
       const did = pick(machineIds)
@@ -260,8 +265,8 @@ async function play(seed: number, steps: number): Promise<{ reached: Reached; tr
 
   // ── the rule, after every step ────────────────────────────────────────────────────────────────────────────────────────────
   function check(): void {
-    const pending = tabs.filter((t) => t.rec?.state === 'pending').length
-    // A tab replaced by a newer wait, or one that left, is settled by the owner at once; its promise is a microtask behind.
+    // Every wait that is not over is the owner's: one a newer wait replaced, or one that left, was settled by it at once.
+    const pending = recs.filter((x) => x.state === 'pending').length
     let inOwner = 0
     let someoneDue = false
     for (const did of machineIds) {
@@ -304,6 +309,7 @@ async function play(seed: number, steps: number): Promise<{ reached: Reached; tr
   // ── the end: every machine answers ───────────────────────────────────────────────────────────────────────────────────────
   trail.push('the end: every machine answers')
   good = true
+  for (const t of tabs) t.cursed = false
   for (const did of machineIds) {
     const m = machines[did]
     m.known = true
@@ -316,7 +322,7 @@ async function play(seed: number, steps: number): Promise<{ reached: Reached; tr
     await settle(80)
     check()
   }
-  for (const t of tabs) if (t.rec?.state === 'pending') bad(`${t.id}: still waits after every machine answered for four hours`)
+  for (const x of recs) if (x.state === 'pending') bad(`${x.tab.id}: still waits after every machine answered for four hours`)
   if (violations.length > 0) throw new Error(`${violations[0]}\nseed ${seed}; the last steps:\n  ${trail.slice(-14).join('\n  ')}`)
   for (const c of made) if (delivered.has(c) === discarded.has(c)) bad(`${c}: a connection an attach made was ${delivered.has(c) ? 'given and closed' : 'neither given nor closed'}`)
   const snap = reach.snapshot()
@@ -329,13 +335,15 @@ async function play(seed: number, steps: number): Promise<{ reached: Reached; tr
 describe('the rule of the owner of the tries, played at random from a fixed seed', () => {
   it('keeps at most one look and one attach open for a machine and something coming for every tab that waits, through 5000 steps', async () => {
     const { reached } = await play(0x5eed41, 5000)
-    // It counts what it reached, so it cannot pass empty.
+    // It counts what it reached, so it cannot pass empty: about 40% of what this seed makes it reach (the run is the same every time).
     expect(reached.maxLooksOpen).toBe(1)
     expect(reached.maxAttachesOpen).toBe(1)
-    expect(reached).toMatchObject({})
-    const atLeast = (name: keyof Reached, n: number): void => { expect(reached[name], name).toBeGreaterThanOrEqual(n) }
-    atLeast('looks', 300)
-    atLeast('attempts', 400)
-    atLeast('links', 150)
+    const atLeast: Partial<Record<keyof Reached, number>> = {
+      looks: 600, hungLooks: 12, attempts: 450, hungAttempts: 18, links: 80, ownFailures: 150, machineFailures: 150, helperFailures: 8, finalFailures: 4, goneFailures: 8,
+      endedLeft: 300, endedGone: 4, endedSpent: 20, endedFinal: 60, leaves: 70, restarts: 50, replaced: 60, asks: 120, asksCut: 5, suspends: 60, wakes: 40,
+      removals: 20, addresses: 40, presses: 30, checks: 40, linkUps: 70, stales: 30, released: 10, waitsBesideAttach: 130, waitsBesideLook: 50,
+      droppedKept: 300, droppedNotKept: 150, slowed: 70, discards: 6,
+    }
+    for (const [name, n] of Object.entries(atLeast)) expect(reached[name as keyof Reached], name).toBeGreaterThanOrEqual(n)
   })
 })
