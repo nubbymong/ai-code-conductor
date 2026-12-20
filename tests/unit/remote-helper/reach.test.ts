@@ -177,6 +177,49 @@ describe('one try for the machine, however many tabs wait', () => {
   })
 })
 
+describe('an asker\'s look beside a round', () => {
+  /** Counts the attaches open at once, over every tab of a test. */
+  function counting() {
+    const c = { running: 0, most: 0 }
+    return { c, observe: (_w: FakeWaiter, phase: 'start' | 'end') => { c.running += phase === 'start' ? 1 : -1; c.most = Math.max(c.most, c.running) } }
+  }
+
+  it('a list asked for during the first tab\'s own attach answers its asker and starts no second attach of that tab', async () => {
+    const m: FakeMachine = { answer: () => listedWith([holder('rmA')]), lookMs: 1 * S }
+    const r = rig({ m })
+    const { c, observe } = counting()
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', attemptMs: 5 * S, observe })
+    const ta = track(r.reach.wait(a))
+    await settle()
+    const asked = r.reach.ask('m')
+    await r.clock.advance(30 * S)
+    expect(await asked).not.toBeNull()
+    expect(ta.state).toBe('resolved')
+    expect(a.attempts.length).toBe(1)
+    expect(a.discarded.length).toBe(0)
+    expect(c.most).toBe(1)
+  })
+
+  it('a list asked for 12 s into a round of ten tabs (2 s an attach) starts no second round: one attach at a time, each tab attached once', async () => {
+    const m = silent()
+    const r = rig({ m })
+    const { c, observe } = counting()
+    const ids = Array.from({ length: 10 }, (_, i) => `t${i}`)
+    const ws = ids.map((id, i) => fakeWaiter(r.clock, { id, did: 'm', sid: `rm${id}`, attemptMs: 2 * S, script: i === 0 ? [machineLost] : [], observe }))
+    const ts = ws.map((w) => track(r.reach.wait(w)))
+    await r.clock.advance(2 * S)
+    m.answer = () => listedWith(ids.map((id) => holder(`rm${id}`)))
+    await r.clock.advance(13 * S)
+    const asked = r.reach.ask('m')
+    await r.clock.advance(60 * S)
+    expect(await asked).not.toBeNull()
+    expect(ts.map((t) => t.state)).toEqual(Array(10).fill('resolved'))
+    expect(ws.map((w) => w.attempts.length)).toEqual([2, ...Array(9).fill(1)])
+    expect(ws.map((w) => w.discarded.length)).toEqual(Array(10).fill(0))
+    expect(c.most).toBe(1)
+  })
+})
+
 describe('attaching, in order, one at a time', () => {
   it('the machine is back and lists them: the tab in front first, then as they dropped, and never two attaches at once', async () => {
     const m = silent()
