@@ -166,10 +166,41 @@ describe('a start of git put back on the main thread is seen', () => {
     'a destructured require': `const { execFile: go } = require('child_process')\ngo(findGit(), [])`,
     'a program through a const': `import { execFileSync } from 'child_process'\nconst program = gitPathFor(dir)\nexecFileSync(program, ['status'])`,
     'an injected runner': `deps.spawn(gitExe, ['status'])`,
+    // The forms below are how this repository itself writes a start of another program (claude-cli-auth.ts,
+    // cli-handlers.ts, legacy-version-manager.ts: promisify(execFile) in a const), and how a start is kept or
+    // reached under another name. A scan that missed them would stay green for the likeliest way a git start comes back.
+    'a promisified execFile kept in a const': `import { execFile } from 'child_process'\nimport { promisify } from 'util'\nconst run = promisify(execFile)\nawait run(gitPath, ['status'])`,
+    'a promisified member of the module': `import * as cp from 'child_process'\nimport * as util from 'util'\nconst run = util.promisify(cp.execFile)\nawait run(gitPath, [])`,
+    'a start name copied to a const': `import { spawn } from 'child_process'\nconst start = spawn\nstart(gitPath, [])`,
+    'a member of the module copied to a const': `import * as cp from 'child_process'\nconst start = cp.spawn\nstart(gitPath, [])`,
+    'a copy of a copy': `import { spawn } from 'child_process'\nconst a = spawn\nconst b = a\nb(gitPath, [])`,
+    'a start bound to a const': `import { spawn } from 'child_process'\nconst start = spawn.bind(null)\nstart(gitPath, [])`,
+    'an optional call on an injected runner': `deps.spawn?.(gitPath, ['status'])`,
+    'an optional call through an optional member': `deps?.spawn?.(gitExe, [])`,
+    'a runner called through a type assertion': `(deps.spawn as Runner)(gitPath, [])`,
+    'a runner called through a non-null assertion': `deps.spawn!(gitPath, [])`,
+    'exec on a module loaded with await import': `const cp = await import('node:child_process')\ncp.exec('git status', () => {})`,
+    'a start destructured from await import': `const { execFile } = await import('child_process')\nexecFile(gitPath, [])`,
+    'exec on the default of a module loaded with await import': `const cp = await import('child_process')\ncp.default.exec('git status')`,
+    'exec on a module loaded with import equals require': `import cp = require('child_process')\ncp.exec('git status', () => {})`,
   }
   for (const [name, code] of Object.entries(MUTANTS)) {
     it(name, () => {
       expect(gitStartsIn('src/main/x.ts', code), name).toHaveLength(1)
+    })
+  }
+
+  // The same forms with a program that is not git are not starts of git: nothing here may be counted.
+  const NOT_GIT: Record<string, string> = {
+    'a promisified execFile of ssh': `import { execFile } from 'child_process'\nimport { promisify } from 'util'\nconst run = promisify(execFile)\nawait run(sshPath, [])`,
+    'a copied start of ssh': `import { spawn } from 'child_process'\nconst start = spawn\nstart(sshPath, [])`,
+    'an optional call of ssh': `deps.spawn?.(sshPath, [])`,
+    'exec of ping after await import': `const cp = await import('node:child_process')\ncp.exec('ping -n 1 host', () => {})`,
+    'a promisified function that is not a start': `import { promisify } from 'util'\nconst wait = promisify(setTimeout)\nawait wait(gitPollMs)`,
+  }
+  for (const [name, code] of Object.entries(NOT_GIT)) {
+    it(`${name} is not counted`, () => {
+      expect(gitStartsIn('src/main/x.ts', code), name).toEqual([])
     })
   }
 
