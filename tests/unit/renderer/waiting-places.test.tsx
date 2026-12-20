@@ -6,108 +6,148 @@
  * It cannot see a branch that never runs, and it cannot tell that the part was taken OUT of a place
  * (a place with no wait in it is no finding). This file is the other half:
  *
- *  1. The registry. Every converted place is named with its file, its form, its test id and its word;
- *     the file must still mount that form with that test id and word (read from source, one parse).
- *     Taking the part out of one place fails here, and so does a word or test id that drifted.
- *  2. A render of the places that can be rendered cheaply, in their waiting state: the part is there,
- *     in the form asked, with the word the place has, the running light, nothing dotted, and none of
- *     the old looks (a Tailwind animate- class, a spinner).
- *  3. For each place with a test id that is not rendered here, a test file elsewhere that names it
- *     (so a place nobody renders is said out loud, in the list at the end of the registry).
+ *  1. The registry. Every mount of the part in the app is one place here, named by its own test id
+ *     (read from source, one parse, so a mount with no id, an id twice, a mount nobody registered and
+ *     a registered mount that is gone all fail). Each place names its form, its word and the test file
+ *     that draws it in its waiting state.
+ *  2. The proof. That test file must exist and must name the place's test id and its word; the render
+ *     files beside this one (waiting-places-a, -c) and the tests of the places themselves do the drawing.
+ *     The one place no test can draw (the cover of the whole app closing) is named, with the reason.
+ *  3. How each mount is held. What the place says about itself is checked against its props:
+ *     drawn at once (`once`, with the kind of reason), a long late point where the user is the one who
+ *     is doing the waiting (`user`), and the line that is the button's own (`own`: kept word or changed
+ *     word). A mount that carries one of those without saying so fails too.
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { parseSource, ROOT } from '../architecture/renderer-scan'
+import { parseSource, ROOT, RENDERER, sourceFiles } from '../architecture/renderer-scan'
 import type { N } from '../architecture/renderer-scan'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 type Form = 'cover' | 'column' | 'edge'
+/**
+ * Why a place is drawn at once (appearAfterMs 0) and not after the 300 ms quiet:
+ *  press   the user pressed something and is looking at it, so the wait is the answer to that press
+ *  status  a state word that stands where a state word stands (a pill, a row's line), with no room to come and go
+ *  step    a step that opens on its check, so the check is the first thing it says
+ */
+type Once = 'press' | 'status' | 'step'
+/** The line of a button's own: it keeps its label and the part says the word to a reader alone, or the label changes and the part draws the line only. */
+type Own = 'kept' | 'changed'
 interface Place {
   /** What the user sees waiting. */
   id: string
   file: string
   form: Form
-  testId?: string
-  /** A word the mount carries (read from source); null where the word is made at run time. */
-  word: string | null
-  /** 'here' rendered below, 'elsewhere' named by another test file, 'static' held by this registry and the net alone. */
-  proof: 'here' | 'elsewhere' | 'static'
+  /** The words the mount carries (read from source); null where the word is made at run time. A word with a hole in it (`${…}`) is checked in source only. */
+  word: string | string[] | null
+  /** The mount's test id as written in source (a template id keeps its `${…}` hole). */
+  testId: string
+  /** The concrete ids the proof draws, where the test id is a template. */
+  ids?: string[]
+  /** The test file (from the repo root) that draws the place in its waiting state, or why none can. */
+  proof: string | { static: string }
+  once?: Once
+  user?: true
+  own?: Own
 }
 
 const C = 'src/renderer/components/'
 const O = 'src/renderer/onboarding/'
-const P = (id: string, file: string, form: Form, word: string | null, testId: string | undefined, proof: Place['proof']): Place => ({ id, file, form, word, testId, proof })
+const T = 'tests/unit/renderer/'
+const A = T + 'waiting-places-a.test.tsx'
+const PAGES = T + 'waiting-places-c.test.tsx'
+const HERE = T + 'waiting-places.test.tsx'
+const P = (id: string, file: string, form: Form, word: Place['word'], testId: string, proof: Place['proof'], more: Partial<Place> = {}): Place => ({ id, file, form, word, testId, proof, ...more })
 
-/** The 26 places of the plan (1 to 9 the Logs bars, 10 to 15 the still words, 16 to 26 pulses and spinners), then the comment's other waits. */
+/** Every mount of the part in the app. */
 export const PLACES: readonly Place[] = [
-  // 1 to 9: the Logs page's grey bars
-  P('Logs: the list', C + 'logs/ConversationList.tsx', 'edge', 'Loading', 'logs-wait', 'elsewhere'),
-  P('Logs: building the list', C + 'logs/ConversationList.tsx', 'column', 'Building list', 'logs-wait', 'elsewhere'),
-  P('Logs: searching', C + 'logs/ConversationList.tsx', 'column', 'Searching', 'logs-wait', 'elsewhere'),
-  P('Logs: the page', C + 'GlobalLogsView.tsx', 'column', 'Loading', 'logs-wait', 'elsewhere'),
-  P('Logs: the pane', C + 'LogsPane.tsx', 'column', 'Loading', 'logs-wait', 'elsewhere'),
-  P('Logs: the conversation', C + 'logs/ChatTranscriptView.tsx', 'column', 'Loading', 'logs-wait', 'elsewhere'),
-  P('Logs: older messages', C + 'logs/ChatTranscriptView.tsx', 'edge', 'Loading older', 'logs-wait', 'elsewhere'),
-  P('Logs: newer messages', C + 'logs/ChatTranscriptView.tsx', 'edge', 'Loading newer', 'logs-wait', 'elsewhere'),
-  P('Logs: a conversation part', C + 'logs/ConversationParts.tsx', 'column', 'Loading', 'logs-wait', 'elsewhere'),
-  // 10 to 15: the still Loading words
-  P('The app\'s own Loading screen', C + 'AppLoadingScreen.tsx', 'cover', 'Loading', 'app-loading-wait', 'here'),
-  P('Setup, first look', C + 'SetupDialog.tsx', 'cover', 'Loading', 'setup-loading-wait', 'elsewhere'),
-  P('Git panel, local git', C + 'github/sections/LocalGitSection.tsx', 'edge', 'Loading', 'local-git-wait', 'static'),
-  P('Memory reading drawer', C + 'memory/MemoryReadingDrawer.tsx', 'column', 'Loading', 'memory-wait', 'static'),
-  P('Canvas, the saved screen', C + 'CanvasEvidenceRecall.tsx', 'column', 'Loading the saved screen', 'canvas-recall-wait', 'static'),
-  P('Usage, sessions table', C + 'tokenomics/SessionsTable.tsx', 'edge', 'Loading', 'sessions-wait', 'elsewhere'),
-  // 16 to 26: pulses and spinners
-  P('Closing or updating cover', 'src/renderer/App.tsx', 'cover', null, 'closing-wait', 'static'),
-  P('Usage summary', C + 'TokenomicsPage.tsx', 'column', 'Loading', 'tk-summary-wait', 'static'),
-  P('Usage, first index', C + 'tokenomics/IndexingState.tsx', 'column', 'Indexing usage data', 'tk-indexing-wait', 'here'),
-  P('Insights, running', C + 'InsightsPage.tsx', 'column', null, 'insights-wait', 'static'),
-  P('Insights, New run', C + 'InsightsPage.tsx', 'edge', 'Running', 'insights-run-wait', 'static'),
-  P('Insights, report', C + 'InsightsPage.tsx', 'column', 'Loading report', 'insights-load-wait', 'static'),
-  P('SSH connect', C + 'SshFlowOverlay.tsx', 'cover', null, 'ssh-flow-wait', 'here'),
-  P('Browser pane, loading', C + 'WebviewPane.tsx', 'edge', 'loading', undefined, 'static'),
-  P('Browser pane, waiting for the page', C + 'WebviewPane.tsx', 'edge', 'waiting for the page', undefined, 'static'),
-  P('Browser pane, account check', C + 'WebviewPane.tsx', 'edge', 'checking', undefined, 'static'),
-  P('Resume sessions, refresh', C + 'ResumeSessionsPrompt.tsx', 'edge', 'Refreshing', 'resume-refresh-wait', 'static'),
-  // The comment's other waits
-  P('Window picker', C + 'WindowPickerModal.tsx', 'column', 'Loading windows', 'window-picker-wait', 'here'),
-  P('Canvas, opening read-only', C + 'AgentCanvasPane.tsx', 'column', 'Opening', 'canvas-readonly-wait', 'static'),
-  P('Canvas, loading content', C + 'AgentCanvasPane.tsx', 'column', 'Loading content', 'canvas-load-wait', 'static'),
-  P('Note, decrypting', C + 'NoteDialog.tsx', 'column', 'Decrypting', undefined, 'elsewhere'),
-  P('GitHub config', C + 'github/config/GitHubConfigTab.tsx', 'column', 'Loading GitHub config', 'github-config-wait', 'static'),
-  P('Settings, usage limits', C + 'SettingsPage.tsx', 'column', 'Loading your current usage limits', 'settings-limits-wait', 'static'),
-  P('Captured run, running', C + 'CapturedRunModal.tsx', 'edge', 'Running', 'captured-run-running', 'static'),
-  P('Captured run, waiting for output', C + 'CapturedRunModal.tsx', 'column', 'Waiting for output', 'captured-run-wait', 'static'),
-  P('GitHub device sign-in', C + 'github/config/OAuthDeviceFlow.tsx', 'column', 'Waiting for you to complete auth in the browser', 'gh-device-wait', 'static'),
-  P('Setup, Claude Code install check', C + 'SetupDialog.tsx', 'column', 'Checking for Claude Code', 'setup-cli-install-checking', 'static'),
-  P('Setup, CLI check', C + 'SetupDialog.tsx', 'column', 'Checking for the Claude Code CLI', 'setup-cli-checking', 'elsewhere'),
-  P('Add account, sign-in status', C + 'settings/accounts/AddProviderAccountDialog.tsx', 'column', null, undefined, 'static'),
-  P('Add account, starting', C + 'settings/accounts/AddProviderAccountDialog.tsx', 'column', null, undefined, 'static'),
-  P('Add account, stopping', C + 'settings/accounts/AddProviderAccountDialog.tsx', 'column', 'Stopping', 'sign-in-stopping', 'static'),
-  P('Accounts page, signing in', C + 'accounts/SignInLayers.tsx', 'edge', 'Signing in now', undefined, 'elsewhere'),
-  P('Settings accounts, signing in', C + 'settings/accounts/ManagedAccountsSection.tsx', 'edge', 'Signing in now', undefined, 'static'),
-  P('Providers card, checking', C + 'settings/accounts/ProvidersCard.tsx', 'edge', null, undefined, 'static'),
-  P('Codex setup, checking', O + 'CodexSetupStep.tsx', 'column', 'Checking for the Codex CLI', undefined, 'elsewhere'),
-  P('Find Claude, checking', O + 'FindClaudeStep.tsx', 'column', 'Checking for Claude Code', 'find-claude-wait', 'static'),
-  P('Logs, wipe', C + 'LogsWipeModal.tsx', 'edge', 'Deleting', 'logs-wipe-wait', 'static'),
-  P('Logs, delete', C + 'logs/DeleteDialog.tsx', 'edge', 'Deleting', 'logs-delete-wait', 'static'),
-  P('Logs, export all', C + 'GlobalLogsView.tsx', 'edge', 'Exporting', 'logs-export-wait', 'static'),
-  P('Settings, Transcripts export', C + 'settings/LogsSettings.tsx', 'edge', 'Exporting', 'settings-logs-export-wait', 'static'),
-  P('Settings, Transcripts reclaim', C + 'settings/LogsSettings.tsx', 'edge', 'Reclaiming', 'settings-logs-reclaim-wait', 'static'),
-  P('Host sign-in, adopt', C + 'HostSignInNotice.tsx', 'edge', 'Adopting', undefined, 'static'),
-  P('GitHub step, connect', O + 'GitHubStep.tsx', 'edge', 'Connecting', undefined, 'static'),
-  P('GitHub step, start', O + 'GitHubStep.tsx', 'edge', 'Starting', undefined, 'static'),
-  P('GitHub step, verify', O + 'GitHubStep.tsx', 'edge', 'Verifying', undefined, 'static'),
+  // The Logs page, its pane and the lists of an open conversation
+  P('Logs: an open group', C + 'logs/ConversationList.tsx', 'edge', 'Loading', 'logs-group-wait', T + 'global-logs-view.test.tsx'),
+  P('Logs: searching', C + 'logs/ConversationList.tsx', 'column', 'Searching', 'logs-search-wait', T + 'global-logs-view.test.tsx'),
+  P('Logs: the list', C + 'logs/ConversationList.tsx', 'column', ['Building list', 'Loading'], 'logs-list-wait', T + 'global-logs-view.test.tsx'),
+  P('Logs: the page', C + 'GlobalLogsView.tsx', 'column', 'Loading', 'logs-page-wait', T + 'global-logs-view.test.tsx'),
+  P('Logs: export all', C + 'GlobalLogsView.tsx', 'edge', 'Exporting', 'logs-export-wait', T + 'global-logs-view.test.tsx', { once: 'press', own: 'kept' }),
+  P('Logs: the pane', C + 'LogsPane.tsx', 'column', 'Loading', 'logs-pane-wait', T + 'logs-pane.test.tsx'),
+  P('Logs: the conversation', C + 'logs/ChatTranscriptView.tsx', 'column', 'Loading', 'logs-conv-wait', T + 'logs/chat-transcript.test.tsx'),
+  P('Logs: older messages', C + 'logs/ChatTranscriptView.tsx', 'edge', 'Loading older', 'logs-older-wait', T + 'logs/chat-transcript.test.tsx'),
+  P('Logs: newer messages', C + 'logs/ChatTranscriptView.tsx', 'edge', 'Loading newer', 'logs-newer-wait', T + 'logs/chat-transcript.test.tsx'),
+  P('Logs: Tools and Files', C + 'logs/ConversationParts.tsx', 'column', 'Loading', 'logs-part-wait', A),
+  P('Logs: delete', C + 'logs/DeleteDialog.tsx', 'edge', 'Deleting', 'logs-delete-wait', A, { once: 'press', own: 'kept' }),
+  P('Logs: the one-time reset', C + 'LogsWipeModal.tsx', 'edge', 'Deleting', 'logs-wipe-wait', A, { once: 'press', own: 'changed' }),
+  P('Settings, Transcripts export', C + 'settings/LogsSettings.tsx', 'edge', 'Exporting', 'settings-logs-export-wait', T + 'settings-logs.test.tsx', { once: 'press', own: 'kept' }),
+  P('Settings, Transcripts reclaim', C + 'settings/LogsSettings.tsx', 'edge', 'Reclaiming', 'settings-logs-reclaim-wait', T + 'settings-logs.test.tsx', { once: 'press' }),
+  // The screens that open on a wait
+  P('The app\'s own Loading screen', C + 'AppLoadingScreen.tsx', 'cover', 'Loading', 'app-loading-wait', HERE),
+  P('Setup, first look', C + 'SetupDialog.tsx', 'cover', 'Loading', 'setup-loading-wait', T + 'setup-window-controls.test.tsx'),
+  P('Closing or updating cover', 'src/renderer/App.tsx', 'cover', ['Updating', 'Closing'], 'closing-wait', { static: 'App is too large to draw in a unit test (app-loading-window-controls.test.tsx reads its source for the same reason); the net and this registry hold its mount, its test id and that it is a cover' }),
+  P('SSH connect', C + 'SshFlowOverlay.tsx', 'cover', null, 'ssh-flow-wait', HERE),
+  // Pages and panels
+  P('Git panel, local git', C + 'github/sections/LocalGitSection.tsx', 'edge', 'Loading', 'local-git-wait', A),
+  P('Memory reading drawer', C + 'memory/MemoryReadingDrawer.tsx', 'column', 'Loading', 'memory-wait', A),
+  P('Canvas, the saved screen', C + 'CanvasEvidenceRecall.tsx', 'column', 'Loading the saved screen', 'canvas-recall-wait', A),
+  P('Canvas, opening read-only', C + 'AgentCanvasPane.tsx', 'column', 'Opening', 'canvas-readonly-wait', T + 'canvas-readonly-pane.test.tsx'),
+  P('Canvas, loading content', C + 'AgentCanvasPane.tsx', 'column', 'Loading content', 'canvas-load-wait', T + 'canvas-pane-chrome.test.tsx'),
+  P('GitHub config', C + 'github/config/GitHubConfigTab.tsx', 'column', 'Loading GitHub config', 'github-config-wait', A),
+  P('Settings, usage limits', C + 'SettingsPage.tsx', 'column', 'Loading your current usage limits', 'settings-limits-wait', T + 'settings-footer-bars.test.tsx'),
+  P('Usage, sessions table', C + 'tokenomics/SessionsTable.tsx', 'edge', 'Loading', 'sessions-wait', T + 'tokenomics-t19-components.test.tsx'),
+  P('Usage summary', C + 'TokenomicsPage.tsx', 'column', 'Loading', 'tk-summary-wait', PAGES),
+  P('Usage, first index', C + 'tokenomics/IndexingState.tsx', 'column', 'Indexing usage data', 'tk-indexing-wait', HERE),
+  P('Insights, running', C + 'InsightsPage.tsx', 'column', ['Extracting KPIs', 'Generating insights'], 'insights-wait', PAGES),
+  P('Insights, New run', C + 'InsightsPage.tsx', 'edge', 'Running', 'insights-run-wait', PAGES, { once: 'press' }),
+  P('Insights, report', C + 'InsightsPage.tsx', 'column', 'Loading report', 'insights-load-wait', PAGES),
+  P('Window picker', C + 'WindowPickerModal.tsx', 'column', 'Loading windows', 'window-picker-wait', HERE),
+  P('Note, decrypting', C + 'NoteDialog.tsx', 'column', 'Decrypting', 'note-decrypting-wait', A),
+  P('Captured run, running', C + 'CapturedRunModal.tsx', 'edge', 'Running', 'captured-run-running', A, { once: 'press' }),
+  P('Captured run, waiting for output', C + 'CapturedRunModal.tsx', 'column', 'Waiting for output', 'captured-run-wait', A, { once: 'press' }),
+  P('Resume sessions, refresh', C + 'ResumeSessionsPrompt.tsx', 'edge', 'Refreshing', 'resume-refresh-wait', A, { once: 'press', own: 'kept' }),
+  // The browser pane
+  P('Browser pane, account check', C + 'WebviewPane.tsx', 'edge', 'checking', 'account-pane-checking-wait', T + 'webview-pane-browser.test.tsx', { once: 'status' }),
+  P('Browser pane, account page loading', C + 'WebviewPane.tsx', 'edge', 'loading', 'account-pane-loading-wait', T + 'webview-pane-browser.test.tsx'),
+  P('Browser pane, page loading', C + 'WebviewPane.tsx', 'edge', 'loading', 'browser-loading-wait', T + 'webview-pane-browser.test.tsx'),
+  P('Browser pane, waiting for the page', C + 'WebviewPane.tsx', 'edge', 'waiting for the page', 'browser-watch-wait', T + 'webview-pane-browser.test.tsx', { once: 'status' }),
+  // Setup and onboarding
+  P('Setup, Claude Code install check', C + 'SetupDialog.tsx', 'column', 'Checking for Claude Code', 'setup-cli-install-checking', T + 'setup-cli-install.test.tsx', { once: 'press' }),
+  P('Setup, CLI check', C + 'SetupDialog.tsx', 'column', 'Checking for the Claude Code CLI', 'setup-cli-checking', T + 'setup-cli-hard-stop.test.tsx', { once: 'step' }),
+  P('Find Claude, checking', O + 'FindClaudeStep.tsx', 'column', 'Checking for Claude Code', 'find-claude-wait', A, { once: 'step' }),
+  P('Codex setup, checking', O + 'CodexSetupStep.tsx', 'column', 'Checking for the Codex CLI', 'codex-setup-checking-wait', T + 'onboarding-codex-setup.test.tsx', { once: 'step' }),
+  P('Codex setup, Check again', O + 'CodexSetupStep.tsx', 'edge', 'Checking', 'codex-check-again-wait', T + 'onboarding-codex-setup.test.tsx', { once: 'press', own: 'changed' }),
+  P('GitHub step, connect', O + 'GitHubStep.tsx', 'edge', 'Connecting', 'gh-step-connect-wait', T + 'github-sign-in-card.test.tsx', { once: 'press', own: 'changed' }),
+  P('GitHub step, start', O + 'GitHubStep.tsx', 'edge', 'Starting', 'gh-step-start-wait', T + 'github-sign-in-card.test.tsx', { once: 'press', own: 'changed' }),
+  P('GitHub step, verify', O + 'GitHubStep.tsx', 'edge', 'Verifying', 'gh-step-verify-wait', T + 'github-sign-in-card.test.tsx', { once: 'press', own: 'changed' }),
+  P('GitHub device sign-in', C + 'github/config/OAuthDeviceFlow.tsx', 'column', 'Waiting for you to complete auth in the browser', 'gh-device-wait', A, { once: 'press', user: true }),
+  // Accounts
+  P('Add account, sign-in status', C + 'settings/accounts/AddProviderAccountDialog.tsx', 'column', 'Waiting for the sign-in to finish', '${…}-status', T + 'accounts-dialogs.test.tsx', { ids: ['add-account-status', 'sign-in-again-status'], once: 'press', user: true }),
+  P('Add account, starting', C + 'settings/accounts/AddProviderAccountDialog.tsx', 'column', 'Starting ${…}', '${…}-starting-wait', T + 'accounts-dialogs.test.tsx', { ids: ['add-account-starting-wait'], once: 'press' }),
+  P('Add account, stopping', C + 'settings/accounts/AddProviderAccountDialog.tsx', 'column', 'Stopping', 'add-account-stopping-wait', T + 'accounts-dialogs.test.tsx', { once: 'press' }),
+  P('Sign in again, stopping', C + 'settings/accounts/AddProviderAccountDialog.tsx', 'column', 'Stopping', 'sign-in-again-stopping-wait', T + 'accounts-dialogs.test.tsx', { once: 'press' }),
+  P('Accounts page, signing in', C + 'accounts/SignInLayers.tsx', 'edge', 'Signing in now', 'accounts-signing-in-wait', T + 'accounts-line-parity.test.tsx', { once: 'status', user: true }),
+  P('Settings accounts, signing in', C + 'settings/accounts/ManagedAccountsSection.tsx', 'edge', 'Signing in now', 'pending-setup-signing-wait', T + 'accounts-surface.test.tsx', { once: 'status', user: true }),
+  P('Settings accounts, discarding', C + 'settings/accounts/ManagedAccountsSection.tsx', 'edge', 'Discarding now', 'pending-setup-discarding-wait', T + 'accounts-surface.test.tsx', { once: 'status' }),
+  P('Providers card, checking', C + 'settings/accounts/ProvidersCard.tsx', 'edge', 'Checking for ${…}', 'provider-checking-wait-${…}', T + 'providers-card-install-commands.test.tsx', { ids: ['provider-checking-wait-codex'], once: 'status' }),
+  P('Host sign-in, adopt', C + 'HostSignInNotice.tsx', 'edge', 'Adopting', 'host-adopt-wait', A, { once: 'press', own: 'changed' }),
 ]
 
-// ── Reading a file's mounts of the part ─────────────────────────────────────
+// ── Reading the mounts of the part, in every file of the app ────────────────
 
-interface Mount { form: Form; words: string[]; testIds: string[] }
+interface Mount {
+  file: string
+  form: Form
+  words: string[]
+  testIds: string[]
+  /** `appearAfterMs={0}` was written. */
+  atOnce: boolean
+  /** `lateAfterMs` is written, with what it is set to. */
+  late: string | null
+  showWordOff: boolean
+  lineOnly: boolean
+}
 const FORM_OF: Record<string, Form> = { WaitCover: 'cover', WaitColumn: 'column', WaitEdge: 'edge' }
+const PART_FILE = 'src/renderer/components/ui/Waiting.tsx'
 
 /** The static strings a prop can carry: a string, a template (holes written ${…}), each branch of a condition. */
 function stringsOf(node: N | null | undefined): string[] {
@@ -123,15 +163,22 @@ function stringsOf(node: N | null | undefined): string[] {
 }
 
 function mountsOf(file: string): Mount[] {
-  const program = parseSource(readFileSync(join(ROOT, file), 'utf8'), file)
+  const code = readFileSync(join(ROOT, file), 'utf8')
+  const program = parseSource(code, file)
   const out: Mount[] = []
   const go = (node: N): void => {
     if (node.type === 'JSXOpeningElement' && node.name?.type === 'JSXIdentifier' && FORM_OF[node.name.name as string]) {
-      const m: Mount = { form: FORM_OF[node.name.name as string], words: [], testIds: [] }
+      const m: Mount = { file, form: FORM_OF[node.name.name as string], words: [], testIds: [], atOnce: false, late: null, showWordOff: false, lineOnly: false }
       for (const a of node.attributes ?? []) {
         if (a.type !== 'JSXAttribute') continue
-        if (a.name.name === 'word') m.words.push(...stringsOf(a.value))
-        if (a.name.name === 'testId') m.testIds.push(...stringsOf(a.value))
+        const name = a.name.name as string
+        const text = code.slice(a.value?.start ?? a.start, a.value?.end ?? a.end)
+        if (name === 'word') m.words.push(...stringsOf(a.value))
+        if (name === 'testId') m.testIds.push(...stringsOf(a.value))
+        if (name === 'appearAfterMs' && /^\{\s*0\s*\}$/.test(text)) m.atOnce = true
+        if (name === 'lateAfterMs') m.late = text
+        if (name === 'showWord' && /^\{\s*false\s*\}$/.test(text)) m.showWordOff = true
+        if (name === 'lineOnly' && (a.value === null || /^\{\s*true\s*\}$/.test(text))) m.lineOnly = true
       }
       out.push(m)
     }
@@ -146,32 +193,74 @@ function mountsOf(file: string): Mount[] {
   return out
 }
 
-describe('the places that wait: each still mounts the part, in its form, with its word', () => {
-  it('names more than the 26 places of the plan and the comment\'s other waits', () => {
-    expect(PLACES.length).toBeGreaterThanOrEqual(50)
-    expect(new Set(PLACES.map((p) => p.file)).size).toBeGreaterThanOrEqual(35)
-  })
+let appMounts: Mount[] | null = null
+/** Every mount in src/renderer (the part's own file left out), read once. */
+function allMounts(): Mount[] {
+  if (appMounts) return appMounts
+  const found: Mount[] = []
+  for (const full of sourceFiles(RENDERER)) {
+    if (!full.endsWith('.tsx')) continue
+    const file = relative(ROOT, full).split(sep).join('/')
+    if (file === PART_FILE) continue
+    if (!/<Wait(?:Cover|Column|Edge)\b/.test(readFileSync(full, 'utf8'))) continue
+    found.push(...mountsOf(file))
+  }
+  appMounts = found
+  return found
+}
+const mountOf = (p: Place): Mount | undefined => allMounts().find((m) => m.file === p.file && m.testIds.includes(p.testId))
+const wordsOf = (p: Place): string[] => (p.word === null ? [] : Array.isArray(p.word) ? p.word : [p.word])
+const idsOf = (p: Place): string[] => p.ids ?? [p.testId]
+const readTest = (file: string): string => readFileSync(join(ROOT, file), 'utf8')
 
-  it('every place is still a mount of the form, with its test id and its word', () => {
-    const lost: string[] = []
-    for (const p of PLACES) {
-      if (!existsSync(join(ROOT, p.file))) { lost.push(`${p.id}: ${p.file} is gone`); continue }
-      const mounts = mountsOf(p.file).filter((m) => m.form === p.form)
-      const ok = mounts.some((m) => (p.testId === undefined || m.testIds.includes(p.testId)) && (p.word === null || m.words.includes(p.word)))
-      if (!ok) lost.push(`${p.id}: ${p.file} has no ${p.form} of the part${p.testId ? ` with test id ${p.testId}` : ''}${p.word ? ` and the word ${JSON.stringify(p.word)}` : ''}`)
+describe('the places that wait: each mount of the part is one place, held by its id', () => {
+  it('names every one of the 58 mounts in 36 files, once (a mount nobody registered, or one that is gone, fails)', () => {
+    const mounts = allMounts()
+    expect(mounts.length).toBe(58)
+    expect(new Set(mounts.map((m) => m.file)).size).toBe(36)
+    expect(PLACES.length).toBe(58)
+    expect(new Set(PLACES.map((p) => p.file)).size).toBe(36)
+    const problems: string[] = []
+    for (const m of mounts) {
+      if (m.testIds.length !== 1) problems.push(`${m.file}: a ${m.form} of the part with ${m.testIds.length} test ids (each mount names itself, once): ${m.words.join(' / ')}`)
     }
-    expect(lost).toEqual([])
+    for (const p of PLACES) {
+      const hits = mounts.filter((m) => m.file === p.file && m.testIds.includes(p.testId))
+      if (!existsSync(join(ROOT, p.file))) problems.push(`${p.id}: ${p.file} is gone`)
+      else if (hits.length !== 1) problems.push(`${p.id}: ${hits.length} mounts in ${p.file} with the test id ${p.testId}`)
+    }
+    const named = new Set(PLACES.map((p) => `${p.file}|${p.testId}`))
+    for (const m of mounts) for (const id of m.testIds) if (!named.has(`${m.file}|${id}`)) problems.push(`${m.file}: ${m.form} ${id} is in no place of the registry`)
+    expect(problems).toEqual([])
   })
 
-  it('a place is named once: the same file, form, test id and word twice is a copy', () => {
-    const seen = new Set<string>()
+  it('a test id is one place: no two places, and no two mounts anywhere in the app, share one', () => {
+    const seen = new Map<string, string>()
     const twice: string[] = []
     for (const p of PLACES) {
-      const k = `${p.file}|${p.form}|${p.testId ?? ''}|${p.word ?? ''}|${p.id}`
-      if (seen.has(k)) twice.push(p.id)
-      seen.add(k)
+      for (const id of idsOf(p)) {
+        if (seen.has(id)) twice.push(`${id}: ${p.id} and ${seen.get(id)}`)
+        seen.set(id, p.id)
+      }
+    }
+    const inApp = new Map<string, string>()
+    for (const m of allMounts()) for (const id of m.testIds) {
+      if (inApp.has(id)) twice.push(`${id}: ${m.file} and ${inApp.get(id)}`)
+      inApp.set(id, m.file)
     }
     expect(twice).toEqual([])
+  })
+
+  it('every place is its form, with its word', () => {
+    const wrong: string[] = []
+    for (const p of PLACES) {
+      const m = mountOf(p)
+      if (!m) continue
+      if (m.form !== p.form) wrong.push(`${p.id}: ${p.testId} is a ${m.form} of the part, the registry says ${p.form}`)
+      for (const w of wordsOf(p)) if (!m.words.includes(w)) wrong.push(`${p.id}: ${p.testId} does not carry the word ${JSON.stringify(w)} (it carries ${JSON.stringify(m.words)})`)
+      if (p.word === null && m.words.length > 0) wrong.push(`${p.id}: ${p.testId} has a word in source (${JSON.stringify(m.words)}) and the registry says it has none`)
+    }
+    expect(wrong).toEqual([])
   })
 
   it('each file that mounts the part imports it from ui/Waiting, and none draws a second look of its own', () => {
@@ -186,34 +275,77 @@ describe('the places that wait: each still mounts the part, in its form, with it
     }
     expect(bad).toEqual([])
   })
+})
 
-  it('a place held "elsewhere" has a test file that names its test id or its word', () => {
-    const tests: string[] = []
-    const walk = (dir: string): void => {
-      for (const name of readdirSync(dir)) {
-        const full = join(dir, name)
-        if (statSync(full).isDirectory()) walk(full)
-        else if (/\.test\.tsx?$/.test(name)) tests.push(full)
-      }
+describe('how each place is held: at once, a long late point for the user\'s own wait, a button\'s own line', () => {
+  it('a place is drawn at once exactly when the registry says so, and says why (a cover is at once by itself)', () => {
+    const wrong: string[] = []
+    for (const p of PLACES) {
+      const m = mountOf(p)
+      if (!m) continue
+      if (p.form === 'cover' && p.once) wrong.push(`${p.id}: a cover is drawn at once by itself and carries no reason`)
+      if (p.form !== 'cover' && !!p.once !== m.atOnce) wrong.push(`${p.id}: ${p.testId} ${m.atOnce ? 'is drawn at once and the registry gives no reason (press, status or step)' : 'is not drawn at once and the registry says it is'}`)
     }
-    walk(join(ROOT, 'tests', 'unit'))
-    const bodies = tests
-      .filter((f) => relative(ROOT, f).split(sep).join('/') !== 'tests/unit/renderer/waiting-places.test.tsx')
-      .map((f) => readFileSync(f, 'utf8'))
-    const unnamed: string[] = []
-    for (const p of PLACES.filter((x) => x.proof === 'elsewhere')) {
-      const needles = [p.testId, p.word].filter((n): n is string => !!n)
-      if (!bodies.some((b) => needles.some((n) => b.includes(n)))) unnamed.push(`${p.id} (${needles.join(' / ')})`)
-    }
-    expect(unnamed).toEqual([])
+    expect(wrong).toEqual([])
+    // The reasons are the three of the plan's rule, and the presses are the most of them.
+    const by = { press: 0, status: 0, step: 0 }
+    for (const p of PLACES) if (p.once) by[p.once]++
+    expect(by).toEqual({ press: 20, status: 6, step: 3 })
   })
 
-  it('says out loud how many places are rendered here, named elsewhere, and held by the registry and the net alone', () => {
-    const by = { here: 0, elsewhere: 0, static: 0 }
-    for (const p of PLACES) by[p.proof]++
-    // A place moves up this ladder (static to elsewhere to here), never down, without a reason in the PR.
-    expect(by.here).toBeGreaterThanOrEqual(4)
-    expect(by.static).toBeLessThanOrEqual(40)
+  it('a wait the user is doing is late after a minute, not five seconds, and no other place sets its own late point', () => {
+    const wrong: string[] = []
+    for (const p of PLACES) {
+      const m = mountOf(p)
+      if (!m) continue
+      const user = !!m.late && /\bWAIT_LATE_USER_MS\b/.test(m.late)
+      if (!!p.user !== user) wrong.push(`${p.id}: ${p.testId} ${user ? 'has the user\'s late point and the registry does not say it is the user\'s wait' : 'is the user\'s wait in the registry and has no user late point'}`)
+      if (m.late && !user && !/\bphase\b/.test(m.late)) wrong.push(`${p.id}: ${p.testId} sets a late point of its own (${m.late})`)
+    }
+    expect(wrong).toEqual([])
+  })
+
+  it('a button that keeps its label says the word to a reader alone; one that changes its label draws the line only', () => {
+    const wrong: string[] = []
+    for (const p of PLACES) {
+      const m = mountOf(p)
+      if (!m) continue
+      if (p.own === 'kept' && !m.showWordOff) wrong.push(`${p.id}: keeps its label, so its mount is showWord={false}`)
+      if (p.own === 'changed' && !m.lineOnly) wrong.push(`${p.id}: changes its label, so its mount is lineOnly`)
+      if (p.own !== 'kept' && m.showWordOff) wrong.push(`${p.id}: is showWord={false} and the registry does not say its label stays`)
+      if (p.own !== 'changed' && m.lineOnly) wrong.push(`${p.id}: is lineOnly and the registry does not say its label changes`)
+      if (p.own && p.form !== 'edge') wrong.push(`${p.id}: only an edge is a button's own line`)
+    }
+    expect(wrong).toEqual([])
+  })
+})
+
+describe('the proof: each place has a test that draws it, by its id and its word', () => {
+  it('the test file exists, and names the place\'s id and word (a word with a hole is checked in source only)', () => {
+    const lacking: string[] = []
+    for (const p of PLACES) {
+      if (typeof p.proof !== 'string') continue
+      if (!existsSync(join(ROOT, p.proof))) { lacking.push(`${p.id}: ${p.proof} is gone`); continue }
+      const body = readTest(p.proof)
+      for (const id of idsOf(p)) if (!body.includes(id)) lacking.push(`${p.id}: ${p.proof} never names ${id}`)
+      for (const w of wordsOf(p)) if (!w.includes('${…}') && !body.includes(w)) lacking.push(`${p.id}: ${p.proof} never says ${JSON.stringify(w)}`)
+    }
+    expect(lacking).toEqual([])
+  })
+
+  it('the test that draws a place checks it is the part: its form, its light and its word (the same file says data-wait-form)', () => {
+    const soft: string[] = []
+    for (const file of new Set(PLACES.map((p) => p.proof).filter((x): x is string => typeof x === 'string'))) {
+      const body = readTest(file)
+      if (!/data-wait-form|expectPart/.test(body)) soft.push(file)
+    }
+    expect(soft).toEqual([])
+  })
+
+  it('only the cover of the whole app closing is held without a drawing, and says why', () => {
+    const none = PLACES.filter((p) => typeof p.proof !== 'string')
+    expect(none.map((p) => p.testId)).toEqual(['closing-wait'])
+    for (const p of none) expect((p.proof as { static: string }).static.length).toBeGreaterThan(40)
   })
 })
 

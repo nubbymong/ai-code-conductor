@@ -349,7 +349,16 @@ describe('Settings, General: the Logs group', () => {
     await choose('90')
     await press(dialogButton('Export first')!)
     expect(dialog()!.textContent).toContain('Exporting')
-    expect((dialogButton('Export first') as HTMLButtonElement).disabled).toBe(true)
+    // The button keeps its label and holds the reader-only word inside it, so it is found by its id while it works.
+    const keep = dialog()!.querySelector('[data-testid="settings-logs-keep-export"]') as HTMLButtonElement
+    expect(keep.disabled).toBe(true)
+    // The waiting part: the line runs on the edge of the button, which keeps its label, and says its word to a reader alone.
+    const wait = dialog()!.querySelector('[data-testid="settings-logs-export-wait"]') as HTMLElement
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.className).toMatch(/\bsr-only\b/)
+    expect(wait.querySelector('output')!.textContent).toBe('Exporting')
+    expect(keep.textContent).toContain('Export first')
     await act(async () => { done({ written: 3 }); await Promise.resolve() })
     await flush()
     expect(dialog()!.textContent).toContain('3 saved')
@@ -494,6 +503,11 @@ describe('Settings, General: the Logs group', () => {
     expect(byId('settings-logs-reclaimed')).toBe(word)
     expect(word.textContent).toBe('Reclaiming')
     expect(word.getAttribute('data-tone')).toBeNull()
+    // The word is the waiting part: an edge with the light running, the word it had.
+    const wait = byId('settings-logs-reclaim-wait')
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('Reclaiming')
     await press(button)
     expect(api.reclaim).toHaveBeenCalledTimes(1)
     await act(async () => { done({ before: 3_500_000, after: 1_200_000 }); await Promise.resolve() })
@@ -589,7 +603,8 @@ describe('Settings, General: the Logs group', () => {
     await render()
     await press(byId('settings-logs-delete-all'))
     await press(inDialog('Delete all')!)
-    expect((inDialog('Delete all') as HTMLButtonElement).disabled).toBe(true)
+    // The button keeps its label and holds the reader-only word inside it, so it is found by its id while it works.
+    expect((deleteDialog()!.querySelector('[data-testid="logs-delete-confirm"]') as HTMLButtonElement).disabled).toBe(true)
     expect((inDialog('Cancel') as HTMLButtonElement).disabled).toBe(true)
     await act(async () => { fail(new Error('worker gone')); await Promise.resolve() })
     await flush()

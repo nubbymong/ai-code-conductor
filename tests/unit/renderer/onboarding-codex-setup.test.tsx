@@ -152,6 +152,11 @@ describe('entry', () => {
     pa.discover.mockImplementation(() => new Promise(() => {}))
     await render(snap({ discoveryState: 'unchecked', version: undefined }))
     expect(byTest('codex-setup-checking')!.textContent).toContain('Checking for the Codex CLI')
+    // The words are the waiting part: a column with the light running, there at once.
+    const wait = byTest('codex-setup-checking-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('column')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('Checking for the Codex CLI')
   })
 
   it('each return from the terminal checks again', async () => {
@@ -458,6 +463,12 @@ describe('Codex CLI not found', () => {
     pa.discover.mockImplementationOnce(() => new Promise((r) => { answer = r }))
     await click('codex-setup-check-again')
     expect(byTest('codex-setup-check-again')!.textContent).toBe('Checking...')
+    // The button changes its own word; the line along its edge is the waiting part, at once, with no word of its own.
+    const line = byTest('codex-check-again-wait')!
+    expect(line.getAttribute('data-wait-form')).toBe('edge')
+    expect(line.querySelector('.wt-light')).not.toBeNull()
+    expect(line.querySelector('output')).toBeNull()
+    expect(line.closest('button')).toBe(byTest('codex-setup-check-again'))
     expect(byTest('codex-path-hint')).not.toBeNull()
     expect(byTest('codex-setup-check')).toBeNull()
     expect(byTest('codex-recipes-install')).toBeNull()

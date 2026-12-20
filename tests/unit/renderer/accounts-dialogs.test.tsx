@@ -353,6 +353,19 @@ describe('Add Codex account', () => {
     }
   })
 
+  it('a sign-in that is running: its status and, until it prints, its log are the waiting part (columns, there at once); Cancel while main stops it says Stopping', async () => {
+    pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
+    pa.signIn.mockImplementation(() => new Promise(() => {}))
+    pa.cancelSignIn.mockImplementation(() => new Promise(() => {}))
+    render(snapshot())
+    await openAdd()
+    await click('add-account-method-device')
+    { const w = q('add-account-status')!; expect(w.getAttribute('data-wait-form')).toBe('column'); expect(w.querySelector('.wt-light')).not.toBeNull(); expect(w.querySelector('output')!.textContent).toBe('Waiting for the sign-in to finish') }
+    { const w = q('add-account-starting-wait')!; expect(w.getAttribute('data-wait-form')).toBe('column'); expect(w.querySelector('.wt-light')).not.toBeNull(); expect(w.querySelector('output')!.textContent).toBe('Starting Codex') }
+    await click('add-account-cancel')
+    { const w = q('add-account-stopping-wait')!; expect(w.getAttribute('data-wait-form')).toBe('column'); expect(w.querySelector('.wt-light')).not.toBeNull(); expect(w.querySelector('output')!.textContent).toBe('Stopping') }
+  })
+
   it('shows the device code and URL from the sign-in output, and Cancel stops the sign-in and drops the setup', async () => {
     let finishSignIn: (r: unknown) => void = () => {}
     pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
@@ -617,6 +630,17 @@ describe('Sign in again', () => {
     expect(pa.beginSetup).not.toHaveBeenCalled()
     expect(q('sign-in-again-dialog')).toBeNull()
     expect(q('add-account-dialog')).toBeNull()
+  })
+
+  it('Cancel while main stops a sign in again: the dialog says Stopping, the waiting part\'s column, and its status was one too', async () => {
+    pa.signInAgain.mockImplementation(() => new Promise(() => {}))
+    pa.cancelSignIn.mockImplementation(() => new Promise(() => {}))
+    render(snapshot({ accounts: [work] }))
+    await openFor('acc-work')
+    await click('sign-in-again-continue')
+    { const w = q('sign-in-again-status')!; expect(w.getAttribute('data-wait-form')).toBe('column'); expect(w.querySelector('.wt-light')).not.toBeNull(); expect(w.querySelector('output')!.textContent).toBe('Waiting for the sign-in to finish') }
+    await click('sign-in-again-cancel')
+    { const w = q('sign-in-again-stopping-wait')!; expect(w.getAttribute('data-wait-form')).toBe('column'); expect(w.querySelector('.wt-light')).not.toBeNull(); expect(w.querySelector('output')!.textContent).toBe('Stopping') }
   })
 
   it('says in its status line that it is carrying the earlier conversations over, and what it left behind before it closes (P3.3 final review round, F2, F3)', async () => {

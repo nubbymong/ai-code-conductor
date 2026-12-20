@@ -309,7 +309,9 @@ describe('LogsPane: the tab\'s conversation, in the page\'s own view', () => {
   it('while the conversation is not known yet there is the waiting line, no words in its first 300 ms, and the window is not read', async () => {
     conversationForSession.mockResolvedValue(null)
     const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
-    expect(container.querySelector('[data-testid="logs-wait"]')).toBeTruthy()
+    expect(container.querySelector('[data-testid="logs-pane-wait"]')).toBeTruthy()
+    await act(async () => { await new Promise((r) => setTimeout(r, 330)) })
+    { const w = container.querySelector('[data-testid="logs-pane-wait"]')!; expect(w.getAttribute('data-wait-form')).toBe('column'); expect(w.querySelector('output')!.textContent).toBe('Loading') }
     expect(container.querySelector('[data-testid="chat-transcript"]')).toBeNull()
     expect(hookScopes).toEqual([])
     cleanup()
@@ -417,7 +419,7 @@ describe('LogsPane: the edges of its read of the tab\'s conversation', () => {
     conversationForSession.mockResolvedValueOnce(null)
     const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
     expect(container.querySelector('[data-testid="chat-transcript"]')).toBeNull()
-    expect(container.querySelector('[data-testid="logs-wait"]')).toBeTruthy()
+    expect(container.querySelector('[data-testid="logs-pane-wait"]')).toBeTruthy()
     conversationForSession.mockResolvedValue({ conversationId: 7, title: 'A title', live: true })
     await act(async () => { pushed({ sessionId: '', configId: null, count: 0, built: true }); await new Promise((r) => setTimeout(r, 20)) })
     expect(conversationForSession).toHaveBeenCalledTimes(2)

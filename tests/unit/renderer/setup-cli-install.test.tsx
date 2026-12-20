@@ -234,6 +234,17 @@ describe('first-run setup: installing Claude Code from the setup screen', () => 
   // F4: when that check finds Claude Code, the
   // install is NOT stopped (Anthropic's installer can still be finishing);
   // the page says so and setup goes on when the terminal ends.
+  it('a check that is out is the waiting part: a column that says Checking for Claude Code, there at once (the press asked for it)', async () => {
+    await renderMissing()
+    await startInstall(NATIVE)
+    setup.probeCli.mockImplementation(() => new Promise(() => {}))
+    await click('setup-cli-install-retry')
+    const wait = byTest('setup-cli-install-checking')!
+    expect(wait.getAttribute('data-wait-form')).toBe('column')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('Checking for Claude Code')
+  })
+
   it('Check again works while the command runs: it checks and leaves it running; found, it still leaves it running and says the install is finishing', async () => {
     await renderMissing()
     const id = await startInstall(NATIVE)

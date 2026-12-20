@@ -314,7 +314,7 @@ describe('a session\'s Logs pane', () => {
         answers = { 'logs2.ingestStatus': () => Promise.reject(new Error('logging worker not available')), 'logs2.readMessages': () => held }
         await show(pane(true))
         expect(emptyReason()).toBeUndefined()
-        expect(container.querySelector('[data-testid="logs-wait"]')).toBeTruthy()
+        expect(container.querySelector('[data-testid="logs-pane-wait"]')).toBeTruthy()
         expect(callsTo('logs2.readMessages')).toBe(0)
         held = [{ runId: 1, idx: 0, ts: 1, role: 'assistant', kind: 'message', content: 'the first line of the conversation', toolName: null, toolMeta: null }]
         await act(async () => { fire({ sessionId: 's1', configId: 'c1', count: 0, conversationId: 7 }) })

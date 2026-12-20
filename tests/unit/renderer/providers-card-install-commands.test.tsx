@@ -501,6 +501,11 @@ describe('Providers card: the off-PATH notice on first view', () => {
     // The snapshot says not found, but the row's own check is still out: it
     // says it is checking, with no not-found line and no live install commands.
     expect(byTest('provider-status-codex')!.textContent).toBe('Checking for Codex')
+    // The words are the waiting part: an edge with the light running, there at once (the press asked for it).
+    const wait = byTest('provider-checking-wait-codex')!
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('Checking for Codex')
     expect(byTest('provider-install-commands-codex')).toBeNull()
     expect(pa.discover).toHaveBeenCalledTimes(1)
     await act(async () => { answer(OFF_PATH) })
