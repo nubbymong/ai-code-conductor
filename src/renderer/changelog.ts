@@ -43,6 +43,15 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.41',
+    date: '2026-12-19',
+    changes: [
+      { type: 'fix', description: 'A tab on a machine you added is no longer stopped at Press Check because the last Check could not reach the machine. That Check never got to the machine, so it says nothing of it: the tab starts, and its own connection is the look at the machine. A Check that did reach the machine and failed (a refused sign-in, a changed host key, a helper that did not pass its test) still stops the tab, and Press Check is still what mends it.' },
+      { type: 'fix', description: 'When this computer\'s own firewall, or a route it forbids, stops the connection to a machine (SSH says Permission denied while it connects), the app now treats it as the machine not answering and tries again, as it does for any machine out of reach. It used to read as a refused sign-in and stop trying until you pressed Check.' },
+      { type: 'improvement', description: 'The dot in a tab\'s header, the machine\'s on a tab on another machine and the part\'s on a local tab, is no longer green when the tab\'s start was refused and nothing started: it shows as a ring until the tab is started again.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.40',
     date: '2026-12-19',
     highlights: 'On Windows, a window that takes no click after a start is much rarer. The title bar\'s statuses fold into one Statuses button, and a part slides out beside it only for news. Pages open in one page tab. Logs is a list of conversations, each one to read, search, resume and export. A Claude Code tab finds its conversation again where it used to open without it. Closing or updating the app lists the sessions that are still working. A tab on another machine that could not be attached again says Disconnected, with Reconnect. In a test, tabs at work used less processor than in 2.1.3-beta.39.',

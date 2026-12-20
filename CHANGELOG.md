@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.41] - 2026-12-19
+
+### Changed
+- The dot in a tab's header, the machine's on a tab on another machine and the part's on a local tab, is no longer green when the tab's start was refused and nothing started: it shows as a ring until the tab is started again.
+
+### Fixed
+- A tab on a machine you added is no longer stopped at Press Check because the last Check could not reach the machine. That Check never got to the machine, so it says nothing of it: the tab starts, and its own connection is the look at the machine. A Check that did reach the machine and failed (a refused sign-in, a changed host key, a helper that did not pass its test) still stops the tab, and Press Check is still what mends it.
+- When this computer's own firewall, or a route it forbids, stops the connection to a machine (SSH says Permission denied while it connects), the app now treats it as the machine not answering and tries again, as it does for any machine out of reach. It used to read as a refused sign-in and stop trying until you pressed Check.
+
 ## [2.1.3-beta.40] - 2026-12-19
 
 ### Warnings
@@ -3074,6 +3083,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.41]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.41
 [2.1.3-beta.40]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.40
 [2.1.3-beta.39]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.39
 [2.1.3-beta.38]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.38
