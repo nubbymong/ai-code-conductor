@@ -423,3 +423,24 @@ describe('a refusal that a button of the panel draws says Not read, the approved
     expect(ERROR_DOORS.map((d) => d.name).filter((n) => n.includes('(button)'))).toHaveLength(4)
   })
 })
+
+describe('the session config door keeps nothing for a session that is switched off or runs elsewhere', () => {
+  it('a local session that is switched off is dropped from the orchestrator, once', async () => {
+    await boot([local('local-1')])
+    h.calls.length = 0
+    await door(IPC.GITHUB_SESSION_CONFIG_UPDATE, 'local-1', { enabled: false })
+    expect(h.calls.filter((c) => c === 'sync.unregisterSession:local-1')).toHaveLength(1)
+    expect(h.calls.filter((c) => c.startsWith('sync.registerSession'))).toEqual([])
+  })
+
+  it('a session on a machine is dropped once and not registered, whether the patch enables it or not', async () => {
+    await boot([onMachine('machine-saved')])
+    for (const patch of [{ enabled: true, repoSlug: SLUG }, { enabled: false }]) {
+      h.calls.length = 0
+      const answer = await door(IPC.GITHUB_SESSION_CONFIG_UPDATE, 'machine-saved', patch)
+      expect(answer.notRead).toBe(true)
+      expect(h.calls.filter((c) => c === 'sync.unregisterSession:machine-saved')).toHaveLength(1)
+      expect(h.calls.filter((c) => c.startsWith('sync.registerSession'))).toEqual([])
+    }
+  })
+})
