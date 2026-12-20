@@ -102,7 +102,7 @@ describe('a dialog or a card with a press in it', () => {
     const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
     const HostSignInNotice = (await import('../../../src/renderer/components/HostSignInNotice')).default
     await kit.draw(<HostSignInNotice />)
-    await act(async () => { useHostAccountsStore.getState().askAdopt({ did: 'did-1', machineName: 'Rocky', profileIds: ['p2'] } as never) })
+    await act(async () => { useHostAccountsStore.getState().askAdopt({ did: 'did-1', machineName: 'Build box', profileIds: ['p2'] } as never) })
     await press(kit.q('[data-testid="host-adopt-run"]'))
     const line = kit.q('[data-testid="host-adopt-run"] [data-testid="host-adopt-wait"]')
     expect(line, 'the line on the button').not.toBeNull()
