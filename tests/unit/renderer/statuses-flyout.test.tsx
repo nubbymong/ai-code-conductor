@@ -67,6 +67,8 @@ let container: HTMLDivElement
 let root: Root
 const handlers: { diagnostics?: (s: DiagnosticsSnapshot) => void } = {}
 const q = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+// A closed overlay stays mounted for its 200 ms fade and then goes: data-open false and no panel both mean closed (a loaded
+// runner can stall a test past the fade), so a read of data-open that finds no panel is read as false.
 const button = () => q('status-button') as HTMLButtonElement
 const flyout = () => q('status-flyout')
 const rows = () => Array.from(container.querySelectorAll('[data-testid^="status-row-"]')).map((r) => r.getAttribute('data-testid'))
@@ -287,7 +289,7 @@ describe('Services, pressed in the fly-out', () => {
     expect(q('services-panel')?.getAttribute('data-open')).toBe('true')
     expect(flyout()?.getAttribute('data-open') ?? 'false').toBe('false')
     await key(q('services-panel')!, 'Escape')
-    expect(q('services-panel')?.getAttribute('data-open')).toBe('false')
+    expect(q('services-panel')?.getAttribute('data-open') ?? 'false').toBe('false')
     expect(document.activeElement).toBe(button())
   })
 })
