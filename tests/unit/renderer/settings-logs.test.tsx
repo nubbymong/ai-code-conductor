@@ -155,6 +155,31 @@ describe('Settings, General: the Logs group', () => {
     expect(logsSettingsSource).toMatch(/ProviderMark/)
   })
 
+  it('a settings file of 2.1.2 and one of 2.1.3-beta.41 read the same under the new words: the group Transcripts, its switch Indexing', async () => {
+    // 2.1.2 wrote the switch and the notice; the beta wrote the assistants left out, the subagents and the age beside them.
+    store.settings = { ...BOTH, loggingEnabled: true, loggingConsentSeen: true, loggingConsentVersion: 2 }
+    await render()
+    expect(section().firstElementChild!.textContent).toBe('Transcripts')
+    expect(byId('settings-logs-row-logging').textContent).toBe('Indexing')
+    expect(switchOf('logging').getAttribute('aria-label')).toBe('Indexing')
+    expect(switchOf('logging').getAttribute('aria-checked')).toBe('true')
+    for (const id of PROVIDER_IDS) expect(switchOf(id).getAttribute('aria-checked')).toBe('true')
+    expect(switchOf('subagents').getAttribute('aria-checked')).toBe('true')
+    expect((byId('settings-logs-keep') as HTMLSelectElement).value).toBe('')
+    store.settings = { ...BOTH, loggingEnabled: true, loggingConsentSeen: true, loggingConsentVersion: 2, loggingOffProviders: [A], loggingSubagents: false, loggingKeepDays: 90 }
+    await render()
+    expect(section().firstElementChild!.textContent).toBe('Transcripts')
+    expect(switchOf('logging').getAttribute('aria-checked')).toBe('true')
+    expect(switchOf(A).getAttribute('aria-checked')).toBe('false')
+    expect(switchOf(B).getAttribute('aria-checked')).toBe('true')
+    expect(switchOf('subagents').getAttribute('aria-checked')).toBe('false')
+    expect((byId('settings-logs-keep') as HTMLSelectElement).value).toBe('90')
+    store.settings = { ...BOTH, loggingEnabled: false }
+    await render()
+    expect(switchOf('logging').getAttribute('aria-checked')).toBe('false')
+    expect(byId('settings-logs-row-subagents')).toBeNull()
+  })
+
   it('Logging is a switch: on while nothing is saved; a press saves the other state', async () => {
     await render()
     expect(switchOf('logging').getAttribute('role')).toBe('switch')

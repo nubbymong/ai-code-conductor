@@ -282,6 +282,17 @@ describe('Core tools card -- where hidden tools come back', () => {
     expect(byTestId('settings-core-canvas-show')).toBeNull()
   })
 
+  it('a bar saved with the page button hidden comes back under its new name, Transcripts (2.1.3-beta.42), and shows it again from there', () => {
+    useCommandBarStore.setState({ state: coerceCommandBarUi({ hiddenCoreTools: { everywhere: ['logs'], bySession: { 's-2': ['logs'] } } }) })
+    render()
+    expect(must('settings-core-logs').textContent).toContain('Transcripts')
+    expect(must('settings-core-logs').textContent).not.toMatch(/\bLogs\b/)
+    expect(must('settings-core-logs-status').textContent).toContain('Hidden everywhere')
+    click(must('settings-core-logs-show'))
+    expect(useCommandBarStore.getState().state.hiddenCoreTools.everywhere).toEqual([])
+    expect(useCommandBarStore.getState().state.hiddenCoreTools.bySession).toEqual({})
+  })
+
   it('one session is singular: "Hidden in 1 session (Beta)"', () => {
     useCommandBarStore.setState({ state: coerceCommandBarUi({ hiddenCoreTools: { everywhere: [], bySession: { 's-2': ['logs'] } } }) })
     render()
