@@ -34,7 +34,11 @@ export const WAIT_WORDS: readonly string[] = [
 ]
 
 export type FindingKind = 'word' | 'cover' | 'placeholder'
-export interface Finding { kind: FindingKind; file: string; line: number; text: string }
+export interface Finding {
+  kind: FindingKind; file: string; line: number; text: string
+  /** For a word: the nearest JSX element the text is drawn in (a button, a div), by its name. */
+  owner?: string
+}
 
 /** A text of the file that may be a wait: where it stands, what it says. */
 interface Text { text: string; line: number; node: N; chain: readonly N[] }
@@ -81,6 +85,14 @@ const nameOf = (el: N | undefined): string | null => {
   if (n.type === 'JSXIdentifier') return n.name as string
   if (n.type === 'JSXMemberExpression') return `${nameOf({ type: 'x', openingElement: { name: n.object } } as N) ?? ''}.${n.property.name}`
   return null
+}
+
+/** The nearest JSX element a node is drawn in (the owner of the attribute it is the value of, or the parent of the text), by name. */
+function ownerOf(chain: readonly N[]): string | undefined {
+  for (let i = chain.length - 1; i >= 0; i--) {
+    if (chain[i].type === 'JSXElement') return nameOf(chain[i]) ?? undefined
+  }
+  return undefined
 }
 
 /** Is this chain inside one of the part's props or children? Then a word there IS the part's. */
@@ -350,17 +362,17 @@ export function scanWaits(source: string, file: string, options: ScanOptions = {
 
   // (a) words. A text is judged where it is drawn: its own place, or the places of the name that holds it.
   const reported = new Set<string>()
-  const report = (line: number, text: string, col = 0): void => {
+  const report = (line: number, text: string, col = 0, chain: readonly N[] = []): void => {
     const key = `${line}:${col}:${text}`
     if (reported.has(key)) return
     reported.add(key)
-    out.push({ kind: 'word', file, line, text })
+    out.push({ kind: 'word', file, line, text, owner: ownerOf(chain) })
   }
   const judgeName = (name: string, text: string, depth: number): void => {
     for (const use of usesOf(program, name)) {
       const home = homeOf(use.node, use.chain, false)
       if ('drawn' in home) {
-        if (home.drawn && !insidePart(use.chain)) report(use.node.loc?.start.line ?? 0, text, use.node.loc?.start.column ?? 0)
+        if (home.drawn && !insidePart(use.chain)) report(use.node.loc?.start.line ?? 0, text, use.node.loc?.start.column ?? 0, use.chain)
       } else if (depth < 3) judgeName(home.carrier, text, depth + 1)
     }
   }
@@ -368,7 +380,7 @@ export function scanWaits(source: string, file: string, options: ScanOptions = {
     if (insidePart(t.chain)) continue
     const home = homeOf(t.node, t.chain, true)
     if ('carrier' in home) judgeName(home.carrier, t.text, 0)
-    else if (home.drawn) report(t.line, t.text, t.node.loc?.start.column ?? 0)
+    else if (home.drawn) report(t.line, t.text, t.node.loc?.start.column ?? 0, t.chain)
   }
 
   // (b) covers and (c) placeholders, element by element.

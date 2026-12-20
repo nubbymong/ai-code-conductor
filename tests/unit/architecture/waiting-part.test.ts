@@ -26,6 +26,8 @@ import { isWaitingText, judgeWaits, scanWaits, type Finding } from './waiting-sc
 import { THE_EIGHT_THAT_STAY, WAIT_EXCEPTIONS } from './waiting-exceptions'
 
 const PART_FILE = 'src/renderer/components/ui/Waiting.tsx'
+/** The element a button's own busy word is drawn in: a button, or a component named for one (DialogButton, RowButton). */
+const BUTTON_ELEMENT = /^(?:button|[A-Za-z]*Button)$/
 
 const parsed = new Map<string, ReturnType<typeof parseSource>>()
 /** The one step into a mounted component: its file, read from the path it is imported by. */
@@ -40,8 +42,10 @@ function read(from: string, importPath: string) {
   return null
 }
 
-/** Every wait of the renderer that does not use the part, by file. */
+let scanned: Finding[] | null = null
+/** Every wait of the renderer that does not use the part, by file (read once). */
 function scanRenderer(): Finding[] {
+  if (scanned) return scanned
   const all: Finding[] = []
   for (const full of sourceFiles(RENDERER)) {
     if (!full.endsWith('.tsx')) continue
@@ -49,6 +53,7 @@ function scanRenderer(): Finding[] {
     if (file === PART_FILE) continue
     all.push(...scanWaits(readFileSync(full, 'utf8'), file, { read }))
   }
+  scanned = all
   return all
 }
 
@@ -77,15 +82,29 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     expect(bad).toEqual([])
   })
 
-  it('a BUTTON exception is a text that stands in a button: it is the press\'s own busy word, never a screen\'s', () => {
+  it('a BUTTON exception is a text drawn in a button: it is the press\'s own busy word, never a screen\'s', () => {
     // A screen that waits says so with the part. A button that changes to its busy word is a press answered.
+    // Each finding the entry excuses is read where it is drawn: the nearest element must be a button.
     const notButtons: string[] = []
     for (const e of WAIT_EXCEPTIONS.filter((x) => x.kind === 'BUTTON')) {
-      const src = readFileSync(join(ROOT, e.file), 'utf8')
-      const bare = e.text.replace(/\.\.\.$|…$/, '')
-      if (!src.includes(e.text) && !src.includes(bare)) notButtons.push(`${e.file} ${JSON.stringify(e.text)}`)
+      const drawn = scanRenderer().filter((f) => f.kind === 'word' && f.file === e.file && f.text === e.text)
+      if (drawn.length === 0) notButtons.push(`${e.file} ${JSON.stringify(e.text)}: nothing of the file draws it`)
+      for (const f of drawn) if (!BUTTON_ELEMENT.test(f.owner ?? '')) notButtons.push(`${e.file}:${f.line} ${JSON.stringify(e.text)}: drawn in <${f.owner ?? '?'}>, not a button`)
     }
     expect(notButtons).toEqual([])
+  })
+
+  it('the reader names the element a text is drawn in, so the BUTTON entries can be held to buttons', () => {
+    const button = scan('export const A = ({ b }: { b: boolean }) => <button>{b ? \'Saving...\' : \'Save\'}</button>')
+    expect(button.map((f) => f.owner)).toEqual(['button'])
+    const dialog = scan('export const A = () => <DialogButton>Deleting…</DialogButton>')
+    expect(dialog.map((f) => f.owner)).toEqual(['DialogButton'])
+    const span = scan('export const A = () => <div><span className="x">Saving…</span></div>')
+    expect(span.map((f) => f.owner)).toEqual(['span'])
+    expect(BUTTON_ELEMENT.test('button')).toBe(true)
+    expect(BUTTON_ELEMENT.test('RowButton')).toBe(true)
+    expect(BUTTON_ELEMENT.test('span')).toBe(false)
+    expect(BUTTON_ELEMENT.test('ItemMenu')).toBe(false)
   })
 
   it('the eight that stay still draw their one thing, by their mark', () => {
