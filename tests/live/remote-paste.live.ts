@@ -633,8 +633,10 @@ beforeAll(async () => {
     note('codex-login', { code: said.code })
     if (said.code !== 0) throw new Error(`the made-up key's Codex sign-in failed on the machine (code ${said.code})`)
   } else {
-    const login = sshRun(`CODEX_HOME=${ACTIONS.quoted(inDir('codex'))} ${ACTIONS.quoted(codex)} login --with-api-key >/dev/null 2>&1; echo "login=$?"`, Buffer.from(`${CODEX_FAKE_KEY}\n`))
-    if (login.out.trim() !== 'login=0') throw new Error(`the made-up key's Codex sign-in failed on the machine: ${login.out.slice(0, 200)}`)
+    // As the version above: by the account's own interactive login shell, where Codex's launcher finds `node`.
+    const inner = `CODEX_HOME=${ACTIONS.quoted(inDir('codex'))} ${ACTIONS.quoted(codex)} login --with-api-key >/dev/null 2>&1; echo "login=$?"`
+    const login = sshRun(`"\${SHELL:-/bin/sh}" -ilc ${ACTIONS.quoted(inner)} 2>/dev/null`, Buffer.from(`${CODEX_FAKE_KEY}\n`))
+    if (!login.out.split('\n').some((l) => l.trim() === 'login=0')) throw new Error(`the made-up key's Codex sign-in failed on the machine: ${login.out.slice(0, 200)}`)
   }
 }, 240_000)
 

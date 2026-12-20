@@ -70,8 +70,13 @@ link closed after `file.stored`: no `file.done`. An assistant whose key cannot b
   ones the dispatch did not name. Passed: Test on every system, Helper, and Remote helper e2e on Linux x64 and arm64,
   macOS x64 and arm64, and Windows x64 and arm64. The live paste check against real Claude Code 2.1.332 and Codex
   0.157.1 ran on Linux x64 and arm64 (6 of 6 on each); the device check ran 33 of 33 on Linux and on both Mac legs.
-  Paste e2e and Snap e2e were among the skipped; they run once on the tip of the review fixes (a dispatch must name
-  them), to show that paste on this computer is unchanged: their result is in the pull request.
+  Paste e2e and Snap e2e were among the skipped there.
+  Which run showed what (corrected in stage 3; a skipped job is never counted as a green one): run 50551294447 on 4f7081ea8,
+  above, 32 jobs ran and passed, 22 were skipped. Run 50556486612 on d51726520 (the review fixes): the paste and Snap
+  checks on this computer ran and passed (Paste e2e on Ubuntu and on macOS, Snap e2e on Windows), 34 jobs passed, and one
+  was red, Test on Ubuntu: a test of a reading "from today" that fails in the first minutes after midnight, mended in
+  3352a4edf. Run 50559534656 on 3352a4edf (the tip after that mend): 32 jobs ran and passed, 22 were skipped, among
+  them Paste e2e and Snap e2e (which that dispatch did not name); no job was red.
 
 ### What is not shown
 
