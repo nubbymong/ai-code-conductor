@@ -434,3 +434,38 @@ describe('a holder that is ending as a linked kept tab attaches it again: the se
     forgetRemoteHelperTab(id)
   }, 30_000)
 })
+
+describe('a restored tab whose look listed its session, and whose holder is gone by its first attach: Ended, as a start that found no session says it', () => {
+  it('the look is a few seconds old and no holder runs any more: Ended with the words of a session that is over, the press answers ended, and nothing is held or launched', async () => {
+    const id = 'stays-restored-stale'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    // The tab ran there (its session was shown once) and was let go of: its session stays, kept.
+    const first = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    await shows(first, holder)
+    first.kill()
+    forgetRemoteHelperTab(id)
+    await pause(100)
+    const holdsBefore = holds()
+    noteRestoredRemoteTabs([{ id }])
+    // The machine's list still names the session; by the attach no holder runs for it (the bridge finds none and exits 3).
+    ssh.host!.bridge = () => null
+    delete ssh.host!.bridgeExit
+    const pty = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    let exit: unknown = null
+    let shown = ''
+    pty.onData((d: string) => { shown += d })
+    pty.onExit((e: unknown) => { exit = e })
+    await until('it exited', () => exit !== null, 10_000)
+    // Ended, in the words of a session that is over there; not the note of a start that failed, which sends the user to a Check.
+    expect(remoteReachView().ended).toContain(id)
+    expect(shown).toContain('is over')
+    expect(shown).not.toContain('Press Check on the Machines page')
+    expect(pressRemoteTab(id)).toBe('ended')
+    expect(holds()).toBe(holdsBefore)
+    expect(launches(holder)).toBe(1)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  }, 30_000)
+})
