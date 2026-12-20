@@ -131,9 +131,14 @@ export const useAccountGateStore = create<AccountGateState>((set, get) => ({
   notNow: () => {
     const head = get().queue[0]
     if (!head) return
+    // Nothing chose the account, so a "chosen" mark a Restart set while this
+    // dialog was still up (its new view returns at isPending, before it reads
+    // the mark) is stale: left, the next Restart would start the session on
+    // its saved account without asking.
     set((s) => ({
       queue: s.queue.slice(1),
       notNowIds: s.notNowIds.includes(head.sessionId) ? s.notNowIds : [...s.notNowIds, head.sessionId],
+      predetermined: s.predetermined.includes(head.sessionId) ? s.predetermined.filter((id) => id !== head.sessionId) : s.predetermined,
     }))
     head.resolve(GATE_NOT_NOW)
   },
