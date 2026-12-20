@@ -6,12 +6,24 @@
 // src/main/git-on-file-thread.ts), on a lane of its own per drive, and when the thread refuses or does not answer
 // the caller is told git said nothing: git is never started on the main thread instead.
 //
-// WHAT IS SCANNED: every .ts file under src/main is parsed. A call that starts a process (a child_process function by
-// its own name or any name a file gives it, an import alias or a namespace, a `.spawn` / `.execFile` / `.execFileSync`
-// / `.spawnSync` / `.fork` call on any object, `.exec` on the child_process module) is a start of git when the
-// program it is given names git: its first argument's code mentions "git" (git, gitPath, findGit(), 'git.exe', a
-// shell string that begins `git `), or the first argument is a name this file declares with `const` and the
-// declaration's code mentions it (one step only: a program handed on through a parameter is not followed).
+// WHAT IS SCANNED: every .ts file under src/main is parsed. A call that starts a process is
+//  - a call of a child_process function by its own name (spawn, spawnSync, execFile, execFileSync, execSync, exec, fork),
+//    an import alias of one, or a name a const gives one: `const start = spawn`, `const start = cp.spawn`,
+//    `const run = promisify(execFile)` or `util.promisify(cp.execFile)`, `spawn.bind(...)`, and a copy of a copy of
+//    those (followed until no new name appears);
+//  - a `.spawn` / `.execFile` / `.execFileSync` / `.spawnSync` / `.execSync` / `.fork` call on any object, called or
+//    optionally called (`deps.spawn?.(x)`), through a type assertion or a non-null assertion;
+//  - `.exec` on the child_process module, however it was loaded: a default or namespace import, `require`,
+//    `import cp = require(...)`, `await import(...)` (also `cp.default.exec`), or a destructured name of those.
+// It is a start of git when the program it is given names git: its first argument's code mentions "git" (git, gitPath,
+// findGit(), 'git.exe', a shell string that begins `git `), or the first argument is a name this file declares
+// with `const` and the declaration's code mentions it (one step only: a program handed on through a parameter is
+// not followed).
+// NOT FOLLOWED: a start passed to a function as an argument and called there under the parameter's name, a start
+// reached through a computed member (`cp['spawn']`), a name given by assignment after its declaration
+// (`let start; start = spawn`), and a program built from parts that do not say git. The spawn-site inventory
+// (tests/unit/main/spawn-site-inventory.json) asks for an entry for any new start of any program: it is the other
+// net, and this scan is the one that names git.
 // The worker (src/main/file-thread-worker.cjs) is not a .ts file: its one git start is a reviewed site of
 // spawn-site-inventory.json, and cannot be the main thread's.
 //
@@ -55,6 +67,20 @@ function each(node: unknown, fn: (n: Node) => void): void {
 }
 const namesGit = (code: string): boolean => /git/i.test(code)
 
+const TS_WRAPPERS = new Set(['TSNonNullExpression', 'TSAsExpression', 'TSTypeAssertion', 'TSSatisfiesExpression', 'ParenthesizedExpression'])
+const unwrap = (n: Node): Node => (TS_WRAPPERS.has(n.type) && isNode(n.expression) ? unwrap(n.expression) : n)
+const nameOf = (n: Node): string => (n.type === 'Identifier' ? (n as unknown as { name: string }).name : '')
+const isMember = (n: Node): boolean => (n.type === 'MemberExpression' || n.type === 'OptionalMemberExpression') && !(n.computed as boolean)
+const propOf = (n: Node): string => (n.property as { name?: string }).name ?? ''
+/** The identifier a chain of members starts from: `cp.default.exec` is `cp`. */
+function rootOf(n: Node): string {
+  const u = unwrap(n)
+  if (u.type === 'Identifier') return nameOf(u)
+  if (u.type === 'MemberExpression' || u.type === 'OptionalMemberExpression') return rootOf(u.object as Node)
+  return ''
+}
+const isCall = (n: Node): boolean => n.type === 'CallExpression' || n.type === 'OptionalCallExpression'
+
 /** The starts of git in one source text, one string per call: `<callee>(<first argument>`. */
 export function gitStartsIn(rel: string, code: string): string[] {
   const ast = parse(code, {
@@ -63,47 +89,77 @@ export function gitStartsIn(rel: string, code: string): string[] {
   })
   const names = new Set(BASE_NAMES)
   const modules = new Set<string>()
-  const requiresChildProcess = (v: unknown): boolean => isNode(v) && v.type === 'CallExpression'
-    && (v.callee as { name?: string }).name === 'require'
-    && CHILD_PROCESS.has(((v.arguments as Node[])[0] as { value?: string })?.value ?? '')
+  const isChildProcessName = (v: unknown): boolean => ((v as Node | undefined)?.type === 'StringLiteral' || (v as Node | undefined)?.type === 'Literal') && CHILD_PROCESS.has((v as { value?: string }).value ?? '')
+  /** The module itself: require('child_process'), import('child_process') and either one awaited. */
+  const loadsChildProcess = (v: unknown): boolean => {
+    if (!isNode(v)) return false
+    const u = unwrap(v)
+    if (u.type === 'AwaitExpression') return loadsChildProcess(u.argument)
+    if (!isCall(u)) return false
+    const callee = u.callee as Node
+    return (callee.type === 'Import' || nameOf(callee) === 'require') && isChildProcessName((u.arguments as Node[])[0])
+  }
+  /** A reference that starts a process when called: a start name, a member of the module that is one, promisify(one) and one.bind(...). */
+  const startRef = (v: unknown): boolean => {
+    if (!isNode(v)) return false
+    const u = unwrap(v)
+    if (u.type === 'Identifier') return names.has(nameOf(u))
+    if (isMember(u)) {
+      const prop = propOf(u)
+      return MEMBER_NAMES.has(prop) || (prop === 'exec' && (modules.has(rootOf(u.object as Node)) || loadsChildProcess(u.object)))
+    }
+    if (isCall(u)) {
+      const callee = unwrap(u.callee as Node)
+      if ((nameOf(callee) === 'promisify' || (isMember(callee) && propOf(callee) === 'promisify')) && startRef((u.arguments as Node[])[0])) return true
+      if (isMember(callee) && propOf(callee) === 'bind' && startRef(callee.object)) return true
+    }
+    return false
+  }
   const declared = new Map<string, string>()
   each(ast, (n) => {
     if (n.type === 'ImportDeclaration' && CHILD_PROCESS.has((n.source as { value: string }).value)) {
       for (const s of n.specifiers as Node[]) {
-        if (s.type === 'ImportSpecifier') names.add((s.local as { name: string }).name)
-        else modules.add((s.local as { name: string }).name)
+        if (s.type === 'ImportSpecifier') names.add(nameOf(s.local as Node))
+        else modules.add(nameOf(s.local as Node))
       }
     }
-    if (n.type === 'VariableDeclarator') {
+    // import cp = require('child_process')
+    if (n.type === 'TSImportEqualsDeclaration') {
+      const ref = n.moduleReference as Node | undefined
+      if (ref?.type === 'TSExternalModuleReference' && isChildProcessName(ref.expression)) modules.add(nameOf(n.id as Node))
+    }
+    if (n.type === 'VariableDeclarator' && nameOf(n.id as Node) && isNode(n.init)) declared.set(nameOf(n.id as Node), code.slice((n.init as Node).start, (n.init as Node).end))
+  })
+  // Names a file gives a start or the module, followed until no new one appears (const a = spawn; const b = a).
+  for (let grew = true; grew;) {
+    grew = false
+    each(ast, (n) => {
+      if (n.type !== 'VariableDeclarator' || !isNode(n.init)) return
       const id = n.id as Node
-      if (id.type === 'Identifier' && requiresChildProcess(n.init)) modules.add((id as unknown as { name: string }).name)
-      if (id.type === 'Identifier' && isNode(n.init)) declared.set((id as unknown as { name: string }).name, code.slice((n.init as Node).start, (n.init as Node).end))
-      if (id.type === 'ObjectPattern' && isNode(n.init) && requiresChildProcess(n.init)) {
-        for (const p of (id.properties as Node[])) {
+      if (id.type === 'Identifier') {
+        const name = nameOf(id)
+        if (loadsChildProcess(n.init)) { if (!modules.has(name)) { modules.add(name); grew = true } }
+        else if (startRef(n.init) && !names.has(name)) { names.add(name); grew = true }
+      } else if (id.type === 'ObjectPattern' && loadsChildProcess(n.init)) {
+        for (const p of id.properties as Node[]) {
           const v = (p as { value?: Node }).value
-          if (v?.type === 'Identifier') names.add((v as unknown as { name: string }).name)
+          if (v?.type === 'Identifier' && !names.has(nameOf(v))) { names.add(nameOf(v)); grew = true }
         }
       }
-    }
-  })
+    })
+  }
   const found: string[] = []
   each(ast, (n) => {
-    if (n.type !== 'CallExpression') return
-    const callee = n.callee as Node
-    let starts = false
+    if (!isCall(n)) return
+    const callee = unwrap(n.callee as Node)
     let label = ''
-    if (callee.type === 'Identifier' && names.has((callee as unknown as { name: string }).name)) { starts = true; label = (callee as unknown as { name: string }).name }
-    if (callee.type === 'MemberExpression' && !(callee.computed as boolean)) {
-      const prop = (callee.property as { name?: string }).name ?? ''
-      const obj = callee.object as Node
-      const objName = obj.type === 'Identifier' ? (obj as unknown as { name: string }).name : ''
-      if (MEMBER_NAMES.has(prop) || (prop === 'exec' && modules.has(objName))) { starts = true; label = `${objName || '?'}.${prop}` }
-    }
-    if (!starts) return
+    if (callee.type === 'Identifier' && names.has(nameOf(callee))) label = nameOf(callee)
+    else if (isMember(callee) && startRef(callee)) label = `${rootOf(callee.object as Node) || '?'}.${propOf(callee)}`
+    if (!label) return
     const first = (n.arguments as Node[])[0]
     if (!first) return
     const firstCode = code.slice(first.start, first.end)
-    const viaName = first.type === 'Identifier' ? (declared.get((first as unknown as { name: string }).name) ?? '') : ''
+    const viaName = first.type === 'Identifier' ? (declared.get(nameOf(first)) ?? '') : ''
     if (namesGit(firstCode) || namesGit(viaName)) found.push(`${label}(${firstCode.replace(/\s+/g, ' ').slice(0, 80)}`)
   })
   return found
