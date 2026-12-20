@@ -61,20 +61,30 @@ there, or attaches a tab to something it was not).
    wait of a tab that is not kept, or of a start that has not waited, ends with the answer; a kept tab's wait, and a start that waited, STAY
    parked on the screen, reading Needs Check, and a press (or a passed Check, a link, a list that answered) goes on from there. A
    helper that did not run three times in a row are the same; a link that came up (a tab's start) lets a machine go
-   as a passed Check does. An attach that fails on one tab's own account is
-   that tab's alone, and the machine is never marked for it: a tab that is not kept ends at its 95 seconds, or at its third failure in a
-   row while the machine answers. A kept tab (a wait that `stays`) is never ended there: at its third failure in a row it is parked
-   ALONE: no more tries for it, its standing stays waiting (the tab is still the session's, which the machine may still list), and the
-   window reads Needs Check for that tab only (the view's `check` list of tab ids). Only a press (it resets the tab's count), a passed
-   Check or a link that came up lets it be tried again; a list that answered does not.
+   as a passed Check does. An attach that fails on one tab's own account is that tab's alone, and the machine is never marked for it: a tab
+   that is not kept ends when its own quick tries are spent (about 95 seconds). A kept tab (a wait that `stays`) is not ended there: at its
+   third failure in a row it is parked ALONE: no more tries for it, its standing stays waiting (the tab is still the session's, which the
+   machine may still list), and the window reads Needs Check for that tab only (the view's `check` list of tab ids). A press (it resets
+   the tab's count), a passed Check or a link that came up lets it be tried again, with no press needed for the last two; a list that
+   answered does not (tests in reach.test.ts and reach-stays.test.ts).
    PR 3 (the third refusal in a row): the count is the tab's own, whatever the machine's list answered between (a look that lists resets
    the machine's own count, never the tab's), so one tab the helper refuses cannot be retried for a night while a list of the machine
    keeps answering. And a list that succeeded lets go of a machine that needed a Check: the Check was asked of a machine that has since
-   answered. No other way ends a wait that `stays` while its session may be kept: the cap on the owner's entries makes room only from
-   machines nothing waits on, and a start that waited (or took a kept session over) whose attach fails for any reason but "the session
-   is gone", or gets no answer, goes back to the owner. So a press never answers `restart` (the window's Restart) while the machine
-   lists the tab's session: it answers `restart` only for a tab whose launch was not made, or for one whose start ended with nothing
-   started and that stands in no list (a start that had not waited and met a final answer, or a machine the user removed).
+   answered.
+   What ends a wait that `stays`: the tab leaving (closed, restarted), a machine the user removed, and the machine's own word that the
+   session is gone (Ended for a tab that ran, Launch not made for one that never did). The cap on the owner's entries makes room from
+   machines nothing waits on, and a start that waited (or took a kept session over) whose attach fails for any other reason, or gets no
+   answer, goes back to the owner.
+   What the press answers. `started`, `linked` and `ended` start nothing. `restart` (the window then runs the tab's own Restart, the
+   user's own start) is for a tab with nothing held to attach to whose start ended with nothing started on an answer of the machine's or
+   the app's own: a tab that stands as Launch not made, or one that stands in no list after its start ended at its first step (the
+   launcher's refusal or a failed hash, a holder of another kind or another refusal at the start's first step, a final answer of ssh at a
+   start that had not waited, a machine the user removed while the tab waited). A session that is over stands Ended and the press answers `ended`, whether the look or the attach found
+   it so; two attaches that used to leave the tab in no list now say it, each with a test in reach-stays.test.ts: a holder that is ending
+   as a linked tab attaches it again (the answer `not found`), and a restored tab's look record whose holder is gone by its first
+   attach. The Restart a press runs is a plain one (no `replaceKept`: only Restart Claude Code or Codex on its machine sets it), so
+   where the machine still holds the tab's session (its program launched, kept until it is ended) that Restart attaches to it, and it
+   starts a program where the machine holds none.
 5. **A tab that is not kept does what it did.** A plain or partner terminal, a container tab and its step, a tab
    under tmux and a machine whose logind ends the user's processes keep their 95 seconds and their words, count
    their own failed tries, and are never settled by the machine's list. They join their host machine's

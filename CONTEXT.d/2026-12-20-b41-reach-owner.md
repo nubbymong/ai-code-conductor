@@ -24,7 +24,8 @@ kind of tab on it with its own old quick times, and makes the other askers join 
   it (a try open, a look owed, a time on the clock) or its wait is over: `rearm` owes a look at once to a tab with none (a look cut as
   the PC slept, a drop as a run of attaches ended). reach-property.test.ts plays the rule from a fixed seed and checks it after every step.
 - Final answers (a refused sign-in, a changed host key, an ssh setting on this PC) mark the machine Needs Check and end
-  its waiters; a helper that did not run three times in a row, as the owner's own look found it, does the same.
+  its waiters (PR 3, the same beta, amends this for a kept tab: its wait is parked, not ended, at a final answer and at its own third
+  failure in a row; see 2026-12-20-b41-reach-press.md and ADR-066 item 4); a helper that did not run three times in a row, as the owner's own look found it, does the same.
   A passed Check, a press and a link that came up (a tab a restore brought back makes no press, and its start links) release it. An attach that fails on one tab's own account (its container stopped, its holder's
   endpoint) counts for THAT tab and never for the machine: a kept tab ends alone at its third failure in a row while the machine
   answers (a try that did not reach the machine starts the count again), a tab that is not kept at its 95 s, and the other tabs of the
