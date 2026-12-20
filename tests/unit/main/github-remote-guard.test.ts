@@ -44,6 +44,8 @@ const h = vi.hoisted(() => {
     sessions: [] as unknown[],
     /** The ids the helper's own record names as started on a machine. */
     remoteTabs: new Set<string>(),
+    /** How many times main read the saved sessions (a disk read on the main thread). */
+    loads: 0,
   }
 })
 
@@ -207,7 +209,7 @@ async function boot(sessions: unknown[]): Promise<void> {
   registerGitHubHandlers({
     resourcesDir: 'C:/fake/resources',
     getWindow: () => win as never,
-    loadSessions: async () => h.sessions as never,
+    loadSessions: async () => { h.loads++; return h.sessions as never },
     saveSessions: async (s: unknown[]) => { h.sessions = s },
     isRemoteTab: (id: string) => h.remoteTabs.has(id),
   } as never)
@@ -364,5 +366,45 @@ describe('a session enabled here and then moved to a machine keeps no timer (D1)
     const deps = (h as unknown as { orchestratorDeps: { getBranch: (id: string) => Promise<string | null> } }).orchestratorDeps
     expect(await deps.getBranch('moving')).toBeNull()
     expect(reaches('git.')).toEqual([])
+  })
+})
+
+describe('the saved sessions are not read from disk at each poll (the Local Git read runs every 15 seconds while the panel is open)', () => {
+  it('two polls of a local session read them at most once', async () => {
+    await boot([local('local-1')])
+    h.loads = 0
+    await door(IPC.GITHUB_LOCALGIT_GET, FOLDER_HERE, 'local-1')
+    await door(IPC.GITHUB_LOCALGIT_GET, FOLDER_HERE, 'local-1')
+    expect(h.loads).toBeLessThanOrEqual(1)
+  })
+
+  it('two asks of the repository detection read them at most once', async () => {
+    await boot([local('local-1')])
+    h.loads = 0
+    await door(IPC.GITHUB_REPO_DETECT, FOLDER_HERE, 'local-1')
+    await door(IPC.GITHUB_REPO_DETECT, FOLDER_HERE, 'local-1')
+    expect(h.loads).toBeLessThanOrEqual(1)
+  })
+
+  it('a session on a machine is answered notRead from the second poll on without a read, too', async () => {
+    await boot([onMachine('machine-saved')])
+    h.loads = 0
+    for (let i = 0; i < 3; i++) expect((await door(IPC.GITHUB_LOCALGIT_GET, FOLDER_HERE, 'machine-saved')).notRead).toBe(true)
+    expect(h.loads).toBeLessThanOrEqual(1)
+  })
+
+  it('what is remembered never hides a move: a local session that the helper then starts on a machine is answered notRead', async () => {
+    await boot([local('moving')])
+    expect((await door(IPC.GITHUB_LOCALGIT_GET, FOLDER_HERE, 'moving')).notRead).toBeUndefined()
+    expect((await door(IPC.GITHUB_LOCALGIT_GET, FOLDER_HERE, 'moving')).notRead).toBeUndefined()
+    h.remoteTabs.add('moving')
+    expect((await door(IPC.GITHUB_LOCALGIT_GET, FOLDER_HERE, 'moving')).notRead).toBe(true)
+  })
+
+  it('a session that is not saved yet is looked up again at the next question, and answered by its saved type once it is', async () => {
+    await boot([])
+    expect((await door(IPC.GITHUB_LOCALGIT_GET, FOLDER_HERE, 'late')).notRead).toBeUndefined()
+    h.sessions = [onMachine('late')]
+    expect((await door(IPC.GITHUB_LOCALGIT_GET, FOLDER_HERE, 'late')).notRead).toBe(true)
   })
 })
