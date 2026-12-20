@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
-## [2.1.3-beta.41] - 2026-12-19
+## [2.1.3-beta.42] - 2026-12-20
 
 ### Changed
 - The dot in a tab's header, the machine's on a tab on another machine and the part's on a local tab, is no longer green when the app refused to start the tab before it connected (a machine whose last Check failed, a provider that is off): it shows as a ring until the tab is started again.
@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - A tab on a machine you added is no longer stopped at Press Check because the last Check could not reach the machine. That Check never got to the machine, so it says nothing of it: the tab starts, and its own connection is the look at the machine. A Check that did reach the machine and failed (a refused sign-in, a changed host key, a helper that did not pass its test) still stops the tab, and Press Check is still what mends it.
 - When this computer's own firewall, or a route it forbids, stops the connection to a machine (SSH says Permission denied while it connects), the app now treats it as the machine not answering and tries again, as it does for any machine out of reach. It used to read as a refused sign-in and stop trying until you pressed Check.
+
+## [2.1.3-beta.41] - 2026-12-20
+
+### Warnings
+- The warnings of 2.1.3-beta.40 still apply.
+
+> Logs no longer gets stuck on an older index after the update to 2.1.3-beta.40. Where it was stuck, the list now comes, your sessions are indexed again, and the app no longer keeps one processor core busy in the background.
+
+### Fixed
+- The Logs page could stay empty for good after the update to 2.1.3-beta.40, with a placeholder and no message. The one-time step that turns an older index into the list of conversations never ended on some sessions, so nothing more was indexed and one processor core stayed in use until you closed the app. The step now ends, in seconds on an index with a million messages, and starts by itself the first time this version runs, and your index is kept. A conversation you started and closed while Logs was stuck is not in the list until you resume it in a tab; the assistant's own file still has all of it.
 
 ## [2.1.3-beta.40] - 2026-12-19
 
@@ -3083,6 +3093,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.42]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.42
 [2.1.3-beta.41]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.41
 [2.1.3-beta.40]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.40
 [2.1.3-beta.39]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.39

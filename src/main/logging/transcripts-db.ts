@@ -1456,7 +1456,9 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       const mid = lo + ((hi - lo) >> 1)
       const row = stmtRowAtOrAfter.get(runId, mid, to) as { idx: number; ts: number } | undefined
       if (!row) { hi = mid; continue }
-      if (row.ts >= target) hi = row.idx
+      // `mid`, not row.idx: no row lies between them, and where the clean-up left a gap row.idx can be
+      // `hi` itself, so the search would stay where it is for good.
+      if (row.ts >= target) hi = mid
       else lo = row.idx + 1
     }
     return lo

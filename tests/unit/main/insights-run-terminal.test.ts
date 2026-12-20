@@ -138,7 +138,8 @@ async function reportRunning(): Promise<{ run: Promise<unknown>; pty: FakePty; p
   const before = h.ptys.length
   const profileId = account()
   const run = insights.runInsights(() => null, { profileId })
-  await vi.waitFor(() => expect(h.ptys.length).toBe(before + 1))
+  // The start reads real files first: on a busy Windows runner that took longer than waitFor's own 1 s.
+  await vi.waitFor(() => expect(h.ptys.length).toBe(before + 1), { timeout: 10_000 })
   return { run, pty: h.ptys[before], profileId }
 }
 
