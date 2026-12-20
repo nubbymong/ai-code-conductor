@@ -564,6 +564,43 @@ describe('"not listed" settles a wait only from a look that began after it', () 
     expect(r.reach.stateOf('m')?.mode).toBe('up')
     expect(r.clock.armed).toBe(0)
   })
+
+  it('a clock set back an hour does not make a look "older" than the wait: the machine answers, the session is not listed, and the wait ends in one look', async () => {
+    const m = silent()
+    const r = rig({ m })
+    const w = fakeWaiter(r.clock, { id: 'tab-1', did: 'm', sid: 'rmS1', script: [machineLost], launchedAt: r.clock.t - HOUR })
+    const t = track(r.reach.wait(w))
+    await settle()
+    await r.clock.advance(5 * MIN)
+    r.clock.setBack(HOUR)
+    m.lookMs = 1 * S
+    m.answer = () => listedWith([])
+    const before = r.counter.starts.length
+    await r.clock.advance(10 * MIN)
+    expect(t.state).toBe('rejected')
+    expect(r.counter.starts.length - before).toBeLessThanOrEqual(3)
+    expect(r.clock.armed).toBe(0)
+  })
+
+  it('an answer asked for again 50 minutes later is a new look when the clock was set back an hour between', async () => {
+    const r = rig({ m: { answer: () => listedWith([]), lookMs: 0 } })
+    await r.reach.ask('m')
+    r.clock.setBack(HOUR)
+    await r.clock.advance(50 * MIN)
+    await r.reach.ask('m')
+    expect(r.counter.starts.length).toBe(2)
+  })
+
+  it('a look that is needed again and again (the launch is after every look) waits 10 s between, after the first repeat', async () => {
+    const m: FakeMachine = { answer: () => listedWith([]), lookMs: 1 * S }
+    const r = rig({ m })
+    // A launch time that is after every look this wait will ever see: no clock reading can settle it as not listed.
+    const w = fakeWaiter(r.clock, { id: 'tab-1', did: 'm', sid: 'rmS1', script: [machineLost], launchedAt: r.clock.t + HOUR })
+    track(r.reach.wait(w))
+    await settle()
+    await r.clock.advance(10 * MIN)
+    expect(r.counter.starts.length).toBeLessThanOrEqual(70)
+  })
 })
 
 describe('what stops the tries', () => {
