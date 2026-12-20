@@ -4341,7 +4341,7 @@ describe('tests/live/remote-paste.live.ts: each two-tabs assertion can tell the 
   const live = read('tests/live/remote-paste.live.ts')
   const testSix = live.slice(live.indexOf("it('6. "), live.indexOf("it('7. "))
 
-  it('finds the six claims of the two Claude Code tabs, and the signature that takes a run as its eighth argument', () => {
+  it('finds the four claims of the two Claude Code tabs, and the signature that takes a run as its eighth argument', () => {
     expect(live).toContain('async function expectTook(tab: Tab, label: string, p: Paste, picture: Buffer, sentence: string, from: number, others: Buffer[] = [], run?: string)')
     expect(callsIn(testSix).map((a) => `${a[0]} ${a[1]}`)).toEqual(["one 'together'", "two 'together'", "two 'together-again'", "one 'together-again'"])
   })
