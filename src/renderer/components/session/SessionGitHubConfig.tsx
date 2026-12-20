@@ -39,10 +39,12 @@ export default function SessionGitHubConfig({ sessionId, cwd, initial }: Props) 
   useEffect(() => {
     // Guard state updates against unmount / rapid cwd change. Without this,
     // a stale repoDetect resolving after the component has moved on would
-    // call setDetected on a dead component.
+    // call setDetected on a dead component. The session's id goes with the folder:
+    // main answers notRead, with no repository, for a session that runs on another
+    // machine.
     let cancelled = false
     if (!initial?.repoUrl && cwd) {
-      window.electronAPI.github.repoDetect(cwd).then((r) => {
+      window.electronAPI.github.repoDetect(cwd, sessionId).then((r) => {
         if (cancelled) return
         if (r.ok && r.slug) setDetected(r.slug)
       })
@@ -50,7 +52,7 @@ export default function SessionGitHubConfig({ sessionId, cwd, initial }: Props) 
     return () => {
       cancelled = true
     }
-  }, [cwd, initial?.repoUrl])
+  }, [cwd, sessionId, initial?.repoUrl])
 
   const slug = parseRepoUrlClient(repoUrl)
 

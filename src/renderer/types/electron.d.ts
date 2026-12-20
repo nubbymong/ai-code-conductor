@@ -1141,16 +1141,19 @@ export interface ElectronAPI {
     oauthCancel: (flowId: string) => Promise<{ ok: boolean }>
     reauthProfile: (profileId: string) => Promise<import('../../shared/github-types').ReauthResult>
     ghcliDetect: () => Promise<{ ok: boolean; users: string[] }>
-    repoDetect: (cwd: string) => Promise<{ ok: boolean; slug: string | null }>
+    repoDetect: (cwd: string, sessionId: string) => Promise<{ ok: boolean; slug: string | null; notRead?: boolean }>
     updateSessionConfig: (
       sessionId: string,
       patch: Partial<import('../../shared/github-types').SessionGitHubIntegration>,
     ) => Promise<{ ok: boolean; error?: string }>
     getLocalGit: (
       cwd: string,
+      sessionId: string,
     ) => Promise<{
       ok: boolean
-      state: import('../../shared/github-types').LocalGitState
+      state: import('../../shared/github-types').LocalGitState | null
+      /** Main did not read it: the session runs on another machine. */
+      notRead?: boolean
     }>
     syncNow: (sessionId: string) => Promise<{ ok: boolean }>
     syncFocusedNow: () => Promise<{ ok: boolean }>

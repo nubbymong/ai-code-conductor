@@ -20,8 +20,8 @@ export default function LocalGitSection({ sessionId, cwd }: Props) {
     let alive = true
     const poll = async () => {
       try {
-        const r = await window.electronAPI.github.getLocalGit(cwd)
-        if (alive && r.ok) setState(r.state as LocalGitState)
+        const r = await window.electronAPI.github.getLocalGit(cwd, sessionId)
+        if (alive && r.ok && !r.notRead) setState(r.state as LocalGitState)
       } catch {
         // Keep the previous state; a transient IPC failure shouldn't
         // flip the section to empty, and swallowing here prevents an
@@ -34,7 +34,7 @@ export default function LocalGitSection({ sessionId, cwd }: Props) {
       alive = false
       clearInterval(t)
     }
-  }, [cwd])
+  }, [cwd, sessionId])
 
   if (!cwd) {
     return (

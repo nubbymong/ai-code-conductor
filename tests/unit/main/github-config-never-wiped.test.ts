@@ -276,6 +276,7 @@ function start(sessions?: { loadSessions: () => Promise<any[]>; saveSessions: (s
     getWindow: () => win as never,
     loadSessions: sessions?.loadSessions ?? (async () => []),
     saveSessions: sessions?.saveSessions ?? (async () => {}),
+    isRemoteTab: () => false,
   })
 }
 

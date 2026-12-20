@@ -1134,6 +1134,9 @@ if (!gotTheLock) {
       },
       // P3.12 (row 65): a Codex session's Session Context reads its own rollout.
       codexRolloutFor: codexRolloutForSessionContext,
+      // A session that runs on another machine is read nowhere here: the helper's own
+      // record of the tab, with the saved session's type, says which (runs-elsewhere.ts).
+      isRemoteTab: isRemoteHelperTab,
       saveSessions: async (sessions) => {
         let existing: SessionState | null
         try {

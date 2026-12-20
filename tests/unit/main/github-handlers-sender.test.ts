@@ -198,9 +198,9 @@ const ROWS: Record<string, Row> = {
   [IPC.GITHUB_OAUTH_CANCEL]: { args: ['flow-one'], refused: NOT_APP },
   [IPC.GITHUB_REAUTH_PROFILE]: { args: ['profile-one'], refused: NOT_APP },
   [IPC.GITHUB_GHCLI_DETECT]: { args: [], refused: { ok: false, users: [] } },
-  [IPC.GITHUB_REPO_DETECT]: { args: ['C:/fake/repo-folder'], refused: { ok: false, slug: null } },
+  [IPC.GITHUB_REPO_DETECT]: { args: ['C:/fake/repo-folder', 'session-one'], refused: { ok: false, slug: null } },
   [IPC.GITHUB_SESSION_CONFIG_UPDATE]: { args: ['session-one', { enabled: false }], refused: NOT_APP },
-  [IPC.GITHUB_LOCALGIT_GET]: { args: ['C:/fake/repo-folder'], refused: { ok: false, state: null } },
+  [IPC.GITHUB_LOCALGIT_GET]: { args: ['C:/fake/repo-folder', 'session-one'], refused: { ok: false, state: null } },
   [IPC.GITHUB_DATA_GET]: { args: ['octo/repo'], refused: { ok: false, data: null } },
   [IPC.GITHUB_SYNC_NOW]: { args: ['session-one'], refused: NOT_APP },
   [IPC.GITHUB_SYNC_FOCUSED_NOW]: { args: [], refused: NOT_APP },
@@ -258,6 +258,7 @@ beforeEach(async () => {
     getWindow: () => current as never,
     loadSessions,
     saveSessions,
+    isRemoteTab: () => false,
   })
   // Registration reads the config and the sessions in the background; let it
   // settle, so only what a request itself reaches is counted below.
@@ -311,7 +312,7 @@ describe('every github channel answers only the app window', () => {
 })
 
 describe('the Local Git read: what the section is told when git said nothing (GITS42)', () => {
-  const asApp = (): Promise<unknown> => Promise.resolve(h.handlers.get(IPC.GITHUB_LOCALGIT_GET)!(APP, 'C:/fake/repo-folder'))
+  const asApp = (): Promise<unknown> => Promise.resolve(h.handlers.get(IPC.GITHUB_LOCALGIT_GET)!(APP, 'C:/fake/repo-folder', 'session-one'))
 
   it('a state is { ok: true, state }, as before', async () => {
     h.localGit = null
@@ -332,6 +333,8 @@ describe('the Local Git read: what the section is told when git said nothing (GI
     try {
       const first = asApp()
       const second = asApp() // the next poll, with the first look still out
+      // Both polls first ask where the session runs (one turn of the loop), then reach the look.
+      await new Promise((r) => setTimeout(r, 0))
       release({ branch: 'main' })
       expect(await first).toEqual({ ok: true, state: { branch: 'main' } })
       expect(await second).toEqual({ ok: true, state: { branch: 'main' } })

@@ -1141,6 +1141,7 @@ export default function App() {
           if (!shouldShow) return null
           return (
             <AutoDetectBanner
+              sessionId={activeSession.id}
               cwd={activeSession.workingDirectory!}
               onAccept={async (slug) => {
                 // Logic lives in utils/githubAutoDetectAccept so it is unit-
