@@ -269,6 +269,8 @@ interface Entry {
   helperRun: number
   lastUpAt: number | null
   upStep: number
+  /** Looks in a row that had to be made again (a session a look could not say was gone yet). */
+  repeats: number
   quickSaid: boolean
   minuteSaid: boolean
   slowSaid: boolean
@@ -321,7 +323,23 @@ export function createReach(deps: ReachDeps): Reach {
   let lastWake = -Infinity
   let stopped = false
 
-  const now = (): number => clock.now()
+  /**
+   * The owner's own time: the clock's, but never set back. A clock that is set back (the user, a time service) would make every
+   * look "older" than the wait it was made for, and every answer "less than 10 s old" for as long as the step is; so a step back
+   * is read as no time passing, from then on time runs on at the clock's rate, and the answers kept are let go of (their age is no
+   * longer known). A wait is still bounded by its step's own length (onFire), and the timers are durations.
+   */
+  let lastRaw = clock.now()
+  let skew = 0
+  const now = (): number => {
+    const raw = clock.now()
+    if (raw < lastRaw) {
+      skew += lastRaw - raw
+      for (const e of entries.values()) e.answer = null
+    }
+    lastRaw = raw
+    return raw + skew
+  }
   const log = (m: string): void => { try { deps.log(m) } catch { /* the log is not the owner's */ } }
 
   function entryOf(did: string): Entry {
@@ -330,7 +348,7 @@ export function createReach(deps: ReachDeps): Reach {
       sweep()
       e = {
         did, waiters: new Map(), mode: 'up', how: null, since: 0, step: 0, stepLen: 0, nextAt: null, extraAt: null, flight: null,
-        firstTry: false, settling: false, gen: 0, answer: null, lastTryEnd: -Infinity, helperRun: 0, lastUpAt: null, upStep: 0,
+        firstTry: false, settling: false, gen: 0, answer: null, lastTryEnd: -Infinity, helperRun: 0, lastUpAt: null, upStep: 0, repeats: 0,
         quickSaid: false, minuteSaid: false, slowSaid: false, givenUpSaid: false, loggedHow: null,
       }
       entries.set(did, e)
@@ -689,9 +707,11 @@ export function createReach(deps: ReachDeps): Reach {
       if (e.gen === gen) e.settling = false
     }
     if (lookAgain && e.waiters.size > 0 && e.gen === gen) {
-      // The owner looks again at once.
-      e.extraAt = now()
-    }
+      // The owner looks again at once; one that is needed again and again waits REACH_EXTRA_GAP_MS between, so no reading of the
+      // clock can make it a loop.
+      e.repeats += 1
+      owe(e, e.repeats === 1 ? now() : now() + REACH_EXTRA_GAP_MS)
+    } else if (e.gen === gen) e.repeats = 0
     return 'ok'
   }
 
