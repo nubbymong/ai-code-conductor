@@ -1806,14 +1806,16 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       // From outside the terminal: the route presses the key itself, then types its sentence and Enter.
       return p.imageKey({ sessionId: sid, chord: 'image', focused: false })
     }, id)
-    const lines = mainLines.slice(pasteFrom).filter((l) => /\[(paste|clipboard-paste)\]/.test(l)).slice(-12)
+    const pasteLines = mainLines.slice(pasteFrom).filter((l) => /\[(paste|clipboard-paste)\]/.test(l))
+    const lines = pasteLines.slice(-12)
     note('E20-paste', { outcome: pasted.outcome, ...(pasted.reason ? { reason: pasted.reason } : {}), ...(pasted.note ? { note: pasted.note } : {}), lines })
     if (pasted.outcome !== 'sent') note('E20-screen', (await screenOf(page, id)).split('\n').filter((l) => l.trim()).slice(-20))
     expect(pasted, `the route did not send the picture: ${JSON.stringify(pasted)}`).toEqual({ outcome: 'sent' })
     // The assistant's own placeholder, in its prompt and then in the line it took, on this tab's screen.
     await shows(page, id, /\[Image #1\]/, 'E20-placeholder', 30_000)
-    // No picture path or content in what main printed for it.
-    for (const l of lines) expect(l, 'a line names a picture\'s path').not.toMatch(/\.(png|jpe?g)\b|[\\/]\.aicc[\\/]/i)
+    // No picture path or content in the lines the paste module printed for it (the tags [paste] and [clipboard-paste]), and at least one such line: a check of no line passes on nothing.
+    expect(pasteLines.length, 'the paste module logged no line for the paste').toBeGreaterThan(0)
+    for (const l of pasteLines) expect(l, 'a line names a picture\'s path').not.toMatch(/\.(png|jpe?g)\b|[\\/]\.aicc[\\/]/i)
     await closeTab(page, PICTURE.label, false)
   })
 
