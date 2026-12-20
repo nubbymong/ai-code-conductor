@@ -4371,3 +4371,34 @@ describe('tests/e2e/remote-app-machine.spec.ts E20: no picture path in the paste
     expect(e20, 'the check no longer reads only the last twelve lines').not.toMatch(/for \(const l of lines\)/)
   })
 })
+
+// Lane MACP41, stage 3: the Codex tab of the live check waits for its prompt by the title the app reads (a spinner frame
+// left standing after the turn is no busy sign: src/shared/codex-screen.ts codexTitleStanding), and feeds the run its output
+// as the app's output path does, so the run knows how long the session has been quiet.
+describe('tests/live/remote-paste.live.ts: the Codex tab reads its title as the app does', () => {
+  const live = read('tests/live/remote-paste.live.ts')
+  const start = live.indexOf('async function startCodex()')
+  const codexTab = live.slice(start, live.indexOf('/** What one paste did, for the readings and the claims. */'))
+
+  it('finds the Codex tab\'s start-up', () => {
+    expect(start).toBeGreaterThan(0)
+    expect(codexTab).toContain('ready: async () => {')
+  })
+
+  it('takes its ready reading through codexTitleStanding with the time since the session last gave output', () => {
+    const ready = codexTab.slice(codexTab.indexOf('ready: async () => {'), codexTab.indexOf('reading: async () => {'))
+    expect(ready).toContain('codexTitleStanding(rows.title, Date.now() - lastDataAt)')
+    expect(ready, 'both readings of the wait use the standing title').not.toMatch(/\{ title: rows\.title \}/)
+    expect(ready).not.toMatch(/codexImagePlaceholderShown\([^)]*rows\.title\)/)
+    expect(live).toMatch(/import \{[^}]*\bcodexTitleStanding\b[^}]*\} from '..\/..\/src\/shared\/codex-screen'/)
+  })
+
+  it('keeps the title the reader was given in its readings, beside the raw one, so a next red shows both', () => {
+    expect(codexTab).toMatch(/standing: visibleTitle\(/)
+  })
+
+  it('feeds the run each chunk of the tab\'s output, as the app\'s output path does', () => {
+    expect(codexTab).toMatch(/pty\.onData\(\(d\) => \{[^}]*lastDataAt = Date\.now\(\)[^}]*feedCodexScreen\(id, d\)[^}]*\}\)/)
+    expect(live).toMatch(/import \{[^}]*\bfeedCodexScreen\b[^}]*\} from '..\/..\/src\/main\/providers\/codex\/session-screen'/)
+  })
+})

@@ -309,3 +309,83 @@ describe('5. a submission through the holder', () => {
     expect(infos()).toContain(`[codex-submit] ${PANE}: delivered, ${NOTE.length} code points; the rule read main's own pane`)
   })
 })
+
+// ── 6. a spinner title left standing (lane MACP41 stage 3) ───────────────────
+// The Windows legs of the picture check (runs 50574675586 and 50587885101) showed a Codex session idle at its empty
+// composer whose title was one spinner frame, set after the turn's end and followed by no output at all: read as busy
+// for the six minutes the check waited. A title is a busy sign only while the session is still giving output
+// (src/shared/codex-screen.ts codexTitleStanding): the run's output is what feedCodexScreen is given.
+describe('6. a spinner title left standing', () => {
+  /** The clock a run's quiet time is read from, jumped forward; real time goes on, so the waits end as they do. */
+  function skewClock(): { jump: (ms: number) => void; restore: () => void } {
+    const real = Date.now.bind(Date)
+    let skew = 0
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => real() + skew)
+    return { jump: (ms) => { skew += ms }, restore: () => spy.mockRestore() }
+  }
+  const limit = async (): Promise<number> => (await import('../../../src/shared/codex-screen')).CODEX_TITLE_STALE_MS
+
+  it('holds a submission back while the session gives output, and lets it go once the session has been quiet for the limit', async () => {
+    const clock = skewClock()
+    try {
+      const codex = heldCodex(SID)
+      codex.state.title = SPIN
+      // Output a moment ago: the title is a turn running.
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 900 })).toEqual({ delivered: false, reason: 'busy-timeout' })
+      expect(codex.sent).toEqual([])
+      // Well under the limit (real time goes on while a submission waits, so the margin is a few seconds): still a turn running.
+      clock.jump((await limit()) - 6_000)
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 900 })).toEqual({ delivered: false, reason: 'busy-timeout' })
+      expect(codex.sent).toEqual([])
+      // Past it, with nothing from the session since: the frame is stale, and the screen (ready) says what the session is.
+      clock.jump(9_000)
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 5_000 })).toEqual({ delivered: true })
+      expect(codex.submitted).toEqual([NOTE])
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  }, 20_000)
+
+  it('output from the session makes the title count again', async () => {
+    const clock = skewClock()
+    try {
+      const codex = heldCodex(SID)
+      codex.state.title = SPIN
+      clock.jump((await limit()) + 5_000)
+      // A spinner frame of a turn that runs: the session gives output, so the title is its busy sign again.
+      screen.feedCodexScreen(SID, `\x1b]0;${SPIN}\x07`)
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 900 })).toEqual({ delivered: false, reason: 'busy-timeout' })
+      expect(codex.sent).toEqual([])
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  }, 20_000)
+
+  it('a run opened a moment ago counts its quiet time from its opening, so a title a held session is reattached with is not read as stale at once', async () => {
+    const clock = skewClock()
+    try {
+      const codex = heldCodex(SID)
+      codex.state.title = SPIN
+      const shot = await screen.readCodexScreenOnce(SID)
+      expect(shot?.title).toBe(SPIN)
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  })
+
+  it('reads a title that is not a spinner as it is, however long the session has been quiet', async () => {
+    const clock = skewClock()
+    try {
+      const codex = heldCodex(SID)
+      codex.state.title = 'work'
+      clock.jump((await limit()) * 40)
+      expect((await screen.readCodexScreenOnce(SID))?.title).toBe('work')
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  })
+})
