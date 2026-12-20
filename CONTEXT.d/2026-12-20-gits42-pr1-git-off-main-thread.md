@@ -15,7 +15,9 @@ move for that long. ADR-058 had said a timer never waits for a drive; it had lef
 - `src/main/git-on-file-thread.ts` is the main side (`runGitOnFileThread`): it never rejects and never starts git.
   A thread that refuses (64 waiting, the quit, cannot start), fails or does not answer in time is an answer the
   caller reads as "git said nothing". The same question (program, folder, arguments, limits, environment) asked while
-  it is out joins it.
+  it is out joins it. The Local Git section's look of five runs is joined whole, one look per working folder
+  (`src/main/github/session/local-git-look.ts`, used by the handler): a poll that comes while the look's status is
+  out sends no git, where the join of single runs alone let its first run queue behind that status.
 - `defaultGitRun` (the GitHub address, the Local Git state, a session's branch) and the resume picker's worktree
   list (`pickerCandidateDirs`) use it. `defaultGitRun` now has a limit of 30 s from the start (it had none); the
   picker keeps its 5 s, now for the whole wait, queue included. Every platform takes the same path.
@@ -33,5 +35,5 @@ redesign (beta.43), the number of polls (the Local Git section still asks five r
 are not changed here.
 
 **What a stalled git looks like now.** The window keeps answering. The Local Git section keeps its last state for as
-long as git does not answer, and asks again at its next poll; a run still out joins the next look. An address or a
+long as git does not answer, and asks again at its next poll; a look still out is joined by the next poll. An address or a
 branch asked for while git does not answer is none or the old one, as for a git that says no.

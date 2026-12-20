@@ -29,9 +29,10 @@
 // had, no picker candidates). A start made here would be the freeze this file exists to remove.
 //
 // A question asked again while the first is out JOINS the first: the same working folder, program, arguments,
-// environment and limits start no second git (the Local Git section asks the same five questions every 15 s, and
-// a look that is still out when the next poll comes must not be queued behind itself). The join is released at
-// the answer, whatever it is, and each caller gets a copy of it.
+// environment and limits start no second git. This is the join of ONE run, released at the answer, whatever it
+// is, with a copy of it for each caller. The Local Git section's look of five runs every 15 s is joined WHOLE, one
+// look per working folder, in github/session/local-git-look.ts: the join of single runs alone holds only while a
+// look is in its first run, and the slow one is normally its third.
 import { isAbsolute, win32 } from 'node:path'
 import { defaultFileThreads, type FileAnswer, type FileThreads } from './file-thread'
 

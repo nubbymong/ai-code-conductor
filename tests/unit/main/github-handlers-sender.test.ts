@@ -325,6 +325,20 @@ describe('the Local Git read: what the section is told when git said nothing (GI
     } finally { h.localGit = null }
   })
 
+  it('a poll that comes while a look at the same folder is out joins it: one look is made, and both polls are answered with its state', async () => {
+    let release: (v: unknown) => void = () => {}
+    h.localGit = () => new Promise((resolve) => { release = resolve })
+    const before = h.calls.filter((c) => c === 'readLocalGitState').length
+    try {
+      const first = asApp()
+      const second = asApp() // the next poll, with the first look still out
+      release({ branch: 'main' })
+      expect(await first).toEqual({ ok: true, state: { branch: 'main' } })
+      expect(await second).toEqual({ ok: true, state: { branch: 'main' } })
+      expect(h.calls.filter((c) => c === 'readLocalGitState').length - before).toBe(1)
+    } finally { h.localGit = null }
+  })
+
   it('any other failure is not swallowed here: it is the handler\'s own failure, as before', async () => {
     h.localGit = () => Promise.reject(new Error('something else'))
     try {

@@ -173,8 +173,9 @@ takes the same path. When the thread refuses (64 waiting, the quit, a thread tha
 answer, the caller is told "git said nothing" (`GitNotAnswered`, or no list for the picker) and git is NOT started
 on the main thread instead: that is the call this decision removes, for a program as for a file. Each caller keeps
 the answer it had for git saying nothing: no address, the branch it had, the Local Git section's last state, no
-picker candidates. The same question asked while it is out joins it, so a look that is still out at the next
-15 s poll is not queued behind itself. `tests/unit/architecture/git-off-main-thread.test.ts` fails when a file
+picker candidates. The same question asked while it is out joins it, and the Local Git section's look of five
+runs is joined whole, one look per working folder (`github/session/local-git-look.ts`), so a look that is still out
+at the next 15 s poll is not queued behind itself. `tests/unit/architecture/git-off-main-thread.test.ts` fails when a file
 under `src/main` starts git.
 
 **What it does not cover.** The one start of git left on the main thread is a review's diff (`review-diff.ts`): the

@@ -166,6 +166,9 @@ describe('a git that is held for 3 s: the main loop goes on, and a read and a pr
 const gitOk = (out: string): FileAnswer => ({ kind: 'git', code: 0, bytes: Buffer.from(out), text: '', error: null })
 
 describe('the Local Git look: five gits a look, and a look that is still out when the next poll comes is joined WHOLE, not queued behind itself', () => {
+  // The join is per working folder and module wide: a look a test leaves out is given up here, so none reaches the next test.
+  afterEach(async () => { await vi.advanceTimersByTimeAsync(GIT_QUEUE_WAIT_MS + GIT_RUN_LIMIT_MS + GIT_ANSWER_MARGIN_MS + 1) })
+
   it('a look that is still out when the next poll (15 s later) comes sends no second set of five, and a look that git did not answer is told as git saying nothing', async () => {
     vi.useFakeTimers()
     const { threads, git } = appThreads()
