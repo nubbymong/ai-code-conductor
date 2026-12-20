@@ -403,3 +403,34 @@ describe('a program that ends: as on this computer while the tab is linked, Ende
     forgetRemoteHelperTab(id)
   }, 30_000)
 })
+
+describe('a holder that is ending as a linked kept tab attaches it again: the session is over, so the tab stands Ended and the press starts nothing', () => {
+  it('the holder answers the attach not-found (it is ending) while it is still listed: Ended, with Restart; the press answers ended; nothing is held or launched', async () => {
+    const id = 'stays-holder-ending'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    let exit: unknown = null
+    let shown = ''
+    pty.onExit((e: unknown) => { exit = e })
+    await shows(pty, holder)
+    pty.onData((d: string) => { shown += d })
+    const holdsBefore = holds()
+    // Its holder is ending (its away clock ran out just as the attach came) and the machine still lists it.
+    holder.endingNow = true
+    holder.dropAll()
+    await until('it exited', () => exit !== null, 15_000)
+    // The session is over there: the tab stands as Ended (the window's Restart is live), and says so in its own words.
+    expect(remoteReachView().ended).toContain(id)
+    expect(remoteReachView().waiting).not.toContain(id)
+    expect(shown).toContain('is over')
+    // The press answers ended, and no CLI is started while the holder is still listed.
+    expect(pressRemoteTab(id)).toBe('ended')
+    expect(holds()).toBe(holdsBefore)
+    expect(launches(holder)).toBe(1)
+    expect(holder.ended).toBe(false)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  }, 30_000)
+})
