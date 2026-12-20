@@ -25,7 +25,12 @@ there, or attaches a tab to something it was not).
    entry for each machine and one timer for the whole app. A tab whose link dropped does not retry; it registers a
    waiter with its own attempt and waits. The first try is the first dropped tab's own attach. After it the
    owner looks at the machine (the helper's list mode, one ssh) and, when the machine answers, attaches each
-   waiter by that waiter's own attempt, one at a time, the tab in front first.
+   waiter by that waiter's own attempt, one at a time, the tab in front first. This is the rule of the owner, held
+   in one place for each half: for a machine at most one look and one attach are open at a time, whatever asked for them
+   (a first attach and a round for the tabs of a look are one run, which is not let go of while its attach is open, so a
+   tab that leaves, a Restart or a removed machine end their wait at once and the next tab is attached after that
+   attach, not beside it); and a tab that waits always has a try open, a look owed or a time on the clock, or its wait is
+   over (`rearm` owes a look at once to one that has none).
 2. **The schedule counts from the end of each try:** seven quick tries after 1, 2, 4, 8, 16, 32 and 32
    seconds, then 15 tries a minute apart, then every 5 minutes while anything waits. A machine whose connection
    ended for a reason ssh did not name (`lost`) has its 5 minutes grow to 15. Every kind of try has a
@@ -40,9 +45,10 @@ there, or attaches a tab to something it was not).
    by a look that began after the tab began waiting and after its last launch or attach; an older look looks again.
 4. **A machine that answered and said no is not tried again by itself.** A refused sign-in, a changed host key,
    and a setting of ssh on this computer are final: the machine is marked Needs Check and its waiters end. A
-   helper that did not run three times in a row are the same. An attach that fails on one tab's own account is
-   that tab's alone: a kept tab ends at its third failure, a tab that is not kept at its 95 seconds, and the machine
-   is never marked for it. Only a press (opening a tab there, Retry) or a passed Check lets it be tried again.
+   helper that did not run three times in a row are the same; a link that came up (a tab's start) lets a machine go
+   as a passed Check does. An attach that fails on one tab's own account is
+   that tab's alone: a kept tab ends at its third failure in a row while the machine answers, a tab that is not kept at
+   its 95 seconds, and the machine is never marked for it. Only a press (opening a tab there, Retry) or a passed Check lets it be tried again.
 5. **A tab that is not kept does what it did.** A plain or partner terminal, a container tab and its step, a tab
    under tmux and a machine whose logind ends the user's processes keep their 95 seconds and their words, count
    their own failed tries, and are never settled by the machine's list. They join their host machine's
@@ -52,7 +58,9 @@ there, or attaches a tab to something it was not).
    the update notice's question take the look in flight, or an answer less than 10 seconds old, so an
    asker never adds an ssh while the owner's is out (a look made beside a round of attaches answers its asker and
    settles nobody, so the attaches stay one at a time). An End, a Check and a tab's first attach let go of the kept
-   answer. A look that listed tells the machine's record that only failed to reach it that it answered.
+   answer. A look that listed tells the machine's record that only failed to reach it that it answered. An asker is
+   answered by the look it joined whatever became of it (one cut as the PC sleeps reads "not reached"), and null means
+   only that the machine is not known: no asker makes an ssh of its own while an owner exists.
 
 ## Consequences
 
@@ -69,9 +77,11 @@ there, or attaches a tab to something it was not).
   that can only attach), and the architecture test then holds both ends.
 - The owner's own time never goes back (a clock set back counts as no time passed), a suspend makes no new try and the
   resume looks at once, and a tab's link that comes up tells the owner (`linked`): these keep the count above true.
-- The line a kept tab leaves when it is let go of names every end it can have (another tab, a refused sign-in, a host
-  key, this computer's ssh settings, a helper that did not run).
+- The line a kept tab leaves when it is let go of names every end it can have but one (another tab, a refused sign-in, a
+  host key, this computer's ssh settings, a helper that did not run); a machine removed while the tab waited has a line of
+  its own that says that and gives no advice.
 - A look that is final for one tab (its session is gone) ends only that tab. A late answer settles nobody: every
-  entry has a generation, a flight that was left is marked dead, and a removed machine drops its entry.
+  wait that is over settles nobody (an attach that returns after it is closed), a look that was left is marked dead, and a
+  removed machine drops its entry once its open attach has ended.
 - What this does not do: it does not say anything on screen beyond what a tab said before, it does not touch
   the machines' cards, and it does not make a start wait. Those are the later parts of the lane.
