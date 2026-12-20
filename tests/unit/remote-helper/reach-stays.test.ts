@@ -14,7 +14,7 @@ import * as path from 'path'
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { forgetRemoteHelperTab, pressRemoteTab, remoteHelperPty, remoteReachView, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { forgetRemoteHelperTab, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperPty, remoteReachView, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
@@ -224,6 +224,84 @@ describe('a kept tab whose machine stopped the tries: it stays, with no tries, a
     pty.kill()
     forgetRemoteHelperTab(id)
   })
+})
+
+describe('a kept tab whose own attach fails three times in a row while its machine lists its session: it stays, for that tab alone', () => {
+  /** The bridge reaches the machine and exits 1 before its holder says hello: a failure on the tab's own account, not the machine's. */
+  const bridgeFails = (): void => { ssh.host!.bridge = () => null; ssh.host!.bridgeExit = 1 }
+  /** That tab alone needs a Check: it still waits, and its machine is not marked. */
+  const parked = (id: string): boolean => (remoteReachView().check ?? []).includes(id)
+
+  it('an attached tab: no exit, still waiting, Needs Check for that tab only and nothing tried by itself; the press answers started, and the SAME holder is attached once it can be, with no hold and no launch', async () => {
+    const id = 'stays-own-attached'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    let exit: unknown = null
+    pty.onExit((e: unknown) => { exit = e })
+    await shows(pty, holder)
+    const holdsBefore = holds()
+    bridgeFails()
+    holder.dropAll()
+    await until('it stops trying, or ends', () => exit !== null || parked(id), 20_000)
+    expect(exit).toBeNull()
+    expect(remoteReachView().waiting).toContain(id)
+    expect(remoteReachView().check).toEqual([id])
+    expect(needsCheck()).toBe(false)
+    // Nothing is tried for it by itself.
+    const bridges = ssh.calls.filter((c) => c.script === 'bridge').length
+    await pause(2500)
+    expect(ssh.calls.filter((c) => c.script === 'bridge').length).toBe(bridges)
+    expect(exit).toBeNull()
+    // The press goes on through the owner: never a Restart, nothing held or launched.
+    expect(pressRemoteTab(id)).toBe('started')
+    host([holder])
+    await pressWait(() => holder.attached !== null, id)
+    expect(exit).toBeNull()
+    expect(parked(id)).toBe(false)
+    expect(launches(holder)).toBe(1)
+    expect(holds()).toBe(holdsBefore)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  }, 40_000)
+
+  it('a start that waited, whose machine is back and lists its session: the same, and its first attach is never a Restart', async () => {
+    const id = 'stays-own-start'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    // The tab ran there and was let go of (the app was closed): its session stays, kept.
+    const first = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    await shows(first, holder)
+    first.kill()
+    forgetRemoteHelperTab(id)
+    await pause(100)
+    const holdsBefore = holds()
+    // Opened again with its machine silent: its first start waits.
+    noteRestoredRemoteTabs([{ id }])
+    silent()
+    const pty = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    let exit: unknown = null
+    pty.onExit((e: unknown) => { exit = e })
+    await until('it waits', () => remoteReachView().waiting.includes(id))
+    // The machine is back and lists the session; the tab's attach fails on its own account.
+    host([holder])
+    bridgeFails()
+    await until('it stops trying, or ends', () => exit !== null || parked(id), 20_000).catch(() => { /* the asserts say what it did */ })
+    expect(exit).toBeNull()
+    expect(remoteReachView().waiting).toContain(id)
+    expect(remoteReachView().check).toEqual([id])
+    expect(needsCheck()).toBe(false)
+    expect(pressRemoteTab(id)).toBe('started')
+    host([holder])
+    await pressWait(() => holder.attached !== null, id)
+    expect(exit).toBeNull()
+    expect(launches(holder)).toBe(1)
+    expect(holds()).toBe(holdsBefore)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  }, 40_000)
 })
 
 /** The machine's answer is waited for by the owner's own tries (a real clock here): the quick tries, then each minute. */
