@@ -21,7 +21,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 import { createFileThreads, MAX_WAITING_JOBS, type FileAnswer, type FileJob, type WorkerLike } from '../../../src/main/file-thread'
 import { defaultGitRun } from '../../../src/main/github/session/repo-detector'
-import { readLocalGitState } from '../../../src/main/github/session/local-git-reader'
+import { lookAtLocalGit } from '../../../src/main/github/session/local-git-look'
 import { isGitNotAnswered } from '../../../src/main/github/session/git-not-answered'
 import { GIT_QUEUE_WAIT_MS, GIT_RUN_LIMIT_MS, GIT_ANSWER_MARGIN_MS } from '../../../src/main/git-on-file-thread'
 
@@ -163,22 +163,107 @@ describe('a git that is held for 3 s: the main loop goes on, and a read and a pr
   })
 })
 
-describe('the Local Git look: five gits a look, the same look asked again while the first is out joins it', () => {
+const gitOk = (out: string): FileAnswer => ({ kind: 'git', code: 0, bytes: Buffer.from(out), text: '', error: null })
+
+describe('the Local Git look: five gits a look, and a look that is still out when the next poll comes is joined WHOLE, not queued behind itself', () => {
   it('a look that is still out when the next poll (15 s later) comes sends no second set of five, and a look that git did not answer is told as git saying nothing', async () => {
     vi.useFakeTimers()
     const { threads, git } = appThreads()
-    const look = () => readLocalGitState('F:/repo', run(threads)).then((v) => v, (e: unknown) => e)
+    const look = () => lookAtLocalGit('F:/repo', run(threads)).then((v) => v, (e: unknown) => e)
     const first = look()
     await vi.advanceTimersByTimeAsync(15_000) // the next poll
     const second = look()
     await vi.advanceTimersByTimeAsync(0)
-    expect(git()!.posted).toHaveLength(1) // one git for both looks: the second joined the first's rev-parse
+    expect(git()!.posted).toHaveLength(1) // one git for both looks
     // Past the first look's wait for its first git, both are told git said nothing: the section keeps what it had.
     await vi.advanceTimersByTimeAsync(GIT_QUEUE_WAIT_MS + GIT_RUN_LIMIT_MS + GIT_ANSWER_MARGIN_MS)
     expect(isGitNotAnswered(await first)).toBe(true)
     expect(isGitNotAnswered(await second)).toBe(true)
     expect(git()!.posted).toHaveLength(1) // not two looks of five
     expect(h.started).toEqual([])
+    threads.shutdown()
+  })
+
+  // The slow git of a look is normally its third (status), when the first two are answered and released: a poll's
+  // look that sent its own first git would queue behind the status, and the two looks would interleave on the lane.
+  it('the status held, the next poll comes: it sends no git at all (not a new rev-parse behind the status), and both polls get the one look\'s answer', async () => {
+    vi.useFakeTimers()
+    const { threads, git } = appThreads()
+    const look = () => lookAtLocalGit('F:/repo', run(threads)).then((v) => v, (e: unknown) => e)
+    const first = look()
+    await vi.advanceTimersByTimeAsync(0)
+    git()!.answer(0, gitOk('main\n')) // rev-parse
+    await vi.advanceTimersByTimeAsync(0)
+    git()!.answer(1, gitOk('2\t1\n')) // rev-list
+    await vi.advanceTimersByTimeAsync(0)
+    expect(git()!.posted.map((p) => (p.job as { args: string[] }).args.at(-1))).toEqual(['HEAD', 'HEAD...@{upstream}', '--porcelain']) // the status is out, and held
+    await vi.advanceTimersByTimeAsync(15_000) // the next poll
+    const second = look()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(git()!.posted).toHaveLength(3) // no new job on the lane
+    git()!.answer(2, gitOk(' M a.ts\n'))
+    await vi.advanceTimersByTimeAsync(0)
+    git()!.answer(3, gitOk('stash@{0}: one\n')) // stash
+    await vi.advanceTimersByTimeAsync(0)
+    git()!.answer(4, gitOk('abc1234abc|a subject|1700000000\n')) // log
+    await vi.advanceTimersByTimeAsync(0)
+    const [a, b] = await Promise.all([first, second])
+    expect(a).toMatchObject({ branch: 'main', ahead: 2, behind: 1, unstaged: ['a.ts'], stashCount: 1 })
+    expect(b).toEqual(a)
+    expect(git()!.posted).toHaveLength(5) // one look of five, not two
+    expect(h.started).toEqual([])
+    threads.shutdown()
+  })
+
+  it('a look is released when it ends, however it ends: the next poll after it sends a new look', async () => {
+    vi.useFakeTimers()
+    const { threads, git } = appThreads()
+    const look = () => lookAtLocalGit('F:/repo', run(threads)).then((v) => v, (e: unknown) => e)
+    const first = look()
+    await vi.advanceTimersByTimeAsync(0)
+    git()!.answer(0, gitOk('main\n'))
+    await vi.advanceTimersByTimeAsync(0)
+    git()!.answer(1, gitOk('0\t0\n'))
+    await vi.advanceTimersByTimeAsync(0)
+    const second = look() // joins, with the status out
+    // The status never ends: the look is given up (git said nothing) for both polls.
+    await vi.advanceTimersByTimeAsync(GIT_QUEUE_WAIT_MS + GIT_RUN_LIMIT_MS + GIT_ANSWER_MARGIN_MS)
+    expect(isGitNotAnswered(await first)).toBe(true)
+    expect(isGitNotAnswered(await second)).toBe(true) // the failure of the look, told to each
+    const before = git()!.posted.length
+    void look()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(git()!.posted.length).toBe(before + 1) // a new look: its rev-parse goes out
+    expect(h.started).toEqual([])
+    threads.shutdown()
+  })
+
+  it('each poll gets its own copy of the state: what one does with it changes nothing for the other', async () => {
+    vi.useFakeTimers()
+    const { threads, git } = appThreads()
+    const look = () => lookAtLocalGit('F:/repo', run(threads))
+    const first = look()
+    const second = look()
+    await vi.advanceTimersByTimeAsync(0)
+    for (let n = 0; n < 5; n++) {
+      git()!.answer(n, gitOk(['main\n', '0\t0\n', ' M a.ts\n', '', ''][n]))
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    const [a, b] = await Promise.all([first, second])
+    expect(a).not.toBe(b)
+    a.unstaged.push('changed-by-one-caller')
+    expect(b.unstaged).toEqual(['a.ts'])
+    threads.shutdown()
+  })
+
+  it('another working folder is another look: it is not joined', async () => {
+    vi.useFakeTimers()
+    const { threads, lanes } = appThreads()
+    void lookAtLocalGit('F:/one', run(threads)).catch(() => {})
+    void lookAtLocalGit('C:/two', run(threads)).catch(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    expect(lanes.find((l) => l.drive === 'git:F:')!.posted).toHaveLength(1)
+    expect(lanes.find((l) => l.drive === 'git:C:')!.posted).toHaveLength(1)
     threads.shutdown()
   })
 })
