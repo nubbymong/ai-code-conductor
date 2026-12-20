@@ -41,12 +41,15 @@ dialog had two buttons, Keep this session's account and Launch, that both starte
   it (`settleOwnStart` and `markNeverStarted`), the tab saying Not started: not now. The conversation it will resume
   (`resumeUuid`, `resumeCwd`), the saved account and the place are not touched. A view torn down while the dialog was
   open, or no view at all when the answer comes, ends in the same state; a remounted view does not ask twice.
-- A plain Restart (and the Start of a not-started tab) takes the mark off and asks the account again; a Restart that
+- A plain Restart (and the Start of a not-started tab) takes the mark off and asks the account again, and a second
+  Restart before the view it mounts has reached its decision still asks (the store holds the wait, `askAgainIds`,
+  until the view reads `consumePredetermined`); a Restart that
   names the account (Switch account) has chosen it and does not ask; a Recover carries on with the account it has.
 - The dialog for a reopened session has Not now and Launch whatever the state of its account (its own, removed,
   switched off, none saved). Escape is Not now from any control, except while the account menu is open (the menu closes
   first), and a held key answers one session, not the ones waiting behind it. With several sessions resuming, Not now on
-  one goes on to the next one's dialog. A new session's dialog is as it was.
+  one goes on to the next one's dialog; a key held down answers one dialog (Escape on the dialog, Enter on the account
+  control). A new session's dialog is as it was.
 - A cancel of a restored session (nothing in the dialog sends one) is answered Not now by the store, so cancelled means
   only a new tab's Cancel and a restored session is never closed or started by it.
 - The tab is saved with its conversation, account and place and with no not-now field, so the next start of the app
