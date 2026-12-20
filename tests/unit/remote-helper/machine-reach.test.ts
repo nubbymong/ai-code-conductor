@@ -30,12 +30,15 @@
  *     It said the matching sentence of the program's words (refused, timed
  *     out, name not known), and read as refused; a program saying Permission
  *     denied (nc refused a connect, sh not allowed to run it) read as a
- *     refused sign-in and as FINAL, so no try followed (not measured). Two
- *     things are still read from ssh's own lines, as anywhere: a program that
- *     is ssh itself (a jump host, ssh -W) says its own connect and name
- *     lines, and a refused sign-in in ssh's own form ('user@host: Permission
- *     denied (methods).', or older ssh's without the user and host) stays the
- *     sign-in and final, a jump host's included;
+ *     refused sign-in and as FINAL, so no try followed (not measured). What ssh
+ *     ITSELF prints there is still read first, as anywhere: its own
+ *     configuration lines (this-pc) and its host key lines (host-key), both
+ *     final; its connect, name and banner time-out lines (a program that is ssh
+ *     itself, a jump host or ssh -W, says them: refused, silent, name), none
+ *     final; and a refused sign-in in ssh's own form ('user@host: Permission
+ *     denied (methods).', the user name as it is, a space in it included, or
+ *     older ssh's without the user and host), the sign-in and final, a jump
+ *     host's included;
  *   - any other text that names a time-out, a refusal, no route, a network
  *     that is unreachable or a name not known, and is not on ssh's own
  *     connect line, name line or banner time-out line, says the generic
@@ -52,7 +55,9 @@
  *
  * Mutants this must catch: a sign-in read from the connect line's Permission
  * denied; a sign-in read from a proxy program's own Permission denied; a
- * jump host's refused sign-in read as lost; a refusal read from a jump's
+ * jump host's refused sign-in read as lost (a user name with a space too); a
+ * jump host's host key failure read as lost; the no-peer line read before a
+ * banner time-out line; a refusal read from a jump's
  * closed banner; a silence read from an unknown reason (a localized Windows
  * one); a state final that is not; a refused sign-in read as anything but
  * final; a state said for an ssh that did not fail.
@@ -285,6 +290,29 @@ describe('a connection through the user\'s own ProxyCommand', () => {
     expect(reachOf(end(proxied('ssh: Could not resolve hostname jump.lan: Name or service not known')))).toBe('name')
     // Its connect line that says Permission denied is this computer's firewall, not a sign-in, here as anywhere.
     expect(reachOf(end(proxied('ssh: connect to host jump.lan port 22: Permission denied')))).toBe('silent')
+  })
+
+  it('what ssh itself prints is read first, with the closed connection after it: a host key that is not the known one and a bad configuration line are final, a banner time-out is silent and not final', () => {
+    const closing = 'Connection closed by UNKNOWN port 65535\r\n'
+    for (const own of ['Host key verification failed.', '@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\r\nHost key verification failed.']) {
+      for (const stderr of [`${own}\r\n${closing}`, proxied(own)]) {
+        expect(reachOf(end(stderr)), stderr).toBe('host-key')
+        expect(isFinalSshFailure(end(stderr)), stderr).toBe(true)
+      }
+    }
+    const config = '/home/u/.ssh/config line 3: Bad configuration option: foo\r\n/home/u/.ssh/config: terminating, 1 bad configuration options'
+    for (const stderr of [`${config}\r\n${closing}`, proxied(config)]) {
+      expect(reachOf(end(stderr)), stderr).toBe('this-pc')
+      expect(isFinalSshFailure(end(stderr)), stderr).toBe(true)
+    }
+    // Each of the banner time-out lines alone, and both, as on the runners.
+    for (const own of ['Connection timed out during banner exchange', 'Connection to jump.lan port 22 timed out', 'Connection timed out during banner exchange\r\nConnection to jump.lan port 22 timed out']) {
+      for (const stderr of [`${own}\r\n${closing}`, proxied(own)]) {
+        expect(reachOf(end(stderr)), stderr).toBe('silent')
+        expect(sshFailure(end(stderr)), stderr).toBe(DID_NOT_ANSWER)
+        expect(isFinalSshFailure(end(stderr)), stderr).toBe(false)
+      }
+    }
   })
 
   it('a connection closed or reset with no peer address (port 65535) is lost with or without the key exchange line; one with an address, or Windows\' banner line with its reason, is as measured', () => {
