@@ -16,6 +16,9 @@ import { worstService, type Reading } from '../lib/services-reading'
  *  - `machines`: the machine parts that are news now (a link lost while a session is open on the machine), as the fold
  *    reads them: only what it needs, so a change of a session's own state renders nothing here.
  *  - `sentinel`: the same for the Sentinel part.
+ *  - `weekDrawn` (2.1.3-beta.42, #827): the causes of the rows This week draws right now, told by the Services panel: its
+ *    rows while it is open in Advanced, none otherwise (shut, still fading out, gone, or in Simple, where This week is not
+ *    on show). A raised cause is SEEN when its row is among them; opening Services in Simple sees nothing.
  */
 
 /** The Services part, as it reads now: its reading, whether it says Slow, and why (what a press asks Services for). */
@@ -53,6 +56,7 @@ interface TitleStatusState {
   services: ServicesNow
   machines: readonly MachineNews[]
   sentinel: SentinelNow
+  weekDrawn: readonly string[]
 }
 
 export const useTitleStatusStore = create<TitleStatusState>(() => ({
@@ -62,12 +66,21 @@ export const useTitleStatusStore = create<TitleStatusState>(() => ({
   services: SERVICES_UNREAD,
   machines: [],
   sentinel: SENTINEL_UNREAD,
+  weekDrawn: [],
 }))
+
+/** The Services panel tells which rows of This week it draws (none: it draws none). Written only when they change, so a
+ *  push that draws the same rows renders nothing. */
+export function setWeekDrawn(causes: readonly string[]): void {
+  const was = useTitleStatusStore.getState().weekDrawn
+  if (was.length === causes.length && was.every((c, i) => c === causes[i])) return
+  useTitleStatusStore.setState({ weekDrawn: [...causes] })
+}
 
 /** The store as it is before a bar has read anything: the feed leaves it so when the bar goes (a bar that
  *  comes back never starts from the last one's reading), and tests start from it. */
 export function resetTitleStatus(): void {
   useTitleStatusStore.setState({
-    snap: null, clock: Date.now(), wrongLong: false, services: SERVICES_UNREAD, machines: [], sentinel: SENTINEL_UNREAD,
+    snap: null, clock: Date.now(), wrongLong: false, services: SERVICES_UNREAD, machines: [], sentinel: SENTINEL_UNREAD, weekDrawn: [],
   })
 }

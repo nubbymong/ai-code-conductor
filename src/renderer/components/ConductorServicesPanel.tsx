@@ -25,6 +25,7 @@ import { sessionMachine } from '../utils/hostAccounts'
 import { partnerPtyIdOf } from '../../shared/multi-spawn-rule'
 import { hasSpawned } from '../ptyTracker'
 import { takeFreezesFocus, takeWeekFocus } from '../lib/week-raise'
+import { setWeekDrawn } from '../stores/titleStatusStore'
 
 // The Services overlay, under the title bar's Conductor pill.
 //
@@ -279,6 +280,13 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     el.scrollIntoView?.({ block: 'nearest' })
     setFocusAt(null)
   }, [focusAt, focusShown, view])
+
+  // 2.1.3-beta.42 (#827): a raised cause is SEEN when its row of This week is drawn while this is open, so the title bar's store is
+  // told which rows are on show: this snapshot's rows while open in Advanced (the column is mounted in Simple too, but hidden there),
+  // none otherwise, and none once this is gone.
+  const weekCauses = useMemo(() => (open && view === 'advanced' ? (snap?.week ?? []).map((w) => w.cause) : []), [open, view, snap])
+  useEffect(() => { setWeekDrawn(weekCauses) }, [weekCauses])
+  useEffect(() => () => setWeekDrawn([]), [])
 
   const services = useMemo(() => (snap?.services ?? []).filter((s) => s.id !== SERVICE_ID.helper), [snap])
   const cards = useMemo(() => {
