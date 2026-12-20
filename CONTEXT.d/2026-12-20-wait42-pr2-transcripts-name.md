@@ -15,6 +15,13 @@ nothing compares (the page draws a row's own text). The hover path reads General
 Transcripts". The consent prompt pointed at "Settings, Security", where the switch has not been since beta.40; it now
 points at General, Transcripts.
 
+The Services overlay draws the transcripts service's event log as written, so its lines read "transcripts worker forked,
+ready, exited, stable", "indexing degraded (runs will not be recorded)", and its query errors "transcripts worker not
+available" and "transcripts query timed out"; the class, the service id and the line codes keep their names. PR 4 of this
+lane edits `log-supervisor.ts` next and meets these lines. The training screenshot tool clicks the page by its new name
+(`scripts/capture-training-screenshots.ts`, with a test that reads it against the rail), and keeps the shot's file name
+`step-logs.jpg`.
+
 **What keeps the word log, on purpose.** The app's own log (Open logs, Show log, Event log, Debug Logging, Verbose
 Logging, app.log), GitHub workflow logs, an assistant's own log files, a user's own log file in a shell, and the folder
 names in the user guide. Past changelog entries and the dated What's New lines are history and are not touched.
@@ -35,8 +42,8 @@ gives it; it is one element of the feature map, in a new Settings layer that hol
 Indexing) holds no old word.
 
 **The guard.** `tests/unit/architecture/transcripts-word.test.ts` reads the JSX text and the strings and templates that
-are sentences (a space in them, or a capital letter first) in `src/renderer` and `src/shared`, and, of `src/main`, three files only (the hook's line, the export
-folder's name and the not-indexed divider), and README.md, PRIVACY.md and
+are sentences (a space in them, or a capital letter first) in `src/renderer` and `src/shared`, and, of `src/main`, four files only (the hook's line, the export
+folder's name, the not-indexed divider and the transcripts service's event log lines and query errors, which the Services overlay draws as written), and README.md, PRIVACY.md and
 docs/USER_GUIDE.md line by line, and fails on Logs, Log or Logging of conversations. What it does not read: a single
 lower-case word in a string (an id), a class, a selector, a console line, a line that starts with its own [tag], and any
 other text the main process writes for a screen. The app's own log is told apart by a fixed list of its phrases;
@@ -44,7 +51,9 @@ everything else is an ALLOWED entry with its reason, and an entry excuses only t
 Open logs and Show log are entries of the files that own them (the menu words and the three guides that describe those
 menus), not a pattern for every file. Entries: 52, and 52 at most, so a new one is a visible change. An entry that
 matches nothing any more fails, so the list only shrinks. The first red run, before any text moved, found 174 places
-that were not the app's own log. The test also pins every id above that must not change.
+that were not the app's own log. The same test pins the view, tool, pane, service, section and places ids, the settings keys, the channels and the
+preload object that must not change; the card id is pinned in `transcripts-compat.test.ts`, and test ids, data-ux-id
+values and file and component names are pinned by no test.
 
 **README pictures that still show the old word.** The README shows one picture, `docs/screenshots/shot-command-dialog.png`,
 and it carries no old word. Two pictures that do show it are in the repo and are not linked from the README, the user
@@ -71,8 +80,10 @@ tabs it had.
 tests are now found by what imports a changed file or names the old words, not by the plan's list.
 
 **ADR-009.** Touches none of the ADR-009 paths (no IPC channel, preload, MCP server, PTY argument, credential code,
-updater, `webPreferences` or runtime dependency). Display strings and tests only; the one main-process change is the
-text of the hook feed's line and the export folder's name. No adversarial pass is owed. The live SSH matrix is not owed.
+updater, `webPreferences` or runtime dependency). Display strings and tests only. The main-process changes are text and nothing
+else: the hook feed's line, the export folder's name, the not-indexed divider's words for rows stored from now on
+(`src/main/logging/transcripts-worker.ts`), and the transcripts service's event log lines and query errors
+(`src/main/logging/log-supervisor.ts`). No adversarial pass is owed. The live SSH matrix is not owed.
 
 **Still to come in this lane.** PR 3 (the waiting part, its animation and its places) and PR 4 (the process that does not
 answer, its Restart and the list's build count) are not started here, nor are PR 5 to PR 8.
