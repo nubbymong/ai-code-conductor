@@ -595,7 +595,11 @@ function readSshEnd(r: SshEnd): SshReading | null {
  * that came back while it waited for the banner as "banner exchange: Connection to UNKNOWN port -1: <reason>" (run 50554616464, a port nothing listens on).
  */
 const CONNECT_LINE = /^(?:[A-Za-z_]+: )*(?:connect to host \S+ port \d+|banner exchange: Connection to \S+ port -?\d+): (.*)$/gm
-/** The reasons of a connect line that mean nothing answered: no reply in time, no route, a network that is not there, or this computer's own firewall or a forbidden route turning the packet away. */
+/**
+ * The reasons of a connect line that mean nothing answered: no reply in time,
+ * no route, a network that is not there, or this computer's own firewall or a
+ * forbidden route turning the packet away.
+ */
 const NOTHING_ANSWERED = /timed out|No route to host|Network is unreachable|Permission denied/i
 const NAME_LINE = /^(?:[A-Za-z_]+: )*Could not resolve hostname /m
 /** A jump host's own forwarding failing: the jump was reached, the machine behind it was not. */
@@ -615,7 +619,9 @@ const CUT_SHORT_LINE = /^(?:(?:[A-Za-z_]+: )*(?:kex_exchange_identification|ssh_
 function readSshStderr(stderr: string, signInNote?: string): SshReading {
   if (SSH_CONFIG_LINE.test(stderr)) return { state: 'this-pc', why: SSH_OWN_CONFIG }
   if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(stderr)) return { state: 'host-key', why: 'its host key is not the one known for it (or not known yet): connect to it once with a plain SSH tab, then try again' }
-  // A refused sign-in is read outside the connect lines: 'connect to host H port N: Permission denied' is this computer's own firewall or a forbidden route (nothing answered), not a sign-in.
+  // A refused sign-in is read outside the connect lines: 'connect to host H
+  // port N: Permission denied' is this computer's own firewall or a forbidden
+  // route (nothing answered), not a sign-in.
   const connects = [...stderr.matchAll(CONNECT_LINE)].map((m) => m[1])
   if (/Permission denied/i.test(stderr.replace(CONNECT_LINE, ''))) return { state: 'sign-in', why: signInNote ?? KEY_SIGN_IN_REFUSED }
   if (NAME_LINE.test(stderr)) return { state: 'name', why: 'its host name was not found' }
@@ -626,9 +632,11 @@ function readSshStderr(stderr: string, signInNote?: string): SshReading {
   if (connects.some((c) => NOTHING_ANSWERED.test(c))) return { state: 'silent', why: 'it did not answer' }
   if (BANNER_TIMEOUT_LINE.test(stderr)) return { state: 'silent', why: 'it did not answer' }
   if (NO_PEER_LINE.test(stderr)) return { state: 'lost', why: SSH_NOT_CONNECTED }
-  // ssh's own words that the connection was made and then cut short (Windows on Arm says a reset as "kex_exchange_identification: read: Unknown error" and a banner exchange line with the same reason) outrank a connect line whose reason this does not know.
+  // ssh's own words that the connection was made and then cut short outrank a
+  // connect line whose reason this does not know (Windows on Arm says a reset as
+  // "kex_exchange_identification: read: Unknown error" and a banner exchange
+  // line with the same reason).
   if (CUT_SHORT_LINE.test(stderr)) return { state: 'refused', why: SSH_NOT_CONNECTED }
-  if (connects.length > 0) return { state: 'lost', why: SSH_NOT_CONNECTED }
   return { state: 'lost', why: SSH_NOT_CONNECTED }
 }
 

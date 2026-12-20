@@ -35,7 +35,7 @@ import {
   KEY_SIGN_IN_REFUSED, SSH_NOT_CONNECTED, SSH_NOT_STARTED, SSH_OWN_CONFIG, isFinalSshFailure, openScriptStream, reachOf, sshFailure,
 } from '../../../src/main/remote-helper/ssh-exec'
 import { listKept } from '../../../src/main/remote-helper/kept'
-import { REACH_FINAL, REACH_STATES, REACH_WORDS, isFinalReach, isReachState, type ReachState } from '../../../src/shared/machine-reach'
+import { REACH_FINAL, REACH_STATES, REACH_WORDS, isFinalReach, type ReachState } from '../../../src/shared/machine-reach'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { FakeChild, FakeSsh } from './fake-ssh'
 
@@ -135,8 +135,6 @@ describe('the closed list', () => {
     // 'helper' is final only at the third in a row, which the one owner of the tries counts (PR 2): never at the first.
     expect(isFinalReach('helper')).toBe(false)
     expect(REACH_WORDS).toEqual({ name: 'Name not found', silent: 'No answer', refused: 'SSH refused', ping: 'Ping only', lost: null, 'sign-in': null, 'host-key': null, 'this-pc': null, helper: null })
-    expect(isReachState('silent')).toBe(true)
-    for (const x of ['', 'Silent', 'unreachable', null, undefined, 4]) expect(isReachState(x), String(x)).toBe(false)
   })
 })
 

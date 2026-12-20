@@ -65,8 +65,3 @@ export const REACH_WORDS: Readonly<Record<ReachState, string | null>> = {
   'this-pc': null,
   helper: null,
 }
-
-/** Whether `s` is one of the states (a value read from a store or a message is not trusted). */
-export function isReachState(s: unknown): s is ReachState {
-  return typeof s === 'string' && (REACH_STATES as readonly string[]).includes(s)
-}

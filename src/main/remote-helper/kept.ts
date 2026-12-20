@@ -52,7 +52,12 @@ export interface KeptDeps {
   log: (message: string) => void
 }
 
-/** One machine's sessions by list mode, or why they were not read. 2.1.3-beta.41 (lane REACH41, PR 1): a listing that failed in ssh itself also says how far it got (`how`, src/shared/machine-reach.ts); one the launcher or the helper failed on does not, the machine having been reached. */
+/**
+ * One machine's sessions by list mode, or why they were not read.
+ * 2.1.3-beta.41 (lane REACH41, PR 1): a listing that failed in ssh itself also
+ * says how far it got (`how`, src/shared/machine-reach.ts); one the launcher or
+ * the helper failed on does not, the machine having been reached.
+ */
 export type KeptListing = { ok: true; sessions: HolderRecord[] } | { ok: false; why: string; how?: ReachState }
 
 /** List mode on machine `m` (scripts.ts `list`, the same exec Remove and a

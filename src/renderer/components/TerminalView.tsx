@@ -2237,7 +2237,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             else if (note === OPENING_TEXT_NOT_SENT_NOTE) sayStartNote(sessionId, TOAST_WORDS.textRefused)
             return
           }
-          // 2.1.3-beta.41 (lane REACH41, PR 1): a route note for a reason that started nothing (not one of a tab that started, under tmux) is a refusal, for the tab's own header dot; a partner terminal's is not its tab's.
+          // 2.1.3-beta.41 (lane REACH41, PR 1): a route note for a reason that
+          // started nothing (not one of a tab that started, under tmux) is a
+          // refusal, for the tab's own header dot; a partner terminal's is not
+          // its tab's.
           const routed = routeNoteFrom(note)
           if (routed && !routeNoteOfStartedTab(routed.reason) && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, 'refused')
           if (!sayRouteNote(sessionId, note)) sayStartNote(sessionId, note)
