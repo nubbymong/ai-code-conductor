@@ -44,9 +44,10 @@ the other machine's localhost opened by a forward (the user forwards the port, a
 
 **Proof.** `tests/unit/shared/terminal-link.test.ts` 69 cases (the rule: http, https, any case, credentials, 18 schemes that
 open nothing, text that does not parse, very long; 22 spellings of this computer and 16 addresses that are not),
-`tests/unit/main/terminal-link-handlers.test.ts` 63 (main: the rule again, the other machine's localhost for 14 spellings by
+`tests/unit/main/terminal-link-handlers.test.ts` 69 (main: the rule again, the other machine's localhost for 14 spellings by
 the helper's record and by the saved type, partner terminals, extra arguments, a window that is not the app's, the shared
-door's source), `terminal-marked-links.test.ts` 180 (22 added: http both ways round, the refused callback),
+door's source, and the real wiring: registered with no deps it reads the helper's record and the saved file, and index.ts
+registers it), `terminal-marked-links.test.ts` 180 (22 added: http both ways round, the refused callback),
 `terminal-marked-links-f11.test.ts` 25 (the real xterm: an http marked target opens, a file or script target opens nothing,
 a change of scheme only opens nothing), `terminalview-marked-links.test.tsx` 7, `host-signin-tab-end.test.tsx` 38 (7 added:
 the toast for each answer, the partner's, the sign-in tab's http address), `macu42-release-copy.test.ts` 5. The cases were

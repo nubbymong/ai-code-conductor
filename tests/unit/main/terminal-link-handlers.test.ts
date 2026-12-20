@@ -14,14 +14,28 @@ import path from 'node:path'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 const handlers = new Map<string, (...a: any[]) => any>()
+// What main's two real records hold and what the system was asked to open, for the cases that register
+// the handler with no deps (the real wiring). Every other case hands its own deps in.
+const real = vi.hoisted(() => ({
+  helper: new Set<string>(),
+  state: null as { sessions: Array<{ id: string; sessionType: 'local' | 'ssh' }> } | null,
+  stateThrows: false,
+  opened: [] as string[],
+}))
 vi.mock('electron', () => ({
   ipcMain: { handle: (ch: string, fn: (...a: any[]) => any) => handlers.set(ch, fn) },
-  shell: { openExternal: vi.fn(async () => {}) },
+  shell: { openExternal: vi.fn(async (href: string) => { real.opened.push(href) }) },
 }))
 
-// The helper's record and the saved file are main's own and are handed in by each case.
-vi.mock('../../../src/main/remote-helper', () => ({ isRemoteHelperTab: () => false }))
-vi.mock('../../../src/main/session-state', () => ({ peekSessionState: () => null }))
+// The helper's record and the saved file are main's own: the cases that hand deps in never read them, and
+// the real-wiring cases below set them in `real`.
+vi.mock('../../../src/main/remote-helper', () => ({ isRemoteHelperTab: (id: string) => real.helper.has(id) }))
+vi.mock('../../../src/main/session-state', () => ({
+  peekSessionState: () => {
+    if (real.stateThrows) throw new Error('session-state.json did not parse')
+    return real.state
+  },
+}))
 
 import { IPC } from '../../../src/shared/ipc-channels'
 import { openTerminalLinkFor, registerTerminalLinkHandlers, type TerminalLinkDeps } from '../../../src/main/ipc/terminal-link-handlers'
@@ -242,6 +256,79 @@ describe('the channel: its own, and no flag a window can set', () => {
     registerTerminalLinkHandlers(() => null, w.deps)
     expect(await handlers.get(IPC.SHELL_OPEN_TERMINAL_LINK)!({ sender: {}, senderFrame: {} }, 'http://example.org/', LOCAL)).toEqual({ opened: false, why: 'refused' })
     expect(w.opened).toEqual([])
+  })
+})
+
+describe('the real wiring: registered with no deps, the channel reads main\'s own two records and opens through the system', () => {
+  beforeEach(() => {
+    handlers.clear()
+    real.helper.clear()
+    real.state = null
+    real.stateThrows = false
+    real.opened.length = 0
+  })
+  /** The app's own window and a call from its main frame, as in the channel cases above. */
+  function appCall() {
+    const mainFrame = {}
+    const webContents = { mainFrame }
+    registerTerminalLinkHandlers((() => ({ isDestroyed: () => false, webContents })) as never)
+    const handler = handlers.get(IPC.SHELL_OPEN_TERMINAL_LINK)!
+    return (url: unknown, sessionId: unknown) => handler({ sender: webContents, senderFrame: mainFrame }, url, sessionId)
+  }
+  const OWN = ['http://localhost:3000', 'http://127.0.0.1:5173/', 'http://[::1]:8080/', 'https://localhost:8443/']
+
+  it('a terminal the helper started on a machine: an address of this computer opens nothing and says other-machine', async () => {
+    real.helper.add(REMOTE)
+    const call = appCall()
+    for (const uri of OWN) expect(await call(uri, REMOTE), uri).toEqual({ opened: false, why: 'other-machine' })
+    expect(real.opened).toEqual([])
+  })
+
+  it('a session saved as one on a machine (not started yet): the same, from the saved file alone', async () => {
+    real.state = { sessions: [{ id: REMOTE, sessionType: 'ssh' }, { id: LOCAL, sessionType: 'local' }] }
+    const call = appCall()
+    for (const uri of OWN) expect(await call(uri, REMOTE), uri).toEqual({ opened: false, why: 'other-machine' })
+    expect(await call('http://localhost:3000', `${REMOTE}-partner`)).toEqual({ opened: false, why: 'other-machine' })
+    expect(real.opened).toEqual([])
+  })
+
+  it('a session on this computer opens through the system, as the parsed address, whatever the records say of others', async () => {
+    real.helper.add(REMOTE)
+    real.state = { sessions: [{ id: REMOTE, sessionType: 'ssh' }, { id: LOCAL, sessionType: 'local' }] }
+    const call = appCall()
+    expect(await call('http://localhost:3000', LOCAL)).toEqual({ opened: true })
+    expect(await call('http://localhost:3000', `${REMOTE}-partner-here`)).toEqual({ opened: true })
+    expect(await call('HTTPS://Example.ORG/a b', REMOTE)).toEqual({ opened: true })
+    expect(real.opened).toEqual(['http://localhost:3000/', 'http://localhost:3000/', 'https://example.org/a%20b'])
+  })
+
+  it('no saved file and no helper record: the session runs here and its address opens', async () => {
+    const call = appCall()
+    expect(await call('http://localhost:3000', 'a-new-session')).toEqual({ opened: true })
+    expect(real.opened).toEqual(['http://localhost:3000/'])
+  })
+
+  it('a saved file that cannot be read leaves an address of this computer shut; any other address still opens', async () => {
+    real.stateThrows = true
+    const call = appCall()
+    expect(await call('http://localhost:3000', REMOTE)).toEqual({ opened: false, why: 'refused' })
+    expect(real.opened).toEqual([])
+    expect(await call('http://example.org/', REMOTE)).toEqual({ opened: true })
+  })
+
+  it('main registers it at start, with no deps of its own (index.ts)', () => {
+    // The source with its comments removed, so a commented-out line fails.
+    const code = source('src', 'main', 'index.ts')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split(/\r?\n/)
+      .map((l) => l.replace(/(^|[^:])\/\/.*$/, '$1'))
+      .join('\n')
+    expect(code).toMatch(/import \{ registerTerminalLinkHandlers \} from '\.\/ipc\/terminal-link-handlers'/)
+    expect(code.split('registerTerminalLinkHandlers(').length).toBe(2)
+    expect(code).toContain('registerTerminalLinkHandlers(getWindow)')
+    // Inside the ready block, with the other window-bound handlers.
+    expect(code.indexOf('app.whenReady()')).toBeGreaterThan(-1)
+    expect(code.indexOf('registerTerminalLinkHandlers(getWindow)')).toBeGreaterThan(code.indexOf('app.whenReady()'))
   })
 })
 
