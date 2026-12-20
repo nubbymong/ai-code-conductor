@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "cc827af80fca4311e3e38164de07df974b61deecab9ef9ddb8e8cc3cc5491638",
-  "manifestHead": "b83bb0a29da73a57e7cb87c54a465cb912b8f99c",
+  "manifestPathDigest": "5a1c4e4576a34eb8d17f6f4ec65deef9745b885fddf958d137a4952011109dad",
+  "manifestHead": "cbad67a79b4e6d7439ae65f8110f38b86d6f7912",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -12101,6 +12101,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.26 test: the route and launch of a Claude Code or Codex SSH tab whose config has a post-connect command, run as a pre-launch step in its login shell through the remote session helper (ADR-030 D8), and the shapes that keep the usual SSH path (Claude Code) or say a step (Codex) (WP1.38, WP1.68); tests/unit/remote-helper/route-post-connect-cli.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/route-unreachable-check.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.41 lane REACH41 PR 1 test: a Check that only did not reach its machine no longer stops a tab at route.ts, any other failed Check still does; new code with no legacy Codex code path (WP1.68); the same suite asks the route once for a Claude Code tab and once for a Codex tab (helperOnly), tests/unit/remote-helper/saved-shape-map.test.ts",
+      "note": "P08/P13: the fake machine's Codex program path and a Codex tab asked beside the Claude Code one; no Codex behaviour is changed"
     },
     {
       "path": "tests/unit/renderer/SessionRow.effort.test.tsx",
