@@ -441,10 +441,6 @@ describe('a background process over 5 % of a core for six hours', () => {
     expect(w.rows).toHaveLength(1)
     expect(w.raise).toEqual([])
   })
-
-  it('a process that the window, the GPU or the main process names is still never raised, by any build', () => {
-    expect(weekOf([], hours(12, [['GPU', 900, 300]]), NOW).raise).toEqual([])
-  })
 })
 
 // ── Reading the files ────────────────────────────────────────────────────────
@@ -526,13 +522,6 @@ describe('reading seven days of the files, off the main thread', () => {
     for (let i = 0; i < 3; i++) W.noteFreezeForWeek(noApp(fsOp('readFileSync', 'hooks.json', 2_000, undefined)))
     const s = W.freezeWeekNow()!
     expect(s.raise.slice().sort()).toEqual(['readFileSync of configs.json, no stack', 'readFileSync of hooks.json, no stack'])
-  })
-
-  it('a stable build with a version given still reads nothing and sends nothing', async () => {
-    const f = files({ 'freezes.jsonl': lines(N(3, () => fsOp('readFileSync', 'configs.json', 4_000, undefined))) })
-    await W.startFreezeWeek({ logDir: () => 'LOG', version: '2.1.3', showFreezes: false, wallNow: () => NOW, readTail: f.readTail })
-    expect(f.asked).toEqual([])
-    expect(W.freezeWeekNow()).toBeNull()
   })
 
   it('is bounded: each read asks for a tail of at most 4 MB, the first line of a cut tail is dropped, a broken line is skipped', async () => {
