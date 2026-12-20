@@ -129,6 +129,16 @@ describe('D24: a local status draws its own windows over an older read of the sa
     expect(sent[sent.length - 1].usageBuckets).toBe(own)
   })
 
+  it('a live figure whose window the read does not have is drawn too, once the read shares another with them', () => {
+    // The read has the 5-hour window and Fable; the live figures are the 5-hour and the weekly.
+    const read = [bucket('session:', '5h', 'session', 10, RESET_5H_SAME), bucket('weekly_scoped:Fable', 'Fable', 'weekly', 30, RESET_WK)]
+    deliverStatus({ sessionId: 's1', usageBuckets: read, rateLimitCurrent: 61, rateLimitCurrentResets: RESET_5H_SAME, rateLimitWeekly: 44, rateLimitWeeklyResets: RESET_WK } as StatuslineData, () => win as never)
+    expect(drawn().sort()).toEqual(['session:=61', 'weekly_all:=44', 'weekly_scoped:Fable=30'])
+    // The read contradicted: the live two alone.
+    deliverStatus({ sessionId: 's1', usageBuckets: read, rateLimitCurrent: 61, rateLimitCurrentResets: '2026-12-02T18:00:00.000Z', rateLimitWeekly: 5, rateLimitWeeklyResets: RESET_WK } as StatuslineData, () => win as never)
+    expect(drawn().sort()).toEqual(['session:=61', 'weekly_all:=5'])
+  })
+
   it('what is filed is not changed: the sink is handed the live figures in the read\'s place, as before', () => {
     const got: UsageBucket[][] = []
     setStatuslineUsageSink((_sid, buckets) => { got.push(buckets as UsageBucket[]) })
