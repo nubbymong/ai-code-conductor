@@ -1753,7 +1753,8 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const banners = (screen: string): number => screen.split('FAKE-CLI READY').length - 1
     const before = banners(await screenOf(page, id))
     const from = mainLines.length
-    const sshd = (script: string): number | null => spawnSync('bash', ['-c', script], { env: { ...process.env, SSHD_DIR }, encoding: 'utf8', timeout: 30_000 }).status
+    // The runner's own shell for the sshd's stop and start: its PATH and home, and the folder (no copy of the whole environment).
+    const sshd = (script: string): number | null => spawnSync('bash', ['-c', script], { env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SSHD_DIR }, encoding: 'utf8', timeout: 30_000 }).status
     const listening = (): boolean => spawnSync('bash', ['-c', 'nc -z 127.0.0.1 2222'], { timeout: 10_000 }).status === 0
     let stopped = false
     try {
