@@ -43,7 +43,20 @@ vi.mock('../../../src/renderer/stores/sessionStore', () => {
 vi.mock('../../../src/renderer/stores/tipsStore', () => ({ trackUsage: vi.fn() }))
 
 const stubSection = (testid: string) => ({ default: () => React.createElement('div', { 'data-testid': testid }) })
-vi.mock('../../../src/renderer/components/github/sections/SessionContextSection', () => stubSection('s-context'))
+// Session Context asks main for the session's context when it is mounted, and again every 20
+// seconds, as the real section does: the stub asks the same way, so a section that stays
+// mounted is a question to main that does not stop.
+vi.mock('../../../src/renderer/components/github/sections/SessionContextSection', () => ({
+  default: ({ sessionId }: { sessionId: string }) => {
+    React.useEffect(() => {
+      const ask = (): void => { void (globalThis as any).window.electronAPI.github.getSessionContext(sessionId) }
+      ask()
+      const t = setInterval(ask, 20_000)
+      return () => clearInterval(t)
+    }, [sessionId])
+    return React.createElement('div', { 'data-testid': 's-context' })
+  },
+}))
 vi.mock('../../../src/renderer/components/github/sections/ActivePRSection', () => stubSection('s-pr'))
 vi.mock('../../../src/renderer/components/github/sections/CISection', () => stubSection('s-ci'))
 vi.mock('../../../src/renderer/components/github/sections/ReviewsSection', () => stubSection('s-reviews'))
@@ -56,6 +69,7 @@ const { default: PanelHeader } = await import('../../../src/renderer/components/
 let container: HTMLDivElement
 let root: Root
 let getLocalGit: ReturnType<typeof vi.fn>
+let getSessionContext: ReturnType<typeof vi.fn>
 
 const HERE = { branch: 'feature-x', staged: [], unstaged: [], untracked: [], recentCommits: [], ahead: 0, behind: 0, stashCount: 0 }
 
@@ -67,7 +81,8 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   getLocalGit = vi.fn()
-  ;(globalThis as any).window.electronAPI = { github: { getLocalGit, syncNow: vi.fn() } }
+  getSessionContext = vi.fn().mockResolvedValue({ ok: true, data: null })
+  ;(globalThis as any).window.electronAPI = { github: { getLocalGit, getSessionContext, syncNow: vi.fn() } }
   ;(globalThis as any).window.electronPlatform = 'win32'
 })
 
@@ -199,13 +214,17 @@ describe('a fresh tab on a machine, not yet known to main (its session file is w
  * own: they are another session's, for another branch.
  */
 describe('a session that is not read draws nothing of what another session synced for the same repository', () => {
-  const SECTIONS = [['activePR', 's-pr'], ['ci', 's-ci'], ['reviews', 's-reviews'], ['issues', 's-issues']] as const
+  const SECTIONS = [['sessionContext', 's-context'], ['activePR', 's-pr'], ['ci', 's-ci'], ['reviews', 's-reviews'], ['issues', 's-issues']] as const
   const sectionText = (id: string): string => container.querySelector(`section[data-section-id="${id}"]`)?.textContent ?? ''
 
+  // asks: how often Session Context asks main for the context of this session. A tab whose own
+  // type says it runs on a machine is known to be Not read from its first draw, so the section
+  // is never mounted. For a session that main answered notRead for, the first draw is made
+  // before main has answered, so the section asks that once and goes at the answer.
   describe.each([
-    ['its own type says it runs on a machine (a fresh tab)', () => { sessionState.sessions = [{ ...baseSession, sessionType: 'ssh' }] }],
-    ['main answered notRead for it (the helper holds its tab)', () => { getLocalGit.mockResolvedValue({ ok: true, state: null, notRead: true }) }],
-  ] as const)('%s', (_label, setUp) => {
+    ['its own type says it runs on a machine (a fresh tab)', () => { sessionState.sessions = [{ ...baseSession, sessionType: 'ssh' }] }, 0],
+    ['main answered notRead for it (the helper holds its tab)', () => { getLocalGit.mockResolvedValue({ ok: true, state: null, notRead: true }) }, 1],
+  ] as const)('%s', (_label, setUp, asks) => {
     beforeEach(() => {
       setUp()
       githubState.syncStatus = { 'o/r': { state: 'synced', at: Date.now() - 5 * 60_000 } }
@@ -215,6 +234,12 @@ describe('a session that is not read draws nothing of what another session synce
       await mountPanel()
       expect(container.querySelector(`[data-testid="${testid}"]`), `${testid} is not mounted`).toBeNull()
       expect(sectionText(id)).toContain('Not read')
+    })
+
+    it('Session Context asks main for nothing more however long the panel stays open (each ask loads the saved sessions)', async () => {
+      await mountPanel()
+      await advance(10 * 60_000)
+      expect(getSessionContext).toHaveBeenCalledTimes(asks)
     })
 
     it('the header shows no sync of the repository, which is another session\'s', async () => {
