@@ -220,6 +220,44 @@ describe('an asker\'s look beside a round', () => {
   })
 })
 
+describe('what the app did to a machine makes the answer kept for askers old (stale)', () => {
+  it('an answer let go of is not given again: the next ask is a new look', async () => {
+    const r = rig({ m: { answer: () => listedWith([]), lookMs: 0 } })
+    await r.reach.ask('m')
+    r.reach.stale('m')
+    await r.reach.ask('m')
+    expect(r.counter.starts.length).toBe(2)
+    // An answer not let go of is given again, as it was.
+    await r.reach.ask('m')
+    expect(r.counter.starts.length).toBe(2)
+  })
+
+  it('a look in flight when the machine changed answers the askers that joined it, and not the one that comes after: that one looks itself', async () => {
+    const m: FakeMachine = { answer: () => listedWith([holder('rmA')]), lookMs: 5 * S }
+    const r = rig({ m })
+    const first = r.reach.ask('m')
+    await r.clock.advance(1 * S)
+    m.answer = () => listedWith([])
+    r.reach.stale('m')
+    const second = r.reach.ask('m')
+    await r.clock.advance(10 * S)
+    const a = await first
+    const b = await second
+    expect(a?.listing.ok && a.listing.sessions.length).toBe(1)
+    expect(b?.listing.ok && b.listing.sessions.length).toBe(0)
+    expect(r.counter.starts.length).toBe(2)
+    // The older look's answer is not the one kept.
+    await r.reach.ask('m')
+    expect(r.counter.starts.length).toBe(2)
+  })
+
+  it('a machine nobody asked about is nothing to let go of', () => {
+    const r = rig({ m: silent() })
+    expect(() => r.reach.stale('m')).not.toThrow()
+    expect(r.reach.snapshot().entries).toBe(0)
+  })
+})
+
 describe('attaching, in order, one at a time', () => {
   it('the machine is back and lists them: the tab in front first, then as they dropped, and never two attaches at once', async () => {
     const m = silent()

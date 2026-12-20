@@ -197,7 +197,7 @@ describe('a removed machine', () => {
   })
 })
 
-describe('a passed Check tells the owner', () => {
+describe('a Check tells the owner', () => {
   const DID = MACHINE.did
   function host(passes: boolean): { answer: (c: ExecCall) => FakeAnswer } {
     return {
@@ -223,10 +223,10 @@ describe('a passed Check tells the owner', () => {
   const machinesWith = (passes: boolean, told: string[]): RemoteMachines => {
     const runner = new FakeSsh(host(passes))
     const helper = { id: 'linux-arm64', path: 'linux-arm64/aicc-helper', file: '/x/linux-arm64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: MACHINE.helper.folder }
-    return new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: () => {}, checked: (did: string) => { told.push(did) } })
+    return new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: () => {}, checked: (did: string, passed: boolean) => { told.push(passed ? did : `${did} failed`) } })
   }
 
-  it('a Check that passed tells it; one that did not reach the machine does not', async () => {
+  it('a Check that passed tells it so, and one that did not reach the machine tells it that it ended', async () => {
     const told: string[] = []
     const ok = await machinesWith(true, told).check(DID)
     expect(ok.ok).toBe(true)
@@ -234,7 +234,7 @@ describe('a passed Check tells the owner', () => {
     const failed: string[] = []
     const no = await machinesWith(false, failed).check(DID)
     expect(no.ok).toBe(false)
-    expect(failed).toEqual([])
+    expect(failed).toEqual([`${DID} failed`])
   })
 })
 

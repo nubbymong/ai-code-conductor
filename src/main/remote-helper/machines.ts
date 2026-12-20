@@ -1345,9 +1345,10 @@ export interface MachinesDeps {
   /** A machine Remove took off the list: what the app keeps of it for the
    *  run goes (its accounts' last read). */
   forgotten?: (did: string) => void
-  /** 2.1.3-beta.42 (lane REACH41, PR 2): a Check (or the helper update a tab's start runs) of this machine passed: the app's
-   *  one owner of the tries for it lets go of what it kept (remote-helper/reach.ts `checked`). Absent: none. */
-  checked?: (did: string) => void
+  /** 2.1.3-beta.42 (lane REACH41, PR 2): a Check (or the helper update a tab's start runs) of this machine ended, `passed` or not:
+   *  the app's one owner of the tries for it lets go of the answer it kept for askers, and of what it kept when it passed
+   *  (remote-helper/reach.ts `stale`, `checked`). Absent: none. */
+  checked?: (did: string, passed: boolean) => void
   /** 2.1.3-beta.21: the reviewing package's review on
    *  another machine (core's ProviderRemoteReview: how its CLI's version and
    *  model list read). A Check reads the version of Codex there and its model
@@ -2092,7 +2093,7 @@ export class RemoteMachines {
       // 2.1.3-beta.39: the entries as they are now (one saved while the Check ran counts).
       f.machines = f.machines.map((x) => (x.did === m.did ? withContainersOf(record, cur) : x))
       await this.save(f)
-      if (!failure) { try { this.deps.checked?.(m.did) } catch { /* the owner's own */ } }
+      try { this.deps.checked?.(m.did, !failure) } catch { /* the owner's own */ }
       if (auto && failure) this.deps.log(`[remote-helper] ${key} (${m.did.slice(0, 8)}): its helper update did not pass (${failure.detail}); its record and its last Check stand`)
       else this.deps.log(`[remote-helper] checked ${key} (${m.did.slice(0, 8)}): ${record.check.ok ? 'passed' : `failed: ${record.check.detail ?? ''}`}`)
       // 2.1.3-beta.19 text smoke (#33): a Check that put this build's helper there says so.

@@ -202,9 +202,15 @@ function pressOn(m: { did?: string }): void {
   try { if (typeof m.did === 'string') reach?.press(m.did) } catch { /* the owner's own */ }
 }
 
-/** A Check (or the helper update a start runs) of the machine passed: the owner lets go of what it kept (reach.ts `checked`). */
-export function noteMachineChecked(did: string): void {
-  try { reach?.checked(did) } catch { /* the owner's own */ }
+/**
+ * A Check (or the helper update a start runs) of the machine ended: the answer the owner kept for askers is let go of (the list
+ * asked for right after is a new look), and one that passed lets go of what the owner kept (reach.ts `stale`, `checked`).
+ */
+export function noteMachineChecked(did: string, passed = true): void {
+  try {
+    reach?.stale(did)
+    if (passed) reach?.checked(did)
+  } catch { /* the owner's own */ }
 }
 
 /** The PC is going to sleep: the tries in flight are aborted and the owner's timer stays (reach.ts `suspend`). */
@@ -2463,6 +2469,8 @@ export async function endRemoteSession(did: string, sid: string): Promise<Remote
   if (!rec) return { ok: true, message: 'That session had ended already.' }
   const driver = RemoteDriver.forEnd({ appPtyId: rec.label, machine: m, installId: d.machines.installId(), runner: d.runner, log: d.log, ...(d.signals ? { signals: d.signals } : {}) })
   const r = await driver.endKept(rec)
+  // The list asked for after this End is a new look, not an answer from before it.
+  try { reach?.stale(did) } catch { /* the owner's own */ }
   d.log(`[remote-helper] ${sid}: ${r.ok ? 'ended' : `not ended (${r.why})`} on ${m.host} from the Machines page`)
   // 2.1.3-beta.32 (lane L15): an earlier helper copy kept for it may go now.
   if (r.ok) sweepEarlierSoon(d, m.did)
@@ -2478,6 +2486,7 @@ export async function endRemoteTab(sessionId: string, did?: string): Promise<Rem
   const open = transportOf(sessionId)?.open
   if (open) {
     const r = await open.end()
+    try { reach?.stale(open.machineDid) } catch { /* the owner's own */ }
     return r.ok ? { ok: true, message: 'Ended.' } : { ok: false, message: `The session was not ended: ${r.why}.` }
   }
   if (!did) return { ok: false, message: 'No machine keeps that session.' }

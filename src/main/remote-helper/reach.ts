@@ -207,6 +207,11 @@ export interface Reach {
   forget(did: string): void
   /** An asker's look: the one in flight, an answer less than 10 s old, or a new one. Null when the machine is not known. */
   ask(did: string): Promise<ReachLook | null>
+  /**
+   * What this app did to the machine (a session ended, a Check ran, a session started) makes the answer kept for askers old: it is
+   * let go of, and a look in flight (made before) is not given to an asker that comes after. The next ask is a new look.
+   */
+  stale(did: string): void
   /** A link to the machine was made (anywhere): a machine that is out is tried once, after the 10 s limit. */
   linked(did: string): void
   /** A Check on the machine succeeded: as `linked`, and a machine that needed a Check is let go of. */
@@ -246,6 +251,10 @@ interface Flight {
   /** Askers that joined it: it is not aborted while one waits on it. */
   askers: number
   dead: boolean
+  /** The machine was changed while it ran (stale): its answer is not kept, and an asker that comes after makes a look of its own. */
+  stale: boolean
+  /** What it saw, once it has: the answer of an asker that joined it before the machine was changed (stale). */
+  look: ReachLook | null
   done: Promise<void>
 }
 
@@ -599,7 +608,7 @@ export function createReach(deps: ReachDeps): Reach {
     const scheduled = e.nextAt !== null && startedAt >= e.nextAt
     if (e.extraAt !== null && e.extraAt <= startedAt) e.extraAt = null
     const ac = new AbortController()
-    const flight: Flight = { ac, startedAt, askers, dead: false, done: Promise.resolve() }
+    const flight: Flight = { ac, startedAt, askers, dead: false, stale: false, look: null, done: Promise.resolve() }
     e.flight = flight
     flight.done = (async () => {
       let look: ReachLook | null
@@ -611,8 +620,9 @@ export function createReach(deps: ReachDeps): Reach {
       if (e.flight === flight) e.flight = null
       if (flight.dead || e.gen !== gen || stopped) return
       if (!look) { forgetEntry(e, new ReachLeft('the machine is no longer known')); return }
+      flight.look = look
       e.lastTryEnd = now()
-      e.answer = { startedAt, endedAt: e.lastTryEnd, look }
+      e.answer = flight.stale ? null : { startedAt, endedAt: e.lastTryEnd, look }
       // A round is under way (a tab's own first attach, or the tabs of an answered look attaching in turn): it settles the waits, one
       // attach at a time. A look made beside it answers its askers only, and no second round starts.
       if (e.settling || e.firstTry) {
@@ -904,14 +914,27 @@ export function createReach(deps: ReachDeps): Reach {
     const t0 = now()
     // The answer of the look this asker joined or made, never an older one (a look aborted by a suspend or a forget leaves none).
     const mine = (): ReachLook | null => (e.answer && e.answer.endedAt >= t0 ? e.answer.look : null)
+    // A look made before the machine was changed is not this asker's: it waits for it to end, and looks itself.
+    while (e.flight?.stale) await e.flight.done
     if (e.flight) {
-      e.flight.askers += 1
-      await e.flight.done
-      return mine()
+      const f = e.flight
+      f.askers += 1
+      await f.done
+      return f.stale ? f.look : mine()
     }
     if (e.answer && t0 - e.answer.endedAt < REACH_ANSWER_FRESH_MS) return e.answer.look
-    await runTry(e, 1)
-    return mine()
+    const own = runTry(e, 1)
+    // The look it just made (runTry sets it before it returns).
+    const f = e.flight as Flight | null
+    await own
+    return f?.stale ? f.look : mine()
+  }
+
+  function stale(did: string): void {
+    const e = entries.get(did)
+    if (!e) return
+    e.answer = null
+    if (e.flight) e.flight.stale = true
   }
 
   function linked(did: string): void {
@@ -975,6 +998,7 @@ export function createReach(deps: ReachDeps): Reach {
     leave,
     forget,
     ask,
+    stale,
     linked,
     checked,
     press,

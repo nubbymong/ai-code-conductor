@@ -3536,6 +3536,8 @@ export class RemoteDriver implements HelperPtyDriver {
     // session shown once may be ended from here only by End.
     if (!attached || this.everAttached) return
     this.everAttached = true
+    // A session runs there now: the machine's list asked for after this is a new look.
+    this.reach.stale(this.hostDid)
     try { this.onFirstAttach?.() } catch { /* the app's own */ }
   }
 
