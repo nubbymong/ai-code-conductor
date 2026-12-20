@@ -24,7 +24,7 @@
 // Its usage carries only the button that fixes it (and how old its last
 // reading is).
 import React from 'react'
-import { bucketPastReset, isModelBucket, noReadingSinceReset, relAgo } from '../../../shared/usage-labels'
+import { bucketPastReset, isModelBucket, noReadingSinceReset, relAgo, windowShown } from '../../../shared/usage-labels'
 import {
   USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_NO_READING, USAGE_DETAIL_WRONG_ACCOUNT, usageSignInProblem, type UsageBucket, type UsageSignInProblem,
 } from '../../../shared/usage-types'
@@ -68,12 +68,15 @@ function usedMore(a: UsageBucket, b: UsageBucket, now: number): boolean {
   return (usedNow(a, now) ?? -1) > (usedNow(b, now) ?? -1)
 }
 
-/** The windows kept from an older reading, each with its own age ("Weekly
- *  as of 3 h ago"): said once, on the details bar's Usage read row. */
-export function keptWindowAges(buckets: readonly UsageBucket[], now: number): string[] {
-  return buckets
-    .filter((b) => typeof b.readingAt === 'number' && !bucketPastReset(b, now))
-    .map((b) => `${b.label} as of ${relAgo(b.readingAt!, now)}`)
+/** The age a window says on its own line ("3h old"), for a window kept from
+ *  an older reading: it has a time of its own (readingAt), and it is ten
+ *  minutes old or more (windowShown). The windows the reading itself carries
+ *  say none: the Usage heading says how old the reading is, "Live" for the
+ *  windows an open session reported (PARI42 PR 2). Null for no age to say. */
+export function windowOldAge(b: Pick<UsageBucket, 'percent' | 'resetsAt' | 'readingAt'>, now: number): string | null {
+  if (typeof b.readingAt !== 'number') return null
+  const shown = windowShown(b, now)
+  return shown.kind === 'aged' ? shown.age : null
 }
 
 /** When a window resets, as a day and a time: "Today 20:50", "Tomorrow
@@ -182,6 +185,7 @@ function WindowLine({ bucket, now, usedUp, approx, readAt }: { bucket: UsageBuck
   const exact = resetTitle(bucket, now, usedUp)
   const said = hours === null ? resetText(bucket, now, usedUp) : `${usedUp ? 'back in' : 'resets in'} ${hours} ${hours === 1 ? 'hour' : 'hours'}`
   const words = usedText(used, approx)
+  const old = windowOldAge(bucket, now)
   return (
     <div className={`grid ${WINDOW_COLS} gap-x-3 items-center`} style={{ height: WINDOW_ROW_PX }} data-testid="accounts-window">
       <span
@@ -199,6 +203,7 @@ function WindowLine({ bucket, now, usedUp, approx, readAt }: { bucket: UsageBuck
           <span className="text-[15px] font-medium tracking-[-0.01em]" style={{ color: 'var(--text-primary)' }}>{`${approx ? '~' : ''}${used}`}</span>
           <span className="ml-px text-[11px]" style={{ color: MUTED }}>{USED_PERCENT}</span>
         </span>
+        {old && <span className="text-[11px] leading-5 whitespace-nowrap" style={{ color: MUTED }} data-testid="accounts-window-old">{old}</span>}
       </span>
       <span
         className="leading-5 tabular-nums text-right whitespace-nowrap"
@@ -507,7 +512,7 @@ export function usageAside(props: UsageCellProps): { text: string; title: string
   const u = partsOf(props)
   const live = liveReading(props.item)
   const ago = relAgo(at, props.now)
-  const title = [u.source, u.meaning, ...keptWindowAges(u.buckets, props.now)].filter((t): t is string => !!t).join(' · ')
+  const title = [u.source, u.meaning].filter((t): t is string => !!t).join(' · ')
   return { text: live ? liveAgo(ago) : lastReadingAgo(ago), title, live }
 }
 

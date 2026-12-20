@@ -34,7 +34,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { ledgerItems, type LedgerItem } from '../../../src/renderer/components/accounts/ledger'
 import {
-  UsageCell, usageMoreRows, usageAside, shownBuckets, keptWindowAges, creditsCount, resetDayTime, resetText, resetTitle, type UsageCellProps,
+  UsageCell, usageMoreRows, usageAside, shownBuckets, windowOldAge, creditsCount, resetDayTime, resetText, resetTitle, type UsageCellProps,
   hoursToReset, lineFigure, noSessionYet,
 } from '../../../src/renderer/components/accounts/UsageCell'
 import { INACTIVE_USAGE_LINE } from '../../../src/renderer/components/accounts/words'
@@ -282,8 +282,10 @@ describe('the Usage heading\'s aside and the bar\'s rows (#517; the Usage read r
     const aside = usageAside(p)!
     expect(aside.live).toBe(true)
     expect(aside.text).toMatch(/^Live · /)
-    expect(aside.title).toBe('Live from its open session · Sonnet as of 3 h ago')
-    expect(keptWindowAges(ownerSeed().profiles.usage[pid('w0rk')].buckets, NOW)).toEqual(['Sonnet as of 3 h ago'])
+    // The age of the window kept from an older reading is on its own line now (PARI42 PR 2).
+    expect(aside.title).toBe('Live from its open session')
+    const kept = ownerSeed().profiles.usage[pid('w0rk')].buckets
+    expect(kept.map((b) => windowOldAge(b, NOW))).toEqual([null, null, null, '3h old'])
   })
 
   // PARI42 PR 2: a window kept from an older reading says its own age on its
