@@ -135,12 +135,13 @@ export function buttonTitle(dot: { word: string | null }): string {
 }
 
 /**
- * A machine whose link is news, as a part of the app's group. Its live-region line is ONE incident for the whole of its trying: Reconnecting
- * and Checking change places at every try (the machine's owner holds each word back for a second), and none of them is said again;
- * Unreachable and Needs Check are each said when they begin.
+ * A machine whose link is news, as a part of the app's group. Its live-region line is ONE incident for the whole outage while the machine
+ * is tried again: Reconnecting, Checking and Unreachable change places at every try (the machine's owner holds each word back for a
+ * second), and the first of them is said once, none again. Needs Check is a new line (the tries have stopped), and so is a new outage
+ * (the part left the bar and came back).
  */
 export function machineStatusPart(m: { key: string; name: string; word: string; state: string }): StatusPart {
-  const incident = m.state === 'reconnecting' || m.state === 'checking' ? 'trying' : m.state
+  const incident = m.state === 'reconnecting' || m.state === 'checking' || m.state === 'unreachable' ? 'outage' : m.state
   return { id: `machine:${m.key}`, tone: m.state === 'unreachable' ? 'down' : 'warn', news: true, word: m.word, say: `${m.name} ${m.word}`, key: `machine:${m.key}|${incident}` }
 }
 

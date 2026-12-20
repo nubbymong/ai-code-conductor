@@ -8,7 +8,8 @@
  * - a tab that waits reads nothing in Statuses for 10 s, whatever the tries say (Reconnecting or Checking); then it reads what main says;
  * - Unreachable and Needs Check are on the bar at once, and stay on it through the Checking of the try that follows;
  * - a tab that leaves the waiting list before 10 s, and comes back, counts its 10 s afresh;
- * - the announcement of a machine is one key for its Reconnecting and its Checking, another for Unreachable, another for Needs Check;
+ * - the announcement of a machine is one key for its Reconnecting, its Checking and its Unreachable (one outage, said once), another
+ *   for Needs Check;
  * - the part on the bar draws Unreachable red and every other word amber (Needs Check is amber, as it is in the fold, the toast and the header).
  *
  * Mutants this must catch: a part at once for a tab that has waited a second (Reconnecting or Checking); the 10 s counted from the machine's
@@ -119,9 +120,10 @@ describe('what the live region says of a machine', () => {
     expect(saysOf('reconnecting')[0].key).toBe(saysOf('checking')[0].key)
   })
 
-  it('Unreachable and Needs Check are each their own line', () => {
-    const keys = ['reconnecting', 'unreachable', 'needs-check'].map((s) => saysOf(s)[0].key)
-    expect(new Set(keys).size).toBe(3)
+  it('Reconnecting, Checking and Unreachable are one line for the outage, and Needs Check is a line of its own', () => {
+    const keys = ['reconnecting', 'checking', 'unreachable', 'needs-check'].map((s) => saysOf(s)[0].key)
+    expect(new Set(keys.slice(0, 3)).size).toBe(1)
+    expect(keys[3]).not.toBe(keys[0])
   })
 
   it('an outage whose tries go Unreachable, Checking, Unreachable, Checking, Unreachable is said once', () => {
