@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-20T08:23:08.475Z",
-  "head": "aecb29b8d010e17df1733907634154fd43c127e5",
-  "tree": "d33b489518a5a5fd4bd0066e45c671d58c8010e3",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-20T09:33:43.831Z",
+  "head": "13a94562d116c9eba4f8bd913d1df6c21b36bb85",
+  "tree": "fe63c2ee12e8b50e5eca89273741f607ebf8df47",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -2506,7 +2506,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 100
+      "lineCount": 102
     },
     {
       "path": "src/main/providers/codex/spawn.ts",
@@ -5259,7 +5259,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 95
+      "lineCount": 99
     },
     {
       "path": "tests/live/remote-restart.live.ts",
@@ -5845,7 +5845,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 45
+      "lineCount": 48
     },
     {
       "path": "tests/unit/main/codex-composer-submit.test.ts",
@@ -5899,7 +5899,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 185
+      "lineCount": 219
     },
     {
       "path": "tests/unit/main/codex-history-copy-not-link.test.ts",
@@ -9849,7 +9849,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 114
+      "lineCount": 124
     },
     {
       "path": "tests/unit/scripts/snap-e2e-job.test.ts",
@@ -10034,7 +10034,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 16
+      "lineCount": 29
     },
     {
       "path": "tests/unit/shared/extra-args.test.ts",
