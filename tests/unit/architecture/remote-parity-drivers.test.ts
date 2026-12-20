@@ -85,6 +85,10 @@ describe('the variables that keep an account apart on a local start are read fro
     expect(variablesSetBy(fn)).toEqual([])
   })
 
+  it('a name held in a variable that no constant gives is reported as one the scan cannot read, never skipped in silence', () => {
+    expect(localAccountNames(accountSource('realmSet[someKey] = home;')), 'a computed key the scan cannot name').toContain('<unreadable realmSet[someKey]>')
+  })
+
   it('the account folder of Claude Code is not exempted as one both sides have: its two sides keep an account apart in different ways (N2)', () => {
     expect(START_DRIVERS.claude.inherited).not.toContain('CLAUDE_CONFIG_DIR')
     expect(START_DRIVERS.claude.local().env).toEqual(expect.arrayContaining(['USERPROFILE', 'ANTHROPIC_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR']))
@@ -120,5 +124,33 @@ describe('the variables pty-manager finishes a start with are those of one start
 
   it('a launch function that is gone ends the scan, named', () => {
     expect(() => ownLaunchNamesOf(parseSource('function startOtherLaunch() {}', 'made-up.ts'), 'startSecondLaunch')).toThrow(/startSecondLaunch was not found/)
+  })
+})
+
+describe('the start function a package names is read for the variables it sets, for each provider that has one', () => {
+  // Both packages have a local launch group. What differs is the row: Claude Code keeps its `claude-shell` row, so pty-manager runs
+  // its prologue and finish and then calls its package's start with the finished environment; the second assistant has no row, and
+  // pty-manager calls its package's start first. Each start sets variables of its own on the environment it spawns with, so each
+  // driver reads its own start function (as well as the builder and, for Claude Code, the finish and the account's launch).
+  it('Claude Code\'s own start sets the agent templates\' variable and the tab name\'s: both are on its local side', () => {
+    expect(START_DRIVERS.claude.local().env, 'startClaudeLocalLaunch sets both on the spawn\'s environment').toEqual(expect.arrayContaining(['CCC_AGENTS', 'CCC_SESSION_NAME']))
+  })
+
+  it('the control of Claude Code\'s local side names both, so a scan that stopped reading its own start fails at once', () => {
+    expect(START_DRIVERS.claude.control.localEnv).toEqual(expect.arrayContaining(['CCC_AGENTS', 'CCC_SESSION_NAME']))
+  })
+
+  it('a key that names a constant of the program is read as the constant\'s text, with a member beside it', () => {
+    const program = parseSource(`
+      const NAME_ENV = 'CCC_NAME'
+      export const AGENTS_ENV = 'CCC_AGENTS'
+      function startMadeUp(request) { finalSpawnEnv[NAME_ENV] = 'x'; finalSpawnEnv[AGENTS_ENV] = 'y'; finalSpawnEnv.CCC_PLAIN = 'z' }
+    `, 'made-up.ts')
+    expect(ownLaunchNamesOf(program, 'startMadeUp')).toEqual(['CCC_AGENTS', 'CCC_NAME', 'CCC_PLAIN'])
+  })
+
+  it('a key that names no constant is a finding named by its text, not left out', () => {
+    const program = parseSource("function startMadeUp(request) { finalSpawnEnv[someKey] = 'x' }", 'made-up.ts')
+    expect(ownLaunchNamesOf(program, 'startMadeUp')).toEqual(['<unreadable finalSpawnEnv[someKey]>'])
   })
 })
