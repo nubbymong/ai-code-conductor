@@ -19,6 +19,7 @@ import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { EMPTY_REACH_VIEW, type ReachView, type ReachViewState } from '../../../src/shared/reach-view'
 
 const { applyReachView, _resetReachForTest } = await import('../../../src/renderer/stores/reachStore')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { machinePartsOf, listenForLinkRetry, _resetLinkRetryForTest, useLinkRetryStore, LINK_WAIT_MS } = await import('../../../src/renderer/lib/linkRetry')
 const { announcementsOf, machineStatusPart } = await import('../../../src/renderer/lib/titleStatus')
 
@@ -43,10 +44,12 @@ beforeEach(() => {
   vi.useFakeTimers()
   _resetLinkRetryForTest()
   _resetReachForTest()
+  useSessionStore.setState({ sessions: [tab('t1')], activeSessionId: null })
   stop = listenForLinkRetry({ onLinkRetry: () => () => {} })
 })
 afterEach(() => {
   stop()
+  useSessionStore.setState({ sessions: [], activeSessionId: null })
   vi.useRealTimers()
 })
 

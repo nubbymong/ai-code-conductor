@@ -406,7 +406,7 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     expect(w.ssh.calls.length).toBe(execs)
   })
 
-  it('a session another connection took never waits on the owner: the tab is let go of as it was, and nothing is asked of the machine', async () => {
+  it('a session another connection took never waits on the owner: the tab stays as taken, and nothing is asked of the machine', async () => {
     const id = 'reach-taken'
     const w = world([id])
     const clock = new FakeClock()
@@ -417,10 +417,10 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     const lists = count(w, 'list')
     holder.attached!.sendJson({ t: 'error', code: 'replaced', text: 'a newer connection attached to this terminal' })
     holder.attached!.close()
-    await until('the tab ended', () => t.seen.exit !== null)
-    // 2.1.3-beta.42 (PR 3): the sentence of its own at this exit is gone; the tab stands as taken (the toast and the door say so), and the machine is asked nothing.
+    await until('the tab stands as taken', () => t.standing.at(-1) === 'taken')
+    // 2.1.3-beta.42 (PR 3): the terminal STAYS (a press attaches it to the same holder in place), the sentence of its own is gone, and the machine is asked nothing.
+    expect(t.seen.exit).toBeNull()
     expect(t.seen.shown).not.toContain('no longer attached')
-    expect(t.standing.at(-1)).toBe('taken')
     expect(reach.snapshot()).toMatchObject({ waiters: 0, timers: 0, flights: 0 })
     await tick(clock, 10 * MIN, 1 * MIN)
     expect(count(w, 'list')).toBe(lists)

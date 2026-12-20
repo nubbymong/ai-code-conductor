@@ -101,7 +101,8 @@ describe('the store', () => {
 })
 
 describe('the Statuses part', () => {
-  const parts = (reach: ReachView) => machinePartsOf({ reach, incidents: {}, sessions: [tab('t1'), tab('t2')], machines: [BOX], heldLinks: {}, cards: null, platform: 'win32' })
+  // A tab that has waited LINK_WAIT_MS is in `waited` (lib/linkRetry.ts, reach-statuses-news.test.tsx pins the 10 s): here every tab has.
+  const parts = (reach: ReachView) => machinePartsOf({ reach, incidents: {}, waited: { t1: true, t2: true }, sessions: [tab('t1'), tab('t2')], machines: [BOX], heldLinks: {}, cards: null, platform: 'win32' })
 
   for (const [state, word, offersReconnect] of [
     ['reconnecting', 'Reconnecting', false], ['checking', 'Checking', false], ['unreachable', 'Unreachable', true], ['needs-check', 'Needs Check', true],

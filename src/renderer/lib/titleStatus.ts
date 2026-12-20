@@ -134,6 +134,16 @@ export function buttonTitle(dot: { word: string | null }): string {
   return dot.word ? `Statuses: ${dot.word}` : 'Statuses'
 }
 
+/**
+ * A machine whose link is news, as a part of the app's group. Its live-region line is ONE incident for the whole of its trying: Reconnecting
+ * and Checking change places at every try (the machine's owner holds each word back for a second), and none of them is said again;
+ * Unreachable and Needs Check are each said when they begin.
+ */
+export function machineStatusPart(m: { key: string; name: string; word: string; state: string }): StatusPart {
+  const incident = m.state === 'reconnecting' || m.state === 'checking' ? 'trying' : m.state
+  return { id: `machine:${m.key}`, tone: m.state === 'unreachable' ? 'down' : 'warn', news: true, word: m.word, say: `${m.name} ${m.word}`, key: `machine:${m.key}|${incident}` }
+}
+
 export interface Announcement {
   key: string
   say: string

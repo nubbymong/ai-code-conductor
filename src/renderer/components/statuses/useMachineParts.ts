@@ -23,6 +23,7 @@ const SAME_PART_SESSIONS = sessionsEqualOn(MACHINE_PART_SESSION_FIELDS)
 export function useMachineParts(): MachinePart[] {
   const incidents = useLinkRetryStore((s) => s.incidents)
   const pressed = useLinkRetryStore((s) => s.pressed)
+  const waited = useLinkRetryStore((s) => s.waited)
   const sessions = useStoreWithEqualityFn(useSessionStore, (s) => s.sessions, SAME_PART_SESSIONS)
   const configs = useConfigStore((s) => s.configs)
   const groups = useConfigStore((s) => s.groups)
@@ -35,6 +36,7 @@ export function useMachineParts(): MachinePart[] {
     () => machinePartsOf({
       incidents,
       pressed,
+      waited,
       // The tabs in the order of the tab bar, so the first of a machine's is the first on the bar.
       sessions: sidebarSessionOrder(sessions, { configs, groups, sections }),
       machines,
@@ -43,6 +45,6 @@ export function useMachineParts(): MachinePart[] {
       reach,
       platform: window.electronPlatform,
     }),
-    [incidents, pressed, sessions, configs, groups, sections, machines, heldLinks, cards, reach],
+    [incidents, pressed, waited, sessions, configs, groups, sections, machines, heldLinks, cards, reach],
   )
 }
