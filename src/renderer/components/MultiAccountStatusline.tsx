@@ -656,6 +656,18 @@ function providerNameOf(providerId: ProviderId, snapshot: AccountsSnapshot | nul
   return providerView(snapshot, providerId)?.displayName ?? PROVIDER_NAMES[providerId]
 }
 
+/** How old a window's figure is, as the strip says it ("3h old"); none when it was read lately or its time is not known. */
+function ageOf(b: UsageBucket, now: number): string | undefined {
+  const shown = windowShown(b, now)
+  return shown.kind === 'aged' ? shown.age : undefined
+}
+
+/** A dot's own title for one window: its label, its figure and, when old, its age. */
+function dotLine(b: UsageBucket, now: number): string {
+  const age = ageOf(b, now)
+  return `${b.label} ${Math.round(b.percent)}%${age ? ` ${age}` : ''}`
+}
+
 /** A reset time as the pill tooltips say it ("5h -- Not read, reset 3:10 pm"). */
 function pastLine(b: UsageBucket): string {
   return `${b.label} ${DASH} Not read, reset ${formatResetTime(b.resetsAt)}`
@@ -700,6 +712,9 @@ function tooltip(
       // a supplement to a visible bar.
       const parts = [b.label]
       if (opts?.withPercent) parts.push(`${Math.round(b.percent)}%`)
+      // An old figure says how old it is here too (PARI42 PR 2).
+      const age = ageOf(b, now)
+      if (age) parts.push(age)
       // A plain pill keeps its text as it always was; the others say the time.
       if (b.resetsAt) parts.push(`resets ${a.plain ? b.resetsAt : formatResetTime(b.resetsAt)}`)
       if (parts.length > 1) lines.push(parts.join(` ${DASH} `))
@@ -845,7 +860,7 @@ function groupContent(
         {summary.usage ? (
           <UsageDot
             rag={ragFor(summary.usage.worst.percent)}
-            title={summary.usage.windows.map((b) => `${b.label} ${Math.round(b.percent)}%`).join(` ${MIDDOT} `)}
+            title={summary.usage.windows.map((b) => dotLine(b, opts.now)).join(` ${MIDDOT} `)}
             label={`Usage ${RAG_WORD[ragFor(summary.usage.worst.percent)]} ${DASH} worst is ${summary.usage.worst.label} at ${Math.round(summary.usage.worst.percent)}%`}
           />
         ) : pastWindows.length > 0 ? (
@@ -858,7 +873,7 @@ function groupContent(
             <UsageDot
               key={b.key}
               rag={ragFor(b.percent)}
-              title={`${b.label} ${Math.round(b.percent)}%`}
+              title={dotLine(b, opts.now)}
               label={`${b.label} ${RAG_WORD[ragFor(b.percent)]} at ${Math.round(b.percent)}%`}
             />
           ),
@@ -1192,12 +1207,12 @@ export default function MultiAccountStatusline() {
   }, [sessions])
   useRenderAtNextReset(resets)
   // PARI42 PR 2: the age on a limit moves while nothing else changes: the
-  // footer draws again once a minute while it shows a meter whose time moves
-  // (never for dots, which carry no age), and starts no timer with none.
-  const meterWindows = minimal ? [] : identities.flatMap((i) => i.groups.flatMap((g) => shownBuckets(g, hidden)))
-  useRenderEvery(limitAgeTick(meterWindows, now))
-  // An age on a meter changes its width, as a window past its reset does.
-  const ageSignature = meterWindows.map((b) => { const w = windowShown(b, now); return w.kind === 'aged' ? w.age : '' }).join(',')
+  // footer draws again once a minute while it shows a window whose time moves
+  // (a meter's age, or the age in a dot's title), and starts no timer with none.
+  const ageWindows = identities.flatMap((i) => i.groups.flatMap((g) => shownBuckets(g, hidden)))
+  useRenderEvery(limitAgeTick(ageWindows, now))
+  // An age on a meter changes its width, as a window past its reset does; a dot's title does not.
+  const ageSignature = minimal ? '' : ageWindows.map((b) => { const w = windowShown(b, now); return w.kind === 'aged' ? w.age : '' }).join(',')
 
   // What a pill SHOWS decides its width: the denylist, minimal mode, the
   // pending placeholder and a window past its reset all change it without
