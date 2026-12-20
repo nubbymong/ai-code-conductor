@@ -28,6 +28,7 @@ import { useSandboxNotice } from '../hooks/useSandboxNotice'
 import { persistLastUsedAccount, persistSessionProviderAccount } from '../session-persistence'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useAccountGateStore, GATE_CANCELLED } from '../stores/accountGateStore'
+import { GATE_NOT_NOW, NOT_NOW_LINE } from '../utils/accountGateAnswers'
 import { forgetSessionBrowserProfile } from '../stores/sshCloseStore'
 import { hasSpawned, markSpawned, clearSpawned, killSessionPty, isCurrentSpawn } from '../ptyTracker'
 import { spentCommand } from '../utils/commandTerminal'
@@ -895,6 +896,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
      *  and the strip's Restart is inert while it reads so. */
     const endSpawnElsewhere = (token: number, line: string) => {
       if (!isCurrentSpawn(sessionId, token)) return
+      endStartElsewhere(line)
+    }
+    /** The end of a start this view is not the one to settle, whatever ended
+     *  it (a refusal main made, or a Not now the account gate was answered
+     *  with after this view was torn down): the tab's link ends, it reads Not
+     *  started, and the view that listens now says `line`. */
+    const endStartElsewhere = (line: string) => {
       useTabLinkStore.getState().set(sessionId, null)
       markNeverStarted()
       if (reportSpawnEnd(sessionId, line)) return
@@ -1336,6 +1344,16 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             settleOwnStart('no-spawn-here')
             return
           }
+          // 2.1.3-beta.42 (#820): this resumed session's dialog was answered
+          // Not now. A view that mounts for it now (re-keyed by a partner
+          // restart, or mounted after the dialog was answered with no view
+          // up) starts nothing and asks nothing: only an explicit Restart
+          // takes the mark off, and then it asks again. It reads Not started
+          // the way every start that started nothing does.
+          if (gate.isNotNow(sessionId)) {
+            settleOwnStart('nothing-started', NOT_NOW_LINE)
+            return
+          }
           // A tab whose last launch started nothing (neverStarted), remounted
           // by a Restart (which keeps the flag: useRestartSession) or by
           // anything else (a partner-terminal restart re-keys this view):
@@ -1744,6 +1762,20 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             gate
               .requestChoice(sessionId, session?.customName?.trim() || session?.label || '', session?.profileId)
               .then((chosen) => {
+                // Not now (#820), a resumed session's third answer: nothing
+                // starts. No spawn, so nothing of the session is spent: the
+                // restore target (resumeUuid, resumeCwd) stays on its record
+                // for the next start, which asks again, and so does the
+                // account it was saved with. The tab reads Not started through
+                // the one function that says it (settleOwnStart). A view torn
+                // down while the dialog was open ends the start for the view
+                // that took the tab over (endStartElsewhere), and the mark the
+                // store set with the answer stops a later mount asking again.
+                if (chosen === GATE_NOT_NOW) {
+                  if (!disposed) settleOwnStart('nothing-started', NOT_NOW_LINE)
+                  else endStartElsewhere(`\r\n\x1b[90m${NOT_NOW_LINE}\x1b[0m`)
+                  return
+                }
                 if (chosen === GATE_CANCELLED) {
                   // Cancel means different things for a NEW tab vs a RESUME
                   // (#446). A session RESTORED this run only reaches this gate
