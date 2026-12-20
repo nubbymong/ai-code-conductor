@@ -613,6 +613,12 @@ export function createReach(deps: ReachDeps): Reach {
       if (!look) { forgetEntry(e, new ReachLeft('the machine is no longer known')); return }
       e.lastTryEnd = now()
       e.answer = { startedAt, endedAt: e.lastTryEnd, look }
+      // A round is under way (a tab's own first attach, or the tabs of an answered look attaching in turn): it settles the waits, one
+      // attach at a time. A look made beside it answers its askers only, and no second round starts.
+      if (e.settling || e.firstTry) {
+        if (look.listing.ok) try { deps.reached?.(e.did) } catch { /* the record's own */ }
+        return
+      }
       await afterLook(e, look, startedAt, scheduled, gen)
     })().catch((err: unknown) => { log(`[remote-helper] ${deps.label(e.did)}: a try failed inside the owner (${(err as Error).message})`) }).then(() => { rearm() })
     return flight.done
