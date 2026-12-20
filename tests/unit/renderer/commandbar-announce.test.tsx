@@ -553,6 +553,32 @@ describe('the side of an announcement (#819)', () => {
       expect(await sent()).toEqual([['s-2', TWO_LINES]])
     })
 
+    // Review finding (MINOR): the box says "Shift+Enter, New line" and its field
+    // ignores Enter with any modifier, so a segment must too. Someone who clicks
+    // Remote (the focus stays on the segment) and presses Shift+Enter to go on
+    // writing must not send half a message to every remote session.
+    it.each([
+      ['Shift', { shiftKey: true }],
+      ['Alt', { altKey: true }],
+      ['Ctrl', { ctrlKey: true }],
+      ['Meta', { metaKey: true }],
+    ] as const)('%s+Enter on a segment sends nothing; the draft and the box stay and the segment is not pressed again', async (_name, init) => {
+      render()
+      await click('command-announce')
+      type(TWO_LINES)
+      await pick('remote')
+      seg('remote').focus()
+      const ev = await enterOn(seg('remote'), init)
+      expect(ev.defaultPrevented).toBe(true)
+      expect(submitPrompt).not.toHaveBeenCalled()
+      expect(byTest('announce-box')).not.toBeNull()
+      expect(draft()).toBe(TWO_LINES)
+      expect(lit()).toEqual(['remote'])
+      // The plain Enter after it still sends once, to the side chosen.
+      await enterOn(seg('remote'))
+      expect(await sent()).toEqual([['s-2', TWO_LINES]])
+    })
+
     it('under "Type it only" it is Type: the same one send, to the side chosen', async () => {
       useSettingsStore.setState((s: any) => ({ settings: { ...s.settings, commandPromptButtons: 'type' } }))
       ANSWERS = { 's-1': { outcome: 'typed' } }
