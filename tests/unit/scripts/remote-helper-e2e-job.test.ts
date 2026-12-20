@@ -4335,3 +4335,21 @@ describe('tests/live/remote-paste.live.ts: each two-tabs assertion can tell the 
     }
   })
 })
+
+// Lane MACP41, stage 3, the review's findings: the built app's picture check (E20) must not pass on no line at all.
+describe('tests/e2e/remote-app-machine.spec.ts E20: no picture path in the paste module\'s log lines, and at least one such line', () => {
+  const spec = read('tests/e2e/remote-app-machine.spec.ts')
+  const e20 = spec.slice(spec.indexOf("test('E20: "), spec.indexOf('// E15 (2.1.3-beta.31, lane L7): NOT the planned reproduction row.'))
+
+  it('reads the E20 test', () => {
+    expect(e20.length).toBeGreaterThan(500)
+    expect(e20).toContain('closeTab(page, PICTURE.label, false)')
+  })
+
+  it('looks at every line the paste module logged since the paste (the tags [paste] and [clipboard-paste]), not the last twelve, and fails when there is none', () => {
+    expect(e20).toMatch(/const pasteLines = mainLines\.slice\(pasteFrom\)\.filter\(\(l\) => \/\\\[\(paste\|clipboard-paste\)\\\]\/\.test\(l\)\)/)
+    expect(e20).toMatch(/expect\(pasteLines\.length, [^\n]*\)\.toBeGreaterThan\(0\)/)
+    expect(e20).toMatch(/for \(const l of pasteLines\) expect\(l, [^\n]*\)\.not\.toMatch\(/)
+    expect(e20, 'the check no longer reads only the last twelve lines').not.toMatch(/for \(const l of lines\)/)
+  })
+})
