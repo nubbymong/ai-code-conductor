@@ -6,8 +6,9 @@
 // says Logs, Log or Logging of conversations. The app's OWN log keeps the word (ALLOWED below, each with its reason).
 //
 // WHAT IS READ, from text (@babel/parser through the scan the architecture tests share, renderer-scan.ts; nothing runs):
-//  - every .ts and .tsx file under src/renderer and src/shared (the changelog is history and is not read), and the two
-//    main files that write a word a user reads: the hook feed's too-large line and the export folder's name;
+//  - every .ts and .tsx file under src/renderer and src/shared (the changelog is history and is not read), and the three
+//    main files that write a word a user reads: the hook feed's too-large line, the export folder's name, and the
+//    transcripts worker's divider ("Not indexed while ..."), which is drawn in an open conversation;
 //  - each JSX text, and each string or template that has a space in it or starts with a capital letter (a user-read
 //    string, not an id: `logs`, `logs-view` and `logging-off` are ids and stay), but not a line for the app's own log (a
 //    console call, or a string that starts with its [tag]) and not a class, a selector or an import;
@@ -132,6 +133,7 @@ const SOURCE_FILES = [
   ...sourceFiles(join(ROOT, 'src', 'shared')),
   join(ROOT, 'src/main/hooks/bound-feed-payload.ts'),
   join(ROOT, 'src/main/ipc/logs2-actions.ts'),
+  join(ROOT, 'src/main/logging/transcripts-worker.ts'),
 ].filter((f) => !f.endsWith(`${sep}changelog.ts`))
 const MARKDOWN_FILES = ['README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']
 
@@ -256,5 +258,12 @@ describe('nothing stored or read by name changes, so no update needs a step', ()
 describe('the words, once, with the name that stays', () => {
   it('the Services row reads Transcripts', () => {
     expect(SERVICE_LABEL.logging).toBe('Transcripts')
+  })
+
+  it('a stretch that was not indexed is drawn in an open conversation as "Not indexed while Indexing was off"; rows stored before keep their old words, and no screen compares them', () => {
+    expect(read('src/main/logging/transcripts-worker.ts')).toContain("NOT_INDEXED_DIVIDER = 'Not indexed while Indexing was off'")
+    // the page draws a row's own text (shared/logs-plain.ts dividerOf): nothing in the app's screens or shared code names these words
+    const holders = SOURCE_FILES.filter((f) => /Not indexed while/.test(readFileSync(f, 'utf8'))).map(rel)
+    expect(holders).toEqual(['src/main/logging/transcripts-worker.ts'])
   })
 })
