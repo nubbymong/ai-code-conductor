@@ -123,7 +123,8 @@ describe('useStatuslineSubscription -- the "no reading" mark', () => {
     expect(mark()).toBe('no-reading')
     act(() => { cb!({ sessionId: 's1', usageBuckets: [bucket] }) })
     expect(mark()).toBeUndefined()
-    expect(useSessionStore.getState().sessions[0].usageBuckets).toEqual([bucket])
+    // Stored with the time it came, the window having none of its own (usage-labels.ts withWindowTime).
+    expect(useSessionStore.getState().sessions[0].usageBuckets).toEqual([{ ...bucket, readingAt: expect.any(Number) }])
   })
 
   it('the mark first, then a late current rate limit figure: the mark is cleared', () => {
@@ -215,7 +216,7 @@ describe('useStatuslineSubscription -- a helper tab\'s account and usage reasons
     expect(s1().remoteUsageNotShown).toBe('own-sign-in')
     act(() => { cb!({ sessionId: 's1', usageBuckets: [fable] }) })
     expect(s1().remoteUsageNotShown).toBeUndefined()
-    expect(s1().usageBuckets).toEqual([fable])
+    expect(s1().usageBuckets).toEqual([{ ...fable, readingAt: expect.any(Number) }])
   })
 
   // 2.1.3-beta.35 (CXSB fix round, review MINOR): the sandbox state is its

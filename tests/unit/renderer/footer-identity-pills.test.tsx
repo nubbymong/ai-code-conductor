@@ -747,16 +747,43 @@ describe('the statusline subscription stamps the time a status came (PARI42 PR 2
     const wasAt = Date.now() - 20 * 3_600_000
     // A resumed conversation's rollout is read from its start: the last reading in it can be a day old.
     expect(run([{ rateLimitCurrent: 10, rateLimitsAt: wasAt }]).usageReadAt).toBe(wasAt)
-    expect(run([{ usageBuckets: [bucket('5h', 10)], rateLimitsAt: wasAt }]).usageReadAt).toBe(wasAt)
+    // A window with no time of its own takes it when stored, and the session's own figures have none to take.
+    const withBuckets = run([{ usageBuckets: [bucket('5h', 10)], rateLimitsAt: wasAt }])
+    expect(withBuckets.usageBuckets!.map((b) => b.readingAt)).toEqual([wasAt])
+    expect(withBuckets.usageReadAt).toBeUndefined()
     // Not a time: the time it came.
     expect(run([{ rateLimitCurrent: 10, rateLimitsAt: 'soon' }]).usageReadAt).toBe(Date.now())
   })
 
-  it('buckets main gave a time or a mark of their own are not stamped; buckets with neither are', () => {
+  // The rule of a window's time (usage-labels.ts withWindowTime): its own time or mark first; the status's only for a
+  // window with none; and with no time of the status either, the mark that it is not known.
+  it('buckets main gave a time or a mark of their own keep it; buckets with neither take the time the status came, or the mark when that is not known', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
-    expect(run([{ usageBuckets: [bucket('5h', 10, { readingAt: 5 })] }]).usageReadAt).toBeUndefined()
-    expect(run([{ usageBuckets: [bucket('5h', 10)] }]).usageReadAt).toBe(Date.parse('2026-12-20T12:00:00.000Z'))
+    const now = Date.now()
+    const times = (s: Session) => (s.usageBuckets ?? []).map((b) => [b.label, b.readingAt, b.timeUnknown])
+    const own = run([{ usageBuckets: [bucket('5h', 10, { readingAt: 5 }), bucket('Weekly', 20, { timeUnknown: true }), bucket('Fable', 30)] }])
+    expect(times(own)).toEqual([['5h', 5, undefined], ['Weekly', undefined, true], ['Fable', now, undefined]])
+    expect(own.usageReadAt).toBeUndefined()
+    expect(times(run([{ usageBuckets: [bucket('Fable', 30)], windowsTimeUnknown: true }]))).toEqual([['Fable', undefined, true]])
+  })
+
+  it('a later status\'s time is never laid over the windows of an earlier one: the windows stored at one time keep it, the session\'s own figures take the later', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
+    const first = Date.now()
+    let cb: ((d: unknown) => void) | null = null
+    ;(window as any).electronAPI = { statusline: { onUpdate: (fn: (d: unknown) => void) => { cb = fn; return () => { cb = null } } } }
+    act(() => { root.render(null) })
+    useSessionStore.setState({ sessions: [{ id: 's-later', label: 'a', status: 'idle', provider: 'claude' } as Session] })
+    const Host: React.FC = () => { useStatuslineSubscription('s-later'); return null }
+    act(() => { root.render(<Host />) })
+    act(() => { cb!({ sessionId: 's-later', usageBuckets: [bucket('Fable', 30)] }) })
+    vi.setSystemTime(first + 3 * 3_600_000)
+    act(() => { cb!({ sessionId: 's-later', rateLimitCurrent: 61 }) })
+    const s = useSessionStore.getState().sessions[0] as Session & { usageReadAt?: number }
+    expect(s.usageBuckets!.map((b) => b.readingAt)).toEqual([first])
+    expect(s.usageReadAt).toBe(first + 3 * 3_600_000)
   })
 })
 
