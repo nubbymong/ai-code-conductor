@@ -79,12 +79,21 @@ import { tabMachine, type WhereTab } from '../utils/tabWhere'
 import type { HostMachineRef } from '../utils/hostAccounts'
 import { stripSpoofableText } from '../../shared/safe-text'
 
-/** The option's name in the button's edit dialog. */
-export const BROADCAST_OPTION_LABEL = 'Send to every open session'
+/** The option's name in the button's edit dialog (the row's name, since
+ *  2.1.3-beta.42: it was "Send to every open session"). */
+export const BROADCAST_OPTION_LABEL = 'Broadcast'
 
 /** What the pill on a broadcast button says to a tooltip and a screen reader:
  *  a press asks, All or the sessions you pick (#413). */
 export const BROADCAST_PILL_LABEL = 'Sends to every open session, or the ones you pick'
+
+/** The same for a button saved for one side (#819): on this computer, or on
+ *  another machine. */
+export function broadcastPillLabel(side: BroadcastSide): string {
+  return side === 'local' ? 'Sends to every open session on this computer, or the ones you pick'
+    : side === 'remote' ? 'Sends to every open session on another machine, or the ones you pick'
+      : BROADCAST_PILL_LABEL
+}
 
 /** The fields of a session that decide whether a broadcast reaches it. */
 export type BroadcastSession = Pick<Session, 'id' | 'provider' | 'sessionType' | 'shellOnly' | 'configId' | 'sshConfig' | 'kind' | 'ptyExited' | 'neverStarted'>

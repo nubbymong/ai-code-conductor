@@ -175,7 +175,7 @@ instance of it. You can run many sessions from the same config.
   prompt runs in the **Agent**; a terminal-only tab offers **This terminal**
   first). **More** holds its icon, colour, section, **Shows in** (**All
   configs**, **This config only** or **Selected configs**), arguments,
-  secret, **Send to all** (a prompt in All configs with no arguments) and
+  secret, **Broadcast** (a prompt in All configs with no arguments) and
   **Page watch**; closed, its
   line names what it holds beyond the defaults. **Secret** is for a
   Command (on a Prompt or a Page it says *Command only*), names the shell
@@ -198,7 +198,7 @@ instance of it. You can run many sessions from the same config.
   **Selected configs**: a list of your saved configs to tick, the tab's own
   already ticked. The button shows on the bar of each config ticked, its
   secret reaches the shells of those configs and no other, it runs where an
-  **All configs** button runs, and it cannot **Send to all**. One config
+  **All configs** button runs, and it cannot **Broadcast**. One config
   ticked saves it as **This config only** for that config. Deleting a config
   takes it off the button's list; a button left with one config is **This
   config only** for it. Settings, **Custom Commands** says *N configs* for

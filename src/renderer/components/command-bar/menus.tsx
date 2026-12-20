@@ -148,7 +148,7 @@ export function commandMenu(v: CommandMenuView, a: CommandMenuActions): MenuEntr
       id: 'run-args', label: 'Run with arguments…', keys: 'Ctrl+click', run: a.onRunWithArgs,
       why: cannot?.why ?? (hasArgs ? null : 'No arguments set'), hover: cannot?.reason, testId: 'menu-run-args',
     }]),
-    ...(sendToAll ? [{ id: 'send-all', label: 'Send to all sessions…', run: a.onSendToAll, why: sendToAll.why, hover: sendToAll.blockedBy ?? undefined, testId: 'menu-send-all' }] : []),
+    ...(sendToAll ? [{ id: 'send-all', label: 'Broadcast…', run: a.onSendToAll, why: sendToAll.why, hover: sendToAll.blockedBy ?? undefined, testId: 'menu-send-all' }] : []),
     menuRule('r1'),
     { id: 'edit', label: asks(MENU_WORDS.edit), run: a.onEdit, testId: 'menu-edit' },
     { id: 'duplicate', label: MENU_WORDS.duplicate, run: a.onDuplicate, testId: 'menu-duplicate' },

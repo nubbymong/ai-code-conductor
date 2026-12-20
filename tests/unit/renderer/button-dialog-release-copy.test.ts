@@ -46,9 +46,9 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     expect(knowledge).not.toContain('(All configs only, No arguments)')
     expect(knowledge).toContain('(All configs only, Has arguments)')
     expect(knowledge).toContain('A prompt button that shows in This config only or Selected configs, or one with arguments, cannot send to every session')
-    expect(knowledge).toContain('On a command or page button Send to all is off and says Prompt only.')
+    expect(knowledge).toContain('On a command or page button Broadcast is off and says Prompt only.')
     // Pinned by the beta.36 copy test, kept word for word.
-    expect(knowledge).toContain('Turn on Send to all, under More in its edit dialog')
+    expect(knowledge).toContain('Turn on Broadcast, under More in its edit dialog')
     expect(knowledge).not.toContain('—')
   })
 
@@ -62,7 +62,7 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     expect(shift.shortText).toBe('Shift+click an All configs prompt for many sessions')
     expect(shift.shortText.length).toBeLessThan(60)
     expect(shift.body).toContain('a prompt button that shows in **All configs**')
-    expect(shift.body).toContain('turn on **Send to all**, under **More**')
+    expect(shift.body).toContain('turn on **Broadcast**, under **More**')
     const oneRow = tip('tip.command-bar-one-row')!.variants.primary
     expect(oneRow.body).toContain('then your commands for All configs, then the ones for This config only')
     const announce = tip('tip.announce')!.variants.primary
@@ -112,7 +112,7 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     expect(source('CHANGELOG.md')).toContain(line)
     for (const said of [
       'Selected configs, offered once there are two saved configs, opens a list of them to tick',
-      'its secret reaches the shells of those configs and no other, it runs where an All configs button runs, and it cannot Send to all',
+      'its secret reaches the shells of those configs and no other, it runs where an All configs button runs, and it cannot Broadcast',
       'One config ticked saves it as This config only for that config.',
       'Deleting a config takes it off the button\'s list, and a button left with one config is This config only for it.',
       'Settings, Custom Commands says how many configs such a button shows in, and names them when you point at it.',
@@ -121,7 +121,7 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     expect(selected.shortText.length).toBeLessThan(60)
     expect(selected.body).toContain('pick **Selected configs** under **Shows in**')
     expect(selected.body).toContain('its secret reaches only those configs\' shells')
-    expect(selected.body).toContain('it cannot **Send to all**')
+    expect(selected.body).toContain('it cannot **Broadcast**')
     const g = source('docs/USER_GUIDE.md')
     expect(g).toContain('**Shows in** offers **Selected configs**: a list of your saved configs to tick')
     expect(g).toContain('Settings, **Custom Commands** says *N configs* for such a button')

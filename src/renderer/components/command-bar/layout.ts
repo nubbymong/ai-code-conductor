@@ -8,7 +8,7 @@ import type { CustomCommand, CommandSection } from '../../stores/commandStore'
 import { bandMembers, type CommandBand } from '../../lib/command-bands'
 import type { SessionCapabilities, CommandTarget } from '../../lib/session-capabilities'
 import { placeApplies, placeOf, chipPlaceWord, tabPlaceWord, PLACE_WORDS } from '../../lib/command-place'
-import { isBroadcastButton, oneOffBroadcastBlocker, BROADCAST_WHY } from '../../lib/commandBroadcast'
+import { isBroadcastButton, oneOffBroadcastBlocker, savedBroadcastSide, BROADCAST_WHY } from '../../lib/commandBroadcast'
 import { showsInWord } from '../../lib/shows-in-words'
 import { commandHoldsSecret } from '../../../shared/command-secret'
 
@@ -89,7 +89,7 @@ export function inapplicability(cmd: CustomCommand, caps: SessionCapabilities): 
   return null
 }
 
-/** What the right-click menu's "Send to all sessions…" offers. */
+/** What the right-click menu's "Broadcast…" (once "Send to all sessions…") offers. */
 export interface SendToAllOffer {
   /** Why it cannot be chosen in this session, or null when it can. */
   blockedBy: string | null
@@ -231,7 +231,8 @@ export function chipTitle(cmd: CustomCommand, caps: SessionCapabilities, section
   const where = kind === 'page' ? (cmd.pageUrl ?? '') : tabPlaceWord(cmd, caps, kind)
   const parts = [`${cmd.label} — ${kindWord}`, where, showsInWord(cmd)]
   // A broadcast press goes to every open session, or the ones picked.
-  if (isBroadcastButton(cmd)) parts.push('Send to all')
+  // 2.1.3-beta.42 (#819): Broadcast, and the side a button is saved for.
+  if (isBroadcastButton(cmd)) { const side = savedBroadcastSide(cmd); parts.push(side === 'all' ? 'Broadcast' : `Broadcast ${side}`) }
   if (sectionName) parts.push(sectionName)
   if (cmd.kind !== 'page' && cmd.defaultArgs?.length) parts.push(cmd.defaultArgs.join(' '))
   return parts.filter(Boolean).join(' · ')

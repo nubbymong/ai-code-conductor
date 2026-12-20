@@ -214,7 +214,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Shift+click an All configs prompt for many sessions',
         title: 'Send One Prompt to Many Sessions',
-        body: '**Shift+click** a prompt button that shows in **All configs** and the app asks where to send that one press: **All** sends it to every open Claude Code and Codex session, SSH and background tabs included; **Choose sessions** lists them with every one ticked, so you untick the ones to skip and press **Send**. Enter picks All, and **Cancel** or Escape sends nothing.\n\nWant a button that asks this on a plain click? Edit it and turn on **Send to all**, under **More**; it then carries a small **all** pill.\n\nOnly a prompt with no arguments can do this. Terminal-only tabs and Ask Conductor are never listed, and each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
+        body: '**Shift+click** a prompt button that shows in **All configs** and the app asks where to send that one press: **All** sends it to every open Claude Code and Codex session, SSH and background tabs included; **Choose sessions** lists them with every one ticked, so you untick the ones to skip and press **Send**. Enter picks All, and **Cancel** or Escape sends nothing.\n\nWant a button that asks this on a plain click? Edit it and turn on **Broadcast**, under **More**; it then carries a small **all** pill.\n\nOnly a prompt with no arguments can do this. Terminal-only tabs and Ask Conductor are never listed, and each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
         focusHint: 'Command bar -- your prompt buttons for All configs',
       },
     },
@@ -230,7 +230,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Right-click a prompt button to send it to all sessions',
         title: 'Send One Press to All Sessions',
-        body: 'Right-click a **prompt button** that is not set to send to every session and choose **Send to all sessions**: the app asks where to send that one press, **All** or **Choose sessions**, as a Shift+click does. It works for a prompt button that shows in All configs or in This config only, and the button itself does not change.\n\nOnly a prompt with no arguments can go, and only from a Claude Code or Codex session. Where it cannot send, the item is greyed out, with the reason under it. Each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
+        body: 'Right-click a **prompt button** that is not set to send to every session and choose **Broadcast**: the app asks where to send that one press, **All** or **Choose sessions**, as a Shift+click does. It works for a prompt button that shows in All configs or in This config only, and the button itself does not change.\n\nOnly a prompt with no arguments can go, and only from a Claude Code or Codex session. Where it cannot send, the item is greyed out, with the reason under it. Each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
         focusHint: 'Command bar -- right-click a prompt button',
       },
     },
@@ -246,7 +246,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Show a button in some configs, not all',
         title: 'Selected Configs',
-        body: 'A button can show in a few of your configs without showing in all of them. Edit it, open **More**, and pick **Selected configs** under **Shows in**, then tick the configs it belongs to.\n\n• It sits in each ticked config\'s part of the bar, and its secret reaches only those configs\' shells\n• It runs where an **All configs** button runs, and it cannot **Send to all**\n• Delete a config and the button only leaves that config\n\nIt needs two saved configs or more.',
+        body: 'A button can show in a few of your configs without showing in all of them. Edit it, open **More**, and pick **Selected configs** under **Shows in**, then tick the configs it belongs to.\n\n• It sits in each ticked config\'s part of the bar, and its secret reaches only those configs\' shells\n• It runs where an **All configs** button runs, and it cannot **Broadcast**\n• Delete a config and the button only leaves that config\n\nIt needs two saved configs or more.',
         focusHint: 'Button dialog -- More, then Shows in',
       },
     },

@@ -15,7 +15,7 @@ import { IconColourPicker, PlaceMark } from './command-bar/menus'
 import { CommandIcon } from './command-icons'
 import { NdButton, NdChoices, NdFooter, NdTitle, type NdChoice } from './ui/NoticeDialogParts'
 import { AddButton, ArgChip, Caret, ColourDots, InlineAdd, KindSwitch, MoreRow, MoreSection, NativeSelect, REMOVE_X, Switch } from './ui/DialogFormParts'
-import { broadcastBlocker, BROADCAST_WHY, BROADCAST_OPTION_LABEL } from '../lib/commandBroadcast'
+import { broadcastBlocker, savedBroadcastSide, BROADCAST_WHY, BROADCAST_OPTION_LABEL, BROADCAST_SIDES, BROADCAST_SIDE_WORDS, type BroadcastSide } from '../lib/commandBroadcast'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 import { secretsRideWords, widenedSecretReach, type SecretReach } from '../lib/command-secret-save'
 import { configListOf } from '../../shared/command-shows-in'
@@ -287,7 +287,7 @@ export function moreHolds(held: { section: boolean; args: boolean; secret: boole
   if (held.section) names.push('Section')
   if (held.args) names.push('Arguments')
   if (held.secret) names.push('Secret')
-  if (held.sendToAll) names.push('Send to all')
+  if (held.sendToAll) names.push('Broadcast')
   if (held.pageWatch) names.push('Page watch')
   return names
 }
@@ -394,6 +394,10 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   // #399: a plain press goes to every open session, or the sessions picked
   // (it asks, #413); a simple prompt only.
   const [broadcast, setBroadcast] = useState<boolean>(!!initial?.broadcast)
+  // #819: which sessions it goes to, All, Local or Remote; read off the record
+  // by the one reader (a value it does not know is All). Kept while the option
+  // is turned off and on again in this dialog; saved only with it on.
+  const [broadcastSide, setBroadcastSide] = useState<BroadcastSide>(() => (initial ? savedBroadcastSide(initial) : 'all'))
   // The upgrade review line (D13): reasons fixed here, or the whole thing dismissed.
   const [fixedReasons, setFixedReasons] = useState<CommandReviewReason[]>([])
   const [reviewDismissed, setReviewDismissed] = useState(false)
@@ -570,7 +574,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
       const result = normaliseBrowserInput(pageUrl)
       if (!result.ok) { setPageUrlError(result.error); return }
       setPageUrlError(null)
-      onConfirm({ ...base, prompt: '', target: 'claude', place: undefined, kind: 'page', pageUrl: result.url, defaultArgs: undefined, lastCustomArgs: undefined, hasSecretArg: undefined, secrets: undefined, webView: undefined, broadcast: undefined })
+      onConfirm({ ...base, prompt: '', target: 'claude', place: undefined, kind: 'page', pageUrl: result.url, defaultArgs: undefined, lastCustomArgs: undefined, hasSecretArg: undefined, secrets: undefined, webView: undefined, broadcast: undefined, broadcastTo: undefined })
       return
     }
     if (webViewEnabled) {
@@ -602,6 +606,9 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
       secrets: savedNamed.length > 0 ? savedNamed : undefined,
       webView: webViewEnabled ? { enabled: true, url: webViewUrl.trim() } : undefined,
       broadcast: broadcastOn ? true : undefined,
+      // Written either way, as the store merges: All, and any save with the
+      // option off, clears a side it held.
+      broadcastTo: broadcastOn && broadcastSide !== 'all' ? broadcastSide : undefined,
     }
     const own = secretOn && typedSecret ? secretValue : undefined
     if (Object.keys(namedValues).length > 0) onConfirm(record, own, namedValues)
@@ -629,6 +636,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     pinned: initial?.pinned,
     sectionId,
     broadcast: broadcastOn || undefined,
+    broadcastTo: broadcastOn && broadcastSide !== 'all' ? broadcastSide : undefined,
   }
 
   // A save that widens where the secrets ride says so beside Shows in (the
@@ -1111,9 +1119,20 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                     <Switch label="Secret" checked={anySecretOn} disabled={!secretAllowed && !anySecretOn} onChange={switchSecrets} testId="command-secret-toggle" uxId="cb-more-secret-switch" />
                   </MoreRow>
 
-                  <MoreRow name="Send to all" uxId="cb-more-send-to-all" testId="command-field-broadcast" disabled={broadcastWhyNot !== null}>
+                  <MoreRow name="Broadcast" uxId="cb-more-send-to-all" testId="command-field-broadcast" disabled={broadcastWhyNot !== null}>
                     {broadcastWhyNot && <span className="cb-why" title={broadcastWhyNot} data-testid="command-broadcast-hint" data-ux-id="cb-more-send-to-all-why">{BROADCAST_WHY[broadcastWhyNot]}</span>}
                     {broadcastOn && <kbd className="cb-key" data-testid="command-broadcast-key" data-ux-id="cb-more-send-to-all-key">{MORE_WORDS.shiftClick}</kbd>}
+                    {broadcastOn && (
+                      <KindSwitch
+                        compact
+                        label="Broadcast to"
+                        value={broadcastSide}
+                        onPick={(key) => setBroadcastSide(key as BroadcastSide)}
+                        testId="command-broadcast-side"
+                        uxId="cb-more-send-to-all-side"
+                        items={BROADCAST_SIDES.map((s) => ({ key: s, word: BROADCAST_SIDE_WORDS[s], glyph: null, testId: `command-broadcast-side-${s}`, uxId: `cb-more-send-to-all-side-${s}` }))}
+                      />
+                    )}
                     <Switch label={BROADCAST_OPTION_LABEL} checked={broadcastOn} disabled={broadcastWhyNot !== null} onChange={setBroadcast} testId="command-broadcast-toggle" uxId="cb-more-send-to-all-switch" />
                   </MoreRow>
 

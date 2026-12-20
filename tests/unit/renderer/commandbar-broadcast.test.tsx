@@ -610,6 +610,24 @@ describe('the pill on a broadcast button (#399: "somehting subtle")', () => {
   })
 
   it.each([
+    ['local', 'Sends to every open session on this computer, or the ones you pick'],
+    ['remote', 'Sends to every open session on another machine, or the ones you pick'],
+  ] as const)('2.1.3-beta.42 (#819): a button saved for %s says so, never "all"', (side, words) => {
+    COMMANDS = [{ ...BROADCAST, broadcastTo: side }]
+    render()
+    const pill = pillOn(chip('Review all'))!
+    expect(pill.textContent).toBe(side)
+    expect(pill.getAttribute('aria-label')).toBe(words)
+    expect(pill.getAttribute('title')).toBe(words)
+  })
+
+  it('a side that is none of ours reads as all, in the pill too', () => {
+    COMMANDS = [{ ...BROADCAST, broadcastTo: 'both' }]
+    render()
+    expect(pillOn(chip('Review all'))!.textContent).toBe('all')
+  })
+
+  it.each([
     ['without the option', PLAIN, 'Resume'],
     ['with the option but not a simple prompt (it has arguments)', { ...BROADCAST, defaultArgs: ['--strict'] }, 'Review all'],
   ])('does not show %s', (_name, cmd, label) => {
@@ -991,7 +1009,13 @@ describe('the switch is legible and shows its focus in both themes (#819)', () =
     expect(rule('.cb-kind::before')).toContain('background: var(--surface-raised)')
     expect(rule('.cb-seg')).toContain('color: var(--text-muted)')
     expect(css).toContain('.cb-seg:hover:not(:disabled), .cb-seg[aria-checked="true"] { color: var(--text-primary); }')
-    expect(rule('.bc-side .cb-seg:focus-visible')).toMatch(/outline: 2px solid var\(--accent\);\s*outline-offset: -2px;\s*box-shadow: none/)
+    expect(rule('.bc-side .cb-seg:focus-visible, .cb-kind--row .cb-seg:focus-visible')).toMatch(/outline: 2px solid var\(--accent\);\s*outline-offset: -2px;\s*box-shadow: none/)
+  })
+
+  it('the button dialog\'s row switch is the same switch, smaller, with the same inset full-strength ring', () => {
+    // It is KindSwitch (compact): the track, the lit segment and the words are the ones above, drawn smaller.
+    expect(rule('.cb-kind--row')).toContain('height: 22px')
+    expect(rule('.cb-kind--row .cb-seg')).not.toMatch(/color:|background:/)
   })
 
   it('the chooser puts its switch under that rule', async () => {

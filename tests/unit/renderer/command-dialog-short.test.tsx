@@ -118,11 +118,11 @@ describe('the head, the kind switch and the fields', () => {
     expect(byTest('command-more')!.getAttribute('aria-expanded')).toBe('true')
     expect(byTest('command-more-fold')!.hasAttribute('data-open')).toBe(true)
     const names = () => Array.from(container.querySelectorAll('[data-testid="command-more-fold"] .cb-mrow-n')).map((n) => n.textContent)
-    expect(names()).toEqual(['Icon', 'Colour', 'Section', 'Shows in', 'Arguments', 'Secret', 'Send to all', 'Page watch'])
+    expect(names()).toEqual(['Icon', 'Colour', 'Section', 'Shows in', 'Arguments', 'Secret', 'Broadcast', 'Page watch'])
     click('command-kind-prompt')
-    expect(names()).toEqual(['Icon', 'Colour', 'Section', 'Shows in', 'Arguments', 'Secret', 'Send to all', 'Page watch'])
+    expect(names()).toEqual(['Icon', 'Colour', 'Section', 'Shows in', 'Arguments', 'Secret', 'Broadcast', 'Page watch'])
     click('command-kind-page')
-    expect(names()).toEqual(['Icon', 'Colour', 'Section', 'Shows in', 'Secret', 'Send to all'])
+    expect(names()).toEqual(['Icon', 'Colour', 'Section', 'Shows in', 'Secret', 'Broadcast'])
   })
 
   it('Edit button and Save on an edit', () => {
@@ -400,7 +400,7 @@ describe('what More holds, said as states (2.1.3-beta.38)', () => {
     click('command-more')
     act(() => { byTest<HTMLInputElement>('command-broadcast-toggle')!.click() })
     click('command-more')
-    expect(holds()).toEqual(['Send to all'])
+    expect(holds()).toEqual(['Broadcast'])
   })
 
   it('the More line never shows a secret\'s value, only that there is one', () => {

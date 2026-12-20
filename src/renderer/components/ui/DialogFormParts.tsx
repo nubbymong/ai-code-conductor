@@ -132,8 +132,10 @@ export interface KindItem {
  *  (a choice with nothing to pick, as the broadcast chooser's Remote with no
  *  remote session open) the first one that is on holds it, so the keyboard
  *  still has a way in, and an arrow key goes to the first or the last one that
- *  is on. */
-export function KindSwitch({ label, items, value, onPick, testId, uxId }: { label: string; items: readonly KindItem[]; value: string; onPick: (key: string) => void; testId?: string; uxId?: string }) {
+ *  is on. `compact` (2.1.3-beta.42, the button dialog's Broadcast row): the
+ *  switch of a row, 22 px high and a fixed width, beside the row's name; its
+ *  focus ring is the full-strength inset one (styles.css .cb-kind--row). */
+export function KindSwitch({ label, items, value, onPick, testId, uxId, compact }: { label: string; items: readonly KindItem[]; value: string; onPick: (key: string) => void; testId?: string; uxId?: string; compact?: boolean }) {
   const stop = (items.find((i) => i.key === value && !i.disabled) ?? items.find((i) => !i.disabled))?.key
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
@@ -146,7 +148,7 @@ export function KindSwitch({ label, items, value, onPick, testId, uxId }: { labe
     e.currentTarget.querySelector<HTMLElement>(`[data-kind="${next.key}"]`)?.focus()
   }
   return (
-    <div className="cb-kind" role="radiogroup" aria-label={label} data-kind={value} data-at={Math.max(0, items.findIndex((i) => i.key === value))} onKeyDown={onKey} data-testid={testId} data-ux-id={uxId}>
+    <div className={compact ? 'cb-kind cb-kind--row' : 'cb-kind'} role="radiogroup" aria-label={label} data-kind={value} data-at={Math.max(0, items.findIndex((i) => i.key === value))} onKeyDown={onKey} data-testid={testId} data-ux-id={uxId}>
       {items.map((i) => (
         <button
           key={i.key}

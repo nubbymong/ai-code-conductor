@@ -94,7 +94,7 @@ const BROADCAST = { id: 'b1', label: 'Review all', prompt: 'review the open diff
 const SHELL_LINE = { id: 'sh1', label: 'Run tests', prompt: 'npm test', scope: 'global', kind: 'shell', target: 'partner' }
 const PAGE = { id: 'pg1', label: 'Docs', prompt: '', scope: 'global', kind: 'page', pageUrl: 'https://docs.example.com/' }
 
-const ITEM_LABEL = 'Send to all sessions…'
+const ITEM_LABEL = 'Broadcast…'
 const ARGS_REASON = 'Only a prompt with no arguments can go to every open session.'
 
 let container: HTMLDivElement
@@ -152,7 +152,7 @@ describe('the right-click item shows for a send-a-prompt button that is not a br
   it.each([
     ['a Global prompt button', GLOBAL_PROMPT],
     ['a Session prompt button', SESSION_PROMPT],
-  ])('%s: "Send to all sessions…", and it can be chosen', async (_name, cmd) => {
+  ])('%s: "Broadcast…", and it can be chosen', async (_name, cmd) => {
     COMMANDS = [cmd]
     render()
     await rightClick(cmd.id)
@@ -225,6 +225,20 @@ describe('choosing it opens the broadcast chooser, and Send reaches the sessions
     expect(ptyWrite).not.toHaveBeenCalled()
     expect(note()).toBe('Sent to 3 sessions')
     expect(trackUsage).toHaveBeenCalledWith('commands.broadcast')
+  })
+
+  it('#819: it opens the chooser on All, whatever side a stray record names, and the switch can narrow it for this press', async () => {
+    COMMANDS = [{ ...GLOBAL_PROMPT, broadcastTo: 'remote' }]
+    render()
+    await rightClick('p1')
+    await click('menu-send-all')
+    const lit = () => ['all', 'local', 'remote'].filter((s) => byTest(`broadcast-side-${s}`)!.getAttribute('aria-checked') === 'true')
+    expect(lit()).toEqual(['all'])
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (3)')
+    await click('broadcast-side-remote')
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (1)')
+    await click('broadcast-chooser-send')
+    expect(sentTo()).toEqual([{ sessionId: 's-2', text: 'resume from the handoff' }])
   })
 
   it('a Session prompt: Send reaches only the sessions picked, once each (the send\'s re-check reads the one-off rule)', async () => {
