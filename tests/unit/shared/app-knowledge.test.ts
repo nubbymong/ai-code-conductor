@@ -3273,8 +3273,8 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // The review of stage 3: a Codex session idle at its prompt was three times not read as ready (twice on Windows arm64, once on x64), by a spinner title left standing; mended, and said so.
     expect(k).toContain('Twice on a Windows arm64 machine and once on a Windows x64 machine in those tests, Codex sat idle at its empty prompt for three minutes without the app reading it as ready; on the x64 machine its window title was recorded, and held one spinner frame set after the turn had ended.')
     // Fix round 2: said as what main's door does and no more (the beta.41 release went out without this lane, so it is 2.1.3-beta.42), the renderer's own readings named as unchanged, and that no run has met the stale title since.
-    // Fix round 3: the clock holds the moment the title was SET (the app saw it set); only a title it did not see set, in a session kept while it was away, counts from the first read.
-    expect(k).toContain('From 2.1.3-beta.42, when the app types into a Codex session, for a paste, a Snap or a message, it takes a spinner title as a turn running only while the session keeps setting its title, and not once 15 seconds have passed since the last one was set; a title the app did not see being set, because the session was kept while the app was away, counts from the first time the app read it.')
+    // Fix round 3: the clock holds the moment the title was SET (the app saw it set). A session kept while the app was away is timed from when the app took it back (its run's opening, or its replay when that carries titles): the first read stamps nothing, so the 15 seconds are not counted from it.
+    expect(k).toContain('From 2.1.3-beta.42, when the app types into a Codex session, for a paste, a Snap or a message, it takes a spinner title as a turn running only while the session keeps setting its title, and not once 15 seconds have passed since the last one was set; for a session kept while the app was away, the 15 seconds count from when the app took it back.')
     expect(k).toContain('The close and Restart warnings, and, for a Codex session on this computer, the status strip\'s Compact button, the command bar\'s model pill and Plan mode at launch, still read the title as before, so they may call such a session working.')
     expect(k).toContain('No run has met a stale title since this change; it rests on a replay of the titles that were recorded.')
     expect(k).toContain('If it happens again, a paste with its sentence into that Codex session says Not pasted: session busy and types nothing until 15 seconds have passed counted that way; the hint under that, to press the paste key, was not tried there.')
@@ -3283,6 +3283,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).not.toContain('is still giving output')
     expect(k).not.toContain('15 seconds of silence')
     expect(k).not.toContain('From 2.1.3-beta.41 the app takes a spinner title')
+    expect(k).not.toContain('counts from the first time the app read it')
     expect(k).not.toContain('The cause was not found.')
     expect(k).not.toContain('a Windows x64 machine and a Windows arm64 machine')
     expect(k).toContain('A paste from a Windows computer into a Linux machine ran too, on a Linux in WSL version 1 on one Windows computer.')

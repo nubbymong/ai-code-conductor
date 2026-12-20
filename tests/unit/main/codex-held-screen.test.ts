@@ -381,6 +381,28 @@ describe('6. a spinner title left standing', () => {
     }
   })
 
+  // The review of fix round 3: a session the app takes back after it was away is timed from its run's opening (the clock starts
+  // there, and the first read stamps nothing: it has no earlier title to differ from), not from the first time the app reads its
+  // title. So a run opened with a spinner title the output never showed, whose first read comes after the limit, reads none.
+  it.each(['a held run', 'a run on another machine'] as const)('%s opened with a spinner title the output never showed: its first read, after the limit, gives no title (counted from its opening, not from that read)', async (kind) => {
+    const clock = skewClock()
+    try {
+      const holder = new Terminal({ cols: 100, rows: 30, allowProposedApi: true })
+      holder.write(READY)
+      screen.openCodexScreen(SID, {
+        cols: 100, rows: 30, write: () => {}, current: () => true, clamp: clampAnsiChunk,
+        ...(kind === 'a held run' ? { held: () => () => answerOf(holder, SPIN) } : { remote: { read: () => answerOf(holder, SPIN), models: () => null } }),
+      })
+      screen.feedCodexScreen(SID, READY) // output that sets no title
+      clock.jump((await limit()) + 1_000)
+      const shot = await screen.readCodexScreenOnce(SID)
+      expect(shot?.title).toBeNull()
+      holder.dispose()
+    } finally {
+      clock.restore()
+    }
+  })
+
   it('reads a title that is not a spinner as it is, however long it has stood', async () => {
     const clock = skewClock()
     try {
