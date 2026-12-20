@@ -876,8 +876,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     /** This start ended with nothing started (main refused it, or it ended
      *  before a process started): the tab is not a running session.
      *  2.1.3-beta.41 (lane REACH41, PR 1): and its header's dot is never green
-     *  (stores/tabLinkStore.ts `nothing`): a refusal here, the machine's not being
-     *  reached being said by the word that knows it. */
+     *  (stores/tabLinkStore.ts `nothing`): a ring, the refusal main made. */
     const markNeverStarted = () => {
       useSessionStore.getState().updateSession(sessionId, { neverStarted: true })
       useTabLinkStore.getState().noteNothing(sessionId, 'refused')

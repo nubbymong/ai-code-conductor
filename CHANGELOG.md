@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.1.3-beta.41] - 2026-12-19
 
 ### Changed
-- The dot in a tab's header, the machine's on a tab on another machine and the part's on a local tab, is no longer green when the tab's start was refused and nothing started: it shows as a ring until the tab is started again.
+- The dot in a tab's header, the machine's on a tab on another machine and the part's on a local tab, is no longer green when the app refused the tab's start and nothing started (a machine that needs a Check, a provider that is off): it shows as a ring until the tab is started again.
 
 ### Fixed
 - A tab on a machine you added is no longer stopped at Press Check because the last Check could not reach the machine. That Check never got to the machine, so it says nothing of it: the tab starts, and its own connection is the look at the machine. A Check that did reach the machine and failed (a refused sign-in, a changed host key, a helper that did not pass its test) still stops the tab, and Press Check is still what mends it.

@@ -3,12 +3,16 @@
  * kept beside the tab's link (stores/tabLinkStore.ts `nothing`), and the dot
  * the header draws from the two (`dotOf`).
  *
- * A start that started nothing is never green. The header's dot is red when the
- * machine was not reached, and a ring (hollow) for any other refusal: a
- * provider that is off, a refusal of the route, another start in the way. The
- * next start clears it, so a tab that is tried again is not drawn from the
- * last try; the tab's link keeps its own priority (off is red, attaching or
- * restarting is grey: a start in flight).
+ * A start that main refused is never green. The header's dot is a ring
+ * (hollow) for a refusal: a provider that is off, a refusal of the route,
+ * another start in the way. It is red when the machine was not reached, but
+ * nothing reports that yet (TerminalView says `refused` only: a start that
+ * failed at its connection reaches the window as a note and an exit; the
+ * lane's third part reports it), so the store and the dot are tested for it
+ * here and no start produces it. The next start clears the reading, so a tab
+ * that is tried again is not drawn from the last try; the tab's link keeps its
+ * own priority (off is red, attaching or restarting is grey: a start in
+ * flight).
  *
  * Mutants this must catch: a refusal that reads green; a reach reading
  * softened to a ring by a refusal said after it; a reading kept after the next

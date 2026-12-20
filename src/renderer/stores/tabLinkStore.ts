@@ -21,10 +21,13 @@
  * Restarting while the tab restarts.
  *
  * 2.1.3-beta.41 (lane REACH41, PR 1): beside the link, how a tab's last start
- * that started nothing ended (`nothing`): the machine was not reached
- * (`unreached`), or any other refusal (`refused`: a provider that is off, a
- * refusal of the route, a start that was in the way). The header's dot reads
- * both (dotOf): such a tab is never green. The tab's next start clears it.
+ * that started nothing ended (`nothing`): any refusal main reports (`refused`:
+ * the route's, a provider that is off, a start that was in the way), or the
+ * machine not being reached (`unreached`). The header's dot reads both
+ * (dotOf). Only `refused` has a producer in this PR (TerminalView): a start
+ * that fails at its connection reaches the window as a note and an exit, with
+ * no word of how far it got, so nothing says `unreached` yet (the lane's third
+ * part reports it from main). The tab's next start clears the reading.
  */
 import type { CSSProperties } from 'react'
 import { create } from 'zustand'
@@ -154,9 +157,10 @@ export function linkAtStart(prev: TabLinkState | undefined, reattaches: boolean)
 /**
  * The dot of a tab's machine part in the header (SessionHeader's SSH and
  * Local groups) from its link and how its last start that started nothing
- * ended. A link that is off is red, as it was. A start that started nothing is
- * never green: red when the machine was not reached, a ring (hollow) for any
- * other refusal. A start in flight (attaching, restarting) is grey. Else green.
+ * ended. A link that is off is red, as it was. A start that main refused is
+ * never green: a ring (hollow). Red is for a machine that was not reached,
+ * once something reports it (see the module's comment). A start in flight
+ * (attaching, restarting) is grey. Else green.
  */
 export function dotOf(link: TabLinkState | undefined, nothing: NothingStarted | undefined): 'ok' | 'wait' | 'down' | 'off' {
   if (link === 'off' || nothing === 'unreached') return 'down'

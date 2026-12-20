@@ -1,14 +1,21 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.41 (lane REACH41, PR 1): a start that started nothing is never
+ * 2.1.3-beta.41 (lane REACH41, PR 1): a start that main refused is never
  * green in the header. TerminalView says how each start ended into the tab's
  * link store (stores/tabLinkStore.ts `nothing`): a start main answered with
  * `started: false` (a provider that is off, a copy of a config already
- * running, a partner terminal with no session), and a route note main sent
- * for a reason that started nothing (a machine not checked, no helper build,
- * a password the helper cannot use), are a refusal, which the header draws as a
- * ring. A note about a tab that DID start (attached to its session under
- * tmux) and a start that began are no refusal; the next start clears it.
+ * running, a partner terminal with no session), a route note main sent for a
+ * reason that started nothing (a machine not checked, no helper build, a
+ * password the helper cannot use), and the flow state main pushes with
+ * `nothing: true` for every start through the helper it refused (a KEPT
+ * tab's included, which has no route note), are a refusal, which the header
+ * draws as a ring. A note about a tab that DID start (attached to its session
+ * under tmux) and a start that began are no refusal; the next start clears it.
+ *
+ * NOT covered here: a start that fails while it connects (the machine did not
+ * answer at its hold) reaches the window only as a note and an exit, with no
+ * word of how far it got, so this reading does not see it: its dot is as it
+ * was (green), not red. The lane's third part makes main report it.
  *
  * The harness is terminalview-extra-args-left-out.test.tsx's: a mock
  * terminal, the stores and the spawn tracker mocked, main's IPC a stub whose

@@ -297,8 +297,8 @@ function SshAuthPending({ sessionId, watchdog }: { sessionId: string; watchdog: 
  * the session is tmux-wrapped or kept by the session helper until it is ended
  * (the hover says which), SSH alone otherwise. The machine's dot is its
  * tab's link: grey while it re-attaches or restarts, red when it is off, and
- * never green after a start that started nothing (dotOf: red when the machine
- * was not reached, a ring for any other refusal).
+ * never green after a start that main refused (dotOf: a ring; red for a
+ * machine that was not reached, once something reports it).
  */
 function SshGroup({ session }: { session: Session }) {
   const ssh = session.sshConfig
