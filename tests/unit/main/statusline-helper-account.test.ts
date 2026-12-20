@@ -1133,6 +1133,41 @@ describe('D9: windows held back until they are known to be new', () => {
     }
   })
 
+  it('an attach on another account: once the earlier account\'s windows have passed, the first other windows are the kept status of this start, so held and not filed; a launch\'s are its own', async () => {
+    for (const kind of ['attach', 'launch'] as const) {
+      RESET_USAGE(); landed = []; _resetTabLaunchAccountsForTest()
+      setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
+      noteHelperStart('tab-remote', 'attach', DID)
+      await settle()
+      dispatchHelperStatus('tab-remote', frame(30))
+      dispatchHelperStatus('tab-remote', frame(31))
+      await settle()
+      _resetTabLaunchAccountsForTest()
+      landed = []; sent = []
+      setHelperAccount('tab-remote', { account: 'home@example.com' }, src())
+      noteHelperStart('tab-remote', kind, DID)
+      await settle()
+      sent = []
+      // The earlier account's last windows, replayed: neither drawn nor filed.
+      dispatchHelperStatus('tab-remote', frame(31))
+      expect(sent.filter((s) => s.rateLimitCurrent !== undefined), kind).toEqual([])
+      // Other windows: a launch's own, drawn with their time and filed; an attach's are its kept status, held.
+      sent = []
+      dispatchHelperStatus('tab-remote', frame(33))
+      await settle()
+      if (kind === 'attach') {
+        expect(sent[0].windowsTimeUnknown, kind).toBe(true)
+        expect(filed(), kind).toEqual([])
+        dispatchHelperStatus('tab-remote', frame(34))
+        await settle()
+        expect(filed(), kind).toEqual([['reading', 'profile-home', [34, 40]]])
+      } else {
+        expect(sent[0].windowsTimeUnknown, kind).toBeUndefined()
+        expect(filed(), kind).toEqual([['reading', 'profile-home', [33, 40]]])
+      }
+    }
+  })
+
   it('main\'s mark is main\'s alone: a host line that carries it has it dropped', async () => {
     setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
     noteHelperStart('tab-remote', 'launch', DID)
