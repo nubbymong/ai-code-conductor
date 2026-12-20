@@ -152,7 +152,8 @@ export interface ReachWaiter<C> {
 
 /** What a wait ends with when its tab leaves (closed, ended, restarted) or its machine is removed. */
 export class ReachLeft extends Error {
-  constructor(why = 'the tab stopped waiting for its machine') {
+  /** The machine was removed (or is not known any more) while the tab waited: the tab says that and nothing else. */
+  constructor(why = 'the tab stopped waiting for its machine', readonly removed = false) {
     super(why)
     this.name = 'ReachLeft'
   }
@@ -634,7 +635,7 @@ export function createReach(deps: ReachDeps): Reach {
       if (flight.dead || stopped) return
       // Every asker that joined the look is answered by it, whatever became of the entry meanwhile: none is left to look for itself.
       flight.look = look
-      if (!look) { forgetEntry(e, new ReachLeft('the machine is no longer known')); return }
+      if (!look) { forgetEntry(e, new ReachLeft('the machine is no longer known', true)); return }
       e.lastTryEnd = now()
       e.answer = flight.stale ? null : { startedAt, endedAt: e.lastTryEnd, look }
       // A run of attaches is open: it settles the waits. A look made beside it answers its askers only, and no second run starts.
@@ -926,7 +927,7 @@ export function createReach(deps: ReachDeps): Reach {
 
   function forget(did: string): void {
     const e = entries.get(did)
-    if (e) forgetEntry(e, new ReachLeft('the machine was removed'))
+    if (e) forgetEntry(e, new ReachLeft('the machine was removed', true))
   }
 
   async function ask(did: string): Promise<ReachLook | null> {

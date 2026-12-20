@@ -120,7 +120,7 @@ import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
 import { isFinalReach, type ReachState } from '../../shared/machine-reach'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
-import { createReach, systemAddresses, systemReachClock, type Reach, type ReachFailure, type ReachWaiter } from './reach'
+import { createReach, ReachLeft, systemAddresses, systemReachClock, type Reach, type ReachFailure, type ReachWaiter } from './reach'
 import { launchFolderProblem, remoteFolderProblem } from '../../shared/remote-names'
 import { windowsShellName } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers/ids'
@@ -2304,6 +2304,8 @@ export class RemoteDriver implements HelperPtyDriver {
   keptLost = false
   /** The tab's attach again found no holder for its session (the bridge's exit 3): it is over on the machine. */
   keptGone = false
+  /** Its machine was removed while the tab waited for it (reach.ts ReachLeft.removed): the tab says that and nothing else. */
+  machineRemoved = false
   /** 2.1.3-beta.20 section 3.1.7: the launch this start runs: the session
    *  options' (on the account's own folder, for a tab on an account), or the
    *  account's launch on the machine's own sign-in once its read found that. */
@@ -3293,6 +3295,7 @@ export class RemoteDriver implements HelperPtyDriver {
       return await this.reach.wait(w, hooks?.overBudget === true ? { overBudget: true } : {})
     } catch (err) {
       if (err instanceof GoneError) this.keptGone = true
+      if (err instanceof ReachLeft && err.removed) this.machineRemoved = true
       this.why = (err as Error).message
       throw err
     }
@@ -3713,11 +3716,13 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
       // A link that stayed down past every try: a kept session is let go of,
       // never ended (the Reconnect attaches again), and the tab says so. One
       // whose attach again found no holder is over on the machine: the tab
-      // says that instead (its Restart starts a new session on the conversation).
+      // says that instead (its Restart starts a new session on the conversation). A machine removed while the tab waited for it: that, alone.
       if (e.exitCode === LOST_EXIT_CODE) {
         this.driver.keptLost = true
         if (this.untilEnded && !this.driver.endAsked) {
-          this.data.fire(this.driver.keptGone
+          this.data.fire(this.driver.machineRemoved
+            ? `\r\n[${this.o.machine.host} was removed while this tab waited for it.]\r\n`
+            : this.driver.keptGone
             ? `\r\n[This tab's session on ${this.o.machine.host} is over: no session helper holds it there any more (it ended there, or the machine restarted). Restart starts a new session and resumes the conversation.]\r\n`
             : `\r\n[This tab is no longer attached to its session on ${this.o.machine.host} (another tab took it, or ssh stopped it: a refused sign-in, a changed host key or this computer's ssh settings, or its session helper there did not run). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]\r\n`)
         }
