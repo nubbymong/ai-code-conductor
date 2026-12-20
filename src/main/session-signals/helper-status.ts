@@ -459,10 +459,16 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
  * agree with that account's held reading.
  */
 export function noteHelperStart(appPtyId: string, kind: 'launch' | 'attach', machineId: string): void {
-  const st = helperAccounts.get(appPtyId)
+  let st = helperAccounts.get(appPtyId)
   // No account read for the tab (none named, or none made at this start and
-  // none before it in this run): nothing is filed, nothing is kept.
-  if (!st) return
+  // none before it in this run): nothing is filed, nothing is kept. An attach
+  // still holds the kept status back as it does with an account (D9), so it
+  // gets a bare record: no account, no source, and so nothing to file under.
+  if (!st) {
+    if (kind !== 'attach') return
+    st = { gen: ++helperAccountGen, resolved: true }
+    helperAccounts.set(appPtyId, st)
+  }
   st.start = { kind, machineId, applied: false }
   void applyHelperStart(appPtyId).catch(() => { /* a reading that fails shows not available */ })
 }
