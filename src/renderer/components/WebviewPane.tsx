@@ -10,6 +10,7 @@ import { codexWebActionAccountId } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
 import { normaliseBrowserInput, shortUrlLabel } from '../../shared/browser-url'
 import heroUrl from '../assets/aicc-browser-http.svg'
+import { WaitEdge } from './ui/Waiting'
 
 const ExcalidrawModal = lazy(() => import('./ExcalidrawModal'))
 
@@ -654,7 +655,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     const authDot = authed === true ? 'var(--status-success)' : authed === false ? 'var(--status-warning)' : 'var(--text-muted)'
     const authWord = authed === true
       ? (account.email ? `signed in as ${account.email}` : 'signed in')
-      : authed === false ? 'not signed in — sign in below, once' : 'checking…'
+      : authed === false ? 'not signed in — sign in below, once' : null
     // P4.6 (row 58): a Codex account's surface is chatgpt.com, and its
     // signed-out line names the service.
     const accountIsCodex = account.service === 'codex'
@@ -662,13 +663,13 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     const shownAuthWord = accountIsCodex && authed === false ? 'not signed in. Sign in to chatgpt.com below, once' : authWord
     return (
       <div className="flex-1 flex flex-col min-h-0 bg-[var(--surface-stage)] relative" data-testid="browser-pane">
-        <div className="flex items-center gap-2 px-2 py-1 border-b border-[var(--border-subtle)] bg-[var(--surface-chrome)] shrink-0 z-10" data-testid="account-pane-strip">
+        <div className="relative flex items-center gap-2 px-2 py-1 border-b border-[var(--border-subtle)] bg-[var(--surface-chrome)] shrink-0 z-10" data-testid="account-pane-strip">
           <span className="text-[var(--brand)] shrink-0">{Icon.globe}</span>
           <span className="text-xs font-medium text-[var(--text-primary)] shrink-0" data-testid="account-pane-service">{serviceLabel}</span>
           <span className="flex items-center gap-1.5 min-w-0 flex-1">
             <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: authDot }} aria-hidden />
-            <span className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }} data-testid="account-pane-auth">{shownAuthWord}</span>
-            {page?.loading && <span className="text-[10px] text-[var(--text-muted)] shrink-0">loading…</span>}
+            <span className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }} data-testid="account-pane-auth">{shownAuthWord ?? <WaitEdge word="checking" appearAfterMs={0} />}</span>
+            {page?.loading && <span className="text-[10px] shrink-0"><WaitEdge word="loading" /></span>}
           </span>
           <button onClick={() => { void window.electronAPI.accountWeb?.paneReload?.(sessionId) }} className={`${toolBtn} ${toolBtnIdle}`} title="Reload" aria-label="Reload" data-testid="account-pane-reload">{Icon.reload}</button>
           <button
@@ -761,9 +762,10 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
       }
     : status === 'pending'
       ? {
-          text: 'waiting for the page…',
+          // The wait itself is the part's (the pill's word and the line along the nav row's lower edge), drawn at once: the watch is known to be waiting.
+          text: null,
           cls: 'text-[var(--status-info)] border-[color-mix(in_srgb,var(--status-info)_40%,transparent)] bg-[color-mix(in_srgb,var(--status-info)_10%,transparent)]',
-          dot: 'bg-[var(--status-info)] animate-pulse',
+          dot: 'bg-[var(--status-info)]',
         }
       : status === 'failed'
         ? {
@@ -779,7 +781,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[var(--surface-stage)] relative" data-testid="browser-pane">
       {/* Nav row: history, address, watch state, open-externally, favourites, freeze, close. */}
-      <div className="flex items-center gap-1 px-2 py-1 border-b border-[var(--border-subtle)] bg-[var(--surface-chrome)] shrink-0 z-10" data-testid="browser-nav">
+      <div className="relative flex items-center gap-1 px-2 py-1 border-b border-[var(--border-subtle)] bg-[var(--surface-chrome)] shrink-0 z-10" data-testid="browser-nav">
         {/* Icon-only controls carry aria-labels: `title` alone is not a
             reliable accessible name. */}
         <button onClick={() => window.electronAPI.webview.navBack(sessionId)} disabled={!page?.canGoBack} className={`${toolBtn} ${toolBtnIdle}`} title="Back" aria-label="Back" data-testid="browser-back">{Icon.back}</button>
@@ -819,7 +821,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
               aria-invalid={!!addressError}
               data-testid="browser-address"
             />
-            {page?.loading && <span className="text-[10px] text-[var(--text-muted)] shrink-0">loading…</span>}
+            {page?.loading && <span className="text-[10px] shrink-0"><WaitEdge word="loading" /></span>}
           </div>
           {addressError && <div className="text-[10px] text-[var(--status-danger)] mt-0.5 px-1" role="alert" data-testid="browser-address-error">{addressError}</div>}
         </div>
@@ -827,7 +829,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
         {watchPill && (
           <span className={`flex items-center gap-1 px-1.5 h-5 rounded-full border text-[10px] shrink-0 ${watchPill.cls}`} title={state.watchUrl ? `Watching ${state.watchUrl}` : undefined} data-testid="browser-watch">
             <span className={`inline-block w-1.5 h-1.5 rounded-full ${watchPill.dot}`} aria-hidden />
-            {watchPill.text}
+            {watchPill.text ?? <WaitEdge word="waiting for the page" appearAfterMs={0} />}
           </span>
         )}
 

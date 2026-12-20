@@ -39,15 +39,11 @@ const RENDERER = path.join(ROOT, 'src', 'renderer')
  *  (plan section 3.1, the allow-list). A new use, or one in another file, is a
  *  loop in no list. */
 const TAILWIND_USES: Readonly<Record<string, number>> = {
-  'src/renderer/App.tsx': 1, // the closing overlay, for seconds
-  // CloudAgentsPage.tsx left this list in 2.1.3-beta.37: cloud agents is
-  // retired (replaced in 2.2), and its page is one line of text.
-  'src/renderer/components/InsightsPage.tsx': 3, // spinners during a run the user started
-  'src/renderer/components/ResumeSessionsPrompt.tsx': 1, // its refresh spinner
+  // 2.1.3-beta.42 (#823): every wait of the app is the waiting part (components/ui/Waiting.tsx),
+  // so the spinners and pulses of the closing overlay, Insights, the resume card, the SSH flow,
+  // Tokenomics and the browser pane are gone. One use stays, and it is no wait: a field that listens
+  // for a shortcut key waits for the user, not for the app.
   'src/renderer/components/SettingsPage.tsx': 1, // while a shortcut is recorded
-  'src/renderer/components/SshFlowOverlay.tsx': 1, // while the SSH flow runs
-  'src/renderer/components/TokenomicsPage.tsx': 3, // a loading skeleton
-  'src/renderer/components/WebviewPane.tsx': 1, // while a page loads
 }
 
 /** The two keyframes of the waiting part, each with the one selector that may run it. */
@@ -278,11 +274,11 @@ describe('the motion census (#555, L1.4)', () => {
     expect(censusFindings(files, injected)).toEqual([])
   })
 
-  it('red: an animation set as an inline style (the usage index spinner as it was)', () => {
-    const file = 'src/renderer/components/tokenomics/IndexingState.tsx'
-    const was = (files.get(file) ?? '').replace('className="indexing-spin"', "style={{ animation: 'spin 1.4s linear infinite' }}")
-    expect(was).toContain("style={{ animation: 'spin 1.4s linear infinite' }}")
-    expect(censusFindings(withFile(file, was), injected).join('\n')).toMatch(/IndexingState\.tsx: an animation set from code/)
+  it('red: an animation set as an inline style (a spinner written as a fixture, as the usage index one was)', () => {
+    // The file stands for a component of the renderer that draws a spinner by a style it sets itself.
+    const file = 'src/renderer/components/tokenomics/IndexingFixture.tsx'
+    const was = 'export const Spin = () => <svg style={{ animation: \'spin 1.4s linear infinite\' }} />\n'
+    expect(censusFindings(withFile(file, was), injected).join('\n')).toMatch(/IndexingFixture\.tsx: an animation set from code/)
   })
 
   it('red: the working chip\'s endless pulse put back', () => {
@@ -311,19 +307,19 @@ describe('the motion census (#555, L1.4)', () => {
   })
 
   it('red: a Tailwind animate utility the unfocused rule does not reach, in a listed file at its listed count', () => {
-    // Each keeps WebviewPane.tsx at its one listed use, so a count alone passes
-    // it; none is matched by `.animate-pulse`, `.animate-ping` or `.animate-spin`.
-    const file = 'src/renderer/components/WebviewPane.tsx'
+    // Each keeps SettingsPage.tsx (the one file the list still names) at its one listed use,
+    // so a count alone passes it; none is matched by `.animate-pulse`, `.animate-ping` or `.animate-spin`.
+    const file = 'src/renderer/components/SettingsPage.tsx'
     const src = files.get(file) ?? ''
     expect(src.match(/(?<![.\w-])animate-pulse\b/g)).toHaveLength(1)
     for (const [use, why] of [
-      ['motion-safe:animate-pulse', /WebviewPane\.tsx: motion-safe:animate-pulse: a variant or an important mark/],
-      ['hover:animate-pulse', /WebviewPane\.tsx: hover:animate-pulse: a variant or an important mark/],
-      ['animate-pulse!', /WebviewPane\.tsx: animate-pulse!: a variant or an important mark/],
-      ['!animate-pulse', /WebviewPane\.tsx: !animate-pulse: a variant or an important mark/],
-      ['animate-bounce', /WebviewPane\.tsx: animate-bounce: the window rules name only/],
-      ['animate-[wiggle_1s_ease-in-out_infinite]', /WebviewPane\.tsx: animate-\[wiggle_1s_ease-in-out_infinite\]: the window rules name only/],
-      ['animate-(--my-loop)', /WebviewPane\.tsx: animate-\(--my-loop\): the window rules name only/],
+      ['motion-safe:animate-pulse', /SettingsPage\.tsx: motion-safe:animate-pulse: a variant or an important mark/],
+      ['hover:animate-pulse', /SettingsPage\.tsx: hover:animate-pulse: a variant or an important mark/],
+      ['animate-pulse!', /SettingsPage\.tsx: animate-pulse!: a variant or an important mark/],
+      ['!animate-pulse', /SettingsPage\.tsx: !animate-pulse: a variant or an important mark/],
+      ['animate-bounce', /SettingsPage\.tsx: animate-bounce: the window rules name only/],
+      ['animate-[wiggle_1s_ease-in-out_infinite]', /SettingsPage\.tsx: animate-\[wiggle_1s_ease-in-out_infinite\]: the window rules name only/],
+      ['animate-(--my-loop)', /SettingsPage\.tsx: animate-\(--my-loop\): the window rules name only/],
     ] as const) {
       const mutant = src.replace(/(?<![.\w-])animate-pulse\b/, use)
       expect(mutant, use).toContain(use)

@@ -4,6 +4,7 @@ import { useGitHubStore } from '../stores/githubStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import PageFrame from './PageFrame'
 import { IndexingState } from './tokenomics/IndexingState'
+import { WaitColumn } from './ui/Waiting'
 import { FilterBar as NewFilterBar } from './tokenomics/FilterBar'
 import { KpiRow } from './tokenomics/KpiRow'
 import { CostOverTimeChart } from './tokenomics/CostOverTimeChart'
@@ -15,30 +16,13 @@ import { ActivityHeatmap } from './tokenomics/ActivityHeatmap'
 import { GitHubCopilotCard } from './tokenomics/GitHubCopilotCard'
 import { tkFilesFailedNotice, tkHeaderContext, tkKpiSplit, tkRereadNotice, tkSeriesInRange, tkUnpricedNotice, TK_RESCAN_CONFIRM, TK_RESCAN_NOTICE, TK_RESCAN_TIP } from './tokenomics/tk-labels'
 
-// ── Shimmer / loading state ──
+// ── Loading state ──
 
-function SummaryShimmer() {
+/** The summary's first read: the waiting part, one column where the cards will be. */
+function SummaryWait() {
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-3 mb-5">
-        {[0, 1, 2].map((i) => (
-          <div
-            key={i}
-            className="rounded-xl p-4 animate-pulse"
-            style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)', minHeight: 80 }}
-          />
-        ))}
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div
-          className="rounded-xl animate-pulse"
-          style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)', minHeight: 160 }}
-        />
-        <div
-          className="rounded-xl animate-pulse"
-          style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)', minHeight: 160 }}
-        />
-      </div>
+    <div className="py-6">
+      <WaitColumn word="Loading" testId="tk-summary-wait" />
     </div>
   )
 }
@@ -346,7 +330,7 @@ export default function TokenomicsPage() {
                 </button>
               </div>
             ) : loadingSummary && !summary ? (
-              <SummaryShimmer />
+              <SummaryWait />
             ) : summary ? (
               <>
                 {/* KPI row */}

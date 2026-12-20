@@ -29,22 +29,35 @@ afterEach(() => {
 
 // ── IndexingState ─────────────────────────────────────────────────────────────
 
+// The state is the waiting part, a column: nothing for the first 300 ms, then the line, the word and
+// the number it really has (files done of files there are).
+const afterAppear = (): void => { act(() => { vi.advanceTimersByTime(300) }) }
+
 describe('IndexingState', () => {
-  it('renders heading when status is null', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('draws nothing for its first 300 ms, then the heading', () => {
     act(() => { root.render(createElement(IndexingState, { status: null })) })
+    expect(container.textContent).toBe('')
+    afterAppear()
     expect(container.textContent).toContain('Indexing usage data')
+    expect(container.querySelector('[data-testid="tk-indexing-wait"]')!.getAttribute('data-wait-form')).toBe('column')
   })
 
   it('names its state and explains nothing (no sentence under the heading)', () => {
     act(() => { root.render(createElement(IndexingState, { status: null })) })
+    afterAppear()
     expect(container.textContent).toBe('Indexing usage data')
     expect(container.textContent).not.toMatch(/background|check back/i)
   })
 
   it('does not show progress bar when status is null', () => {
     act(() => { root.render(createElement(IndexingState, { status: null })) })
+    afterAppear()
     // No file count text
-    expect(container.textContent).not.toContain('/ ')
+    expect(container.textContent).not.toContain(' of ')
+    expect(container.querySelector('[data-wait-number]')).toBeNull()
   })
 
   it('shows file progress when filesTotal > 0', () => {
@@ -57,8 +70,8 @@ describe('IndexingState', () => {
       lastIndexAt: null,
     }
     act(() => { root.render(createElement(IndexingState, { status })) })
-    expect(container.textContent).toContain('42')
-    expect(container.textContent).toContain('100')
+    afterAppear()
+    expect(container.querySelector('[data-wait-number]')!.textContent).toBe('42 of 100 files')
   })
 
   it('does not show progress when filesTotal is 0', () => {
@@ -71,8 +84,10 @@ describe('IndexingState', () => {
       lastIndexAt: null,
     }
     act(() => { root.render(createElement(IndexingState, { status })) })
+    afterAppear()
     // File count display should not appear
-    expect(container.textContent).not.toContain('/ 0')
+    expect(container.textContent).not.toContain('of 0')
+    expect(container.querySelector('[data-wait-number]')).toBeNull()
   })
 })
 
