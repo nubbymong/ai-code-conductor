@@ -47,8 +47,9 @@ interface BodyProps {
  * the session's local git (useLocalGitRead), which its header and its Local Git section
  * both draw from, so the read runs only while the panel is on screen and asks main at
  * one place. For a session that runs on another machine main answers notRead: the header
- * says Not read in place of the branch, the section says Not read, and nothing is asked
- * again.
+ * says Not read in place of the branch, and so do Session Context, Active PR, CI / Actions,
+ * Reviews & Comments, Issues and Local Git, and nothing is asked again. Notifications is
+ * the account's, not a session's, and is drawn as for any session.
  */
 function PanelBody({
   sessionId, cwd, repoSlug, branch, ahead, behind, dirty, syncState, syncedAt, nextResetAt, onCollapse,
@@ -79,9 +80,9 @@ function PanelBody({
         <RateLimitBanner resetAt={shownResetAt} />
       )}
       <div className="flex-1 overflow-y-auto" aria-live="polite">
-        <SessionContextSection sessionId={sessionId} />
         {git.notRead ? (
           <>
+            <NotReadSection sessionId={sessionId} id="sessionContext" title="Session Context" />
             <NotReadSection sessionId={sessionId} id="activePR" title="Active PR" />
             <NotReadSection sessionId={sessionId} id="ci" title="CI / Actions" />
             <NotReadSection sessionId={sessionId} id="reviews" title="Reviews & Comments" />
@@ -89,6 +90,7 @@ function PanelBody({
           </>
         ) : (
           <>
+            <SessionContextSection sessionId={sessionId} />
             <ActivePRSection sessionId={sessionId} slug={repoSlug} />
             <CISection sessionId={sessionId} slug={repoSlug} />
             <ReviewsSection sessionId={sessionId} slug={repoSlug} />
