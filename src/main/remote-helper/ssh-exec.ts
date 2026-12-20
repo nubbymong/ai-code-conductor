@@ -628,9 +628,11 @@ const NO_PEER_LINE = /^Connection (?:closed|reset) by UNKNOWN port 65535\b/m
  * (methods)." (older ssh says it without the user and the host). With the
  * no-peer line present, it is the only Permission denied that counts as a
  * sign-in: a jump host's refused sign-in is then still final. The user name is
- * printed as it is, so it may hold a space (a Windows account name).
+ * printed as it is, so it may hold a space (a Windows account name) or an "@"
+ * (a domain account): the host is what follows the last "@", with no space and
+ * no "@" in it.
  */
-const SIGN_IN_REFUSED_LINE = /^(?:.+@\S+: )?Permission denied \(/m
+const SIGN_IN_REFUSED_LINE = /(?:^|.@[^\s@]+: )Permission denied \(/m
 /** A key exchange or banner cut short, or a connection closed or reset before the sign-in. */
 const CUT_SHORT_LINE = /^(?:(?:[A-Za-z_]+: )*(?:kex_exchange_identification|ssh_exchange_identification): |Connection (?:closed|reset) by \S+ port \d+)/m
 

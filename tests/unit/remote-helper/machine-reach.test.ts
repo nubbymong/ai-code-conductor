@@ -60,14 +60,15 @@
  * banner time-out line; a refusal read from a jump's
  * closed banner; a silence read from an unknown reason (a localized Windows
  * one); a state final that is not; a refused sign-in read as anything but
- * final; a state said for an ssh that did not fail.
+ * final; a state said for an ssh that did not fail; a long line before the
+ * closed connection that takes a second to read.
  *
  * Red before its green commit: src/shared/machine-reach.ts and reachOf did not exist.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import type { ChildProcess } from 'node:child_process'
 import {
-  KEY_SIGN_IN_REFUSED, SSH_NOT_CONNECTED, SSH_NOT_STARTED, SSH_OWN_CONFIG, isFinalSshFailure, openScriptStream, reachOf, sshFailure,
+  KEY_SIGN_IN_REFUSED, SSH_NOT_CONNECTED, SSH_NOT_STARTED, SSH_OWN_CONFIG, STDERR_MAX, isFinalSshFailure, openScriptStream, reachOf, sshFailure,
 } from '../../../src/main/remote-helper/ssh-exec'
 import { listKept } from '../../../src/main/remote-helper/kept'
 import { REACH_FINAL, REACH_STATES, REACH_WORDS, isFinalReach, type ReachState } from '../../../src/shared/machine-reach'
@@ -321,6 +322,29 @@ describe('a connection through the user\'s own ProxyCommand', () => {
     expect(reachOf(end('Connection closed by 127.0.0.1 port 49191\r\n'))).toBe('refused')
     expect(reachOf(end('banner exchange: Connection to UNKNOWN port -1: Connection refused\r\n'))).toBe('refused')
   })
+})
+
+describe('a long line before the closed connection', () => {
+  const closing = 'Connection closed by UNKNOWN port 65535\r\n'
+  const N = '0'.repeat(32)
+  const values = [N, '1'.repeat(32), '2'.repeat(32), `0.1.0-${'a'.repeat(12)}`, 'a'.repeat(64), `rm${'3'.repeat(30)}`]
+  const target = { host: 'build.lan', port: 22, user: 'dev' }
+
+  it('is read as lost, at once, whatever it is made of: the whole text a start reads, as long as the app keeps', async () => {
+    for (const unit of ['@', 'a@', '@:']) {
+      const stderr = `${unit.repeat(Math.floor((STDERR_MAX - closing.length - 2) / unit.length))}\r\n${closing}`
+      expect(stderr.length).toBeLessThanOrEqual(STDERR_MAX)
+      const began = performance.now()
+      expect(reachOf(end(stderr)), unit).toBe('lost')
+      expect(sshFailure(end(stderr)), unit).toBe(SSH_NOT_CONNECTED)
+      expect(isFinalSshFailure(end(stderr)), unit).toBe(false)
+      // The end of a start reads it more than once (the words, whether it is final, how far it got).
+      const ssh = new FakeSsh({ answer: () => ({}), bridgeCut: () => ({ code: 255, stderr }) })
+      await expect(openScriptStream(ssh, target, 'bridge', values, N, 5000), unit).rejects.toMatchObject({ message: SSH_NOT_CONNECTED, reach: 'lost', final: false })
+      // A generous bound: each of these takes about a millisecond.
+      expect(performance.now() - began, unit).toBeLessThan(1000)
+    }
+  }, 120_000)
 })
 
 describe('a link lost after the sign-in, and a jump whose machine behind it is not named', () => {
