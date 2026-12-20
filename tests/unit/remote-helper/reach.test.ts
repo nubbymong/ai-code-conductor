@@ -979,6 +979,27 @@ describe('leaving', () => {
     expect(t2.state).toBe('pending')
     expect(r.reach.snapshot().waiters).toBe(1)
   })
+
+  it('a look owed to a tab that leaves leaves with it: the machine that is out an hour later is looked at by its own schedule, not at once', async () => {
+    const m: FakeMachine = { answer: () => listedWith([]), lookMs: 0 }
+    const r = rig({ m })
+    // A tab that is not kept fails on its own account: its next try is owed a look. It leaves before that look is made.
+    const n = fakeWaiter(r.clock, { id: 'n', did: 'm', kept: false, script: [{ kind: 'attach' }] })
+    track(r.reach.wait(n))
+    await settle()
+    r.reach.leave('n')
+    await settle()
+    expect(r.counter.starts.length).toBe(0)
+    // An hour later the machine does not answer and another tab drops there: its looks come at 1, 3 and 7 s, none at 0.
+    await r.clock.advance(HOUR)
+    m.answer = () => notReached('silent')
+    const k = fakeWaiter(r.clock, { id: 'k', did: 'm', script: [machineLost] })
+    const t0 = r.clock.t
+    track(r.reach.wait(k))
+    await settle()
+    await r.clock.advance(8 * S)
+    expect(r.counter.starts.map((t) => t - t0)).toEqual([1 * S, 3 * S, 7 * S])
+  })
 })
 
 describe('the tab whose own attach is the machine\'s first try leaves while it is open', () => {
