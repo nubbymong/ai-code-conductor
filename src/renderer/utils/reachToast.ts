@@ -3,7 +3,9 @@
  * there, or whose launch was not made (words and the tab's standing come from main: stores/reachStore.ts, shared/reach-view.ts).
  *
  * One notice for the whole outage, changing in place as the machine's state changes (Reconnecting, Checking, Unreachable, Needs
- * Check): never a new toast for each step, and none raised twice for the same word. How far ssh got is the hover. A tab that
+ * Check): never a new toast for each step, and none raised twice for the same word. A notice the user closed stays closed for the
+ * outage: nothing is raised at the next try, and it comes back only for a new outage (the tab left main's lists and waits again) or for
+ * what asks something the closed word did not (Needs Check, Ended, Launch not made). How far ssh got is the hover. A tab that
  * waits is trying by itself; Reconnect is offered only where the user's press does something (Unreachable, Needs Check). An
  * ended session and a launch not made say so, with Restart, which is the tab's own and the only thing that starts a program.
  * A tab that another connection took reads Disconnected, with Reconnect, from main's list (keptLinkTaken, keptLink.ts): its own
@@ -29,6 +31,8 @@ export const REACH_TOAST_ORIGIN = 'reach'
 
 /** What each tab's toast says now, so a word is raised once and a change is told in place. */
 const said = new Map<string, string>()
+/** The tabs whose notice the user closed: nothing more is raised for them until they leave the lists, but for Needs Check, Ended and Launch not made. */
+const closed = new Set<string>()
 /** The tabs main listed as taken at the last view (their Disconnected is let go of when they leave it). */
 let takenBefore = new Set<string>()
 
@@ -60,6 +64,13 @@ export function syncReachToasts(view: ReachView): void {
     const w = wordOf(view, id, sessionMachine(tab, useHostAccountsStore.getState().machines)?.did)
     if (!w) continue
     const key = `${w.text}|${w.hover ?? ''}|${w.press ? 1 : 0}`
+    // The notice this module raised is no longer up: the user closed it (a restart of the tab leaves the lists, below).
+    if (said.has(id) && hints.held[id]?.origin !== REACH_TOAST_ORIGIN) closed.add(id)
+    if (closed.has(id)) {
+      if (w.text !== MACHINE_STATE_WORDS['needs-check'] && !w.restart) continue
+      if (said.get(id) === key) continue
+      closed.delete(id)
+    }
     if (said.get(id) === key) continue
     said.set(id, key)
     hints.notify(id, {
@@ -77,6 +88,7 @@ export function syncReachToasts(view: ReachView): void {
   for (const id of [...said.keys()]) {
     if (stood.has(id)) continue
     said.delete(id)
+    closed.delete(id)
     hints.resolve(id, REACH_TOAST_ORIGIN)
   }
   const taken = new Set(view.taken)
@@ -98,5 +110,6 @@ export function listenForReachToasts(): void {
 export function _resetReachToastsForTest(): void {
   listening = false
   said.clear()
+  closed.clear()
   takenBefore = new Set()
 }
