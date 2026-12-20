@@ -86,6 +86,16 @@ const CLOSERS = /^(PARI42 PR [1-9]|REACH41 PR 3|later)$/
 /** The twelve kinds of difference the issue names, in its order. */
 const KINDS = ['Status fields', 'Limits', 'Account', 'Model and effort', 'Hooks and attention', 'Tools', 'Pictures', 'Links', 'Restart', 'Switch account', 'Transcripts', 'Usage']
 
+/** What is wrong with an entry that says `same`: nothing of a difference may be left on it. */
+function sameProblems(e: Entry): string[] {
+  const out: string[] = []
+  if (e.state !== 'same') return out
+  if (e.issues !== undefined) out.push(`${e.id} is the same and names an issue`)
+  if (e.closes !== undefined) out.push(`${e.id} is the same and names a closer`)
+  if (e.natural !== undefined) out.push(`${e.id} is the same and natural`)
+  return out
+}
+
 describe('the list is well formed', () => {
   it('every id once, in the three families, and every difference of the comparison (D1 to D85) once', () => {
     const ids = entries.map((e) => e.id)
@@ -103,9 +113,7 @@ describe('the list is well formed', () => {
       expect(typeof e.what === 'string' && e.what.length >= 8, `${e.id}: what is missing`).toBe(true)
       expect(typeof e.why === 'string' && e.why.length >= 40, `${e.id}: its reason is missing or a stub`).toBe(true)
       if (e.state === 'same') {
-        expect(e.issues, `${e.id} is the same and names an issue`).toBeUndefined()
-        expect(e.closes, `${e.id} is the same and names a closer`).toBeUndefined()
-        expect(e.natural, `${e.id} is the same and natural`).toBeUndefined()
+        expect(sameProblems(e), `${e.id} says same over a difference that is still there`).toEqual([])
       } else if (e.natural === true) {
         expect(e.state, `${e.id}: a natural difference is a different one`).toBe('different')
         expect(e.closes, `${e.id}: a natural difference has no closer`).toBeUndefined()
@@ -114,6 +122,29 @@ describe('the list is well formed', () => {
         expect(e.closes ?? '', `${e.id}: its closer is not a pull request of the lane, or later`).toMatch(CLOSERS)
       }
     }
+  })
+
+  it('control: an entry that says same while a scan still finds its difference, or the contract still names its gap, is refused', () => {
+    // The closing pull request of a difference moves its entry to same, and a scan name or a gap left on the entry would then be
+    // read as listed (the scans compare against every entry whatever its state), so the list could part from the code silently.
+    const asSame = (id: string): Entry => {
+      const e = JSON.parse(JSON.stringify(byId.get(id))) as Entry
+      e.state = 'same'
+      delete e.issues
+      delete e.closes
+      delete e.natural
+      return e
+    }
+    const withScan = asSame('D14')
+    expect(withScan.scans, 'the control needs an entry that carries a scan name').toEqual(['A:claude:effortLevel'])
+    expect(sameProblems(withScan).join(' | '), 'a same entry that a scan still finds').toMatch(/D14.*scan/)
+    const withGap = asSame('D57')
+    expect(withGap.gaps?.length, 'the control needs an entry that carries a harness gap').toBeGreaterThan(0)
+    expect(sameProblems(withGap).join(' | '), 'a same entry whose gap is still open').toMatch(/D57.*gap/)
+    // And the entry as the list has it, with nothing left on it, is clean.
+    const clean = asSame('D14')
+    delete clean.scans
+    expect(sameProblems(clean)).toEqual([])
   })
 
   it('a kind is the same only when everything under it is, and covers only what is on the list', () => {
