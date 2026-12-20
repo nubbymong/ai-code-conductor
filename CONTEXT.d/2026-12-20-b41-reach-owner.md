@@ -6,7 +6,7 @@ kind of tab on it with its own old quick times, and makes the other askers join 
 
 ### What was built (commits on feat/b41-reach-owner, oldest first)
 
-- `src/main/remote-helper/reach.ts` (new, with its tests on a fake clock: reach.test.ts, 73 tests; reach-not-kept.test.ts, 17; reach-tab.test.ts, 13;
+- `src/main/remote-helper/reach.ts` (new, with its tests on a fake clock: reach.test.ts, 74 tests; reach-not-kept.test.ts, 17; reach-tab.test.ts, 13;
   reach-asks.test.ts, 17; and reach-property.test.ts, one seeded run of 5000 random steps): one entry for each
   machine, one timer for the app, `createReach(deps)` with `wait`, `leave`, `forget`, `ask`, `stale`, `linked`, `checked`,
   `press`, `suspend`, `resume`, `stop`, `snapshot`, `stateOf`. Schedule counted from the end of each try: the first try is

@@ -82,6 +82,6 @@ there, or attaches a tab to something it was not).
   its own that says that and gives no advice.
 - A look that is final for one tab (its session is gone) ends only that tab. A late answer settles nobody: every
   wait that is over settles nobody (an attach that returns after it is closed), a look that was left is marked dead, and a
-  removed machine drops its entry once its open attach has ended.
+  removed machine keeps an empty entry while its open attach runs and loses it at the next sweep after that attach has ended.
 - What this does not do: it does not say anything on screen beyond what a tab said before, it does not touch
   the machines' cards, and it does not make a start wait. Those are the later parts of the lane.
