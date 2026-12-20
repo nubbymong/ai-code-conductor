@@ -128,15 +128,20 @@ export interface KindItem {
 
 /** The kind switch: a radio group of segments, one lit, the arrow keys moving
  *  between the ones that can be picked. `at` is the lit one's place, for a
- *  switch of a fixed three. */
+ *  switch of a fixed three. The lit segment holds the tab stop; when it is off
+ *  (a choice with nothing to pick, as the broadcast chooser's Remote with no
+ *  remote session open) the first one that is on holds it, so the keyboard
+ *  still has a way in, and an arrow key goes to the first or the last one that
+ *  is on. */
 export function KindSwitch({ label, items, value, onPick, testId, uxId }: { label: string; items: readonly KindItem[]; value: string; onPick: (key: string) => void; testId?: string; uxId?: string }) {
+  const stop = (items.find((i) => i.key === value && !i.disabled) ?? items.find((i) => !i.disabled))?.key
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
     e.preventDefault()
     const open = items.filter((i) => !i.disabled)
     if (open.length === 0) return
-    const at = Math.max(0, open.findIndex((i) => i.key === value))
-    const next = open[(at + (e.key === 'ArrowRight' ? 1 : open.length - 1)) % open.length]
+    const here = open.findIndex((i) => i.key === value)
+    const next = here === -1 ? open[e.key === 'ArrowRight' ? 0 : open.length - 1] : open[(here + (e.key === 'ArrowRight' ? 1 : open.length - 1)) % open.length]
     onPick(next.key)
     e.currentTarget.querySelector<HTMLElement>(`[data-kind="${next.key}"]`)?.focus()
   }
@@ -150,7 +155,7 @@ export function KindSwitch({ label, items, value, onPick, testId, uxId }: { labe
           aria-checked={value === i.key}
           aria-disabled={i.disabled || undefined}
           disabled={i.disabled}
-          tabIndex={value === i.key ? 0 : -1}
+          tabIndex={stop === i.key ? 0 : -1}
           title={i.title}
           className="cb-seg focus-ring"
           onClick={() => onPick(i.key)}

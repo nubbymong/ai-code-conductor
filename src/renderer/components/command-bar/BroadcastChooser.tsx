@@ -1,8 +1,10 @@
 import React from 'react'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
-import { broadcastChoices, chooserStartPick } from '../../lib/commandBroadcast'
+import { useHostAccountsStore } from '../../stores/hostAccountsStore'
+import { BROADCAST_SIDES, BROADCAST_SIDE_WORDS, broadcastChoices, broadcastCounts, choicesOnSide, chooserStartPick, type BroadcastSide } from '../../lib/commandBroadcast'
 import { ConfirmCard } from './menus'
+import { KindSwitch } from '../ui/DialogFormParts'
 import { TOAST_WORDS } from '../../lib/tab-toast-words'
 
 /** 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32, finding
@@ -14,7 +16,27 @@ import { TOAST_WORDS } from '../../lib/tab-toast-words'
 const CHOOSER_WORDS = Object.freeze({
   allHover: 'All sends it once to each open agent session, SSH and background tabs included. Terminal-only tabs and Ask Conductor never get it.',
   none: TOAST_WORDS.noSession,
+  /** 2.1.3-beta.42 (#819): the switch. Its name, each side's hover, and the
+   *  state of a side with no session (a state, three words). */
+  switchName: 'Send to',
+  localHover: 'Sessions running on this computer',
+  remoteHover: 'Sessions running on another machine',
+  noneOn: { all: TOAST_WORDS.noSession, local: 'No local session', remote: 'No remote session' } as Readonly<Record<BroadcastSide, string>>,
 })
+
+/** Each side's hover on the switch. */
+const SIDE_HOVER: Readonly<Record<BroadcastSide, string>> = {
+  all: CHOOSER_WORDS.allHover,
+  local: CHOOSER_WORDS.localHover,
+  remote: CHOOSER_WORDS.remoteHover,
+}
+
+/** What a chooser answers: the sessions to send to, and the side they were
+ *  chosen on (read again, with the ids, at the press: liveBroadcastPick). */
+export interface BroadcastAnswer {
+  ids: string[]
+  side: BroadcastSide
+}
 
 /**
  * 2.1.3-beta.17, plan section C2: what every broadcast
@@ -44,10 +66,22 @@ const CHOOSER_WORDS = Object.freeze({
  * 2.1.3-beta.31, change 3: Announce opens it too, titled
  * "Send announcement to" (an announcement has no label), and its Cancel goes
  * back to the compose box. Each row is the tab's name, "this tab", an SSH
- * session's host badge, then the agent's name last, so the agents' names end
- * at the same right edge on every row; and the sentence names no harness.
+ * session's machine badge (by the name the user gave the machine, #819), then
+ * the agent's name last, so the agents' names end at the same right edge on
+ * every row; and the sentence names no harness.
+ *
+ * 2.1.3-beta.42 (lane ASKS41, #819): a broadcast goes to all, local or remote
+ * sessions. The switch above the buttons (All, Local, Remote, each with the
+ * number of sessions it covers now) opens on the side the press asks for (a
+ * button's saved side; All for any other press) and changes for this press
+ * only: this part writes nothing to any button. The primary button is Send
+ * (N), N the sessions of the side chosen. Choose sessions lists that side,
+ * each ticked, and a change of side while the list is open keeps what was
+ * unticked. A side with no session is off, and one the press asked for that
+ * has none stays chosen with Send off: it is never widened to All. The answer
+ * is the ids and the side, read again at the press (liveBroadcastPick).
  */
-export default function BroadcastChooser({ label, title, listed, pressedId, onAnswer }: {
+export default function BroadcastChooser({ label, title, listed, pressedId, side: startSide = 'all', startChoosing = false, onAnswer }: {
   /** The button's label, for the title. */
   label: string
   /** The whole title, in place of 'Send "<label>" to' (Announce's). */
@@ -56,18 +90,29 @@ export default function BroadcastChooser({ label, title, listed, pressedId, onAn
   listed: readonly string[]
   /** The tab the button was pressed in: marked "this tab" in the list. */
   pressedId: string
-  /** The ids picked (All: every session still listed), or null for Cancel. */
-  onAnswer: (picked: string[] | null) => void
+  /** The side the switch opens on (a button's saved side); All when none is given. */
+  side?: BroadcastSide
+  /** Open on the list (Announce's Choose sessions), not on the buttons. */
+  startChoosing?: boolean
+  /** The ids picked and their side (Send: every session of the side still
+   *  listed), or null for Cancel. */
+  onAnswer: (answer: BroadcastAnswer | null) => void
 }) {
   const sessions = useSessionStore((s) => s.sessions)
-  const choices = React.useMemo(() => broadcastChoices(sessions, listed), [sessions, listed])
-  const [choosing, setChoosing] = React.useState(false)
-  // Design point 1: the list starts with every listed session ticked.
+  const machines = useHostAccountsStore((s) => s.machines)
+  const choices = React.useMemo(() => broadcastChoices(sessions, listed, machines), [sessions, listed, machines])
+  const counts = React.useMemo(() => broadcastCounts(sessions, listed), [sessions, listed])
+  const [side, setSide] = React.useState<BroadcastSide>(startSide)
+  const [choosing, setChoosing] = React.useState(startChoosing)
+  // Design point 1: the list starts with every listed session ticked. The set
+  // is by id, over every side, so what was unticked stays unticked when the
+  // switch moves to another side and back.
   const [ticked, setTicked] = React.useState<ReadonlySet<string>>(() => new Set(chooserStartPick(listed)))
-  const tickedIds = choices.filter((c) => ticked.has(c.id)).map((c) => c.id)
+  const onSide = choicesOnSide(choices, side)
+  const tickedIds = onSide.filter((c) => ticked.has(c.id)).map((c) => c.id)
 
-  const answerAll = () => { if (choices.length > 0) onAnswer(choices.map((c) => c.id)) }
-  const answerPicked = () => { if (tickedIds.length > 0) onAnswer(tickedIds) }
+  const answerAll = () => { if (onSide.length > 0) onAnswer({ ids: onSide.map((c) => c.id), side }) }
+  const answerPicked = () => { if (tickedIds.length > 0) onAnswer({ ids: tickedIds, side }) }
   const toggle = (id: string) => setTicked((prev) => {
     const next = new Set(prev)
     if (next.has(id)) next.delete(id)
@@ -106,13 +151,14 @@ export default function BroadcastChooser({ label, title, listed, pressedId, onAn
     if (choosing) listRef.current?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus()
   }, [choosing])
 
-  const none = choices.length === 0
-  const body = none
-    ? <>{CHOOSER_WORDS.none}</>
-    : choosing
-      ? (
+  const none = onSide.length === 0
+  // No session at all: the state in the tab toast's words, and no switch. A
+  // side with none: the switch stays, with that side lit and Send off.
+  const nothingOpen = choices.length === 0
+  const list = choosing && !none
+    ? (
         <div ref={listRef} role="group" aria-label="Sessions to send to" className="flex flex-col gap-0.5 max-h-[40vh] overflow-y-auto -mx-1" data-testid="broadcast-chooser-list">
-          {choices.map((c) => (
+          {onSide.map((c) => (
             <label key={c.id} className="flex items-center gap-2 px-1 py-1 rounded cursor-pointer min-w-0" data-testid="broadcast-choice" data-session-id={c.id}>
               <input
                 type="checkbox"
@@ -138,7 +184,28 @@ export default function BroadcastChooser({ label, title, listed, pressedId, onAn
           ))}
         </div>
       )
-      : null
+    : null
+  const body = nothingOpen
+    ? <>{CHOOSER_WORDS.none}</>
+    : (
+      <div className="bc-side flex flex-col gap-2">
+        <KindSwitch
+          label={CHOOSER_WORDS.switchName}
+          value={side}
+          onPick={(key) => setSide(key as BroadcastSide)}
+          testId="broadcast-side"
+          items={BROADCAST_SIDES.map((s) => ({
+            key: s,
+            word: `${BROADCAST_SIDE_WORDS[s]} ${counts[s]}`,
+            glyph: null,
+            disabled: counts[s] === 0,
+            title: SIDE_HOVER[s],
+            testId: `broadcast-side-${s}`,
+          }))}
+        />
+        {none ? <span data-testid="broadcast-chooser-none">{CHOOSER_WORDS.noneOn[side]}</span> : list}
+      </div>
+    )
 
   return (
     <ConfirmCard
@@ -149,7 +216,7 @@ export default function BroadcastChooser({ label, title, listed, pressedId, onAn
         ? [{ label: `Send (${tickedIds.length})`, primary: true, disabled: tickedIds.length === 0, testId: 'broadcast-chooser-send', onClick: answerPicked }]
         : [
             { label: 'Choose sessions', disabled: none, testId: 'broadcast-chooser-choose', onClick: () => setChoosing(true) },
-            { label: `All (${choices.length})`, primary: true, disabled: none, testId: 'broadcast-chooser-all', title: CHOOSER_WORDS.allHover, onClick: answerAll },
+            { label: `Send (${onSide.length})`, primary: true, disabled: none, testId: 'broadcast-chooser-send', onClick: answerAll },
           ]}
       onCancel={() => onAnswer(null)}
     />

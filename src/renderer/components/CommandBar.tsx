@@ -52,7 +52,7 @@ import { writeSessionInput, dropTmuxCopyModeBelief } from './terminal/tmuxWheelS
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
-import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, type BroadcastTally } from '../lib/commandBroadcast'
+import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, savedBroadcastSide, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, type BroadcastSide, type BroadcastTally } from '../lib/commandBroadcast'
 import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentTo, sentWithout } from '../lib/tab-toast-words'
 import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
@@ -61,7 +61,7 @@ import { homeFolder } from '../utils/homeFolder'
 import { hasSpawned } from '../ptyTracker'
 import { isStartAwaited } from '../stores/tabLinkStore'
 import { tabRunStamp } from './TabToast'
-import BroadcastChooser from './command-bar/BroadcastChooser'
+import BroadcastChooser, { type BroadcastAnswer } from './command-bar/BroadcastChooser'
 
 // User-picked section colours are Mocha pastels tuned for dark surfaces;
 // rendered as bare text on the light theme they wash out. Darken them toward
@@ -235,9 +235,11 @@ type ConfirmState =
   | { kind: 'section-band'; sectionId: string; band: CommandBand }
   /** #413: every broadcast press asks, All or the sessions picked.
    *  `listed`: the sessions a broadcast reached when it asked, in tab order.
+   *  `side`: the side the chooser's switch opens on (#819): the button's
+   *  saved side, All for a one-off or a button with none.
    *  `press`: this press's number, the chooser's key, so each press starts
    *  from the default (design point 2: a button keeps no pick). */
-  | { kind: 'broadcast'; commandId: string; listed: string[]; press: number }
+  | { kind: 'broadcast'; commandId: string; listed: string[]; press: number; side: BroadcastSide }
   /** Announce's chooser, "Send announcement to". The text
    *  is the app's one draft (commandBarStore), read again at the answer. */
   | { kind: 'announce'; listed: string[]; press: number }
@@ -898,18 +900,22 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     }
     askedBroadcast.current = { id: cmd.id, once }
     broadcastPresses.current += 1
-    setConfirm({ kind: 'broadcast', commandId: cmd.id, listed, press: broadcastPresses.current })
+    // #819: it opens on the button's saved side (a one-off, and a button that
+    // does not broadcast, on All). The chooser changes the side for this press
+    // only: nothing here writes the button.
+    setConfirm({ kind: 'broadcast', commandId: cmd.id, listed, press: broadcastPresses.current, side: once ? 'all' : savedBroadcastSide(cmd) })
   }
-  const answerBroadcast = (picked: readonly string[] | null) => {
+  const answerBroadcast = (answer: BroadcastAnswer | null) => {
     const asked = askedBroadcast.current
     askedBroadcast.current = null
     setConfirm(null)
-    if (!picked || !asked) return
+    if (!answer || !asked) return
     // Read again: the button may have been edited while the chooser was up,
-    // and a picked session may have ended (it gets nothing). A one-off from
-    // the menu is read by the one-off rule, so a Session prompt still goes.
+    // and a picked session may have ended or changed side (it gets nothing:
+    // the side is read again with the ids). A one-off from the menu is read by
+    // the one-off rule, so a Session prompt still goes.
     const cmd = commands.find((c) => c.id === asked.id)
-    if (cmd && (asked.once ? canBroadcastOnce(cmd) : canBroadcast(cmd))) broadcastCommand(cmd, liveBroadcastPick(useSessionStore.getState().sessions, picked))
+    if (cmd && (asked.once ? canBroadcastOnce(cmd) : canBroadcast(cmd))) broadcastCommand(cmd, liveBroadcastPick(useSessionStore.getState().sessions, answer.ids, answer.side))
   }
 
   /**
@@ -936,15 +942,15 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    *  agent's submit rule and "Type it only" hold), clears the draft, and shows
    *  one note with the count on this tab. */
   const announceAnchor = useRef<DOMRect | null>(null)
-  const answerAnnounce = (picked: readonly string[] | null) => {
+  const answerAnnounce = (answer: BroadcastAnswer | null) => {
     setConfirm(null)
-    if (!picked) {
+    if (!answer) {
       if (announceAnchor.current) setAnnounceAt(announceAnchor.current)
       return
     }
     const text = announcementText(announceDraft)
     if (text === null) return
-    const targets = liveBroadcastPick(useSessionStore.getState().sessions, picked)
+    const targets = liveBroadcastPick(useSessionStore.getState().sessions, answer.ids, answer.side)
     if (targets.length === 0) {
       // Every session picked ended while the chooser was up: nothing went, so
       // the draft stays.
@@ -1802,6 +1808,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           label={confirmCmd.label}
           listed={confirm.listed}
           pressedId={sessionId}
+          side={confirm.side}
           onAnswer={answerBroadcast}
         />
       )}

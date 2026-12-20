@@ -37,6 +37,8 @@ import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -47,10 +49,12 @@ vi.mock('../../../src/renderer/stores/sessionStore', () => {
   const state = () => ({ sessions: SESSIONS, activeSessionId: 's-1', updateSession: () => {} })
   return { useSessionStore: Object.assign((sel: any) => sel(state()), { getState: state }) }
 })
+/** The store's writers, shared, so a test can say a press wrote nothing to a button. */
+const commandWrites = { addCommand: vi.fn(), updateCommand: vi.fn(), removeCommand: vi.fn(), reorderCommands: vi.fn(), moveCommand: vi.fn() }
 vi.mock('../../../src/renderer/stores/commandStore', () => ({
   useCommandStore: () => ({
     commands: COMMANDS, sections: [],
-    addCommand: vi.fn(), updateCommand: vi.fn(), removeCommand: vi.fn(), reorderCommands: vi.fn(),
+    ...commandWrites,
     updateSection: vi.fn(), removeSection: vi.fn(), reorderSections: vi.fn(),
   }),
 }))
@@ -85,6 +89,7 @@ const { default: BandOverflow } = await import('../../../src/renderer/components
 const { planBand } = await import('../../../src/renderer/components/command-bar/layout')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 
 /** The pressed tab (local, shown), an SSH tab in the background, a Codex tab
  *  with a work name, and the tabs a broadcast never reaches. */
@@ -109,6 +114,8 @@ beforeEach(() => {
   ANNOUNCE_DRAFT = ''
   SESSIONS = OPEN
   ANSWERS = {}
+  Object.values(commandWrites).forEach((f) => f.mockClear())
+  useHostAccountsStore.setState({ machines: [] })
   ptyWrite.mockClear()
   submitPrompt.mockClear()
   trackUsage.mockClear()
@@ -168,15 +175,16 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     await press('Review all')
     expect(chooser()).not.toBeNull()
     expect(byTest('broadcast-chooser-title')!.textContent).toBe('Send "Review all" to')
-    expect(byTest('broadcast-chooser-all')!.textContent).toBe('All (3)')
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (3)')
     expect(byTest('broadcast-chooser-choose')!.textContent).toBe('Choose sessions')
     // 2.1.3-beta.31: the sentence names no harness.
     // 2.1.3-beta.33 (lane V1, finding 13): it is no paragraph
     // in the chooser any more, only All's hover; the buttons state the choice.
-    expect(byTest('broadcast-chooser-body')).toBeNull()
+    // 2.1.3-beta.42 (#819): its body holds the switch and nothing else; All's hover is on its segment.
+    expect(byTest('broadcast-chooser-body')!.textContent).toBe('All 3Local 2Remote 1')
     expect(chooser()!.textContent).not.toContain('All sends it once')
-    expect(byTest('broadcast-chooser-all')!.title).toContain('each open agent session, SSH and background tabs included')
-    expect(byTest('broadcast-chooser-all')!.title).not.toMatch(/claude|codex/i)
+    expect(byTest('broadcast-side-all')!.title).toContain('each open agent session, SSH and background tabs included')
+    expect(byTest('broadcast-side-all')!.title).not.toMatch(/claude|codex/i)
     expect(submitPrompt).not.toHaveBeenCalled()
     expect(ptyWrite).not.toHaveBeenCalled()
   })
@@ -185,7 +193,7 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     COMMANDS = [BROADCAST]
     render()
     await press('Review all')
-    await click('broadcast-chooser-all')
+    await click('broadcast-chooser-send')
     expect(chooser()).toBeNull()
     expect(sentTo()).toEqual(EVERY)
     // The shell tab, Ask Conductor and the ended session get nothing at all.
@@ -237,7 +245,7 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     expect(sentTo()).toEqual([{ sessionId: 's-1', text: 'review the open diff' }])
     await press('Review all')
     // The first view again (All and Choose sessions), and every tab ticked.
-    expect(byTest('broadcast-chooser-all')!.textContent).toBe('All (3)')
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (3)')
     expect(rows()).toEqual([])
     await click('broadcast-chooser-choose')
     expect(ticked()).toEqual(['s-1', 's-2', 's-3'])
@@ -251,7 +259,7 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     await tickOnly(['s-1'])
     // Not answered: the card does not hold focus, so a chip can be pressed again from the keyboard.
     await press('Review all')
-    expect(byTest('broadcast-chooser-all')!.textContent).toBe('All (3)')
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (3)')
     expect(rows()).toEqual([])
     await click('broadcast-chooser-choose')
     expect(ticked()).toEqual(['s-1', 's-2', 's-3'])
@@ -293,7 +301,7 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     ANSWERS = { 's-2': { outcome: 'not-sent', reason: 'busy-timeout' } }
     render()
     await press('Review all')
-    await click('broadcast-chooser-all')
+    await click('broadcast-chooser-send')
     expect(submitPrompt).toHaveBeenCalledTimes(3)
     // How many did not get it, as a count (fix round 1: never
     // "Review all 1", read as a number), and why; it waits, with Send again
@@ -324,7 +332,7 @@ describe('a button set to "Send to every open session" asks first: All, or the s
     // Not picked: its partner shell stays up, so the keyboard goes there.
     expect(focusEvents).toEqual([{ sessionId: 's-1-partner' }])
     await press('Review all')
-    await click('broadcast-chooser-all')
+    await click('broadcast-chooser-send')
     expect(onTogglePartner).toHaveBeenCalledTimes(1)
     // Picked: its agent pane is shown and takes the keyboard. That pane takes
     // the request only once it is shown (TerminalView listens while active), so
@@ -372,9 +380,10 @@ describe('Announce reaches every open agent session, whichever harness', () => {
     expect(byTest('announce-box')!.textContent).not.toMatch(/claude|codex/i)
     await click('announce-send')
     expect(byTest('broadcast-chooser-title')!.textContent).toBe('Send announcement to')
-    expect(byTest('broadcast-chooser-all')!.textContent).toBe('All (3)')
-    expect(byTest('broadcast-chooser-body')).toBeNull()
-    expect(byTest('broadcast-chooser-all')!.title).not.toMatch(/claude|codex/i)
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (3)')
+    // Only the switch is in its body: no sentence, no list yet.
+    expect(byTest('broadcast-chooser-body')!.textContent).toBe('All 3Local 2Remote 1')
+    expect(byTest('broadcast-side-all')!.title).not.toMatch(/claude|codex/i)
     await click('broadcast-chooser-choose')
     expect(listed()).toEqual(['s-1', 's-2', 's-3'])
     // Each line: the tab, its host badge, then its agent, last.
@@ -499,7 +508,7 @@ describe('answering the chooser (#413)', () => {
     await ask()
     // s-2 ends while the chooser is up; the chooser has not redrawn yet.
     SESSIONS = OPEN.map((s) => (s.id === 's-2' ? { ...s, ptyExited: true } : s))
-    await click('broadcast-chooser-all')
+    await click('broadcast-chooser-send')
     expect(sentTo()).toEqual([
       { sessionId: 's-1', text: 'review the open diff' },
       { sessionId: 's-3', text: 'review the open diff' },
@@ -519,7 +528,7 @@ describe('answering the chooser (#413)', () => {
     await ask()
     SESSIONS = OPEN.map((s) => (s.id === 's-2' ? { ...s, ptyExited: true } : s))
     render()
-    expect(byTest('broadcast-chooser-all')!.textContent).toBe('All (2)')
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (2)')
     await click('broadcast-chooser-choose')
     expect(listed()).toEqual(['s-1', 's-3'])
   })
@@ -531,8 +540,9 @@ describe('answering the chooser (#413)', () => {
     SESSIONS = OPEN.map((s) => ({ ...s, ptyExited: true }))
     render()
     expect(byTest('broadcast-chooser-body')!.textContent).toBe('No open agent session')
+    expect(byTest('broadcast-side')).toBeNull()
     expect(chooser()!.textContent).not.toContain('to send to.')
-    expect((byTest('broadcast-chooser-all') as HTMLButtonElement).disabled).toBe(true)
+    expect((byTest('broadcast-chooser-send') as HTMLButtonElement).disabled).toBe(true)
     expect((byTest('broadcast-chooser-choose') as HTMLButtonElement).disabled).toBe(true)
   })
 })
@@ -553,7 +563,7 @@ describe('a Global button without the option (#399)', () => {
     await press('Resume', { shiftKey: true })
     expect(byTest('broadcast-chooser-title')!.textContent).toBe('Send "Resume" to')
     expect(submitPrompt).not.toHaveBeenCalled()
-    await click('broadcast-chooser-all')
+    await click('broadcast-chooser-send')
     expect(sentTo()).toEqual([
       { sessionId: 's-1', text: 'resume from the handoff' },
       { sessionId: 's-2', text: 'resume from the handoff' },
@@ -634,5 +644,360 @@ describe('making a broadcast button Session-only says the option ends (#399)', (
       expect(body.includes('It also stops sending to every open session.')).toBe(says)
       await act(async () => { container.querySelector<HTMLElement>('[data-testid="confirm-scope-cancel"]')!.click(); await settle() })
     }
+  })
+})
+
+// 2.1.3-beta.42 (lane ASKS41, #819): a broadcast goes to all, local or remote
+// sessions. The chooser's switch (All, Local, Remote, each with the number it
+// covers now), a button's saved side, and the side filtered again at the press.
+describe('the chooser\'s switch: All, Local, Remote (#819)', () => {
+  /** The three tabs of OPEN (two here, one over SSH) and a second remote one. */
+  const FOUR = [
+    ...OPEN,
+    { id: 's-4', label: 'edge', workingDirectory: '/', color: '#89b4fa', sessionType: 'ssh', model: '', provider: 'codex', sshConfig: { host: 'edge-host', port: 22, username: 'u', remotePath: '/' } },
+  ]
+  const REMOTE_BTN = { ...BROADCAST, broadcastTo: 'remote' }
+  const LOCAL_BTN = { ...BROADCAST, broadcastTo: 'local' }
+  const seg = (side: string) => byTest(`broadcast-side-${side}`) as HTMLButtonElement
+  const lit = () => ['all', 'local', 'remote'].filter((s) => seg(s).getAttribute('aria-checked') === 'true')
+  const pick = async (side: string) => click(`broadcast-side-${side}`)
+  const text = (id: string) => ({ sessionId: id, text: 'review the open diff' })
+
+  it('is a radio group of All, Local, Remote in that order, each with the number of sessions it covers, above the buttons', async () => {
+    COMMANDS = [BROADCAST]
+    render()
+    await press('Review all')
+    const group = byTest('broadcast-side')!
+    expect(group.getAttribute('role')).toBe('radiogroup')
+    expect(Array.from(group.querySelectorAll('[role="radio"]')).map((b) => b.textContent)).toEqual(['All 3', 'Local 2', 'Remote 1'])
+    expect(lit()).toEqual(['all'])
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (3)')
+    // The switch is above the buttons of the card.
+    const card = chooser()!
+    expect(group.compareDocumentPosition(byTest('broadcast-chooser-send')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(card.textContent).not.toMatch(/\.\s|sentence/)
+  })
+
+  it('the segments are real buttons the keyboard reaches: a visible focus ring, and the arrow keys move between them', async () => {
+    COMMANDS = [BROADCAST]
+    render()
+    await press('Review all')
+    for (const s of ['all', 'local', 'remote']) expect(seg(s).className).toContain('focus-ring')
+    expect(seg('all').tabIndex).toBe(0)
+    expect(seg('local').tabIndex).toBe(-1)
+    seg('all').focus()
+    await act(async () => { seg('all').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })); await settle() })
+    expect(lit()).toEqual(['local'])
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (2)')
+  })
+
+  it('a button with no saved side opens on All; Send reaches every session', async () => {
+    COMMANDS = [BROADCAST]
+    render()
+    await press('Review all')
+    expect(lit()).toEqual(['all'])
+    await click('broadcast-chooser-send')
+    expect(sentTo()).toEqual(EVERY)
+  })
+
+  it('a button saved for Local opens on Local with Send (2), and reaches the two local tabs only', async () => {
+    COMMANDS = [LOCAL_BTN]
+    render()
+    await press('Review all')
+    expect(lit()).toEqual(['local'])
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (2)')
+    await click('broadcast-chooser-send')
+    expect(sentTo()).toEqual([text('s-1'), text('s-3')])
+    expect(note()).toBe('Sent to 2 sessions')
+  })
+
+  it('a button saved for Remote opens on Remote and reaches the SSH tab only', async () => {
+    COMMANDS = [REMOTE_BTN]
+    render()
+    await press('Review all')
+    expect(lit()).toEqual(['remote'])
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (1)')
+    await click('broadcast-chooser-send')
+    expect(sentTo()).toEqual([text('s-2')])
+    expect(note()).toBe('Sent to 1 session')
+  })
+
+  it('Enter answers the primary button of the side chosen', async () => {
+    COMMANDS = [REMOTE_BTN]
+    render()
+    await press('Review all')
+    await key('Enter')
+    expect(chooser()).toBeNull()
+    expect(sentTo()).toEqual([text('s-2')])
+  })
+
+  it('a held Enter answers nothing, on any side', async () => {
+    COMMANDS = [REMOTE_BTN]
+    render()
+    await press('Review all')
+    await key('Enter', document.body, { repeat: true })
+    expect(chooser()).not.toBeNull()
+    expect(submitPrompt).not.toHaveBeenCalled()
+  })
+
+  it('changing the switch is for this press only: the button is never written, and the next press opens on its saved side again', async () => {
+    COMMANDS = [REMOTE_BTN]
+    render()
+    await press('Review all')
+    await pick('all')
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (3)')
+    await pick('local')
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (2)')
+    await click('broadcast-chooser-send')
+    expect(sentTo()).toEqual([text('s-1'), text('s-3')])
+    for (const f of Object.values(commandWrites)) expect(f).not.toHaveBeenCalled()
+    submitPrompt.mockClear()
+    await press('Review all')
+    expect(lit()).toEqual(['remote'])
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (1)')
+  })
+
+  it('cancelling after a change leaves the button as it was and sends nothing', async () => {
+    COMMANDS = [LOCAL_BTN]
+    render()
+    await press('Review all')
+    await pick('remote')
+    await click('broadcast-chooser-cancel')
+    expect(submitPrompt).not.toHaveBeenCalled()
+    for (const f of Object.values(commandWrites)) expect(f).not.toHaveBeenCalled()
+    await press('Review all')
+    expect(lit()).toEqual(['local'])
+  })
+
+  it('Choose sessions opens the list of the side chosen, each ticked; Send counts the ticked ones of that side', async () => {
+    SESSIONS = FOUR
+    COMMANDS = [REMOTE_BTN]
+    render()
+    await press('Review all')
+    expect(Array.from(byTest('broadcast-side')!.querySelectorAll('[role="radio"]')).map((b) => b.textContent)).toEqual(['All 4', 'Local 2', 'Remote 2'])
+    await click('broadcast-chooser-choose')
+    expect(listed()).toEqual(['s-2', 's-4'])
+    expect(ticked()).toEqual(['s-2', 's-4'])
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (2)')
+    await tickOnly(['s-4'])
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (1)')
+    await click('broadcast-chooser-send')
+    expect(sentTo()).toEqual([text('s-4')])
+  })
+
+  it('changing the switch while the list is open shows that side\'s list and keeps what was unticked', async () => {
+    SESSIONS = FOUR
+    COMMANDS = [BROADCAST]
+    render()
+    await press('Review all')
+    await click('broadcast-chooser-choose')
+    expect(listed()).toEqual(['s-1', 's-2', 's-3', 's-4'])
+    await act(async () => { tickBox('s-1').click(); tickBox('s-4').click(); await settle() })
+    expect(ticked()).toEqual(['s-2', 's-3'])
+    await pick('remote')
+    expect(listed()).toEqual(['s-2', 's-4'])
+    expect(ticked()).toEqual(['s-2'])
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (1)')
+    await pick('local')
+    expect(listed()).toEqual(['s-1', 's-3'])
+    expect(ticked()).toEqual(['s-3'])
+    await pick('all')
+    expect(listed()).toEqual(['s-1', 's-2', 's-3', 's-4'])
+    expect(ticked()).toEqual(['s-2', 's-3'])
+    await pick('local')
+    await click('broadcast-chooser-send')
+    expect(sentTo()).toEqual([text('s-3')])
+  })
+
+  it('a side with no session is off; the others stay on', async () => {
+    SESSIONS = OPEN.filter((s) => s.id !== 's-2')
+    COMMANDS = [BROADCAST]
+    render()
+    await press('Review all')
+    expect(Array.from(byTest('broadcast-side')!.querySelectorAll('[role="radio"]')).map((b) => b.textContent)).toEqual(['All 2', 'Local 2', 'Remote 0'])
+    expect(seg('remote').disabled).toBe(true)
+    expect(seg('all').disabled).toBe(false)
+    expect(seg('local').disabled).toBe(false)
+    // Off: a press on it changes nothing.
+    await pick('remote')
+    expect(lit()).toEqual(['all'])
+  })
+
+  it('a button saved for Remote with no remote session open opens on Remote with Send off: it never falls back to all', async () => {
+    SESSIONS = OPEN.filter((s) => s.id !== 's-2')
+    COMMANDS = [REMOTE_BTN]
+    render()
+    await press('Review all')
+    expect(chooser()).not.toBeNull()
+    expect(lit()).toEqual(['remote'])
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (0)')
+    expect((byTest('broadcast-chooser-send') as HTMLButtonElement).disabled).toBe(true)
+    expect((byTest('broadcast-chooser-choose') as HTMLButtonElement).disabled).toBe(true)
+    expect(byTest('broadcast-chooser-body')!.textContent).toContain('No remote session')
+    await click('broadcast-chooser-send')
+    await key('Enter')
+    expect(submitPrompt).not.toHaveBeenCalled()
+    expect(chooser()).not.toBeNull()
+    // The way out is the user's: pick All, and it sends to all.
+    await pick('all')
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (2)')
+  })
+
+  it('a saved side that has a session still draws the other sides to pick from, and none of them is lit by the saved side', async () => {
+    SESSIONS = OPEN.filter((s) => s.id !== 's-2')
+    COMMANDS = [REMOTE_BTN]
+    render()
+    await press('Review all')
+    // The group still has a way in for the keyboard: the lit segment is off, so the first one that is on takes the tab stop.
+    expect(seg('remote').tabIndex).toBe(-1)
+    expect(seg('all').tabIndex).toBe(0)
+  })
+
+  it('an arrow key from a lit segment that is off goes to the first or the last one that is on', async () => {
+    SESSIONS = OPEN.filter((s) => s.id !== 's-2')
+    COMMANDS = [REMOTE_BTN]
+    render()
+    await press('Review all')
+    const arrow = async (k: string) => act(async () => { byTest('broadcast-side')!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); await settle() })
+    await arrow('ArrowRight')
+    expect(lit()).toEqual(['all'])
+    await pick('remote')
+    expect(lit()).toEqual(['all'])
+  })
+
+  it('the counts follow the sessions while the chooser is up: one that ends drops out of its side and of All', async () => {
+    SESSIONS = FOUR
+    COMMANDS = [BROADCAST]
+    render()
+    await press('Review all')
+    SESSIONS = FOUR.map((s) => (s.id === 's-4' ? { ...s, ptyExited: true } : s))
+    render()
+    expect(Array.from(byTest('broadcast-side')!.querySelectorAll('[role="radio"]')).map((b) => b.textContent)).toEqual(['All 3', 'Local 2', 'Remote 1'])
+    // A tab opened since is not added: All answers what the chooser showed.
+    SESSIONS = [...SESSIONS, { id: 's-5', label: 'late', workingDirectory: '/', color: '#89b4fa', sessionType: 'local', model: 'sonnet' }]
+    render()
+    expect(seg('all').textContent).toBe('All 3')
+  })
+
+  it('NEVER WIDER: when the last session of the side ends while the chooser is up, Send goes to nobody, not to all', async () => {
+    COMMANDS = [REMOTE_BTN]
+    render()
+    await press('Review all')
+    SESSIONS = OPEN.map((s) => (s.id === 's-2' ? { ...s, ptyExited: true } : s))
+    await click('broadcast-chooser-send')
+    expect(submitPrompt).not.toHaveBeenCalled()
+    expect(note()).toBe('No open agent session')
+  })
+
+  it('a session that changed side between the choice and the press gets nothing on the side it left', async () => {
+    COMMANDS = [REMOTE_BTN]
+    render()
+    await press('Review all')
+    // s-2 is a local tab by the press (the chooser has not redrawn), and s-3 became remote.
+    SESSIONS = OPEN.map((s) => (s.id === 's-2' ? { ...s, sessionType: 'local', sshConfig: undefined } : s.id === 's-3' ? { ...s, sessionType: 'ssh', sshConfig: { host: 'other', port: 22, username: 'u', remotePath: '/' } } : s))
+    await click('broadcast-chooser-send')
+    // The chooser showed s-2 on Remote: it left the side, so it gets nothing. s-3 was not on the side when the chooser showed
+    // it, so it is not added by a change of side either: the answer is what the chooser showed, read again.
+    expect(submitPrompt).not.toHaveBeenCalled()
+    expect(note()).toBe('No open agent session')
+  })
+
+  it('a pick on Local never reaches a session that is remote at the press, nor the other way', async () => {
+    COMMANDS = [LOCAL_BTN]
+    render()
+    await press('Review all')
+    await click('broadcast-chooser-choose')
+    SESSIONS = OPEN.map((s) => (s.id === 's-1' ? { ...s, sessionType: 'ssh', sshConfig: { host: 'other', port: 22, username: 'u', remotePath: '/' } } : s))
+    await click('broadcast-chooser-send')
+    expect(sentTo()).toEqual([text('s-3')])
+  })
+
+  it('a Shift+click on a button with no option opens on All; on a broadcast button saved for Remote it opens on Remote', async () => {
+    COMMANDS = [PLAIN, { ...REMOTE_BTN, id: 'b2', label: 'Ping remote' }]
+    render()
+    await press('Resume', { shiftKey: true })
+    expect(lit()).toEqual(['all'])
+    await click('broadcast-chooser-cancel')
+    await press('Ping remote', { shiftKey: true })
+    expect(lit()).toEqual(['remote'])
+  })
+
+  it('a record that names a side it should not (the option off) opens on All', async () => {
+    COMMANDS = [{ ...PLAIN, broadcastTo: 'remote' }]
+    render()
+    await press('Resume', { shiftKey: true })
+    expect(lit()).toEqual(['all'])
+  })
+
+  it('a remote row names its machine by the name the user gave it, not its address', async () => {
+    useHostAccountsStore.setState({ machines: [{ did: 'd1', name: 'Build box (u@build-box:22)', target: 'u@build-box:22', label: 'Build box' }] as never })
+    COMMANDS = [BROADCAST]
+    render()
+    await press('Review all')
+    await click('broadcast-chooser-choose')
+    const badge = (id: string) => container.querySelector(`[data-testid="broadcast-choice"][data-session-id="${id}"] [data-testid="broadcast-choice-machine"]`)?.textContent ?? null
+    expect(badge('s-2')).toBe('Build box')
+    expect(badge('s-1')).toBeNull()
+    expect(chooser()!.textContent).not.toContain('build-box')
+  })
+
+  it('what a session receives, and how, is the same on both sides: one text through the same prompt path', async () => {
+    COMMANDS = [BROADCAST]
+    render()
+    await press('Review all')
+    await click('broadcast-chooser-send')
+    const sent = sentTo()
+    expect(new Set(sent.map((c) => c.text))).toEqual(new Set(['review the open diff']))
+    expect(Object.keys(sent[0]).sort()).toEqual(Object.keys(sent[1]).sort())
+    expect(ptyWrite).not.toHaveBeenCalled()
+  })
+})
+
+// The switch's contrast and focus ring, in both themes, read off the stylesheet
+// the app ships: its words (muted on the track, primary on the lit segment) are
+// 4.5:1 or more, and its focus ring is 3:1 or more against the track and the
+// lit segment (WCAG 1.4.3 and 1.4.11).
+describe('the switch is legible and shows its focus in both themes (#819)', () => {
+  const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
+  const lightAt = css.indexOf('[data-theme="light"] {')
+  const blocks = { dark: css.slice(css.indexOf(':root {'), lightAt), light: css.slice(lightAt, css.indexOf('\n}\n', lightAt)) }
+  const hex = (theme: 'dark' | 'light', name: string): [number, number, number] => {
+    const m = new RegExp(`--${name}:\\s*#([0-9a-fA-F]{6})\\s*;`).exec(blocks[theme])
+    expect(m, `--${name} is a hex colour in the ${theme} theme`).not.toBeNull()
+    const n = parseInt(m![1], 16)
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+  }
+  const lum = ([r, g, b]: number[]) => {
+    const f = (c: number) => { const v = c / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+  }
+  const ratio = (a: number[], b: number[]) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
+  const rule = (selector: string): string => {
+    const at = css.indexOf(`\n${selector} {`)
+    expect(at, `${selector} is in styles.css`).toBeGreaterThan(-1)
+    return css.slice(at, css.indexOf('}', at))
+  }
+
+  it.each(['dark', 'light'] as const)('%s: the words and the focus ring clear their grounds', (theme) => {
+    const muted = hex(theme, 'text-muted'), primary = hex(theme, 'text-primary'), track = hex(theme, 'surface-sunken'), lit = hex(theme, 'surface-raised'), accent = hex(theme, 'accent')
+    expect(ratio(muted, track), 'a segment at rest').toBeGreaterThanOrEqual(4.5)
+    expect(ratio(primary, lit), 'the lit segment').toBeGreaterThanOrEqual(4.5)
+    expect(ratio(accent, track), 'the ring on the track').toBeGreaterThanOrEqual(3)
+    expect(ratio(accent, lit), 'the ring on the lit segment').toBeGreaterThanOrEqual(3)
+  })
+
+  it('the stylesheet gives the switch exactly those tokens and a full-strength inset accent ring', () => {
+    expect(rule('.cb-kind')).toContain('background: var(--surface-sunken)')
+    expect(rule('.cb-kind::before')).toContain('background: var(--surface-raised)')
+    expect(rule('.cb-seg')).toContain('color: var(--text-muted)')
+    expect(css).toContain('.cb-seg:hover:not(:disabled), .cb-seg[aria-checked="true"] { color: var(--text-primary); }')
+    expect(rule('.bc-side .cb-seg:focus-visible')).toMatch(/outline: 2px solid var\(--accent\);\s*outline-offset: -2px;\s*box-shadow: none/)
+  })
+
+  it('the chooser puts its switch under that rule', async () => {
+    COMMANDS = [BROADCAST]
+    render()
+    await press('Review all')
+    expect(byTest('broadcast-side')!.closest('.bc-side')).not.toBeNull()
   })
 })
