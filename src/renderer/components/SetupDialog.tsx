@@ -26,6 +26,7 @@ import { installTerminalOptions } from '../utils/commandTerminal'
 import { generateId } from '../utils/id'
 import { WindowDragStrip, WINDOW_DRAG_STRIP_CLEARANCE } from './WindowControls'
 import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { WaitCover } from './ui/Waiting'
 
 interface Props {
   /** `{ codexOnly: true }` when the user continued without Claude Code
@@ -574,7 +575,7 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
     return (
       <div className="fixed inset-0 flex items-center justify-center z-50" style={OPAQUE_BACKDROP}>
         <WindowDragStrip onClose={handleExit} />
-        <div style={{ color: 'var(--text-muted)' }}>Loading...</div>
+        <WaitCover word="Loading" testId="setup-loading-wait" />
       </div>
     )
   }

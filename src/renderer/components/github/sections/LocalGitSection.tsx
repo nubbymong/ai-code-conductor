@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import SectionFrame from '../SectionFrame'
+import { WaitEdge } from '../../ui/Waiting'
 import type { LocalGitState } from '../../../../shared/github-types'
 import { relativeTime } from '../../../utils/relativeTime'
 
@@ -47,7 +48,7 @@ export default function LocalGitSection({ sessionId, cwd }: Props) {
   if (!state) {
     return (
       <SectionFrame sessionId={sessionId} id="localGit" title="Local Git" emptyIndicator>
-        <div className="text-xs text-overlay0">Loading</div>
+        <div className="relative flex min-h-[24px] items-center pb-1"><WaitEdge word="Loading" testId="local-git-wait" /></div>
       </SectionFrame>
     )
   }
