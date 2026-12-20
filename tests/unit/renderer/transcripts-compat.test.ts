@@ -2,8 +2,11 @@
 //
 // The words changed; nothing stored did. A person who updates from 2.1.2 or from any beta keeps the tool bar they
 // arranged, every setting of the old group, and a Feature Guide that finds the page whether they type the old word or
-// the new one. Each case here reads what the app really reads (the store's own coercion, the readers a launch and a
-// running session share, the guide's own filter) from a file as the earlier version wrote it.
+// the new one. Most cases here call what the app really calls (the store's own coercion, the readers a launch and a
+// running session share, the guide's data) on a file as the earlier version wrote it. Two do not: the subagents case runs a
+// small function written here, and the guide's filter is a copy of the page's two lines. Each is backed by a check of
+// the source text (the launch binding's line, the page's filter lines), so a change to either fails here, but what runs
+// in those two is the copy.
 //
 // Not covered, and why: a SAVED pinned page. Pages are in memory only since 2.1.3-beta.40 (page-tabs-not-saved.test.ts),
 // so there is no stored page to come back; the view id `logs` and PAGE_ORDER are pinned by transcripts-word.test.ts.

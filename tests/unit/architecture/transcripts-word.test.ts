@@ -15,7 +15,9 @@
 //  - README.md, PRIVACY.md and docs/USER_GUIDE.md, line by line.
 // It fails on the words Logs, Log, Logging (any case; `log in` and `log out` are not the noun) unless the find is in
 // ALLOWED with its reason. A find is the word with 40 characters either side of it, so one long string (the app's
-// knowledge is one line of 430 KB) is judged word by word, and a failure prints 80 characters, never the line.
+// knowledge is one line of 430 KB) is judged word by word, and a failure prints 80 characters, never the line. An
+// ALLOWED phrase excuses the find only where it covers the word itself: a phrase that merely stands near another
+// Logs excuses nothing.
 //
 // THE LIST ONLY SHRINKS. An entry that matches nothing any more fails ("stale"), and MAX_ALLOWED is the most entries it may
 // hold: a new one raises it in the same commit, which a reviewer sees.
@@ -62,8 +64,9 @@ function selectorCall(parent: N | null): boolean {
 }
 
 /** The app's OWN log, by the words that name it: it keeps the word log wherever it is written. A pattern counts only where it
- *  overlaps the find, so "the app log and the Logs page" still fails on the Logs. Case matters where it separates (a menu's
- *  "Open logs" is the app's log; a button's "Open Logs" was the conversations). */
+ *  overlaps the find, so "the app log and the Logs page" still fails on the Logs. A menu's words that are NOT named by a phrase
+ *  of this kind ("Open logs", "Show log") are not here: a hover that borrows them would pass in any file. They are ALLOWED
+ *  entries of the files that own them. */
 const OWN_LOG: readonly RegExp[] = [
   /\bapp(?:'s| own|'s own)? logs?\b/i,                    // the app log, the app's log, the app's own log
   /\bapp\.log\b/i,                                         // the file

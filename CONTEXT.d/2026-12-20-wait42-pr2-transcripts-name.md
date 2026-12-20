@@ -1,13 +1,16 @@
-## 2026-12-20 -- The page called Logs is called Transcripts (2.1.3-beta.42, #824, PR 2 of 4)
+## 2026-12-20 -- The page called Logs is called Transcripts (2.1.3-beta.42, #824, PR 2 of 8)
 
 The owner asked for the Logs page to carry the name of what it holds: conversations, not the app's own log. This PR
-changes the words only. The waiting part, the animation and the state are PR 3 and PR 4 of the same lane and are not here.
+changes the words only. The waiting part with its animation is PR 3, and the logging process that can say it does not
+answer, with its Restart and the list's build count, is PR 4, of the same lane of eight; neither is here.
 
 **What reads Transcripts now.** The page, its tab, its row in the left rail, its button in a session's command bar
 and the pane it opens, its group in Settings, its row in Services, its card in the Feature Guide, the tool bar's
 menu entry, and every tip, tour line and guide paragraph that named it. The Settings switch reads **Indexing**, a
 config's switch **Index transcripts**, the summaries **transcripts indexed** and **transcripts off**, and an off page
-says **Indexing is off** with **Turn on**. The hover path reads General, Transcripts, Indexing. The delete dialog is
+says **Indexing is off** with **Turn on**. The line drawn in an open conversation where a stretch was not indexed reads
+**Not indexed while Indexing was off** for every row stored from now on; a row stored before keeps its old words, which
+nothing compares (the page draws a row's own text). The hover path reads General, Transcripts, Indexing. The delete dialog is
 **Delete old transcripts**, the export folder **Transcripts and the day**, and the hook's line says "full detail in
 Transcripts". The consent prompt pointed at "Settings, Security", where the switch has not been since beta.40; it now
 points at General, Transcripts.
@@ -26,15 +29,22 @@ decides it. A button bar with the Transcripts button hidden everywhere or in one
 
 **Old name, once.** The reference section `pages` and the Transcripts card start "Transcripts (called Logs before
 2.1.3)", and say once that the switch was Logging, so the Feature Guide's filter finds the page for logs, logging and
-transcripts. The app has no Settings search; the hover path and the Feature Guide are where the old word is found.
+transcripts. The app has no Settings search, so that part of the issue is met by two things: the Settings group's heading
+says **Logs before 2.1.3** on hover (the Section part takes one optional hover, drawn as nothing, and only this group
+gives it), and the Feature Guide finds the page by either word. The hover path of the switch (General, Transcripts,
+Indexing) holds no old word.
 
-**The guard.** `tests/unit/architecture/transcripts-word.test.ts` reads every string a person sees in
-`src/renderer` and `src/shared` (JSX text, and strings and templates that are sentences), the hook's line, the export
-folder, and README.md, PRIVACY.md and docs/USER_GUIDE.md line by line, and fails on Logs, Log or Logging of
-conversations. The app's own log is told apart by a fixed list of its phrases; everything else is an ALLOWED entry with
-its reason. Entries: 43, and 43 at most, so a new one is a visible change. An entry that matches nothing any more fails,
-so the list only shrinks. The first red run, before any text moved, found 175 places that were not the app's own log. The
-test also pins every id above that must not change.
+**The guard.** `tests/unit/architecture/transcripts-word.test.ts` reads the JSX text and the strings and templates that
+are sentences (a space in them, or a capital letter first) in `src/renderer` and `src/shared`, and, of `src/main`, three files only (the hook's line, the export
+folder's name and the not-indexed divider), and README.md, PRIVACY.md and
+docs/USER_GUIDE.md line by line, and fails on Logs, Log or Logging of conversations. What it does not read: a single
+lower-case word in a string (an id), a class, a selector, a console line, a line that starts with its own [tag], and any
+other text the main process writes for a screen. The app's own log is told apart by a fixed list of its phrases;
+everything else is an ALLOWED entry with its reason, and an entry excuses only the word it covers, not one near it.
+Open logs and Show log are entries of the files that own them (the menu words and the three guides that describe those
+menus), not a pattern for every file. Entries: 51, and 51 at most, so a new one is a visible change. An entry that
+matches nothing any more fails, so the list only shrinks. The first red run, before any text moved, found 174 places
+that were not the app's own log. The test also pins every id above that must not change.
 
 **README pictures that still show the old word.** The README shows one picture, `docs/screenshots/shot-command-dialog.png`,
 and it carries no old word. Two pictures that do show it are in the repo and are not linked from the README, the user
@@ -52,8 +62,9 @@ object, not a channel name.
 at most and the pinned ones give way first, down to their icon: that is the design and it is not changed. It means that
 with two pinned pages and the page tab open at the narrowest window with the sidebar widest, a pinned Transcripts tab
 shows its icon only a little sooner than Logs did. The snap e2e that reads the strip with room
-(`tests/e2e/sidebar-refresh.spec.ts`) held its column at 760px, which left 1.5px too little for the names with the new
-word; it is 797px now, the room for the session tabs it had.
+(`tests/e2e/sidebar-refresh.spec.ts`) held its column at 760px, where the three tabs and their gaps take 374px against
+half the strip, 373.5px, so 0.5px too little for the names with the new word; it is 797px now, the room for the session
+tabs it had.
 
 **Found by the CI run, not by the local one.** The first local sweep missed `tests/unit/main/logs2-actions.test.ts`
 (the export folder's name) and `tests/unit/renderer/logs/log-empty-state.test.tsx` ("logging is off"); the rename's
@@ -63,4 +74,5 @@ tests are now found by what imports a changed file or names the old words, not b
 updater, `webPreferences` or runtime dependency). Display strings and tests only; the one main-process change is the
 text of the hook feed's line and the export folder's name. No adversarial pass is owed. The live SSH matrix is not owed.
 
-**Still to come in this lane.** PR 3 (the waiting part) and PR 4 (the animation and state) are not started here.
+**Still to come in this lane.** PR 3 (the waiting part, its animation and its places) and PR 4 (the process that does not
+answer, its Restart and the list's build count) are not started here, nor are PR 5 to PR 8.
