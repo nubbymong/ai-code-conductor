@@ -411,7 +411,9 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     await until('given up', () => exit !== null)
     // The tab says, before its exit, that its session runs on and how to reach it.
     // Reconnect is the re-attach (Restart session v2: Restart ends the CLI on the machine), so the line names it, never Restart (issue 805).
-    expect(shownAtExit).toContain('[This tab is no longer attached to its session on pi.lan (another tab took it, or its sign-in or session helper there refused it). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]')
+    // The words are true of every end this tab can have: another tab took it, or ssh stopped it (this case: this computer's ssh settings;
+    // also a refused sign-in or a changed host key), or the session helper there did not run.
+    expect(shownAtExit).toContain('[This tab is no longer attached to its session on pi.lan (another tab took it, or ssh stopped it: a refused sign-in, a changed host key or this computer\'s ssh settings, or its session helper there did not run). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]')
     expect(shownAtExit).not.toContain('Restart attaches')
     // Time for any end it might send over the link that is back.
     await new Promise((r) => setTimeout(r, 150))
