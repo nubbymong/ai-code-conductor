@@ -43,6 +43,17 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.41',
+    date: '2026-12-20',
+    highlights: 'Logs no longer gets stuck on an older index after the update to 2.1.3-beta.40. Where it was stuck, the list now comes, your sessions are indexed again, and the app no longer keeps one processor core busy in the background.',
+    warnings: [
+      'The warnings of 2.1.3-beta.40 still apply.',
+    ],
+    changes: [
+      { type: 'fix', description: 'The Logs page could stay empty for good after the update to 2.1.3-beta.40, with a placeholder and no message. The one-time step that turns an older index into the list of conversations never ended on some sessions, so nothing more was indexed and one processor core stayed in use until you closed the app. The step now ends, in seconds on an index with a million messages, and starts by itself the first time this version runs, and your index is kept. A conversation you started and closed while Logs was stuck is not in the list until you resume it in a tab; the assistant\'s own file still has all of it.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.40',
     date: '2026-12-19',
     highlights: 'On Windows, a window that takes no click after a start is much rarer. The title bar\'s statuses fold into one Statuses button, and a part slides out beside it only for news. Pages open in one page tab. Logs is a list of conversations, each one to read, search, resume and export. A Claude Code tab finds its conversation again where it used to open without it. Closing or updating the app lists the sessions that are still working. A tab on another machine that could not be attached again says Disconnected, with Reconnect. In a test, tabs at work used less processor than in 2.1.3-beta.39.',
