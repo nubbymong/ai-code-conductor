@@ -576,6 +576,29 @@ describe('a wake', () => {
     expect(r.counter.inFlight).toBe(1)
   })
 
+  it('suspend starts nothing as the PC goes to sleep: the aborted try is not made again at once, the timer stays a minute off, and the resume looks at once', async () => {
+    const r = rig({ m: silent(8 * S) })
+    const w = fakeWaiter(r.clock, { id: 'tab-1', did: 'm', script: [machineLost] })
+    track(r.reach.wait(w))
+    await settle()
+    await r.clock.advance(1 * S + 2 * S)
+    expect(r.counter.inFlight).toBe(1)
+    const looks = r.counter.starts.length
+    r.reach.suspend()
+    await settle()
+    await r.clock.advance(0)
+    // No new ssh as the PC goes to sleep, and the timer is still there: a late firing is the wake if the resume never comes.
+    expect(r.counter.starts.length).toBe(looks)
+    expect(r.clock.armed).toBe(1)
+    expect(r.clock.nextOwnerAt()! - r.clock.t).toBeGreaterThanOrEqual(30 * S)
+    // The PC woke: the quick tries afresh, one at once.
+    r.clock.jump(8 * HOUR)
+    r.reach.resume()
+    await r.clock.advance(0)
+    expect(r.counter.starts.length).toBe(looks + 1)
+    expect(r.counter.inFlight).toBe(1)
+  })
+
   it('a clock set back an hour does not stretch a wait: the next try is at most its step\'s own length away', async () => {
     const r = rig({ m: silent() })
     const w = fakeWaiter(r.clock, { id: 'tab-1', did: 'm', script: [machineLost] })
