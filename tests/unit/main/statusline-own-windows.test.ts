@@ -139,6 +139,12 @@ describe('D24: a local status draws its own windows over an older read of the sa
     expect(drawn().sort()).toEqual(['session:=61', 'weekly_all:=5'])
   })
 
+  it('a live figure equal to the read\'s window (and a read with no time of its own) leaves the list as it came, the same objects', () => {
+    const read = READ()
+    deliverStatus({ sessionId: 's1', usageBuckets: read, rateLimitCurrent: 10, rateLimitCurrentResets: RESET_5H_SAME, rateLimitWeekly: 20, rateLimitWeeklyResets: RESET_WK } as StatuslineData, () => win as never)
+    expect(sent[sent.length - 1].usageBuckets).toBe(read)
+  })
+
   it('what is filed is not changed: the sink is handed the live figures in the read\'s place, as before', () => {
     const got: UsageBucket[][] = []
     setStatuslineUsageSink((_sid, buckets) => { got.push(buckets as UsageBucket[]) })
