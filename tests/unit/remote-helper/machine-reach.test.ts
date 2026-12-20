@@ -226,9 +226,17 @@ describe('a jump host reached while the machine behind it is not', () => {
     }
   })
 
-  it('the jump host itself not answering is said of it, as for any machine', () => {
-    expect(reachOf(end('ssh: connect to host jump.lan port 22: Operation timed out\r\n'))).toBe('silent')
-    expect(reachOf(end('ssh: connect to host jump.lan port 22: Connection refused\r\n'))).toBe('refused')
+  it('the jump host itself not answering is said of it, as for any machine, with the closed banner ssh adds after it or without', () => {
+    // The jump's own connect line comes first; ssh then ends with the closing line of the connection it was given (no peer address).
+    // It is read AFTER the connect lines: read before them it would turn both into lost.
+    for (const closing of ['', 'Connection closed by UNKNOWN port 65535\r\n']) {
+      const silent = `ssh: connect to host jump.lan port 22: Operation timed out\r\n${closing}`
+      const refused = `ssh: connect to host jump.lan port 22: Connection refused\r\n${closing}`
+      expect(reachOf(end(silent)), silent).toBe('silent')
+      expect(sshFailure(end(silent)), silent).toBe(DID_NOT_ANSWER)
+      expect(reachOf(end(refused)), refused).toBe('refused')
+      expect(sshFailure(end(refused)), refused).toBe(REFUSED)
+    }
   })
 })
 
