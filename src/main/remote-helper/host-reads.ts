@@ -23,7 +23,7 @@
 import type { RemoteHostField, RemoteHostFile } from '../providers/types'
 import type { RemoteAccountNotShown } from '../../shared/types'
 import { FIELD_FILE_RE, FIELD_KEY_RE, FIELD_VALUE_MAX, HOST_READ_MAX } from './scripts'
-import { EXEC_STDOUT_MAX, afterHashLine, exitText, newNonce, notStartedLogLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
+import { EXEC_STDOUT_MAX, afterHashLine, exitText, newNonce, notStartedLogLine, readScriptResult, reachOf, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
 import { hostReadsInput, hostReadsOf } from './session-files'
 import { hostFlavour } from './host-flavour'
 import { windowsLoadedExec } from './scripts-windows'
@@ -104,7 +104,8 @@ async function readHostFiles(ctx: HostReadsContext, target: SshTarget, plan: Rem
   const r = await runScript(ctx.runner, target, 'reads', sent.values, { stdin: sent.stdin, stdoutMax: hostReadsStdoutMax(plan.reads.length), host: scriptHostOf(ctx.machine) })
   if (r.notStarted) ctx.log(notStartedLogLine(host, r.stderr))
   const failed = sshFailure(r)
-  if (failed) throw new Error(`${host} could not be reached: ${failed}`)
+  // How far ssh got rides with the error (2.1.3-beta.42): a start that did not reach the machine waits for it and attaches (session.ts).
+  if (failed) throw Object.assign(new Error(`${host} could not be reached: ${failed}`), { reach: reachOf(r) ?? undefined })
   const result = readScriptResult(r.stdout, nonce)
   if (!result) throw new Error(`${host} did not answer the session helper's read of the session's settings files`)
   // The machine's own script refused: it ANSWERED, so a tab started again over a lost link is not still lost (session.ts launchWithReads reads `answered`).

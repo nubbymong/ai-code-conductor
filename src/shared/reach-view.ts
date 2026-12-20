@@ -1,0 +1,93 @@
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 3): what main tells the app's window of the tabs that wait for a machine and of the machines
+ * they wait for (channel remote:reach, and one read for a window that reloaded). One list of machines (how each stands) and four
+ * lists of tab ids (waiting for their machine, taken by another connection, ended there, launch not made). Only ids and words
+ * cross: nothing from a terminal, no address, no name. A tab that is not kept is never in these lists.
+ *
+ * `reconnecting`: the quick tries of a machine that stopped answering are running; `checking`: a try is open now (main holds
+ * it for at least a second, so it can be seen); `unreachable`: the quick tries are over and it keeps trying; `needs-check`: ssh
+ * stopped on its own account (a refused sign-in, a changed host key, this computer's ssh settings): nothing is tried by itself
+ * any more, and a press or a Check on the Machines page starts it again. `how`: how far ssh got, for the hover (machine-reach.ts).
+ */
+
+import { REACH_STATES, type ReachState } from './machine-reach'
+
+export const REACH_VIEW_STATES = ['reconnecting', 'checking', 'unreachable', 'needs-check'] as const
+export type ReachViewState = (typeof REACH_VIEW_STATES)[number]
+
+export interface ReachViewMachine {
+  did: string
+  state: ReachViewState
+  /** How far ssh got at the last try that failed, when it is known. */
+  how?: ReachState
+  /** When the machine began to stand as it does (the app's clock, ms). */
+  since: number
+  /** When the next try is due (ms), while one is. */
+  nextAt?: number
+}
+
+export interface ReachView {
+  machines: ReachViewMachine[]
+  /** Tabs whose link dropped, or whose start did not reach the machine, and that wait for it. */
+  waiting: string[]
+  /** Tabs whose session another connection took: they stay, and a press attaches them to that same holder. */
+  taken: string[]
+  /** Tabs whose session is over on the machine (a proof that one ran there, and the machine no longer holds it). */
+  ended: string[]
+  /** Tabs that never ran a session there: their launch was not made. */
+  notMade: string[]
+}
+
+/** A tab's standing as the app's window reads it; a tab that stands in none of them is in no list. */
+export type TabStanding = 'waiting' | 'taken' | 'ended' | 'notMade'
+
+export const EMPTY_REACH_VIEW: ReachView = { machines: [], waiting: [], taken: [], ended: [], notMade: [] }
+
+const MACHINES_MAX = 256
+const TABS_MAX = 4000
+const ID_MAX = 200
+
+function idList(raw: unknown): string[] | null {
+  if (!Array.isArray(raw) || raw.length > TABS_MAX) return null
+  const out: string[] = []
+  for (const x of raw) {
+    if (typeof x !== 'string' || x.length === 0 || x.length > ID_MAX) return null
+    out.push(x)
+  }
+  return out
+}
+
+/** What main sent, as it is, or null for anything else (the preload's one check of it). */
+export function readReachView(raw: unknown): ReachView | null {
+  if (!raw || typeof raw !== 'object') return null
+  const v = raw as Record<string, unknown>
+  if (!Array.isArray(v.machines) || v.machines.length > MACHINES_MAX) return null
+  const machines: ReachViewMachine[] = []
+  for (const m of v.machines) {
+    if (!m || typeof m !== 'object') return null
+    const r = m as Record<string, unknown>
+    if (typeof r.did !== 'string' || r.did.length === 0 || r.did.length > ID_MAX) return null
+    if (typeof r.state !== 'string' || !(REACH_VIEW_STATES as readonly string[]).includes(r.state)) return null
+    if (typeof r.since !== 'number' || !Number.isFinite(r.since)) return null
+    if (r.how !== undefined && (typeof r.how !== 'string' || !(REACH_STATES as readonly string[]).includes(r.how))) return null
+    if (r.nextAt !== undefined && (typeof r.nextAt !== 'number' || !Number.isFinite(r.nextAt))) return null
+    machines.push({
+      did: r.did,
+      state: r.state as ReachViewState,
+      ...(r.how !== undefined ? { how: r.how as ReachState } : {}),
+      since: r.since,
+      ...(r.nextAt !== undefined ? { nextAt: r.nextAt } : {}),
+    })
+  }
+  const waiting = idList(v.waiting)
+  const taken = idList(v.taken)
+  const ended = idList(v.ended)
+  const notMade = idList(v.notMade)
+  if (!waiting || !taken || !ended || !notMade) return null
+  return { machines, waiting, taken, ended, notMade }
+}
+
+/** The view as main keeps it: tab ids sorted, so a change is a change of who stands where and nothing else. */
+export function sameReachView(a: ReachView, b: ReachView): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}

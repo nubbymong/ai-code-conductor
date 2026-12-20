@@ -120,6 +120,7 @@ import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAY
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
 import { isFinalReach, type ReachState } from '../../shared/machine-reach'
+import type { TabStanding } from '../../shared/reach-view'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { createReach, ReachLeft, systemAddresses, systemReachClock, type Reach, type ReachFailure, type ReachWaiter } from './reach'
 import { launchFolderProblem, remoteFolderProblem } from '../../shared/remote-names'
@@ -130,7 +131,7 @@ import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-acc
 import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
 import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
 import { listKept, scriptHostOf, untilEnded } from './kept'
-import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
+import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, reachOf, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
 import { sessionFilesInput } from './session-files'
 import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
@@ -1948,7 +1949,8 @@ class FinalError extends Error {
  *  open then closes it with back. Never set for a failure that did not reach the machine (no route, no read, no answer),
  *  nor for one decided here before the machine was asked. */
 class StartFailure extends Error {
-  constructor(why: string, readonly answered: boolean) {
+  /** `reach` (2.1.3-beta.42): how far ssh got, when the start failed because ssh did not reach the machine or lost it (reachOf); never set for an answer of the machine's own. */
+  constructor(why: string, readonly answered: boolean, readonly reach?: ReachState) {
     super(why)
   }
 }
@@ -2113,6 +2115,20 @@ export interface RemoteSessionOptions {
   step?: { spec: LaunchSpec; machine: RemoteMachineRecord; ownFiles?: RemoteLaunch['files']; anchored?: boolean }
   /** 2.1.3-beta.39 (lane CPC39): this session IS a container tab's step (its holder's exit with no status ends it with NO_EXIT_CODE, never 0). Set by RemoteHelperPty for the session it nests; no caller sets it. */
   asStep?: true
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 3): the tab was restored with the app (a saved tab). Its first try, on a machine this run has
+   * not reached yet, is made one at a time with the other restored tabs of that machine: one that does not reach it makes the
+   * rest wait without trying.
+   */
+  restored?: boolean
+  /**
+   * 2.1.3-beta.42: the app knows a session of this tab ran on its machine before this start (the tab showed it this run, it is a
+   * Re-attach, or a conversation of it is saved). Only that is proof: a machine that does not list its session then says Ended;
+   * with no proof the tab never ran, and its launch was not made.
+   */
+  ranBefore?: boolean
+  /** 2.1.3-beta.42: where the tab stands for the window (waiting, taken, ended, launch not made), or null when it stands in none. */
+  onStanding?: (standing: TabStanding | null) => void
 }
 
 /** What a tab in a container needs of its start (index.ts makes it from the route's container). */
@@ -2372,6 +2388,30 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /**
+   * 2.1.3-beta.42 (lane REACH41, PR 3): this start only attaches. It is set, one way, when the tab's own try did not reach its
+   * machine and the tab waits for it: from then on nothing starts a holder or launches a program for the tab; a start that finds
+   * its session kept attaches to it, and one that finds none does not make one (attachKept). The user's own Restart makes a new
+   * start (a new driver), which is not this one.
+   */
+  attachOnly = false
+
+  /** The tab's note says `why`, with its own next step: no other is added (a session that is over, or a launch that was not made). */
+  explain(why: string): void {
+    this.why = why
+    this.whySteps = why
+  }
+
+  /** Where the tab stands for the window now (waiting, taken, ended, launch not made), or null. */
+  stand(standing: TabStanding | null): void {
+    try { this.o.onStanding?.(standing) } catch { /* the app's own */ }
+  }
+
+  /** The device id of the machine this tab's link is to (a container tab's is its host's). */
+  get machineId(): string { return this.hostDid }
+  /** The owner of the tries this tab waits on. */
+  get owner(): Reach { return this.reach }
+
+  /**
    * 2.1.3-beta.26: a sudo ask the holder passed on, from the
    * helper's asker mode that sudo in the post-connect command ran. Answered
    * with the saved sudo password once: the first ask that carries this
@@ -2441,13 +2481,13 @@ export class RemoteDriver implements HelperPtyDriver {
     return scriptHostOf(this.o.machine)
   }
 
-  private failWith(why: string, ownSteps = false, answered = false): never {
+  private failWith(why: string, ownSteps = false, answered = false, reach?: ReachState): never {
     this.why = why
     this.whySteps = ownSteps ? why : undefined
     // A start that fails lets go of its anchored hold's exec
     // (every caller is a step of the start; a holder it made was ended first).
     this.closeAnchor()
-    throw new StartFailure(why, answered)
+    throw new StartFailure(why, answered, reach)
   }
 
   /**
@@ -2586,7 +2626,7 @@ export class RemoteDriver implements HelperPtyDriver {
     const launch = read?.launch
     if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
     // Its own folder's links and settings copy, before any holder starts.
-    if (read && this.o.account && !this.o.account.signIn && this.boundTo === 'folder') await this.refreshAccountFolder(this.o.account, read.files)
+    if (read && this.o.account && !this.o.account.signIn && this.boundTo === 'folder' && !this.attachOnly) await this.refreshAccountFolder(this.o.account, read.files)
     const held = await this.startHolder(sid, label, abandoned)
     if (held.attach) {
       this.adopted = true
@@ -2777,7 +2817,7 @@ export class RemoteDriver implements HelperPtyDriver {
       files = (await readHostForStart({ runner: this.o.runner, machine: this.o.machine, installId: this.o.installId, log: this.o.log, ...(this.signals ? { signals: this.signals } : {}) }, plan, sid)).files
     } catch (err) {
       // readHostFiles flags a refusal of the machine's own script `answered`; no route and no answer are not.
-      this.failWith((err as Error).message, false, (err as { answered?: unknown }).answered === true)
+      this.failWith((err as Error).message, false, (err as { answered?: unknown }).answered === true, (err as { reach?: ReachState }).reach)
     }
     let launch: RemoteLaunch
     try {
@@ -3037,6 +3077,8 @@ export class RemoteDriver implements HelperPtyDriver {
     let why: string | null = null
     // The machine's `files` script ANSWERED with a refusal (no route and no answer did not).
     let answered = false
+    // How far ssh got, when it did not reach the machine or lost it while the files were written.
+    let reach: ReachState | undefined
     const standIn = clipStandInFolder(this.o.machine, launch, this.current.plan?.helper.folder) !== null
     try {
       const nonce = newNonce()
@@ -3046,7 +3088,7 @@ export class RemoteDriver implements HelperPtyDriver {
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
       const failed = sshFailure(r)
       const result = failed ? null : readScriptResult(r.stdout, nonce)
-      if (failed) why = `${host} could not be reached: ${failed}`
+      if (failed) { why = `${host} could not be reached: ${failed}`; reach = reachOf(r) ?? undefined }
       else if (!result) why = `${host} did not answer the session helper's write of the session's files`
       else if (!result.ok) { why = `the session's files could not be written on ${host}: ${refusalText(result.refused)}`; answered = true }
       else if (standIn) this.standInWritten(sid, result.values.get('clip'))
@@ -3055,7 +3097,7 @@ export class RemoteDriver implements HelperPtyDriver {
     }
     if (why === null) return
     await this.endHolder(record)
-    this.failWith(why, false, answered)
+    this.failWith(why, false, answered, reach)
   }
 
   /** What the `files` exec said of the clipboard stand-in (`clip ok`, or the
@@ -3142,6 +3184,7 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   private async startHolder(sid: string, label: string, abandoned: () => boolean): Promise<HeldStart> {
+    if (this.attachOnly) return this.attachKept(sid)
     const host = this.o.machine.host
     // The launcher's refusal (scripts.ts EXISTING, before its
     // hash line) is named, as a Check names it (machines.ts launchFailure).
@@ -3160,7 +3203,7 @@ export class RemoteDriver implements HelperPtyDriver {
       const r = await this.holdExec(nonce, sid, label)
       const failed = sshFailure(r)
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
-      if (failed) this.failWith(`${host} could not be reached: ${failed}`)
+      if (failed) this.failWith(`${host} could not be reached: ${failed}`, false, false, reachOf(r) ?? undefined)
       launcherSpoke = false
       const launch = launchFailure(r.stdout, nonce, words)
       if (launch) this.failWith(launch, false, launcherSpoke)
@@ -3233,6 +3276,67 @@ export class RemoteDriver implements HelperPtyDriver {
     return listing?.sessions.find((s) => s.session === sid) ?? null
   }
 
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 3): the start of a tab that waited for its machine (attachOnly): the machine's list says
+   * whether it still holds this tab's session, and nothing is started either way. One kept for the tab (until it is ended, its
+   * program launched) is attached to, whatever a Restart of its CLI asked for (replaceKept is not read: this start only attaches).
+   * A list that did not come is not an answer (the machine was not reached: the tab waits again); one that came and does not hold
+   * it ends the wait (GoneError: the tab's own state says whether a session ever ran there). The one place a saved session is
+   * asked whether its machine still holds it, with no start behind it.
+   */
+  async heldBy(sid: string): Promise<{ held: true; record: HolderRecord } | { held: false }> {
+    const l = await listKept({ runner: this.o.runner, installId: this.o.installId, log: this.o.log }, this.o.machine)
+    if (!l.ok) {
+      // ssh did not reach the machine, or lost it (`how`): not an answer. Any other failure is an answer of the machine's own that is not a list.
+      this.failWith(l.why, false, l.how === undefined, l.how)
+    }
+    const found = l.sessions.find((x) => x.session === sid)
+    return found && untilEnded(found) && found.child !== 'waiting' ? { held: true, record: found } : { held: false }
+  }
+
+  private async attachKept(sid: string): Promise<HeldStart> {
+    const host = this.o.machine.host
+    const found = await this.heldBy(sid)
+    if (found.held) {
+      this.o.log(`[remote-helper] ${sid}: its machine ${host} is back and keeps its session; attaching to it, nothing is launched`)
+      return { record: found.record, attach: true }
+    }
+    this.why = `no session helper on ${host} holds this tab's session`
+    throw new GoneError(this.why)
+  }
+
+  /**
+   * 2.1.3-beta.42: the tab's start did not reach its machine: it waits on the owner of the tries (reach.ts) and only attaches
+   * (attachOnly). The owner looks, then calls this start's attempt, which asks the machine's list again and attaches. Ends with
+   * the start's holder (attach true), GoneError (the machine answered and does not hold the session), or a ReachLeft when the tab
+   * leaves; the machine's own final answer ends it as it ends any wait.
+   */
+  async waitToAttach(sid: string, label: string, abandoned: () => boolean, hooks?: { slowed?: () => void }): Promise<HeldStart> {
+    this.attachOnly = true
+    const w: ReachWaiter<HeldStart> = {
+      id: this.o.appPtyId,
+      did: this.hostDid,
+      kept: true,
+      sid,
+      // Nothing of this tab was launched or attached by this run: a list that does not hold its session settles it (the wait's own start still has to precede the look).
+      launchedAt: () => 0,
+      attempt: async () => {
+        try {
+          return await this.prepare(sid, label, abandoned)
+        } catch (err) {
+          this.lastTryError = err as Error
+          throw err
+        }
+      },
+      classify: (err) => classifyAttach(err, true),
+      gone: () => new GoneError(`no session helper on ${this.o.machine.host} holds this tab's session`),
+      spent: (why) => this.lastTryError ?? new Error(why),
+      final: (how, cause) => (cause instanceof FinalError ? cause : new FinalError(cause instanceof Error ? cause.message : `it stopped the tries (${how})`, false, how)),
+      ...(hooks?.slowed ? { slowed: hooks.slowed } : {}),
+    }
+    return this.reach.wait(w)
+  }
+
   /** A holder an earlier run left for this tab's session that is not attached to: a clock holder (a crash or an update within its away clock), or an until-ended one with nothing launched in it. Ended. */
   private async endLeftover(rec: HolderRecord): Promise<void> {
     this.o.log(`[remote-helper] ${rec.session}: a holder an earlier run left for this tab is ended first`)
@@ -3288,6 +3392,9 @@ export class RemoteDriver implements HelperPtyDriver {
       this.reach.linked(this.hostDid)
       return conn
     } catch (err) {
+      // 2.1.3-beta.42 (PR 3): a start that only attaches (it waited for its machine), whose first attach finds the machine gone
+      // again, goes back to the owner of the tries: nothing falls back, nothing starts.
+      if (this.attachOnly && !this.closed && this.waitsOnOwner && classifyAttach(err, true).kind === 'machine') return this.waitOnOwner(record, hooks)
       if (err instanceof GoneError) this.keptGone = true
       this.why = (err as Error).message
       throw err
@@ -3609,6 +3716,21 @@ export interface OwedWritesRun {
 }
 
 /**
+ * 2.1.3-beta.42: the first tries of the restored tabs of one machine (one gate for each owner of the tries and machine). A tab
+ * whose turn comes tries; a try that did not reach the machine marks it `missed`, and the tabs after it wait without trying; any
+ * try that got an answer marks it `proven`, after which every start goes at once, as before.
+ */
+interface ContactGate { chain: Promise<void>; proven: boolean; missed: ReachState | null }
+const contacts = new WeakMap<Reach, Map<string, ContactGate>>()
+function contactOf(reach: Reach, did: string): ContactGate {
+  let byMachine = contacts.get(reach)
+  if (!byMachine) { byMachine = new Map(); contacts.set(reach, byMachine) }
+  let g = byMachine.get(did)
+  if (!g) { g = { chain: Promise.resolve(), proven: false, missed: null }; byMachine.set(did, g) }
+  return g
+}
+
+/**
  * The tab's terminal: a HelperPty over the remote driver, shaped as node-pty's
  * IPty. Its pid is 0: the holder's and the CLI's are the host's, and must
  * never be taken for a process on this computer.
@@ -3685,9 +3807,82 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     // 2.1.3-beta.39 (lane CPC39): the container config's own command runs first, on the machine, as a step session of its own;
     // the container is read and entered only when it ended with exit status 0.
     if (o.step) this.startStep(o, o.step)
-    const prepared = this.stepPty ? this.afterStep(this.stepPty, abandoned) : this.driver.prepare(this.sid, o.appPtyId, abandoned)
+    const prepared = this.stepPty ? this.afterStep(this.stepPty, abandoned) : this.prepareOrWait(abandoned)
     this.preparing = prepared.then((held) => held, (err: unknown) => (err instanceof Error ? err : new Error(String(err))))
     void prepared.then((held) => this.started(held), (err: Error) => this.startFailed(err))
+  }
+
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 3): the start. A tab its machine keeps (SSH Persistent, until it is ended) whose own try did
+   * not reach the machine does not end: it waits on the machine's one owner of the tries and only attaches (RemoteDriver.attachOnly),
+   * so nothing starts a holder or launches a program for it behind the user's back. The machine back with its session: attached.
+   * Back without it: Ended where the app knows a session of the tab ran there (ranBefore), else its launch was not made; either
+   * way nothing is launched and the tab's own Restart is live. A final answer (a refused sign-in, a host key) or any answer of the
+   * machine's own ends the start as it always did. Leaving (close, End, Restart) ends the wait at once: nothing is tried then.
+   * A restored tab's first try is made one at a time with the other restored tabs of its machine (contact).
+   */
+  private async prepareOrWait(abandoned: () => boolean): Promise<HeldStart> {
+    const driver = this.driver
+    const gate = driver.waitsOnOwner && this.o.restored === true ? contactOf(driver.owner, driver.machineId) : null
+    let release = (): void => {}
+    let first: unknown
+    if (gate && !gate.proven) {
+      const turn = gate.chain
+      gate.chain = new Promise<void>((r) => { release = r })
+      await turn
+      // The machine was reached by the tab before it: nothing is held for the ones after.
+      if (gate.proven) { release(); release = (): void => {} }
+    }
+    try {
+      if (gate && !gate.proven && gate.missed !== null) {
+        // A try of another restored tab of this machine found it not reached, and nothing has reached it since: this one waits without trying.
+        first = new StartFailure('its machine was not reached', false, gate.missed)
+      } else {
+        try {
+          const held = await driver.prepare(this.sid, this.o.appPtyId, abandoned)
+          if (gate) { gate.proven = true; gate.missed = null }
+          return held
+        } catch (err) {
+          first = err
+          if (gate) {
+            const how = err instanceof StartFailure ? err.reach : undefined
+            if (how !== undefined && !isFinalReach(how)) gate.missed = how
+            else if (how === undefined) { gate.proven = true; gate.missed = null }
+          }
+        }
+      }
+    } finally {
+      release()
+    }
+    const how = first instanceof StartFailure ? first.reach : undefined
+    if (how === undefined || isFinalReach(how) || !driver.waitsOnOwner || abandoned() || driver.closed) throw first
+    this.o.log(`[remote-helper] ${this.o.appPtyId}: ${this.o.machine.host} was not reached at its start; the tab waits for it and only attaches to its session`)
+    driver.stand('waiting')
+    try {
+      const held = await driver.waitToAttach(this.sid, this.o.appPtyId, abandoned)
+      if (gate) { gate.proven = true; gate.missed = null }
+      driver.stand(null)
+      return held
+    } catch (err) {
+      if (err instanceof ReachLeft) { driver.stand(null); throw new NothingStartedError('the tab stopped waiting for its machine') }
+      if (err instanceof GoneError) {
+        // The machine answered with its list and holds no session of this tab: nothing is launched.
+        const host = this.o.machine.host
+        if (gate) { gate.proven = true; gate.missed = null }
+        if (this.o.ranBefore === true) {
+          driver.stand('ended')
+          const why = `its session on ${host} is over: no session helper holds it there any more (it ended there, or the machine restarted). Restart starts a new session and resumes the conversation`
+          driver.explain(why)
+          throw new NothingStartedError(why, true)
+        }
+        driver.stand('notMade')
+        const why = `its launch was not made: ${host} was not reached when the tab started, and no session of it runs there. Restart starts it`
+        driver.explain(why)
+        throw new NothingStartedError(why, true)
+      }
+      driver.stand(null)
+      throw err
+    }
   }
 
   /** 2.1.3-beta.39 (lane CPC39): the step session on the machine itself: no plan, no account, no sudo answer, no container (its spec is machineStepLaunchSpec's). Its output is this tab's. */
