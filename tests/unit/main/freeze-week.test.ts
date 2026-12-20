@@ -508,9 +508,13 @@ describe('reading seven days of the files, off the main thread', () => {
     expect(s.raise.slice().sort()).toEqual(['readFileSync of reviews.json, no stack', 'Utility mine CPU'].sort())
   })
 
-  it('a version longer than a record keeps of it still matches: the record writes the first 40 characters (#827)', async () => {
+  it('a version longer than 40 characters still matches, a record naming it whole or cut to its first 40 (the last step of boundRecord): the week compares the first 40 of both sides (#827)', async () => {
     const long = RUNNING + '-' + 'x'.repeat(60)
-    const mine = N(3, () => ({ ...fsOp('readFileSync', 'configs.json', 4_000, undefined), app: long.slice(0, 40) }))
+    const mine = [
+      { ...fsOp('readFileSync', 'configs.json', 4_000, undefined), app: long },
+      { ...fsOp('readFileSync', 'configs.json', 4_000, undefined), app: long.slice(0, 40) },
+      { ...fsOp('readFileSync', 'configs.json', 4_000, undefined), app: long },
+    ]
     const f = files({ 'freezes.jsonl': lines(mine) })
     await W.startFreezeWeek({ logDir: () => 'LOG', version: long, showFreezes: true, wallNow: () => NOW, readTail: f.readTail })
     expect(W.freezeWeekNow()!.raise).toEqual(['readFileSync of configs.json, no stack'])

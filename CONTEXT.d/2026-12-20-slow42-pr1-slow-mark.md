@@ -14,8 +14,9 @@ row, never the raise. A freeze or an hour that arrives after the start (`noteFre
 running build's whatever its record says. `isNew` and the cut to eight rows are as they were; the raised rows are kept
 first, so every cause in the raise has its row (tested with ten raised causes and three longer old ones). The running
 version is one new field of `FreezeWeekDeps`; `index.ts` reads `app.getVersion()` once and gives that one value to the
-watchdog (the `app` of each hourly line), the freeze record (the `app` of each record) and the week. The week compares
-the first 40 characters, which is what the files keep of a version. A stable build still reads and sends nothing.
+watchdog (the `app` of each hourly line), the freeze record (the `app` of each record) and the week. The hourly line
+keeps the first 40 characters of a version, and so does a record shrunk to its last step (`boundRecord`); any other record
+names the whole version, so the week compares the first 40 characters of both sides. A stable build still reads and sends nothing.
 
 **B. Seen means its row was drawn.** The open panel tells the one store the title feed reads (`weekDrawn`, in
 `titleStatusStore.ts`) the causes of the rows This week draws: its snapshot's rows while it is open in Advanced, none in
@@ -35,8 +36,9 @@ raised stays, nothing said; no migration was added.
 
 **What moved since the plan.** The plan was written on 20 Dec 2026 from 522eaccb7 by the main session, with no second
 reader; this lane was built on the aggregate's tip 99a04708c (the aggregate had merged the Transcripts word change and
-the broadcast side lanes since; the three files of this lane that moved there are `changelog.ts`, `app-knowledge.ts` and
-`service-health.ts`, and `ConductorServicesPanel.tsx` and `ServicesParts.tsx` were untouched). Where the code says
+the broadcast side lanes since; the five files of this lane that moved there are `CHANGELOG.md`, `docs/USER_GUIDE.md`,
+`changelog.ts`, `app-knowledge.ts` and `service-health.ts`, and `ConductorServicesPanel.tsx` and `ServicesParts.tsx` were
+untouched). Where the code says
 otherwise the code was followed: (1) the plan lists `WeekRow` as a file to change; it needs no change (the snapshot
 carries `raise`, the column compares by cause), only the comment of `raise` says whose freezes it counts; (2) the
 Advanced column is mounted in Simple too and hidden by CSS, so "drawn" is "open, in Advanced, rows present", not

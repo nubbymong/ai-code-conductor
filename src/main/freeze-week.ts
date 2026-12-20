@@ -70,7 +70,9 @@ const NEVER_RAISED_PROCESS = new Set(['Browser', 'GPU', 'Tab'])
 const KEEP_RECORDS = 2_000
 const KEEP_HOURS = 24 * 15
 const CAUSE_MAX = 100
-/** The files keep the first this many characters of a build's name (freeze-record.ts, sync-call-counts.ts). */
+/** An hourly line keeps the first this many characters of a build's name (sync-call-counts.ts), and so does a freeze record
+ *  shrunk to its last step (freeze-record.ts boundRecord); any other record names the whole version. So the week compares the
+ *  first this many characters of both sides (appOf). */
 const APP_MAX = 40
 
 // ── The cause ───────────────────────────────────────────────────────────────
