@@ -33,12 +33,14 @@ describe('a link in a terminal (#788), as the surfaces say it', () => {
       'An http address with a user name or a password in it opens nothing',
       'a different scheme only (https shown, http behind) counts as another address',
       'now says Not opened in the tab\'s toast, where it was silent',
-      'A link to localhost, 127.0.0.1 or [::1] in a session on another machine is that machine\'s own address, so it opens nothing and the toast says On the other machine',
+      'A link that names the computer it is read on (localhost or its loopback address) in a session on another machine is that machine\'s own address, so it opens nothing and the toast says On the other machine',
       'A sign-in tab still opens https addresses only',
     ]) {
       expect(line, part).toContain(part)
     }
     expect(source('CHANGELOG.md')).toContain(line)
+    // The beta.42 entry names no address (tests/unit/renderer/macp41-picture-copy.test.ts holds the rule for the whole entry).
+    expect(line).not.toMatch(/\b\d{1,3}(?:\.\d{1,3}){3}\b/)
   })
 
   it('the toast says the words the surfaces name', () => {
