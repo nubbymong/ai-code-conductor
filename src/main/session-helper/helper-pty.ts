@@ -726,6 +726,9 @@ export class HelperPty implements IPty {
   get heldRecord(): HolderRecord | undefined { return this.inner ? undefined : this.record }
   /** 2.1.3-beta.42: another connection took this terminal (its tab stands as Taken, and its press attaches it to the same holder again). */
   get tookOver(): boolean { return this.replaced }
+  /** This terminal's link dropped at least once (it attached again, or is waiting to). */
+  get everLostLink(): boolean { return this.linkWasLost }
+  private linkWasLost = false
   /** True once release() let go of the holder for an app update. */
   get isReleased(): boolean { return this.released }
   /** Whether release() would let go of the holder now (a
@@ -1690,6 +1693,7 @@ export class HelperPty implements IPty {
 
   /** Attach again on a new connection, from the last byte seen. */
   private async reconnect(why: string): Promise<void> {
+    this.linkWasLost = true
     const record = this.record
     const old = this.conn
     const now = this.now()

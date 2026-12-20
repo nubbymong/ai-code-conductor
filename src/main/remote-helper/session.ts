@@ -4064,8 +4064,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   get attachedToKept(): boolean { return this.held?.attach === true }
   /** The tab showed its session at least once. */
   get everShown(): boolean { return this.driver.wasAttached }
-  /** This start's link dropped and was attached again at least once. */
-  get linkDropped(): boolean { return this.driver.linkDropped }
+  /** This start's link dropped at least once (a kept tab's wait on the owner, or any tab's own attach again). */
+  get linkDropped(): boolean { return this.driver.linkDropped || this.inner?.everLostLink === true }
   /** The tab is attached to its session now (the press says linked). */
   get linkUp(): boolean { return this.inner?.isAttached === true }
   /** Another connection took this tab's session: it is theirs now, and a press attaches it to the same holder again. */
