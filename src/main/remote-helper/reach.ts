@@ -622,7 +622,20 @@ export function createReach(deps: ReachDeps): Reach {
   function missed(e: Entry, how: ReachState, why: string, scheduled: boolean): void {
     enterOut(e, how)
     countTry(e, why)
+    // Every wait that was out ended with its own tries spent (tabs that are not kept): nothing waits, so nothing is tried.
+    if (e.waiters.size === 0) { quiet(e); return }
     if (scheduled || e.nextAt === null || e.nextAt <= e.lastTryEnd) advance(e)
+    rearm()
+  }
+
+  /** The machine is out and nothing waits for it any more: no tries, no timer. */
+  function quiet(e: Entry): void {
+    e.mode = 'up'
+    e.how = null
+    e.loggedHow = null
+    e.nextAt = null
+    e.extraAt = null
+    e.lastUpAt = null
     rearm()
   }
 

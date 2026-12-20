@@ -762,7 +762,7 @@ describe('tabs that are not kept', () => {
     expect(quickLength).toBe(7)
     // Nothing waits any more: no timer, and the machine's entry is quiet. A tab that is not kept never reaches the minute step.
     expect(r.clock.armed).toBe(0)
-    expect(r.reach.stateOf('m')?.mode).toBe('out' === 'out' ? r.reach.stateOf('m')?.mode : 'up')
+    expect(r.reach.stateOf('m')?.mode).toBe('up')
     await r.clock.advance(HOUR)
     expect(r.counter.starts.length).toBe(7)
     // Its give-up reached the Services card under the machine's own id.
