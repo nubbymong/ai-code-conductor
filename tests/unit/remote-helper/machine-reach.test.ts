@@ -204,6 +204,47 @@ describe('a jump host reached while the machine behind it is not', () => {
   })
 })
 
+describe('a connection through the user\'s own ProxyCommand', () => {
+  // NOT measured: the probe's runners have no proxy program of the user's. These are ssh's own lines as it prints them when the
+  // program it runs ends (its own words first, then ssh's: the connection it was given closed at once, with no peer address).
+  const proxied = (own: string) => `${own}\r\nkex_exchange_identification: Connection closed by remote host\r\nConnection closed by UNKNOWN port 65535\r\n`
+
+  it('a target the proxy could not reach, whatever its own program said, is lost: only the local program closed, the machine never refused', () => {
+    for (const own of [
+      'nc: connect to build.lan port 22 (tcp) failed: Connection timed out',
+      'nc: connect to build.lan port 22 (tcp) failed: Connection refused',
+      'nc: connect to build.lan port 22 (tcp) failed: No route to host',
+      'nc: getaddrinfo for host "build.lan" port 22: Name or service not known',
+      'sh: 1: nosuchproxy: not found',
+    ]) {
+      expect(reachOf(end(proxied(own))), own).toBe('lost')
+      expect(sshFailure(end(proxied(own))), own).toBe(SSH_NOT_CONNECTED)
+      expect(isFinalSshFailure(end(proxied(own))), own).toBe(false)
+    }
+  })
+
+  it('a connection closed or reset with no peer address (port 65535) is lost with or without the key exchange line; one with an address, or Windows\' banner line with its reason, is as measured', () => {
+    expect(reachOf(end('Connection closed by UNKNOWN port 65535\r\n'))).toBe('lost')
+    expect(reachOf(end('Connection reset by UNKNOWN port 65535\r\n'))).toBe('lost')
+    expect(reachOf(end('Connection closed by 127.0.0.1 port 49191\r\n'))).toBe('refused')
+    expect(reachOf(end('banner exchange: Connection to UNKNOWN port -1: Connection refused\r\n'))).toBe('refused')
+  })
+})
+
+describe('a link lost after the sign-in, and a jump whose machine behind it is not named', () => {
+  it('a read that timed out after the sign-in is lost, in no detail: the connection was made and then cut', () => {
+    const stderr = 'Read from remote host build.lan: Connection timed out\r\nclient_loop: send disconnect: Broken pipe\r\n'
+    expect(reachOf(end(stderr))).toBe('lost')
+    expect(sshFailure(end(stderr))).toBe(SSH_NOT_CONNECTED)
+  })
+
+  it('a jump host whose forwarding could not name the machine behind it is lost, as for every forwarding reason', () => {
+    const stderr = 'channel 0: open failed: connect failed: Name or service not known\r\nstdio forwarding failed\r\nConnection closed by UNKNOWN port 65535\r\n'
+    expect(reachOf(end(stderr))).toBe('lost')
+    expect(sshFailure(end(stderr))).toBe(SSH_NOT_CONNECTED)
+  })
+})
+
 describe('a refused sign-in, a changed host key and ssh itself stopping are final', () => {
   it('Permission denied from the sign-in, and a password question that was cancelled', () => {
     expect(reachOf(end('Permission denied (publickey).'))).toBe('sign-in')
