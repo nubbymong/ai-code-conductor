@@ -163,7 +163,7 @@ describe('what starts a program there (REACH41 PR 3, proof a)', () => {
     expect(body.startsWith('if (this.attachOnly) return this.attachKept(sid)'), 'the guard is the first statement').toBe(true)
     // What it calls instead: a list and an attach.
     const attach = bodyOf(session, 'private async attachKept(')
-    expect(attach).toMatch(/\bthis\.heldBy\(/)
+    expect(attach).toMatch(/\bmachineHolds\(/)
     // (A call, not a word: its log line says nothing is launched.)
     for (const name of ['holdExec', 'launch', 'startHolder', 'endHolder', 'end', 'send', 'runScript']) expect(attach, `attachKept calls ${name}`).not.toMatch(new RegExp(`\\b${name}\\(`))
     // And a tab it applies to holds nothing of an account folder behind the user's back.
@@ -208,6 +208,10 @@ const RESTARTS: Readonly<Record<string, WhyRestarts>> = {
   'src/renderer/utils/heldTerminalLost.ts': 'this computer only',
 }
 
+/** The files of src/main that send the window the helper update notice, the one message that makes it start a tab again: updated, and again. */
+const MAIN_SENDERS = ['src/main/remote-helper/helper-update.ts', 'src/main/remote-helper/index.ts']
+const sendersOf = (files: ReadonlyArray<{ file: string; src: string }>): string[] => files.filter((f) => /\bIPC\.REMOTE_HELPER_UPDATE\b/.test(f.src)).map((f) => f.file).sort()
+
 describe('what in the window starts a tab again (REACH41 PR 3, proof c)', () => {
   const NAMES = /\b(restartSessionNow|restartPartnerNow|remountSession|useRestartSession)\b/
   const found: string[] = []
@@ -222,8 +226,16 @@ describe('what in the window starts a tab again (REACH41 PR 3, proof c)', () => 
     for (const [file, why] of Object.entries(RESTARTS)) expect(['press', 'carries on the start the user made before any try failed', 'this computer only'], file).toContain(why)
   })
 
-  it('nothing in the main process asks the window to start a tab again by itself, but the two words that carry on a start', () => {
-    // The only words main sends to make the window run a tab's own Restart are the helper update's 'again' (it carries on the start the user made) and the tmux step's.
-    for (const rel of found) expect(rel.startsWith('src/renderer/'), rel).toBe(true)
+  it('the main process asks the window to start a tab again by one channel only, the helper update notice, from the two files that carry on a start', () => {
+    // The helper update's notice (HelperUpdateNotice: 'updated' and 'again') is the one thing main sends that makes the window run a tab's own
+    // start again; it carries on the start the user made (helperUpdate.ts, listed above). A third sender fails here until it is listed with a reason.
+    const main = filesUnder(join(ROOT, 'src', 'main')).map((f) => ({ file: relative(ROOT, f).split(sep).join('/'), src: code(readFileSync(f, 'utf8')) }))
+    expect(sendersOf(main), 'a new sender of the helper update notice needs a line here and a reason').toEqual(MAIN_SENDERS)
+  })
+
+  it('the check sees a sender that is not listed (a planted file is found)', () => {
+    const planted = { file: 'src/main/planted.ts', src: 'win.webContents.send(IPC.REMOTE_HELPER_UPDATE, { sessionId, state: "again" })' }
+    expect(sendersOf([planted])).toEqual(['src/main/planted.ts'])
+    expect(sendersOf([{ file: 'src/main/quiet.ts', src: 'win.webContents.send(IPC.REMOTE_REACH, view)' }])).toEqual([])
   })
 })
