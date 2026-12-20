@@ -13,9 +13,13 @@
  * Mutants this must catch: a launcher-less holder read as held; a clock holder read as held; a list that failed read as not held (which
  * would say Ended for a session that runs); an exec of any script but the list.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { machineHolds } from '../../../src/main/remote-helper/kept'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result } from './fake-ssh'
 
 const SHA = 'a'.repeat(64)
@@ -25,13 +29,20 @@ const MACHINE: RemoteMachineRecord = {
   os: 'Linux', arch: 'aarch64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
   path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-arm64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
 }
-const SID = 'rm0123456789abcdef0123456789abcdef'
+const SID = 'rm0123456789abcdef0123456789abc'
+const OTHER = 'rm' + 'f'.repeat(30)
 
+let store = ''
+beforeEach(() => { store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-holds-')) })
+afterEach(() => { fs.rmSync(store, { recursive: true, force: true }) })
+
+/** A holder's record as list mode shows it (the fake holder's own, on a Linux machine). */
 function record(o: { session?: string; lifetime?: 'until-ended' | 'away'; child?: 'running' | 'waiting' } = {}): Record<string, unknown> {
+  const sid = o.session ?? SID
+  const h = new FakeHolder(sid, 'tab', store)
   return {
-    v: 1, session: o.session ?? SID, label: 'tab', pid: 1, endpoint: `/tmp/aicc-1000/${o.session ?? SID}-0123456789abcdef.sock`, nonce: 'n'.repeat(32),
-    helper: 'h', started: 1, attached: false, child: o.child ?? 'running', code: null,
-    away: o.lifetime === 'away' ? 120 : null, ...(o.lifetime === 'away' ? {} : { lifetime: 'until-ended' }),
+    ...h.record(), endpoint: `/tmp/aicc-1000/${sid}-0123456789abcdef.sock`,
+    ...(o.lifetime === 'away' ? { away: 120 } : { away: null, lifetime: 'until-ended' }), child: o.child ?? 'running',
   }
 }
 
@@ -42,14 +53,14 @@ const deps = (ssh: FakeSsh) => ({ runner: ssh, installId: INSTALL, log: () => {}
 
 describe('whether a machine still holds a saved session, with no start behind the question', () => {
   it('held: the machine lists the session, kept until it is ended with its program launched; the record comes back', async () => {
-    const ssh = machine([record({ session: 'rmffffffffffffffffffffffffffffff' }), record()])
+    const ssh = machine([record({ session: OTHER }), record()])
     const answer = await machineHolds(deps(ssh), MACHINE, SID)
     expect(answer).toMatchObject({ state: 'held', record: { session: SID } })
     expect(ssh.scripts()).toEqual(['list'])
   })
 
   it('not held: the machine answered and does not list it', async () => {
-    const ssh = machine([record({ session: 'rmffffffffffffffffffffffffffffff' })])
+    const ssh = machine([record({ session: OTHER })])
     expect(await machineHolds(deps(ssh), MACHINE, SID)).toEqual({ state: 'not-held' })
     expect(ssh.scripts()).toEqual(['list'])
   })

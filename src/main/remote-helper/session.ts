@@ -130,7 +130,7 @@ import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperComman
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
 import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccountsReach, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
 import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
-import { listKept, scriptHostOf, untilEnded } from './kept'
+import { listKept, machineHolds, scriptHostOf, untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, reachOf, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
 import { sessionFilesInput } from './session-files'
 import { readHostForStart } from './host-reads'
@@ -3334,23 +3334,15 @@ export class RemoteDriver implements HelperPtyDriver {
    * whether it still holds this tab's session, and nothing is started either way. One kept for the tab (until it is ended, its
    * program launched) is attached to, whatever a Restart of its CLI asked for (replaceKept is not read: this start only attaches).
    * A list that did not come is not an answer (the machine was not reached: the tab waits again); one that came and does not hold
-   * it ends the wait (GoneError: the tab's own state says whether a session ever ran there). The one place a saved session is
-   * asked whether its machine still holds it, with no start behind it.
+   * it ends the wait (GoneError: the tab's own state says whether a session ever ran there). What the machine holds is asked by
+   * kept.ts machineHolds, the one function that answers it with no start behind it (the Resume window calls it too).
    */
-  async heldBy(sid: string): Promise<{ held: true; record: HolderRecord } | { held: false }> {
-    const l = await listKept({ runner: this.o.runner, installId: this.o.installId, log: this.o.log }, this.o.machine)
-    if (!l.ok) {
-      // ssh did not reach the machine, or lost it (`how`): not an answer. Any other failure is an answer of the machine's own that is not a list.
-      this.failWith(l.why, false, l.how === undefined, l.how)
-    }
-    const found = l.sessions.find((x) => x.session === sid)
-    return found && untilEnded(found) && found.child !== 'waiting' ? { held: true, record: found } : { held: false }
-  }
-
   private async attachKept(sid: string): Promise<HeldStart> {
     const host = this.o.machine.host
-    const found = await this.heldBy(sid)
-    if (found.held) {
+    const found = await machineHolds({ runner: this.o.runner, installId: this.o.installId, log: this.o.log }, this.o.machine, sid)
+    // ssh did not reach the machine, or lost it (`how`): not an answer. Any other failure is an answer of the machine's own that is not a list.
+    if (found.state === 'not-reached') this.failWith(found.why, false, found.answered === true, found.how)
+    if (found.state === 'held') {
       this.o.log(`[remote-helper] ${sid}: its machine ${host} is back and keeps its session; attaching to it, nothing is launched`)
       return { record: found.record, attach: true }
     }
