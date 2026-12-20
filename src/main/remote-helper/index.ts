@@ -1449,8 +1449,9 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // 2.1.3-beta.42 (lane REACH41, PR 3): a restored tab's first start (never a later Restart: its mark is made at the end of this
       // start, lastPath) asks the machine's one owner of the tries for a look shared with the others of its machine; the app
       // knows a session of this tab ran there when it showed it this run, it is a Re-attach, or a conversation of it is saved; where
-      // the tab stands for the window (waiting, taken, ended, launch not made) is told as it changes; a session another connection
-      // took is attached to again with a start that only attaches.
+      // the tab stands for the window (waiting, taken, ended, launch not made) is told as it changes. A press on a session another
+      // connection took takes it back in place (the same terminal and holder) and makes no start; the driver's attachOnly is set in
+      // one place only, waitToAttach, when this start's first try did not reach its machine.
       ...(restoredTabs.has(sessionId) && !lastPath.has(sessionId) ? { restored: true } : {}),
       ...(kind === 'until-ended' && (keptShown.has(sessionId) || ssh.reconnect === true || conversations.has(sessionId)) ? { ranBefore: true } : {}),
       ...(kind === 'until-ended' ? { onStanding: (s: DriverStanding | null) => setStanding(sessionId, s), onNothing: nothingReporter(win, sessionId) } : {}),
