@@ -42,7 +42,7 @@ wrong. No word is put on screen yet (the mockup decides the words; they wait for
 
 Runs: 50554616464 (first), 50556228385 (second, after the linux sshd step and the link cuts were mended).
 ssh versions: macOS OpenSSH_9.9p2 LibreSSL 3.3.6; Linux OpenSSH_10.2p1 Ubuntu-2ubuntu3.8; Windows
-OpenSSH_for_Windows_9.5p2 LibreSSL 3.8.2. All exit 255 (a cut link after the sign-in on Linux and Windows too).
+OpenSSH_for_Windows_9.5p2 LibreSSL 3.8.2 (x64 and Arm alike). All exit 255 (a cut link after the sign-in on Linux and Windows too).
 `R` marks the state it reads as. The trailing CR LF of each line is left out.
 
 - name (nosuch.invalid): macOS `ssh: Could not resolve hostname nosuch.invalid: nodename nor servname provided,
@@ -77,8 +77,11 @@ OpenSSH_for_Windows_9.5p2 LibreSSL 3.8.2. All exit 255 (a cut link after the sig
 - link cut after the sign-in: macOS and Linux `Connection to 127.0.0.1 closed by remote host.` (5 s); Windows
   `client_loop: send disconnect: Connection reset` (40 s); Linux link made silent `Timeout, server 127.0.0.1 not
   responding.` (59 s). R lost.
-- Windows on Arm: the same OpenSSH for Windows as x64; its leg is the slowest of the job and had not reached
-  its reach steps when this was written (see the report for the run that reads it).
+- Windows on Arm (run 50556228385): the same OpenSSH for Windows as x64 and the same words for every row above
+  but one: a listener that accepts and resets says `kex_exchange_identification: read: Unknown error` and
+  `banner exchange: Connection to 127.0.0.1 port P: Unknown error`. ssh's own words on the first line say the
+  connection was made and cut short, so R refused (a2c3e039c: they outrank a connect line whose reason is not
+  known).
 
 ### What ping says (probe F24; the part PR 6 needs)
 
