@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT, parseSource } from './renderer-scan'
-import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, variablesSetBy } from '../../wp1/remote-parity-drivers'
+import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, ownLaunchNamesOf, variablesSetBy } from '../../wp1/remote-parity-drivers'
 
 const drivers = readFileSync(join(ROOT, 'tests/wp1/remote-parity-drivers.ts'), 'utf8')
 
@@ -90,5 +90,22 @@ describe('the variables pty-manager finishes a start with are those of one start
 
   it('a start that leaves through its package\'s own launch is not given a variable only the finish sets (CCC_GATED_DIRS, set for the gated start alone)', () => {
     expect(secondLocalStartNames().env, 'the finish of pty-manager was counted for a start that does not pass through it').not.toContain('CCC_GATED_DIRS')
+  })
+
+  it('that start is read where it sets its own: the worktree it designates is on its side, found in its launch function', () => {
+    expect(secondLocalStartNames().env).toContain('CCC_SESSION_WORKTREE')
+    expect(START_DRIVERS.claude.local().env, 'the finish of pty-manager is read for the start that passes through it').toContain('CCC_SESSION_WORKTREE')
+  })
+
+  it('a launch function is read by its own name: a member, a key and a name in quotes; not a lower-case name or another function', () => {
+    const program = parseSource(`
+      function startSecondLaunch(request, core) { const env = { CCC_FROM_KEY: 1 }; (env as Record<string, string>).CCC_SESSION_WORKTREE = w; env['CCC_QUOTED_NAME'] = 'x'; env.lower = 1 }
+      function startOtherLaunch(request) { env.CCC_NOT_THIS_ONE = 1 }
+    `, 'made-up.ts')
+    expect(ownLaunchNamesOf(program, 'startSecondLaunch')).toEqual(['CCC_FROM_KEY', 'CCC_QUOTED_NAME', 'CCC_SESSION_WORKTREE'])
+  })
+
+  it('a launch function that is gone ends the scan, named', () => {
+    expect(() => ownLaunchNamesOf(parseSource('function startOtherLaunch() {}', 'made-up.ts'), 'startSecondLaunch')).toThrow(/startSecondLaunch was not found/)
   })
 })

@@ -264,10 +264,13 @@ export interface StartNames {
   readonly flags: string[]
 }
 
-/** The upper-case variables pty-manager finishes a local start with: it finishes the environment the provider's builder returned
- *  (the config folder for the resume list, the project gate's folders, the worktree the session designates, the git ceiling of an
- *  Ask session). Scan B counts them on each provider's local side. A remote start is finished by the session helper's launch
- *  instead, so each of these is a name only the local side has unless the launch there sets it. */
+/** The upper-case variables pty-manager finishes Claude Code's local start with: spawnPtyResolved finishes the environment that
+ *  start's builder returned (the config folder for the resume list, the project gate's folders, the worktree the session designates,
+ *  the git ceiling of an Ask session). That finish is the last branch of the function, Claude Code's own: a start whose package has a
+ *  local launch of its own leaves through `localLaunch.local.start` before it and is not finished there, so scan B counts these on
+ *  Claude Code's local side ONLY and reads each other provider's own launch for what that launch sets (ownLaunchNamesOf). A remote
+ *  start is finished by the session helper's launch instead, so each of these is a name only the local side has unless the launch
+ *  there sets it. */
 export function localLaunchFinishNames(): string[] {
   const names = envMembersSet(functionNamed(programOf('src/main/pty-manager.ts'), 'spawnPtyResolved'))
   if (names.length < 2) throw new Error('the local launch\'s finishing of the environment was not found in pty-manager.ts')
@@ -296,6 +299,13 @@ export function variablesSetBy(fn: N): string[] {
   return [...names]
 }
 
+/** The variables a provider's own local launch function sets on the environment it hands to the terminal (the kind of start that
+ *  leaves through its package's `localLaunch.local.start`, not through pty-manager's finish), read from that function by the same
+ *  reader the account's launch is read with. `fnName` is the function of `program` that the package's local launch names as its start. */
+export function ownLaunchNamesOf(program: N, fnName: string): string[] {
+  return variablesSetBy(functionNamed(program, fnName)).sort()
+}
+
 /** The functions of account-profiles.ts that make up the local launch of an account: withProfileHome composes it through the
  *  other three (the home and the stores it moves, the base it starts from, the git and npm files it points back at). */
 const ACCOUNT_LAUNCH_FUNCTIONS = ['withProfileHome', 'profileHomeLaunchBase', 'profileRealmSet', 'sharedConfigPins']
@@ -310,7 +320,7 @@ export function localAccountNames(program: N = programOf('src/main/account-profi
   return [...names].sort()
 }
 
-/** The local start of Claude Code, as its source names it. */
+/** The local start of Claude Code, as its source names it: its builder, the finish pty-manager gives it, and its account's launch. */
 export function claudeLocalStartNames(): StartNames {
   const settingsProgram = programOf('src/main/hooks/per-session-settings.ts')
   const writer = functionNamed(settingsProgram, 'writeLocalSessionSettings')
@@ -371,7 +381,9 @@ export function claudeRemoteStartNames(launch: ReturnType<typeof claudeRemoteSta
 // provider's the names are read from the functions that build it: the variables its own code sets (`setOwned(env, NAME, ...)`, `x.NAME =`)
 // in every route it has, and the `-c key` pairs and long flags its own literals name. What its flags get from the shared builders
 // (session-flags.ts, hooks.ts: the model, the sandbox, the tool server's entries, the hooks) both launches call, so nothing there is
-// read here. The remote side is the real launch on a fixture machine.
+// read here. This start leaves through its package's own local launch, not through pty-manager's finish of Claude Code's start, so
+// the variables that launch sets itself (the worktree it designates) are read from its own start function, beside spawn.ts. The
+// remote side is the real launch on a fixture machine.
 // ---------------------------------------------------------------------------------------------------------------------------
 
 /** The `const NAME = '...'` strings of the top level of some files, so a variable named by a constant is read as its text. */
@@ -434,7 +446,9 @@ export function codexLocalStartNames(): StartNames {
   const program = programOf(file)
   const fns = ['buildCodexSpawn', 'buildCodexSpawnCommand'].map((n) => functionNamed(program, n))
   const constants = stringConstants([file, 'src/main/providers/codex/hooks.ts'])
-  const env = new Set<string>(localLaunchFinishNames())
+  // This start leaves through its package's local launch, not through pty-manager's finish (which is Claude Code's): what the
+  // launch itself sets (the worktree it designates for the session) is read where it is set, beside what its builders set.
+  const env = new Set<string>(ownLaunchNamesOf(programOf('src/main/providers/codex/local-launch.ts'), 'startCodexLocalLaunch'))
   const flags = new Set<string>()
   for (const fn of fns) {
     for (const n of setOwnedNames(fn, constants)) env.add(n)
@@ -487,7 +501,9 @@ export const secondRemoteStartNames = codexRemoteStartNames
 export const secondLocalStartNames = codexLocalStartNames
 
 export interface StartDriver {
-  /** What the local start names, read from the source of the functions that build it. */
+  /** What the local start names, read from the source of the functions that build it AND of whatever finishes it: each driver reads the
+   *  code its own start leaves through (Claude Code's goes through pty-manager's finish; a start whose package has a local launch of its
+   *  own goes through that launch's start function), never the finish of another provider's start. */
   readonly local: () => StartNames
   /** What the remote start names, from the real launch on a fixture machine. */
   readonly remote: () => StartNames
@@ -517,6 +533,6 @@ export const START_DRIVERS: Readonly<Record<string, StartDriver>> = {
     remote: () => codexRemoteStartNames(undefined, codexLocalStartNames().flags.filter((f) => f.startsWith('-c ')).map((f) => f.slice(3))),
     inherited: ['CODEX_HOME'],
     localOnly: ['flags'],
-    control: { localSettings: [], localEnv: [], remoteSettings: [], remoteFlags: ['--sandbox', '--ask-for-approval', '-c model_reasoning_effort', '-c features.daemon_auto_start'] },
+    control: { localSettings: [], localEnv: ['CCC_SESSION_WORKTREE'], remoteSettings: [], remoteFlags: ['--sandbox', '--ask-for-approval', '-c model_reasoning_effort', '-c features.daemon_auto_start'] },
   },
 }

@@ -22,9 +22,11 @@
 //     owner's folder with the permissions hardened and types into a terminal, which a unit test must not do. Claude Code's compares
 //     both ways round. The second assistant's local start names few flags itself (the rest come from builders both launches call), so
 //     it compares its flags one way (what the local start's own code gives and the remote one does not), and its variables both
-//     ways. The variables pty-manager finishes a local start with are read from its source and counted on each provider's local
-//     side; for Claude Code so are the variables its account's launch sets (account-profiles.ts: the home it runs in, the stores
-//     moved with it, the git and npm pins), because its two sides keep an account apart in different ways, which one entry says (N2).
+//     ways. A driver reads the code its own start leaves through. For Claude Code that is the finish pty-manager gives its start
+//     (the variables it sets there, read from the source) and the variables its account's launch sets (account-profiles.ts: the home
+//     it runs in, the stores moved with it, the git and npm pins), because its two sides keep an account apart in different ways,
+//     which one entry says (N2). The second assistant's start leaves through its package's own local launch, which pty-manager does
+//     not finish, so its driver reads that launch's start function for what it sets (the worktree it designates), beside its builder.
 //  C  tools: every row of the remote tool list (the Conductor server's own and the review tools') whose servedToRemote is false.
 //  D  places: remote-places.ts, the finder of every question about where a session runs, by file, function, text and number.
 // WHAT THE TEST CANNOT SEE: a difference that asks nothing and has no field of its own (a feature built for a local session only,
@@ -72,10 +74,11 @@
 //      tests/wp1/remote-parity-drivers.ts names): "scan B (start) found a difference the list does not name: ..." with
 //      'B:<its id>:env:CCC_NEW_VARIABLE', 'B:<its id>:flag:-c new.key' and 'B:<its id>:flag:--new-flag'. A registered provider with
 //      no start driver: "provider <id> has no start driver ... scan B cannot compare its two starts".
-//  15  a variable put on the environment of every local start where pty-manager finishes it (`finalSpawnEnv.CCC_NEW_PTY_VARIABLE = 'x'`
+//  15  a variable put on the environment where pty-manager finishes Claude Code's start (`finalSpawnEnv.CCC_NEW_PTY_VARIABLE = 'x'`
 //      after the config folder's): "scan B (start) found a difference the list does not name: ..." with
-//      'B:<id>:env:CCC_NEW_PTY_VARIABLE' for each registered provider. Before the finish was read, the four variables it sets
-//      (CCC_CONFIG_DIR, GIT_CEILING_DIRECTORIES, CCC_GATED_DIRS, CCC_SESSION_WORKTREE) were not on the list.
+//      'B:claude:env:CCC_NEW_PTY_VARIABLE', and for Claude Code only: the second assistant's start does not pass through that finish
+//      (it leaves through its package's local launch), so its side does not change. Before the finish was read, the four variables it
+//      sets (CCC_CONFIG_DIR, GIT_CEILING_DIRECTORIES, CCC_GATED_DIRS, CCC_SESSION_WORKTREE) were not on the list.
 //  17  a variable added to the realm set of an account's local launch (`realmSet.CCC_NEW_ACCOUNT_VARIABLE = home` in profileRealmSet,
 //      src/main/account-profiles.ts, after the secure storage's): "scan B (start) found a difference the list does not name: ..."
 //      with 'B:claude:env:CCC_NEW_ACCOUNT_VARIABLE'. Before the account's launch was read this was green, and so would a variable
@@ -85,6 +88,11 @@
 //      not name: ..." with 'B:<its id>:flag:-c hooks.Pre'. A remote key is taken for a local one only when it is the same key or sits
 //      under it after a dot (tests/wp1/remote-parity-drivers.ts); before that it was taken for any local key it started with, so
 //      this mutant was green.
+//  18  the worktree line taken out of the second assistant's own local launch (the `CCC_SESSION_WORKTREE = ...` assignment in the
+//      function its package names as its start, in the local-launch.ts of that package's folder): "the list names a difference no scan B
+//      finds any more: ..." with [ 'B:<its id>:env:CCC_SESSION_WORKTREE' ] (D46), and the control "scan B <its id>: the local launch
+//      lacks variables the scan must read". Before that launch was read, the name was found through pty-manager's finish, which that
+//      start does not pass through, so the line could have gone with the scan still green.
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -320,7 +328,7 @@ describe('scan B: what a start is given', () => {
       expect(remote.env.length, `scan B ${id}: the remote launch gave no variable`).toBeGreaterThanOrEqual(4)
       const { control } = START_DRIVERS[id]
       expect(local.settings, `scan B ${id}: the local settings lack what the scan must read`).toEqual(expect.arrayContaining([...control.localSettings]))
-      expect(local.env, `scan B ${id}: the local launch lacks the variables that keep its account apart, which the scan must read`).toEqual(expect.arrayContaining([...control.localEnv]))
+      expect(local.env, `scan B ${id}: the local launch lacks variables the scan must read (the ones that keep an account apart, the ones its own launch sets)`).toEqual(expect.arrayContaining([...control.localEnv]))
       expect(remote.settings, `scan B ${id}: the remote settings lack what the scan must read`).toEqual(expect.arrayContaining([...control.remoteSettings]))
       expect(remote.flags, `scan B ${id}: the remote launch lacks flags the scan must read`).toEqual(expect.arrayContaining([...control.remoteFlags]))
     }
