@@ -221,6 +221,31 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     t.pty.kill()
   })
 
+  it('a link that came up to the machine meanwhile (another tab\'s start) adds one try: the tab that waits is attached at once, not at the next scheduled try', async () => {
+    const a = 'reach-linked-a'
+    const b = 'reach-linked-b'
+    const w = world([a, b])
+    const clock = new FakeClock()
+    const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m) })
+    const ta = tab(w, a, reach)
+    const holderA = w.holders.get(a)!
+    await until('attached', () => holderA.attached !== null)
+    w.state.up = false
+    holderA.attached!.close()
+    await tick(clock, 0)
+    // Past the quick tries: the next scheduled try is 55 s away.
+    await tick(clock, 100 * S)
+    expect(ta.seen.exit).toBeNull()
+    w.state.up = true
+    const tb = tab(w, b, reach)
+    await until('the second tab attached', () => w.holders.get(b)!.attached !== null)
+    await tick(clock, 5 * S)
+    await until('the tab that waited attached again', () => holderA.attached !== null)
+    expect(ta.seen.exit).toBeNull()
+    ta.pty.kill()
+    tb.pty.kill()
+  })
+
   it('its session gone from the machine\'s list ends it as it always did: the session is over there, and nothing is started', async () => {
     const id = 'reach-gone'
     const w = world([id])
