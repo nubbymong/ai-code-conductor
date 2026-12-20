@@ -26,7 +26,7 @@ import { sessionProviderAccount } from '../utils/accountChip'
 import { useRenderAtNextReset } from '../hooks/useRenderAtNextReset'
 import { useRenderEvery } from '../hooks/useRenderEvery'
 import { limitAgeTick, timedWindow } from '../lib/limitWindows'
-import { windowShown } from '../../shared/usage-labels'
+import { readingTimeOf, windowShown } from '../../shared/usage-labels'
 import { ProviderMark } from './sidebar/Badges'
 import { NoReadingDot, PendingDot, RAG_WORD, UsageDot, ragFor, type RagState } from './usage-dots'
 
@@ -166,7 +166,9 @@ const SAME_WINDOW_MS = 10 * 60_000
  * reset has passed (an idle session's old window must not hide the current
  * one, D2 would then show no reading at all); percentages are compared only
  * within the same window (worst case, so a stale tick never reads low); of
- * two different windows, the later one.
+ * two different windows, the later one. At an equal percent of one window, the
+ * reading whose time is known, then the newest (PARI42 PR 2): the footer says
+ * the age of the reading it draws, never of whichever session came first.
  */
 export function preferBucket(prev: UsageBucket, next: UsageBucket, now: number): boolean {
   const prevPast = bucketPastReset(prev, now)
@@ -175,7 +177,14 @@ export function preferBucket(prev: UsageBucket, next: UsageBucket, now: number):
   const pt = Date.parse(prev.resetsAt)
   const nt = Date.parse(next.resetsAt)
   if (Number.isFinite(pt) && Number.isFinite(nt) && Math.abs(nt - pt) > SAME_WINDOW_MS) return nt > pt
-  return next.percent > prev.percent
+  if (next.percent !== prev.percent) return next.percent > prev.percent
+  // An equal percent of one window: the reading whose time is known, then the
+  // newest, so an idle session listed first never decides the age (PARI42,
+  // as windowsDrawn does; the same rule for the time).
+  const prevAt = readingTimeOf(prev, now)
+  const nextAt = readingTimeOf(next, now)
+  if (Number.isFinite(nextAt) !== Number.isFinite(prevAt)) return Number.isFinite(nextAt)
+  return Number.isFinite(nextAt) && nextAt > prevAt
 }
 
 /** One provider account's sessions in an identity's group. `reported`: a

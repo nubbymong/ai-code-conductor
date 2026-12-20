@@ -14,6 +14,7 @@
 // Pure: no clock, no store. The reading's filing rules use it
 // (usage/account-usage.ts recordHelperTabUsage).
 import type { UsageBucket } from '../../shared/usage-types'
+import { readingTimeOf } from '../../shared/usage-labels'
 
 /** How far apart two reset times of one window may be and still be one
  *  window. */
@@ -50,14 +51,10 @@ export function windowsAgainstHeld(windows: readonly UsageBucket[], held: readon
 
 // -- What a tab draws (PARI42 PR 2, D10) -----------------------------------
 
-/** Whether a window's time is a known one (a time it was read, or "as current
- *  as the status that carried it"); a window the app marked time-unknown, and
- *  one whose readingAt is not a time, is not. */
-function timeOf(b: UsageBucket, now: number): number {
-  if (b.timeUnknown === true) return NaN
-  if (b.readingAt === undefined || b.readingAt === null) return now
-  return typeof b.readingAt === 'number' && Number.isFinite(b.readingAt) ? b.readingAt : NaN
-}
+/** A window's time, known or not (a time it was read, or "as current as the
+ *  status that carried it"); NaN for a window the app marked time-unknown, and
+ *  one whose readingAt is not a time (usage-labels.ts readingTimeOf). */
+const timeOf = readingTimeOf
 
 /** Which of two windows of one key a tab draws. The same window (both resets
  *  ahead and within RESET_AGREE_MS): the higher percent, since use only grows

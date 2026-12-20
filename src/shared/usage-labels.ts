@@ -117,6 +117,16 @@ export function usedNow(bucket: Pick<UsageBucket, 'percent' | 'resetsAt'>, now: 
   return Math.round(Math.min(100, Math.max(0, bucket.percent)))
 }
 
+/** When a window's figure was read, to compare two windows of one key: its own
+ *  time; `now` when it carries none (as current as the status it came in);
+ *  NaN when its time is not known (marked so, or not a time). The one rule
+ *  windowsDrawn (usage/reset-agreement.ts) and the footer's preferBucket share. */
+export function readingTimeOf(b: Pick<UsageBucket, 'readingAt' | 'timeUnknown'>, now: number): number {
+  if (b.timeUnknown === true) return NaN
+  if (b.readingAt === undefined || b.readingAt === null) return now
+  return typeof b.readingAt === 'number' && Number.isFinite(b.readingAt) ? b.readingAt : NaN
+}
+
 /** How long a figure is "the figure alone": read less than this ago it says
  *  nothing of its age. Ten minutes, twice the five the local status line's
  *  own reader keeps an answer for (PARI42, scope section 4). */
