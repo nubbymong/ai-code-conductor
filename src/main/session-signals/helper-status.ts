@@ -148,13 +148,16 @@ function settleHeldFrames(appPtyId: string, st: HelperAccount, kind: 'launch' | 
   if (pending) newFrame(appPtyId, pending.data, helperFrameBuckets(pending.data), pending.key, pending.at)
 }
 
-/** A link of the tab's that came back (remote-helper/signals.ts): its holder
- *  sends the newest status it kept again, which may be the one last shown or an
- *  older one; held like an attach's until a status with other windows comes. */
+/** A link of the tab's that came back (remote-helper/signals.ts), told just
+ *  before the first status on it that the tab has not had: the status its
+ *  holder kept while the link was down, which may be hours old whatever its
+ *  windows are (a status the tab already had is dropped by its seq and never
+ *  comes here). Held like an attach's: that status's windows, drawn muted and
+ *  filed nowhere, until a status with other windows comes. */
 export function noteHelperRelinked(appPtyId: string): void {
   const st = helperAccounts.get(appPtyId)
   if (!st) return
-  st.unsure = { key: st.seenWindows ?? null }
+  st.unsure = { key: null }
 }
 
 // ── 2.1.3-beta.19 section 3: a helper tab's account ──
