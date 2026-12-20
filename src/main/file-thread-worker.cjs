@@ -325,7 +325,9 @@ const RUN_MAX_OUTPUT_BYTES = 1024 * 1024
 /** One of Windows' own programs, started here and waited for (see the head of this file). */
 function run(path, job) {
   if (!startJobIsWellFormed(path, job)) return EINVAL()
-  if (!RUN_PROGRAMS.has(path.basename(job.program).toLowerCase())) return EINVAL()
+  const program = job.program
+  const args = job.args
+  if (!RUN_PROGRAMS.has(path.basename(program).toLowerCase())) return EINVAL()
   const capture = job.capture === undefined ? null : job.capture
   if (capture !== null && capture !== 'utf8' && capture !== 'latin1') return EINVAL()
   // The caller counts its wait from the send, and the runs ahead of this one may have taken longer than it
@@ -333,7 +335,7 @@ function run(path, job) {
   if (Date.now() > job.notAfter) return { kind: 'error', name: 'ELATE' }
   let result
   try {
-    result = require('node:child_process').spawnSync(job.program, job.args, {
+    result = require('node:child_process').spawnSync(program, args, {
       env: job.env,
       windowsHide: true,
       timeout: job.timeoutMs,
