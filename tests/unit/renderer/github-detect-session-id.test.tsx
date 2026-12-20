@@ -19,6 +19,7 @@ vi.mock('../../../src/renderer/session-persistence', () => ({ buildSessionState:
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { default: AutoDetectBanner } = await import('../../../src/renderer/components/github/AutoDetectBanner')
 const { default: SessionGitHubConfig } = await import('../../../src/renderer/components/session/SessionGitHubConfig')
 
@@ -32,6 +33,7 @@ beforeEach(() => {
   root = createRoot(container)
   repoDetect = vi.fn().mockResolvedValue({ ok: true, slug: 'octocat/hello' })
   ;(globalThis as any).window.electronAPI = { github: { repoDetect } }
+  useSessionStore.setState({ sessions: [] })
 })
 
 afterEach(() => {
@@ -91,5 +93,53 @@ describe('SessionGitHubConfig: the repository field asks with the session\'s id'
       await flush()
     })
     expect(container.textContent ?? '').not.toContain('Detected')
+  })
+})
+
+/**
+ * A tab that was just opened on a machine is not yet in main's records: the session file
+ * is written about a second later and the helper's record is set only when the terminal
+ * has started. The window knows the tab's type from its first draw, so it does not ask
+ * about such a tab at all (main's guard stays as it is: it never trusts the window to
+ * serve anything, this only holds the question back).
+ */
+describe('a fresh tab on a machine, not yet known to main, is not asked about', () => {
+  const put = (sessionType: 'local' | 'ssh'): void => {
+    useSessionStore.setState({ sessions: [{ id: 'sess-1', sessionType, workingDirectory: 'F:/repo' } as never] })
+  }
+
+  it('the banner asks nothing and offers nothing, though the folder exists here', async () => {
+    put('ssh')
+    await act(async () => {
+      root.render(<AutoDetectBanner sessionId="sess-1" cwd="F:/repo" onAccept={() => {}} onEdit={() => {}} onDismiss={() => {}} />)
+      await flush()
+    })
+    expect(repoDetect).not.toHaveBeenCalled()
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('the repository field of the GitHub settings asks nothing and offers no detected repository', async () => {
+    put('ssh')
+    await act(async () => {
+      root.render(<SessionGitHubConfig sessionId="sess-1" cwd="F:/repo" initial={undefined} />)
+      await flush()
+    })
+    expect(repoDetect).not.toHaveBeenCalled()
+    expect(container.textContent ?? '').not.toContain('Detected')
+  })
+
+  it('a local tab, saved or not, still asks in both places (a control)', async () => {
+    put('local')
+    await act(async () => {
+      root.render(<AutoDetectBanner sessionId="sess-1" cwd="F:/repo" onAccept={() => {}} onEdit={() => {}} onDismiss={() => {}} />)
+      await flush()
+    })
+    expect(repoDetect).toHaveBeenCalledWith('F:/repo', 'sess-1')
+    repoDetect.mockClear()
+    await act(async () => {
+      root.render(<SessionGitHubConfig sessionId="sess-1" cwd="F:/repo" initial={undefined} />)
+      await flush()
+    })
+    expect(repoDetect).toHaveBeenCalledWith('F:/repo', 'sess-1')
   })
 })

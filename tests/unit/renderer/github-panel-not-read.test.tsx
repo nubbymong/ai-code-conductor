@@ -27,7 +27,8 @@ const githubState: any = {
   setPanelWidth: vi.fn(),
   setSectionCollapsed: vi.fn(),
 }
-const sessionState = { sessions: [{ id: 'sess-1', workingDirectory: 'F:/repo', githubIntegration: { enabled: true, repoSlug: 'o/r' } }] }
+const baseSession = { id: 'sess-1', workingDirectory: 'F:/repo', githubIntegration: { enabled: true, repoSlug: 'o/r' } }
+const sessionState: { sessions: Array<Record<string, unknown>> } = { sessions: [baseSession] }
 
 vi.mock('../../../src/renderer/stores/githubStore', () => {
   const useGitHubStore: any = (selector: (s: typeof githubState) => unknown) => selector(githubState)
@@ -59,6 +60,7 @@ let getLocalGit: ReturnType<typeof vi.fn>
 const HERE = { branch: 'feature-x', staged: [], unstaged: [], untracked: [], recentCommits: [], ahead: 0, behind: 0, stashCount: 0 }
 
 beforeEach(() => {
+  sessionState.sessions = [baseSession]
   vi.useFakeTimers()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -162,5 +164,29 @@ describe('the panel for a session that runs here (a control)', () => {
     expect(localGitSection()?.textContent).toContain('feature-x')
     await advance(15_000)
     expect(getLocalGit.mock.calls.length).toBeGreaterThanOrEqual(3)
+  })
+})
+
+describe('a fresh tab on a machine, not yet known to main (its session file is written about a second after it opens)', () => {
+  beforeEach(() => {
+    sessionState.sessions = [{ ...baseSession, sessionType: 'ssh' }]
+  })
+
+  it('says Not read from its first draw and asks main nothing, though main would have read a folder of that name here', async () => {
+    // What main answers for an id it does not know: it runs here, so the folder is read.
+    getLocalGit.mockResolvedValue({ ok: true, state: HERE })
+    await mountPanel()
+    expect(getLocalGit).not.toHaveBeenCalled()
+    expect(notReadInHeader()?.textContent).toBe('Not read')
+    expect(localGitSection()?.textContent).toContain('Not read')
+    expect(container.textContent).not.toContain('feature-x')
+  })
+
+  it('arms no poll however long the panel stays open', async () => {
+    getLocalGit.mockResolvedValue({ ok: true, state: HERE })
+    await mountPanel()
+    await advance(10 * 60_000)
+    expect(getLocalGit).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
