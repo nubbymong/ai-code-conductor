@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-20T09:33:43.831Z",
-  "head": "13a94562d116c9eba4f8bd913d1df6c21b36bb85",
-  "tree": "fe63c2ee12e8b50e5eca89273741f607ebf8df47",
+  "generatedAt": "2026-12-20T10:35:58.600Z",
+  "head": "e04ba52f58766e56062cec38ef84df2aacae9632",
+  "tree": "e861aca6e3dd32bd9259a9469bbdb258d5627448",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -4148,7 +4148,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 253
+      "lineCount": 260
     },
     {
       "path": "src/shared/container-command.ts",
@@ -5899,7 +5899,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 219
+      "lineCount": 222
     },
     {
       "path": "tests/unit/main/codex-history-copy-not-link.test.ts",
@@ -8951,7 +8951,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 5
+      "lineCount": 6
     },
     {
       "path": "tests/unit/renderer/memory-account-memories.test.tsx",
@@ -10034,7 +10034,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 29
+      "lineCount": 32
     },
     {
       "path": "tests/unit/shared/extra-args.test.ts",
