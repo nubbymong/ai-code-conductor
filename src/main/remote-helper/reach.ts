@@ -259,11 +259,635 @@ interface Entry {
   loggedHow: ReachState | null
 }
 
-/** Not built yet: the red commit of PR 2 has the tests and the shape of the owner, and no behaviour. */
-export function addressSignature(_ifaces: Readonly<Record<string, ReadonlyArray<{ address: string; family: string | number; internal: boolean }> | undefined>>): string {
-  return ''
+/**
+ * A signature of the addresses of this computer that matter to a try: every non-internal one, an IPv6 one by its first 64
+ * bits (the rest rotates by itself and means nothing). Sorted, so only a real change changes it.
+ */
+export function addressSignature(ifaces: Readonly<Record<string, ReadonlyArray<{ address: string; family: string | number; internal: boolean }> | undefined>>): string {
+  const out = new Set<string>()
+  for (const list of Object.values(ifaces)) {
+    for (const a of list ?? []) {
+      if (a.internal) continue
+      const v6 = a.family === 'IPv6' || a.family === 6
+      if (v6) {
+        const bare = a.address.split('%')[0]
+        // A link-local address says nothing of the route the machine is reached by.
+        if (/^fe80:/i.test(bare)) continue
+        out.add(`6:${first64(bare)}`)
+      } else out.add(`4:${a.address}`)
+    }
+  }
+  return [...out].sort().join(',')
 }
 
-export function createReach(_deps: ReachDeps): Reach {
-  throw new Error('the owner of the tries is not built yet')
+/** The first four groups of an IPv6 address, written in full. */
+function first64(address: string): string {
+  const [head, tail] = address.split('::')
+  const groups = (s: string): string[] => (s === '' ? [] : s.split(':'))
+  const left = groups(head)
+  const right = tail === undefined ? [] : groups(tail)
+  const zeros = tail === undefined ? [] : Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0')
+  const full = [...left, ...zeros, ...right].slice(0, 4)
+  return full.map((g) => g.toLowerCase().padStart(4, '0')).join(':')
+}
+
+export function createReach(deps: ReachDeps): Reach {
+  const clock = deps.clock
+  const sched = deps.schedule ?? REACH_SCHEDULE
+  const entries = new Map<string, Entry>()
+  /** Waiter id to its machine's entry, so a tab leaves by its id alone. */
+  const byWaiter = new Map<string, string>()
+  let seq = 0
+  let timer: unknown
+  let timerAt = 0
+  let lastSig: string | null = null
+  let lastWake = -Infinity
+  let stopped = false
+
+  const now = (): number => clock.now()
+  const log = (m: string): void => { try { deps.log(m) } catch { /* the log is not the owner's */ } }
+
+  function entryOf(did: string): Entry {
+    let e = entries.get(did)
+    if (!e) {
+      sweep()
+      e = {
+        did, waiters: new Map(), mode: 'up', how: null, since: 0, step: 0, stepLen: 0, nextAt: null, extraAt: null, flight: null,
+        firstTry: false, settling: false, gen: 0, answer: null, lastTryEnd: -Infinity, helperRun: 0, attachFails: 0, lastUpAt: null, upStep: 0,
+        quickSaid: false, minuteSaid: false, slowSaid: false, givenUpSaid: false, loggedHow: null,
+      }
+      entries.set(did, e)
+    }
+    return e
+  }
+
+  /** Entries of machines that are up and have nothing waiting go once they have no news to keep. */
+  function sweep(): void {
+    const t = now()
+    for (const [did, e] of entries) {
+      if (e.mode === 'up' && e.waiters.size === 0 && !e.flight && !e.firstTry && !e.settling && (e.lastUpAt === null || t - e.lastUpAt >= REACH_LINK_HELD_MS) && (e.answer === null || t - e.answer.endedAt >= REACH_ANSWER_FRESH_MS)) entries.delete(did)
+    }
+    while (entries.size >= ENTRIES_MAX) {
+      const first = entries.keys().next().value as string | undefined
+      if (first === undefined) break
+      forgetEntry(entries.get(first)!, new ReachLeft('the machine is no longer tracked'))
+    }
+  }
+
+  function delayOf(step: number, e: Entry): number {
+    const q = sched.quickMs.length
+    if (step < q) return sched.quickMs[step]
+    if (step < q + sched.minuteTries) return sched.minuteMs
+    if (e.how === 'lost') return Math.min(sched.slowMs * 2 ** Math.min(step - q - sched.minuteTries, 10), sched.slowLostMaxMs)
+    return sched.slowMs
+  }
+
+  const ordered = (e: Entry): Array<Waiter<unknown>> => {
+    const front = deps.front?.() ?? null
+    return [...e.waiters.values()].filter((x) => !x.settled).sort((a, b) => (a.w.id === front ? -1 : b.w.id === front ? 1 : a.order - b.order))
+  }
+
+  // ── settling a wait ────────────────────────────────────────────────────────
+
+  function drop(e: Entry, wt: Waiter<unknown>): void {
+    wt.settled = true
+    if (e.waiters.get(wt.w.id) === wt) e.waiters.delete(wt.w.id)
+    if (byWaiter.get(wt.w.id) === e.did) byWaiter.delete(wt.w.id)
+  }
+  function resolveWait(e: Entry, wt: Waiter<unknown>, c: unknown): void {
+    if (wt.settled) { try { wt.w.discard?.(c as never) } catch { /* closed */ } return }
+    drop(e, wt)
+    wt.resolve(c)
+  }
+  function rejectWait(e: Entry, wt: Waiter<unknown>, err: unknown): void {
+    if (wt.settled) return
+    drop(e, wt)
+    wt.reject(err)
+  }
+
+  // ── the entry's state ──────────────────────────────────────────────────────
+
+  function enterOut(e: Entry, how: ReachState): void {
+    const t = now()
+    if (e.mode !== 'out') {
+      // The quick part starts afresh only when the last link there had held for a minute; one that comes and goes goes on where it was.
+      const recent = e.lastUpAt !== null && t - e.lastUpAt < REACH_LINK_HELD_MS
+      e.mode = 'out'
+      e.since = t
+      e.step = recent ? e.upStep : 0
+      e.quickSaid = e.step >= sched.quickMs.length
+      e.minuteSaid = e.step >= sched.quickMs.length + sched.minuteTries
+      e.slowSaid = e.minuteSaid
+      e.givenUpSaid = e.quickSaid
+      e.loggedHow = null
+      if (e.nextAt === null) e.nextAt = t
+    }
+    e.how = how
+    if (e.loggedHow !== how) {
+      e.loggedHow = how
+      log(`[remote-helper] ${deps.label(e.did)}: not reached${REACH_WORDS[how] ? ` (${REACH_WORDS[how]})` : ''}; ${e.waiters.size} waiting`)
+    }
+  }
+
+  function recover(e: Entry): void {
+    const t = now()
+    const was = e.mode
+    e.mode = 'up'
+    e.how = null
+    e.loggedHow = null
+    e.lastUpAt = t
+    e.upStep = e.step
+    e.nextAt = null
+    // A look owed to a wait that no look could settle yet (one that began too early) stays owed.
+    if (e.waiters.size === 0) e.extraAt = null
+    e.helperRun = 0
+    e.attachFails = 0
+    if (was === 'out') log(`[remote-helper] ${deps.label(e.did)}: reached again`)
+    rearm()
+  }
+
+  /** After a try that did not reach: the next scheduled try is counted from now; the quick part ending is said once. */
+  function advance(e: Entry): void {
+    const d = delayOf(e.step, e)
+    e.stepLen = d
+    e.nextAt = e.lastTryEnd + d
+    const q = sched.quickMs.length
+    if (e.step >= q && !e.quickSaid) {
+      e.quickSaid = true
+      log(`[remote-helper] ${deps.label(e.did)}: still not reached after its quick tries; tried every minute from now`)
+      sayQuickEnded(e)
+    }
+    if (e.step >= q + sched.minuteTries && !e.minuteSaid) {
+      e.minuteSaid = true
+      log(`[remote-helper] ${deps.label(e.did)}: still not reached; tried every ${Math.round(sched.slowMs / 60_000)} minutes from now`)
+    }
+    e.step += 1
+  }
+
+  /** The quick tries are over: a kept tab says it waits, and the Services card is told once. */
+  function sayQuickEnded(e: Entry): void {
+    let kept = false
+    for (const wt of e.waiters.values()) {
+      if (!wt.w.kept || wt.settled || wt.slowedSaid) continue
+      kept = true
+      wt.slowedSaid = true
+      try { wt.w.slowed?.() } catch { /* the tab's own */ }
+    }
+    if (kept && !e.givenUpSaid) {
+      e.givenUpSaid = true
+      try { deps.givenUp(e.did) } catch { /* the card's own */ }
+    }
+  }
+
+  /** Not-kept waiters count a failed try each; one whose quick times are spent ends as it always has. */
+  function countTry(e: Entry, why: string): void {
+    const t = now()
+    for (const wt of [...e.waiters.values()]) {
+      if (wt.w.kept || wt.settled) continue
+      // A try that ended before the tab's own time came (the machine's own schedule, an asker's look) is not one of its tries.
+      if (wt.dueAt > e.lastTryEnd) continue
+      wt.tries += 1
+      if (wt.tries > sched.quickMs.length) {
+        try { deps.givenUp(e.did) } catch { /* the card's own */ }
+        rejectWait(e, wt, wt.w.spent?.(why) ?? (wt.lastError instanceof Error ? wt.lastError : new Error(why)))
+      } else wt.dueAt = t + sched.quickMs[wt.tries - 1]
+    }
+  }
+
+  function finalAnswer(e: Entry, how: ReachState, cause?: unknown): void {
+    e.mode = 'needs-check'
+    e.how = how
+    e.nextAt = null
+    e.extraAt = null
+    log(`[remote-helper] ${deps.label(e.did)}: stopped trying (${how === 'helper' ? 'its session helper did not run' : 'a final answer'}); it needs a Check`)
+    for (const wt of [...e.waiters.values()]) rejectWait(e, wt, wt.w.final(how, wt.lastError ?? cause))
+    rearm()
+  }
+
+  /** An entry the timer serves: something waits, and the machine is out or a look is owed. */
+  function active(e: Entry): boolean {
+    return e.waiters.size > 0 && (e.mode === 'out' || e.extraAt !== null) && !busy(e)
+  }
+
+  /** A try is under way for it: it arms the timer again itself when it ends, so the timer has nothing to wake it for. */
+  function busy(e: Entry): boolean {
+    return e.flight !== null || e.settling || e.firstTry
+  }
+
+  function dueOf(e: Entry): number {
+    let due = Math.min(e.nextAt ?? Infinity, e.extraAt ?? Infinity)
+    for (const wt of e.waiters.values()) if (!wt.w.kept && !wt.settled) due = Math.min(due, wt.dueAt)
+    return due
+  }
+
+  // ── the one timer ──────────────────────────────────────────────────────────
+
+  function rearm(): void {
+    if (stopped) return
+    let due = Infinity
+    for (const e of entries.values()) if (active(e)) due = Math.min(due, dueOf(e))
+    if (due === Infinity) {
+      if (timer !== undefined) { clock.clearTimer(timer); timer = undefined }
+      return
+    }
+    const t = now()
+    const at = Math.min(due, t + REACH_TIMER_MAX_MS)
+    if (timer !== undefined) clock.clearTimer(timer)
+    if (lastSig === null) lastSig = safeAddresses()
+    timerAt = Math.max(at, t)
+    timer = clock.setTimer(onFire, Math.max(0, at - t))
+  }
+
+  function safeAddresses(): string {
+    try { return deps.addresses() } catch { return '' }
+  }
+
+  function onFire(): void {
+    timer = undefined
+    if (stopped) return
+    const t = now()
+    // A firing more than a minute late is a wake: this computer slept (or the clock jumped).
+    if (t - timerAt > REACH_TIMER_MAX_MS) wake(t)
+    const sig = safeAddresses()
+    const changed = lastSig !== null && sig !== lastSig
+    lastSig = sig
+    for (const e of [...entries.values()]) {
+      if (!active(e)) continue
+      // A remaining wait is never longer than its step's own length, so a clock set back cannot stretch it.
+      if (e.nextAt !== null && e.nextAt - t > e.stepLen) e.nextAt = t + e.stepLen
+      if (changed) requestExtra(e)
+      if (dueOf(e) <= t && !e.flight && !e.settling && !e.firstTry) void runTry(e)
+    }
+    rearm()
+  }
+
+  function wake(t: number): void {
+    if (t - lastWake < WAKE_ONE_MS) return
+    lastWake = t
+    for (const e of entries.values()) {
+      if (e.mode !== 'out') continue
+      e.step = 0
+      e.stepLen = sched.quickMs[0]
+      e.nextAt = t
+      e.extraAt = null
+      e.quickSaid = false
+      e.minuteSaid = false
+      e.slowSaid = false
+      e.givenUpSaid = false
+      for (const wt of e.waiters.values()) { wt.slowedSaid = false; if (!wt.w.kept) { wt.tries = 0; wt.dueAt = t } }
+    }
+  }
+
+  /** A change of addresses, a link or a Check that succeeded: one try, the schedule unmoved, at least 10 s after the last try ended. */
+  function requestExtra(e: Entry): void {
+    const t = now()
+    const at = Math.max(t, e.lastTryEnd + REACH_EXTRA_GAP_MS)
+    // A try due by the schedule before that serves as this one.
+    if (e.nextAt !== null && e.nextAt <= at) return
+    if (e.extraAt === null || at < e.extraAt) e.extraAt = at
+  }
+
+  // ── one try: a look, then the attaches it allows ───────────────────────────
+
+  function runTry(e: Entry, askers = 0): Promise<void> {
+    if (e.flight) { e.flight.askers += askers; return e.flight.done }
+    const gen = e.gen
+    const startedAt = now()
+    const scheduled = e.nextAt !== null && startedAt >= e.nextAt
+    if (e.extraAt !== null && e.extraAt <= startedAt) e.extraAt = null
+    const ac = new AbortController()
+    const flight: Flight = { ac, startedAt, askers, dead: false, done: Promise.resolve() }
+    e.flight = flight
+    flight.done = (async () => {
+      let look: ReachLook | null
+      try {
+        look = await deps.look(e.did, ac.signal)
+      } catch (err) {
+        look = { listing: { ok: false, why: (err as Error).message } }
+      }
+      if (e.flight === flight) e.flight = null
+      if (flight.dead || e.gen !== gen || stopped) return
+      if (!look) { forgetEntry(e, new ReachLeft('the machine is no longer known')); return }
+      e.lastTryEnd = now()
+      e.answer = { startedAt, endedAt: e.lastTryEnd, look }
+      await afterLook(e, look, startedAt, scheduled, gen)
+    })().catch((err: unknown) => { log(`[remote-helper] ${deps.label(e.did)}: a try failed inside the owner (${(err as Error).message})`) }).then(() => { rearm() })
+    return flight.done
+  }
+
+  async function afterLook(e: Entry, look: ReachLook, startedAt: number, scheduled: boolean, gen: number): Promise<void> {
+    const l = look.listing
+    // Asked about and nothing waits: the answer is the asker's, and the entry keeps the news only.
+    if (e.waiters.size === 0) {
+      if (l.ok) try { deps.reached?.(e.did) } catch { /* the record's own */ }
+      return
+    }
+    if (l.ok) {
+      try { deps.reached?.(e.did) } catch { /* the record's own */ }
+      e.helperRun = 0
+      endOfRound(e, await settleRound(e, l, startedAt, gen))
+      return
+    }
+    if (l.how !== undefined) {
+      if (isFinalReach(l.how)) { finalAnswer(e, l.how); return }
+      missed(e, l.how, l.why, scheduled)
+      return
+    }
+    // The machine answered and its helper did not run.
+    e.helperRun += 1
+    if (e.helperRun >= REACH_HELPER_TRIES) { finalAnswer(e, 'helper'); return }
+    missed(e, 'helper', l.why, scheduled)
+    // For a tab that is not kept a look says one thing: the machine answers.
+    await settleRound(e, null, startedAt, gen, true)
+    if (e.waiters.size === 0 && e.mode === 'out') recover(e)
+    else rearm()
+  }
+
+  /** A try that did not reach, or reached a helper that did not run. */
+  function missed(e: Entry, how: ReachState, why: string, scheduled: boolean): void {
+    enterOut(e, how)
+    countTry(e, why)
+    if (scheduled || e.nextAt === null || e.nextAt <= e.lastTryEnd) advance(e)
+    rearm()
+  }
+
+  /** What follows a round that listed: the machine is up unless a failed attach said otherwise (it scheduled the next try itself). */
+  function endOfRound(e: Entry, result: 'ok' | 'failed' | 'aborted'): void {
+    if (result === 'aborted') return
+    if (result === 'failed') { rearm(); return }
+    if (e.mode === 'out') recover(e)
+    else rearm()
+  }
+
+  /**
+   * The waiters of a machine that answered, in order (the tab in front first, then as they dropped), one attach at a time (a
+   * machine's sshd limits logins at once). `listing` null: no list to read (an attempt of the first waiter succeeded, or the
+   * look reached a helper that did not run): kept waiters attach by their own attempt, or wait for the next look.
+   */
+  async function settleRound(e: Entry, listing: Extract<KeptListing, { ok: true }> | null, startedAt: number, gen: number, notKeptOnly = false): Promise<'ok' | 'failed' | 'aborted'> {
+    e.settling = true
+    const tried = new Set<Waiter<unknown>>()
+    let lookAgain = false
+    try {
+      for (;;) {
+        if (e.gen !== gen || stopped) return 'aborted'
+        const wt = ordered(e).find((x) => !tried.has(x) && (!notKeptOnly || !x.w.kept))
+        if (!wt) break
+        tried.add(wt)
+        if (wt.w.kept && listing) {
+          const rec = listing.sessions.find((s) => s.session === wt.w.sid)
+          if (!rec || !attachable(rec)) {
+            // Not listed settles a wait only when the look began after the wait did and after its session was launched or last attached.
+            if (startedAt >= Math.max(wt.since, wt.w.launchedAt())) rejectWait(e, wt, wt.w.gone())
+            else lookAgain = true
+            continue
+          }
+        }
+        const r = await attemptFor(e, wt, gen)
+        if (r === 'stop') return e.gen === gen && !stopped ? 'failed' : 'aborted'
+      }
+    } finally {
+      e.settling = false
+    }
+    if (lookAgain && e.waiters.size > 0 && e.gen === gen) {
+      // The owner looks again at once.
+      e.extraAt = now()
+    }
+    return 'ok'
+  }
+
+  /** A holder that runs until it is ended and has launched its program: a session kept for a tab, to attach to (session.ts keptFor's rule). */
+  function attachable(r: HolderRecord): boolean {
+    return r.lifetime === 'until-ended' && r.child !== 'waiting'
+  }
+
+  /** One waiter's own attempt. 'ok' and 'gone' go on with the round; 'stop' ends it (the machine was lost again, a final answer, or the wait was left). */
+  async function attemptFor(e: Entry, wt: Waiter<unknown>, gen: number): Promise<'ok' | 'gone' | 'stop'> {
+    let c: unknown
+    try {
+      c = await wt.w.attempt()
+    } catch (err) {
+      // A late failure of a wait that was left, or of a machine forgotten, settles nobody.
+      if (wt.settled || e.gen !== gen || stopped) return 'stop'
+      wt.lastError = err
+      const f = wt.w.classify(err)
+      e.lastTryEnd = now()
+      switch (f.kind) {
+        case 'gone':
+          rejectWait(e, wt, err)
+          return 'gone'
+        case 'final':
+          finalAnswer(e, f.how, err)
+          return 'stop'
+        case 'machine':
+          // A link that drops again during a round is a failed try and ends the round.
+          missed(e, f.how, (err as Error).message, true)
+          return 'stop'
+        case 'helper':
+          e.helperRun += 1
+          if (e.helperRun >= REACH_HELPER_TRIES) { finalAnswer(e, 'helper', err); return 'stop' }
+          missed(e, 'helper', (err as Error).message, true)
+          return 'stop'
+        case 'attach':
+          e.attachFails += 1
+          if (e.attachFails >= REACH_ATTACH_TRIES) { finalAnswer(e, 'helper', err); return 'stop' }
+          missed(e, 'lost', (err as Error).message, true)
+          return 'stop'
+      }
+    }
+    if (wt.settled || e.gen !== gen || stopped) {
+      try { wt.w.discard?.(c as never) } catch { /* closed */ }
+      return 'stop'
+    }
+    e.helperRun = 0
+    e.attachFails = 0
+    e.lastUpAt = now()
+    resolveWait(e, wt, c)
+    if (e.mode === 'out' && e.waiters.size === 0) recover(e)
+    return 'ok'
+  }
+
+  /** The first dropped tab's own attempt is the machine's first try; the tabs that drop meanwhile wait for its result. */
+  function firstTry(e: Entry, wt: Waiter<unknown>): void {
+    const gen = e.gen
+    e.firstTry = true
+    void (async () => {
+      try {
+        const r = await attemptFor(e, wt, gen)
+        if (e.gen !== gen || stopped) return
+        // The machine was lost (the entry is out and the waiters counted it a try), a final answer, or the tab left: nothing more to do here.
+        if (r === 'stop') return
+        // The machine answered: the tabs that waited for this result attach in their turn (or, after a refusal that says nothing of the machine, look).
+        if (r === 'gone') { if (e.waiters.size > 0) e.extraAt = now() } else await settleRound(e, null, now(), gen)
+        if (e.mode === 'up' && e.waiters.size === 0) rearm()
+      } finally {
+        e.firstTry = false
+        rearm()
+      }
+    })()
+  }
+
+  // ── the API ────────────────────────────────────────────────────────────────
+
+  function wait<C>(w: ReachWaiter<C>, o: { overBudget?: boolean } = {}): Promise<C> {
+    if (stopped) return Promise.reject(new ReachLeft('the app is quitting'))
+    const e = entryOf(w.did)
+    return new Promise<C>((resolve, reject) => {
+      const before = byWaiter.get(w.id)
+      const was = before === undefined ? undefined : entries.get(before)
+      const stale = was?.waiters.get(w.id)
+      if (was && stale) { rejectWait(was, stale, new ReachLeft('a newer wait of the tab took its place')); if (was !== e) leftOver(was) }
+      const wt: Waiter<unknown> = { w: w as ReachWaiter<unknown>, since: now(), order: ++seq, settled: false, resolve: resolve as (c: unknown) => void, reject, tries: 0, dueAt: now(), lastError: undefined, slowedSaid: false }
+      e.waiters.set(w.id, wt)
+      byWaiter.set(w.id, e.did)
+      if (e.mode === 'needs-check') { rejectWait(e, wt, w.final(e.how ?? 'lost')); return }
+      if (e.mode === 'out') {
+        // A tab that drops into an outage that is on: the quick part has been said already, or is still to come.
+        if (e.quickSaid) { wt.slowedSaid = true; if (w.kept) { try { w.slowed?.() } catch { /* the tab's own */ } } }
+        if (!w.kept) { wt.dueAt = now(); e.extraAt = Math.min(e.extraAt ?? Infinity, now()) }
+        rearm()
+        return
+      }
+      if (o.overBudget === true) {
+        // The tab's own budget for the minute is spent: it waits for the schedule, at the minute step at the soonest.
+        enterOut(e, 'lost')
+        e.step = Math.max(e.step, sched.quickMs.length)
+        e.lastTryEnd = now()
+        advance(e)
+        sayQuickEnded(e)
+        rearm()
+        return
+      }
+      if (e.firstTry) return
+      firstTry(e, wt)
+    })
+  }
+
+  function leave(id: string): void {
+    const did = byWaiter.get(id)
+    const e = did === undefined ? undefined : entries.get(did)
+    if (!e) return
+    const wt = e.waiters.get(id)
+    if (!wt) { byWaiter.delete(id); return }
+    rejectWait(e, wt, new ReachLeft())
+    leftOver(e)
+  }
+
+  /** With the last waiter gone the try in flight is aborted, the entry's news is let go of and the timer cleared. */
+  function leftOver(e: Entry): void {
+    if (e.waiters.size > 0) return
+    e.gen += 1
+    if (e.flight && e.flight.askers === 0) { e.flight.dead = true; e.flight.ac.abort(); e.flight = null }
+    if (e.mode === 'out') log(`[remote-helper] ${deps.label(e.did)}: nothing waits for it any more; its tries stopped`)
+    if (e.mode === 'out') { e.mode = 'up'; e.how = null; e.loggedHow = null; e.nextAt = null; e.extraAt = null; e.lastUpAt = null }
+    e.firstTry = false
+    e.settling = false
+    rearm()
+  }
+
+  function forgetEntry(e: Entry, why: Error): void {
+    for (const wt of [...e.waiters.values()]) rejectWait(e, wt, why)
+    e.gen += 1
+    if (e.flight) { e.flight.dead = true; e.flight.ac.abort(); e.flight = null }
+    entries.delete(e.did)
+    rearm()
+  }
+
+  function forget(did: string): void {
+    const e = entries.get(did)
+    if (e) forgetEntry(e, new ReachLeft('the machine was removed'))
+  }
+
+  async function ask(did: string): Promise<ReachLook | null> {
+    if (stopped) return null
+    const e = entryOf(did)
+    if (e.flight) {
+      e.flight.askers += 1
+      await e.flight.done
+      return e.answer?.look ?? null
+    }
+    if (e.answer && now() - e.answer.endedAt < REACH_ANSWER_FRESH_MS) return e.answer.look
+    await runTry(e, 1)
+    return e.answer?.look ?? null
+  }
+
+  function linked(did: string): void {
+    const e = entries.get(did)
+    if (!e) return
+    e.lastUpAt = now()
+    if (e.mode === 'out' && e.waiters.size > 0 && !e.settling && !e.firstTry) { requestExtra(e); rearm() }
+  }
+
+  function checked(did: string): void {
+    const e = entries.get(did)
+    if (!e) return
+    if (e.mode === 'needs-check') {
+      e.mode = 'up'
+      e.how = null
+      e.loggedHow = null
+      e.helperRun = 0
+      e.attachFails = 0
+      e.lastUpAt = now()
+      log(`[remote-helper] ${deps.label(did)}: a Check passed; its tries are let go of`)
+      rearm()
+      return
+    }
+    linked(did)
+  }
+
+  function press(did: string): void {
+    const e = entries.get(did)
+    if (!e) return
+    const t = now()
+    if (e.mode === 'needs-check') { e.mode = e.waiters.size > 0 ? 'out' : 'up'; e.helperRun = 0; e.attachFails = 0 }
+    if (e.mode !== 'out') return
+    e.step = 0
+    e.stepLen = sched.quickMs[0]
+    e.nextAt = t
+    e.quickSaid = false
+    e.minuteSaid = false
+    e.slowSaid = false
+    e.extraAt = null
+    for (const wt of e.waiters.values()) { wt.slowedSaid = false; if (!wt.w.kept) { wt.tries = 0; wt.dueAt = t } }
+    rearm()
+  }
+
+  function suspend(): void {
+    for (const e of entries.values()) if (e.flight) { e.flight.dead = true; e.flight.ac.abort(); e.flight = null }
+  }
+
+  function resume(): void {
+    wake(now())
+    rearm()
+  }
+
+  function stop(): void {
+    stopped = true
+    for (const e of [...entries.values()]) forgetEntry(e, new ReachLeft('the app is quitting'))
+    if (timer !== undefined) { clock.clearTimer(timer); timer = undefined }
+  }
+
+  return {
+    now,
+    wait,
+    leave,
+    forget,
+    ask,
+    linked,
+    checked,
+    press,
+    suspend,
+    resume,
+    stop,
+    snapshot: () => {
+      let waiters = 0
+      let flights = 0
+      for (const e of entries.values()) { waiters += e.waiters.size; if (e.flight) flights += 1 }
+      return { entries: entries.size, waiters, timers: timer === undefined ? 0 : 1, flights }
+    },
+    stateOf: (did) => {
+      const e = entries.get(did)
+      return e ? { mode: e.mode, how: e.how, step: e.step, nextAt: e.nextAt, waiting: e.waiters.size } : null
+    },
+  }
 }
