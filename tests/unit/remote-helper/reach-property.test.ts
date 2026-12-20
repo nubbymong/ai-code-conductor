@@ -276,6 +276,7 @@ async function play(seed: number, steps: number): Promise<{ reached: Reached; tr
       if (st.mode === 'needs-check' && st.waiting > 0) bad(`${did}: tabs wait on a machine that needs a Check`)
       if (st.waiting > 0 && !st.busy && st.dueAt === null) bad(`${did}: ${st.waiting} tab(s) wait and nothing is under way, owed or due`)
       if (st.waiting > 0 && !st.busy && st.dueAt !== null) someoneDue = true
+      if (st.waiting === 0 && !st.busy && st.dueAt !== null) bad(`${did}: nothing waits and a look is owed (due at ${st.dueAt})`)
     }
     if (inOwner !== pending) bad(`the owner holds ${inOwner} waits and ${pending} tabs wait`)
     if (clock.armed > 1) bad(`${clock.armed} timers of the owner are armed`)
