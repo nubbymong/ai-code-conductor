@@ -128,7 +128,7 @@ import { windowsShellName } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
-import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
+import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccountsReach, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
 import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
 import { listKept, scriptHostOf, untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, reachOf, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
@@ -2349,6 +2349,8 @@ export class RemoteDriver implements HelperPtyDriver {
    *  the read, and for an account that is stopped on this computer (the machine is not read at all): a refusal built from a
    *  read that never reached the machine says nothing of the link (refuseForAccount). */
   private accountsAnswered = false
+  /** How far ssh got when the accounts read did not reach the machine (bindAccount); undefined when it reached it or was not made. */
+  private accountsUnreached: ReachState | undefined
   /** The launch this start runs (section 3.1.7): its spec is what the CLI starts with. */
   get spec(): LaunchSpec { return this.current.spec }
 
@@ -2614,7 +2616,12 @@ export class RemoteDriver implements HelperPtyDriver {
         // account's read only names its state (the read went to the
         // renderer) and never stops the attach; a launch it does stop.
         // Never the session a Restart of its CLI ended.
-        const kept = this.untilEnded && this.o.replaceKept !== true && !abandoned() ? await this.keptFor(sid) : null
+        // 2.1.3-beta.42 (REACH41 PR 3, review round): a start that only attaches (it waited for its machine) asks the machine's list
+        // alone, whatever its account's state: held, it attaches; not held, the machine's own answer (GoneError); not reached, it waits again.
+        const kept = this.attachOnly ? (await this.attachKept(sid)).record : this.untilEnded && this.o.replaceKept !== true && !abandoned() ? await this.keptFor(sid) : null
+        // An accounts read that never reached the machine says nothing of its accounts: a tab its machine keeps waits for it
+        // (prepareOrWait), as a tab tied to no account does, and starts nothing. Any other tab ends as it did.
+        if (!kept && this.accountsUnreached !== undefined && this.waitsOnOwner) this.failWith(refused.text, false, false, this.accountsUnreached)
         if (!kept) this.refuseForAccount(this.o.account, refused)
         this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${this.o.machine.host}; attaching to it, nothing is launched (its account ${refusedState(refused)})`)
         const first = this.current.plan?.first
@@ -2968,6 +2975,7 @@ export class RemoteDriver implements HelperPtyDriver {
     const m = this.o.machine
     const ctx = { runner: this.o.runner, installId: this.o.installId, log: this.o.log }
     this.accountsAnswered = false
+    this.accountsUnreached = undefined
     if (a.signIn) {
       // Final review round 4 (F4-1): a sign-in tab for an account this
       // computer no longer holds makes no folder and signs nothing in there:
@@ -3008,7 +3016,10 @@ export class RemoteDriver implements HelperPtyDriver {
     // `accountsAnswered` is false until the read below: an account stopped here is refused with the machine not asked.
     const stopped = stoppedAccountText(profiles, a.profileId, a.aliases, this.press(this.accountsAnswered)) ?? (await this.archivedAccountText(a, profiles))
     if (stopped !== null) return { stopped: true, text: stopped }
-    const accounts = await readMachineAccounts(ctx, m, a.via)
+    const read = await readMachineAccountsReach(ctx, m, a.via)
+    const accounts = read.accounts
+    // This computer's own accounts not reading is the refusal's reason then (accountBinding), not the machine's silence: that ends as it did.
+    this.accountsUnreached = profiles !== null ? read.reach : undefined
     this.accountsAnswered = accounts.ok
     const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered))
     if ('refused' in bound) return bound.refused
