@@ -257,7 +257,7 @@ interface Flight {
   dead: boolean
   /** The machine was changed while it ran (stale): its answer is not kept, and an asker that comes after makes a look of its own. */
   stale: boolean
-  /** What it saw, once it has: the answer of an asker that joined it before the machine was changed (stale). */
+  /** What it saw, once it has: the answer of every asker that joined it, whatever became of the entry meanwhile. */
   look: ReachLook | null
   done: Promise<void>
 }
@@ -274,9 +274,8 @@ interface Entry {
   nextAt: number | null
   extraAt: number | null
   flight: Flight | null
-  firstTry: boolean
-  settling: boolean
-  gen: number
+  /** A run of attaches is open (attachRun): a tab's first attach, or the tabs of an answered look attaching in turn. At most one. */
+  attaching: boolean
   answer: { startedAt: number; endedAt: number; look: ReachLook } | null
   lastTryEnd: number
   helperRun: number
@@ -362,7 +361,7 @@ export function createReach(deps: ReachDeps): Reach {
       sweep()
       e = {
         did, waiters: new Map(), mode: 'up', how: null, since: 0, step: 0, stepLen: 0, nextAt: null, extraAt: null, flight: null,
-        firstTry: false, settling: false, gen: 0, answer: null, lastTryEnd: -Infinity, helperRun: 0, lastUpAt: null, upStep: 0, repeats: 0,
+        attaching: false, answer: null, lastTryEnd: -Infinity, helperRun: 0, lastUpAt: null, upStep: 0, repeats: 0,
         quickSaid: false, minuteSaid: false, givenUpSaid: false, loggedHow: null,
       }
       entries.set(did, e)
@@ -374,12 +373,13 @@ export function createReach(deps: ReachDeps): Reach {
   function sweep(): void {
     const t = now()
     for (const [did, e] of entries) {
-      if (e.mode === 'up' && e.waiters.size === 0 && !e.flight && !e.firstTry && !e.settling && (e.lastUpAt === null || t - e.lastUpAt >= REACH_LINK_HELD_MS) && (e.answer === null || t - e.answer.endedAt >= REACH_ANSWER_FRESH_MS)) entries.delete(did)
+      if (e.mode === 'up' && e.waiters.size === 0 && !e.flight && !e.attaching && (e.lastUpAt === null || t - e.lastUpAt >= REACH_LINK_HELD_MS) && (e.answer === null || t - e.answer.endedAt >= REACH_ANSWER_FRESH_MS)) entries.delete(did)
     }
     while (entries.size >= ENTRIES_MAX) {
       const first = entries.keys().next().value as string | undefined
       if (first === undefined) break
       forgetEntry(entries.get(first)!, new ReachLeft('the machine is no longer tracked'))
+      entries.delete(first)
     }
   }
 
@@ -527,7 +527,7 @@ export function createReach(deps: ReachDeps): Reach {
 
   /** A try is under way for it: it arms the timer again itself when it ends, so the timer has nothing to wake it for. */
   function busy(e: Entry): boolean {
-    return e.flight !== null || e.settling || e.firstTry
+    return e.flight !== null || e.attaching
   }
 
   function dueOf(e: Entry): number {
@@ -541,7 +541,12 @@ export function createReach(deps: ReachDeps): Reach {
   function rearm(): void {
     if (stopped) return
     let due = Infinity
-    for (const e of entries.values()) if (active(e)) due = Math.min(due, dueOf(e))
+    for (const e of entries.values()) {
+      // THE RULE, held here for every entry: a tab that waits has a try open, a look owed or a time on the clock. What left one with
+      // none (a look cut as the PC slept, a drop as a run of attaches ended) is made good by a look owed now.
+      if (e.waiters.size > 0 && e.mode === 'up' && !busy(e) && e.extraAt === null) owe(e, now())
+      if (active(e)) due = Math.min(due, dueOf(e))
+    }
     if (due === Infinity) {
       if (timer !== undefined) { clock.clearTimer(timer); timer = undefined }
       return
@@ -575,7 +580,7 @@ export function createReach(deps: ReachDeps): Reach {
       // A remaining wait is never longer than its step's own length, so a clock set back cannot stretch it.
       if (e.nextAt !== null && e.nextAt - t > e.stepLen) e.nextAt = t + e.stepLen
       if (changed) requestExtra(e)
-      if (dueOf(e) <= t && !e.flight && !e.settling && !e.firstTry) void runTry(e)
+      if (dueOf(e) <= t && !busy(e)) void runTry(e)
     }
     rearm()
   }
@@ -609,7 +614,6 @@ export function createReach(deps: ReachDeps): Reach {
 
   function runTry(e: Entry, askers = 0): Promise<void> {
     if (e.flight) { e.flight.askers += askers; return e.flight.done }
-    const gen = e.gen
     const startedAt = now()
     const scheduled = e.nextAt !== null && startedAt >= e.nextAt
     if (e.extraAt !== null && e.extraAt <= startedAt) e.extraAt = null
@@ -624,23 +628,23 @@ export function createReach(deps: ReachDeps): Reach {
         look = { listing: { ok: false, why: (err as Error).message } }
       }
       if (e.flight === flight) e.flight = null
-      if (flight.dead || e.gen !== gen || stopped) return
-      if (!look) { forgetEntry(e, new ReachLeft('the machine is no longer known')); return }
+      if (flight.dead || stopped) return
+      // Every asker that joined the look is answered by it, whatever became of the entry meanwhile: none is left to look for itself.
       flight.look = look
+      if (!look) { forgetEntry(e, new ReachLeft('the machine is no longer known')); return }
       e.lastTryEnd = now()
       e.answer = flight.stale ? null : { startedAt, endedAt: e.lastTryEnd, look }
-      // A round is under way (a tab's own first attach, or the tabs of an answered look attaching in turn): it settles the waits, one
-      // attach at a time. A look made beside it answers its askers only, and no second round starts.
-      if (e.settling || e.firstTry) {
+      // A run of attaches is open: it settles the waits. A look made beside it answers its askers only, and no second run starts.
+      if (e.attaching) {
         if (look.listing.ok) try { deps.reached?.(e.did) } catch { /* the record's own */ }
         return
       }
-      await afterLook(e, look, startedAt, scheduled, gen)
+      await afterLook(e, look, startedAt, scheduled)
     })().catch((err: unknown) => { log(`[remote-helper] ${deps.label(e.did)}: a try failed inside the owner (${(err as Error).message})`) }).then(() => { rearm() })
     return flight.done
   }
 
-  async function afterLook(e: Entry, look: ReachLook, startedAt: number, scheduled: boolean, gen: number): Promise<void> {
+  async function afterLook(e: Entry, look: ReachLook, startedAt: number, scheduled: boolean): Promise<void> {
     const l = look.listing
     // Asked about and nothing waits: the answer is the asker's, and the entry keeps the news only.
     if (e.waiters.size === 0) {
@@ -650,7 +654,7 @@ export function createReach(deps: ReachDeps): Reach {
     if (l.ok) {
       try { deps.reached?.(e.did) } catch { /* the record's own */ }
       e.helperRun = 0
-      endOfRound(e, await settleRound(e, l, startedAt, gen))
+      endOfRound(e, await attachRun(e, () => settleRound(e, l, startedAt)))
       return
     }
     if (l.how !== undefined) {
@@ -663,7 +667,7 @@ export function createReach(deps: ReachDeps): Reach {
     if (e.helperRun >= REACH_HELPER_TRIES) { finalAnswer(e, 'helper', new Error(l.why)); return }
     missed(e, 'helper', l.why, scheduled, false)
     // For a tab that is not kept a look says one thing: the machine answers.
-    await settleRound(e, null, startedAt, gen, true)
+    await attachRun(e, () => settleRound(e, null, startedAt, true))
     if (e.waiters.size === 0 && e.mode === 'out') recover(e)
     else rearm()
   }
@@ -702,42 +706,53 @@ export function createReach(deps: ReachDeps): Reach {
   }
 
   /**
-   * The waiters of a machine that answered, in order (the tab in front first, then as they dropped), one attach at a time (a
-   * machine's sshd limits logins at once). `listing` null: no list to read (an attempt of the first waiter succeeded, or the
-   * look reached a helper that did not run): kept waiters attach by their own attempt, or wait for the next look.
+   * The machine's one run of attaches: at most one at a time, whatever asked for it (a drop, the timer, an asker, a link), and never
+   * let go of while its attach is open. A tab that leaves, a machine removed or a Restart end the WAIT at once; the attach they had
+   * open ends on its own, and the tabs that wait for the machine are attached after it. Its end arms the timer (rearm owes a look to
+   * a tab that dropped as it ended).
    */
-  async function settleRound(e: Entry, listing: Extract<KeptListing, { ok: true }> | null, startedAt: number, gen: number, notKeptOnly = false): Promise<'ok' | 'failed' | 'aborted'> {
-    e.settling = true
+  async function attachRun<T>(e: Entry, body: () => Promise<T>): Promise<T> {
+    e.attaching = true
+    try {
+      return await body()
+    } finally {
+      e.attaching = false
+      rearm()
+    }
+  }
+
+  /**
+   * The waiters of a machine that answered, in order (the tab in front first, then as they dropped), one attach at a time (a
+   * machine's sshd limits logins at once), inside a run (attachRun): a tab that drops meanwhile is picked up by it. `listing` null: no
+   * list to read (an attempt of the first waiter succeeded, or the look reached a helper that did not run): kept waiters attach by
+   * their own attempt, or wait for the next look.
+   */
+  async function settleRound(e: Entry, listing: Extract<KeptListing, { ok: true }> | null, startedAt: number, notKeptOnly = false): Promise<'ok' | 'failed' | 'aborted'> {
     const tried = new Set<Waiter<unknown>>()
     let lookAgain = false
-    try {
-      for (;;) {
-        if (e.gen !== gen || stopped) return 'aborted'
-        const wt = ordered(e).find((x) => !tried.has(x) && (!notKeptOnly || !x.w.kept))
-        if (!wt) break
-        tried.add(wt)
-        if (wt.w.kept && listing) {
-          const rec = listing.sessions.find((s) => s.session === wt.w.sid)
-          if (!rec || !attachable(rec)) {
-            // Not listed settles a wait only when the look began after the wait did and after its session was launched or last attached.
-            if (startedAt >= Math.max(wt.since, wt.w.launchedAt())) rejectWait(e, wt, wt.w.gone())
-            else lookAgain = true
-            continue
-          }
+    for (;;) {
+      if (stopped) return 'aborted'
+      const wt = ordered(e).find((x) => !tried.has(x) && (!notKeptOnly || !x.w.kept))
+      if (!wt) break
+      tried.add(wt)
+      if (wt.w.kept && listing) {
+        const rec = listing.sessions.find((s) => s.session === wt.w.sid)
+        if (!rec || !attachable(rec)) {
+          // Not listed settles a wait only when the look began after the wait did and after its session was launched or last attached.
+          if (startedAt >= Math.max(wt.since, wt.w.launchedAt())) rejectWait(e, wt, wt.w.gone())
+          else lookAgain = true
+          continue
         }
-        const r = await attemptFor(e, wt, gen)
-        if (r === 'stop') return e.gen === gen && !stopped ? 'failed' : 'aborted'
       }
-    } finally {
-      // Only the round of this generation clears the flag: a newer wait of the entry may have a round of its own by now.
-      if (e.gen === gen) e.settling = false
+      const r = await attemptFor(e, wt)
+      if (r === 'stop') return stopped ? 'aborted' : 'failed'
     }
-    if (lookAgain && e.waiters.size > 0 && e.gen === gen) {
+    if (lookAgain && e.waiters.size > 0) {
       // The owner looks again at once; one that is needed again and again waits REACH_EXTRA_GAP_MS between, so no reading of the
       // clock can make it a loop.
       e.repeats += 1
       owe(e, e.repeats === 1 ? now() : now() + REACH_EXTRA_GAP_MS)
-    } else if (e.gen === gen) e.repeats = 0
+    } else e.repeats = 0
     return 'ok'
   }
 
@@ -782,14 +797,14 @@ export function createReach(deps: ReachDeps): Reach {
    * answer, or the entry's waits are all over). 'left': the wait was left while its attempt was open, and the entry has other
    * waits: what the attempt answered settles nobody, and the others are owed a look.
    */
-  async function attemptFor(e: Entry, wt: Waiter<unknown>, gen: number): Promise<'ok' | 'gone' | 'own' | 'left' | 'stop'> {
+  async function attemptFor(e: Entry, wt: Waiter<unknown>): Promise<'ok' | 'gone' | 'own' | 'left' | 'stop'> {
     let c: unknown
     const began = now()
     try {
       c = await wt.w.attempt()
     } catch (err) {
       // A late failure of a wait that was left, or of a machine forgotten, settles nobody.
-      if (wt.settled || e.gen !== gen || stopped) return wt.settled && e.gen === gen && !stopped ? 'left' : 'stop'
+      if (wt.settled || stopped) return wt.settled && !stopped ? 'left' : 'stop'
       wt.lastError = err
       const f = wt.w.classify(err)
       e.lastTryEnd = now()
@@ -815,9 +830,9 @@ export function createReach(deps: ReachDeps): Reach {
           return 'own'
       }
     }
-    if (wt.settled || e.gen !== gen || stopped) {
+    if (wt.settled || stopped) {
       try { wt.w.discard?.(c as never) } catch { /* closed */ }
-      return wt.settled && e.gen === gen && !stopped ? 'left' : 'stop'
+      return wt.settled && !stopped ? 'left' : 'stop'
     }
     e.helperRun = 0
     noteLinkUp(e, now())
@@ -828,23 +843,14 @@ export function createReach(deps: ReachDeps): Reach {
 
   /** The first dropped tab's own attempt is the machine's first try; the tabs that drop meanwhile wait for its result. */
   function firstTry(e: Entry, wt: Waiter<unknown>): void {
-    const gen = e.gen
-    e.firstTry = true
-    void (async () => {
-      try {
-        const r = await attemptFor(e, wt, gen)
-        if (e.gen !== gen || stopped) return
-        // The machine was lost (the entry is out and the waiters counted it a try), a final answer, or the tab left: nothing more to do here.
-        if (r === 'stop') return
-        // The machine answered: the tabs that waited for this result attach in their turn. After a refusal or a failure that says nothing
-        // of the machine, or when the tab left while its attach was open (so there is no result), they are owed a look.
-        if (r === 'gone' || r === 'own' || r === 'left') { if (e.waiters.size > 0) owe(e, now()) } else await settleRound(e, null, now(), gen)
-        if (e.mode === 'up' && e.waiters.size === 0) rearm()
-      } finally {
-        if (e.gen === gen) e.firstTry = false
-        rearm()
-      }
-    })()
+    void attachRun(e, async () => {
+      const r = await attemptFor(e, wt)
+      // The machine was lost (the waiters counted it a try), a final answer, or the app is quitting: nothing more to do here.
+      if (r === 'stop') return
+      // The machine answered: the tabs that waited for this result attach in their turn. After a refusal or a failure that says nothing
+      // of the machine, or when the tab left while its attach was open (so there is no result), they are owed a look.
+      if (r === 'gone' || r === 'own' || r === 'left') { if (e.waiters.size > 0) owe(e, now()) } else await settleRound(e, null, now())
+    }).catch((err: unknown) => { log(`[remote-helper] ${deps.label(e.did)}: a first try failed inside the owner (${(err as Error).message})`) })
   }
 
   // ── the API ────────────────────────────────────────────────────────────────
@@ -878,7 +884,7 @@ export function createReach(deps: ReachDeps): Reach {
         rearm()
         return
       }
-      if (e.firstTry) return
+      if (e.attaching) return // the run in flight comes to this tab in its turn, or owes it a look as it ends
       firstTry(e, wt)
     })
   }
@@ -893,23 +899,21 @@ export function createReach(deps: ReachDeps): Reach {
     leftOver(e)
   }
 
-  /** With the last waiter gone the try in flight is aborted, the entry's news is let go of and the timer cleared. */
+  /** With the last waiter gone the look in flight is aborted (unless an asker shares it), the entry's news is let go of and the timer cleared. */
   function leftOver(e: Entry): void {
     if (e.waiters.size > 0) return
-    e.gen += 1
     if (e.flight && e.flight.askers === 0) { e.flight.dead = true; e.flight.ac.abort(); e.flight = null }
     if (e.mode === 'out') log(`[remote-helper] ${deps.label(e.did)}: nothing waits for it any more; its tries stopped`)
     if (e.mode === 'out') { e.mode = 'up'; e.how = null; e.loggedHow = null; e.nextAt = null; e.extraAt = null; e.lastUpAt = null }
-    e.firstTry = false
-    e.settling = false
     rearm()
   }
 
   function forgetEntry(e: Entry, why: Error): void {
     for (const wt of [...e.waiters.values()]) rejectWait(e, wt, why)
-    e.gen += 1
     if (e.flight) { e.flight.dead = true; e.flight.ac.abort(); e.flight = null }
-    entries.delete(e.did)
+    // An attach is still open: the entry stays, as a machine nothing is known of, until it ends, so no second attach opens beside it.
+    if (e.attaching && !stopped) Object.assign(e, { mode: 'up', how: null, nextAt: null, extraAt: null, answer: null, lastUpAt: null, helperRun: 0, repeats: 0 })
+    else entries.delete(e.did)
     rearm()
   }
 
@@ -951,7 +955,7 @@ export function createReach(deps: ReachDeps): Reach {
     const e = entries.get(did)
     if (!e) return
     noteLinkUp(e, now())
-    if (e.mode === 'out' && e.waiters.size > 0 && !e.settling && !e.firstTry) { requestExtra(e); rearm() }
+    if (e.mode === 'out' && e.waiters.size > 0 && !e.attaching) { requestExtra(e); rearm() }
   }
 
   function checked(did: string): void {
