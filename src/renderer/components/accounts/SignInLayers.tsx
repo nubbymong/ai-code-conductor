@@ -30,6 +30,7 @@ import { DIALOG_INPUT_STYLE } from '../ui/Dialog'
 import { noBreakHyphens } from '../settings/accounts/accounts-ui'
 import { FormRow, MUTED, TextButton } from './usage-parts'
 import { LineButton, titleWhenCut } from '../rows/RowParts'
+import { WaitEdge } from '../ui/Waiting'
 import { claudeWebState, codexWebState, endDate, shortDate, signInDateLine, type CellText, type CellTone, type LedgerItem } from './ledger'
 import type { AccountKey, AccountsPageActions, AccountsPageData, ActionResult } from './model'
 import {
@@ -247,7 +248,7 @@ function RegistryCliLayer({ item, data, actions, providerName, blocked, busy, on
     <>
       <FormRow label={providerName} testId="accounts-layer-cli">
         {method && <span className="whitespace-nowrap">{method}</span>}
-        {a.signingIn && <span className="whitespace-nowrap" style={{ color: MUTED }} data-testid="accounts-signing-in">Signing in now</span>}
+        {a.signingIn && <span className="relative whitespace-nowrap" style={{ color: MUTED }} data-testid="accounts-signing-in"><WaitEdge word="Signing in now" appearAfterMs={0} /></span>}
         {!blocked && canOfferSignInAgain(a) && <LineButton onClick={() => onSignInAgain(key)} disabled={busy} testId="accounts-sign-in-again">Sign in again</LineButton>}
         {provider && canOfferCheckSignIn(a, provider) && <TextButton onClick={() => run(() => actions.checkSignIn(key))} disabled={busy} testId="accounts-check-sign-in">Check sign-in</TextButton>}
         {held && manageable && <LineButton onClick={() => run(() => actions.reconcileSignIn(key))} disabled={busy} title={KEEP_ACCOUNT_TITLE} testId="accounts-reconcile">{KEEP_ACCOUNT}</LineButton>}

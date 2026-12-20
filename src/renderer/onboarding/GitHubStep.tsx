@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useGitHubStore } from '../stores/githubStore'
 import OAuthDeviceFlow from '../components/github/config/OAuthDeviceFlow'
+import { WaitEdge } from '../components/ui/Waiting'
 import type { GitHubSettingsPatch } from '../../shared/github-types'
 
 declare const __APP_VERSION__: string
@@ -358,8 +359,9 @@ export function GitHubStep({ onNext, onBack }: { onNext: () => void; onBack: () 
                 {method === 'gh' && (
                   <div className="gh-act">
                     {ghUsers.map((u) => (
-                      <button className="run" key={u} onClick={() => void adoptGh(u)} disabled={busy} type="button">
+                      <button className="run relative overflow-hidden" key={u} onClick={() => void adoptGh(u)} disabled={busy} type="button">
                         {busy ? 'Connecting…' : `Use ${u} →`}
+                        {busy && <WaitEdge word="Connecting" lineOnly appearAfterMs={0} />}
                       </button>
                     ))}
                   </div>
@@ -388,8 +390,9 @@ export function GitHubStep({ onNext, onBack }: { onNext: () => void; onBack: () 
                         <code key={s}>{s}</code>
                       ))}
                     </div>
-                    <button className="run" onClick={() => void startOAuth()} disabled={busy} type="button">
+                    <button className="run relative overflow-hidden" onClick={() => void startOAuth()} disabled={busy} type="button">
                       {busy ? 'Starting…' : 'Sign in with GitHub →'}
+                      {busy && <WaitEdge word="Starting" lineOnly appearAfterMs={0} />}
                     </button>
                   </div>
                 )}
@@ -418,8 +421,9 @@ export function GitHubStep({ onNext, onBack }: { onNext: () => void; onBack: () 
                       value={patToken}
                       onChange={(e) => setPatToken(e.target.value)}
                     />
-                    <button className="run" onClick={() => void submitPat()} disabled={busy || !patToken} type="button">
+                    <button className="run relative overflow-hidden" onClick={() => void submitPat()} disabled={busy || !patToken} type="button">
                       {busy ? 'Verifying…' : 'Verify & save →'}
+                      {busy && <WaitEdge word="Verifying" lineOnly appearAfterMs={0} />}
                     </button>
                   </div>
                 )}

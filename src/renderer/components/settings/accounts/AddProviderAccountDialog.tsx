@@ -39,6 +39,7 @@ import {
   DIALOG_INPUT_CLASS, DIALOG_INPUT_STYLE, DIALOG_LABEL_CLASS, DIALOG_LABEL_STYLE, DIALOG_HINT_CLASS, DIALOG_HINT_STYLE,
 } from '../../ui/Dialog'
 import { Pill, AccountsModal } from './accounts-ui'
+import { WaitColumn } from '../../ui/Waiting'
 import { usePageCloseEffect, usePageKeep } from '../../../stores/paneOcclusionStore'
 import { NORMAL_WINDOW_WORD } from '../../accounts/words'
 
@@ -291,7 +292,7 @@ function SignInProgress({ prefix, lines, method, providerName, phase, accountOf 
   const open = (): void => { if (url && opens) openSignInAddress(accountOf?.() ?? null, url, setNote) }
   return (
     <div className="space-y-3" data-testid={`${prefix}-step-signing-in`}>
-      <div className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }} data-testid={`${prefix}-status`}>{phase ? signInPhaseText(phase) : 'Waiting for the sign-in to finish...'}</div>
+      <WaitColumn word={phase ? signInPhaseText(phase) : 'Waiting for the sign-in to finish'} appearAfterMs={0} testId={`${prefix}-status`} />
       {(url || code) && (
         <div className="rounded-[9px] border px-3 py-2.5 space-y-1.5" style={{ borderColor: 'var(--border-strong)', background: 'var(--surface-base)' }} data-testid={`${prefix}-prompt`}>
           {url && (
@@ -323,13 +324,20 @@ function SignInProgress({ prefix, lines, method, providerName, phase, accountOf 
           )}
         </div>
       )}
-      <pre
-        className="max-h-40 overflow-auto rounded-[8px] border px-2.5 py-2 text-[11px] leading-snug whitespace-pre-wrap break-words font-mono"
-        style={{ borderColor: 'var(--border-subtle)', background: 'var(--surface-sunken)', color: 'var(--text-secondary)' }}
-        data-testid={`${prefix}-log`}
-      >
-        {lines.length ? lines.join('\n') : `Starting ${providerName}...`}
-      </pre>
+      {lines.length ? (
+        <pre
+          className="max-h-40 overflow-auto rounded-[8px] border px-2.5 py-2 text-[11px] leading-snug whitespace-pre-wrap break-words font-mono"
+          style={{ borderColor: 'var(--border-subtle)', background: 'var(--surface-sunken)', color: 'var(--text-secondary)' }}
+          data-testid={`${prefix}-log`}
+        >
+          {lines.join('\n')}
+        </pre>
+      ) : (
+        // Nothing printed yet: the program is starting, and the part says so where its output will be.
+        <div className="rounded-[8px] border px-2.5 py-2" style={{ borderColor: 'var(--border-subtle)', background: 'var(--surface-sunken)' }} data-testid={`${prefix}-log`}>
+          <WaitColumn word={`Starting ${providerName}`} appearAfterMs={0} />
+        </div>
+      )}
     </div>
   )
 }
@@ -543,7 +551,7 @@ export function AddProviderAccountDialog({ provider, resume, initialMethod, over
       <DialogHeader title={`Add ${provider.displayName} account`} titleId="add-account-title" onClose={() => { void runner.exit() }} closeTestId="add-account-close" />
       <DialogBody>
         {runner.leaving ? (
-          <div className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>Stopping...</div>
+          <WaitColumn word="Stopping" appearAfterMs={0} testId="sign-in-stopping" />
         ) : (
           <>
             {step === 'method' && (
@@ -793,7 +801,7 @@ export function SignInAgainDialog({ provider, account, name, nameInSentence, onC
       <DialogHeader title={`Sign in to ${nameInSentence} again`} titleId="sign-in-again-title" onClose={() => { void runner.exit() }} closeTestId="sign-in-again-close" />
       <DialogBody>
         {runner.leaving ? (
-          <div className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }}>Stopping...</div>
+          <WaitColumn word="Stopping" appearAfterMs={0} testId="sign-in-stopping" />
         ) : (
           <>
             {step === 'method' && (

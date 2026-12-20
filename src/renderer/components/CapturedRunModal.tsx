@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import type { CapturedRunExit } from '../../shared/gui-exe'
 import { scrim } from './ui/Dialog'
+import { WaitColumn, WaitEdge } from './ui/Waiting'
 
 export interface CapturedRunModalProps {
   /** Null when the run was refused; the panel then explains the fallback. */
@@ -104,7 +105,7 @@ export default function CapturedRunModal({ runId, label, command, exePath, start
 
   const status = (() => {
     if (refused) return 'Could not capture this one.'
-    if (running) return 'Running…'
+    if (running) return null
     if (exit?.error) return exit.error
     if (exit?.signal) return `Stopped (${exit.signal})`
     // The issue's own worked example exits 0xFFFFFFFE on an argument error,
@@ -159,7 +160,7 @@ export default function CapturedRunModal({ runId, label, command, exePath, start
             style={{ background: 'var(--surface-sunken)', minHeight: '12rem' }}
           >
             {chunks.length === 0 && running && (
-              <span style={{ color: 'var(--text-muted)' }}>Waiting for output…</span>
+              <WaitColumn word="Waiting for output" appearAfterMs={0} testId="captured-run-wait" />
             )}
             {chunks.length === 0 && !running && (
               <span style={{ color: 'var(--text-muted)' }}>That program printed nothing.</span>
@@ -172,13 +173,14 @@ export default function CapturedRunModal({ runId, label, command, exePath, start
           </div>
         )}
 
-        <div className="p-4 border-t border-[var(--border-subtle)] flex items-center gap-3">
+        <div className="relative overflow-hidden rounded-b-lg p-4 border-t border-[var(--border-subtle)] flex items-center gap-3">
           <span
             className="text-xs flex-1"
             data-ux-id="captured-run-status"
             style={{ color: running ? 'var(--text-secondary)' : 'var(--text-muted)' }}
           >
-            {status}
+            {/* A program that runs: its word and the line along the dialog's lower edge, there at once (the press asked for it). */}
+            {status ?? <WaitEdge word="Running" appearAfterMs={0} testId="captured-run-running" />}
             {exit?.truncated ? ' — output was truncated' : ''}
           </span>
           {running && (

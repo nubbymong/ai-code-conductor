@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, DialogButton } from './ui/Dialog'
+import { WaitEdge } from './ui/Waiting'
 
 /**
  * LogsWipeModal — first-run BLOCKING confirm for the Logs v2 reset.
@@ -81,8 +82,9 @@ export default function LogsWipeModal({ totalBytes, onComplete }: Props) {
           </p>
         </DialogBody>
         <DialogFooter>
-          <DialogButton size="md" variant="primary" onClick={proceed} disabled={busy}>
+          <DialogButton size="md" variant="primary" onClick={proceed} disabled={busy} className="relative overflow-hidden">
             {busy ? 'Deleting…' : 'Delete old transcripts'}
+            {busy && <WaitEdge word="Deleting" lineOnly appearAfterMs={0} testId="logs-wipe-wait" />}
           </DialogButton>
         </DialogFooter>
       </DialogPanel>

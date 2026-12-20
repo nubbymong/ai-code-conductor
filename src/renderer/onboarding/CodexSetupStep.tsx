@@ -10,6 +10,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { InstallRecipeList, afterInstallMessage, type RunnableRecipe } from './InstallRecipeList'
 import { PathHintNotice, pathHintIsNote } from './PathHintNotice'
 import { openInstallTab, installTabRunning, useInstallTabRunning, type InstallTab } from '../utils/installTab'
+import { WaitColumn, WaitEdge } from '../components/ui/Waiting'
 
 const CHECK = String.fromCodePoint(0x2713)
 
@@ -233,7 +234,7 @@ export function CodexSetupStep({ onNext, onBack, stepAside, returns }: {
     // show for a moment before the notice that Codex is installed takes
     // their place.
     view = 'checking'
-    body = <CheckRow tone="pending" testId="codex-setup-checking">Checking for the Codex CLI...</CheckRow>
+    body = <div data-testid="codex-setup-checking"><WaitColumn word="Checking for the Codex CLI" appearAfterMs={0} /></div>
   } else if (install.kind === 'missing' || install.kind === 'update') {
     // Still not found after a command this page ran ended, or after the
     // user's own Check again: what to do, once that check has answered. (A
@@ -370,8 +371,9 @@ export function CodexSetupStep({ onNext, onBack, stepAside, returns }: {
         {onBack && <button className="back" onClick={onBack} type="button" data-testid="codex-setup-back">← Back</button>}
         <span className="cx-foot-actions">
           {needsCli && (
-            <button className="back" type="button" onClick={() => { setUserChecked(true); void checkAgain() }} disabled={checking} data-autofocus="" data-testid="codex-setup-check-again">
+            <button className="back relative overflow-hidden" type="button" onClick={() => { setUserChecked(true); void checkAgain() }} disabled={checking} data-autofocus="" data-testid="codex-setup-check-again">
               {checking ? 'Checking...' : 'Check again'}
+              {checking && <WaitEdge word="Checking" lineOnly appearAfterMs={0} />}
             </button>
           )}
           {done ? (

@@ -26,7 +26,7 @@ import { installTerminalOptions } from '../utils/commandTerminal'
 import { generateId } from '../utils/id'
 import { WindowDragStrip, WINDOW_DRAG_STRIP_CLEARANCE } from './WindowControls'
 import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
-import { WaitCover } from './ui/Waiting'
+import { WaitColumn, WaitCover } from './ui/Waiting'
 
 interface Props {
   /** `{ codexOnly: true }` when the user continued without Claude Code
@@ -636,9 +636,7 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
               data-testid="setup-cli-install-terminal"
             />
             {install.checking && (
-              <p className="text-xs" style={{ color: 'var(--text-muted)' }} data-testid="setup-cli-install-checking">
-                Checking for Claude Code…
-              </p>
+              <WaitColumn word="Checking for Claude Code" appearAfterMs={0} testId="setup-cli-install-checking" />
             )}
             {!install.ended && !install.checking && foundRunning && (
               <DialogCallout tone="success" role="status" testId="setup-cli-install-found">
@@ -860,8 +858,8 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
               style={{ height: '400px', backgroundColor: 'var(--surface-stage)', borderColor: 'var(--border-subtle)' }}
             >
               {!cliProbe && (
-                <div className="absolute inset-0 flex items-center justify-center text-xs" style={{ color: 'var(--text-muted)' }} data-testid="setup-cli-checking">
-                  Checking for the Claude Code CLI…
+                <div className="absolute inset-0 flex items-center justify-center px-8">
+                  <div className="w-[300px] max-w-full"><WaitColumn word="Checking for the Claude Code CLI" appearAfterMs={0} testId="setup-cli-checking" /></div>
                 </div>
               )}
             </div>

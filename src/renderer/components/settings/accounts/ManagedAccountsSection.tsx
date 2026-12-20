@@ -17,6 +17,7 @@ import { ProviderMark } from '../../sidebar/Badges'
 import { Section } from '../../SettingsPage'
 import { MutedLine, ErrorLine, RowButton, noBreakHyphens } from './accounts-ui'
 import { AddProviderAccountDialog } from './AddProviderAccountDialog'
+import { WaitEdge } from '../../ui/Waiting'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 /** "12 Sep": the day it was archived, in local time. */
@@ -97,7 +98,7 @@ function PendingSetupRow({ setup, manageable, onResume, replacesName }: { setup:
         <div className="flex-1 min-w-0">
           <div className="text-[12.5px]" style={{ color: 'var(--text-primary)' }}>{again ? `Sign in again${replacesName ? ` for ${replacesName}` : ''}, not finished` : `${methodWord(setup.method)}, not finished`}</div>
           <MutedLine>
-            {setup.signingIn ? 'Signing in now'
+            {setup.signingIn ? <span className="relative"><WaitEdge word="Signing in now" appearAfterMs={0} /></span>
               : discardRunning ? 'Discarding now'
               : discarding ? 'Discarding did not finish; Discard finishes it'
               : again ? 'Discard it, then sign in again'

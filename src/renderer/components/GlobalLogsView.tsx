@@ -17,7 +17,7 @@ import PageFrame from './PageFrame'
 import { ConversationList, focusListItem, type ListState } from './logs/ConversationList'
 import OpenConversation, { type JumpRequest } from './logs/OpenConversation'
 import LogState from './logs/LogState'
-import { WaitColumn } from './ui/Waiting'
+import { WaitColumn, WaitEdge } from './ui/Waiting'
 import { CLOCK_TICK_MS, countOf, LIST_REFRESH_MS, SEARCH_LIMIT } from './logs/list-words'
 import { exportNames, runExport, useFlash } from './logs/useConversationActions'
 import { FlashWord } from './logs/FlashWord'
@@ -354,7 +354,9 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   const pending = openId === null && (list.kind === 'loading' || (list.kind === 'ready' && (list.building || list.groups.length > 0)))
 
   const head = (
-    <div className="lg-acts">
+    <div className="lg-acts relative">
+      {/* The page's Export all, under way: the line along the lower edge of this row, there at once (the press asked for it). */}
+      {exporting && <WaitEdge word="Exporting" showWord={false} appearAfterMs={0} testId="logs-export-wait" />}
       <div className="lg-find" onClick={() => searchRef.current?.focus()}>
         <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden="true" focusable="false"><circle cx="6" cy="6" r="4.2" /><path d="M9.2 9.2L12.5 12.5" /></svg>
         <input

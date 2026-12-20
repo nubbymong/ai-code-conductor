@@ -4,6 +4,7 @@ import { generateId } from '../utils/id'
 import { COMMAND_SWATCHES, swatchesFor } from '../lib/command-swatches'
 import { ConfirmCard } from './command-bar/menus'
 import { ON_BRAND } from './ui/Dialog'
+import { WaitColumn } from './ui/Waiting'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 
 export interface NoteEntry {
@@ -147,7 +148,7 @@ export default function NoteDialog({ note, configId, configName, onSave, onCance
                 Content <span className="ml-1.5 font-normal" style={{ color: 'var(--text-muted)' }}>encrypted at rest</span>
               </label>
               {loading ? (
-                <div className="h-[160px] rounded-lg border grid place-items-center text-xs" style={{ ...INPUT_STYLE, color: 'var(--text-muted)' }} data-testid="note-decrypting">Decrypting…</div>
+                <div className="h-[160px] rounded-lg border grid place-items-center text-xs" style={{ ...INPUT_STYLE, color: 'var(--text-muted)' }} data-testid="note-decrypting"><div className="w-[240px] max-w-full"><WaitColumn word="Decrypting" /></div></div>
               ) : loadFailed ? (
                 <div className="h-[160px] rounded-lg border grid place-items-center text-xs px-4 text-center leading-relaxed" style={{ ...INPUT_STYLE, color: 'var(--status-danger)' }} role="alert" data-testid="note-decrypt-failed">
                   This note could not be decrypted -- the OS keychain is unavailable or the note file is damaged. Saving is disabled so the stored content is not overwritten; delete the note if it is beyond recovery.

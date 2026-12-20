@@ -71,6 +71,9 @@ export interface WaitProps {
 export interface WaitEdgeProps extends WaitProps {
   /** The row has its own word on screen: keep this one for a reader only. */
   showWord?: boolean
+  /** The row says what it does in its own words, for the eye and for a reader (a button that
+   *  changes to its busy word): draw the line alone, and no word at all. */
+  lineOnly?: boolean
 }
 
 export interface WaitCoverProps extends WaitProps {
@@ -312,8 +315,8 @@ export function WaitEdge(props: WaitEdgeProps): ReactNode {
     <span {...rootProps(s, props, 'edge')}>
       {s.shown && (
         <>
-          <output className={props.showWord === false ? 'sr-only' : 'wt-w wt-w--quiet'}>{s.word}</output>
-          {s.secondsOn && props.showWord !== false && <Seconds key={s.clock.epoch} since={s.clock.since} over={s.clock.over} />}
+          {props.lineOnly !== true && <output className={props.showWord === false ? 'sr-only' : 'wt-w wt-w--quiet'}>{s.word}</output>}
+          {s.secondsOn && props.showWord !== false && props.lineOnly !== true && <Seconds key={s.clock.epoch} since={s.clock.since} over={s.clock.over} />}
           <Line edge f={s.f} />
         </>
       )}

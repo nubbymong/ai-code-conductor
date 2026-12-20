@@ -67,6 +67,7 @@ import {
   type CanvasXrayMode,
 } from '../canvas/xray-mode'
 import { draftAnnotationsOf, openReviewsOf, openSubmittedNotesOf, useCanvasReviewStore } from '../stores/canvasReviewStore'
+import { WaitColumn } from './ui/Waiting'
 
 /** How long a frame may sit silent before the pane stops claiming it is
  *  loading. A 404, a CSP-blocked bridge script and a crashed page otherwise
@@ -490,11 +491,13 @@ export default function AgentCanvasPane({ sessionId, isActive = false }: Props) 
           />
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center" data-testid="canvas-readonly-unavailable">
-            <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-              {readonlyFailed
-                ? 'That canvas is not readable from this session — it may have been deleted, or it belongs to another project.'
-                : 'Opening…'}
-            </p>
+            {readonlyFailed ? (
+              <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+                That canvas is not readable from this session — it may have been deleted, or it belongs to another project.
+              </p>
+            ) : (
+              <div className="w-[240px] max-w-full"><WaitColumn word="Opening" testId="canvas-readonly-wait" /></div>
+            )}
             <button
               onClick={leaveReadonly}
               className="text-[11.5px] rounded px-2 py-0.5 border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-ring"
@@ -3104,9 +3107,7 @@ function CanvasSurface({
             aria-live="polite"
           >
             {!bridgeReady && !loadTimedOut && (
-              <span className="px-2 py-0.5 text-[11px] rounded bg-[var(--surface-panel)] text-[var(--text-secondary)] border border-[var(--border-subtle)]">
-                Loading content…
-              </span>
+              <WaitColumn word="Loading content" className="w-[200px] overflow-hidden rounded-md bg-[var(--surface-panel)] shadow-lg" testId="canvas-load-wait" />
             )}
             {!bridgeReady && loadTimedOut && (
               <div className="pointer-events-auto flex items-center gap-2 max-w-full px-2.5 py-1.5 rounded-md bg-[var(--surface-overlay)] border border-[var(--border-strong)] shadow-lg">

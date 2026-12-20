@@ -91,6 +91,14 @@ describe('the three forms', () => {
     expect(word()).toBe('Restarting')
   })
 
+  it('an edge on a button that changes to its own busy word draws the line alone: no second word, no seconds', () => {
+    show(<WaitEdge word="Deleting" lineOnly appearAfterMs={0} testId="x-line" />)
+    expect(q('[data-testid="x-line"]')!.getAttribute('data-wait-form')).toBe('edge')
+    expect(q('.wt-line.wt-edge')).not.toBeNull()
+    expect(q('output')).toBeNull()
+    expect(q('.wt-light')).not.toBeNull()
+  })
+
   it('a cover: the mark, a 230 px line, the word, the step line; it is there at once', () => {
     show(<WaitCover word="Updating" version="2.1.3-beta.42" step="Downloading" done={76} total={152} unit="MB" testId="x-cover" />)
     const el = q('[data-testid="x-cover"]')!

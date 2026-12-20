@@ -35,6 +35,7 @@ import {
   DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, DialogButton, useDialogEscape,
 } from './ui/Dialog'
 import { SwitchAccountDialogHost } from './switch-account/SwitchAccountDialog'
+import { WaitEdge } from './ui/Waiting'
 
 /** Round 4 (R4-5): the one naming the cards' Adopt hover text uses too.
  *  Final review round 3 (F3-1): as a sentence names it mid-way
@@ -125,7 +126,7 @@ function AdoptDialog({ ask }: { ask: HostAdoptAsk }) {
         <DialogBody><p className="text-[12.5px] leading-snug" style={{ color: 'var(--text-primary)' }}>{adoptConfirmText(ask.machineName, ask.profileIds.map(nameOf))}</p></DialogBody>
         <DialogFooter>
           <DialogButton variant="secondary" onClick={cancel} disabled={busy} testId="host-adopt-cancel" autoFocus>Cancel</DialogButton>
-          <DialogButton variant="primary" onClick={() => { void run() }} disabled={busy} testId="host-adopt-run">{busy ? 'Adopting...' : 'Adopt'}</DialogButton>
+          <DialogButton variant="primary" onClick={() => { void run() }} disabled={busy} className="relative overflow-hidden" testId="host-adopt-run">{busy ? 'Adopting...' : 'Adopt'}{busy && <WaitEdge word="Adopting" lineOnly appearAfterMs={0} />}</DialogButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>

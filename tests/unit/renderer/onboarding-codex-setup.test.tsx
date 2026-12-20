@@ -478,7 +478,7 @@ describe('Codex CLI not found', () => {
     let answer: (v: unknown) => void = () => {}
     pa.discover.mockImplementation(() => new Promise((r) => { answer = r }))
     await render(snap({ discoveryState: 'missing', version: undefined }))
-    expect(byTest('codex-setup-checking')!.textContent).toContain('Checking for the Codex CLI...')
+    expect(byTest('codex-setup-checking')!.textContent).toContain('Checking for the Codex CLI')
     expect(byTest('codex-setup-check'), 'no not-found row').toBeNull()
     expect(byTest('codex-recipes-install'), 'no install commands').toBeNull()
     expect(document.querySelector('[data-testid^="codex-recipe-run-"]')).toBeNull()

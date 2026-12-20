@@ -625,7 +625,7 @@ describe('Sign in again', () => {
     render(snapshot({ accounts: [work] }))
     await openFor('acc-work')
     await click('sign-in-again-continue')
-    expect(q('sign-in-again-status')?.textContent).toBe('Waiting for the sign-in to finish...')
+    expect(q('sign-in-again-status')?.textContent).toBe('Waiting for the sign-in to finish')
     const log = q('sign-in-again-log')?.textContent
     // The step main names, in the same status line; no output line of its own.
     act(() => { signInOutput?.({ accountId: 'acc-work', text: '', phase: 'carrying-history' }) })
