@@ -504,9 +504,11 @@
     829
    ],
    "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/claude/spawn.ts, src/main/pty-manager.ts. On a machine: src/main/remote-helper/session.ts and src/main/providers/claude/remote-launch.ts set neither. Closed by PARI42 PR 6: Send the id; the worktree only once there is one on the machine.",
+   "why": "Here: src/main/providers/claude/spawn.ts, src/main/pty-manager.ts. On a machine: src/main/remote-helper/session.ts and src/main/providers/claude/remote-launch.ts set neither. Closed by PARI42 PR 6: Send the id; the worktree only once there is one on the machine. The worktree variable is set by pty-manager.ts on the finish of every local interactive start, so scan B finds it for the second assistant’s start as well as for Claude Code’s; the id variable is Claude Code’s here, and the second assistant’s own is listed under D84.",
    "scans": [
-    "B:claude:env:CLAUDE_MULTI_SESSION_ID"
+    "B:claude:env:CCC_SESSION_WORKTREE",
+    "B:claude:env:CLAUDE_MULTI_SESSION_ID",
+    "B:codex:env:CCC_SESSION_WORKTREE"
    ]
   },
   {
@@ -813,10 +815,11 @@
    "what": "Ask Conductor and its app state tool",
    "state": "different",
    "natural": true,
-   "why": "Natural, by reason: It reads this app. Here: On this computer. On a machine: Not served: src/main/remote-helper/remote-tools.ts. Ask Conductor on the second assistant also sets its project-file limits and its git ceiling in its own start (src/main/providers/codex/spawn.ts), and a remote session is never an Ask session.",
+   "why": "Natural, by reason: It reads this app. Here: On this computer. On a machine: Not served: src/main/remote-helper/remote-tools.ts. Ask Conductor on the second assistant also sets its project-file limits and its git ceiling in its own start (src/main/providers/codex/spawn.ts), and a remote session is never an Ask session. Claude Code’s Ask session gets its git ceiling from pty-manager.ts at the finish of the local start.",
    "scans": [
     "B:claude:allow:mcp__conductor__app_state",
     "B:claude:env:CCC_ASK_PROMPT",
+    "B:claude:env:GIT_CEILING_DIRECTORIES",
     "B:codex:env:GIT_CEILING_DIRECTORIES",
     "B:codex:flag:-c project_doc_max_bytes",
     "B:codex:flag:-c project_root_markers",
@@ -856,8 +859,10 @@
    "what": "The session's environment",
    "state": "different",
    "natural": true,
-   "why": "Natural, by reason: It runs there. Here: This computer's. On a machine: The machine's: src/main/remote-helper/session.ts. Scan B finds these for the second assistant’s start (src/main/providers/codex/spawn.ts against src/main/providers/codex/remote-launch.ts), each a variable of one side’s own machinery: here the resume list’s program of this computer (CCC_CODEX_EXECUTABLE, CCC_CODEX_PICK_FILE, CCC_CODEX_PICK_DIR_ID, CCC_CODEX_OPEN_ELSEWHERE, CCC_CONFIG_DIR), the hook forwarder’s file and the session id it names the session by (CCC_CODEX_HOOK_FILE, CLAUDE_MULTI_SESSION_ID), the token of this computer’s tool server (CONDUCTOR_MCP_TOKEN) and, on Windows, the setting that has cmd.exe look programs up on PATH only (NoDefaultCurrentDirectoryInExePath); on a machine the helper’s hook mode names the session and its store (AICC_HELPER_SESSION, AICC_HELPER_STORE, AICC_HELPER_STATUS_FROM) and the tools go through its relay with no token.",
+   "why": "Natural, by reason: It runs there. Here: This computer's. On a machine: The machine's: src/main/remote-helper/session.ts. Scan B finds these for the second assistant’s start (src/main/providers/codex/spawn.ts against src/main/providers/codex/remote-launch.ts), each a variable of one side’s own machinery: here the resume list’s program of this computer (CCC_CODEX_EXECUTABLE, CCC_CODEX_PICK_FILE, CCC_CODEX_PICK_DIR_ID, CCC_CODEX_OPEN_ELSEWHERE, CCC_CONFIG_DIR), the hook forwarder’s file and the session id it names the session by (CCC_CODEX_HOOK_FILE, CLAUDE_MULTI_SESSION_ID), the token of this computer’s tool server (CONDUCTOR_MCP_TOKEN) and, on Windows, the setting that has cmd.exe look programs up on PATH only (NoDefaultCurrentDirectoryInExePath); on a machine the helper’s hook mode names the session and its store (AICC_HELPER_SESSION, AICC_HELPER_STORE, AICC_HELPER_STATUS_FROM) and the tools go through its relay with no token. pty-manager.ts finishes every local start with two more of this computer’s own: the app’s config folder for the resume list (CCC_CONFIG_DIR) and the folders the project gate checked, which the resume list may relaunch in (CCC_GATED_DIRS); a machine has no such list.",
    "scans": [
+    "B:claude:env:CCC_CONFIG_DIR",
+    "B:claude:env:CCC_GATED_DIRS",
     "B:codex:env:AICC_HELPER_SESSION",
     "B:codex:env:AICC_HELPER_STATUS_FROM",
     "B:codex:env:AICC_HELPER_STORE",
@@ -867,6 +872,7 @@
     "B:codex:env:CCC_CODEX_PICK_DIR_ID",
     "B:codex:env:CCC_CODEX_PICK_FILE",
     "B:codex:env:CCC_CONFIG_DIR",
+    "B:codex:env:CCC_GATED_DIRS",
     "B:codex:env:CLAUDE_MULTI_SESSION_ID",
     "B:codex:env:CONDUCTOR_MCP_TOKEN",
     "B:codex:env:NoDefaultCurrentDirectoryInExePath"
