@@ -2635,7 +2635,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
   // What's New say so in the same words.
   it('the Feature Guide and What\'s New say that a close asks the sessions on this computer to exit, and disconnects an SSH session its host does not keep at once', () => {
     const sessions = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'sessions')!.body
-    const said = changelog[0].changes.find((c) => c.description.startsWith('Closing or updating the app now lists'))!.description
+    const said = changelog.find((e) => e.version === '2.1.3-beta.40')!.changes.find((c) => c.description.startsWith('Closing or updating the app now lists'))!.description
     const WORDS = 'Closing asks each session on this computer to exit and stops what still runs after 5 seconds; an SSH session its host does not keep is disconnected at once; an update ends the sessions it does not keep at once.'
     expect(sessions).toContain(WORDS)
     expect(said).toContain(WORDS)

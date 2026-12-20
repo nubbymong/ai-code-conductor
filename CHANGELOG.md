@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.41] - 2026-12-20
+
+### Warnings
+- The warnings of 2.1.3-beta.40 still apply.
+
+> Logs opens again for everyone whose Logs page stayed empty after the update to 2.1.3-beta.40. The app indexes your sessions again, and no longer keeps one processor core busy in the background.
+
+### Fixed
+- The Logs page could stay empty for good after the update to 2.1.3-beta.40, with a placeholder and no message. The one-time step that turns an older index into the list of conversations never ended on some sessions, so nothing more was indexed and one processor core stayed in use until you closed the app. The step now ends, in seconds on an index with a million messages, and starts by itself the first time this version runs: you have nothing to do, and your index is kept.
+
 ## [2.1.3-beta.40] - 2026-12-19
 
 ### Warnings
@@ -3074,6 +3084,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.41]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.41
 [2.1.3-beta.40]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.40
 [2.1.3-beta.39]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.39
 [2.1.3-beta.38]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.38
