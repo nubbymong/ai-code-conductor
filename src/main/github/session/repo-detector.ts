@@ -1,6 +1,6 @@
 import { parseRepoUrl } from '../security/repo-url-parser'
 import { withoutCurrentFolderLookup } from '../../windows-programs'
-import type { FileThreads } from '../../file-thread'
+import { textEnvironment, type FileThreads } from '../../file-thread'
 import { GIT_OUTPUT_MAX_BYTES, GIT_RUN_LIMIT_MS, gitNotAnswered, runGitOnFileThread, type GitRunAnswer } from '../../git-on-file-thread'
 import { forgetGitPath, keptGitPath, lookUpGit } from './git-found-once'
 import { GitNotAnswered } from './git-not-answered'
@@ -31,13 +31,6 @@ export const GIT_RUN_PREFIX: readonly string[] = ['--no-pager', '-c', 'core.fsmo
 
 /** What a run without git says (every caller reads an error as "no integration"). */
 const NO_GIT = 'git was not found in a folder PATH names'
-
-/** The environment as text: a variable with no value is not passed on, as in a child's environment. */
-function textEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(env)) if (typeof v === 'string') out[k] = v
-  return out
-}
 
 /** A run's answer as the callers have always had it: git's output, or an error they read as "git said no". */
 function outcomeOf(answer: GitRunAnswer): string {

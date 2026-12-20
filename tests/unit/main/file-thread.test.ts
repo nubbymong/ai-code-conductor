@@ -473,6 +473,19 @@ describe('the worker\'s run job: which programs it starts, and how (FRZ40 pull r
   })
 })
 
+describe('the environment a program-starting job carries (one helper for the run job and the git job)', () => {
+  it('keeps text values, and drops a variable with no value or with a NUL in its name or value (the worker would refuse the job)', () => {
+    expect(FT.textEnvironment({ A: '1', B: undefined, C: '', 'D\0': 'x', E: 'y\0z', F: 'ok' })).toEqual({ A: '1', C: '', F: 'ok' })
+    expect(FT.textEnvironment({})).toEqual({})
+  })
+
+  it('is a copy: changing what it returns changes nothing in the environment it was made from', () => {
+    const from: NodeJS.ProcessEnv = { A: '1' }
+    FT.textEnvironment(from).A = '2'
+    expect(from.A).toBe('1')
+  })
+})
+
 describe('the worker\'s git job: which program it starts, and how (GITS42 pull request 1; no process is made here)', () => {
   // git is started on this thread, so the start (which holds the thread that makes it for as long as Windows
   // takes: 14.1 and 22.5 s in one start each on beta.41) is never made on the main thread (#826). The job

@@ -7,7 +7,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { parseWorktreePaths } from './spawn-claude-command'
 import { findOnWindowsPathAsync } from './windows-programs'
-import type { FileThreads } from './file-thread'
+import { textEnvironment, type FileThreads } from './file-thread'
 import { runGitOnFileThread } from './git-on-file-thread'
 
 /** The picker's own limit on its worktree list: for the WHOLE wait, queue behind other gits included, because a
@@ -69,7 +69,7 @@ export function pickerCandidateDirs(cwd: string, env: NodeJS.ProcessEnv = proces
         timeoutMs: PICKER_LIST_WAIT_MS,
         maxBytes: PICKER_LIST_MAX_BYTES,
         within: PICKER_LIST_WAIT_MS,
-        env: textOnly(pickerGitEnv(env, platform)),
+        env: textEnvironment(pickerGitEnv(env, platform)),
         ...(threads ? { threads } : {}),
       })
       // An exit that is not 0, no output, and a run that did not end on its own (a thread that did not
@@ -80,13 +80,6 @@ export function pickerCandidateDirs(cwd: string, env: NodeJS.ProcessEnv = proces
       return []
     }
   }, () => [])
-}
-
-/** The environment as text: a variable with no value is not passed on, as in a child's environment. */
-function textOnly(env: NodeJS.ProcessEnv): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(env)) if (typeof v === 'string') out[k] = v
-  return out
 }
 
 /** git's arguments for the picker's worktree list: the picker's own

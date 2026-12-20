@@ -404,6 +404,20 @@ export function createFileThreads(deps: FileThreadDeps = {}): AppFileThreads {
  *  Never set in the app. */
 const TEST_THREADS_KEY = '__cccFileThreads'
 
+/**
+ * An environment as a program-starting job carries it (the `run` and `git` jobs; the thread has none of its own): the
+ * variables with a text value, and none with a NUL in its name or its value (the worker refuses a job that has one).
+ * A variable with no value is not passed on, as in a child's environment. The one place a process environment
+ * becomes a job's.
+ */
+export function textEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(env)) {
+    if (typeof v === 'string' && !k.includes('\0') && !v.includes('\0')) out[k] = v
+  }
+  return out
+}
+
 let app: AppFileThreads | null = null
 
 /** The app's file threads: one per drive, started at first use. */
