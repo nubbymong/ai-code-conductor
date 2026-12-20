@@ -24,7 +24,7 @@ import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionMachine } from '../utils/hostAccounts'
 import { partnerPtyIdOf } from '../../shared/multi-spawn-rule'
 import { hasSpawned } from '../ptyTracker'
-import { takeFreezesFocus, takeWeekFocus } from '../lib/week-raise'
+import { seenOf, takeFreezesFocus, takeWeekFocus, unseenRaise } from '../lib/week-raise'
 import { setWeekDrawn } from '../stores/titleStatusStore'
 
 // The Services overlay, under the title bar's Conductor pill.
@@ -275,8 +275,18 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const focusShown = focusAt === 'week' ? (snap?.week?.length ?? 0) > 0 : focusAt === 'freezes' ? (snap?.freezes?.length ?? 0) > 0 : false
   useEffect(() => {
     if (!focusAt || !focusShown) return
-    // At This week the raised row itself (#827), else the section's head; Freezes today is the section.
-    const el = (focusAt === 'week' ? ref.current?.querySelector('[data-testid="services-week"] [data-raised]') : null) ?? ref.current?.querySelector(`[data-testid="services-${focusAt}"]`)
+    // At This week (#827): the raised row Slow was said for, that is the first raised cause not yet in the saved list of seen
+    // ones, else the first raised row, else the section's head; Freezes today is the section. The saved list is read here, at
+    // the moment of the scroll: this effect is declared before the one below that tells the store the rows are drawn, and it is
+    // that one that makes the cause seen (the title bar's feed saves it in a later render), so the list is still the old one
+    // here. Keep the order.
+    let el: Element | null | undefined = null
+    if (focusAt === 'week') {
+      const raisedRows = [...(ref.current?.querySelectorAll('[data-testid="services-week"] [data-raised]') ?? [])]
+      const unseen = new Set(unseenRaise(snap, new Set(seenOf(useSettingsStore.getState().settings.servicesWeekSeen))))
+      el = raisedRows.find((r) => unseen.has(r.getAttribute('data-raised') ?? '')) ?? raisedRows[0]
+    }
+    el = el ?? ref.current?.querySelector(`[data-testid="services-${focusAt}"]`)
     if (!el) return
     el.scrollIntoView?.({ block: 'nearest' })
     setFocusAt(null)
