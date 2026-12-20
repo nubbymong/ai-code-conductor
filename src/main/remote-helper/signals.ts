@@ -79,6 +79,14 @@ export interface RemoteSignalDeps {
    *  answered (owner, 12 Dec 2026; session-signals/helper-status.ts noteHelperStart:
    *  which account the tab's usage is filed under). Absent: not told. */
   started?(appPtyId: string, kind: 'launch' | 'attach', machineId: string): void
+  /** A link of the tab's came back (a connection after its first, of the same
+   *  start), and the first status on it is one this tab has not had: its
+   *  holder sends the newest status it kept right after the ack, so that one
+   *  was made while the link was down, and may be hours old. Told just before
+   *  that status, so its windows are held back as an attach's are
+   *  (session-signals/helper-status.ts noteHelperRelinked). A kept status
+   *  with a seq already seen is dropped and nothing is told. Absent: not told. */
+  relinked?(appPtyId: string): void
   /** The tab's session is over and its holder ended: its hook state goes
    *  (session-signals/hooks.ts endHelperHooks: the mark that an event was
    *  heard from it, and its lost-event mark). Once per run, before a Restart's run starts.
@@ -113,6 +121,8 @@ export interface RemoteSignalsOptions {
 export class RemoteSignals {
   private lastStatus = 0
   private lastEvent = 0
+  /** The tab connections made so far: the first is the start's, any after it a link that came back. */
+  private links = 0
   private launch: LaunchKeeps
 
   constructor(private readonly o: RemoteSignalsOptions) {
@@ -180,9 +190,15 @@ export class RemoteSignals {
   /** A connection of the tab's (its launch's or one that attached again). */
   connected(conn: HolderConnection): void {
     const { appPtyId, deps } = this.o
+    // The first connection is the start's; on any after it the holder sends
+    // the newest status it kept first (protocol: right after the ack, before
+    // anything else), the one made while the link was down when its seq is new.
+    let keptFirst = this.links++ > 0
     if (this.asks.hooks) deps.began?.(appPtyId)
     // The connection reports each only when it acked its capability (connection.ts).
     conn.on('status', (s) => {
+      const kept = keptFirst
+      keptFirst = false
       if (s.seq <= this.lastStatus) return
       this.lastStatus = s.seq
       let line: RemoteStatusLine | null = null
@@ -191,7 +207,11 @@ export class RemoteSignals {
       } catch (err) {
         this.o.log(`[remote-helper] ${appPtyId}: a status line did not read (${(err as Error).message})`)
       }
-      if (line) deps.status(appPtyId, line)
+      if (!line) return
+      if (kept) {
+        try { deps.relinked?.(appPtyId) } catch (err) { this.o.log(`[remote-helper] ${appPtyId}: a link that came back did not reach the tab (${(err as Error).message})`) }
+      }
+      deps.status(appPtyId, line)
     })
     conn.on('event', (e) => {
       if (e.seq <= this.lastEvent) return

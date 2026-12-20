@@ -363,6 +363,20 @@ describe('mergeAllowanceReadings (the latest snapshot per limit)', () => {
     expect(withAllowance({ sessionId: 's' }, m).rateLimitsAt).toBe(AT)
   })
 
+  // PARI42 PR 2: the session's own two figures take the time of the limit they come from, not the oldest limit's.
+  it('the own figures take the default limit\'s own time: fresh beside an older limit it is not drawn as old; a default limit with no time says so', () => {
+    const left = normaliseCodexRateLimits(snap('codex_spark', 2), 'rollout', AT)
+    const now = normaliseCodexRateLimits(snap('codex', 40), 'rollout', AT + 20 * 3_600_000)
+    const m = mergeAllowanceReadings([left, now])!
+    expect(m.readingAt).toBe(AT)
+    const status = withAllowance({ sessionId: 's' }, m)
+    expect(status.rateLimitsAt).toBe(AT + 20 * 3_600_000)
+    expect(status.windowsTimeUnknown).toBeUndefined()
+    const unknown = withAllowance({ sessionId: 's' }, mergeAllowanceReadings([normaliseCodexRateLimits(snap('codex', 40), 'rollout', null), left])!)
+    expect(unknown.rateLimitsAt).toBeUndefined()
+    expect(unknown.windowsTimeUnknown).toBe(true)
+  })
+
   it('is null when there is nothing to merge', () => {
     expect(mergeAllowanceReadings([])).toBeNull()
     expect(mergeAllowanceReadings([null, null])).toBeNull()
@@ -373,9 +387,26 @@ describe('readingToBuckets', () => {
   it('gives the default limit time-window buckets labelled from the window length', () => {
     const r = normaliseCodexRateLimits(line(8).payload.rate_limits, 'rollout', AT)!
     expect(readingToBuckets(r)).toEqual([
-      { key: 'codex/300:', label: '5h', group: 'session', percent: 1, resetsAt: new Date(1777544035 * 1000).toISOString(), severity: 'normal' },
-      { key: 'codex/10080:', label: 'Weekly', group: 'weekly', percent: 13, resetsAt: new Date(1777959356 * 1000).toISOString(), severity: 'normal' },
+      { key: 'codex/300:', label: '5h', group: 'session', percent: 1, resetsAt: new Date(1777544035 * 1000).toISOString(), severity: 'normal', readingAt: AT },
+      { key: 'codex/10080:', label: 'Weekly', group: 'weekly', percent: 13, resetsAt: new Date(1777959356 * 1000).toISOString(), severity: 'normal', readingAt: AT },
     ])
+  })
+
+  // PARI42 PR 2, the rule of a window's time (usage-labels.ts withWindowTime): each window has the time of ITS
+  // limit's report, never the reading's (the oldest limit's); a limit with none says so.
+  it('gives each window the time of its own limit\'s report, not the reading\'s oldest', () => {
+    const old = normaliseCodexRateLimits({ limit_id: DEFAULT_ID, secondary: { used_percent: 55, window_minutes: 10080 } }, 'rollout', AT)
+    const fresh = normaliseCodexRateLimits({ limit_id: 'codex_other', limit_name: 'Other', secondary: { used_percent: 12, window_minutes: 10080 } }, 'rollout', AT + 20 * 3_600_000)
+    const merged = mergeAllowanceReadings([old, fresh])!
+    expect(merged.readingAt).toBe(AT)
+    expect(readingToBuckets(merged).map((b) => [b.label, b.readingAt])).toEqual([['Weekly', AT], ['Other Weekly', AT + 20 * 3_600_000]])
+  })
+
+  it('marks the windows of a limit with no time as of a time not known, and does not borrow another\'s', () => {
+    const none = normaliseCodexRateLimits({ limit_id: DEFAULT_ID, primary: { used_percent: 22, window_minutes: 300 } }, 'rollout', null)
+    const timed = normaliseCodexRateLimits({ limit_id: 'codex_other', limit_name: 'Other', primary: { used_percent: 3, window_minutes: 300 } }, 'rollout', AT)
+    const out = readingToBuckets(mergeAllowanceReadings([none, timed])!)
+    expect(out.map((b) => [b.label, b.readingAt, b.timeUnknown])).toEqual([['5h', undefined, true], ['Other 5h', AT, undefined]])
   })
 
   it('gives any other limit per-limit buckets, keyed like per-model buckets', () => {

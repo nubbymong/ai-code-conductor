@@ -26,6 +26,7 @@
 import { canonicaliseEmail } from '../../shared/account-chip-color'
 import type { RateLimitExtra, RemoteUsageNotShown } from '../../shared/types'
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
+import { withWindowTime } from '../../shared/usage-labels'
 
 /** How long one usage read of an account serves every helper tab on it: the
  *  60 s the usual SSH status line keeps its own read for (statusline-gather.ts). */
@@ -34,7 +35,7 @@ export const REMOTE_TAB_USAGE_MAX_AGE_MS = 60_000
 /** What a helper tab's strip shows of its account's usage: the bars and the
  *  extra usage block (switched off when the account has none), or why not. */
 export type RemoteTabUsage =
-  | { shown: true; buckets: UsageBucket[]; extra: RateLimitExtra }
+  | { shown: true; buckets: UsageBucket[]; extra: RateLimitExtra; extraAt?: number }
   | { shown: false; why: RemoteUsageNotShown }
 
 /** Extra usage the strip does not draw: the account has none switched on. */
@@ -71,7 +72,12 @@ function drawable(b: UsageBucket | null | undefined): b is UsageBucket {
  */
 export function usageViewOf(u: AccountUsage | null | undefined, staleShown = false): RemoteTabUsage {
   if (!u || u.status !== 'ok' || (u.stale === true && !staleShown)) return { shown: false, why: 'no-reading' }
-  const buckets = (Array.isArray(u.buckets) ? u.buckets : []).filter(drawable)
+  // Each window keeps its own time, else takes the figure's (PARI42 D2, D3):
+  // the strip says how old each one is, and a figure read hours ago must not
+  // pose as current. A figure whose own time is not a time gives its windows
+  // the mark that theirs is not known (usage-labels.ts withWindowTime).
+  const at = typeof u.fetchedAt === 'number' && Number.isFinite(u.fetchedAt) ? u.fetchedAt : undefined
+  const buckets = (Array.isArray(u.buckets) ? u.buckets : []).filter(drawable).map((b) => withWindowTime(b, at))
   if (buckets.length === 0) return { shown: false, why: 'no-reading' }
   // Credits of an earlier fetch (creditsFetchedAt set: a running session's
   // figure carries none) are not this reading's, so no extra usage block is
@@ -79,7 +85,8 @@ export function usageViewOf(u: AccountUsage | null | undefined, staleShown = fal
   const c = u.creditsFetchedAt === undefined ? u.credits : undefined
   if (!c || c.enabled !== true || typeof c.used !== 'number' || !Number.isFinite(c.used)) return { shown: true, buckets, extra: EXTRA_USAGE_OFF }
   const limit = typeof c.limit === 'number' && Number.isFinite(c.limit) && c.limit > 0 ? c.limit : 0
-  return { shown: true, buckets, extra: { enabled: true, utilization: limit > 0 ? Math.round((c.used / limit) * 100) : 0, usedUsd: c.used, limitUsd: limit } }
+  // Extra usage follows the same rule as a window: the time of its own reading, the figure's.
+  return { shown: true, buckets, extra: { enabled: true, utilization: limit > 0 ? Math.round((c.used / limit) * 100) : 0, usedUsd: c.used, limitUsd: limit }, ...(at !== undefined ? { extraAt: at } : {}) }
 }
 
 /** The status line fields a helper tab's frame carries for its account's

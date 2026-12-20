@@ -640,7 +640,8 @@ describe('#509 review: a helper tab is a session open on its account', () => {
     sessionDelivered('profile-x-1', [bucket({ percent: 10 }), bucket({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 40 }), MODEL], { ageMs: 5_000 })
     noteHelperTabSession('tab-h', 'profile-x-1')
     recordHelperTabUsage('tab-h', 'profile-x-1', [FIVE, WEEK])
-    expect((await accountUsageNow('profile-x-1')).buckets).toEqual([FIVE, WEEK, MODEL])
+    // The window only the older session reports keeps that session's own time (PARI42 D2).
+    expect((await accountUsageNow('profile-x-1')).buckets).toEqual([FIVE, WEEK, { ...MODEL, readingAt: expect.any(Number) }])
   })
 
   it('a reading of a tab not open on that profile (ended, never opened, or on another) is not filed', async () => {

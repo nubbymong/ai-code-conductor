@@ -134,8 +134,24 @@ export interface Session {
     usedUsd: number
     limitUsd: number
   }
+  /** When the extra usage above was read (epoch ms, this computer's clock):
+   *  the strip says how old it is by the rule a window is told by
+   *  (usage-labels.ts windowShown). Set with it; a Restart clears it. */
+  rateLimitExtraAt?: number
   /** Dynamic usage buckets from the statusline bridge (limits[] discovery). */
   usageBuckets?: import('../../shared/usage-types').UsageBucket[]
+  /** When the session's own 5-hour and weekly figures (rateLimitCurrent,
+   *  rateLimitWeekly) were read (epoch ms, this computer's clock): the time of
+   *  the status that carried them, or the time that status says its reading
+   *  was made (rateLimitsAt), so the strip and the footer say how old a limit
+   *  is (usage-labels.ts windowShown; PARI42 PR 2). The windows in
+   *  `usageBuckets` carry their own times, set as they are stored. Runtime
+   *  only; a Restart clears it. */
+  usageReadAt?: number
+  /** The session's own figures were read at a time that is not known (the
+   *  status a machine kept, StatuslineData.windowsTimeUnknown): drawn muted
+   *  with no age. Runtime only; a Restart clears it. */
+  usageTimeUnknown?: boolean
   /** Nothing will report this session's allowance (D3; Codex: no rollout was
    *  claimed): the footer says so instead of a placeholder. */
   usageUnavailable?: 'no-reading'
@@ -633,12 +649,15 @@ export const NEW_RUN_CLEARED = {
   rateLimitWeekly: undefined,
   rateLimitWeeklyResets: undefined,
   rateLimitExtra: undefined,
+  rateLimitExtraAt: undefined,
   // Per-model usage buckets (statusline limits[], incl. the weekly Fable
   // bucket) are live indicators too -- omitting them left the previous
   // account's hit limit painted on the card after a mid-session switch
   // (which routes through this same remount) until a later tick overwrote
   // it. Clear them like the rateLimit* siblings.
   usageBuckets: undefined,
+  usageReadAt: undefined,
+  usageTimeUnknown: undefined,
   usageUnavailable: undefined,
   // CXF38 part 2 (2.1.3-beta.38): the last run's report and its credits.
   allowanceReported: undefined,

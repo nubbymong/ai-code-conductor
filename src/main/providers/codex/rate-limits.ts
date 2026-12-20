@@ -338,6 +338,14 @@ export function mergeRolloutRateLimits(held: AllowanceReading | null, raw: unkno
  * `isModelBucket` treats them like Claude's per-model buckets. A window with
  * no length is labelled by its position, as the legacy fields always were
  * (primary "5h", secondary "Weekly"). A repeated key is dropped.
+ *
+ * Each window carries the time of ITS limit's own report (`readingAt`, or the
+ * mark `timeUnknown` for a limit with none: PARI42 PR 2, the rule of
+ * usage-labels.ts withWindowTime), never the reading's, which is as old as
+ * its oldest limit: a session that moved to another model's limit leaves the
+ * first one's figure behind with its own, older time, and the limit it
+ * reports every few seconds is not drawn as hours old. The strip, the footer
+ * and the Accounts page all map readings through here.
  */
 export function readingToBuckets(reading: AllowanceReading | null): UsageBucket[] {
   if (!reading) return []
@@ -361,6 +369,7 @@ export function readingToBuckets(reading: AllowanceReading | null): UsageBucket[
         percent: Math.round(w.usedPercent),
         resetsAt: isoFromEpochMs(w.resetsAt),
         severity: 'normal',
+        ...(limit.readingAt !== null ? { readingAt: limit.readingAt } : { timeUnknown: true as const }),
       })
     }
   }

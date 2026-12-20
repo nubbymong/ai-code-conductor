@@ -13165,6 +13165,16 @@
       "note": "created by WP2 PR 3 P3.5 fix for VM finding V1; its Codex mentions are the gate names codexReconfirm and helloCodex"
     },
     {
+      "path": "tests/unit/renderer/limit-age-path.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane PARI42 PR 2: every drawn limit window says the age of its own figure, one table over the builder of the status, the fan-out, the subscription and the strip, with made-up readings of one and of two limits (WP1.34); tests/unit/renderer/limit-age-path.test.tsx",
+      "note": "P13: its readings of two limits are the second provider's; no name check is made, the rows are by field"
+    },
+    {
       "path": "tests/unit/renderer/logging-consent.test.tsx",
       "predicates": [
         "P05",

@@ -330,11 +330,11 @@ describe('SessionStatusStrip -- provider gating', () => {
   it('a Codex session shows 5h, Weekly and a per-limit meter from its buckets, never 7d', async () => {
     const reading = {
       limits: [
-        { limitId: 'codex', limitName: null, readingAt: 1, primary: { windowMinutes: 300, usedPercent: 20, resetsAt: null }, secondary: { windowMinutes: 10080, usedPercent: 40, resetsAt: null } },
-        { limitId: 'codex_spark', limitName: 'Spark', readingAt: 1, primary: { windowMinutes: 300, usedPercent: 3, resetsAt: null }, secondary: null },
+        { limitId: 'codex', limitName: null, readingAt: Date.now(), primary: { windowMinutes: 300, usedPercent: 20, resetsAt: null }, secondary: { windowMinutes: 10080, usedPercent: 40, resetsAt: null } },
+        { limitId: 'codex_spark', limitName: 'Spark', readingAt: Date.now(), primary: { windowMinutes: 300, usedPercent: 3, resetsAt: null }, secondary: null },
       ],
       planType: 'plus',
-      readingAt: 1,
+      readingAt: Date.now(),
     }
     const usageBuckets = readingToBuckets(reading)
     sessionState = { activeSessionId: codexSession.id, sessions: [{ ...codexSession, usageBuckets, rateLimitWeekly: 40 }] }
