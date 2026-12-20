@@ -87,8 +87,8 @@ export function windowOldAge(b: Pick<UsageBucket, 'percent' | 'resetsAt' | 'read
  *  its NEWEST window (each window's own time, the reading's, `readAt`, for one
  *  with none), else the reading's. Null with no reading time. The account's
  *  freshness (its order, the stale judgement, the card) keeps the reading's own
- *  time: only the heading's words and the window lines' ages (windowOldAge)
- *  read this one. */
+ *  time: every text of the heading (its words, its hover, headingAtOf) and the
+ *  window lines' ages (windowOldAge) read this one. */
 export function headingTimeOf(buckets: readonly Pick<UsageBucket, 'readingAt'>[], readAt: number | null): number | null {
   if (readAt === null) return null
   let newest: number | null = null
@@ -299,12 +299,12 @@ export function barBuckets(buckets: readonly UsageBucket[], now: number): UsageB
 /** The windows (the mockup's `.wins`): a head row that says "Resets in"
  *  over the hours, then the windows (barBuckets), each on its own row as
  *  tall as its pie and its air. `readAt`: the reading's time, the age a
- *  window past its reset shows (its own `readingAt` first). `skip`: the
+ *  window past its reset shows (its own `readingAt` first). `headingAt`: the
+ *  time the Usage heading shows (headingAtOf), the one a line's own age is
+ *  judged against (windowOldAge). `skip`: the
  *  window a Refresh row above already stands for. */
-function Meters({ buckets, now, approx, readAt, skip }: { buckets: readonly UsageBucket[]; now: number; approx: boolean; readAt: number | null; skip?: string }) {
+function Meters({ buckets, now, approx, readAt, headingAt, skip }: { buckets: readonly UsageBucket[]; now: number; approx: boolean; readAt: number | null; headingAt: number | null; skip?: string }) {
   const out = usedUpWindow(buckets, now)
-  // The time the Usage heading shows: a line says its own age only when older (windowOldAge).
-  const headingAt = headingTimeOf(buckets, readAt)
   const shown = barBuckets(buckets, now).filter((b) => b.key !== skip)
   // Nothing left beside the window a Refresh row stands for: no head either.
   if (skip !== undefined && shown.length === 0) return null
@@ -426,6 +426,9 @@ function profileParts(p: UsageCellProps): UsageParts {
     }
   }
   const ok = row?.status === 'ok' ? row : null
+  // The time the Usage heading shows, worked out once: every text of the
+  // heading and each line's age read it (headingAtOf).
+  const headingAt = headingAtOf(item)
   // The reading's own in-use, not the merged count (#534): a session with no
   // tab here leaves the figures as they are, never waiting for its reading.
   const inUse = item.readingInUse
@@ -435,16 +438,16 @@ function profileParts(p: UsageCellProps): UsageParts {
   // for the session's first reading, or the idle account's last reading.
   const approx = figuresAreEstimate(ok, inUse)
   const waiting = approx && inUse
-  const meaning = !ok || !approx ? null : inUse ? inSessionLine(ok, now) : estimateLine(ok, now)
+  const meaning = !ok || !approx || headingAt === null ? null : inUse ? inSessionLine(ok, now, headingAt) : estimateLine(ok, now, headingAt)
 
   // In place of the windows: the card's own word for the state (lineFigure
   // noFigure), its reason in the tooltip.
   let body: React.ReactNode
   const judged = ok && ok.buckets.length > 0 ? judgedWindow(ok.buckets, now) : null
   if (ok && judged && noReadingSinceReset(judged, now)) {
-    body = <><RefreshInstead refresh={p.refresh} judged={judged} readAt={ok.fetchedAt} now={now} /><Meters buckets={ok.buckets} now={now} approx={approx} readAt={ok.fetchedAt} skip={judged.key} /></>
+    body = <><RefreshInstead refresh={p.refresh} judged={judged} readAt={ok.fetchedAt} now={now} /><Meters buckets={ok.buckets} now={now} approx={approx} readAt={ok.fetchedAt} headingAt={headingAt} skip={judged.key} /></>
   }
-  else if (ok && ok.buckets.length > 0) body = <Meters buckets={ok.buckets} now={now} approx={approx} readAt={ok.fetchedAt} />
+  else if (ok && ok.buckets.length > 0) body = <Meters buckets={ok.buckets} now={now} approx={approx} readAt={ok.fetchedAt} headingAt={headingAt} />
   else if (ok) body = <Instead why={NO_LIMITS_WHY}>{FIGURE_NO_LIMITS}</Instead>
   else if (row?.status === 'waiting') body = <Instead why={`${WAITING_FIRST_LINE}.`} testId="accounts-waiting">{FIGURE_WAITING}</Instead>
   else if (row?.status === 'error' && row.detail === USAGE_DETAIL_NO_READING) body = <Instead why={row.estimate ? NO_READING_SESSION_LINE : NO_READING_LINE} testId="accounts-no-reading">{FIGURE_NO_READING}</Instead>
@@ -453,8 +456,8 @@ function profileParts(p: UsageCellProps): UsageParts {
   else body = <Instead why={UNAVAILABLE_LINE} testId="accounts-unavailable">{FIGURE_UNAVAILABLE}</Instead>
 
   // Where the figure is from, unless a note already says it.
-  const source = ok
-    ? (inUse ? (waiting ? null : inSessionLine(ok, now)) : ok.estimate ? null : `Updated ${relAgo(ok.fetchedAt, now)}`)
+  const source = ok && headingAt !== null
+    ? (inUse ? (waiting ? null : inSessionLine(ok, now, headingAt)) : ok.estimate ? null : `Updated ${relAgo(headingAt, now)}`)
     : null
   const credits = ok?.credits
     ? { value: creditsText(ok.credits) + (typeof ok.creditsFetchedAt === 'number' ? ` · as of ${relAgo(ok.creditsFetchedAt, now)}` : ''), muted: !ok.credits.enabled, testId: 'accounts-credits-row' }
@@ -493,12 +496,14 @@ function registryParts(p: UsageCellProps): UsageParts {
   const read = ok ?? (view && view.status === 'ok' && view.credits ? view : null)
   const balance = read?.credits ? codexCreditsText(read.credits) : null
   const credits = balance === null ? null : { value: creditsCount(balance), muted: false, testId: 'accounts-credits' }
-  const source = read && (ok || balance !== null) ? readingLine(read, now) : null
+  // The time the Usage heading shows, worked out once (headingAtOf): its hover says it too.
+  const headingAt = headingAtOf(item)
+  const source = read && (ok || balance !== null) ? readingLine(read, now, headingAt) : null
   let body: React.ReactNode
   const judged = ok ? judgedWindow(ok.buckets, now) : null
   const readAt = typeof ok?.readingAt === 'number' ? ok.readingAt : null
-  if (ok && judged && noReadingSinceReset(judged, now)) body = <><RefreshInstead refresh={p.refresh} judged={judged} readAt={readAt} now={now} /><Meters buckets={ok.buckets} now={now} approx={false} readAt={readAt} skip={judged.key} /></>
-  else if (ok) body = <Meters buckets={ok.buckets} now={now} approx={false} readAt={readAt} />
+  if (ok && judged && noReadingSinceReset(judged, now)) body = <><RefreshInstead refresh={p.refresh} judged={judged} readAt={readAt} now={now} /><Meters buckets={ok.buckets} now={now} approx={false} readAt={readAt} headingAt={headingAt} skip={judged.key} /></>
+  else if (ok) body = <Meters buckets={ok.buckets} now={now} approx={false} readAt={readAt} headingAt={headingAt} />
   else if (balance !== null) body = <p className="text-[12px] leading-5 truncate min-w-0 tabular-nums" style={{ color: 'var(--text-secondary)' }} data-testid="accounts-credits-figure">{balance}</p>
   else if (view?.status === 'no-session-yet') { const n = noSessionYet(item); body = <Instead why={n.why} testId="accounts-no-session-yet">{n.text}</Instead> }
   else if (view?.status === 'per-token') body = <Instead why={PER_TOKEN_LINE}>{FIGURE_PER_TOKEN}</Instead>
@@ -524,13 +529,13 @@ export function UsageCell(props: UsageCellProps) {
 /** The Usage heading's aside (2.1.3-beta.32, the approved mockup: beta.31's
  *  "Usage read" row merged into the heading): "Live · 2 min ago" for a
  *  reading from a session open on the account now, else "Last reading 4 min
- *  ago", of the newest window's time (headingTimeOf). Its title keeps the
+ *  ago", of the newest window's time (headingAtOf). Its title keeps the
  *  rest, never drawn as a sentence: where the figure is from and the note that
- *  changes what it means. The age of a window older than the heading is on its
+ *  changes what it means, with the same time. The age of a window older than the heading is on its
  *  own line (windowOldAge). Null with no reading. */
 export function usageAside(props: UsageCellProps): { text: string; title: string; live: boolean } | null {
   if (props.item.source !== 'profile' && !usageKindKnown(props.item.view)) return null
-  const at = headingTimeOf(readingBuckets(props.item) ?? [], lastReadingAt(props.item))
+  const at = headingAtOf(props.item)
   if (at === null) return null
   const u = partsOf(props)
   const live = liveReading(props.item)
@@ -653,6 +658,14 @@ function noFigure(item: LedgerItem): LineFigure {
   if (view?.status === 'per-token') return { kind: 'none', text: FIGURE_PER_TOKEN, why: PER_TOKEN_LINE }
   if (view?.status === 'ok') return { kind: 'none', text: FIGURE_NO_LIMITS, why: NO_LIMITS_WHY }
   return { kind: 'none', text: FIGURE_UNAVAILABLE, why: UNAVAILABLE_LINE, unavailable: true }
+}
+
+/** The time the Usage heading shows for an account (headingTimeOf): worked
+ *  out here once, by field, for both providers. Its words, its hover (where the
+ *  figure is from, the note on what it means) and the age a window line says
+ *  against it (windowOldAge) all read this one. Null with no reading. */
+export function headingAtOf(item: LedgerItem): number | null {
+  return headingTimeOf(readingBuckets(item) ?? [], lastReadingAt(item))
 }
 
 /** When the account's last reading was taken, for the bar's "Last reading N
