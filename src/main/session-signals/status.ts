@@ -86,20 +86,27 @@ function withKeptRead(data: StatuslineData, now: number): StatuslineData {
  * another account's, so the live two stand alone); a live figure with no reset
  * of its own takes the read window's, as the filing does (statuslineUsageOf).
  * Windows with no key in common are left as they came: a provider whose limits
- * have other keys than these two is untouched, by key and not by name. The list
+ * have other keys than these two is untouched, by key and not by name. Once one
+ * key is shared, a live figure the read has no window for is drawn as well. The list
  * keeps the read's order; the same payload comes back when nothing changed.
  * Only what is drawn: the filing (statuslineUsageOf) is not changed.
  */
 export function withLocalWindowsDrawn(data: StatuslineData, now: number): StatuslineData {
   const read = Array.isArray(data.usageBuckets) ? (data.usageBuckets as UsageBucket[]) : []
   if (read.length === 0) return data
-  const live: UsageBucket[] = []
-  for (const o of helperFrameBuckets(data)) {
-    const was = read.find((b) => b && typeof b === 'object' && b.key === o.key)
+  const own = helperFrameBuckets(data)
+  const wasOf = (key: string) => read.find((b) => b && typeof b === 'object' && b.key === key)
+  // Windows with no key in common: left as they came.
+  if (!own.some((o) => wasOf(o.key))) return data
+  // Once one is shared, both live windows are handed over: one the read does not
+  // have stands as it is, and the read's other windows stay beside them.
+  const live: UsageBucket[] = own.map((o) => {
+    const was = wasOf(o.key)
+    if (!was) return o
     // The live figure is as current as the status: it takes nothing of the time of the read it stands in for.
-    if (was) { const { readingAt: _at, timeUnknown: _unknown, ...rest } = was; live.push({ ...rest, percent: o.percent, resetsAt: o.resetsAt || was.resetsAt }) }
-  }
-  if (live.length === 0) return data
+    const { readingAt: _at, timeUnknown: _unknown, ...rest } = was
+    return { ...rest, percent: o.percent, resetsAt: o.resetsAt || was.resetsAt }
+  })
   const kept = windowsDrawn(live, [read], now)
   const at = (b: UsageBucket) => read.findIndex((r) => r && r.key === b.key)
   const out = [...kept].sort((a, b) => at(a) - at(b))
