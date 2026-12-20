@@ -69,7 +69,8 @@ const farTab = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   restartSessionNow.mockClear()
-  ;(globalThis as any).window.electronAPI = quietBridge({ pty: { write: vi.fn() } })
+  // 2.1.3-beta.42 (REACH41 PR 3): the press goes to main's door; `restart` is the answer that runs the tab's own Restart.
+  ;(globalThis as any).window.electronAPI = quietBridge({ pty: { write: vi.fn(), reconnectHeld: vi.fn(async () => 'restart') } })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -93,7 +94,7 @@ const press = async (b: HTMLElement) => { await act(async () => { b.click() }); 
 const word = (w: 'retrying' | 'back' | 'gaveup', terminal = 1) => act(() => { keptLinkWord({ sessionId: 's1', terminal, word: w }) })
 
 describe('the status line of a kept far tab whose re-attach gave up', () => {
-  it('Reconnect is raised and live, the one control that takes a press: it restarts the tab keeping its partner terminal, once', async () => {
+  it('Reconnect is raised and live, the one control that takes a press: it asks main\'s door once, and its restart answer runs the tab\'s own Restart keeping its partner terminal', async () => {
     draw()
     word('gaveup')
     expect(container.querySelector('[data-strip]')!.getAttribute('data-link')).toBe('off')
@@ -142,7 +143,7 @@ describe('the status line of a kept far tab whose re-attach gave up', () => {
 })
 
 describe('before any word', () => {
-  it('Reconnect is the muted ghost it was, and its press still restarts the tab keeping its partner', async () => {
+  it('Reconnect is the muted ghost it was, and its press asks main\'s door, whose restart answer runs the tab\'s own Restart keeping its partner', async () => {
     draw()
     expect(reconnect().getAttribute('data-held-reconnect')).toBeNull()
     expect(reconnect().getAttribute('aria-disabled')).toBeNull()

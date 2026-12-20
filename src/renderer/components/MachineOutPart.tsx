@@ -5,7 +5,7 @@ import { useMachineParts } from './statuses/useMachineParts'
 import { MachineGlyph } from './MachineMark'
 
 /** A machine's state, by its dot and tint: Unreachable is down (red), the other two amber. */
-const TONE: Record<MachinePart['state'], 'down' | 'warn'> = { unreachable: 'down', reconnecting: 'warn', 'not-reporting': 'warn' }
+const TONE: Record<MachinePart['state'], 'down' | 'warn'> = { 'needs-check': 'down', unreachable: 'down', checking: 'warn', reconnecting: 'warn', 'not-reporting': 'warn' }
 
 interface Props {
   /** Opens (or closes) Services; `from` is the button that asked, which Escape gives focus back to. */
@@ -68,7 +68,7 @@ export default function MachineOutPart({ onOpenServices, servicesOpen = false }:
               >
                 {sessionText}
               </button>
-              {part.state === 'unreachable' && (
+              {(part.state === 'unreachable' || part.state === 'needs-check') && (
                 <button
                   type="button"
                   className="cap-act titlebar-no-drag"

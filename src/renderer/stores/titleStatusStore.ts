@@ -40,7 +40,7 @@ export interface MachineNews {
   key: string
   name: string
   word: string
-  state: 'unreachable' | 'reconnecting' | 'not-reporting'
+  state: 'needs-check' | 'unreachable' | 'checking' | 'reconnecting' | 'not-reporting'
 }
 
 export const SERVICES_UNREAD: ServicesNow = { reading: worstService([]), slow: false, why: null }

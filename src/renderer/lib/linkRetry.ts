@@ -35,6 +35,9 @@ import { HELPER_HEALTH_THIS_COMPUTER } from '../../shared/service-health'
 import { tabMachineKey, type HelperCardModel } from '../components/services/servicesModel'
 import { useSessionStore } from '../stores/sessionStore'
 import { reconnectHeldTab, useHeldLinkStore } from '../utils/heldLink'
+import { pressFarTab } from '../utils/keptLink'
+import { machineIn, tabStanding } from '../stores/reachStore'
+import type { ReachView } from '../../shared/reach-view'
 import { appRouteActionDeps, routeActionRun, type RouteActionDeps } from './routeStateToast'
 
 /** How long a link may be on its way back before the title bar says so. */
@@ -180,11 +183,13 @@ export function _resetLinkRetryForTest(): void {
 // ── The machine part ───────────────────────────────────────────────────────
 
 /** How a machine stands, worst first. */
-export type MachineState = 'unreachable' | 'reconnecting' | 'not-reporting'
+export type MachineState = 'needs-check' | 'unreachable' | 'checking' | 'reconnecting' | 'not-reporting'
 
 /** The words the part says, as the approved mockup writes them. */
 export const MACHINE_STATE_WORDS: Readonly<Record<MachineState, string>> = {
+  'needs-check': 'Needs Check',
   unreachable: 'Unreachable',
+  checking: 'Checking',
   reconnecting: 'Reconnecting',
   'not-reporting': 'Not reporting',
 }
@@ -193,7 +198,7 @@ export const MACHINE_STATE_WORDS: Readonly<Record<MachineState, string>> = {
  *  Disconnected), where the mockup drew only another machine. */
 export const LOCAL_UNREACHABLE_WORD = 'Disconnected'
 
-const RANK: Readonly<Record<MachineState, number>> = { unreachable: 3, reconnecting: 2, 'not-reporting': 1 }
+const RANK: Readonly<Record<MachineState, number>> = { 'needs-check': 4, unreachable: 3, checking: 2, reconnecting: 2, 'not-reporting': 1 }
 
 /** The key of the one part that stands for two machines or more. */
 export const FOLDED_KEY = '*'
@@ -242,6 +247,8 @@ export interface MachinePart {
 }
 
 export interface MachinePartInput {
+  /** 2.1.3-beta.42: what main says of the machines tabs wait for and the tabs that wait (stores/reachStore.ts). */
+  reach?: ReachView
   incidents: Readonly<Record<string, LinkIncident>>
   /** The tabs whose Reconnect was pressed and not answered yet (useLinkRetryStore.pressed). */
   pressed?: Readonly<Record<string, unknown>>
@@ -274,6 +281,13 @@ function cardSays(card: HelperCardModel | undefined, s: PartSession): MachineSta
   return null
 }
 
+/** What main says for a tab that waits for its machine: the machine's state as the part names it; a machine that answers (its tabs are attaching) is Reconnecting. */
+function waitingSays(reach: ReachView | undefined, tabId: string, key: string): MachineState | null {
+  if (!reach || !reach.waiting.includes(tabId)) return null
+  const m = machineIn(reach, key)
+  return m?.state === 'needs-check' ? 'needs-check' : m?.state === 'unreachable' ? 'unreachable' : m?.state === 'checking' ? 'checking' : 'reconnecting'
+}
+
 function worse(a: MachineState | null, b: MachineState | null): MachineState | null {
   if (a && b) return RANK[a] >= RANK[b] ? a : b
   return a ?? b
@@ -299,7 +313,8 @@ export function machinePartsOf(input: MachinePartInput): MachinePart[] {
     if (key === null) continue
     const incident = input.incidents[s.id]
     const own: MachineState | null = incident?.shown ? (incident.word === 'gaveup' ? 'unreachable' : 'reconnecting') : null
-    let state = worse(own, cardSays(cardOf.get(key), s))
+    // 2.1.3-beta.42: a tab its machine keeps that waits for it says what main says of the machine (it is never 'gaveup' for it).
+    let state = worse(worse(own, waitingSays(input.reach, s.id, key)), cardSays(cardOf.get(key), s))
     // A Reconnect pressed on a tab that is lost: it is on its way back, and says so with no button.
     if (state === 'unreachable' && input.pressed?.[s.id] !== undefined) state = 'reconnecting'
     if (!state) continue
@@ -320,7 +335,7 @@ export function machinePartsOf(input: MachinePartInput): MachinePart[] {
       kind: machine ? machine.kind : thisComputerKind(undefined, input.platform),
       state,
       word,
-      tabs: tabs.filter((t) => t.state === state).map((t) => ({ id: t.id, name: t.name, machine: key, reconnect: state === 'unreachable' })),
+      tabs: tabs.filter((t) => t.state === state).map((t) => ({ id: t.id, name: t.name, machine: key, reconnect: state === 'unreachable' || state === 'needs-check' })),
       machines: 1,
     })
   }
@@ -376,6 +391,12 @@ export function reconnectPart(part: Pick<MachinePart, 'tabs'>): void {
         // Its answer was not "started" (no word follows): the held link says so by no longer waiting for one.
         if (useHeldLinkStore.getState().tabs[t.id]?.pressed !== true) releasePressed(t.id)
       })
+      continue
+    }
+    // 2.1.3-beta.42: a tab its machine keeps (main lists it) is pressed through main's door only; the Check and the Restart are for
+    // the tabs that are not kept.
+    if (tabStanding(t.id) !== null) {
+      void pressFarTab(t.id).then((answer) => { if (answer !== 'started') releasePressed(t.id) })
       continue
     }
     const base = appRouteActionDeps()

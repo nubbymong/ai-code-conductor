@@ -1,0 +1,94 @@
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 3): the tab's toast for a tab of another machine that waits for its machine, whose session is over
+ * there, or whose launch was not made (words and the tab's standing come from main: stores/reachStore.ts, shared/reach-view.ts).
+ *
+ * One notice for the whole outage, changing in place as the machine's state changes (Reconnecting, Checking, Unreachable, Needs
+ * Check): never a new toast for each step, and none raised twice for the same word. How far ssh got is the hover. A tab that
+ * waits is trying by itself; Reconnect is offered only where the user's press does something (Unreachable, Needs Check). An
+ * ended session and a launch not made say so, with Restart, which is the tab's own and the only thing that starts a program.
+ * A tab that another connection took keeps the Disconnected toast it has (keptLink.ts); this module raises nothing for it.
+ *
+ * This does not use the held link's store (utils/heldLink.ts is for tabs on this computer): the toast is the tab's notice with its
+ * own giver (`origin`), and goes when the tab leaves the lists or restarts.
+ */
+import { useReachStore, machineIn, standingIn } from '../stores/reachStore'
+import { useSessionStore } from '../stores/sessionStore'
+import { usePasteHintStore } from '../stores/pasteHintStore'
+import { TOAST_WORDS } from '../lib/tab-toast-words'
+import { MACHINE_STATE_WORDS } from '../lib/linkRetry'
+import { REACH_WORDS } from '../../shared/machine-reach'
+import { sessionRunStamp } from '../components/TabToast'
+import { pressFarTab } from './keptLink'
+import { restartSessionNow } from '../hooks/useRestartSession'
+import { sessionMachine } from './hostAccounts'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import type { ReachView } from '../../shared/reach-view'
+
+export const REACH_TOAST_ORIGIN = 'reach'
+
+/** What each tab's toast says now, so a word is raised once and a change is told in place. */
+const said = new Map<string, string>()
+
+function wordOf(view: ReachView, tabId: string, did: string | undefined): { text: string; hover?: string; press: boolean; restart: boolean } | null {
+  const standing = standingIn(view, tabId)
+  if (standing === 'ended') return { text: TOAST_WORDS.ended, press: false, restart: true }
+  if (standing === 'notMade') return { text: TOAST_WORDS.launchNotMade, press: false, restart: true }
+  if (standing !== 'waiting') return null
+  const m = machineIn(view, did)
+  const how = m?.how !== undefined ? REACH_WORDS[m.how] ?? undefined : undefined
+  const hover = how ? { hover: how } : {}
+  switch (m?.state) {
+    case 'needs-check': return { text: MACHINE_STATE_WORDS['needs-check'], ...hover, press: true, restart: false }
+    case 'unreachable': return { text: MACHINE_STATE_WORDS.unreachable, ...hover, press: true, restart: false }
+    case 'checking': return { text: MACHINE_STATE_WORDS.checking, ...hover, press: false, restart: false }
+    default: return { text: MACHINE_STATE_WORDS.reconnecting, ...hover, press: false, restart: false }
+  }
+}
+
+/** The toasts for the view: raised, changed in place, or resolved. */
+export function syncReachToasts(view: ReachView): void {
+  const hints = usePasteHintStore.getState()
+  const sessions = useSessionStore.getState()
+  const stood = new Set<string>()
+  for (const id of [...view.waiting, ...view.ended, ...view.notMade]) {
+    stood.add(id)
+    const tab = sessions.getSession(id)
+    if (!tab) continue
+    const w = wordOf(view, id, sessionMachine(tab, useHostAccountsStore.getState().machines)?.did)
+    if (!w) continue
+    const key = `${w.text}|${w.hover ?? ''}|${w.press ? 1 : 0}`
+    if (said.get(id) === key) continue
+    said.set(id, key)
+    hints.notify(id, {
+      text: w.text,
+      ...(w.hover ? { title: w.hover } : {}),
+      tone: w.restart ? 'needs' : w.press ? 'error' : 'info',
+      ...(w.press ? { icon: 'off' as const } : {}),
+      ms: null,
+      origin: REACH_TOAST_ORIGIN,
+      run: sessionRunStamp(tab),
+      ...(w.press ? { action: { label: TOAST_WORDS.reconnect, run: () => { void pressFarTab(id) } } } : {}),
+      ...(w.restart ? { action: { label: TOAST_WORDS.restart, run: () => { const live = useSessionStore.getState().getSession(id); if (live) restartSessionNow(live, undefined, { keepPartner: true }) } } } : {}),
+    })
+  }
+  for (const id of [...said.keys()]) {
+    if (stood.has(id)) continue
+    said.delete(id)
+    hints.resolve(id, REACH_TOAST_ORIGIN)
+  }
+}
+
+let listening = false
+
+/** The toasts follow main's view, heard once for the app (the first terminal view sets it up). */
+export function listenForReachToasts(): void {
+  if (listening) return
+  listening = true
+  useReachStore.subscribe((s, before) => { if (s.view !== before.view) syncReachToasts(s.view) })
+}
+
+/** Tests: forget what was said, and listen again. */
+export function _resetReachToastsForTest(): void {
+  listening = false
+  said.clear()
+}

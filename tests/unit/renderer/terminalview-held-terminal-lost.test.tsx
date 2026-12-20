@@ -166,6 +166,8 @@ const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => Promise.res
     onReplayAtHolderSize: vi.fn(() => () => {}),
     onHeldTerminalLost: vi.fn((cb: (id: string) => void) => { H.subs.lost = cb; return () => {} }),
     onLinkRetry: vi.fn((cb: (w: { sessionId: string; terminal: number; word: string }) => void) => { H.subs.retry = cb; return () => {} }),
+    // 2.1.3-beta.42 (REACH41 PR 3): the press goes to main's door, whose `restart` answer runs the tab's own Restart.
+    reconnectHeld: vi.fn(async () => 'restart'),
   },
   logsdb: { getResumeTarget: vi.fn(async () => null) },
   inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
@@ -587,6 +589,7 @@ describe('a kept far tab whose re-attach gave up', () => {
     exitOf(-1)
     await act(async () => { await microtasks() })
     act(() => { toast()!.action!.run() })
+    await act(async () => { await microtasks() })
     expect(H.restartSessionNow).toHaveBeenCalledTimes(1)
     expect(H.restartSessionNow.mock.calls[0][2]).toEqual({ keepPartner: true })
     // The Restart's kill clears the tracker, and its remount mounts a new view, whose first attach fails too.

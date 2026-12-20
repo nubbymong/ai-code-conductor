@@ -25,11 +25,11 @@
  * - `back` or `retrying`: it is not off any more. The toast goes, and so
  *   does the link, but only if this set it (a helper update's off is its
  *   own).
- * - A press (either one): the tab starts again keeping its partner terminal,
- *   and attaches to the session its machine kept (nothing there is ended).
- *   Its next word settles it: `back`, or `gaveup` again, which is
- *   Disconnected again with Reconnect live. A Restart the tab refuses leaves
- *   it Disconnected.
+ * - A press (either one) goes to main's door only (pressFarTab, 2.1.3-beta.42): a tab that waits for its machine is
+ *   tried now (`started`), one that is attached needs nothing (`linked`), one whose session is over there says Ended
+ *   (`ended`), and one with nothing held to attach to runs its own Restart (`restart`: a launch that was not made, a refused
+ *   start, a session another connection took, which then only attaches). `gone` changes nothing: the tab stays as it was.
+ *   A press never starts a program by itself, and never ends one.
  *
  * A word of an earlier terminal of the tab never overrides a later one's.
  * `gaveup` is also said when another connection took the terminal while a retry
@@ -54,6 +54,7 @@ import { sessionRunStamp } from '../components/TabToast'
 import { restartSessionNow } from '../hooks/useRestartSession'
 import { isHelperTab } from './sessionLaunch'
 import type { LinkRetryWord } from '../../shared/link-retry'
+import type { HeldReconnectAnswer } from '../../shared/held-link'
 
 /** The hover of the tab's Disconnected: why, in a line (main's own line in the
  *  terminal says the same, and what to press). */
@@ -140,10 +141,25 @@ export function keptLinkWord(w: LinkRetryWord): void {
 }
 
 /**
- * Reconnect pressed on the tab `tabId` (its status line, or its Disconnected
- * toast): only while its link is still off from this. The tab starts again,
- * keeping its partner terminal; its start attaches to the session its machine
- * kept. A Restart the tab refuses leaves it Disconnected, Reconnect live.
+ * 2.1.3-beta.42 (lane REACH41, PR 3): the press on a tab of another machine, by main's door only. `restart` runs the tab's own
+ * Restart (keeping its partner terminal), the one thing a start of a program is ever made by; every other answer changes nothing
+ * here (the tab's words come from main's view of the machines, stores/reachStore.ts). A door that cannot be reached reads `gone`.
+ */
+export async function pressFarTab(tabId: string): Promise<HeldReconnectAnswer> {
+  let answer: HeldReconnectAnswer = 'gone'
+  try { answer = (await window.electronAPI?.pty?.reconnectHeld?.(tabId)) ?? 'gone' } catch { answer = 'gone' }
+  if (answer === 'restart') {
+    const tab = useSessionStore.getState().getSession(tabId)
+    if (tab) restartSessionNow(tab, undefined, { keepPartner: true })
+  }
+  return answer
+}
+
+/**
+ * Reconnect pressed on the tab `tabId` (its status line, or its Disconnected toast), while its link is still off from this: the
+ * door above decides. A tab that is attached again or waits for its machine is not Disconnected any more (the toast goes); one that
+ * is over there or restarts leaves it too (its own words say Ended, or its Restart runs); `gone` leaves it Disconnected,
+ * Reconnect live.
  */
 export function reconnectKeptTab(tabId: string): void {
   const was = useKeptLinkStore.getState().off[tabId]
@@ -151,11 +167,12 @@ export function reconnectKeptTab(tabId: string): void {
   const tab = useSessionStore.getState().getSession(tabId)
   // Its link is not off any more (another Reconnect, the title bar's, started it again): nothing to press.
   if (!tab || useTabLinkStore.getState().links[tabId] !== 'off') { clearOff(tabId, was, false); return }
-  // The start that follows reads the link, and sets what it is (re-attaching).
-  clearOff(tabId, was, false)
-  if (restartSessionNow(tab, undefined, { keepPartner: true })) return
-  setOff(tabId, was)
-  raiseDisconnected(tabId)
+  void pressFarTab(tabId).then((answer) => {
+    if (answer === 'gone') return
+    // The tab is not Disconnected any more: attached, waiting for its machine, over there, or restarting (its start reads the link).
+    const now = useKeptLinkStore.getState().off[tabId]
+    if (now) clearOff(tabId, now, answer !== 'restart')
+  })
 }
 
 /** Whether a terminal's exit is the end of a tab that is Disconnected here:

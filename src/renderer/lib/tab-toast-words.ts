@@ -36,6 +36,9 @@ export const TOAST_WORDS = {
   orElse: ', else ',
   disconnected: 'Disconnected',
   reconnect: 'Reconnect',
+  /** 2.1.3-beta.42 (REACH41 PR 3): a kept tab whose session is over on its machine, or whose launch was never made (the approved "Machine setup and Left running" words). */
+  ended: 'Ended',
+  launchNotMade: 'Launch not made',
   sendAgain: 'Send again',
   more: 'More',
   copyLine: 'Copy line',

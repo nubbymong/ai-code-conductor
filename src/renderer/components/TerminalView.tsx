@@ -43,6 +43,8 @@ import { readResumeNotFoundNote } from '../../shared/resume-not-found'
 import { OPENING_TEXT_NOT_SENT_NOTE } from '../../shared/opening-text-note'
 import { listenForHeldLinks } from '../utils/heldLink'
 import { keptLinkEndsExit, listenForKeptLinks } from '../utils/keptLink'
+import { listenForReach } from '../stores/reachStore'
+import { listenForReachToasts } from '../utils/reachToast'
 import { heldBackStyle, isStartAwaited, linkAtStart, noteOutputBeforeLanding, noteStartAnswered, noteStartIssued, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
 import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
@@ -735,6 +737,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // 2.1.3-beta.40 (issue 805): and the one for a tab on another machine whose
     // re-attach gave up, which is Disconnected with Reconnect (utils/keptLink.ts).
     listenForKeptLinks()
+    // 2.1.3-beta.42 (lane REACH41, PR 3): and the one for the machines tabs wait for and the tabs that wait (stores/reachStore.ts).
+    listenForReach()
+    listenForReachToasts()
 
     let term: Terminal | null = null
     let fitAddon: FitAddon | null = null

@@ -8,6 +8,7 @@ import { sidebarSessionOrder } from '../../lib/sessionOrder'
 import { machinePartsOf, useLinkRetryStore, type MachinePart } from '../../lib/linkRetry'
 import { MACHINE_PART_SESSION_FIELDS, sessionsEqualOn } from '../../lib/sessionsOn'
 import { useLatestHelperCards } from '../services/latestHelperCards'
+import { useReachStore } from '../../stores/reachStore'
 
 // The sessions are read through the fields the parts show (lib/sessionsOn.ts), not whole: a status line replaces the list on
 // every tick, and a line that changes none of them must not run the parts again, here or in either of the two readers.
@@ -29,6 +30,7 @@ export function useMachineParts(): MachinePart[] {
   const machines = useHostAccountsStore((s) => s.machines)
   const heldLinks = useHeldLinkStore((s) => s.tabs)
   const cards = useLatestHelperCards((s) => s.cards)
+  const reach = useReachStore((s) => s.view)
   return useMemo(
     () => machinePartsOf({
       incidents,
@@ -38,8 +40,9 @@ export function useMachineParts(): MachinePart[] {
       machines,
       heldLinks,
       cards,
+      reach,
       platform: window.electronPlatform,
     }),
-    [incidents, pressed, sessions, configs, groups, sections, machines, heldLinks, cards],
+    [incidents, pressed, sessions, configs, groups, sections, machines, heldLinks, cards, reach],
   )
 }

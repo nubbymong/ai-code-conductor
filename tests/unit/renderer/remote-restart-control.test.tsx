@@ -601,14 +601,23 @@ describe('Reconnect (the re-attach a Restart did before)', () => {
     expect(container.querySelector('[data-testid="strip-reconnect"]')).toBeNull()
   })
 
-  it('re-attaches: the tab starts again keeping its partner, without asking main', () => {
-    const s = makeSession()
-    useSessionStore.setState({ sessions: [s], activeSessionId: s.id, isRestoring: false })
-    act(() => { root.render(<RemoteReconnect session={s} pillClass="pill" />) })
-    act(() => { (container.querySelector('[data-testid="strip-reconnect"]') as HTMLButtonElement).click() })
-    expect(restartProgram).not.toHaveBeenCalled()
-    expect(killSessionPty).toHaveBeenCalledWith('rs1', { restart: true, keepPartner: true })
-  })
+  // 2.1.3-beta.42 (REACH41 PR 3): the press goes to main's door only. `restart` (nothing held to attach to: a launch not made, a refused start)
+  // runs the tab's own Restart, keeping its partner; any other answer starts nothing.
+  for (const [answer, restarts] of [['restart', true], ['started', false], ['linked', false], ['ended', false], ['gone', false]] as const) {
+    it(`asks main's door, which says ${answer}: ${restarts ? 'the tab\'s own Restart runs, keeping its partner' : 'nothing is started'}`, async () => {
+      const door = vi.fn(async (_id: string) => answer)
+      ;(window as unknown as { electronAPI: unknown }).electronAPI = { pty: { reconnectHeld: door } }
+      const s = makeSession()
+      useSessionStore.setState({ sessions: [s], activeSessionId: s.id, isRestoring: false })
+      act(() => { root.render(<RemoteReconnect session={s} pillClass="pill" />) })
+      act(() => { (container.querySelector('[data-testid="strip-reconnect"]') as HTMLButtonElement).click() })
+      await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+      expect(door).toHaveBeenCalledWith('rs1')
+      expect(restartProgram).not.toHaveBeenCalled()
+      if (restarts) expect(killSessionPty).toHaveBeenCalledWith('rs1', { restart: true, keepPartner: true })
+      else expect(killSessionPty).not.toHaveBeenCalled()
+    })
+  }
 })
 
 describe('the screen rules each harness gives', () => {
