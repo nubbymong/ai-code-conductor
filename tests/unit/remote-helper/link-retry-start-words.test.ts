@@ -27,7 +27,7 @@ import { join } from 'path'
 import type { IPty } from 'node-pty'
 import type { RemoteAccounts, SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
-import { forgetRemoteHelperTab, pressRemoteTab, remoteHelperPty as remoteHelperDoor, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { forgetRemoteHelperTab, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperPty as remoteHelperDoor, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
 import { RemoteHelperPty, machineStepLaunchSpec, remoteSessionId, stepPtyId, type ContainerStart } from '../../../src/main/remote-helper/session'
@@ -429,6 +429,52 @@ describe('the note a tab ends on names the control that takes a press: Reconnect
       expect(kept1.requests.filter((r) => r.t === 'term.launch')).toHaveLength(1)
       second.kill()
       forgetRemoteHelperTab(id)
+    }, 40_000)
+
+    it('its accounts read answered and no route reaches the machine at its account folder\'s refresh: it waits for its machine too, ends nothing, and launches nothing', async () => {
+      const id = 'note-kept-refresh-down'
+      ssh.host = up((c) => (c.script === 'account' ? DOWN : undefined))
+      const pty = start(id, kept)
+      let note = ''
+      let exit: unknown = null
+      pty.onData((d) => { note += d })
+      pty.onExit((e) => { exit = e })
+      await until(() => pressRemoteTab(id) === 'started', 20_000, 'the start waits')
+      await pause(250)
+      expect(exit).toBeNull()
+      expect(note).toBe('')
+      expect(launchOf()).toBeNull()
+      pty.kill()
+      forgetRemoteHelperTab(id)
+    }, 40_000)
+
+    it('the machine\'s own refusal of the account folder\'s refresh ends the start as it always did (it answered): nothing waits', async () => {
+      const id = 'note-kept-refresh-refused'
+      ssh.host = up((c) => (c.script === 'account' ? { stdout: result(c.values[0], {}, 'refused no-space-left') } : undefined))
+      const pty = start(id, kept)
+      let exit: unknown = null
+      pty.onExit((e) => { exit = e })
+      await until(() => exit !== null, 20_000, 'the start ends')
+      expect(pressRemoteTab(id)).not.toBe('started')
+      expect(launchOf()).toBeNull()
+      pty.kill()
+      forgetRemoteHelperTab(id)
+    }, 40_000)
+
+    it('three restored tabs on the account with its machine silent: one look between them, no accounts read of their own, and all three wait', async () => {
+      const ids = ['note-kept-restored-a', 'note-kept-restored-b', 'note-kept-restored-c']
+      for (const id of ids) forgetRemoteHelperTab(id)
+      noteRestoredRemoteTabs(ids.map((id) => ({ id })))
+      ssh.host = down()
+      const ptys = ids.map((id) => start(id, { ...kept, remoteVia: 'helper' }))
+      await until(() => ids.every((id) => pressRemoteTab(id) === 'started'), 20_000, 'all of them wait')
+      expect(ssh.calls.filter((c) => c.script === 'hold')).toHaveLength(0)
+      // One look between the three, and the first that waits makes its own first attach (the machine's first try, which reads its
+      // accounts and lists once more): never one of each for every tab.
+      expect(ssh.calls.filter((c) => c.script === 'accounts').length).toBeLessThanOrEqual(1)
+      expect(ssh.calls.filter((c) => c.script === 'list').length).toBeLessThanOrEqual(3)
+      for (const p of ptys) p.kill()
+      for (const id of ids) forgetRemoteHelperTab(id)
     }, 40_000)
 
     it('its account is stopped on this computer (the machine is not read)', async () => {
