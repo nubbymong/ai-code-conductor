@@ -4,9 +4,10 @@
 // nothing any more fails too. Five kinds of entry, and only these:
 //
 //  BUTTON  A button that changes to its own busy word (Saving, Sending, Checking on Check again). The word is the
-//          press's own answer and keeps its place. Where the wait is long the button also draws the part's line
-//          along its lower edge (WaitEdge, lineOnly) and the screen's own wait is the part: those are named in
-//          waiting-places.test.tsx, not here.
+//          press's own answer and keeps its place, and the net holds that the word is drawn IN A BUTTON (the element
+//          the text is in, not the file it is in). Most draw no line. The buttons that start a long job (Delete,
+//          Export, Check again, Adopt, the GitHub step's three) also draw the part's line along their lower edge
+//          from the press (WaitEdge): those are places in waiting-places.test.tsx, not here.
 //  HOVER   A hover, an accessible name or a drawn note that names what the control beside it is doing: not a
 //          screen that waits, and the one the user presses has the part where it waits.
 //  NOWAIT  Words that are no wait of the app: a state of a session that waits on the user, a figure, a title.
