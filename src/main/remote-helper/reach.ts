@@ -24,8 +24,8 @@
  * time, up to 15, so no kind of try goes on at a steady rate for ever. A final
  * answer (sign-in refused, host key, ssh's own configuration) stops at once; a
  * helper that did not run stops at the third in a row. Stopped is Needs Check: only
- * a press or a Check that succeeded starts again, so an account is never
- * locked out by retries. An attach that fails on its own tab's account (its
+ * a press, a Check that succeeded or a link that came up starts again, so an account
+ * is never locked out by retries. An attach that fails on its own tab's account (its
  * container stopped, its holder said nothing) says nothing of the machine: it
  * counts for that tab alone, and the other tabs go on.
  *

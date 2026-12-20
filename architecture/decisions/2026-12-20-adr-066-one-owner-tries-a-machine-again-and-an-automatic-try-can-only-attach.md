@@ -48,7 +48,7 @@ there, or attaches a tab to something it was not).
    helper that did not run three times in a row are the same; a link that came up (a tab's start) lets a machine go
    as a passed Check does. An attach that fails on one tab's own account is
    that tab's alone: a kept tab ends at its third failure in a row while the machine answers, a tab that is not kept at
-   its 95 seconds, and the machine is never marked for it. Only a press (opening a tab there, Retry) or a passed Check lets it be tried again.
+   its 95 seconds, and the machine is never marked for it. Only a press (opening a tab there, Retry), a passed Check or a link that came up lets it be tried again.
 5. **A tab that is not kept does what it did.** A plain or partner terminal, a container tab and its step, a tab
    under tmux and a machine whose logind ends the user's processes keep their 95 seconds and their words, count
    their own failed tries, and are never settled by the machine's list. They join their host machine's
