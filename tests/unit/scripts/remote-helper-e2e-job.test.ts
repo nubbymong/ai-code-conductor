@@ -4298,3 +4298,40 @@ describe('ci.yml: the Windows to Linux probe (remote-helper-e2e-wsl, lane MACP41
     expect(String(wslStep('Set the distribution up').run)).toContain('helper/probes/b41-wsl-setup.sh')
   })
 })
+
+// Lane MACP41, stage 3, the review's findings: what the paste live file's assertions can tell apart. The file itself runs on
+// CI only, so these read its source.
+describe('tests/live/remote-paste.live.ts: each two-tabs assertion can tell the tabs apart', () => {
+  /** The arguments of one call, split at its top-level commas (strings, brackets and parentheses counted). */
+  const argsOf = (call: string): string[] => {
+    const out: string[] = []
+    let depth = 0
+    let quote = ''
+    let cur = ''
+    for (const ch of call) {
+      if (quote) { cur += ch; if (ch === quote) quote = ''; continue }
+      if (ch === "'" || ch === '"' || ch === '`') { quote = ch; cur += ch; continue }
+      if (ch === '(' || ch === '[' || ch === '{') depth += 1
+      if (ch === ')' || ch === ']' || ch === '}') depth -= 1
+      if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; continue }
+      cur += ch
+    }
+    if (cur.trim()) out.push(cur.trim())
+    return out
+  }
+  const callsIn = (text: string): string[][] => [...text.matchAll(/await expectTook\(([^\n]*)\)\s*$/gm)].map((m) => argsOf(m[1]))
+  const live = read('tests/live/remote-paste.live.ts')
+  const testSix = live.slice(live.indexOf("it('6. "), live.indexOf("it('7. "))
+
+  it('finds the six claims of the two Claude Code tabs, and the signature that takes a run as its eighth argument', () => {
+    expect(live).toContain('async function expectTook(tab: Tab, label: string, p: Paste, picture: Buffer, sentence: string, from: number, others: Buffer[] = [], run?: string)')
+    expect(callsIn(testSix).map((a) => `${a[0]} ${a[1]}`)).toEqual(["one 'together'", "two 'together'", "two 'together-again'", "one 'together-again'"])
+  })
+
+  it('names the tab\'s own run in every claim of the second pair too: both tabs say the same sentence there, so the other tab\'s picture in the wrong request would pass without it', () => {
+    for (const a of callsIn(testSix)) {
+      expect(a, `${a[0]} ${a[1]}: the eighth argument names the run`).toHaveLength(8)
+      expect(a[7], `${a[0]} ${a[1]}`).toBe(`'paste-${a[0]}-1'`)
+    }
+  })
+})
