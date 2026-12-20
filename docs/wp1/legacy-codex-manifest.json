@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-20T06:33:48.521Z",
-  "head": "b236112e26185731a26304b7292ce5013ef22646",
-  "tree": "a2adf784bc695d4f479363db3effb3db47b582f7",
+  "generatedAt": "2026-12-20T08:23:08.475Z",
+  "head": "aecb29b8d010e17df1733907634154fd43c127e5",
+  "tree": "d33b489518a5a5fd4bd0066e45c671d58c8010e3",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5798,
+  "trackedFileCount": 5799,
   "excludedFileCount": 1075,
-  "scannedFileCount": 4723,
+  "scannedFileCount": 4724,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1276,
-  "pathDigest": "adea9bff8b3d4b5c917e34f3131a9856afee02f6709dc0e501607dd7bacf2ca2",
+  "matchedPathCount": 1277,
+  "pathDigest": "80c97abfa1fc379b6968f4b3d3fe064e6ba5accf9c8d8b7b0d772a7248b8830c",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2506,7 +2506,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 98
+      "lineCount": 100
     },
     {
       "path": "src/main/providers/codex/spawn.ts",
@@ -4148,7 +4148,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 248
+      "lineCount": 253
     },
     {
       "path": "src/shared/container-command.ts",
@@ -5259,7 +5259,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 92
+      "lineCount": 95
     },
     {
       "path": "tests/live/remote-restart.live.ts",
@@ -5845,7 +5845,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 39
+      "lineCount": 45
     },
     {
       "path": "tests/unit/main/codex-composer-submit.test.ts",
@@ -5899,7 +5899,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 123
+      "lineCount": 185
     },
     {
       "path": "tests/unit/main/codex-history-copy-not-link.test.ts",
@@ -9849,7 +9849,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 104
+      "lineCount": 114
     },
     {
       "path": "tests/unit/scripts/snap-e2e-job.test.ts",
@@ -9946,7 +9946,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 763,
+      "lineCount": 767,
       "truncated": true
     },
     {
@@ -9994,7 +9994,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 26
+      "lineCount": 29
     },
     {
       "path": "tests/unit/shared/codex-screen-title.test.ts",
@@ -10027,6 +10027,14 @@
         "P13"
       ],
       "lineCount": 15
+    },
+    {
+      "path": "tests/unit/shared/codex-title-watch.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 16
     },
     {
       "path": "tests/unit/shared/extra-args.test.ts",
