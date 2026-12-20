@@ -3244,6 +3244,8 @@ export class RemoteDriver implements HelperPtyDriver {
       const conn = await this.connectOnce(record, true, true)
       this.connected.add(record.nonce)
       this.linkAt = this.reach.now()
+      // A link to the machine came up (a start's, a first link's): tabs that wait for it are owed one try (reach.ts `linked`).
+      this.reach.linked(this.hostDid)
       return conn
     } catch (err) {
       if (err instanceof GoneError) this.keptGone = true
