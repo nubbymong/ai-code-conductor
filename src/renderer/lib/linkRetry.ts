@@ -39,6 +39,7 @@ import { machineShownName } from '../../shared/container-rows'
 import { HELPER_HEALTH_THIS_COMPUTER } from '../../shared/service-health'
 import { tabMachineKey, type HelperCardModel } from '../components/services/servicesModel'
 import { useSessionStore } from '../stores/sessionStore'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { reconnectHeldTab, useHeldLinkStore } from '../utils/heldLink'
 import { pressFarTab } from '../utils/keptLink'
 import { tabMachineIn, tabStanding, useReachStore } from '../stores/reachStore'
@@ -90,9 +91,14 @@ function setWaited(ids: readonly string[], on: boolean): void {
 function followReach(view: ReachView): void {
   const waiting = new Set(view.waiting)
   const sessions = useSessionStore.getState().sessions
+  const machines = useHostAccountsStore.getState().machines
+  const held = useHeldLinkStore.getState().tabs
   const now: string[] = []
   for (const id of waiting) {
-    const m = tabMachineIn(view, id, sessions.find((s) => s.id === id)?.remoteDid)
+    // The tab's machine as the part finds it (tabMachineKey: by its device id, else by its target); its remoteDid while the machines
+    // are not read yet.
+    const s = sessions.find((x) => x.id === id)
+    const m = tabMachineIn(view, id, s ? tabMachineKey(s, machines, held) ?? s.remoteDid : undefined)
     if (m && (m.state === 'unreachable' || m.state === 'needs-check')) now.push(id)
     else if (!reachWaits.has(id) && useLinkRetryStore.getState().waited[id] !== true) {
       reachWaits.set(id, setTimeout(() => {
