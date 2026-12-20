@@ -677,6 +677,17 @@ describe('the statusline subscription stamps the time a status came (PARI42 PR 2
     expect(again.usageReadAt).toBe(Date.parse('2026-12-20T12:00:00.000Z'))
   })
 
+  it('a status that says when its reading was made is stamped with that time, and not with the time it came', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
+    const wasAt = Date.now() - 20 * 3_600_000
+    // A resumed conversation's rollout is read from its start: the last reading in it can be a day old.
+    expect(run([{ rateLimitCurrent: 10, rateLimitsAt: wasAt }]).usageReadAt).toBe(wasAt)
+    expect(run([{ usageBuckets: [bucket('5h', 10)], rateLimitsAt: wasAt }]).usageReadAt).toBe(wasAt)
+    // Not a time: the time it came.
+    expect(run([{ rateLimitCurrent: 10, rateLimitsAt: 'soon' }]).usageReadAt).toBe(Date.now())
+  })
+
   it('buckets main gave a time or a mark of their own are not stamped; buckets with neither are', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
