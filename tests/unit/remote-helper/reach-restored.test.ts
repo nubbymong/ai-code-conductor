@@ -8,6 +8,7 @@
  * Through the real remoteHelperPty (the door the app's pty manager uses) against a fake ssh and a fake holder.
  *
  * - ten restored tabs on one dead machine: one list exec, no hold exec, all of them waiting;
+ * - ten restored tabs whose machine lists their sessions: one list exec, no hold exec, ten attaches from that list, nothing launched;
  * - a restored tab that waited and was closed, then restarted by the user once its machine answers: the start is tried and starts its
  *   program once (nothing of the earlier wait is remembered);
  * - a restored tab started while its machine is up, after an earlier restored tab of that machine found it silent and was closed: tried,
@@ -135,6 +136,28 @@ describe('the first start of a restored tab asks the owner for one look, shared 
     // One look between them (the tabs joined it) and the first waiting tab's own first attach, the machine's first try: never one list for each tab.
     expect(count('list')).toBeLessThanOrEqual(2)
     expect(count('hold')).toBe(0)
+    for (const p of ptys) p.kill()
+    for (const id of ids) forgetRemoteHelperTab(id)
+  })
+
+  it('ten restored tabs whose machine lists their sessions: one list between them, no hold exec, and each attached to its own session from that list, nothing launched', async () => {
+    const ids = Array.from({ length: 10 }, (_, i) => `restored-listed-${i}`)
+    for (const id of ids) forgetRemoteHelperTab(id)
+    const holders = ids.map((id) => {
+      const h = holderFor(id)
+      // Its program runs there: launched by the run before the app was closed.
+      h.launch = { t: 'term.launch' }
+      h.child = 'running'
+      return h
+    })
+    host(holders)
+    noteRestoredRemoteTabs(ids.map((id) => ({ id })))
+    const ptys = ids.map((id) => remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!)
+    await until('all of them attached', () => holders.every((h) => h.attached !== null), 10_000)
+    expect(count('hold')).toBe(0)
+    expect(count('list')).toBe(1)
+    expect(count('bridge')).toBe(10)
+    expect(holders.map(launches)).toEqual(ids.map(() => 0))
     for (const p of ptys) p.kill()
     for (const id of ids) forgetRemoteHelperTab(id)
   })
