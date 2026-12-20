@@ -283,6 +283,25 @@ describe('what its controls do', () => {
     expect(resolve).toHaveBeenCalledTimes(1)
   })
 
+  // Review finding 6: a key held on Not now answers the first session, and the
+  // next session's dialog opens with the focus on its account control. Its Enter
+  // had no repeat guard, so the repeats of the same key started that session
+  // too. A held Enter answers nothing there; the next fresh Enter launches.
+  // Red on e00b4b826.
+  it.each([
+    ['a resume', true],
+    ['a new session', false],
+  ] as Array<[string, boolean]>)('a held Enter on the account control of %s launches nothing; the next fresh Enter launches once', async (_name, resume) => {
+    await draw({ accounts: [MAIN, WORK], pin: WORK.id, resume })
+    const held = await keyOn(control(), 'Enter', { repeat: true })
+    expect(held.defaultPrevented).toBe(true)
+    expect(resolve).not.toHaveBeenCalled()
+    expect(useAccountGateStore.getState().queue).toHaveLength(1)
+    await keyOn(control(), 'Enter')
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(resolve).toHaveBeenCalledWith(WORK.id)
+  })
+
   it('Escape in the open menu closes the menu only: no Not now', async () => {
     await draw({ accounts: [MAIN, WORK, HOME], pin: WORK.id, resume: true })
     await press('account-launch-select')
