@@ -4234,7 +4234,7 @@ describe('ci.yml: the Windows to Linux probe (remote-helper-e2e-wsl, lane MACP41
     expect(wsl.steps.indexOf(wslStep('Name the readings folder'))).toBeLessThan(wsl.steps.indexOf(wslStep('Build the static Linux helper')))
   })
 
-  it('downloads only what it pins, each with its checksum checked before use: the distribution (SHA-256) and the two npm tarballs (SHA-512 integrity)', () => {
+  it('downloads directly only three things, each with its checksum checked before use: the distribution (SHA-256) and the two npm tarballs (SHA-512 integrity)', () => {
     const fetchStep = wslStep('Fetch the pinned distribution')
     expect(fetchStep.env).toEqual({
       DISTRO_URL: 'https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz',
@@ -4258,6 +4258,24 @@ describe('ci.yml: the Windows to Linux probe (remote-helper-e2e-wsl, lane MACP41
       'https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.332.tgz',
       'https://registry.npmjs.org/@openai/codex/-/codex-0.157.1-linux-x64.tgz',
     ].filter((u) => urls.some((x) => x.startsWith(u))).map((u) => urls.find((x) => x.startsWith(u))!.replace(/[,;)]+$/, '')))
+  })
+
+  // The test above counts the direct downloads. The job also installs through package managers; this names each of those.
+  it('installs through package managers only what the repo pins or the distribution\'s own archive offers: npm ci, the pinned Rust toolchain, and one apt package, openssh-server', () => {
+    const script = read('helper/probes/b41-wsl-setup.sh').split('\n').filter((l) => !l.trim().startsWith('#'))
+    const installs = script.filter((l) => /\bapt(-get)?\b/.test(l) && /\binstall\b/.test(l))
+    expect(installs, 'one install line in the set-up script').toHaveLength(1)
+    const words = installs[0].trim().split(/\s+/)
+    expect(words.slice(words.indexOf('install') + 1).filter((w) => !w.startsWith('-')), 'the only package named').toEqual(['openssh-server'])
+    expect(script.filter((l) => /\b(pip3?|npm|npx|curl|wget|snap|dpkg|add-apt-repository|apt-key|gem|cargo)\b/.test(l)), 'no other way of fetching or installing in the set-up script').toEqual([])
+    // The job's own steps: the package managers it runs, each line.
+    const lines = wsl.steps.flatMap((s) => String(s.run ?? '').split('\n')).map((l) => l.trim()).filter((l) => /^(npm ci|rustup|cargo build)\b/.test(l))
+    expect(lines).toEqual([
+      'npm ci --ignore-scripts',
+      'rustup show active-toolchain || rustup toolchain install',
+      'rustup target add x86_64-unknown-linux-musl',
+      'cargo build --locked --release --target x86_64-unknown-linux-musl --bin aicc-helper',
+    ])
   })
 
   it('tries WSL version 1 first, reads the version back, and stops (not falls back unseen) when it is not 1', () => {
