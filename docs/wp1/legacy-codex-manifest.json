@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-20T05:52:32.770Z",
-  "head": "4d624b810906a12d259c5c72cec342af9b5e4708",
-  "tree": "1ff77edd094385c6e17a692ffecdc6f1db2f4967",
+  "generatedAt": "2026-12-20T10:37:59.718Z",
+  "head": "44601aa800d2939ac2f6aae5c51afcf8a576afb7",
+  "tree": "1bef678c10d14b4f0a6b9db472ea14a26447306c",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5809,
-  "excludedFileCount": 1076,
-  "scannedFileCount": 4733,
+  "trackedFileCount": 5823,
+  "excludedFileCount": 1079,
+  "scannedFileCount": 4744,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1273,
-  "pathDigest": "5a1c4e4576a34eb8d17f6f4ec65deef9745b885fddf958d137a4952011109dad",
+  "matchedPathCount": 1279,
+  "pathDigest": "fa8e06801cedcc82e28c2ccedd5b5329bf6829287852cf662166005c64fcfe9a",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -9961,7 +9961,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 755,
+      "lineCount": 767,
       "truncated": true
     },
     {
