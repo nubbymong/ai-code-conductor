@@ -3267,9 +3267,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // 2.1.3-beta.25 plan phase 5: a Codex session there takes pictures now.
     // 2.1.3-beta.30 (plan section 7, L9): from the app on every system, and to a Windows machine through its clipboard; a Mac took none then, and takes pictures from 2.1.3-beta.41 (lane MACP41).
     expect(k).toContain('Alt+V and Snap into a Claude Code tab through the session helper, and into a Codex session there, work from the app on Windows, macOS or Linux to a Linux machine, and to a Windows machine, where the session helper puts the picture on that machine\'s clipboard.')
-    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper goes the same way from 2.1.3-beta.41, with the session helper putting the picture on that Mac\'s clipboard; a whole paste into Claude Code and Codex was run on an Apple silicon Mac (see Image paste into a tab on a Mac you added).')
+    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper goes the same way from 2.1.3-beta.41, with the session helper putting the picture on that Mac\'s clipboard; a whole paste into Claude Code and Codex was run on an Apple silicon Mac with macOS 26 (see Image paste into a tab on a Mac you added).')
     // Lane MACP41 stage 3: the live paste checks ran on each system, and say how far.
-    expect(k).toContain('was run in the app\'s tests on a Linux x86-64 machine and on a Linux arm64 machine, a Windows x64 machine and a Windows arm64 machine, and an Apple silicon Mac, each one reached over SSH from the same type of computer')
+    expect(k).toContain('was run in the app\'s tests on a Linux x86-64 machine and on a Linux arm64 machine, a Windows x64 machine and a Windows arm64 machine, and an Apple silicon Mac with macOS 26, each one reached over SSH from the same type of computer: in one tab; in two Claude Code tabs at once, and in a Claude Code tab and a Codex session at once; and, in a Claude Code tab, after the link was cut between two pastes.')
     expect(k).toContain('A paste from a Windows computer into a Linux machine ran too, on a Linux in WSL version 1 on one Windows computer.')
     expect(k).toContain('so the real delays of a network were not part of it, and Snap\'s own screen capture ran on Windows only.')
     expect(k).toContain('A paste from any other kind of computer to another kind, such as a Mac to a Linux machine, or any computer to a Windows machine or a Mac of another type, has not been tried.')
@@ -4457,7 +4457,7 @@ describe('image paste and the Accounts entry after the lanes merged after L11', 
     const k = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')
     expect(k).not.toContain('An arm64 machine, such as a Raspberry Pi, has not been tried yet.')
     expect(k).toContain('On an arm64 machine, a paste into a Claude Code tab through the session helper was tried by hand on a Raspberry Pi 5 with 2.1.3-beta.30, and from 2.1.3-beta.41 in the app\'s tests on a Linux arm64 test machine for Claude Code and Codex; a Codex session on a Raspberry Pi has not been tried.')
-    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper goes the same way from 2.1.3-beta.41, with the session helper putting the picture on that Mac\'s clipboard; a whole paste into Claude Code and Codex was run on an Apple silicon Mac (see Image paste into a tab on a Mac you added).')
+    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper goes the same way from 2.1.3-beta.41, with the session helper putting the picture on that Mac\'s clipboard; a whole paste into Claude Code and Codex was run on an Apple silicon Mac with macOS 26 (see Image paste into a tab on a Mac you added).')
     expect(k).not.toContain('a whole paste from the app over SSH to a Windows machine has not been tried yet')
   })
 

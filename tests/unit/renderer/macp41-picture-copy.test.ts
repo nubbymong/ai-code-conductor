@@ -33,8 +33,8 @@ describe('the 2.1.3-beta.41 changelog entry for a picture into a tab on another 
   it('warns that a Mac takes pictures now and how far a whole paste there was tried, what an old holder says, and the workaround', () => {
     const w = warnings.find((x) => x.startsWith('Image paste and Snap into a tab through the session helper on a Mac you added now take pictures'))!
     expect(w).toBeTruthy()
-    expect(w).toMatch(/A whole paste into Claude Code and Codex was run in the app's tests on an Apple silicon Mac; it has not been run on an Intel Mac/)
-    expect(w).not.toMatch(/has not been tried yet/)
+    expect(w).toMatch(/A whole paste into Claude Code and Codex was run in the app's tests on an Apple silicon Mac with macOS 26; it has not been run on an Intel Mac or another macOS version, so a paste may still fail there\./)
+    expect(w).not.toMatch(/has not been tried yet|on yours a paste may still fail/)
     expect(w).toMatch(/Image paste not available here, with restart tab under it/)
     expect(w).toMatch(/AirDrop or scp/)
     expect(w).toMatch(/type its path in the prompt/)
@@ -79,10 +79,13 @@ describe('the known issues, the guide, the tip, the README and the log say the s
 
   it('a Mac takes pictures; how far it was tried; an old holder; the workaround; what stays on that Mac', () => {
     const k = known.split('\n\n').join(' ')
-    expect(k).toMatch(/Image paste into a tab on a Mac you added was tried whole on one kind of Mac, not on yours\./)
+    expect(k).toMatch(/Image paste into a tab on a Mac you added was tried whole on an Apple silicon Mac with macOS 26 only\./)
+    expect(k).not.toMatch(/not on yours|on your Mac a paste may still fail/)
     expect(k).toMatch(/from 2\.1\.3-beta\.41/)
     expect(k).toMatch(/A whole paste, Alt\+V and Snap, into Claude Code 2\.1\.332 and Codex 0\.157\.1 was run in the app's tests on an Apple silicon Mac with macOS 26/)
+    expect(k).toMatch(/in one tab, in two Claude Code tabs at once, in a Claude Code tab and a Codex session at once, and, with Claude Code, after the link was cut between two pastes, with a desktop session signed in that nobody used/)
     expect(k).toMatch(/It was not run on an Intel Mac, on another version of macOS, or with someone using the desktop/)
+    expect(k).toMatch(/so a paste may still fail in those cases\./)
     expect(k).not.toMatch(/has not been tried whole yet/)
     expect(k).toMatch(/Image paste not available here, with restart tab under it/)
     expect(k).toMatch(/Workaround: restart the tab; if a paste still does not work, copy the picture to that Mac another way/)
