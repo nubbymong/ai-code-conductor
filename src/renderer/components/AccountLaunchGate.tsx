@@ -202,7 +202,10 @@ function StartSession({ pending, isRestore, selectable, selected, onSelect, onLa
   const onControlKey = (e: React.KeyboardEvent<HTMLButtonElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault()
-      onLaunch()
+      // A key held down on the last dialog's button answers that session, and
+      // this dialog opens with the focus here: its repeats answer nothing, so
+      // one press starts one session (as the Escape of onDialogKey).
+      if (!e.repeat) onLaunch()
     } else if (e.key === 'Escape' && !isRestore) {
       // A new session: Cancel, as it was. A resume's Escape is the dialog's
       // own (onDialogKey), wherever the focus is inside it.
