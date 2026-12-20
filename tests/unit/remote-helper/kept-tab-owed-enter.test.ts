@@ -90,9 +90,9 @@ function tab(id: string, kind: HolderKind, waits: Waits = {}): RemoteHelperPty {
   const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
   // The let-go's bound goes through the sleep seam: a test bound of 50 ms, unless set.
   const bound = waits.boundMs ?? 50
-  // The owner's quick tries are the test's own delays (a kept tab waits on it; any other tab keeps its own tries).
+  // The owner's quick tries are the test's own delays.
   const reach = testReach({ runner: ssh, machine: MACHINE, installId: INSTALL, log: (m) => logs.push(m), schedule: { ...TEST_SCHEDULE, quickMs: waits.reconnectDelaysMs ?? [10, 10] } })
-  return new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec, kind, log: (m) => logs.push(m), reach, reconnectDelaysMs: waits.reconnectDelaysMs ?? [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, bound))) })
+  return new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec, kind, log: (m) => logs.push(m), reach, sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, bound))) })
 }
 
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {

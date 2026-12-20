@@ -122,7 +122,7 @@ export interface HelperPtyDriver {
    *  `abandoned` is true once this terminal no longer wants starting (it was
    *  ended meanwhile): then no holder may be started for it. */
   hold(sid: string, label: string, abandoned: () => boolean): Promise<HolderRecord>
-  /** Open a checked connection to a holder. `hooks`: an attach again's (see ConnectHooks). */
+  /** Open a checked connection to a holder. `hooks`: given by a terminal's attach again (see ConnectHooks), never by the end it sends over a link of its own. */
   connect(record: HolderRecord, hooks?: ConnectHooks): Promise<HolderConnection>
   /** 2.1.3-beta.42: a tab whose session its machine keeps: its link, once dropped, is tried again by the machine's one owner
    *  for as long as it takes, so it stays (reads Disconnected after the quick tries) instead of ending with its link. */
@@ -1704,7 +1704,7 @@ export class HelperPty implements IPty {
     }
     let conn: HolderConnection
     try {
-      conn = await this.driver.connect(record, this.driver.waitsOnOwner === true ? { overBudget, slowed: () => this.ownerSlowed() } : undefined)
+      conn = await this.driver.connect(record, { overBudget, slowed: () => this.ownerSlowed() })
     } catch (err) {
       this.reconnecting = false
       this.ownerWait = false

@@ -25,6 +25,7 @@ import { CLAUDE_REMOTE_ACCOUNTS } from '../../../src/main/providers/claude/remot
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import type { ExecCall, FakeAnswer } from './fake-ssh'
+import { testReach } from './reach-fixtures'
 import { FakeWindowsSsh } from './fake-ssh-windows'
 
 const SHA = 'a'.repeat(64)
@@ -78,7 +79,7 @@ describe('a tab\'s execs on a Windows machine: the hold and the bridge, from the
     const ssh = new FakeWindowsSsh({ answer: (c) => (c.script === 'hold' ? holdAnswer(c) : c.script === 'list' ? listAnswer(c) : { code: 0 }), bridge: () => holder.connect() })
     const cli = pipe ? { program: 'C:\\Users\\ops\\.local\\bin\\claude.exe', args: [], env: {} } : { program: '/home/dev/.local/bin/claude', args: [], env: {} }
     const spec = remoteLaunchSpec(m, cli, {}, undefined, 80, 24)
-    const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: INSTALL, runner: ssh, spec, log: () => {}, reconnectDelaysMs: [10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: INSTALL, runner: ssh, spec, log: () => {}, reach: testReach({ runner: ssh, machine: m, installId: INSTALL, quickMs: [10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
     await until('the launch', () => holder.launch !== null)
     pty.kill()
     await pty.ended

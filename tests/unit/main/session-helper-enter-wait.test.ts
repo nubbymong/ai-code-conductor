@@ -57,6 +57,7 @@ import { RemoteHelperPty, remoteLaunchSpec, type RemoteLaunchPlan } from '../../
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { FakeHolder } from './session-helper-fake-holder'
 import { FakeSsh } from '../remote-helper/fake-ssh'
+import { testReach } from '../remote-helper/reach-fixtures'
 
 /** A request as the app types it: one line, longer than 64 characters. */
 const REQUEST = `Please read the file ${'x'.repeat(100)} and tell me what it says.`
@@ -284,7 +285,7 @@ describe('a tab through the session helper on its machine names its provider to 
 
   async function opened(plan?: RemoteLaunchPlan): Promise<RemoteHelperPty> {
     const ssh = new FakeSsh({ answer: () => ({ code: 1 }), bridge: () => null })
-    const pty = new RemoteHelperPty({ appPtyId: `tab-enter-wait-${n++}`, machine: MACHINE, installId: 'f'.repeat(32), runner: ssh, spec, log: () => {}, ...(plan ? { plan } : {}), reconnectDelaysMs: [10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+    const pty = new RemoteHelperPty({ appPtyId: `tab-enter-wait-${n++}`, machine: MACHINE, installId: 'f'.repeat(32), runner: ssh, spec, log: () => {}, ...(plan ? { plan } : {}), reach: testReach({ runner: ssh, machine: MACHINE, installId: 'f'.repeat(32), quickMs: [10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
     // Its start fails (the stand-in launch below, or the fake ssh) and it
     // shows the tab why; then it is closed.
     await until(() => !pty.throughHelper, 'the start to settle')

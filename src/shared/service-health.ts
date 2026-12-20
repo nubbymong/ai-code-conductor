@@ -312,8 +312,8 @@ export const HELPER_HEALTH_EVENTS_MAX = 50
 export const HELPER_HEALTH_READ_EVERY_MS = HELPER_HEALTH_OPEN_EVERY_MS + 500
 /** A machine whose tabs go through its helper but whose holders the app has
  *  no connection to reads "reconnecting" this long after the app last had
- *  one (or last heard from it), then "unreachable": a tab tries again for
- *  about 95 s (remote-helper/session.ts RECONNECT_DELAYS_MS). */
+ *  one (or last heard from it), then "unreachable": a tab's quick tries last
+ *  about 95 s (remote-helper/reach.ts REACH_SCHEDULE.quickMs). */
 export const HELPER_HEALTH_RECONNECT_MS = 120_000
 
 export interface HelperHealthMachine {

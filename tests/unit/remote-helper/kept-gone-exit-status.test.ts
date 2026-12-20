@@ -92,7 +92,7 @@ describe('a kept tab whose session is gone from its machine, and one whose link 
     const { ssh, bridges } = hostOf(holder)
     const slept: number[] = []
     const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
-    // The app's own back-off (no reconnectDelaysMs): the waits are only counted.
+    // The waits are only counted (the owner of the tries makes none for a holder that is gone).
     const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec, kind: 'until-ended', log: (m) => logs.push(m), sleep: async (ms) => { slept.push(ms) } })
     let exit: number | null = null
     let shown = ''

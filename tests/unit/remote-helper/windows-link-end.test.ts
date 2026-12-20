@@ -20,6 +20,7 @@ import { ANCHOR_HELD } from '../../../src/main/remote-helper/scripts'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import type { ExecCall, FakeAnswer } from './fake-ssh'
+import { testReach } from './reach-fixtures'
 import { FakeWindowsSsh } from './fake-ssh-windows'
 
 const SHA = 'a'.repeat(64)
@@ -79,7 +80,7 @@ describe('a tab on a Windows machine whose exec ends outside 0 to 255 with no st
       bridgeExit: FORCED,
     })
     const logs: string[] = []
-    const pty = new RemoteHelperPty({ appPtyId: id, machine: WINDOWS, installId: 'f'.repeat(32), runner: ssh, spec: remoteLaunchSpec(WINDOWS, { program: WINDOWS.claudePath!, args: [], env: {} }, {}, undefined, 80, 24), log: (l) => logs.push(l), reconnectDelaysMs: [10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: WINDOWS, installId: 'f'.repeat(32), runner: ssh, spec: remoteLaunchSpec(WINDOWS, { program: WINDOWS.claudePath!, args: [], env: {} }, {}, undefined, 80, 24), log: (l) => logs.push(l), reach: testReach({ runner: ssh, machine: WINDOWS, installId: 'f'.repeat(32), quickMs: [10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
     await until('the bridge\'s end named', () => logs.some((l) => l.includes(EITHER)))
     const said = logs.join('\n')
     expect(said).toContain(`(${EITHER})`)
@@ -94,7 +95,7 @@ describe('a tab on a Windows machine whose exec ends outside 0 to 255 with no st
     const anchor = (c: ExecCall): FakeAnswer => ({ stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: pipeOf(sid) } satisfies HolderRecord)}\nAICC-RESULT ${c.values[0]} ${ANCHOR_HELD}\n` })
     const ssh = new FakeWindowsSsh({ answer: (c) => (c.script === 'anchor' ? anchor(c) : { code: 0 }), bridge: () => holder.connect() })
     const logs: string[] = []
-    const pty = new RemoteHelperPty({ appPtyId: id, machine: WINDOWS, installId: 'f'.repeat(32), runner: ssh, spec: remoteLaunchSpec(WINDOWS, { program: WINDOWS.claudePath!, args: [], env: {} }, {}, undefined, 80, 24), anchored: true, log: (l) => logs.push(l), reconnectDelaysMs: [10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: WINDOWS, installId: 'f'.repeat(32), runner: ssh, spec: remoteLaunchSpec(WINDOWS, { program: WINDOWS.claudePath!, args: [], env: {} }, {}, undefined, 80, 24), anchored: true, log: (l) => logs.push(l), reach: testReach({ runner: ssh, machine: WINDOWS, installId: 'f'.repeat(32), quickMs: [10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
     await until('the launch', () => holder.launch !== null)
     const at = ssh.calls.findIndex((c) => c.script === 'anchor')
     expect(at).toBeGreaterThanOrEqual(0)

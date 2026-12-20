@@ -172,9 +172,11 @@ describe('a tab that is not kept, with the machine\'s owner making its tries', (
     w.state.up = false
     for (const id of ids) w.holders.get(id)!.attached!.close()
     await tickOwner(clock, 0)
-    await tickOwner(clock, 96 * S)
-    await until('every tab ended', () => tabs.every((x) => x.seen.exit !== null))
+    await tickOwner(clock, 94 * S)
+    // The first try is one tab's own attach; the other nine wait for its result, and the owner's tries are lists.
     expect(count(w, 'bridge') - bridges).toBeLessThanOrEqual(1)
+    await tickOwner(clock, 2 * S)
+    await until('every tab ended', () => tabs.every((x) => x.seen.exit !== null))
     expect(count(w, 'list') - lists).toBe(7)
   })
 

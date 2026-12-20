@@ -152,8 +152,6 @@ export function remoteSessionId(appPtyId: string): string {
   return `rm${createHash('sha256').update(`aicc-remote-session\0${appPtyId}`, 'utf8').digest('hex').slice(0, 30)}`
 }
 
-/** The waits between tries for a dropped link: section 11's 1, 2, 4, 8, 16 s, then 32 s twice; 95 s in all, inside a plain SSH tab's two-minute away clock. */
-export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 16000, 32000, 32000]
 /** End's folder removal, asked again after `held` (2.1.3-beta.25, found by
  *  the remote e2e): the waits before each new try,
  *  3.25 s in all. A holder answers term.end before it drops its record
@@ -2003,11 +2001,13 @@ class GoneError extends FinalError {}
  * reach the machine or lost it (machine: how far it got), the launcher or the helper there refused (helper), or the machine
  * answered and the attach failed on another count (attach).
  */
-function classifyAttach(err: unknown): ReachFailure {
+function classifyAttach(err: unknown, kept: boolean): ReachFailure {
+  // A holder that is gone, and (for a tab that is not kept) any other answer of the machine's own that ends its tries as it
+  // always did: its wait ends with that error, and says nothing of the machine's state to the others.
   if (err instanceof GoneError) return { kind: 'gone' }
   const how = (err as { reach?: ReachState } | null)?.reach
   if (how !== undefined) return isFinalReach(how) ? { kind: 'final', how } : { kind: 'machine', how }
-  if (err instanceof FinalError) return { kind: 'helper' }
+  if (err instanceof FinalError) return kept ? { kind: 'helper' } : { kind: 'gone' }
   return { kind: 'attach' }
 }
 
@@ -2060,11 +2060,10 @@ export interface RemoteSessionOptions {
   /** Where the tab's status line, hook events and tool streams go. Absent:
    *  its connections ask for none of them. */
   signals?: RemoteSignalDeps
-  /** The back-off for a dropped link; tests shorten it. */
-  reconnectDelaysMs?: readonly number[]
   /**
-   * 2.1.3-beta.42 (lane REACH41, PR 2): the one owner of trying a machine again (reach.ts), the app's own (index.ts). A tab
-   * whose session its machine keeps waits on it when its link drops; none: this tab's driver makes an owner of its own.
+   * 2.1.3-beta.42 (lane REACH41, PR 2): the one owner of trying a machine again (reach.ts), the app's own (index.ts): the
+   * tries after a dropped link are its (a delay of 1, 2, 4, 8, 16, 32 and 32 s, 95 s in all, inside a plain SSH tab's
+   * two-minute away clock, was a tab's own before). None: this tab's driver makes an owner of its own.
    */
   reach?: Reach
   sleep?: (ms: number) => Promise<void>
@@ -3237,51 +3236,34 @@ export class RemoteDriver implements HelperPtyDriver {
     // would refuse; it used to go through every try again.
     if (this.keptLost && this.untilEnded && !this.endAsked) throw new FinalError('a session kept until it is ended was let go of: only End ends it')
     const again = this.connected.has(record.nonce)
-    // 2.1.3-beta.42: a tab whose session its machine keeps waits on the owner of the tries for as long as it takes.
-    if (again && !this.closed && this.waitsOnOwner) return this.waitOnOwner(record, hooks)
-    // A closed tab gets one try (its end, term.end); only a tab still open
-    // waits out a dropped link.
-    const delays = again && !this.closed ? [0, ...(this.o.reconnectDelaysMs ?? RECONNECT_DELAYS_MS)] : [0]
-    let last: Error = new Error('no try was made')
-    for (const d of delays) {
-      if (d > 0) await this.sleep(d)
-      if (d > 0 && this.closed) break
-      try {
-        const conn = await this.connectOnce(record, true, true)
-        this.connected.add(record.nonce)
-        this.linkAt = this.reach.now()
-        return conn
-      } catch (err) {
-        last = err as Error
-        if (err instanceof GoneError) this.keptGone = true
-        if (err instanceof FinalError) break
-        // The reason says which side ended (ssh-exec.ts openScriptStream): the
-        // ssh link on this computer, or the helper on the machine.
-        if (again) this.o.log(`[remote-helper] ${record.session}: the link to ${this.o.machine.host} is not back yet (${last.message})`)
-      }
+    // 2.1.3-beta.42: a tab whose link dropped (its terminal's attach again: `hooks`) waits on the machine's one owner of the tries:
+    // a tab whose session its machine keeps for as long as it takes, any other for its own quick times (95 s). A closed tab
+    // gets one try (its end, term.end), and so does a first link and the end a terminal that gave up sends over a link of its own.
+    if (again && !this.closed && hooks !== undefined) return this.waitOnOwner(record, hooks)
+    try {
+      const conn = await this.connectOnce(record, true, true)
+      this.connected.add(record.nonce)
+      this.linkAt = this.reach.now()
+      return conn
+    } catch (err) {
+      if (err instanceof GoneError) this.keptGone = true
+      this.why = (err as Error).message
+      throw err
     }
-    this.why = last.message
-    // 2.1.3-beta.32 (lane L17 step L17.2): a tab that had a
-    // link, still open, whose every try failed with the machine saying
-    // nothing of its holder: the link stayed down. The Services overlay keeps
-    // the machine's helper lost, with this tab ended, until a link opens
-    // again (src/main/helper-health.ts). Not a holder that is gone, nor any
-    // other final answer (the machine answered), nor a tab that is closing,
-    // nor a first link that was never made.
-    if (again && !this.closed && !(last instanceof FinalError)) noteLinkGivenUp(this.o.machine.did)
-    throw last
   }
 
   /**
    * 2.1.3-beta.42 (lane REACH41, PR 2): the wait of a tab whose link dropped, on the one owner of the tries (reach.ts). The
-   * owner looks at the machine, then attaches this tab by its own attempt once its session is listed there; a program is
-   * never started from here (connectOnce attaches to the holder this tab already has).
+   * owner looks at the machine, then attaches this tab by its own attempt (once its session is listed there, for a tab its
+   * machine keeps; once the machine answers, for any other); a program is never started from here (connectOnce attaches to
+   * the holder this tab already has).
    */
   private async waitOnOwner(record: HolderRecord, hooks?: ConnectHooks): Promise<HolderConnection> {
+    const kept = this.waitsOnOwner
     const w: ReachWaiter<HolderConnection> = {
       id: this.o.appPtyId,
       did: this.hostDid,
-      kept: true,
+      kept,
       sid: record.session,
       launchedAt: () => this.linkAt,
       attempt: async () => {
@@ -3292,11 +3274,15 @@ export class RemoteDriver implements HelperPtyDriver {
           return conn
         } catch (err) {
           this.lastTryError = err as Error
+          // The tab's own attach: the reason says which side ended (ssh-exec.ts openScriptStream), the ssh link on this
+          // computer or the helper on the machine. The owner's own looks are not logged one by one (reach.ts).
+          if (!(err instanceof FinalError)) this.o.log(`[remote-helper] ${record.session}: the link to ${this.o.machine.host} is not back yet (${(err as Error).message})`)
           throw err
         }
       },
-      classify: (err) => classifyAttach(err),
+      classify: (err) => classifyAttach(err, kept),
       gone: () => new GoneError(`no holder runs for this tab on ${this.o.machine.host} any more`),
+      spent: (why) => this.lastTryError ?? new Error(why),
       final: (how, cause) => (cause instanceof FinalError ? cause : new FinalError(cause instanceof Error ? cause.message : `it stopped the tries (${how})`, false, how)),
       ...(hooks?.slowed ? { slowed: hooks.slowed } : {}),
       discard: (c) => c.close(),
@@ -3664,7 +3650,6 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
       appPtyId: stepPtyId(o.appPtyId), machine: step.machine, installId: o.installId, runner: o.runner, spec: step.spec, log: o.log,
       ...(step.ownFiles ? { ownFiles: step.ownFiles } : {}),
       programName: 'its post-connect command',
-      ...(o.reconnectDelaysMs ? { reconnectDelaysMs: o.reconnectDelaysMs } : {}),
       ...(o.reach ? { reach: o.reach } : {}),
       ...(o.sleep ? { sleep: o.sleep } : {}),
       kind: 'away',

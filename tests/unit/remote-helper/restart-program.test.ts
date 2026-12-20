@@ -56,6 +56,7 @@ import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result } from './fake-ssh'
+import { testReach } from './reach-fixtures'
 
 const SHA = 'a'.repeat(64)
 /** A machine whose logind does not end a user's processes at logout: its
@@ -443,7 +444,7 @@ describe('a start after the action that finds the ended session still running (r
 
   function tab(id: string, replaceKept: boolean, account?: RemoteTabAccount): RemoteHelperPty {
     const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
-    return new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec, kind: 'until-ended', ...(replaceKept ? { replaceKept: true } : {}), ...(account ? { account } : {}), log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 50))) })
+    return new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec, kind: 'until-ended', ...(replaceKept ? { replaceKept: true } : {}), ...(account ? { account } : {}), log: (m) => logs.push(m), reach: testReach({ runner: ssh, machine: MACHINE, installId: INSTALL, quickMs: [10, 10] }), sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 50))) })
   }
 
   /** The tab's account, which this computer stopped: its start is refused before the machine is read. */
@@ -501,7 +502,7 @@ describe('a start after the action that finds the ended session still running (r
     const starts: unknown[][] = []
     const deps: RemoteSignalDeps = { ...signals(), started: (...a) => { starts.push(a) } }
     const plan = remoteLaunchOf(claudeRemoteLaunch, MACHINE, { ssh: PERSISTENT }, null, () => true, remoteSessionId(id), 100, 30)
-    const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec: plan.spec, plan, signals: deps, kind: 'until-ended', account: stoppedAccount(), log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 50))) })
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec: plan.spec, plan, signals: deps, kind: 'until-ended', account: stoppedAccount(), log: (m) => logs.push(m), reach: testReach({ runner: ssh, machine: MACHINE, installId: INSTALL, quickMs: [10, 10] }), sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 50))) })
     await until('attached', () => old.attached !== null)
     expect(pty.attachedToKept).toBe(true)
     expect(starts).toEqual([[id, 'attach', MACHINE.did]])

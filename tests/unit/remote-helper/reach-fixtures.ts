@@ -168,6 +168,7 @@ export function fakeWaiter(clock: FakeClock, o: { id: string; did: string; kept?
 import { listKept } from '../../../src/main/remote-helper/kept'
 import { createReach, systemReachClock, type Reach, type ReachSchedule } from '../../../src/main/remote-helper/reach'
 import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
+import { noteLinkGivenUp } from '../../../src/main/helper-health'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 
 /**
@@ -193,15 +194,16 @@ export const TEST_SCHEDULE: ReachSchedule = { quickMs: [10, 10], minuteTries: 2,
  * An owner that looks at `machine` with the helper's list mode over `runner` (a FakeSsh), as the app's own does. On the
  * system clock and the scaled TEST_SCHEDULE unless the test gives its own clock (a FakeClock) and the real schedule.
  */
-export function testReach(o: { runner: SshRunner; machine: RemoteMachineRecord; installId: string; log?: (m: string) => void; clock?: ReachClock; schedule?: ReachSchedule; givenUp?: (did: string) => void; addresses?: () => string; front?: () => string | null }): Reach {
+export function testReach(o: { runner: SshRunner; machine: RemoteMachineRecord; installId: string; log?: (m: string) => void; clock?: ReachClock; schedule?: ReachSchedule; quickMs?: readonly number[]; givenUp?: (did: string) => void; addresses?: () => string; front?: () => string | null }): Reach {
   return createReach({
     clock: o.clock ?? systemReachClock(),
-    schedule: o.schedule ?? (o.clock ? undefined : TEST_SCHEDULE),
+    schedule: o.schedule ?? (o.quickMs ? { ...TEST_SCHEDULE, quickMs: o.quickMs } : o.clock ? undefined : TEST_SCHEDULE),
     look: async (_did, signal) => ({ listing: await listKept({ runner: o.runner, installId: o.installId, log: o.log ?? (() => {}) }, o.machine, signal) }),
     addresses: o.addresses ?? (() => 'a'),
     ...(o.front ? { front: o.front } : {}),
     label: () => o.machine.host,
-    givenUp: o.givenUp ?? (() => {}),
+    // As the app's own: a tab's quick tries over are noted for the Services card (helper-health.ts).
+    givenUp: o.givenUp ?? ((did) => noteLinkGivenUp(did)),
     log: o.log ?? (() => {}),
   })
 }
