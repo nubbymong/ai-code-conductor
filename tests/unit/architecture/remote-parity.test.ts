@@ -22,11 +22,16 @@
 //     owner's folder with the permissions hardened and types into a terminal, which a unit test must not do. Claude Code's compares
 //     both ways round. The second assistant's local start names few flags itself (the rest come from builders both launches call), so
 //     it compares its flags one way (what the local start's own code gives and the remote one does not), and its variables both
-//     ways. A driver reads the code its own start leaves through. For Claude Code that is the finish pty-manager gives its start
-//     (the variables it sets there, read from the source) and the variables its account's launch sets (account-profiles.ts: the home
-//     it runs in, the stores moved with it, the git and npm pins), because its two sides keep an account apart in different ways,
-//     which one entry says (N2). The second assistant's start leaves through its package's own local launch, which pty-manager does
-//     not finish, so its driver reads that launch's start function for what it sets (the worktree it designates), beside its builder.
+//     ways. A driver reads the code its own start passes through. Both packages have a local launch group, so each driver reads its
+//     package's own start function for the variables it sets on the environment it spawns with (a key that names a constant, of its
+//     file or of the two files it imports them from, is read as the constant's text; a key that names none is a finding of its own,
+//     `<unreadable x[key]>`, never left out). What differs is the row pty-manager gives them: Claude Code keeps its `claude-shell` row,
+//     so pty-manager runs its prologue and its finish and then calls that function, and its driver also reads the finish (the
+//     variables it sets there) and the variables its account's launch sets (account-profiles.ts: the home it runs in, the stores
+//     moved with it, the git and npm pins), because its two sides keep an account apart in different ways, which one entry says (N2).
+//     The second assistant has no row, so pty-manager calls its package's start first and does not finish the environment for it:
+//     its driver reads that start function (the worktree it designates) beside its builder. The functions a start passes its
+//     environment into that no driver reads are named, each with its reason, in ADR-067 (what a driver does not read).
 //  C  tools: every row of the remote tool list (the Conductor server's own and the review tools') whose servedToRemote is false.
 //  D  places: remote-places.ts, the finder of every question about where a session runs, by file, function, text and number.
 // WHAT THE TEST CANNOT SEE: a difference that asks nothing and has no field of its own (a feature built for a local session only,
@@ -35,7 +40,9 @@
 // side names itself; a field put on the local status by another way than a named assignment (Object.assign,
 // a spread); what a start takes away (an account's start strips the ambient variables its package names, an inherited
 // CLAUDE_CONFIG_DIR among them) and the values it gives: scan B compares the names a start sets; a variable whose name is held
-// in another variable (the PATH of the account's launch); what a program does once started, and what a machine answers; what is drawn; whether
+// in another variable is read when it names a constant and reported as unreadable when it names none (the one key held by hand is
+// the PATH of the account's launch, which both sides have); a variable set by a function of a start that no driver reads (ADR-067
+// lists them); what a program does once started, and what a machine answers; what is drawn; whether
 // a reason is right (it holds that one exists, is unique and is not a stub). Each of these is for the live checks and the review
 // of the pull request that adds the line.
 // MUTANTS (each applied by hand, seen red with the message given, taken back; every one was red when it was written):
@@ -93,6 +100,16 @@
 //      finds any more: ..." with [ 'B:<its id>:env:CCC_SESSION_WORKTREE' ] (D46), and the control "scan B <its id>: the local launch
 //      lacks variables the scan must read". Before that launch was read, the name was found through pty-manager's finish, which that
 //      start does not pass through, so the line could have gone with the scan still green.
+//  19  the tab name's line taken out of Claude Code's own start function (`if (nameValue !== null) finalSpawnEnv[SESSION_NAME_ENV] =
+//      nameValue` in startClaudeLocalLaunch, src/main/providers/claude/local-launch.ts): "the list names a difference no scan B finds
+//      any more: ..." with [ 'B:claude:env:CCC_SESSION_NAME' ] (D84), and the control "scan B claude: the local launch lacks
+//      variables the scan must read". Before that function was read for variables, neither it nor the agent templates' variable
+//      (CCC_AGENTS, N1) was on the list, and a variable added there stayed green.
+//  20  a new variable set through a constant in the same function (`export const NEW_VARIABLE_ENV = 'CCC_NEW_COMPUTED_VARIABLE'` beside
+//      SESSION_NAME_ENV in src/main/session-name-launch.ts, and `finalSpawnEnv[NEW_VARIABLE_ENV] = 'x'` after the name's line):
+//      "scan B (start) found a difference the list does not name: ..." with 'B:claude:env:CCC_NEW_COMPUTED_VARIABLE'.
+//  21  a key that names no constant in the same function (`finalSpawnEnv[someOtherName] = 'x'`): the same message with
+//      'B:claude:env:<unreadable finalSpawnEnv[someOtherName]>'. A name the scan cannot read is a finding, not a gap.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'

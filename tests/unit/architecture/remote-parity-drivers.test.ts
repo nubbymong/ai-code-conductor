@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT, parseSource } from './renderer-scan'
-import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, ownLaunchNamesOf, variablesSetBy } from '../../wp1/remote-parity-drivers'
+import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, ownLaunchNamesOf, stringConstantsOf, variablesSetBy } from '../../wp1/remote-parity-drivers'
 
 const drivers = readFileSync(join(ROOT, 'tests/wp1/remote-parity-drivers.ts'), 'utf8')
 const parityTest = readFileSync(join(ROOT, 'tests/unit/architecture/remote-parity.test.ts'), 'utf8')
@@ -68,8 +68,14 @@ describe('the variables that keep an account apart on a local start are read fro
     function sharedConfigPins(home) { const pins = {}; pins.GIT_CONFIG_GLOBAL = 'g'; pins.npm_config_userconfig = 'n'; pins[\`GIT_CONFIG_KEY_\${count}\`] = 'k'; pins['GIT_CONFIG_COUNT'] = '1'; return pins }
   `, 'made-up.ts')
 
-  it('reads a key, a member, a name in quotes, a family built in a template and a lower-case name; not a camel-case key or a name held in a variable', () => {
-    expect(localAccountNames(accountSource())).toEqual(['ANTHROPIC_CONFIG_DIR', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_*', 'HOME', 'USERPROFILE', 'npm_config_userconfig'])
+  it('reads a key, a member, a name in quotes, a family built in a template, a lower-case name and the one key held by hand (PATH); not a camel-case key', () => {
+    expect(localAccountNames(accountSource())).toEqual(['ANTHROPIC_CONFIG_DIR', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_*', 'HOME', 'PATH', 'USERPROFILE', 'npm_config_userconfig'])
+  })
+
+  it('a key held by hand is held for its own function and its own name only: the same name in another function is reported as unreadable', () => {
+    const program = parseSource("function profileHomeLaunchBase(env) { env[pathKey] = 'p' } function profileRealmSet(home) { const realmSet = {}; realmSet[pathKey] = home; return realmSet }", 'made-up.ts')
+    expect(ownLaunchNamesOf(program, 'profileHomeLaunchBase')).toEqual(['PATH'])
+    expect(ownLaunchNamesOf(program, 'profileRealmSet')).toEqual(['<unreadable realmSet[pathKey]>'])
   })
 
   it('mutant 17 on made-up source: a variable added to the realm set is found', () => {
@@ -98,9 +104,10 @@ describe('the variables that keep an account apart on a local start are read fro
 })
 
 describe('the variables pty-manager finishes a start with are those of one start, not of every start', () => {
-  // pty-manager finishes the environment of the start that is its own branch (the finish sets CCC_CONFIG_DIR, GIT_CEILING_DIRECTORIES,
-  // CCC_GATED_DIRS and CCC_SESSION_WORKTREE). A start that leaves through its package's local launch (the second assistant's) does not
-  // pass through it: that launch sets what it sets itself, so the finish is not read for it.
+  // pty-manager finishes the environment of the start that has a row (Claude Code's `claude-shell`; the finish sets CCC_CONFIG_DIR,
+  // GIT_CEILING_DIRECTORIES, CCC_GATED_DIRS and CCC_SESSION_WORKTREE) and only then calls its package's start. A start with no row (the
+  // second assistant's) is called first by pty-manager and does not pass through the finish: its start function sets what it sets
+  // itself, so the finish is not read for it. Both packages have a local launch group; the difference is the row.
   it('the start that pty-manager finishes carries all four finishing variables on its local side', () => {
     expect(START_DRIVERS.claude.local().env).toEqual(expect.arrayContaining(localLaunchFinishNames()))
   })
@@ -152,5 +159,21 @@ describe('the start function a package names is read for the variables it sets, 
   it('a key that names no constant is a finding named by its text, not left out', () => {
     const program = parseSource("function startMadeUp(request) { finalSpawnEnv[someKey] = 'x' }", 'made-up.ts')
     expect(ownLaunchNamesOf(program, 'startMadeUp')).toEqual(['<unreadable finalSpawnEnv[someKey]>'])
+  })
+
+  it('a constant of another file is read when its text is given, and is a finding when it is not (the file was not named)', () => {
+    const program = parseSource("function startMadeUp(request) { finalSpawnEnv[IMPORTED_ENV] = 'x' }", 'made-up.ts')
+    expect(ownLaunchNamesOf(program, 'startMadeUp', { IMPORTED_ENV: 'CCC_IMPORTED' })).toEqual(['CCC_IMPORTED'])
+    expect(ownLaunchNamesOf(program, 'startMadeUp')).toEqual(['<unreadable finalSpawnEnv[IMPORTED_ENV]>'])
+  })
+
+  it('a key in an object literal, a key that is a call or a template with no family, and an index are read the same way; an index is no variable', () => {
+    const program = parseSource("const KEY_ENV = 'CCC_KEYED'; function startMadeUp(request) { const o = { [KEY_ENV]: 1, [other]: 2 }; finalSpawnEnv[nameOf(id)] = 'x'; finalSpawnEnv[`${head}_TAIL`] = 'y'; list[0] = 'z' }", 'made-up.ts')
+    expect(ownLaunchNamesOf(program, 'startMadeUp')).toEqual(['<unreadable [other]>', '<unreadable finalSpawnEnv[TemplateLiteral]>', '<unreadable finalSpawnEnv[nameOf()]>', 'CCC_KEYED'])
+  })
+
+  it('the top-level const strings of a program are its constants, exported or not; a number, a computed value or a let is none', () => {
+    const program = parseSource("const A_ENV = 'CCC_A'; export const B_ENV = 'CCC_B'; const COUNT = 5; const C_ENV = prefix + 'x'; let D_ENV = 'CCC_D'", 'made-up.ts')
+    expect(stringConstantsOf(program)).toEqual({ A_ENV: 'CCC_A', B_ENV: 'CCC_B' })
   })
 })

@@ -7,7 +7,12 @@
 //    added to the local mapping with no value in the recording is still found; remote names count when the mapping gives them a
 //    value from the recording, which holds every field the assistant sends.
 //  - start: the names of the settings, permissions, variables and flags one start is given, the local side read from the source of
-//    the functions that build it and the remote side from the real launch on a fixture machine (scan B).
+//    the functions that build it and the remote side from the real launch on a fixture machine (scan B). Both packages have a local
+//    launch group; what differs is the row. Claude Code keeps its `claude-shell` row, so pty-manager runs its prologue and its finish
+//    and then calls the package's start with the finished environment: its driver reads the builder, the account's launch, the finish
+//    and the package's own start function. The second assistant has no row, so pty-manager calls its package's start first: its
+//    driver reads the builder and that start function, and not the finish. The list of every function a start passes its environment
+//    into, and which of them are read, is in ADR-067 (what a driver does not read) and in the fragment of the pull request.
 // Nothing here starts a process, reads a file or opens a connection: the local mapping of Claude Code is the text of its
 // status line script, taken from the source as the template writes it and read by its syntax tree.
 import { ROOT, keyName, parseSource, walk, type N } from '../unit/architecture/renderer-scan'
@@ -266,44 +271,110 @@ export interface StartNames {
 
 /** The upper-case variables pty-manager finishes Claude Code's local start with: spawnPtyResolved finishes the environment that
  *  start's builder returned (the config folder for the resume list, the project gate's folders, the worktree the session designates,
- *  the git ceiling of an Ask session). That finish is the last branch of the function, Claude Code's own: a start whose package has a
- *  local launch of its own leaves through `localLaunch.local.start` before it and is not finished there, so scan B counts these on
- *  Claude Code's local side ONLY and reads each other provider's own launch for what that launch sets (ownLaunchNamesOf). A remote
- *  start is finished by the session helper's launch instead, so each of these is a name only the local side has unless the launch
- *  there sets it. */
+ *  the git ceiling of an Ask session). That finish is the last branch of the function and belongs to the row Claude Code keeps
+ *  (`claude-shell`): a start with no row leaves through `localLaunch.local.start` before it and is not finished there. Both packages
+ *  have a local launch group, so the difference is the row and not the group: scan B counts these on Claude Code's local side ONLY, and
+ *  reads each provider's own start function for what that function sets (ownLaunchNamesOf). A remote start is finished by the session
+ *  helper's launch instead, so each of these is a name only the local side has unless the launch there sets it. */
 export function localLaunchFinishNames(): string[] {
   const names = envMembersSet(functionNamed(programOf('src/main/pty-manager.ts'), 'spawnPtyResolved'))
   if (names.length < 2) throw new Error('the local launch\'s finishing of the environment was not found in pty-manager.ts')
   return names
 }
 
-/** The names of the variables a function sets, however it spells them: `x.NAME = ...`, a key `{ NAME: ... }`, and a family built in a
- *  template (`x[\`NAME_\${n}\`] = ...`, named by its text before the first hole and a star). A name is the upper-case kind of four
- *  characters or more, or a lower-case one with an underscore (`npm_config_userconfig`). A variable whose name is held in another
- *  variable (`x[key] = ...`) is not named: the one such place in the account's launch is the PATH, which both sides have. */
-export function variablesSetBy(fn: N): string[] {
+/** The `const NAME = '...'` strings of the top level of a program (exported or not; a `let` is no constant), so a key that names a constant is read as its text. */
+export function stringConstantsOf(program: N): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const s of (program.body ?? []) as N[]) {
+    const decl = s.type === 'ExportNamedDeclaration' ? s.declaration : s
+    if (decl?.type !== 'VariableDeclaration' || decl.kind !== 'const') continue
+    for (const d of decl.declarations) if (d.id?.type === 'Identifier' && d.init?.type === 'StringLiteral') out[d.id.name as string] = d.init.value as string
+  }
+  return out
+}
+
+/** The same for the top level of some files, together. A name that two of them give two texts is refused: a key naming it would be
+ *  read as one of them without saying which. */
+function stringConstants(files: readonly string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const file of files) {
+    for (const [name, text] of Object.entries(stringConstantsOf(programOf(file)))) {
+      if (name in out && out[name] !== text) throw new Error(`the constant ${name} has two texts in the files read together (${file}): a key that names it cannot be read`)
+      out[name] = text
+    }
+  }
+  return out
+}
+
+/** The name a variable of this kind has: the upper-case kind of four characters or more, or a lower-case one with an underscore
+ *  (`npm_config_userconfig`). Anything else a write names is not a variable of the environment. */
+const isVariableName = (s: string): boolean => /^(?:[A-Z][A-Z0-9_]{3,}|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$/.test(s)
+
+/** Keys held in a variable of their own function whose text the syntax tree does not give, by function and variable, with the
+ *  variable each stands for. The one place there is: the account's launch looks up the spelling the environment already has for
+ *  PATH (`Path` or `PATH`) and adds the redirected home's bin folder under it; both sides have PATH, so it is no difference. A key
+ *  that is not a constant of the files read together and not named here is reported as unreadable, never left out. */
+const KEYS_HELD: Readonly<Record<string, string>> = { 'profileHomeLaunchBase:pathKey': 'PATH' }
+
+/** A node's text as a key or an object is written, for the name an unreadable key is reported by. */
+function writtenAs(n: N | undefined): string {
+  if (n === undefined) return ''
+  if (n.type === 'Identifier') return n.name as string
+  if (n.type === 'StringLiteral') return JSON.stringify(n.value)
+  if (n.type === 'ThisExpression') return 'this'
+  if (n.type === 'MemberExpression' || n.type === 'OptionalMemberExpression') return `${writtenAs(n.object)}${n.computed ? `[${writtenAs(n.property)}]` : `.${writtenAs(n.property)}`}`
+  if (n.type === 'CallExpression' || n.type === 'OptionalCallExpression') return `${writtenAs(n.callee)}()`
+  return n.type
+}
+
+/** What a computed key of a write onto an environment (`x[key] = ...`, `{ [key]: ... }`) stands for, the one step every reader of
+ *  variables shares: a string, a family built in a template (named by its text before the first hole and a star), a constant of
+ *  `constants` (read as its text), or a key held by hand (KEYS_HELD) gives its name, when the name is one of a variable; an array
+ *  index gives none; every other key is a name this scan cannot read and is reported as one, `<unreadable x[key]>`, which reaches the
+ *  scan's findings like any variable the list does not name. */
+function computedKeyNames(key: N, object: N | undefined, fnName: string, constants: Readonly<Record<string, string>>): string[] {
+  if (key.type === 'NumericLiteral') return []
+  if (key.type === 'StringLiteral') return isVariableName(key.value) ? [key.value as string] : []
+  if (key.type === 'TemplateLiteral') {
+    const head = (key.quasis[0]?.value.cooked ?? '') as string
+    if (key.expressions.length === 0) return isVariableName(head) ? [head] : []
+    if (/^[A-Za-z][A-Za-z0-9_]*_$/.test(head)) return [`${head}*`]
+  }
+  if (key.type === 'Identifier') {
+    const text = constants[key.name as string] ?? KEYS_HELD[`${fnName}:${key.name as string}`]
+    if (text !== undefined) return isVariableName(text) ? [text] : []
+  }
+  return [`<unreadable ${writtenAs(object)}[${writtenAs(key)}]>`]
+}
+
+/** The names of the variables a function sets, however it spells them: `x.NAME = ...`, a key `{ NAME: ... }`, a computed key
+ *  (computedKeyNames: a string, a template family, a constant of `constants`, one held by hand, or reported as unreadable). */
+export function variablesSetBy(fn: N, constants: Readonly<Record<string, string>> = {}): string[] {
   const names = new Set<string>()
-  const variable = (s: string): boolean => /^(?:[A-Z][A-Z0-9_]{3,}|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$/.test(s)
+  const fnName = (fn.id?.name as string | undefined) ?? '<anonymous>'
   walk(fn, (n) => {
     if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression') {
       const p = n.left.property as N | undefined
-      if (!n.left.computed && p?.type === 'Identifier' && variable(p.name)) names.add(p.name as string)
-      else if (n.left.computed && p?.type === 'StringLiteral' && variable(p.value)) names.add(p.value as string)
-      else if (n.left.computed && p?.type === 'TemplateLiteral' && p.expressions.length > 0 && /^[A-Za-z][A-Za-z0-9_]*_$/.test(p.quasis[0].value.cooked ?? '')) names.add(`${p.quasis[0].value.cooked}*`)
+      if (n.left.computed && p !== undefined) for (const name of computedKeyNames(p, n.left.object, fnName, constants)) names.add(name)
+      else if (p?.type === 'Identifier' && isVariableName(p.name)) names.add(p.name as string)
     }
-    if (n.type === 'ObjectProperty' && !n.computed) {
-      const name = keyName(n.key)
-      if (name !== undefined && variable(name)) names.add(name)
+    if (n.type === 'ObjectProperty') {
+      if (n.computed) for (const name of computedKeyNames(n.key, undefined, fnName, constants)) names.add(name)
+      else {
+        const name = keyName(n.key)
+        if (name !== undefined && isVariableName(name)) names.add(name)
+      }
     }
   })
   return [...names]
 }
 
-/** The variables a provider's own local launch function sets on the environment it hands to the terminal (the kind of start that
- *  leaves through its package's `localLaunch.local.start`, not through pty-manager's finish), read from that function by the same
- *  reader the account's launch is read with. `fnName` is the function of `program` that the package's local launch names as its start. */
-export function ownLaunchNamesOf(program: N, fnName: string): string[] {
-  return variablesSetBy(functionNamed(program, fnName)).sort()
+/** The variables a package's own start function sets on the environment it spawns with, read by the same reader the account's launch
+ *  is read with. `fnName` is the function of `program` that the package's local launch group names as its start; a key that names a
+ *  constant is read through the program's own constants and `others` (the constants of the files it imports them from). Both packages
+ *  have such a start; what differs is whether pty-manager finishes the environment first (the row Claude Code keeps) or not. */
+export function ownLaunchNamesOf(program: N, fnName: string, others: Readonly<Record<string, string>> = {}): string[] {
+  return variablesSetBy(functionNamed(program, fnName), { ...others, ...stringConstantsOf(program) }).sort()
 }
 
 /** The functions of account-profiles.ts that make up the local launch of an account: withProfileHome composes it through the
@@ -316,11 +387,15 @@ const ACCOUNT_LAUNCH_FUNCTIONS = ['withProfileHome', 'profileHomeLaunchBase', 'p
  *  machine keeps an account apart another way (its own folder, named by CLAUDE_CONFIG_DIR, in a home that is not redirected). */
 export function localAccountNames(program: N = programOf('src/main/account-profiles.ts')): string[] {
   const names = new Set<string>()
-  for (const fn of ACCOUNT_LAUNCH_FUNCTIONS) for (const v of variablesSetBy(functionNamed(program, fn))) names.add(v)
+  const constants = stringConstantsOf(program)
+  for (const fn of ACCOUNT_LAUNCH_FUNCTIONS) for (const v of variablesSetBy(functionNamed(program, fn), constants)) names.add(v)
   return [...names].sort()
 }
 
-/** The local start of Claude Code, as its source names it: its builder, the finish pty-manager gives it, and its account's launch. */
+/** The local start of Claude Code, as its source names it: its builder, the finish pty-manager gives it, its account's launch, and its
+ *  package's own start function, which pty-manager calls last with the finished environment (providers/claude/local-launch.ts
+ *  startClaudeLocalLaunch: it sets the agent templates' variable and the tab name's, through constants of two other files, and the
+ *  opening text's; its flags are read from the whole file below). */
 export function claudeLocalStartNames(): StartNames {
   const settingsProgram = programOf('src/main/hooks/per-session-settings.ts')
   const writer = functionNamed(settingsProgram, 'writeLocalSessionSettings')
@@ -336,8 +411,12 @@ export function claudeLocalStartNames(): StartNames {
   for (const n of localLaunchFinishNames()) env.add(n)
   for (const n of localAccountNames()) env.add(n)
   for (const n of Object.keys(claudeProtectiveEnv({ classicTerminalCopyPaste: true, clickableQuestions: false, disableBackgroundTasks: true }))) env.add(n)
+  // The package's own start: the variables it sets through the constants the two modules it imports them from declare.
+  const launchFile = 'src/main/providers/claude/local-launch.ts'
+  const imported = stringConstants(['src/main/terminal-launch-line.ts', 'src/main/session-name-launch.ts'])
+  for (const n of ownLaunchNamesOf(programOf(launchFile), 'startClaudeLocalLaunch', imported)) env.add(n)
   const flags = new Set<string>()
-  for (const file of ['src/main/spawn-claude-command.ts', 'src/main/providers/claude/local-launch.ts']) for (const f of flagsInLiterals(literalsIn(programOf(file)))) flags.add(f)
+  for (const file of ['src/main/spawn-claude-command.ts', launchFile]) for (const f of flagsInLiterals(literalsIn(programOf(file)))) flags.add(f)
   return { settings: [...keys].sort(), allow: allow.sort(), env: [...env].sort(), flags: [...flags].sort() }
 }
 
@@ -381,23 +460,10 @@ export function claudeRemoteStartNames(launch: ReturnType<typeof claudeRemoteSta
 // provider's the names are read from the functions that build it: the variables its own code sets (`setOwned(env, NAME, ...)`, `x.NAME =`)
 // in every route it has, and the `-c key` pairs and long flags its own literals name. What its flags get from the shared builders
 // (session-flags.ts, hooks.ts: the model, the sandbox, the tool server's entries, the hooks) both launches call, so nothing there is
-// read here. This start leaves through its package's own local launch, not through pty-manager's finish of Claude Code's start, so
-// the variables that launch sets itself (the worktree it designates) are read from its own start function, beside spawn.ts. The
-// remote side is the real launch on a fixture machine.
+// read here. This provider has no row in pty-manager (Claude Code keeps `claude-shell`), so pty-manager calls its package's own local
+// launch group first and does not finish the environment for it: the variables that launch sets itself (the worktree it designates)
+// are read from its start function, beside spawn.ts. The remote side is the real launch on a fixture machine.
 // ---------------------------------------------------------------------------------------------------------------------------
-
-/** The `const NAME = '...'` strings of the top level of some files, so a variable named by a constant is read as its text. */
-function stringConstants(files: readonly string[]): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const file of files) {
-    for (const s of programOf(file).body as any[]) {
-      const decl = s.type === 'ExportNamedDeclaration' ? s.declaration : s
-      if (decl?.type !== 'VariableDeclaration') continue
-      for (const d of decl.declarations) if (d.id?.type === 'Identifier' && d.init?.type === 'StringLiteral') out[d.id.name as string] = d.init.value as string
-    }
-  }
-  return out
-}
 
 /** The names a function sets on an environment with `setOwned(env, NAME, ...)`: NAME a string, or a constant of `constants`. */
 function setOwnedNames(fn: N, constants: Readonly<Record<string, string>>): string[] {
@@ -502,8 +568,10 @@ export const secondLocalStartNames = codexLocalStartNames
 
 export interface StartDriver {
   /** What the local start names, read from the source of the functions that build it AND of whatever finishes it: each driver reads the
-   *  code its own start leaves through (Claude Code's goes through pty-manager's finish; a start whose package has a local launch of its
-   *  own goes through that launch's start function), never the finish of another provider's start. */
+   *  code its own start passes through. Both packages have a local launch group, so each driver reads its package's start function;
+   *  what differs is the row: Claude Code keeps `claude-shell`, so pty-manager's prologue and finish come before its start function
+   *  (the driver reads those too), and the second assistant has no row, so its start function is called first and the finish is
+   *  never read for it. */
   readonly local: () => StartNames
   /** What the remote start names, from the real launch on a fixture machine. */
   readonly remote: () => StartNames
@@ -526,7 +594,7 @@ export const START_DRIVERS: Readonly<Record<string, StartDriver>> = {
     remote: () => claudeRemoteStartNames(),
     inherited: [],
     localOnly: [],
-    control: { localSettings: ['statusLine'], localEnv: ['USERPROFILE', 'ANTHROPIC_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_*', 'npm_config_userconfig'], remoteSettings: ['statusLine'], remoteFlags: ['--settings', '--mcp-config', '--effort', '--model', '--permission-mode', '--name', '--resume'] },
+    control: { localSettings: ['statusLine'], localEnv: ['USERPROFILE', 'ANTHROPIC_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_*', 'npm_config_userconfig', 'CCC_AGENTS', 'CCC_SESSION_NAME'], remoteSettings: ['statusLine'], remoteFlags: ['--settings', '--mcp-config', '--effort', '--model', '--permission-mode', '--name', '--resume'] },
   },
   codex: {
     local: () => codexLocalStartNames(),

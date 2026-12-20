@@ -859,10 +859,11 @@
    "what": "The session's environment",
    "state": "different",
    "natural": true,
-   "why": "Natural, by reason: It runs there. Here: This computer's. On a machine: The machine's: src/main/remote-helper/session.ts. Scan B finds these for the second assistant’s start (src/main/providers/codex/spawn.ts against src/main/providers/codex/remote-launch.ts), each a variable of one side’s own machinery: here the resume list’s program of this computer (CCC_CODEX_EXECUTABLE, CCC_CODEX_PICK_FILE, CCC_CODEX_PICK_DIR_ID, CCC_CODEX_OPEN_ELSEWHERE, CCC_CONFIG_DIR), the hook forwarder’s file and the session id it names the session by (CCC_CODEX_HOOK_FILE, CLAUDE_MULTI_SESSION_ID), the token of this computer’s tool server (CONDUCTOR_MCP_TOKEN) and, on Windows, the setting that has cmd.exe look programs up on PATH only (NoDefaultCurrentDirectoryInExePath); on a machine the helper’s hook mode names the session and its store (AICC_HELPER_SESSION, AICC_HELPER_STORE, AICC_HELPER_STATUS_FROM) and the tools go through its relay with no token. pty-manager.ts finishes Claude Code’s start with two more of this computer’s own: the app’s config folder for the resume list (CCC_CONFIG_DIR) and the folders the project gate checked, which the resume list may relaunch in (CCC_GATED_DIRS); the second assistant’s start does not pass through that finish, sets the config folder itself (above) and sets nothing for the gate’s folders; a machine has no such list.",
+   "why": "Natural, by reason: It runs there. Here: This computer's. On a machine: The machine's: src/main/remote-helper/session.ts. Scan B finds these for the second assistant’s start (src/main/providers/codex/spawn.ts against src/main/providers/codex/remote-launch.ts), each a variable of one side’s own machinery: here the resume list’s program of this computer (CCC_CODEX_EXECUTABLE, CCC_CODEX_PICK_FILE, CCC_CODEX_PICK_DIR_ID, CCC_CODEX_OPEN_ELSEWHERE, CCC_CONFIG_DIR), the hook forwarder’s file and the session id it names the session by (CCC_CODEX_HOOK_FILE, CLAUDE_MULTI_SESSION_ID), the token of this computer’s tool server (CONDUCTOR_MCP_TOKEN) and, on Windows, the setting that has cmd.exe look programs up on PATH only (NoDefaultCurrentDirectoryInExePath); on a machine the helper’s hook mode names the session and its store (AICC_HELPER_SESSION, AICC_HELPER_STORE, AICC_HELPER_STATUS_FROM) and the tools go through its relay with no token. pty-manager.ts finishes Claude Code’s start with two more of this computer’s own: the app’s config folder for the resume list (CCC_CONFIG_DIR) and the folders the project gate checked, which the resume list may relaunch in (CCC_GATED_DIRS); the second assistant’s start does not pass through that finish, sets the config folder itself (above) and sets nothing for the gate’s folders; a machine has no such list. Claude Code’s own start function (src/main/providers/claude/local-launch.ts) sets one more: the tab’s name (CCC_SESSION_NAME), for the line it types into this computer’s shell, which names the variable after --name so that no shell parses the name; both starts give Claude Code the name with --name, but a direct start on Windows and a machine’s launch (src/main/providers/claude/remote-launch.ts, src/main/session-name-launch.ts) pass it as an argument of their own, which no shell reads, so a machine sets no variable for it.",
    "scans": [
     "B:claude:env:CCC_CONFIG_DIR",
     "B:claude:env:CCC_GATED_DIRS",
+    "B:claude:env:CCC_SESSION_NAME",
     "B:codex:env:AICC_HELPER_SESSION",
     "B:codex:env:AICC_HELPER_STATUS_FROM",
     "B:codex:env:AICC_HELPER_STORE",
@@ -892,8 +893,9 @@
     829
    ],
    "closes": "later",
-   "why": "Found by scan B, not in the comparison of 20 December: a local start gives Claude Code its agent templates with --agents (the templates travel in a variable the launch line reads), and the remote launch builds no such flag, so a remote session has none. No pull request of beta.42 closes it; it stays listed.",
+   "why": "Found by scan B, not in the comparison of 20 December: a local start gives Claude Code its agent templates with --agents, and the remote launch builds no such flag, so a remote session has none. On Windows, when the launch line is typed into the tab's shell, the templates travel in a variable the line names (CCC_AGENTS, set by Claude Code's own start function, src/main/providers/claude/local-launch.ts) instead of on the line; elsewhere they stay on the line, and a direct start passes them as one argument. A machine's environment has no such variable either. No pull request of beta.42 closes it; it stays listed.",
    "scans": [
+    "B:claude:env:CCC_AGENTS",
     "B:claude:flag:--agents"
    ]
   },
