@@ -2438,7 +2438,10 @@ async function accountsLeftTextOf(m: RemoteMachineRecord, via: RemoteAccounts): 
 async function sessionsOn(d: RemoteHelperDeps, m: RemoteMachineRecord): Promise<RemoteMachineSessions> {
   // 2.1.3-beta.42 (lane REACH41, PR 2): the look in flight, or an answer less than 10 s old, or a new one: the machine's one owner's.
   const look = await reach?.ask(m.did)
-  if (look?.view) return look.view as RemoteMachineSessions
+  // An answer of the owner is the answer, a look cut as the PC slept too (not reached): the asker never makes an ssh of its own. Null: the
+  // machine is not known any more; none: no owner yet.
+  if (look) return (look.view as RemoteMachineSessions | undefined) ?? machineSessions(m.did, look.listing)
+  if (look === null) return machineSessions(m.did, { ok: false, why: 'that machine was removed' })
   return machineSessions(m.did, await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m))
 }
 
@@ -2508,6 +2511,7 @@ export async function remoteHelperLiveness(target: { host: string; port: number;
   if (!m) return unverified
   // 2.1.3-beta.42 (lane REACH41, PR 2): through the machine's one owner of the looks, as the Machines page's list is.
   const look = await reach?.ask(m.did)
+  if (look === null) return unverified
   const listed = look?.listing ?? await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m)
   if (!listed.ok) return unverified
   const held = new Set(listed.sessions.map((s) => s.session))

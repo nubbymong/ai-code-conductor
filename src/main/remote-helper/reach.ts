@@ -209,7 +209,10 @@ export interface Reach {
   leave(id: string): void
   /** The machine was removed: every wait on it ends now and its late answer settles nobody. */
   forget(did: string): void
-  /** An asker's look: the one in flight, an answer less than 10 s old, or a new one. Null when the machine is not known. */
+  /**
+   * An asker's look: the one in flight, an answer less than 10 s old, or a new one. Never one the asker must make itself: a look cut as
+   * the PC goes to sleep answers "not reached". Null only when the machine is not known (removed) or the app is quitting.
+   */
   ask(did: string): Promise<ReachLook | null>
   /**
    * What this app did to the machine (a session ended, a Check ran, a session started) makes the answer kept for askers old: it is
@@ -926,22 +929,20 @@ export function createReach(deps: ReachDeps): Reach {
     if (stopped) return null
     const e = entryOf(did)
     const t0 = now()
-    // The answer of the look this asker joined or made, never an older one (a look aborted by a suspend or a forget leaves none).
-    const mine = (): ReachLook | null => (e.answer && e.answer.endedAt >= t0 ? e.answer.look : null)
     // A look made before the machine was changed is not this asker's: it waits for it to end, and looks itself.
     while (e.flight?.stale) await e.flight.done
     if (e.flight) {
       const f = e.flight
       f.askers += 1
       await f.done
-      return f.stale ? f.look : mine()
+      return f.look
     }
     if (e.answer && t0 - e.answer.endedAt < REACH_ANSWER_FRESH_MS) return e.answer.look
     const own = runTry(e, 1)
     // The look it just made (runTry sets it before it returns).
     const f = e.flight as Flight | null
     await own
-    return f?.stale ? f.look : mine()
+    return f ? f.look : null
   }
 
   function stale(did: string): void {
@@ -989,7 +990,10 @@ export function createReach(deps: ReachDeps): Reach {
 
   function suspend(): void {
     sleeping = true
-    for (const e of entries.values()) if (e.flight) { e.flight.dead = true; e.flight.ac.abort(); e.flight = null }
+    for (const e of entries.values()) {
+      // The askers that joined a look cut now are answered: not reached, never left to look for themselves.
+      if (e.flight) { e.flight.look = { listing: { ok: false, why: 'the look was cut as this computer went to sleep', how: 'lost' } }; e.flight.dead = true; e.flight.ac.abort(); e.flight = null }
+    }
     rearm()
   }
 
