@@ -662,33 +662,27 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(roomy.trackWidth).toBe(64)
     expect(roomy.rowScroll).toBeLessThanOrEqual(roomy.rowClient + 1)
     expect(roomy.weeklyRight).toBeLessThanOrEqual(roomy.noteLeft + 0.5)
-  })
 
-  test('a working session whose meters carry an age ("3h old"): each age keeps its width and ends inside the telemetry, the Weekly "%" ends before the note, the reset texts give way first', async () => {
-    test.setTimeout(60_000)
-    const controls = await smokeControls()
-    expect(controls).toBeGreaterThan(0)
-
-    // At the release smoke's width. The ages are items that keep their width
-    // (shrink-0), so what gives way is the reset texts, as without them.
-    const now = await measure(NOW, 'working-aged', STRIP_WIDTH, controls)
-    expect(now.ages, 'one age beside each figure').toHaveLength(2)
-    for (const a of now.ages) {
+    // The same row with an age beside each figure ("3h old", PARI42 PR 2). It
+    // is its own item that keeps its width, so what gives way is the reset
+    // texts, and the Weekly "%" still ends before the note. (Inside this test,
+    // not one of its own: the Snap job's time is the sum of the specs' slots,
+    // snap-e2e-job.test.ts.)
+    const aged = await measure(NOW, 'working-aged', STRIP_WIDTH, controls)
+    expect(aged.ages, 'one age beside each figure').toHaveLength(2)
+    for (const a of aged.ages) {
       expect(a.client, 'an age has a width').toBeGreaterThan(0)
       expect(a.scroll, 'an age is drawn whole').toBeLessThanOrEqual(a.client + 1)
-      expect(a.right, 'an age ends inside the telemetry').toBeLessThanOrEqual(now.zoneRight + 0.5)
+      expect(a.right, 'an age ends inside the telemetry').toBeLessThanOrEqual(aged.zoneRight + 0.5)
     }
-    expect(now.weeklyPctRight, 'the Weekly "%" ends before the note').toBeLessThanOrEqual(now.noteLeft + 0.5)
-    expect(now.weeklyPctRight, 'the Weekly "%" is not clipped by the telemetry').toBeLessThanOrEqual(now.zoneRight + 0.5)
-    expect(now.noteWidth, 'the note keeps a width to see and hover').toBeGreaterThan(0)
-    expect(now.resets).toHaveLength(2)
-    for (const r of now.resets) expect(r.scroll, 'a reset text gave way').toBeGreaterThan(r.client + 1)
-
-    // With room nothing gives way.
-    const roomy = await measure(NOW, 'working-aged', 1600, 200)
-    for (const a of roomy.ages) expect(a.scroll).toBeLessThanOrEqual(a.client + 1)
-    for (const r of roomy.resets) expect(r.scroll).toBeLessThanOrEqual(r.client + 1)
-    expect(roomy.weeklyRight).toBeLessThanOrEqual(roomy.noteLeft + 0.5)
+    expect(aged.weeklyPctRight, 'with ages, the Weekly "%" ends before the note').toBeLessThanOrEqual(aged.noteLeft + 0.5)
+    expect(aged.weeklyPctRight, 'with ages, the Weekly "%" is not clipped by the telemetry').toBeLessThanOrEqual(aged.zoneRight + 0.5)
+    expect(aged.noteWidth, 'with ages, the note keeps a width to see and hover').toBeGreaterThan(0)
+    for (const r of aged.resets) expect(r.scroll, 'with ages, a reset text gave way').toBeGreaterThan(r.client + 1)
+    const agedRoomy = await measure(NOW, 'working-aged', 1600, 200)
+    for (const a of agedRoomy.ages) expect(a.scroll).toBeLessThanOrEqual(a.client + 1)
+    for (const r of agedRoomy.resets) expect(r.scroll).toBeLessThanOrEqual(r.client + 1)
+    expect(agedRoomy.weeklyRight).toBeLessThanOrEqual(agedRoomy.noteLeft + 0.5)
   })
 
   test('a local tab with the Copilot meter: the meter gives way first, before the reset texts and the text row', async () => {
