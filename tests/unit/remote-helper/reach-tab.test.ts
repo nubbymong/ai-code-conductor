@@ -9,7 +9,9 @@
  * - its session gone from the machine's list ends it as it always did (the session is over there);
  * - ten tabs on one dead machine make one try, not ten: one list for each try, one attach of a tab's own;
  * - a final answer (a refused sign-in) ends the tab at once and no try follows by itself, however long;
- * - a tab closed while it waits ends its wait and leaves nothing armed.
+ * - a tab closed while it waits ends its wait and leaves nothing armed, and so does an End: neither hangs on a silent machine;
+ * - a session another connection took never waits on the owner (it is Disconnected, as it was);
+ * - no pty:heldLink is ever said for a far tab: its link is the owner's word (pty:linkRetry), never this computer's.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
@@ -17,7 +19,7 @@ import * as os from 'os'
 import * as path from 'path'
 import type { RemoteStatusLine } from '../../../src/main/providers/types'
 import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
-import { setLinkRetryNotice } from '../../../src/main/session-helper/helper-pty'
+import { setHeldLinkNotice, setLinkRetryNotice } from '../../../src/main/session-helper/helper-pty'
 import type { RemoteSignalDeps } from '../../../src/main/remote-helper'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { HookEventFrame } from '../../../src/main/session-helper/protocol'
@@ -42,7 +44,7 @@ const TIMED_OUT = 'ssh: connect to host pi.lan port 22: Connection timed out\r\n
 let store = ''
 let logs: string[] = []
 beforeEach(() => { store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-reach-')); logs = [] })
-afterEach(() => { setLinkRetryNotice(undefined); fs.rmSync(store, { recursive: true, force: true }) })
+afterEach(() => { setLinkRetryNotice(undefined); setHeldLinkNotice(undefined); fs.rmSync(store, { recursive: true, force: true }) })
 
 function signals() {
   const endings: Array<[string, boolean]> = []
@@ -337,6 +339,67 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     await tick(clock, 2 * HOUR, 10 * MIN)
     expect(w.ssh.calls.length).toBe(execs)
     expect(holder.endsAsked).toBe(0)
+  })
+
+  it('an End while it waits ends the wait at once, does not hang on a silent machine, and leaves nothing armed', async () => {
+    const id = 'reach-end'
+    const w = world([id])
+    const clock = new FakeClock()
+    const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m) })
+    const t = tab(w, id, reach)
+    const holder = w.holders.get(id)!
+    await until('attached', () => holder.attached !== null)
+    w.state.up = false
+    holder.attached!.close()
+    await tick(clock, 0)
+    await tick(clock, 120 * S)
+    expect(reach.snapshot().waiters).toBe(1)
+    const answer = await Promise.race([t.pty.end(), new Promise<string>((r) => setTimeout(() => r('hung'), 4000))])
+    expect(answer).not.toBe('hung')
+    await until('the tab ended', () => t.seen.exit !== null)
+    expect(reach.snapshot()).toMatchObject({ waiters: 0, timers: 0, flights: 0 })
+    const execs = w.ssh.calls.length
+    await tick(clock, 2 * HOUR, 10 * MIN)
+    expect(w.ssh.calls.length).toBe(execs)
+  })
+
+  it('a session another connection took never waits on the owner: the tab is let go of as it was, and nothing is asked of the machine', async () => {
+    const id = 'reach-taken'
+    const w = world([id])
+    const clock = new FakeClock()
+    const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m) })
+    const t = tab(w, id, reach)
+    const holder = w.holders.get(id)!
+    await until('attached', () => holder.attached !== null)
+    const lists = count(w, 'list')
+    holder.attached!.sendJson({ t: 'error', code: 'replaced', text: 'a newer connection attached to this terminal' })
+    holder.attached!.close()
+    await until('the tab ended', () => t.seen.exit !== null)
+    expect(t.seen.shown).toContain('no longer attached')
+    expect(reach.snapshot()).toMatchObject({ waiters: 0, timers: 0, flights: 0 })
+    await tick(clock, 10 * MIN, 1 * MIN)
+    expect(count(w, 'list')).toBe(lists)
+  })
+
+  it('no pty:heldLink is ever said for a far tab through a whole drop, a wait past the quick tries, and the attach again', async () => {
+    const id = 'reach-heldlink'
+    const said: string[] = []
+    setHeldLinkNotice((sid, link) => { said.push(`${sid}:${link}`) })
+    const w = world([id])
+    const clock = new FakeClock()
+    const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m) })
+    const t = tab(w, id, reach)
+    const holder = w.holders.get(id)!
+    await until('attached', () => holder.attached !== null)
+    w.state.up = false
+    holder.attached!.close()
+    await tick(clock, 0)
+    await tick(clock, 200 * S)
+    w.state.up = true
+    for (let i = 0; i < 40 && holder.attached === null; i++) await tick(clock, 5 * S)
+    await until('attached again', () => holder.attached !== null)
+    expect(said).toEqual([])
+    t.pty.kill()
   })
 
   it('keeps the real schedule: the first tries 1, 2, 4, 8, 16, 32 and 32 s after the first attach failed', () => {

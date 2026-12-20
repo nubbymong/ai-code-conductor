@@ -9,14 +9,21 @@
  * - the machine's list never settles it: a machine that answers with no such session in its list is the machine
  *   answering, and the tab attaches in its turn (it is not "gone" because the list does not name it);
  * - it joins its HOST machine's entry (the machine's own did), so ten of them on one dead machine make one try at a time;
- * - a holder gone (the bridge's exit 3) and a refusal of the launcher end it at once, as they did.
+ * - a holder gone (the bridge's exit 3) and a refusal of the launcher end it at once, as they did;
+ * - each kind of tab that is not kept (a plain terminal, a tab under tmux, a tab on a machine whose logind ends a login's processes,
+ *   a container tab, a container config's step) comes back to the same holder when its machine answers within its quick times
+ *   (the list not naming it), and ends with today's exit and words when they are spent;
+ * - a tab that is not kept whose own attach fails on its own account beside a kept tab whose session runs: the kept tab attaches, the
+ *   other ends as it always did, and the machine is not stopped for either;
+ * - a container tab beside a kept tab of its host waits under the HOST's id: one try for both, and its give-up reaches the Services
+ *   card under the host's id, never the container's own.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { RemoteDriver, RemoteHelperPty, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
-import { setLinkRetryNotice } from '../../../src/main/session-helper/helper-pty'
+import { RemoteDriver, RemoteHelperPty, remoteLaunchSpec, remoteSessionId, stepPtyId, type ContainerStart } from '../../../src/main/remote-helper/session'
+import { LOST_EXIT_CODE, setLinkRetryNotice } from '../../../src/main/session-helper/helper-pty'
 import { partnerPtyIdOf } from '../../../src/shared/multi-spawn-rule'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { FakeHolder } from '../main/session-helper-fake-holder'
@@ -187,5 +194,220 @@ describe('a tab that is not kept, with the machine\'s owner making its tries', (
     expect(new RemoteDriver({ ...base, appPtyId: partnerPtyIdOf('tab'), kind: 'until-ended' }).waitsOnOwner).toBe(false)
     expect(new RemoteDriver({ ...base, appPtyId: 'tab', kind: 'until-ended', asStep: true }).waitsOnOwner).toBe(false)
     expect(new RemoteDriver({ ...base, appPtyId: 'tab', kind: 'until-ended', container: {} as never }).waitsOnOwner).toBe(false)
+  })
+})
+
+// ── each kind that is not kept ─────────────────────────────────────────────────────────────────────────────────────────
+
+type Kind = 'plain' | 'tmux' | 'logind' | 'step' | 'container'
+const KINDS: Kind[] = ['plain', 'tmux', 'logind', 'step', 'container']
+/** The container's own record: its id is derived and saved nowhere (container.ts), never the machine's. */
+const CONTAINER_DID = 'c'.repeat(32)
+
+/** A tab of the kind given, on the world's machine, kind away, waiting on `reach`. */
+function tabOfKind(w: ReturnType<typeof world>, kind: Kind, id: string, reach: ReturnType<typeof testReach>) {
+  const cli = { program: MACHINE.claudePath!, args: [], env: {} }
+  const base = { machine: MACHINE, installId: INSTALL, runner: w.ssh, spec: remoteLaunchSpec(MACHINE, cli, {}, '~', 100, 30), kind: 'away' as const, log: (m: string) => logs.push(m), reach }
+  const appId = kind === 'step' ? stepPtyId(id) : id
+  let pty: RemoteHelperPty
+  switch (kind) {
+    case 'plain': pty = new RemoteHelperPty({ ...base, appPtyId: id }); break
+    case 'tmux': pty = new RemoteHelperPty({ ...base, appPtyId: id, spec: remoteLaunchSpec(MACHINE, cli, {}, '~', 100, 30, undefined, undefined, undefined, 'nk-tmux') }); break
+    case 'logind': pty = new RemoteHelperPty({ ...base, appPtyId: id, machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } }); break
+    case 'step': pty = new RemoteHelperPty({ ...base, appPtyId: appId, asStep: true }); break
+    case 'container': {
+      const container: ContainerStart = {
+        open: async () => ({ ok: true as const, machine: { ...MACHINE, did: CONTAINER_DID }, release: () => {} }),
+        rebuild: () => ({ spec: base.spec }),
+        refused: () => {},
+      }
+      pty = new RemoteHelperPty({ ...base, appPtyId: id, container })
+      break
+    }
+  }
+  const seen = { exit: null as number | null, shown: '' }
+  pty.onData((d) => { seen.shown += d })
+  pty.onExit((e) => { seen.exit = e.exitCode })
+  return { pty, seen, appId }
+}
+
+describe.each(KINDS)('a %s tab that is not kept', (kind) => {
+  it('comes back to the same holder when its machine answers within its quick times, whatever the machine\'s list names; nothing is launched again', async () => {
+    const id = `nk-kind-${kind}`
+    const words: string[] = []
+    const w = world([kind === 'step' ? stepPtyId(id) : id])
+    const clock = new FakeClock()
+    const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m) })
+    const t = tabOfKind(w, kind, id, reach)
+    setLinkRetryNotice((sid, word) => { if (sid === t.appId) words.push(word) })
+    const holder = w.holders.get(t.appId)!
+    await until('attached', () => holder.attached !== null)
+    w.state.up = false
+    holder.attached!.close()
+    await tickOwner(clock, 0)
+    await tickOwner(clock, 5 * S)
+    expect(t.seen.exit).toBeNull()
+    // Back within the quick times: the list names no session of its kind, and the bridge reaches the holder it has.
+    w.state.up = true
+    await tickOwner(clock, 30 * S)
+    await until('attached again', () => holder.attached !== null)
+    expect(t.seen.exit).toBeNull()
+    expect(words.at(-1)).toBe('back')
+    expect(holder.requests.filter((r) => r.t === 'term.launch')).toHaveLength(1)
+    expect(reach.snapshot()).toMatchObject({ waiters: 0, timers: 0 })
+    t.pty.kill()
+  })
+
+  it('ends with today\'s exit and words when its own quick times are spent: not at 94 s, at 96 s; never the minute step, never Disconnected-and-stay', async () => {
+    const id = `nk-spent-${kind}`
+    const words: string[] = []
+    const w = world([kind === 'step' ? stepPtyId(id) : id])
+    const clock = new FakeClock()
+    const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m) })
+    const t = tabOfKind(w, kind, id, reach)
+    setLinkRetryNotice((sid, word) => { if (sid === t.appId) words.push(word) })
+    const holder = w.holders.get(t.appId)!
+    await until('attached', () => holder.attached !== null)
+    w.state.up = false
+    holder.attached!.close()
+    await tickOwner(clock, 0)
+    await tickOwner(clock, 94 * S)
+    expect(t.seen.exit).toBeNull()
+    expect(words).toEqual(['retrying'])
+    await tickOwner(clock, 2 * S)
+    await until('the tab ended', () => t.seen.exit !== null)
+    expect(t.seen.exit).toBe(LOST_EXIT_CODE)
+    expect(words).toEqual(['retrying', 'gaveup'])
+    // A kept tab's line about its session running on is not this tab's.
+    expect(t.seen.shown).not.toContain('no longer attached')
+    const execs = w.ssh.calls.length
+    await tickOwner(clock, 3 * 60 * 60 * S)
+    expect(w.ssh.calls.length).toBe(execs)
+    expect(reach.snapshot()).toMatchObject({ waiters: 0, timers: 0 })
+  })
+})
+
+// ── a tab that is not kept beside a kept tab, on one machine ───────────────────────────────────────────────────────────
+
+/** A machine with a kept tab ('until-ended': its list names it) and tabs that are not kept (away: it never does). */
+function mixedWorld(kinds: Record<string, 'away' | 'until-ended'>) {
+  const holders = new Map(Object.keys(kinds).map((id) => [id, holderFor(id)]))
+  const state = { up: true, stderr: TIMED_OUT, broken: new Set<string>() }
+  const record = (id: string, h: FakeHolder) => ({ ...h.record(), endpoint: `/tmp/aicc-1000/${h.sid}-0123456789abcdef.sock`, ...(kinds[id] === 'away' ? {} : { away: null, lifetime: 'until-ended' }) })
+  const idOf = (c: { values: string[] }) => [...holders.entries()].find(([, x]) => c.values.includes(x.sid))
+  const ssh = new FakeSsh({
+    answer: (c) => {
+      if (!state.up) return { code: 255, stderr: state.stderr }
+      const n = c.values[0]
+      if (c.script === 'hold') {
+        const [id, h] = idOf(c)!
+        if (h.launch && !h.ended) return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 3 }
+        return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(record(id, h))}\n` }
+      }
+      if (c.script === 'list') {
+        const sessions = [...holders.entries()].filter(([id, h]) => kinds[id] !== 'away' && h.launch && !h.ended).map(([id, h]) => record(id, h))
+        return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` }
+      }
+      return { stdout: result(n, {}) }
+    },
+    bridge: (call) => { const e = idOf(call); return e && !e[1].ended ? e[1].connect() : null },
+    // A tab that cannot attach on its own account (its container stopped): its bridge ends with an error that is no ssh word.
+    bridgeCut: (call) => {
+      if (!state.up) return { code: 255, stderr: state.stderr }
+      const e = idOf(call)
+      return e && state.broken.has(e[0]) ? { code: 1, stderr: 'Error response from daemon: the container is not running\n' } : undefined
+    },
+  })
+  return { holders, state, ssh }
+}
+
+function mixedTab(w: ReturnType<typeof mixedWorld>, id: string, kind: 'away' | 'until-ended', reach: ReturnType<typeof testReach>, container?: ContainerStart) {
+  const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
+  const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: w.ssh, spec, kind, log: (m) => logs.push(m), reach, ...(container ? { container } : {}) })
+  const seen = { exit: null as number | null, shown: '' }
+  pty.onData((d) => { seen.shown += d })
+  pty.onExit((e) => { seen.exit = e.exitCode })
+  return { pty, seen }
+}
+
+describe('a tab that is not kept beside a kept tab of the same machine', () => {
+  it('whose own attach fails on its own account: the kept tab attaches, the other ends at its own 95 s as it always did, and the machine is not stopped', async () => {
+    const cid = 'nk-mixed-c'
+    const kid = 'nk-mixed-k'
+    const w = mixedWorld({ [cid]: 'away', [kid]: 'until-ended' })
+    const clock = new FakeClock()
+    const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m) })
+    const c = mixedTab(w, cid, 'away', reach)
+    const k = mixedTab(w, kid, 'until-ended', reach)
+    await until('attached', () => [...w.holders.values()].every((h) => h.attached !== null))
+    // A short network loss: the not-kept tab's link goes first, then the kept tab's; then the network is back, and the not-kept tab's container is stopped.
+    w.state.up = false
+    w.holders.get(cid)!.attached!.close()
+    await new Promise((r) => setTimeout(r, 60))
+    w.holders.get(kid)!.attached!.close()
+    await new Promise((r) => setTimeout(r, 200))
+    w.state.up = true
+    w.state.broken.add(cid)
+    const t0 = clock.t
+    let keptAttachedAfter: number | null = null
+    let ended: number | null = null
+    for (let i = 0; i < 120 && ended === null; i++) {
+      await tickOwner(clock, 1 * S)
+      if (keptAttachedAfter === null && w.holders.get(kid)!.attached !== null) keptAttachedAfter = (clock.t - t0) / S
+      if (c.seen.exit !== null) ended = (clock.t - t0) / S
+    }
+    // The kept tab attached within seconds, with no end of its own.
+    expect(keptAttachedAfter).not.toBeNull()
+    expect(keptAttachedAfter!).toBeLessThanOrEqual(5)
+    expect(k.seen.exit).toBeNull()
+    // The other ended at about its own 95 s from its drop (not within seconds), with today's exit.
+    expect(ended).not.toBeNull()
+    expect(ended!).toBeGreaterThanOrEqual(80)
+    expect(c.seen.exit).toBe(LOST_EXIT_CODE)
+    expect(reach.stateOf(MACHINE.did)?.mode).not.toBe('needs-check')
+    // The kept session still runs, and a drop there is not refused at once: the tab waits on the owner.
+    expect(w.holders.get(kid)!.ended).toBe(false)
+    w.holders.get(kid)!.attached!.close()
+    w.state.up = false
+    await tickOwner(clock, 0)
+    await tickOwner(clock, 20 * S)
+    expect(k.seen.exit).toBeNull()
+    k.pty.kill()
+  })
+
+  it('a container tab beside a kept tab of its host waits under the HOST\'s id: one try for both, and its give-up reaches the card under the host\'s id', async () => {
+    const cid = 'nk-cont-c'
+    const kid = 'nk-cont-k'
+    const w = mixedWorld({ [cid]: 'away', [kid]: 'until-ended' })
+    const clock = new FakeClock()
+    const givenUp: string[] = []
+    const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m), givenUp: (did) => { givenUp.push(did) } })
+    const container: ContainerStart = {
+      open: async () => ({ ok: true as const, machine: { ...MACHINE, did: CONTAINER_DID }, release: () => {} }),
+      rebuild: () => ({ spec: remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30) }),
+      refused: () => {},
+    }
+    const c = mixedTab(w, cid, 'away', reach, container)
+    const k = mixedTab(w, kid, 'until-ended', reach)
+    await until('attached', () => [...w.holders.values()].every((h) => h.attached !== null))
+    const lists = w.ssh.calls.filter((x) => x.script === 'list').length
+    const bridges = w.ssh.calls.filter((x) => x.script === 'bridge').length
+    w.state.up = false
+    w.holders.get(cid)!.attached!.close()
+    w.holders.get(kid)!.attached!.close()
+    await tickOwner(clock, 0)
+    await tickOwner(clock, 94 * S)
+    // One try at a time for both: the first try is one tab's own attach, the owner's tries are lists (six so far in the quick times).
+    expect(w.ssh.calls.filter((x) => x.script === 'bridge').length - bridges).toBeLessThanOrEqual(1)
+    expect(w.ssh.calls.filter((x) => x.script === 'list').length - lists).toBe(6)
+    await tickOwner(clock, 2 * S)
+    await until('the container tab ended', () => c.seen.exit !== null)
+    expect(w.ssh.calls.filter((x) => x.script === 'list').length - lists).toBe(7)
+    // Its give-up, and the kept tab's own, reach the Services card under the machine's id: never the container's.
+    expect(givenUp.length).toBeGreaterThan(0)
+    expect(new Set(givenUp)).toEqual(new Set([MACHINE.did]))
+    expect(k.seen.exit).toBeNull()
+    expect(reach.snapshot().waiters).toBe(1)
+    k.pty.kill()
   })
 })
