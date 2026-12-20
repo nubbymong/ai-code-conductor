@@ -2001,6 +2001,10 @@ export interface RemoteTabAccount {
 /** The bridge found no holder for the session (exit 3): it is gone. */
 class GoneError extends FinalError {}
 
+/** 2.1.3-beta.42: what a tab that ran says when its session is over on its machine (noSession, and an attach that finds no holder): Restart is the user's own. */
+const sessionOverWhy = (host: string): string =>
+  `its session on ${host} is over: no session helper holds it there any more (it ended there, or the machine restarted). Restart starts a new session and resumes the conversation`
+
 /**
  * 2.1.3-beta.42: what an attach of a tab's own that failed says of its machine, for the owner of the tries (reach.ts): no
  * holder runs for it (gone), ssh itself stopped (final: a refused sign-in, a host key, its own configuration), ssh did not
@@ -3478,6 +3482,14 @@ export class RemoteDriver implements HelperPtyDriver {
       if ((this.attachOnly || this.adopted) && !this.closed && this.waitsOnOwner && classifyAttach(err, true).kind !== 'gone') return this.waitOnOwner(record, hooks)
       if (err instanceof GoneError) this.keptGone = true
       this.why = (err as Error).message
+      // 2.1.3-beta.42 (PR 3): a start that attached to the session its machine kept for this tab (a restored tab's look record, which can be
+      // a few seconds old; the machine listed it, so it ran there, whatever the app remembers) and finds no holder at its FIRST attach says
+      // what a start that found no session says for a tab that ran: Ended, with Restart the user's own, not the note of a failed start.
+      // Nothing is held or launched here.
+      if (err instanceof GoneError && !again && this.adopted && !this.everAttached && this.waitsOnOwner && !this.closed) {
+        this.stand('ended')
+        this.explain(sessionOverWhy(this.o.machine.host))
+      }
       throw err
     }
   }
@@ -3937,7 +3949,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     const host = this.o.machine.host
     if (this.o.ranBefore === true) {
       driver.stand('ended')
-      const why = `its session on ${host} is over: no session helper holds it there any more (it ended there, or the machine restarted). Restart starts a new session and resumes the conversation`
+      const why = sessionOverWhy(host)
       driver.explain(why)
       return new NothingStartedError(why, true)
     }
