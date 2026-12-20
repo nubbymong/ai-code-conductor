@@ -32,9 +32,9 @@
  *   `gone` changes nothing: the tab stays as it was. A press never starts a program by itself, and never ends one.
  *
  * A word of an earlier terminal of the tab never overrides a later one's.
- * `gaveup` is also said when another connection took the terminal (main's `replaced`), and main lists the tab as taken
- * (keptLinkTaken, below, for a window that did not hear the word), so a tab taken by another connection reads Disconnected too,
- * with the hover below; its terminal stays, and its Reconnect takes the session back in place.
+ * A session another connection took reads Disconnected too, from main's list of the tabs taken (keptLinkTaken, below, for a window
+ * that heard no word of it), with a hover of its own (KEPT_LINK_TAKEN_WHY, not the lost link's); its terminal stays, and its Reconnect
+ * takes the session back in place.
  * Heard once for the app (listenForKeptLinks, set up by the first terminal
  * view), separate from the title bar's listener (lib/linkRetry.ts), which
  * names the machine. No timer runs.
@@ -54,8 +54,11 @@ import type { LinkRetryWord } from '../../shared/link-retry'
 import type { HeldReconnectAnswer } from '../../shared/held-link'
 
 /** The hover of the tab's Disconnected: why, in a line (main's own line in the
- *  terminal says the same, and what to press). A tab that another connection took reads the same. */
+ *  terminal says the same, and what to press). */
 export const KEPT_LINK_WHY = 'The link to its machine stayed down.'
+
+/** The hover of the Disconnected of a session another connection took (main lists the tab as taken): what happened to it, and Reconnect takes it back. */
+export const KEPT_LINK_TAKEN_WHY = 'Another connection took this session.'
 
 /** The origin the Disconnected toast carries. */
 export const KEPT_LINK_ORIGIN = 'kept-link'
@@ -93,12 +96,12 @@ function keptFarTab(tab: Session | undefined): tab is Session {
 }
 
 /** The tab's toast: Disconnected, the reason on its hover, with Reconnect. */
-function raiseDisconnected(tabId: string): void {
+function raiseDisconnected(tabId: string, why: string = KEPT_LINK_WHY): void {
   const tab = useSessionStore.getState().getSession(tabId)
   if (!tab) return
   usePasteHintStore.getState().notify(tabId, {
     text: TOAST_WORDS.disconnected,
-    title: KEPT_LINK_WHY,
+    title: why,
     tone: 'error',
     icon: 'off',
     ms: null,
@@ -150,7 +153,7 @@ export function keptLinkTaken(tabId: string): void {
   // Terminal 0: no terminal of the tab's is older, so a word of a real one takes over from it.
   setOff(tabId, { terminal: 0, run: sessionRunStamp(tab), ownsLink })
   useTabLinkStore.getState().set(tabId, 'off')
-  raiseDisconnected(tabId)
+  raiseDisconnected(tabId, KEPT_LINK_TAKEN_WHY)
 }
 
 /** The tab left main's taken list (it attached again, ended there, or closed): it is not Disconnected for that any more. */

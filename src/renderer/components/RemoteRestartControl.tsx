@@ -23,9 +23,14 @@ import { standingIn, useReachStore } from '../stores/reachStore'
  * session its machine keeps, nothing there is ended, and its partner
  * terminal runs on. It takes no press while the tab restarts, re-attaches or
  * its link is off, except once its re-attach gave up (2.1.3-beta.40, issue
- * 805: Disconnected, utils/keptLink.ts): raised and live then, the one
- * control that is. HeldReconnect, below, is the same button on a tab this
- * computer's session helper holds.
+ * 805: Disconnected, utils/keptLink.ts), while it waits for its machine, and
+ * while a session another connection took stays off (2.1.3-beta.42): raised
+ * and live then, the one control that is. Its press goes to main's door only
+ * (pressFarTab): it tries the machine now or attaches to the same holder, and
+ * never starts a program; the door answers `restart` only for a start that
+ * was refused or a launch that was not made, which runs the tab's own Restart.
+ * HeldReconnect, below, is the same button on a tab this computer's session
+ * helper holds.
  */
 export function RemoteReconnect({ session, pillClass }: { session: Session; pillClass: string }) {
   const linked = useTabLinkStore((s) => !!s.links[session.id])

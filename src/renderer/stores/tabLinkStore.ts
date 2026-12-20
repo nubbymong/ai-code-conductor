@@ -28,7 +28,12 @@
  * before the start connects. PR 3 adds main's own word for a start that fails at its
  * hold or waits for its machine (flow state `nothing` with `unreached`: red where
  * the machine was not reached; without it: a ring where it answered and refused), and
- * `clear` when a tab that waited attached. The tab's next start clears the reading.
+ * `clear` when a tab that waited attached. The tab's next start clears the reading. A tab that waits for its machine reads `unreached`
+ * (red) for as long as it waits, whatever word the last try had; the ring is for a start that ENDED on the machine's own answer.
+ *
+ * A tab that is already running and loses its link has no start to report: it waits for its machine's one owner of the tries, and the
+ * header reads main's view of it instead (reachDot, below), in the plan's colours: Reconnecting and Checking amber,
+ * Unreachable red, Needs Check amber, a session another connection took red, Ended and Launch not made a ring.
  */
 import type { CSSProperties } from 'react'
 import { create } from 'zustand'
