@@ -287,7 +287,9 @@ describe('the Usage heading\'s aside and the bar\'s rows (#517; the Usage read r
     // The age of the window kept from an older reading is on its own line now (PARI42 PR 2).
     expect(aside.title).toBe('Live from its open session')
     const kept = ownerSeed().profiles.usage[pid('w0rk')].buckets
-    expect(kept.map((b) => windowOldAge(b, NOW))).toEqual([null, null, null, '3h old'])
+    // The heading's time is the newest window's, the live reading's own (a window older than it says its age).
+    expect(kept.map((b) => windowOldAge(b, NOW, NOW - 40 * 1000))).toEqual([null, null, null, '3h old'])
+    expect(kept.map((b) => windowOldAge(b, NOW, null))).toEqual([null, null, null, '3h old'])
   })
 
   // PARI42 PR 2: a window kept from an older reading says its own age on its
@@ -515,8 +517,9 @@ describe('the Credits row (P3.14, carried over)', () => {
     const view = (s: Seed) => s.registry.usage[rid(1)]!
 
     // PARI42 PR 2, the age of a limit (the main session's ruling): the Accounts page maps the same readings as the
-    // strip (readingToBuckets), so a window says the time of ITS limit's reading. The heading is the reading's own
-    // time, as old as its oldest limit (mergeAllowanceReadings), which it always was.
+    // strip (readingToBuckets), so a window says the time of ITS limit's reading. The heading shows the time of the
+    // newest window, and a line says its own age only when older than that (the table at the end of this file says it
+    // for both providers).
     describe('two limits read at different times', () => {
       /** A Codex account's reading of two limits, merged as the session's token_count events are (oldest first). */
       const readTwo = (defaultAt: number, otherAt: number) => {
@@ -530,20 +533,22 @@ describe('the Credits row (P3.14, carried over)', () => {
       const seeded = (reading: ReturnType<typeof readTwo>) => build((s) => { s.registry.usage[rid(1)] = { ...view(s), source: 'last-seen', buckets: readingToBuckets(reading), readingAt: reading.readingAt ?? undefined } })
       const ageOf = (label: string) => all('accounts-window').find((l) => l.querySelector('[data-testid="accounts-window-label"]')?.textContent === label)?.querySelector('[data-testid="accounts-window-old"]')?.textContent ?? null
 
-      it('the first 20 hours old and the second just read: "20h old" on the first, none on the second; the heading says the reading\'s own time, the oldest limit\'s', () => {
+      it('the first 20 hours old and the second just read: "20h old" on the first, none on the second; the heading says the newest time', () => {
         const reading = readTwo(NOW - 20 * HOUR, NOW - 1_000)
         const p = props(seeded(reading))
         draw(p)
         expect(labels()).toEqual(['Weekly', 'Other Weekly'])
         expect(ageOf('Weekly')).toBe('20h old')
         expect(ageOf('Other Weekly')).toBeNull()
-        expect(usageAside(p)!.text).toBe('Last reading 20 h ago')
+        expect(usageAside(p)!.text).toBe('Last reading just now')
       })
 
-      it('the second three hours old: its own "3h old" under the first\'s "20h old"', () => {
-        draw(props(seeded(readTwo(NOW - 20 * HOUR, NOW - 3 * HOUR))))
+      it('the second three hours old: the heading says three hours, so only the first says its own "20h old"', () => {
+        const p = props(seeded(readTwo(NOW - 20 * HOUR, NOW - 3 * HOUR)))
+        draw(p)
         expect(ageOf('Weekly')).toBe('20h old')
-        expect(ageOf('Other Weekly')).toBe('3h old')
+        expect(ageOf('Other Weekly')).toBeNull()
+        expect(usageAside(p)!.text).toBe('Last reading 3 h ago')
       })
     })
 

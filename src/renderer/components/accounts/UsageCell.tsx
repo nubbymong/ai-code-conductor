@@ -68,15 +68,35 @@ function usedMore(a: UsageBucket, b: UsageBucket, now: number): boolean {
   return (usedNow(a, now) ?? -1) > (usedNow(b, now) ?? -1)
 }
 
-/** The age a window says on its own line ("3h old"), for a window kept from
- *  an older reading: it has a time of its own (readingAt), and it is ten
- *  minutes old or more (windowShown). The windows the reading itself carries
- *  say none: the Usage heading says how old the reading is, "Live" for the
- *  windows an open session reported (PARI42 PR 2). Null for no age to say. */
-export function windowOldAge(b: Pick<UsageBucket, 'percent' | 'resetsAt' | 'readingAt'>, now: number): string | null {
+/** The age a window says on its own line ("3h old"), asked by field and the
+ *  same for every account (PARI42 PR 2): a window says its own age only when
+ *  the time of its own figure (readingAt) is older than the time the Usage
+ *  heading shows (`headingAt`, headingTimeOf), and it is ten minutes old or
+ *  more (windowShown). A window as new as the heading says none: the heading
+ *  says it once, "Live · 30 min ago" or "Last reading 20 h ago". With no
+ *  heading (`headingAt` null) nothing else says it, so the line does. Null for
+ *  no age to say. */
+export function windowOldAge(b: Pick<UsageBucket, 'percent' | 'resetsAt' | 'readingAt'>, now: number, headingAt: number | null): string | null {
   if (typeof b.readingAt !== 'number') return null
+  if (headingAt !== null && b.readingAt >= headingAt) return null
   const shown = windowShown(b, now)
   return shown.kind === 'aged' ? shown.age : null
+}
+
+/** The time the Usage heading shows for a reading (PARI42 PR 2): the time of
+ *  its NEWEST window (each window's own time, the reading's, `readAt`, for one
+ *  with none), else the reading's. Null with no reading time. The account's
+ *  freshness (its order, the stale judgement, the card) keeps the reading's own
+ *  time: only the heading's words and the window lines' ages (windowOldAge)
+ *  read this one. */
+export function headingTimeOf(buckets: readonly Pick<UsageBucket, 'readingAt'>[], readAt: number | null): number | null {
+  if (readAt === null) return null
+  let newest: number | null = null
+  for (const b of buckets) {
+    const at = windowReadAt(b, readAt)
+    if (at !== null && Number.isFinite(at) && (newest === null || at > newest)) newest = at
+  }
+  return newest ?? readAt
 }
 
 /** When a window resets, as a day and a time: "Today 20:50", "Tomorrow
@@ -178,14 +198,14 @@ export function hoursToReset(bucket: Pick<UsageBucket, 'resetsAt'>, now: number)
  *  `approx`: the figure is an estimate, "~36%". A window past its reset has
  *  no figure (usedNow): a grey pie, "No reading since reset", and the age of
  *  its last reading (`readAt`) where the hours sit (PastWindowLine). */
-function WindowLine({ bucket, now, usedUp, approx, readAt }: { bucket: UsageBucket; now: number; usedUp: boolean; approx: boolean; readAt: number | null }) {
+function WindowLine({ bucket, now, usedUp, approx, readAt, headingAt }: { bucket: UsageBucket; now: number; usedUp: boolean; approx: boolean; readAt: number | null; headingAt: number | null }) {
   const used = usedNow(bucket, now)
   if (used === null) return <PastWindowLine bucket={bucket} now={now} readAt={readAt} />
   const hours = hoursToReset(bucket, now)
   const exact = resetTitle(bucket, now, usedUp)
   const said = hours === null ? resetText(bucket, now, usedUp) : `${usedUp ? 'back in' : 'resets in'} ${hours} ${hours === 1 ? 'hour' : 'hours'}`
   const words = usedText(used, approx)
-  const old = windowOldAge(bucket, now)
+  const old = windowOldAge(bucket, now, headingAt)
   return (
     <div className={`grid ${WINDOW_COLS} gap-x-3 items-center`} style={{ height: WINDOW_ROW_PX }} data-testid="accounts-window">
       <span
@@ -283,6 +303,8 @@ export function barBuckets(buckets: readonly UsageBucket[], now: number): UsageB
  *  window a Refresh row above already stands for. */
 function Meters({ buckets, now, approx, readAt, skip }: { buckets: readonly UsageBucket[]; now: number; approx: boolean; readAt: number | null; skip?: string }) {
   const out = usedUpWindow(buckets, now)
+  // The time the Usage heading shows: a line says its own age only when older (windowOldAge).
+  const headingAt = headingTimeOf(buckets, readAt)
   const shown = barBuckets(buckets, now).filter((b) => b.key !== skip)
   // Nothing left beside the window a Refresh row stands for: no head either.
   if (skip !== undefined && shown.length === 0) return null
@@ -294,7 +316,7 @@ function Meters({ buckets, now, approx, readAt, skip }: { buckets: readonly Usag
         <span className="justify-self-end">{RESETS_IN}</span>
       </div>
       {shown.map((b) => (
-        <WindowLine key={b.key} bucket={b} now={now} usedUp={out?.key === b.key} approx={approx} readAt={windowReadAt(b, readAt)} />
+        <WindowLine key={b.key} bucket={b} now={now} usedUp={out?.key === b.key} approx={approx} readAt={windowReadAt(b, readAt)} headingAt={headingAt} />
       ))}
     </div>
   )
@@ -502,13 +524,13 @@ export function UsageCell(props: UsageCellProps) {
 /** The Usage heading's aside (2.1.3-beta.32, the approved mockup: beta.31's
  *  "Usage read" row merged into the heading): "Live · 2 min ago" for a
  *  reading from a session open on the account now, else "Last reading 4 min
- *  ago". Its title keeps the rest, never drawn as a sentence: where the
- *  figure is from and the note that changes what it means. The age of a
- *  window kept from an older reading is on its own line (windowOldAge).
- *  Null with no reading. */
+ *  ago", of the newest window's time (headingTimeOf). Its title keeps the
+ *  rest, never drawn as a sentence: where the figure is from and the note that
+ *  changes what it means. The age of a window older than the heading is on its
+ *  own line (windowOldAge). Null with no reading. */
 export function usageAside(props: UsageCellProps): { text: string; title: string; live: boolean } | null {
   if (props.item.source !== 'profile' && !usageKindKnown(props.item.view)) return null
-  const at = lastReadingAt(props.item)
+  const at = headingTimeOf(readingBuckets(props.item) ?? [], lastReadingAt(props.item))
   if (at === null) return null
   const u = partsOf(props)
   const live = liveReading(props.item)

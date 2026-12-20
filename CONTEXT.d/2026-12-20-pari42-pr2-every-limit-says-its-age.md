@@ -18,13 +18,18 @@ was filed as this account's reading and drawn as current.
   the session's own two figures take the time of the limit they come from (`withAllowance`), the subscription stamps
   the windows it stores as they come (a later status's time is never laid over an earlier one's), and
   `openSessionFigure` (account-usage.ts), `mergeReadings`, `usageViewOf` (remote-tab-usage.ts) and `withKeptRead`
-  read the same function. The status's own `rateLimitsAt` is the last resort. The Accounts page maps the same readings:
-  each line says its own age, and its heading keeps the reading's time (the oldest limit's), as the account's
-  freshness is judged by it.
+  read the same function. The status's own `rateLimitsAt` is the last resort. The Accounts page maps the same readings,
+  and one rule serves a Claude Code and a Codex account, asked by field and never by provider: its Usage heading
+  shows the time of the newest window of the reading (`headingTimeOf`, UsageCell.tsx), and a line says its own age
+  only when its own time is older than that. So a reading all of one age says it once, in the heading, and no line
+  repeats it (one limit read 20 hours ago: "Last reading 20 h ago" and no age on its line; a live reading 30 minutes
+  old: no age on any line); with a limit read 20 hours ago and another just now the heading is the newer time, "20h
+  old" stands on the first limit's lines and nothing on the second's. The account's freshness (its order, the stale
+  judgement, the card) keeps the reading's own time exactly as before (`lastReadingAt`).
 - `windowShown(window, now)` (shared/usage-labels.ts) is the one rule of what a window shows: the figure alone while it
   is under 10 minutes old, the figure with its age (`3h old`), the figure muted with no age when its time is not known
   (`UsageBucket.timeUnknown`), `Not read` past its reset, or the waiting look. `WindowMeter` draws it on the strip, the
-  footer and (through `windowOldAge`) each line of the Accounts page. The pending and no-reading looks lost their
+  footer and (through `windowOldAge`) a line of the Accounts page that is older than its heading. The pending and no-reading looks lost their
   `--%`; a test searches the renderer for it. The strip and the footer draw again once a minute (`useRenderEvery`)
   while they show a limit with a time, and start no timer when they show none. A status the subscription receives is
   stamped with the time its reading was made where it says so (`rateLimitsAt`, by the field and not by the provider),
