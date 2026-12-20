@@ -135,29 +135,31 @@ async function ranAndLetGo(w: ReturnType<typeof world>, ids: string[], reach: Re
 }
 
 describe('a start that does not reach its machine waits, and only attaches', () => {
-  it('ten restored tabs on one dead machine make one try, wait, and are attached to their own sessions when it answers: nothing is started', async () => {
+  it('ten restored tabs on one dead machine make one look between them, wait, and are attached to their own sessions when it answers: nothing is started', async () => {
     const ids = Array.from({ length: 10 }, (_, i) => `start-ten-${i}`)
     const w = world(ids)
     const clock = new FakeClock()
     const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m) })
     await ranAndLetGo(w, ids, reach)
     const holds = count(w, 'hold')
+    const lists = count(w, 'list')
     const launched = ids.map((id) => launches(w.holders.get(id)!))
     // The app is restarted with the machine silent.
     w.state.up = false
     const tabs = ids.map((id) => tab(w, id, reach, { restored: true, ranBefore: true }))
     await until('all wait', () => tabs.every((t) => last(t) === 'waiting'))
-    // One try, not ten: one hold exec went out, and no more went out by themselves (the owner's looks are lists, one at a time).
-    expect(count(w, 'hold') - holds).toBe(1)
+    // One look, not ten tries: the owner's list went out once for all of them (joined), and no hold exec at all: nothing was tried that could start a holder.
+    expect(count(w, 'list') - lists).toBe(1)
+    expect(count(w, 'hold') - holds).toBe(0)
     await tickOwner(clock, 0)
     await tickOwner(clock, 20 * S)
-    expect(count(w, 'hold') - holds).toBe(1)
+    expect(count(w, 'hold') - holds).toBe(0)
     for (const t of tabs) expect(t.seen.exit).toBeNull()
     // The machine answers: each is attached to its own session. No hold, no launch.
     w.state.up = true
     for (let i = 0; i < 40 && ids.some((id) => w.holders.get(id)!.attached === null); i++) await tickOwner(clock, 5 * S)
     for (const id of ids) await until(`${id} attached again`, () => w.holders.get(id)!.attached !== null)
-    expect(count(w, 'hold') - holds).toBe(1)
+    expect(count(w, 'hold') - holds).toBe(0)
     expect(ids.map((id) => launches(w.holders.get(id)!))).toEqual(launched)
     for (const t of tabs) { expect(last(t)).toBeNull(); expect(t.seen.exit).toBeNull() }
     expect(reach.snapshot()).toMatchObject({ waiters: 0, timers: 0 })
