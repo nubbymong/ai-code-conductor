@@ -867,7 +867,7 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
 type HelperHold = { anchored?: true; noReattach?: true }
 
 /** The flow state of a tab through the helper (src/preload/index.ts types it). */
-export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true } & HelperHold
+export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true } & HelperHold
 
 /** Keeps how the helper holds tab `sessionId`'s session now started (HelperHold). */
 function noteHeldAs(sessionId: string, hold: { anchored?: boolean; noReattach?: boolean }): void {
@@ -915,6 +915,25 @@ function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: s
  *  command bar does not count a partner terminal of that kind as at its shell
  *  and type into its note. */
 const NOTHING_STARTED_FLOW = { state: SSH_THROUGH_HELPER, nothing: true } as const
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 3: the dot): how one start reports that it has started nothing, in the flow state the window already
+ * reads (`nothing`; `unreached` where the machine was not reached, which is red; `clear` when a tab that waited attached). One
+ * reporter for each start (its last word is a variable of the closure, not a store): a refusal that follows a not-reached reading
+ * clears it first, so the dot reads where the start stands now, not the worst it has been.
+ */
+function nothingReporter(win: OutputWindow, sessionId: string): (how: 'unreached' | 'refused' | null) => void {
+  let last: 'unreached' | 'refused' | null = null
+  return (how) => {
+    if (how === last || win.isDestroyed()) return
+    const did = keptOn.get(sessionId)
+    const state = { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}) }
+    const send = (msg: RemoteHelperFlow): void => { win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, msg) }
+    if (last === 'unreached' && how === 'refused') send({ ...state, clear: true })
+    last = how
+    send(how === null ? { ...state, clear: true } : { ...state, nothing: true, ...(how === 'unreached' ? { unreached: true as const } : {}) })
+  }
+}
 
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 1): whether tab `sessionId`'s own session was
@@ -1440,7 +1459,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       ...(restoredTabs.has(sessionId) ? { restored: true } : {}),
       ...(kind === 'until-ended' && (keptShown.has(sessionId) || ssh.reconnect === true || conversations.has(sessionId)) ? { ranBefore: true } : {}),
       ...(takeAttachNext(sessionId) ? { attachOnly: true as const } : {}),
-      ...(kind === 'until-ended' ? { onStanding: (s: TabStanding | null) => setStanding(sessionId, s) } : {}),
+      ...(kind === 'until-ended' ? { onStanding: (s: TabStanding | null) => setStanding(sessionId, s), onNothing: nothingReporter(win, sessionId) } : {}),
       log: d.log,
     })
     firstCommand = plan.first.firstCommand

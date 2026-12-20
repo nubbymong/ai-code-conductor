@@ -119,7 +119,7 @@ import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, sayRetryG
 import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, holdReasonLine, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type PictureReader, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
-import { isFinalReach, type ReachState } from '../../shared/machine-reach'
+import { isFinalReach, startedNothingAs, type ReachState } from '../../shared/machine-reach'
 import type { TabStanding } from '../../shared/reach-view'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { createReach, ReachLeft, systemAddresses, systemReachClock, type Reach, type ReachFailure, type ReachWaiter } from './reach'
@@ -2134,6 +2134,12 @@ export interface RemoteSessionOptions {
   attachOnly?: true
   /** 2.1.3-beta.42: where the tab stands for the window (waiting, taken, ended, launch not made), or null when it stands in none. */
   onStanding?: (standing: TabStanding | null) => void
+  /**
+   * 2.1.3-beta.42: how this start stands for the tab's header dot while it has started nothing: `unreached` where its machine was
+   * not reached (it waits, or it ended so), `refused` where the machine answered and refused or the app refused, and null once the
+   * tab attached after it waited. A start that attaches at once reports nothing.
+   */
+  onNothing?: (how: 'unreached' | 'refused' | null) => void
 }
 
 /** What a tab in a container needs of its start (index.ts makes it from the route's container). */
@@ -3878,10 +3884,12 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     if (how === undefined || isFinalReach(how) || !driver.waitsOnOwner || abandoned() || driver.closed) throw first
     this.o.log(`[remote-helper] ${this.o.appPtyId}: ${this.o.machine.host} was not reached at its start; the tab waits for it and only attaches to its session`)
     driver.stand('waiting')
+    this.reading(startedNothingAs(how))
     try {
       const held = await driver.waitToAttach(this.sid, this.o.appPtyId, abandoned)
       if (gate) { gate.proven = true; gate.missed = null }
       driver.stand(null)
+      this.reading(null)
       return held
     } catch (err) {
       if (err instanceof ReachLeft) { driver.stand(null); throw new NothingStartedError('the tab stopped waiting for its machine') }
@@ -3954,10 +3962,21 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.make(held.attach ? held.record : undefined)
   }
 
+  /** Tells the app how the start stands for the header's dot (onNothing), when that changed. */
+  private reported: 'unreached' | 'refused' | null = null
+  private reading(how: 'unreached' | 'refused' | null): void {
+    if (how === this.reported) return
+    this.reported = how
+    try { this.o.onNothing?.(how) } catch { /* the app's own */ }
+  }
+
   private startFailed(err: Error): void {
     // Closed while it started: nothing to show (End asked meanwhile answers
     // this error: end()).
     if (this.early.killed) { this.finishEarly(0); return }
+    // The dot (2.1.3-beta.42): a start that ended with nothing started is never green. Not reached: red; answered and refused, or the
+    // app's own refusal: a ring. A tab that stopped waiting (closed, ended, restarted) says nothing: it is leaving.
+    if (!(err instanceof NothingStartedError && !err.answered)) this.reading(err instanceof StartFailure ? startedNothingAs(err.reach) : 'refused')
     // 2.1.3-beta.39 (lane CPC39): the step on the machine never started; its own tab text said why, and the tab ends with its exit.
     // No terminal of this tab is made, so nothing else would close a retry still open for it (a Restart while the machine is
     // down): it says gaveup, with a number of its own, as a terminal that starts nothing does (helper-pty.ts fallBack).

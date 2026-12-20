@@ -47,6 +47,18 @@ export function isFinalReach(state: ReachState): boolean {
   return REACH_FINAL.includes(state)
 }
 
+/** The states where the machine was not reached at all: nothing of it answered (or ssh could not start here). */
+const REACH_NOT_REACHED: readonly ReachState[] = ['name', 'silent', 'ping', 'lost', 'this-pc']
+
+/**
+ * How a start that started nothing reads in the tab's header dot (2.1.3-beta.42, REACH41 PR 3): `unreached` (red) where the
+ * machine was not reached; `refused` (a ring) where it answered and refused (a connection refused, a refused sign-in, a changed
+ * host key, a launcher's own refusal, no session of the tab held there) and where nothing says how far a try got. Never green.
+ */
+export function startedNothingAs(state: ReachState | undefined): 'unreached' | 'refused' {
+  return state !== undefined && REACH_NOT_REACHED.includes(state) ? 'unreached' : 'refused'
+}
+
 /**
  * The word for how far a try got, where one is said (the Machines page's row,
  * the hover elsewhere). `lost` has none: it says Unreachable alone. The final
