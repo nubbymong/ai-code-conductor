@@ -20,7 +20,8 @@ dialog had two buttons, Keep this session's account and Launch, that both starte
   side, changes for this press only, and never writes a button. Its primary button is Send (N) for the side shown;
   Choose sessions lists that side with every session ticked, and a change of side while the list is open keeps what was
   unticked. A side with no session is off; a press that asked for a side with none stays on it with Send off and is
-  never widened to All.
+  never widened to All. A row of the list names a machine by the name the user gave it (the address only for a machine
+  not added), as the Memory page and the Logs button do, in place of the SSH host it showed before.
 - The button dialog's More row that read Send to all is named Broadcast; with its switch on, the same segmented control
   stands beside it, without counts. The right-click item is Broadcast..., which opens the chooser on All. The pill on a
   button says all, local or remote.
@@ -28,6 +29,9 @@ dialog had two buttons, Keep this session's account and Launch, that both starte
   side shown, with no chooser after it; Choose sessions, a quiet button beside it, opens the chooser's list for that
   side, and its Cancel goes back to the box with the text kept. The side starts on All each time the box opens with an
   empty draft, stays where it was left while a draft is kept, and is held in memory only.
+- Enter with the focus on a segment of the switch (where a click or an arrow key leaves it) answers the primary button,
+  Send (Type) in Announce's box and Send (N) in the chooser, and keeps the browser from pressing the segment again; a
+  held key answers once, and Space and the arrow keys still pick the side.
 
 **Resume dialog (#820).**
 - The gate store has a third answer, not now, beside an account and cancelled. Cancelled keeps its meaning for a new tab
@@ -43,15 +47,19 @@ dialog had two buttons, Keep this session's account and Launch, that both starte
   switched off, none saved). Escape is Not now from any control, except while the account menu is open (the menu closes
   first), and a held key answers one session, not the ones waiting behind it. With several sessions resuming, Not now on
   one goes on to the next one's dialog. A new session's dialog is as it was.
+- A cancel of a restored session (nothing in the dialog sends one) is answered Not now by the store, so cancelled means
+  only a new tab's Cancel and a restored session is never closed or started by it.
 - The tab is saved with its conversation, account and place and with no not-now field, so the next start of the app
   restores it and asks again under the ask mode.
 
 **Words.** The changelog has the two lines under 2.1.3-beta.42 (the plan named beta.41, which had shipped). The Feature
-Guide text (broadcasts, Announce, the resume question), the three tips, the training steps, README and the user guide
-say the side and Not now. No surface gained a sentence; the visible words are All, Local, Remote, Send, Choose sessions,
+Guide text (broadcasts, Announce, the resume question), the four tips (Shift+click, the right-click item, Selected
+configs, Announce), the training steps, README and the user guide
+say the side and Not now; the What's New row for the right-click item says Broadcast. No surface gained a sentence; the visible words are All, Local, Remote, Send, Choose sessions,
 Not now, Launch.
 
-**Tests.** A1 side and targets (103 cases), the store's saved field, the chooser, the button dialog, Announce, the gate
+**Tests.** A1 side and targets, 33 new cases in `command-broadcast.test.ts` (14 on which side a session is on, 12 on a
+button's saved side, 7 on what the press reaches), the store's saved field, the chooser, the button dialog, Announce, the gate
 store, TerminalView's branch, the dialog's buttons and Escape, Restart asking again, and the next start; the copy is
 pinned in `asks41-release-copy.test.ts`. Mutants run by hand: the side read inverted, the fallback to All on an empty
 side, the filter at the press dropped, the side ignored in Announce, Not now spawning, Escape starting the session, and a
