@@ -37,6 +37,8 @@ export class FakeClock implements ReachClock {
     for (const x of this.queue.values()) if (x.owner && (at === null || x.at < at)) at = x.at
     return at
   }
+  /** Whether the owner this clock serves has a look or an attach open (set by testReach): time does not move on while it has. */
+  idle: (() => boolean) | null = null
   /** The owner's timers now armed. */
   get armed(): number { return [...this.queue.values()].filter((x) => x.owner).length }
   /** Time passes, and every timer due in it fires, in order, with the owner's async steps flushed between them. */
@@ -175,16 +177,23 @@ import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machin
  * Fake time passes up to the owner's next timer, again and again, for `ms`; after each, the fake ssh's own I/O (real, a few
  * milliseconds) settles, so what a try does has been done before the next one is due.
  */
-export async function tickOwner(clock: FakeClock, ms: number): Promise<void> {
+export async function tickOwner(clock: FakeClock, ms: number, idleOf?: () => boolean): Promise<void> {
+  const idle = idleOf ?? (clock.idle ?? undefined)
   const end = clock.t + ms
+  // A runner that is slow takes longer than a fixed few milliseconds for what a try does: with `idle`, the next step of time is not taken
+  // until the owner has nothing open (a look or an attach), however long that takes in real time.
+  const settleReal = async (): Promise<void> => {
+    await new Promise((r) => setTimeout(r, 40))
+    for (let i = 0; idle && !idle() && i < 500; i++) await new Promise((r) => setTimeout(r, 10))
+  }
   for (let guard = 0; guard < 10_000; guard++) {
     const next = clock.nextOwnerAt()
     if (next === null || next > end) break
     await clock.advance(Math.max(0, next - clock.t))
-    await new Promise((r) => setTimeout(r, 40))
+    await settleReal()
   }
   await clock.advance(Math.max(0, end - clock.t))
-  await new Promise((r) => setTimeout(r, 40))
+  await settleReal()
 }
 
 /** The real schedule's shape at a scale a real clock can wait out: 2 quick tries 10 ms apart, 2 at 20 ms, then 40 ms. */
@@ -195,7 +204,7 @@ export const TEST_SCHEDULE: ReachSchedule = { quickMs: [10, 10], minuteTries: 2,
  * system clock and the scaled TEST_SCHEDULE unless the test gives its own clock (a FakeClock) and the real schedule.
  */
 export function testReach(o: { runner: SshRunner; machine: RemoteMachineRecord; installId: string; log?: (m: string) => void; clock?: ReachClock; schedule?: ReachSchedule; quickMs?: readonly number[]; givenUp?: (did: string) => void; addresses?: () => string; front?: () => string | null }): Reach {
-  return createReach({
+  const reach = createReach({
     clock: o.clock ?? systemReachClock(),
     schedule: o.schedule ?? (o.quickMs ? { ...TEST_SCHEDULE, quickMs: o.quickMs } : o.clock ? undefined : TEST_SCHEDULE),
     look: async (_did, signal) => ({ listing: await listKept({ runner: o.runner, installId: o.installId, log: o.log ?? (() => {}) }, o.machine, signal) }),
@@ -206,4 +215,7 @@ export function testReach(o: { runner: SshRunner; machine: RemoteMachineRecord; 
     givenUp: o.givenUp ?? ((did) => noteLinkGivenUp(did)),
     log: o.log ?? (() => {}),
   })
+  // On a fake clock the fake ssh's I/O is real: time moves on (tickOwner) only when the owner has nothing open, however slow the runner.
+  if (o.clock instanceof FakeClock) o.clock.idle = () => reach.stateOf(o.machine.did)?.busy !== true
+  return reach
 }

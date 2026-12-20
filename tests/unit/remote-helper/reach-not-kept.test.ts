@@ -178,6 +178,10 @@ describe('a tab that is not kept, with the machine\'s owner making its tries', (
     const lists = count(w, 'list')
     w.state.up = false
     for (const id of ids) w.holders.get(id)!.attached!.close()
+    // Time does not move until every tab has dropped and the first attach is over (and after each step, tickOwner waits for the owner
+    // to have nothing open): a slow runner takes longer than a fixed wait for the drops and the tries.
+    await until('every tab waits for its machine', () => reach.snapshot().waiters === ids.length)
+    await until('the first attach is over', () => reach.stateOf(MACHINE.did)?.busy !== true)
     await tickOwner(clock, 0)
     await tickOwner(clock, 94 * S)
     // The first try is one tab's own attach; the other nine wait for its result, and the owner's tries are lists.
