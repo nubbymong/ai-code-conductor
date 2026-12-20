@@ -308,7 +308,7 @@ function KeepDialog({ days, count, onDelete, onCancel }: { days: KeepDays; count
             <>
               <DialogButton onClick={exportFirst} disabled={exporting} className="relative overflow-hidden" testId="settings-logs-keep-export">
                 Export first
-                {exporting && <WaitEdge word="Exporting" lineOnly appearAfterMs={0} testId="settings-logs-export-wait" />}
+                {exporting && <WaitEdge word="Exporting" showWord={false} appearAfterMs={0} testId="settings-logs-export-wait" />}
               </DialogButton>
               <span className={WORD} style={said.bad ? BAD : undefined} role="status" data-tone={said.bad ? 'bad' : undefined} data-testid="settings-logs-keep-word">{said.word}</span>
             </>

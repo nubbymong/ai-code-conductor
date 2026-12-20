@@ -48,7 +48,7 @@ export function DeleteDialog({ all, name, busy, failed, onConfirm, onCancel }: {
           <DialogButton ref={cancelRef} onClick={onCancel} disabled={busy}>Cancel</DialogButton>
           <DialogButton variant="danger-solid" onClick={onConfirm} disabled={busy} className="relative overflow-hidden" testId="logs-delete-confirm">
             {all ? 'Delete all' : 'Delete'}
-            {busy && <WaitEdge word="Deleting" lineOnly appearAfterMs={0} testId="logs-delete-wait" />}
+            {busy && <WaitEdge word="Deleting" showWord={false} appearAfterMs={0} testId="logs-delete-wait" />}
           </DialogButton>
         </DialogFooter>
       </DialogPanel>
