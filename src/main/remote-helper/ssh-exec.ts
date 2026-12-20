@@ -602,6 +602,13 @@ const NAME_LINE = /^(?:[A-Za-z_]+: )*Could not resolve hostname /m
 const FORWARD_LINE = /^(?:[A-Za-z_]+: )*(?:channel \d+: open failed: |stdio forwarding failed)/m
 /** ssh's banner wait ran out: the machine took the connection and said nothing. */
 const BANNER_TIMEOUT_LINE = /^(?:Connection timed out during banner exchange|Connection to \S+ (?:port \d+ )?timed out)/m
+/**
+ * A connection closed or reset with no peer address (port 65535): the
+ * connection ssh was given (a user's ProxyCommand's pipe, a jump's channel)
+ * closed, and only a local program did. The machine never refused, whatever
+ * the proxy program said before it (its own words are not ssh's).
+ */
+const NO_PEER_LINE = /^Connection (?:closed|reset) by UNKNOWN port 65535\b/m
 /** A key exchange or banner cut short, or a connection closed or reset before the sign-in. */
 const CUT_SHORT_LINE = /^(?:(?:[A-Za-z_]+: )*(?:kex_exchange_identification|ssh_exchange_identification): |Connection (?:closed|reset) by \S+ port \d+)/m
 
@@ -618,6 +625,7 @@ function readSshStderr(stderr: string, signInNote?: string): SshReading {
   if (connects.some((c) => /Connection refused/i.test(c))) return { state: 'refused', why: 'it refused the connection' }
   if (connects.some((c) => NOTHING_ANSWERED.test(c))) return { state: 'silent', why: 'it did not answer' }
   if (BANNER_TIMEOUT_LINE.test(stderr)) return { state: 'silent', why: 'it did not answer' }
+  if (NO_PEER_LINE.test(stderr)) return { state: 'lost', why: SSH_NOT_CONNECTED }
   // ssh's own words that the connection was made and then cut short (Windows on Arm says a reset as "kex_exchange_identification: read: Unknown error" and a banner exchange line with the same reason) outrank a connect line whose reason this does not know.
   if (CUT_SHORT_LINE.test(stderr)) return { state: 'refused', why: SSH_NOT_CONNECTED }
   if (connects.length > 0) return { state: 'lost', why: SSH_NOT_CONNECTED }
