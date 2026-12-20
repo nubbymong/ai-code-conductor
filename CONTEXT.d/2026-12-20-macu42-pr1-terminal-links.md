@@ -50,7 +50,9 @@ door's source, and the real wiring: registered with no deps it reads the helper'
 registers it), `terminal-marked-links.test.ts` 180 (22 added: http both ways round, the refused callback),
 `terminal-marked-links-f11.test.ts` 25 (the real xterm: an http marked target opens, a file or script target opens nothing,
 a change of scheme only opens nothing), `terminalview-marked-links.test.tsx` 7, `host-signin-tab-end.test.tsx` 38 (7 added:
-the toast for each answer, the partner's, the sign-in tab's http address), `macu42-release-copy.test.ts` 5. The cases were
+the toast for each answer, the partner's, the sign-in tab's http address), `macu42-release-copy.test.ts` 5,
+`tests/unit/architecture/terminal-link-door.test.ts` 5 (the preload's door is read from one file of the renderer, utils/hostSignIn.ts,
+and declared in one, types/electron.d.ts; no other file names it, and the channel's name is not written in the renderer). The cases were
 red first (commits "test(links): red"): the shared rule and main's handler by the module not being there, the window's by
 13 failing cases. Not run here: the e2e spec `tests/e2e/terminal-links.spec.ts` (it records the new channel and clicks an
 http address; no e2e on this PC). No test id of the feature map was added, renamed or deleted; `provider-name-ceilings.json`
