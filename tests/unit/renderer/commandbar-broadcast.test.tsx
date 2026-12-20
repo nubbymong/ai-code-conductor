@@ -768,6 +768,102 @@ describe('the chooser\'s switch: All, Local, Remote (#819)', () => {
     expect(submitPrompt).not.toHaveBeenCalled()
   })
 
+  // Review finding 1 (MAJOR): a click or an arrow key on a segment leaves the
+  // focus on it, and a segment is a button, so the card's "a focused button
+  // answers its own Enter" left Enter with nothing to do after a side was
+  // picked: it pressed the same segment again. Pick, then Enter, is the natural
+  // order; Enter on a segment of the switch answers the primary button, as the
+  // owner's Enter does anywhere else in the card. Space and the arrow keys still
+  // pick. Red on e00b4b826, where none of these sent.
+  const pressOn = async (el: Element, k: string, init: KeyboardEventInit = {}) => {
+    const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init })
+    await act(async () => { el.dispatchEvent(ev); await settle() })
+    return ev
+  }
+  const enterOn = (el: Element, init: KeyboardEventInit = {}) => pressOn(el, 'Enter', init)
+
+  it('Enter with the focus on the segment just clicked sends to that side, and the browser is kept from pressing the segment again', async () => {
+    COMMANDS = [BROADCAST]
+    render()
+    await press('Review all')
+    await pick('local')
+    // A real click leaves the focus on the segment; jsdom's does not.
+    seg('local').focus()
+    expect(document.activeElement).toBe(seg('local'))
+    const ev = await enterOn(document.activeElement!)
+    expect(ev.defaultPrevented).toBe(true)
+    expect(chooser()).toBeNull()
+    expect(sentTo()).toEqual([text('s-1'), text('s-3')])
+  })
+
+  it('Enter after an arrow key moved the switch (the focus follows it) sends to the side it moved to', async () => {
+    COMMANDS = [BROADCAST]
+    render()
+    await press('Review all')
+    seg('all').focus()
+    await key('ArrowRight', seg('all'))
+    await key('ArrowRight', seg('local'))
+    expect(lit()).toEqual(['remote'])
+    expect(document.activeElement).toBe(seg('remote'))
+    await enterOn(document.activeElement!)
+    expect(chooser()).toBeNull()
+    expect(sentTo()).toEqual([text('s-2')])
+  })
+
+  it('Enter on a segment with the list open is Send: it reaches only the ticked sessions of that side', async () => {
+    COMMANDS = [BROADCAST]
+    render()
+    await press('Review all')
+    await pick('local')
+    await click('broadcast-chooser-choose')
+    await tickOnly(['s-1'])
+    seg('local').focus()
+    await enterOn(seg('local'))
+    expect(chooser()).toBeNull()
+    expect(sentTo()).toEqual([text('s-1')])
+  })
+
+  it('a held Enter on a segment answers nothing; the next fresh Enter sends once', async () => {
+    COMMANDS = [BROADCAST]
+    render()
+    await press('Review all')
+    await pick('remote')
+    seg('remote').focus()
+    const held = await enterOn(seg('remote'), { repeat: true })
+    expect(held.defaultPrevented).toBe(true)
+    expect(chooser()).not.toBeNull()
+    expect(submitPrompt).not.toHaveBeenCalled()
+    await enterOn(seg('remote'))
+    expect(sentTo()).toEqual([text('s-2')])
+  })
+
+  it('Enter on a segment never widens: a side asked for with no session stays Send off, the focus on a segment that is on', async () => {
+    SESSIONS = OPEN.filter((s) => s.id !== 's-2')
+    COMMANDS = [REMOTE_BTN]
+    render()
+    await press('Review all')
+    expect(lit()).toEqual(['remote'])
+    seg('all').focus()
+    await enterOn(seg('all'))
+    expect(submitPrompt).not.toHaveBeenCalled()
+    expect(chooser()).not.toBeNull()
+    expect(lit()).toEqual(['remote'])
+  })
+
+  it('Space on a segment is left to the segment (it picks the side), and Enter on the card\'s own Cancel is still left to that button', async () => {
+    COMMANDS = [BROADCAST]
+    render()
+    await press('Review all')
+    seg('local').focus()
+    const space = await pressOn(seg('local'), ' ')
+    expect(space.defaultPrevented).toBe(false)
+    expect(submitPrompt).not.toHaveBeenCalled()
+    const cancel = byTest('broadcast-chooser-cancel')!
+    const onCancel = await enterOn(cancel)
+    expect(onCancel.defaultPrevented).toBe(false)
+    expect(submitPrompt).not.toHaveBeenCalled()
+  })
+
   it('changing the switch is for this press only: the button is never written, and the next press opens on its saved side again', async () => {
     COMMANDS = [REMOTE_BTN]
     render()

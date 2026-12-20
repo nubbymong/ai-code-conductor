@@ -497,6 +497,109 @@ describe('the side of an announcement (#819)', () => {
     expect(byTest('announce-box')).toBeNull()
   })
 
+  // Review finding 1 (MAJOR): write, pick Remote, press Enter. A click or an
+  // arrow key leaves the focus on the segment, which is a button, and the box
+  // heard Enter only in its field, so nothing was sent and the box stayed open
+  // under a hint that says Enter sends. Enter on a segment of the switch is Send
+  // (Type), as in the field: held, it sends once; Space and the arrow keys
+  // still pick. Red on e00b4b826, where none of these sent.
+  describe('Enter with the focus on the switch (review finding 1)', () => {
+    const pressOn = async (el: Element, k: string, init: KeyboardEventInit = {}) => {
+      const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init })
+      await act(async () => { el.dispatchEvent(ev); await settle() })
+      return ev
+    }
+    const enterOn = (el: Element, init: KeyboardEventInit = {}) => pressOn(el, 'Enter', init)
+    const seg = (k: string) => byTest<HTMLButtonElement>(`announce-side-${k}`)!
+
+    it('write, pick Remote (the focus on the segment), Enter: it goes to the remote session at once, and the browser is kept from pressing the segment again', async () => {
+      render()
+      await click('command-announce')
+      type(TWO_LINES)
+      await pick('remote')
+      // A real click leaves the focus on the segment; jsdom's does not.
+      seg('remote').focus()
+      expect(document.activeElement).toBe(seg('remote'))
+      const ev = await enterOn(document.activeElement!)
+      expect(ev.defaultPrevented).toBe(true)
+      expect(await sent()).toEqual([['s-2', TWO_LINES]])
+      expect(byTest('announce-box')).toBeNull()
+      expect(draft()).toBe('')
+    })
+
+    it('after an arrow key moved the switch (the focus follows it), Enter sends to the side it moved to', async () => {
+      render()
+      await click('command-announce')
+      type(TWO_LINES)
+      seg('all').focus()
+      await key('ArrowRight', byTest('announce-side')!)
+      expect(lit()).toEqual(['local'])
+      expect(document.activeElement).toBe(seg('local'))
+      await enterOn(document.activeElement!)
+      expect(await sent()).toEqual([['s-1', TWO_LINES]])
+    })
+
+    it('a held Enter on a segment sends nothing; the next fresh Enter sends once', async () => {
+      render()
+      await click('command-announce')
+      type(TWO_LINES)
+      await pick('remote')
+      seg('remote').focus()
+      const held = await enterOn(seg('remote'), { repeat: true })
+      expect(held.defaultPrevented).toBe(true)
+      expect(submitPrompt).not.toHaveBeenCalled()
+      expect(byTest('announce-box')).not.toBeNull()
+      await enterOn(seg('remote'))
+      expect(await sent()).toEqual([['s-2', TWO_LINES]])
+    })
+
+    it('under "Type it only" it is Type: the same one send, to the side chosen', async () => {
+      useSettingsStore.setState((s: any) => ({ settings: { ...s.settings, commandPromptButtons: 'type' } }))
+      render()
+      await click('command-announce')
+      type(TWO_LINES)
+      await pick('local')
+      seg('local').focus()
+      await enterOn(seg('local'))
+      expect(await sent()).toEqual([['s-1', TWO_LINES]])
+      expect(note()).toBe('Typed into 1 session')
+    })
+
+    it('with no text, or a side with no session (never widened to All), Enter on a segment sends nothing and the box stays', async () => {
+      render()
+      await click('command-announce')
+      seg('remote').focus()
+      await enterOn(seg('remote'))
+      expect(submitPrompt).not.toHaveBeenCalled()
+      expect(byTest('announce-box')).not.toBeNull()
+      act(() => { root.unmount() })
+      root = createRoot(container)
+      SESSIONS = [here, OPEN[2], OPEN[3], OPEN[4]]
+      useCommandBarStore.setState({ announceDraft: TWO_LINES, announceSide: 'remote' })
+      render()
+      await click('command-announce')
+      expect(lit()).toEqual(['remote'])
+      seg('all').focus()
+      await enterOn(seg('all'))
+      expect(submitPrompt).not.toHaveBeenCalled()
+      expect(byTest('announce-box')).not.toBeNull()
+      expect(lit()).toEqual(['remote'])
+      expect(draft()).toBe(TWO_LINES)
+    })
+
+    it('Space on a segment is left to the segment, and Enter on Cancel or Choose sessions is still left to that button', async () => {
+      render()
+      await click('command-announce')
+      type(TWO_LINES)
+      seg('remote').focus()
+      expect((await pressOn(seg('remote'), ' ')).defaultPrevented).toBe(false)
+      expect((await enterOn(byTest('announce-cancel')!)).defaultPrevented).toBe(false)
+      expect((await enterOn(byTest('announce-choose')!)).defaultPrevented).toBe(false)
+      expect(submitPrompt).not.toHaveBeenCalled()
+      expect(byTest('announce-box')).not.toBeNull()
+    })
+  })
+
   it('the arrow keys move the switch, and the focus follows', async () => {
     render()
     await click('command-announce')
