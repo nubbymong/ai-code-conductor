@@ -3032,7 +3032,7 @@ export class RemoteDriver implements HelperPtyDriver {
         if (named) this.failWith(`the account's folder on ${m.host} is used by the app on another computer, and nothing of it was changed. Sign it in there from that computer, or start a tab on an account signed in there`, true, true)
         this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. Press Check on the Machines page: if the machine's card then says it may be this computer's own from an earlier install, choose Adopt on the machine's card, then Sign in on this machine again; if it is the app's on another computer, sign it in there from that computer`, true, true)
       }
-      if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`, false, made.refused !== undefined)
+      if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`, false, made.refused !== undefined, made.reach)
       this.boundTo = 'folder'
       return null
     }
@@ -3116,7 +3116,7 @@ export class RemoteDriver implements HelperPtyDriver {
     }
     const done = await prepareAccountFolder({ runner: this.o.runner, installId: this.o.installId, log: this.o.log }, m, a.via, a.profileId, 'refresh', content)
     // The folder is gone, or the machine's script refused: the machine answered. No route and no answer did not.
-    if (!done.ok) this.failWith(done.gone ? `its account's folder on ${m.host} is not there any more; sign it in there again from the Machines page` : done.why, false, done.gone === true || done.refused !== undefined)
+    if (!done.ok) this.failWith(done.gone ? `its account's folder on ${m.host} is not there any more; sign it in there again from the Machines page` : done.why, false, done.gone === true || done.refused !== undefined, done.reach)
   }
 
   /** The session's own files into its folder on the host (the `files` exec).

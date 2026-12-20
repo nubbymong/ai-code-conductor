@@ -520,7 +520,7 @@ export function settingsInput(settings: string | null | 'keep'): { value: string
  * the CLI's own folder (the provider's links) and its settings copy. Never
  * throws.
  */
-export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep'): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere' } | { ok: false; why: string; gone?: true; refused?: string }> {
+export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep'): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere' } | { ok: false; why: string; gone?: true; refused?: string; reach?: ReachState }> {
   try {
     // 2.1.3-beta.25 phase 4: a provider with no settings copy keeps its CLI's own file there.
     const { value, stdin } = settingsInput(via.settingsCopy ? settings : 'keep')
@@ -535,7 +535,8 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     const r = await runScript(ctx.runner, targetOf(m), 'account', values, windows ? { ...windowsLoaded(m, 'account', values), host: scriptHostOf(m) } : { ...(stdin ? { stdin } : {}), host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
-    if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}` }
+    // 2.1.3-beta.42 (REACH41 PR 3, review round): how far ssh got, so a start that did not reach its machine here waits for it (never set for an answer of the machine's own).
+    if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}`, ...(reachOf(r) !== null ? { reach: reachOf(r)! } : {}) }
     const result = readScriptResult(r.stdout, nonce)
     if (!result) return { ok: false, why: `${m.host} did not answer the session helper's write of the account's folder` }
     if (!result.ok) return { ok: false, why: `the account's folder on ${m.host} was not ${mode === 'make' ? 'made' : mode === 'adopt' ? 'adopted' : 'brought up to date'}: ${refusalText(result.refused)}`, ...(result.refused ? { refused: result.refused } : {}) }

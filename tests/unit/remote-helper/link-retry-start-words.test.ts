@@ -433,7 +433,7 @@ describe('the note a tab ends on names the control that takes a press: Reconnect
 
     it('its accounts read answered and no route reaches the machine at its account folder\'s refresh: it waits for its machine too, ends nothing, and launches nothing', async () => {
       const id = 'note-kept-refresh-down'
-      ssh.host = up((c) => (c.script === 'account' ? DOWN : undefined))
+      ssh.host = up((c) => (c.script === 'account' || c.script === 'list' ? DOWN : undefined))
       const pty = start(id, kept)
       let note = ''
       let exit: unknown = null
