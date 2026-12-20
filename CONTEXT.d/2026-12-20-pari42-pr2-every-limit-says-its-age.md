@@ -10,8 +10,17 @@ The machine's kept status, which its holder sends again when a start attaches to
 was filed as this account's reading and drawn as current.
 
 **What changed.**
-- Each window carries its own time all the way: `openSessionFigure` (account-usage.ts) keeps the older session's time
-  on a window only it has, and `usageViewOf` (remote-tab-usage.ts) gives every window the figure's time.
+- Each window carries its own time all the way, by one rule stated once (`withWindowTime`, shared/usage-labels.ts): a
+  window keeps the time or the mark of its own; the time of the whole status goes only to a window that has none; with
+  no time at all it says its time is not known and never borrows another's. The builders put each limit's own time on
+  its windows (`readingToBuckets`, providers/codex/rate-limits.ts: a reading is as old as its oldest limit, but a
+  window is as old as its own limit, so a limit read just now beside one read yesterday is not drawn as old as it);
+  the session's own two figures take the time of the limit they come from (`withAllowance`), the subscription stamps
+  the windows it stores as they come (a later status's time is never laid over an earlier one's), and
+  `openSessionFigure` (account-usage.ts), `mergeReadings`, `usageViewOf` (remote-tab-usage.ts) and `withKeptRead`
+  read the same function. The status's own `rateLimitsAt` is the last resort. The Accounts page maps the same readings:
+  each line says its own age, and its heading keeps the reading's time (the oldest limit's), as the account's
+  freshness is judged by it.
 - `windowShown(window, now)` (shared/usage-labels.ts) is the one rule of what a window shows: the figure alone while it
   is under 10 minutes old, the figure with its age (`3h old`), the figure muted with no age when its time is not known
   (`UsageBucket.timeUnknown`), `Not read` past its reset, or the waiting look. `WindowMeter` draws it on the strip, the
@@ -31,15 +40,19 @@ was filed as this account's reading and drawn as current.
   `deliverStatus`, for the windows whose keys are in both (a live window the read does not have is drawn too); a
   provider whose limits have other keys is drawn as it came, by key and not by name (no name check was added; the count
   of the ratchet did not rise). A local session keeps the last read its status line script made, with the time its
-  status came (`withKeptRead`, bounded), so a status that carries its own figures and no read draws them over it and
-  the limit by model says how old it is; a read the live figures contradict loses its extra usage with the rest.
+  status came (`withKeptRead`: the read is held under the release table's `keptRead` row and let go when the tab's run
+  ends, so a Restart or a Switch account draws nothing of the earlier account's), so a status that carries its own
+  figures and no read draws them over it and the limit by model says how old it is; a read the live figures contradict
+  loses its extra usage with the rest. The session's own windows stand first, the 5-hour before the weekly, then the
+  read's others in their order.
   What is filed did not change.
 - D9 (helper-status.ts): every window of a start is held back until the start's kind is known. A launch's first status
   is released, drawn with its time and filed; an attach's kept status stays held, muted and filed nowhere, until a
   status with other windows comes, also for a tab whose account read was refused (a bare record) and after the earlier
   account's windows have passed. After a link that came back (a new connection of the same start) the first status the
   tab has not had is the one its holder kept while the link was down: `RemoteSignals` tells `relinked` just before it,
-  and it is held whatever its windows are (a kept status with a seq already seen is dropped, nothing is held). Windows
+  and it is held whatever its windows are, a launch on another account whose first windows have not come included (a
+  kept status with a seq already seen is dropped, nothing is held). Windows
   held back still let the account's reading be read again once it is due. The earlier account's windows replayed at a
   start on another account stay neither drawn nor filed, and a launch does not let go of them.
 - The feature map's count of `RateLimitBar.tsx` went from 7 to 6 (the two `--%` spans left, one text span stayed).
