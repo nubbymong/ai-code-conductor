@@ -1023,29 +1023,69 @@ describe('D9: windows held back until they are known to be new', () => {
     expect(filed()).toEqual([['reading', 'profile-work', [51, 40]]])
   })
 
-  it('a link that came back is held like an attach: its replay of the windows last shown is muted and not filed; other windows are new at once', async () => {
+  /** The tab's signals as the app wires them (ipc/remote-machines-handlers.ts: a status goes to dispatchHelperStatus, a link that came back to noteHelperRelinked), and the connections the holder makes: each can send the tab a status with its seq, as the holder does. */
+  const wiredTab = () => {
+    const keep = ['model', 'rateLimitCurrent', 'rateLimitCurrentResets', 'rateLimitWeekly', 'rateLimitWeeklyResets']
+    const deps = { toolsServed: () => false, status: dispatchHelperStatus, event: () => {}, serve: () => false, ended: () => {}, relinked: noteHelperRelinked }
+    const signals = new RemoteSignals({ appPtyId: 'tab-remote', provider: DEFAULT_PROVIDER_ID, via: { statusLine: (p: Record<string, unknown>) => p } as never, launch: { statusKeep: keep, hookKeep: [] }, tools: false, log: () => {}, deps })
+    return {
+      /** A connection of the tab's; the function sends it one status. */
+      link: () => {
+        const listeners = new Map<string, Array<(...a: unknown[]) => void>>()
+        const conn = { on: (n: string, f: (...a: unknown[]) => void) => { listeners.set(n, [...(listeners.get(n) ?? []), f]) }, sendMcp: () => 'sent', closeMcp: () => {} } as never
+        signals.connected(conn)
+        return (seq: number, payload: Record<string, unknown>) => { for (const f of listeners.get('status') ?? []) f({ seq, payload }) }
+      },
+    }
+  }
+
+  it('a link that came back: the first status on it that the app has not seen was made while the link was down, so it is held (muted, nothing filed) whatever its windows; the next with other windows is filed', async () => {
     setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
     noteHelperStart('tab-remote', 'launch', DID)
     await settle()
-    dispatchHelperStatus('tab-remote', frame(40))
+    const tab = wiredTab()
+    const first = tab.link()
+    first(1, frame(40))
     await settle()
-    expect(filed()).toHaveLength(1)
-    noteHelperRelinked('tab-remote')
+    expect(filed()).toEqual([['reading', 'profile-work', [40, 40]]])
+    // The link is lost, a status (seq 2, 60%) is made while it is down, and the link comes back
+    // hours later: the holder sends that one first. Last night's figure, not this hour's.
+    now += 9 * 3_600_000
+    const second = tab.link()
     landed = []; sent = []
-    dispatchHelperStatus('tab-remote', frame(40))
+    second(2, frame(60))
     await settle()
     expect(sent[0].windowsTimeUnknown).toBe(true)
+    expect(own(sent[0]).some((b) => b.readingAt !== undefined)).toBe(false)
     expect(filed()).toEqual([])
-    dispatchHelperStatus('tab-remote', frame(41))
+    second(3, frame(60))
     await settle()
-    expect(filed()).toEqual([['reading', 'profile-work', [41, 40]]])
-    // A new link, and the machine's newest status already differs from the last shown: new, filed at once.
-    noteHelperRelinked('tab-remote')
-    landed = []; sent = []
-    dispatchHelperStatus('tab-remote', frame(60))
+    expect(filed()).toEqual([])
+    // A status with other windows is the first known to be new.
+    sent = []
+    second(4, frame(61))
+    await settle()
     expect(sent[0].windowsTimeUnknown).toBeUndefined()
+    expect(filed()).toEqual([['reading', 'profile-work', [61, 40]]])
+  })
+
+  it('a link that came back: the status the app has already seen is dropped by its seq and nothing is held, so the next status is drawn and filed as it comes', async () => {
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
+    noteHelperStart('tab-remote', 'launch', DID)
     await settle()
-    expect(filed()).toEqual([['reading', 'profile-work', [60, 40]]])
+    const tab = wiredTab()
+    tab.link()(5, frame(40))
+    await settle()
+    landed = []; sent = []
+    const second = tab.link()
+    second(5, frame(40))
+    await settle()
+    expect(sent).toEqual([])
+    expect(filed()).toEqual([])
+    second(6, frame(42))
+    await settle()
+    expect(sent[0].windowsTimeUnknown).toBeUndefined()
+    expect(filed()).toEqual([['reading', 'profile-work', [42, 40]]])
   })
 
   it('the earlier account\'s windows, replayed at a start on another account: neither drawn nor filed, whether the kind is known before or after them, and a launch does not let go of them', async () => {
@@ -1085,16 +1125,33 @@ describe('D9: windows held back until they are known to be new', () => {
     expect(last()).toEqual({ sessionId: 'ssh-tab', model: 'Opus' })
   })
 
-  it('the tab\'s signals tell a link that came back, and not the first link', () => {
+  it('the tab\'s signals tell a link that came back only with its first new status, and never for the first link', () => {
     const told: string[] = []
-    const listeners = new Map<string, Array<(...a: unknown[]) => void>>()
-    const conn = { on: (n: string, f: (...a: unknown[]) => void) => { listeners.set(n, [...(listeners.get(n) ?? []), f]) }, sendMcp: () => 'sent', closeMcp: () => {} } as never
-    const deps = { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {}, relinked: (id: string) => { told.push(id) } }
-    const signals = new RemoteSignals({ appPtyId: 'tab-remote', provider: DEFAULT_PROVIDER_ID, via: claudeRemoteLaunch, launch: { statusKeep: [], hookKeep: [] }, tools: false, log: () => {}, deps })
-    signals.connected(conn)
+    const statuses: string[] = []
+    const listeners: Array<Map<string, Array<(...a: unknown[]) => void>>> = []
+    const connection = () => {
+      const map = new Map<string, Array<(...a: unknown[]) => void>>()
+      listeners.push(map)
+      return { on: (n: string, f: (...a: unknown[]) => void) => { map.set(n, [...(map.get(n) ?? []), f]) }, sendMcp: () => 'sent', closeMcp: () => {} } as never
+    }
+    const send = (link: number, seq: number) => { for (const f of listeners[link].get('status') ?? []) f({ seq, payload: { model: 'Opus' } }) }
+    const deps = { toolsServed: () => false, status: (_id: string, line: unknown) => { statuses.push(`${told.length}:${(line as { model: string }).model}`) }, event: () => {}, serve: () => false, ended: () => {}, relinked: (id: string) => { told.push(id) } }
+    const signals = new RemoteSignals({ appPtyId: 'tab-remote', provider: DEFAULT_PROVIDER_ID, via: { statusLine: (p: Record<string, unknown>) => p } as never, launch: { statusKeep: ['model'], hookKeep: [] }, tools: false, log: () => {}, deps })
+    signals.connected(connection())
+    send(0, 1)
+    send(0, 2)
     expect(told).toEqual([])
-    signals.connected(conn)
-    signals.connected(conn)
-    expect(told).toEqual(['tab-remote', 'tab-remote'])
+    // A link that came back: its first status is the one the holder kept. Seq 2 was seen: dropped, nothing told.
+    signals.connected(connection())
+    send(1, 2)
+    expect(told).toEqual([])
+    send(1, 3)
+    expect(told).toEqual([])
+    // A link whose kept status was made while the link was down: told once, before that status is passed on, and not for the next.
+    signals.connected(connection())
+    send(2, 4)
+    send(2, 5)
+    expect(told).toEqual(['tab-remote'])
+    expect(statuses.slice(-2)).toEqual(['1:Opus', '1:Opus'])
   })
 })
