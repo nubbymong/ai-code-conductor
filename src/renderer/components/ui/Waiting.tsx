@@ -36,6 +36,8 @@ import { BrandMark } from '../BrandMark'
 export const WAIT_APPEAR_MS = 300
 /** A wait with no number to show for it says it is late after this long. */
 export const WAIT_LATE_MS = 5000
+/** A wait that is the user's own (a sign-in in a browser, a code to type) is not late for a minute: it is theirs to finish. */
+export const WAIT_LATE_USER_MS = 60_000
 /** The splash, whose ordinary show is longer, turns late here. */
 export const WAIT_LATE_SPLASH_MS = 8000
 /** The column of digits holds two places; past this it says 99+ instead of wrapping. */

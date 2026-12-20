@@ -10,7 +10,7 @@ import {
 } from '../../ui/Dialog'
 import { usePageCloseEffect, usePageKeep, useSurfaceOnScreen } from '../../../stores/paneOcclusionStore'
 import { useContainFocus } from '../../../onboarding/contain-focus'
-import { WaitColumn } from '../../ui/Waiting'
+import { WaitColumn, WAIT_LATE_USER_MS } from '../../ui/Waiting'
 
 /** Main's answer to a sign-in poll. */
 type PollAnswer = { ok: boolean; profileId?: string; error?: string }
@@ -255,7 +255,7 @@ export default function OAuthDeviceFlow({ flow, onDone, onCancel }: Props) {
           </div>
           {/* The sign-in is over once it has an error: it is not waiting. */}
           {!error && (
-            <WaitColumn word="Waiting for you to complete auth in the browser" appearAfterMs={0} testId="gh-device-wait" />
+            <WaitColumn word="Waiting for you to complete auth in the browser" appearAfterMs={0} lateAfterMs={WAIT_LATE_USER_MS} testId="gh-device-wait" />
           )}
           {error && (
             <div className="text-xs mt-2" style={{ color: 'var(--status-danger)' }} role="alert" aria-live="polite">

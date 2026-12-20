@@ -39,7 +39,7 @@ import {
   DIALOG_INPUT_CLASS, DIALOG_INPUT_STYLE, DIALOG_LABEL_CLASS, DIALOG_LABEL_STYLE, DIALOG_HINT_CLASS, DIALOG_HINT_STYLE,
 } from '../../ui/Dialog'
 import { Pill, AccountsModal } from './accounts-ui'
-import { WaitColumn } from '../../ui/Waiting'
+import { WaitColumn, WAIT_LATE_USER_MS } from '../../ui/Waiting'
 import { usePageCloseEffect, usePageKeep } from '../../../stores/paneOcclusionStore'
 import { NORMAL_WINDOW_WORD } from '../../accounts/words'
 
@@ -292,7 +292,7 @@ function SignInProgress({ prefix, lines, method, providerName, phase, accountOf 
   const open = (): void => { if (url && opens) openSignInAddress(accountOf?.() ?? null, url, setNote) }
   return (
     <div className="space-y-3" data-testid={`${prefix}-step-signing-in`}>
-      <WaitColumn word={phase ? signInPhaseText(phase) : 'Waiting for the sign-in to finish'} appearAfterMs={0} testId={`${prefix}-status`} />
+      <WaitColumn word={phase ? signInPhaseText(phase) : 'Waiting for the sign-in to finish'} appearAfterMs={0} lateAfterMs={phase ? undefined : WAIT_LATE_USER_MS} late={phase ? signInPhaseText(phase) : undefined} testId={`${prefix}-status`} />
       {(url || code) && (
         <div className="rounded-[9px] border px-3 py-2.5 space-y-1.5" style={{ borderColor: 'var(--border-strong)', background: 'var(--surface-base)' }} data-testid={`${prefix}-prompt`}>
           {url && (
