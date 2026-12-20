@@ -86,9 +86,9 @@ import { helperPasteRoute, type HelperTabPaste, type RoutePicture } from '../../
 import { claudePromptImages, readClaudeScreen } from '../../src/shared/claude-screen'
 import { PASTE_NOTES, PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE } from '../../src/shared/clipboard-paste'
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
-import { openCodexScreen, feedCodexScreen, closeCodexScreen, submitCodexClipboard } from '../../src/main/providers/codex/session-screen'
+import { openCodexScreen, feedCodexScreen, closeCodexScreen, submitCodexClipboard, readCodexScreenOnce } from '../../src/main/providers/codex/session-screen'
 import { CODEX_HOOK_EVENTS } from '../../src/main/providers/codex/hooks'
-import { readCodexScreen, codexFooterModels, codexTitleBusy, createCodexTitleWatch } from '../../src/shared/codex-screen'
+import { readCodexScreen, codexFooterModels, codexTitleBusy, codexTitleStanding, createCodexTitleWatch } from '../../src/shared/codex-screen'
 import { codexImagePlaceholderShown } from '../../src/shared/codex-image-screen'
 import type { RunScreenTyping } from '../../src/main/providers/types'
 import { liveFirstScreen, selectedRow, type FirstScreen } from '../e2e/helpers/codex-first-screens'
@@ -416,36 +416,32 @@ async function startCodex(): Promise<Tab> {
   const models = () => codexFooterModels([CODEX_MODEL], { unlisted: false })
   const polls: Array<{ secs: number; kind: string; title: string }> = []
   const began = Date.now()
-  // The title clock of the app's own (createCodexTitleWatch): a spinner left standing is a turn running only while the session keeps setting its title.
-  const titleClock = createCodexTitleWatch()
+  // The run's own clock (openCodexScreen's) is the one the door reads, and every look below goes through it (readCodexScreenOnce).
+  // This second one is fed the same output and never read (a read of ours must not reach it), only asked how long since a title was set, for the claim's reading and the notes.
+  const titleSetAt = createCodexTitleWatch()
   let setAside = false
+  /** The title the holder's screen carried at the last look through the run, as it carried it. */
+  let rawTitle: string | null = null
   const waits: Array<{ what: string; secs: number; setAside: boolean }> = []
-  /** The title the app's reader is given for the title the holder's screen carries; a spinner it sets aside as stale is noted. */
-  const standing = (raw: string | null): string | null => {
-    const title = titleClock.read(raw)
-    if (codexTitleBusy(raw) && title === null) setAside = true
-    return title
-  }
   const tab: Tab = {
     name: 'codex', id, assistant: 'codex', api: '/v1/responses', pty, exited: false, out: '', typed: [], clipboard: PIC_A,
     shown: { keyWritten: false, placeholder: false },
     ready: async () => {
       try {
-        const rows = await pty.screenRead!()
-        // The title the app's reader is given (a spinner frame left standing after the turn is no busy sign once nothing has set a title for 15 s).
-        const given = standing(rows.title)
-        const kind = readCodexScreen(rows.lines as never, models(), { title: given }).screen
+        // The run's own reading, as the door takes it: its holder read (remote.read below) and its clock, so this passes only where the door would (a spinner frame left standing after the turn is no busy sign once nothing has set a title for 15 s).
+        const shot = await readCodexScreenOnce(id)
+        if (!shot) return false
+        const kind = readCodexScreen(shot.lines, models(), { title: shot.title }).screen
         // Each change of what the reader says, with the title it was given: when the tab sits at its prompt and still is not ready, this is the whole story.
-        const title = visibleTitle(given)
+        const title = visibleTitle(shot.title)
         const last = polls[polls.length - 1]
         if (!last || last.kind !== kind || last.title !== title) { polls.push({ secs: Math.round((Date.now() - began) / 1000), kind, title }); if (polls.length > 60) polls.shift() }
-        return kind === 'ready' && codexImagePlaceholderShown(rows.lines as never, models(), given) === null
+        return kind === 'ready' && codexImagePlaceholderShown(shot.lines, models(), shot.title) === null
       } catch { return false }
     },
     reading: async () => {
-      const rows = await pty.screenRead!()
-      const given = standing(rows.title)
-      return { kind: readCodexScreen(rows.lines as never, models(), { title: given }).screen, title: visibleTitle(rows.title), standing: visibleTitle(given), sinceTitleSetMs: titleClock.sinceSetMs(), polls, stream: streamTitles(tab.out) }
+      const shot = await readCodexScreenOnce(id)
+      return { kind: shot ? readCodexScreen(shot.lines, models(), { title: shot.title }).screen : '(the run gave no reading)', title: visibleTitle(rawTitle), standing: visibleTitle(shot?.title), sinceTitleSetMs: titleSetAt.sinceSetMs(), polls, stream: streamTitles(tab.out) }
     },
     waits,
     titleSetAside: () => { const was = setAside; setAside = false; return was },
@@ -454,7 +450,7 @@ async function startCodex(): Promise<Tab> {
     route: undefined as unknown as RemotePasteRoute,
   }
   // Each chunk goes to the clock and to the run's screen, as the app's output path feeds the run (session-output.ts), so both know when a title was last set.
-  pty.onData((d) => { tab.out += d; titleClock.feed(d); feedCodexScreen(id, d) })
+  pty.onData((d) => { tab.out += d; titleSetAt.feed(d); feedCodexScreen(id, d) })
   pty.onExit((e) => { tab.exited = true; note(`${id}-exit`, e) })
   // Codex's run screen, opened as the remote helper opens it: the holder's screen, the tab's model. The claim's
   // reading: each look after the key sees whether Codex's composer holds its image placeholder.
@@ -469,7 +465,11 @@ async function startCodex(): Promise<Tab> {
         const read = pty.screenRead
         if (!read) throw new Error('the tab reads no screen now')
         const rows = await read()
-        if (tab.shown.keyWritten && codexImagePlaceholderShown(rows.lines as never, models(), standing(rows.title)) !== null) tab.shown.placeholder = true
+        // Every look of the run passes here: the title as the run's clock counts it (a spinner left standing counts for none), noted when it was set aside.
+        rawTitle = rows.title ?? null
+        const given = codexTitleStanding(rows.title, titleSetAt.sinceSetMs())
+        if (codexTitleBusy(rows.title) && given === null) setAside = true
+        if (tab.shown.keyWritten && codexImagePlaceholderShown(rows.lines as never, models(), given) !== null) tab.shown.placeholder = true
         return rows
       },
       models,
@@ -492,13 +492,12 @@ async function startCodex(): Promise<Tab> {
   try {
     await until('the Codex tab to read its holder\'s screen', () => !!pty.screenRead, 60_000)
     await until('Codex\'s ready composer on the holder\'s screen', async () => {
-      const read = pty.screenRead
-      if (!read) return false
-      let rows: Awaited<ReturnType<NonNullable<typeof pty.screenRead>>>
-      try { rows = await read() } catch { return false }
-      const seen = readCodexScreen(rows.lines as never, models(), { title: standing(rows.title) }).screen
+      // The run's own reading, as the door takes it.
+      const shot = await readCodexScreenOnce(id)
+      if (!shot) return false
+      const seen = readCodexScreen(shot.lines, models(), { title: shot.title }).screen
       if (seen === 'ready') return true
-      const text = rows.lines.map((l) => l.text)
+      const text = shot.lines.map((l) => l.text)
       const answered = (label: string) => firstScreens.some((f) => f.kind === label && f.keys.includes('\r'))
       const live = liveFirstScreen(text)
       const first = live ? CODEX_FIRST_SCREENS.find((s) => s.kind === live.kind) : undefined
@@ -550,7 +549,7 @@ async function startCodex(): Promise<Tab> {
 }
 
 /** What one paste did, for the readings and the claims. */
-interface Paste { result: unknown; ms: number; typed: string[]; placeholder: boolean; keyWritten: boolean }
+interface Paste { result: unknown; ms: number; typed: string[]; placeholder: boolean; keyWritten: boolean; setAside: boolean }
 
 /** The tab at its prompt again, with no picture in it. */
 async function atPrompt(tab: Tab): Promise<void> {
@@ -576,16 +575,17 @@ async function fire(tab: Tab, how: 'press' | 'snap', picture: Buffer, sentence: 
   tab.typed.length = 0
   tab.shown = { keyWritten: false, placeholder: false }
   tab.clipboard = picture
+  tab.titleSetAside?.()
   const t0 = Date.now()
   const result = await tab.route.paste(tab.id, how === 'press' ? { press: { sessionId: tab.id, chord: 'image', focused: false } } : { snap: { picture: asPicture(picture) as never, sentence } })
-  return { result, ms: Date.now() - t0, typed: [...tab.typed], placeholder: tab.shown.placeholder, keyWritten: tab.shown.keyWritten }
+  return { result, ms: Date.now() - t0, typed: [...tab.typed], placeholder: tab.shown.placeholder, keyWritten: tab.shown.keyWritten, setAside: tab.titleSetAside?.() ?? false }
 }
 
 /** What the assistant itself showed, and what the model got: the paste was sent, the key went once, the placeholder
  *  showed in the tab's prompt after it, the sentence and Enter followed, and the model's request carried the tab's
  *  picture last. `others`: pictures of another tab, which this tab's request must not carry. */
 async function expectTook(tab: Tab, label: string, p: Paste, picture: Buffer, sentence: string, from: number, others: Buffer[] = [], run?: string): Promise<void> {
-  note(`${tab.id}-${label}`, { result: p.result, ms: p.ms, typed: p.typed, placeholder: p.placeholder })
+  note(`${tab.id}-${label}`, { result: p.result, ms: p.ms, typed: p.typed, placeholder: p.placeholder, setAside: p.setAside })
   if ((p.result as { outcome?: string }).outcome !== 'sent') note(`${tab.id}-${label}-screen`, await tab.screen())
   expect(p.result, `${tab.id} ${label}`).toEqual({ outcome: 'sent' })
   expect(p.typed, `${tab.id} ${label}: the key once, then the sentence and Enter`).toEqual([KEY, ` ${sentence}`, '\r'])
