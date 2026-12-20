@@ -1679,15 +1679,21 @@ export default function App() {
               // rc.14 review F9: declining the CARDS must not forget the remotes
               // still running on their hosts -- hydrate the registry from the
               // declined state and persist it on its own.
-              if (hydrateDetachedFromSavedState(saved) > 0) void pingAllDetachedHosts()
+              hydrateDetachedFromSavedState(saved)
+              // 2.1.3-beta.38 (fix round 1): a session main kept for a declined
+              // tab (its answer at the load did not come) ends now, as a closed
+              // tab's does, rather than waiting for a tab that never comes.
+              // 2.1.3-beta.42: and each declined remote tab its machine keeps
+              // gets its left-running entry here, after the saved registry is
+              // in and before the count and the save, so the section offers it
+              // and the file keeps it.
+              closeDeclinedTabs(saved)
+              // The ping runs when the registry holds anything after that.
+              if (useDetachedRemotesStore.getState().entries.length > 0) void pingAllDetachedHosts()
               // Nothing more reopens: what this start brought back is the
               // live tabs restored before it (2.1.3-beta.38) and the
               // left-running remotes just kept.
               setRestoreTally({ sessions: liveBackRef.current, detached: useDetachedRemotesStore.getState().entries })
-              // 2.1.3-beta.38 (fix round 1): a session main kept for a declined
-              // tab (its answer at the load did not come) ends now, as a closed
-              // tab's does, rather than waiting for a tab that never comes.
-              closeDeclinedTabs(saved)
               // 2.1.3-beta.38: a tab open now is saved, not cleared with the rest.
               void persistAfterDontOpen()
             }}

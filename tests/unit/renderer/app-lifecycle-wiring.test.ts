@@ -344,7 +344,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(depsList).toContain('isClosing')
   })
 
-  it("Don't open keeps the remotes (hydrate, ping, persist) after cancelling the autosave, and clears the prompt", () => {
+  it("Don't open keeps the remotes (hydrate, close and add, ping, count, persist) after cancelling the autosave, and clears the prompt", () => {
     const order: string[] = []
     const saved = { sessions: [{ id: 'a' }], activeSessionId: 'a', savedAt: 1, detachedRemotes: [{ sessionId: 'r' }] }
     const handler = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
@@ -370,7 +370,10 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       closeDeclinedTabs: (s: unknown) => { order.push(`close:${s === saved}`) },
     })
     handler()
-    expect(order).toEqual(['setPendingRestore:null', 'unanswered:null', 'reconcile', 'cancelAutosave', 'hydrate:true', 'ping', 'tally:0:1', 'close:true', 'persist'])
+    // 2.1.3-beta.42 (lane WAIT42, PR 1): the saved registry is hydrated, the
+    // declined tabs are closed and their remotes added (closeDeclinedTabs),
+    // the ping reads the registry after that, then the count and the save.
+    expect(order).toEqual(['setPendingRestore:null', 'unanswered:null', 'reconcile', 'cancelAutosave', 'hydrate:true', 'close:true', 'ping', 'tally:0:1', 'persist'])
     order.length = 0
     const afterLive = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
       pendingRestore: saved, setPendingRestore: () => {}, setUnansweredRestore: () => {},
@@ -384,7 +387,42 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       closeDeclinedTabs: () => { order.push('close') },
     })
     afterLive()
-    expect(order).toEqual(['tally:2:0', 'close', 'persist'])
+    expect(order).toEqual(['close', 'tally:2:0', 'persist'])
+    // 2.1.3-beta.42: the registry the ping and the count read is the one AFTER
+    // the adding. The saved file has no registry (nothing hydrated), and a
+    // declined remote tab its machine keeps is added by closeDeclinedTabs:
+    // the ping runs, and the count holds it, before the save.
+    order.length = 0
+    const entries: Array<{ sessionId: string }> = []
+    const afterAdding = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
+      pendingRestore: saved, setPendingRestore: () => {}, setUnansweredRestore: () => {},
+      setRestoreTally: (t: { sessions: unknown[]; detached: unknown[] }) => { order.push(`tally:${t.sessions.length}:${t.detached.length}`) },
+      useDetachedRemotesStore: { getState: () => ({ entries }) },
+      useCommandBarStore: { getState: () => ({ reconcile: () => {} }) },
+      useSessionStore: { getState: () => ({ sessions: [] }) },
+      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => { order.push('hydrate'); return 0 }, pingAllDetachedHosts: () => { order.push(`ping:${entries.length}`) },
+      persistAfterDontOpen: async () => { order.push(`persist:${entries.length}`); return 'saved' },
+      liveBackRef: { current: [] },
+      closeDeclinedTabs: () => { order.push('close'); entries.push({ sessionId: 'kept-remote' }) },
+    })
+    afterAdding()
+    expect(order).toEqual(['hydrate', 'close', 'ping:1', 'tally:0:1', 'persist:1'])
+    // With nothing in the registry after the adding, nothing is pinged.
+    order.length = 0
+    entries.length = 0
+    const nothingKept = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
+      pendingRestore: saved, setPendingRestore: () => {}, setUnansweredRestore: () => {},
+      setRestoreTally: () => {},
+      useDetachedRemotesStore: { getState: () => ({ entries }) },
+      useCommandBarStore: { getState: () => ({ reconcile: () => {} }) },
+      useSessionStore: { getState: () => ({ sessions: [] }) },
+      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => 0, pingAllDetachedHosts: () => { order.push('ping') },
+      persistAfterDontOpen: async () => { order.push('persist'); return 'saved' },
+      liveBackRef: { current: [] },
+      closeDeclinedTabs: () => { order.push('close') },
+    })
+    nothingKept()
+    expect(order).toEqual(['close', 'persist'])
   })
 
   it('Resume hands the WHOLE saved set to restoreSavedSessions (none dropped), and clears the prompt first', async () => {
