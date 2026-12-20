@@ -66,9 +66,12 @@ export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<str
   }
   if (verdict === 'held') {
     // Not known to be new (kind a below): drawn muted, with no age, and filed nowhere.
+    // The reading this computer holds of the account is still read again once
+    // it is due, as for any frame: it files nothing.
     st.seenWindows = key
     noteOwnWindows(st, buckets, null)
     deliverStatus({ ...data, ...helperAccountFields(appPtyId), windowsTimeUnknown: true }, win, { usageIsThisComputers: true })
+    refreshHelperUsageIfDue(appPtyId)
     return
   }
   newFrame(appPtyId, data, buckets, key, at)
