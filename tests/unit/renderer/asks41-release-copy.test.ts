@@ -12,6 +12,7 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
+import { WHATS_NEW_SECTIONS } from '../../../src/renderer/onboarding/WhatsNewV2Step'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
@@ -66,6 +67,18 @@ describe('the side of a broadcast and Announce (#819), as the surfaces say it', 
     expect(guide).toContain('pick **All**, **Local** (this computer) or **Remote** (another machine) above its buttons, and press **Enter** or **Send**: it goes at once to that side')
     expect(guide).toContain('with a switch beside it for the side it goes to: **All**, **Local** or **Remote**')
     expect(guide).not.toContain('and choose where it goes in **Send announcement to**: **All**, or the sessions you pick')
+  })
+})
+
+describe("What's New, shown to someone coming from 2.1.2 (review finding 3)", () => {
+  const items = WHATS_NEW_SECTIONS.flatMap((s) => s.items)
+
+  it('names the right-click item as it is now, Broadcast, in its title and its text; no row still tells anyone to press Send to all sessions', () => {
+    const row = items.find((i) => i.since === '2.1.3-beta.21' && i.desc.startsWith('Right-click a prompt button'))!
+    expect(row).toBeTruthy()
+    expect(row.title).toBe('Broadcast.')
+    expect(row.desc).toBe('Right-click a prompt button: Broadcast sends one press to all, local or remote sessions, or to the ones you pick.')
+    for (const i of items) expect(`${i.title} ${i.desc}`, i.title).not.toMatch(/Send to all sessions/)
   })
 })
 

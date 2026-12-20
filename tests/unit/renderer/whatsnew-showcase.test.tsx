@@ -672,7 +672,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Sessions / Remote sessions preview.': '2.1.3-beta.17',
     'Sessions / Raspberry Pi and arm64 machines.': '2.1.3-beta.19',
     'Sessions / Persistent tabs on the helper.': '2.1.3-beta.19',
-    'Sessions / Send to all sessions.': '2.1.3-beta.21',
+    'Sessions / Broadcast.': '2.1.3-beta.21',
     'Sessions / Pictures, reviews on a machine.': '2.1.3-beta.21',
     'Accounts & usage / Switch Account by week.': '2.1.3-beta.33',
     'Accounts & usage / One pie per account.': '2.1.3-beta.33',
