@@ -104,6 +104,7 @@ vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
 }))
 vi.mock('../../../src/renderer/session-persistence', () => ({
   persistLastUsedAccount: () => {},
+  persistSessionState: () => Promise.resolve(),
   persistSessionProviderAccount: () => Promise.resolve(),
 }))
 vi.mock('../../../src/renderer/stores/accountProfilesStore', () => {
@@ -157,6 +158,8 @@ vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCurs
 let ANSWER: unknown = { started: true }
 /** A note main sends while an SSH tab's start is under way (#531's usual path). */
 let usualPathCb: ((note: string) => void) | undefined
+/** Main's flow-state pushes for a tab (the helper's start, its NOTHING_STARTED_FLOW among them), by the id the view listened for. */
+const flowCbs = new Map<string, (msg: Record<string, unknown>) => void>()
 const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => Promise.resolve(ANSWER))
 ;(globalThis as any).window.electronAPI = {
   ...(globalThis as any).window.electronAPI,
@@ -174,7 +177,10 @@ const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => Promise.res
   logsdb: { getResumeTarget: vi.fn(async () => null) },
   inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
-  ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
+  ssh: {
+    onSessionInfo: vi.fn(() => () => {}),
+    onFlowState: vi.fn((id: string, cb: (msg: Record<string, unknown>) => void) => { flowCbs.set(id, cb); return () => { flowCbs.delete(id) } }),
+  },
 }
 
 Element.prototype.getBoundingClientRect = function () {
@@ -197,7 +203,7 @@ const frame = () => { const q = rafQueue; rafQueue = []; q.forEach((cb) => cb(0)
 const microtasks = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
 
 const { default: TerminalView } = await import('../../../src/renderer/components/TerminalView')
-const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
+const { dotOf, noteStartIssued, useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 const { routeNoteOf } = await import('../../../src/shared/remote-machines')
 
 let container: HTMLDivElement
@@ -223,6 +229,7 @@ beforeEach(() => {
   spawn.mockClear()
   ANSWER = { started: true }
   usualPathCb = undefined
+  flowCbs.clear()
   hintNotes.list.length = 0
   useTabLinkStore.setState({ links: {}, nothing: {} })
   H.calls.length = 0
@@ -303,5 +310,82 @@ describe('a start that started nothing is marked for the header\'s dot', () => {
     await mounted()
     expect(spawn).toHaveBeenCalledTimes(2)
     expect(nothing()).toBeUndefined()
+  })
+})
+
+/**
+ * What main pushes (SSH_FLOW_STATE) for every start through the helper that
+ * started nothing: index.ts startsNothing, notStarted, helperOnlyNotStarted,
+ * machinesUnavailableNotStarted and the sign-in tab's own, each with
+ * `nothing: true`. A route note (above) is sent for some of them only: never
+ * for a KEPT tab's, whose note is its own sentence and whose step is the
+ * kept session's, so the flow state is the one word that reaches the window
+ * for every one of them.
+ */
+const NOTHING_FLOW = { state: 'through-helper', nothing: true }
+const KEPT_ID = { did: '0123456789abcdef0123456789abcdef' }
+const keptSession = () => { H.sessionState.sessions = [{ id: 's-1', label: 'agent', workingDirectory: '/home/u/proj', color: '#89b4fa', sessionType: 'ssh', provider: 'claude', remoteVia: 'helper' }] }
+const dot = () => dotOf(useTabLinkStore.getState().links['s-1'], useTabLinkStore.getState().nothing['s-1'])
+/** A kept tab's start leaves its link attaching until the first output lands; a refused one's note IS that output (index.ts noteOutput), so the link has settled by the time its refusal is read. */
+const outputLanded = () => act(() => { useTabLinkStore.getState().set('s-1', null) })
+
+describe('a tab whose start main refused says so by its flow state, kept or not', () => {
+  it('a KEPT tab refused by its route (a wrong hash, a launcher that refused: no route note for it): a refusal, and its dot is a ring, never green', async () => {
+    keptSession()
+    await mounted({ cwd: undefined, ssh: SSH })
+    outputLanded()
+    expect(dot()).toBe('ok')
+    act(() => { flowCbs.get('s-1')?.(NOTHING_FLOW) })
+    expect(nothing()).toBe('refused')
+    expect(dot()).toBe('off')
+  })
+
+  it('a tab that is not kept (a plain terminal, a helper-only provider, a sign-in tab): the same', async () => {
+    sshSession()
+    await mounted({ cwd: undefined, ssh: SSH })
+    act(() => { flowCbs.get('s-1')?.(NOTHING_FLOW) })
+    expect(dot()).toBe('off')
+  })
+
+  it('a start that started (its flow state carries the machine that keeps it, or how the helper holds it) is no refusal', async () => {
+    keptSession()
+    await mounted({ cwd: undefined, ssh: SSH })
+    outputLanded()
+    for (const msg of [{ state: 'through-helper', kept: KEPT_ID }, { state: 'through-helper', anchored: true }, { state: 'through-helper', noReattach: true }, { state: 'claude-running' }]) {
+      act(() => { flowCbs.get('s-1')?.(msg) })
+      expect(nothing(), JSON.stringify(msg)).toBeUndefined()
+      expect(dot()).toBe('ok')
+    }
+  })
+
+  it('a partner terminal\'s refusal is not its tab\'s', async () => {
+    keptSession()
+    await mounted({ sessionId: 's-1-partner', cwd: undefined, ssh: SSH })
+    act(() => { flowCbs.get('s-1-partner')?.(NOTHING_FLOW) })
+    expect(nothing()).toBeUndefined()
+    expect(useTabLinkStore.getState().nothing['s-1-partner']).toBeUndefined()
+  })
+
+  it('a refusal is a refusal even after the tab\'s own start came back, and the next start clears it', async () => {
+    keptSession()
+    await mounted({ cwd: undefined, ssh: SSH })
+    outputLanded()
+    act(() => { flowCbs.get('s-1')?.(NOTHING_FLOW) })
+    expect(dot()).toBe('off')
+    act(() => { noteStartIssued('s-1', 99) })
+    expect(dot()).toBe('ok')
+  })
+
+  it('a tab that waits for its machine\'s helper update (its flow state says nothing started too) is grey while it waits, never a ring, and green when its start goes on', async () => {
+    keptSession()
+    await mounted({ cwd: undefined, ssh: SSH })
+    // Main's `updating` word first (utils/helperUpdate.ts: the tab's link is attaching), then the wait's flow state.
+    act(() => { useTabLinkStore.getState().set('s-1', 'attaching') })
+    act(() => { flowCbs.get('s-1')?.({ ...NOTHING_FLOW, kept: KEPT_ID }) })
+    expect(dot()).toBe('wait')
+    // The update ended and the tab starts again by itself: a new start clears the reading, and the link settles with it.
+    act(() => { noteStartIssued('s-1', 100) })
+    act(() => { useTabLinkStore.getState().set('s-1', null) })
+    expect(dot()).toBe('ok')
   })
 })
