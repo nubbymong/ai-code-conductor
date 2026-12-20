@@ -48,6 +48,17 @@ hidden (everywhere or per session) and no order, so "moved" has nothing to test.
 own for the page: its text is in `pages`, and the card is the training step `logs`. (4) `logsdb` is the preload bridge
 object, not a channel name.
 
+**A longer name has a width.** A pinned Transcripts tab is 126px where Logs was 89px. The page tabs take half the strip
+at most and the pinned ones give way first, down to their icon: that is the design and it is not changed. It means that
+with two pinned pages and the page tab open at the narrowest window with the sidebar widest, a pinned Transcripts tab
+shows its icon only a little sooner than Logs did. The snap e2e that reads the strip with room
+(`tests/e2e/sidebar-refresh.spec.ts`) held its column at 760px, which left 1.5px too little for the names with the new
+word; it is 797px now, the room for the session tabs it had.
+
+**Found by the CI run, not by the local one.** The first local sweep missed `tests/unit/main/logs2-actions.test.ts`
+(the export folder's name) and `tests/unit/renderer/logs/log-empty-state.test.tsx` ("logging is off"); the rename's
+tests are now found by what imports a changed file or names the old words, not by the plan's list.
+
 **ADR-009.** Touches none of the ADR-009 paths (no IPC channel, preload, MCP server, PTY argument, credential code,
 updater, `webPreferences` or runtime dependency). Display strings and tests only; the one main-process change is the
 text of the hook feed's line and the export folder's name. No adversarial pass is owed. The live SSH matrix is not owed.
