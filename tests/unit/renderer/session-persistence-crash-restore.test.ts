@@ -333,7 +333,7 @@ describe('Don\'t open keeps a remote session its machine holds in sight (2.1.3-b
     expect(killed).toEqual([])
   })
 
-  it('a marked tab whose Connection was set to SSH since gets none (its session ended with the app)', () => {
+  it('a marked tab whose own record says SSH gets none (its session ended with the app)', () => {
     closeDeclinedTabs(state([kept(R, { sshConfig: ssh({ detachable: false }) })]))
     expect(useDetachedRemotesStore.getState().entries).toEqual([])
   })

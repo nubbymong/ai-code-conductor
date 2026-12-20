@@ -18,7 +18,7 @@ describe('keptOnMachine', () => {
     expect(keptOnMachine(tab({ shellOnly: false }))).toBe(true)
   })
 
-  it('the mark alone is not enough: a Connection set to SSH since (detachable false) ended with the app', () => {
+  it('the mark alone is not enough: a tab whose own record says SSH (detachable false) ended with the app', () => {
     expect(keptOnMachine(tab({ sshConfig: { detachable: false } }))).toBe(false)
   })
 
