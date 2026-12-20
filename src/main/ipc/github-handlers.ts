@@ -160,12 +160,28 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
   // here and the door answers notRead. A session's git is read where it runs, or
   // not at all.
   // A door that has loaded the saved sessions already asks with its own list
-  // (elsewhereIn); the others ask here, which reads the saved file only when the
-  // helper's record does not already say the tab runs on a machine. Asking is the
-  // guard: a session that runs elsewhere is dropped from the orchestrator at once, so
-  // a session enabled here and then started on a machine keeps no tick.
-  const elsewhereIn = (sessions: ReadonlyArray<SavedSession>, sessionId: string): boolean => {
+  // (elsewhereIn); the others ask here. The helper's record is asked first, every time
+  // (it is in memory and is how a tab started on a machine is caught). Only then the
+  // saved type, which is read from disk (the saved file is parsed on the main thread)
+  // once for each session: the Local Git read asks every 15 seconds while the panel is
+  // open, and a session's type does not change after it is created. A session that is
+  // not saved yet is not remembered, so it is looked up again at its next question.
+  // Asking is the guard: a session that runs elsewhere is dropped from the orchestrator
+  // at once, so a session enabled here and then started on a machine keeps no tick.
+  const SAVED_TYPES_MAX = 512
+  const savedTypeOf = new Map<string, SavedSession['sessionType']>()
+  const rememberSavedType = (session: Pick<SavedSession, 'id' | 'sessionType'>): void => {
+    savedTypeOf.delete(session.id)
+    savedTypeOf.set(session.id, session.sessionType === 'ssh' ? 'ssh' : 'local')
+    if (savedTypeOf.size > SAVED_TYPES_MAX) {
+      const oldest = savedTypeOf.keys().next().value
+      if (oldest !== undefined) savedTypeOf.delete(oldest)
+    }
+  }
+  const elsewhereIn = (sessions: ReadonlyArray<Pick<SavedSession, 'id' | 'sessionType'>>, sessionId: string): boolean => {
     const away = runsElsewhere(sessionId, sessions, deps.isRemoteTab)
+    const saved = sessions.find((s) => s.id === sessionId)
+    if (saved) rememberSavedType(saved)
     if (away) dropSession(sessionId)
     return away
   }
@@ -174,6 +190,8 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       dropSession(sessionId)
       return true
     }
+    const kept = savedTypeOf.get(sessionId)
+    if (kept !== undefined) return elsewhereIn([{ id: sessionId, sessionType: kept }], sessionId)
     return elsewhereIn(await deps.loadSessions(), sessionId)
   }
 
