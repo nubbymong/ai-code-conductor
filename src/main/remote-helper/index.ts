@@ -74,7 +74,7 @@ import type { SSHOptions } from '../ssh-options'
 import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, postConnectShell, routeSshTab, type ContainerRun, type ContainerStepRoute, type PersistentStanding, type Route, type RouteReason } from './route'
 import { ContainerRefusal, openContainer, provisionalRecord, type ContainerDeps } from './container'
 import { persistentTab } from '../../shared/ssh-persistent'
-import { NoticePty, RemoteDriver, type ContainerStart, RemoteHelperPty, WindowsStartRefused, machineStepLaunchSpec, newSudoToken, postConnectFilesOf, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, stepPtyId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteSessionOptions, type RemoteTabAccount, type SudoLaunch } from './session'
+import { NoticePty, RemoteDriver, type ContainerStart, type DriverStanding, RemoteHelperPty, WindowsStartRefused, machineStepLaunchSpec, newSudoToken, postConnectFilesOf, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, stepPtyId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteSessionOptions, type RemoteTabAccount, type SudoLaunch } from './session'
 import { tmuxMarkScanner, tmuxSidOf } from './tmux-reattach'
 import { endTmuxSession, safeSid } from '../upgrade/end-left-tmux'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
@@ -258,7 +258,7 @@ export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
 let reachPush: ReachPush | null = null
 let reachSink: ((view: ReachView) => void) | null = null
 
-function setStanding(sessionId: string, s: TabStanding | null): void {
+function setStanding(sessionId: string, s: DriverStanding | null): void {
   const before = transportOf(sessionId)?.standing ?? null
   if (before === s) return
   setTransport(sessionId, 'standing', s)
@@ -271,7 +271,8 @@ function tabsStanding(): Pick<ReachView, 'waiting' | 'taken' | 'ended' | 'notMad
   const parked = new Set(reach?.parked() ?? [])
   for (const [id, part] of transportParts()) {
     const s = (part as TransportPart).standing
-    if (s === null) continue
+    // A program's own exit, shown while linked, is the tab's alone to show (as on this computer): in no list of the window's.
+    if (s === null || s === 'exited') continue
     ;(s === 'waiting' ? out.waiting : s === 'taken' ? out.taken : s === 'ended' ? out.ended : out.notMade).push(id)
     if (s === 'waiting' && parked.has(id)) out.check.push(id)
   }
@@ -299,7 +300,7 @@ export function remoteReachView(): ReachView {
 export function pressRemoteTab(sessionId: string): HeldReconnectAnswer {
   const part = transportOf(sessionId)
   const stand = part?.standing ?? null
-  if (stand === 'ended') return 'ended'
+  if (stand === 'ended' || stand === 'exited') return 'ended'
   if (stand === 'notMade') return 'restart'
   const open = part?.open
   if (stand === 'waiting') {
@@ -428,7 +429,7 @@ function helperPtyOf(d: RemoteHelperDeps, o: Omit<ConstructorParameters<typeof R
  *  in a store of this file's own: `standing`, where the tab stands for the window while it waits for its machine, took, or has
  *  nothing to attach to (shared/reach-view.ts; set by the tab's own start, so a tab that is not kept never has one), kept across a
  *  Restart (the new start sets it again) and gone at the tab's close. */
-interface TransportPart { open: RemoteHelperPty | null; started: IPty | null; held: HelperHold | null; standing: TabStanding | null }
+interface TransportPart { open: RemoteHelperPty | null; started: IPty | null; held: HelperHold | null; standing: DriverStanding | null }
 function transportOf(sessionId: string): TransportPart | null {
   return transportPartOf<TransportPart>(sessionId)
 }
@@ -1452,7 +1453,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // took is attached to again with a start that only attaches.
       ...(restoredTabs.has(sessionId) && !lastPath.has(sessionId) ? { restored: true } : {}),
       ...(kind === 'until-ended' && (keptShown.has(sessionId) || ssh.reconnect === true || conversations.has(sessionId)) ? { ranBefore: true } : {}),
-      ...(kind === 'until-ended' ? { onStanding: (s: TabStanding | null) => setStanding(sessionId, s), onNothing: nothingReporter(win, sessionId) } : {}),
+      ...(kind === 'until-ended' ? { onStanding: (s: DriverStanding | null) => setStanding(sessionId, s), onNothing: nothingReporter(win, sessionId) } : {}),
       log: d.log,
     })
     firstCommand = plan.first.firstCommand

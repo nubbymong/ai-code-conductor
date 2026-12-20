@@ -2,8 +2,8 @@
  * 2.1.3-beta.42 (lane REACH41, PR 3, review round): a kept tab that waits for its machine stays when the machine's tries are
  * stopped (a refused sign-in, a changed host key, a helper that refuses its attach three times in a row): its terminal does not
  * exit, nothing is tried by itself, and a press goes on through the owner (it attaches to the SAME holder; it never answers
- * `restart`, which the window runs as a Restart that could launch a new program). A program that exited under a kept tab is
- * Ended: the press answers `ended`, and nothing is held or launched.
+ * `restart`, which the window runs as a Restart that could launch a new program). A program that exited under a kept tab while it
+ * was linked shows as on this computer (the press answers `ended`; the window is told nothing more), and nothing is held or launched.
  *
  * Through the real remoteHelperPty with a fake holder and a fake ssh, and the owner's own clock (the quick tries are seconds).
  */
@@ -204,7 +204,7 @@ describe('a kept tab whose machine stopped the tries: it stays, with no tries, a
     forgetRemoteHelperTab(id)
   }, 40_000)
 
-  it('its program exits (the tab saw it): the tab stands as Ended, the press answers ended, and nothing is held or launched', async () => {
+  it('its program exits (the tab saw it): the press answers ended, the window is told nothing more of it, and nothing is held or launched', async () => {
     const id = 'stays-exit'
     forgetRemoteHelperTab(id)
     const holder = holderFor(id)
@@ -218,7 +218,7 @@ describe('a kept tab whose machine stopped the tries: it stays, with no tries, a
     await until('it exited', () => exit !== null)
     expect(exit).toMatchObject({ exitCode: 0 })
     expect(pressRemoteTab(id)).toBe('ended')
-    expect(remoteReachView().ended).toContain(id)
+    expect(remoteReachView().ended).not.toContain(id)
     expect(holds()).toBe(holdsBefore)
     expect(launches(holder)).toBe(1)
     pty.kill()

@@ -121,6 +121,9 @@ import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
 import { isFinalReach, startedNothingAs, type ReachState } from '../../shared/machine-reach'
 import type { TabStanding } from '../../shared/reach-view'
+
+/** Where a tab stands for main: the window's standings, and `exited` (its program's own exit, shown while linked), which is main's alone. */
+export type DriverStanding = TabStanding | 'exited'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { createReach, ReachLeft, systemAddresses, systemReachClock, type Reach, type ReachFailure, type ReachWaiter } from './reach'
 import { launchFolderProblem, remoteFolderProblem } from '../../shared/remote-names'
@@ -2128,8 +2131,12 @@ export interface RemoteSessionOptions {
    * with no proof the tab never ran, and its launch was not made.
    */
   ranBefore?: boolean
-  /** 2.1.3-beta.42: where the tab stands for the window (waiting, taken, ended, launch not made), or null when it stands in none. */
-  onStanding?: (standing: TabStanding | null) => void
+  /**
+   * 2.1.3-beta.42: where the tab stands for the window (waiting, taken, ended, launch not made), or null when it stands in none.
+   * `exited`: main's alone, never the window's: the tab showed its program's own exit while linked, as a tab on this computer does,
+   * so the window draws it as that tab after the same exit, and the press answers ended.
+   */
+  onStanding?: (standing: DriverStanding | null) => void
   /**
    * 2.1.3-beta.42: how this start stands for the tab's header dot while it has started nothing: `unreached` where its machine was
    * not reached (it waits, or it ended so), `refused` where the machine answered and refused or the app refused, and null once the
@@ -2441,7 +2448,7 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /** Where the tab stands for the window now (waiting, taken, ended, launch not made), or null. */
-  stand(standing: TabStanding | null): void {
+  stand(standing: DriverStanding | null): void {
     try { this.o.onStanding?.(standing) } catch { /* the app's own */ }
   }
 
@@ -4009,9 +4016,10 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
           if (text !== null) this.data.fire(text)
         }
       } else if (this.driver.waitsOnOwner && !this.driver.closed && !this.driver.endAsked && this.driver.wasAttached) {
-        // 2.1.3-beta.42: a kept tab that showed its session saw its program exit: the session is over there. It stands as Ended, the
-        // press answers ended, and nothing is held or launched (Restart is the tab's own control).
-        this.driver.stand('ended')
+        // 2.1.3-beta.42: a kept tab that showed its session saw its program exit while linked: the session is over there, and the tab
+        // showed it, as a tab on this computer shows the same exit. So the window is told nothing more of it (no Ended notice, no
+        // ring: `exited` is main's alone), the press answers ended, and nothing is held or launched (Restart is the tab's own control).
+        this.driver.stand('exited')
       }
       this.exited = true
       this.exit.fire(e)
