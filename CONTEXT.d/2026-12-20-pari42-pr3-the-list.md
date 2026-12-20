@@ -23,7 +23,7 @@ question.
   no driver failing: the real remote launch on a fixture machine against the local launch's source, the variables pty-manager
   finishes a local start with and, for Claude Code, the variables its account's launch sets), scan C (tools: every row of the remote tool list not
   served), scan D (the places), and the tie to the harness contract's helper-there gaps. Each both ways round, each with a
-  control. Run time about 6 seconds.
+  control. Run time under 10 seconds.
 - ADR-067 (the rule, the three states, why it extends ADR-045 and ADR-050, what the test cannot see) and a line in CONTRIBUTING.
 
 **What the scans found at this base (51 findings, each on an entry).** A (9): effort level, fast mode, the account's email, extra
@@ -40,7 +40,9 @@ and the same finishing variables. C (1): the Ask tool alone is not served.
 local start writes under the owner's folder with its permissions hardened and types into a terminal; the remote side is the real
 function. The second assistant's start is scanned the same way, but its flags one way only (what its own start gives and the remote
 one does not), because most of them come from builders both launches call, and its local start is not called: it needs the app's
-tool server, the deployed hook forwarder and this computer's files. The tie reads the claims of the
+tool server, the deployed hook forwarder and this computer's files. Scan B does not compare the files a start sends (the plan
+asked for it): it reads the keys of the session settings file, and the plugin folder is held through its flag (`--plugin-dir`,
+D45). The tie reads the claims of the
 registered packages directly instead of exporting from the conformance test. D53 is closed in this base, so it is `same`.
 
 **Pull requests of the lane not in this base.** PR 1 (`fix/b42-remote-git-guard`) makes D1 the same and adds seven places, which
