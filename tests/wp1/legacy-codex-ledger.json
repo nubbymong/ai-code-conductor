@@ -88,6 +88,11 @@
       "evidence": "WP1.33 mapping, not a WP1 change: the 2.1.1-beta.2 batch added a group: git is started by its absolute path from the first absolute PATH folder that has it, with no shell, no current-folder lookup, no pager and no fsmonitor, on Windows, macOS and Linux; with no git in PATH's absolute folders the run rejects and nothing starts; a git log shows no signatures whatever the repository's own settings say; a non-zero exit still rejects with git's own message; the existing cases are kept; tests/unit/github/repo-detector.test.ts"
     },
     {
+      "path": "tests/unit/github/ssh-repo-detector.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.42 deleted this baseline test with src/main/github/session/ssh-repo-detector.ts, which nothing imported: a session on another machine is read nowhere on this computer, and its git is read where it runs or not at all (tests/unit/main/github-remote-guard.test.ts)"
+    },
+    {
       "path": "tests/unit/insights-catalogue-write.test.ts",
       "disposition": "replace",
       "evidence": "WP1.33 mapping, not a WP1 change: the 2.1.1-beta.2 batch renamed two cases to add that start-up goes on when the catalogue cannot be written; the existing cases are kept; tests/unit/insights-catalogue-write.test.ts"
