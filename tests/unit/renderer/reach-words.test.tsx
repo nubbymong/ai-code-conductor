@@ -38,7 +38,7 @@ const { useHostAccountsStore } = await import('../../../src/renderer/stores/host
 const { useHeldLinkStore } = await import('../../../src/renderer/utils/heldLink')
 const { TOAST_WORDS } = await import('../../../src/renderer/lib/tab-toast-words')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
-const { useKeptLinkStore, KEPT_LINK_ORIGIN, _resetKeptLinksForTest } = await import('../../../src/renderer/utils/keptLink')
+const { useKeptLinkStore, KEPT_LINK_ORIGIN, KEPT_LINK_WHY, KEPT_LINK_TAKEN_WHY, _resetKeptLinksForTest } = await import('../../../src/renderer/utils/keptLink')
 
 const DID = 'did-build'
 const BOX = { did: DID, name: 'dev@build-box:22', target: 'dev@build-box:22', label: 'build-box', kind: 'ubuntu', reachable: true, checked: true } as unknown as RemoteMachineView
@@ -247,6 +247,9 @@ describe('the tab\'s toast', () => {
     syncReachToasts(view({ taken: ['t2'] }))
     expect(useTabLinkStore.getState().links.t2).toBe('off')
     expect(noticeOf('t2')).toMatchObject({ text: TOAST_WORDS.disconnected, origin: KEPT_LINK_ORIGIN, action: { label: 'Reconnect' } })
+    // Its hover says what happened to the session, not that the link stayed down (a lost link's hover).
+    expect(noticeOf('t2').title).toBe(KEPT_LINK_TAKEN_WHY)
+    expect(noticeOf('t2').title).not.toBe(KEPT_LINK_WHY)
     // Heard again (another change of the view): the same notice, not a second.
     const first = noticeOf('t2')
     syncReachToasts(view({ taken: ['t2'], waiting: ['t1'], machines: [machine('reconnecting')] }))
