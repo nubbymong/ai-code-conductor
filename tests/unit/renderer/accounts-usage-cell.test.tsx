@@ -742,19 +742,22 @@ describe('the line figure: one per account (#534 point 4)', () => {
 // time the Usage heading shows, and the heading shows the NEWEST window's time of the reading. So a reading that is
 // all of one age says it once, in the heading, and no line repeats it; a window that is older than the heading says its
 // own age. (Account freshness, the ordering and the stale judgement keep the reading's own time, as they always did.)
+// The heading's hover is the heading's own text: it says the same age as the heading's words, on both providers.
 describe('the age on a window line: one rule for both providers', () => {
   type Ages = Record<string, string | null>
   interface Row {
     name: string
     /** The heading, "Live · 30 min ago" or "Last reading 20 h ago". */
     aside: string
-    /** A Codex account (Build): its view of the readings. */
+    /** A Codex account (Build): its view of the readings, and the heading's hover. */
     codexAccount: (s: Seed) => void
     codexAges: Ages
-    /** A Claude Code account (the named seat): its row. */
+    codexTitle: string
+    /** A Claude Code account (the named seat): its row, and the heading's hover. */
     claudeSeat: string
     claude: (s: Seed) => void
     claudeAges: Ages
+    claudeTitle: string
   }
   const reset = on(DEC, 9, 2, 0)
   /** One rollout rate_limits snapshot of a limit, as the session's token_count events carry it. */
@@ -777,35 +780,54 @@ describe('the age on a window line: one rule for both providers', () => {
     {
       name: 'one limit read 20 hours ago: the heading says so once, no line repeats it',
       aside: 'Last reading 20 h ago',
-      codexAccount: codexView('last-seen', readOne(NOW - 20 * HOUR)), codexAges: { Weekly: null },
-      claudeSeat: 'Research', claude: claudeRow('res3arch', NOW - 20 * HOUR), claudeAges: { Weekly: null },
+      codexAccount: codexView('last-seen', readOne(NOW - 20 * HOUR)), codexAges: { Weekly: null }, codexTitle: 'As of 20 h ago, from its latest session',
+      claudeSeat: 'Research', claude: claudeRow('res3arch', NOW - 20 * HOUR), claudeAges: { Weekly: null }, claudeTitle: 'Updated 20 h ago',
     },
     {
       name: 'live, a reading 30 minutes old: no line carries an age',
       aside: 'Live · 30 min ago',
-      codexAccount: codexView('live', readOne(NOW - 30 * MIN)), codexAges: { Weekly: null },
-      claudeSeat: 'Studio', claude: claudeRow('stud10', NOW - 30 * MIN), claudeAges: { Weekly: null, Opus: null },
+      codexAccount: codexView('live', readOne(NOW - 30 * MIN)), codexAges: { Weekly: null }, codexTitle: 'Updated 30 min ago, from its open session',
+      claudeSeat: 'Studio', claude: claudeRow('stud10', NOW - 30 * MIN), claudeAges: { Weekly: null, Opus: null }, claudeTitle: 'Live from its open session · 30 min ago',
     },
     {
       name: 'two limits, the first read 20 hours ago and the second just now: the heading is the newest time, "20h old" on the first and nothing on the second',
       aside: 'Last reading just now',
-      codexAccount: codexView('last-seen', readTwoLimits(NOW - 20 * HOUR, NOW - 1_000)), codexAges: { Weekly: '20h old', 'Other Weekly': null },
-      claudeSeat: 'Research', claude: claudeRow('res3arch', NOW - 1_000, [model('Opus', 41, reset), { ...weekly(3, reset), readingAt: NOW - 20 * HOUR }]), claudeAges: { Weekly: '20h old', Opus: null },
+      codexAccount: codexView('last-seen', readTwoLimits(NOW - 20 * HOUR, NOW - 1_000)), codexAges: { Weekly: '20h old', 'Other Weekly': null }, codexTitle: 'As of just now, from its latest session',
+      claudeSeat: 'Research', claude: claudeRow('res3arch', NOW - 1_000, [model('Opus', 41, reset), { ...weekly(3, reset), readingAt: NOW - 20 * HOUR }]), claudeAges: { Weekly: '20h old', Opus: null }, claudeTitle: 'Updated just now',
     },
     {
       name: 'two limits, the first read 20 hours ago and the second 3 hours ago: the heading is the newer, so the second\'s line says nothing',
       aside: 'Last reading 3 h ago',
-      codexAccount: codexView('last-seen', readTwoLimits(NOW - 20 * HOUR, NOW - 3 * HOUR)), codexAges: { Weekly: '20h old', 'Other Weekly': null },
-      claudeSeat: 'Research', claude: claudeRow('res3arch', NOW - 3 * HOUR, [model('Opus', 41, reset), { ...weekly(3, reset), readingAt: NOW - 20 * HOUR }]), claudeAges: { Weekly: '20h old', Opus: null },
+      codexAccount: codexView('last-seen', readTwoLimits(NOW - 20 * HOUR, NOW - 3 * HOUR)), codexAges: { Weekly: '20h old', 'Other Weekly': null }, codexTitle: 'As of 3 h ago, from its latest session',
+      claudeSeat: 'Research', claude: claudeRow('res3arch', NOW - 3 * HOUR, [model('Opus', 41, reset), { ...weekly(3, reset), readingAt: NOW - 20 * HOUR }]), claudeAges: { Weekly: '20h old', Opus: null }, claudeTitle: 'Updated 3 h ago',
+    },
+    {
+      name: 'live, two limits, the first read 30 minutes ago and the second just now: the heading and its hover say just now, "30m old" on the first',
+      aside: 'Live · just now',
+      codexAccount: codexView('live', readTwoLimits(NOW - 30 * MIN, NOW - 1_000)), codexAges: { Weekly: '30m old', 'Other Weekly': null }, codexTitle: 'Updated just now, from its open session',
+      claudeSeat: 'Studio', claude: claudeRow('stud10', NOW - 1_000, [model('Opus', 41, reset), { ...weekly(3, reset), readingAt: NOW - 30 * MIN }]), claudeAges: { Weekly: '30m old', Opus: null }, claudeTitle: 'Live from its open session',
+    },
+    {
+      name: 'live, every window read 30 minutes ago: the heading and its hover say 30 minutes, whatever time the reading as a whole carries',
+      aside: 'Live · 30 min ago',
+      codexAccount: codexView('live', readTwoLimits(NOW - 30 * MIN, NOW - 30 * MIN)), codexAges: { Weekly: null, 'Other Weekly': null }, codexTitle: 'Updated 30 min ago, from its open session',
+      claudeSeat: 'Studio', claude: claudeRow('stud10', NOW - 1_000, [{ ...model('Opus', 41, reset), readingAt: NOW - 30 * MIN }, { ...weekly(3, reset), readingAt: NOW - 30 * MIN }]), claudeAges: { Weekly: null, Opus: null }, claudeTitle: 'Live from its open session · 30 min ago',
+    },
+    {
+      name: 'last seen, every window read 3 hours ago or earlier: the heading and its hover say 3 hours, whatever time the reading as a whole carries',
+      aside: 'Last reading 3 h ago',
+      codexAccount: codexView('last-seen', readTwoLimits(NOW - 20 * HOUR, NOW - 3 * HOUR)), codexAges: { Weekly: '20h old', 'Other Weekly': null }, codexTitle: 'As of 3 h ago, from its latest session',
+      claudeSeat: 'Research', claude: claudeRow('res3arch', NOW - 1_000, [{ ...model('Opus', 41, reset), readingAt: NOW - 3 * HOUR }, { ...weekly(3, reset), readingAt: NOW - 20 * HOUR }]), claudeAges: { Weekly: '20h old', Opus: null }, claudeTitle: 'Updated 3 h ago',
     },
   ]
 
-  /** What the cell says: the heading, and the age (or none) on each line by its label. */
-  const said = (item: LedgerItem): { aside: string | undefined; ages: Ages } => {
+  /** What the cell says: the heading, its hover, and the age (or none) on each line by its label. */
+  const said = (item: LedgerItem): { aside: string | undefined; title: string | undefined; ages: Ages } => {
     const p = props(item)
     draw(p)
     return {
       aside: usageAside(p)?.text,
+      title: usageAside(p)?.title,
       ages: Object.fromEntries(all('accounts-window').map((l) => [l.querySelector('[data-testid="accounts-window-label"]')?.textContent ?? '', l.querySelector('[data-testid="accounts-window-old"]')?.textContent ?? null])),
     }
   }
@@ -814,12 +836,31 @@ describe('the age on a window line: one rule for both providers', () => {
     it(`Codex: ${row.name}`, () => {
       const s = ownerSeed()
       row.codexAccount(s)
-      expect(said(itemOf(s, 'Build'))).toEqual({ aside: row.aside, ages: row.codexAges })
+      expect(said(itemOf(s, 'Build'))).toEqual({ aside: row.aside, title: row.codexTitle, ages: row.codexAges })
     })
     it(`Claude Code: ${row.name}`, () => {
       const s = ownerSeed()
       row.claude(s)
-      expect(said(itemOf(s, row.claudeSeat))).toEqual({ aside: row.aside, ages: row.claudeAges })
+      expect(said(itemOf(s, row.claudeSeat))).toEqual({ aside: row.aside, title: row.claudeTitle, ages: row.claudeAges })
     })
   }
+})
+
+// The same rule for the two notes a Claude Code account's heading carries when its figures are an estimate: the hover
+// says the heading's age, never the reading's own time when every window is older than it.
+describe('the heading\'s hover on an estimate: the heading\'s age', () => {
+  const reset = on(DEC, 9, 2, 0)
+  const kept = (at: number): UsageBucket[] => [{ ...weekly(18, reset), readingAt: at }]
+
+  it('idle, figures an estimate from a reading of 3 hours: the words and the hover both say 3 hours', () => {
+    const s = ownerSeed()
+    s.profiles.usage[pid('fam1ly')] = { ...s.profiles.usage[pid('fam1ly')]!, fetchedAt: NOW - 1_000, buckets: kept(NOW - 3 * HOUR) }
+    expect(usageAside(props(itemOf(s, 'Family')))).toEqual({ text: 'Last reading 3 h ago', title: 'Last reading 3 h ago · estimate', live: false })
+  })
+
+  it('in use, waiting for its session\'s first reading, the figures kept from 14 minutes ago: the words and the hover both say 14 minutes', () => {
+    const s = troubleSeed()
+    s.profiles.usage[pid('w0rk')] = { ...s.profiles.usage[pid('w0rk')]!, fetchedAt: NOW - 1_000, buckets: kept(NOW - 14 * MIN) }
+    expect(usageAside(props(itemOf(s, 'Work')))).toEqual({ text: 'Last reading 14 min ago', title: 'Waiting for its session’s first reading · last reading 14 min ago', live: false })
+  })
 })
