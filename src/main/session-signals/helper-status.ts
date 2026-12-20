@@ -282,7 +282,7 @@ function helperAccountFields(appPtyId: string): Partial<StatuslineData> {
       // the account as one list (PARI42 D10). A reading the tab's own windows
       // contradict is another account's: none of it is drawn, nor its extra usage.
       // Only against a reading that names the same windows (their keys): a
-      // provider whose limits have other keys (Codex's) is drawn as it came,
+      // provider whose limits have other keys than these two is drawn as it came,
       // by key and not by provider.
       const now = helperNow()
       const own = (st.ownWindows ?? []).length > 0 && view.buckets.some((b) => st.ownWindows!.some((o) => o.key === b.key)) ? st.ownWindows! : []

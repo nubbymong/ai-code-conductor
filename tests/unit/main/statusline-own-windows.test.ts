@@ -123,10 +123,10 @@ describe('D24: a local status draws its own windows over an older read of the sa
     expect(sent[sent.length - 1].usageBuckets).toBe(read)
   })
 
-  it('windows with other keys are left alone, by key and not by provider (a provider\'s own limits, as Codex\'s)', () => {
-    const codex = [bucket('codex/300:', '5h', 'session', 40, RESET_5H_SAME), bucket('codex/10080:', 'Weekly', 'weekly', 55, RESET_WK)]
-    deliverStatus({ sessionId: 's1', usageBuckets: codex, rateLimitCurrent: 61, rateLimitCurrentResets: RESET_5H_SAME, rateLimitWeekly: 70, rateLimitWeeklyResets: RESET_WK } as StatuslineData, () => win as never)
-    expect(sent[sent.length - 1].usageBuckets).toBe(codex)
+  it('windows with other keys are left alone, by key and not by provider (a provider\'s own limits, with a scheme of their own)', () => {
+    const own = [bucket('limit/300:', '5h', 'session', 40, RESET_5H_SAME), bucket('limit/10080:', 'Weekly', 'weekly', 55, RESET_WK)]
+    deliverStatus({ sessionId: 's1', usageBuckets: own, rateLimitCurrent: 61, rateLimitCurrentResets: RESET_5H_SAME, rateLimitWeekly: 70, rateLimitWeeklyResets: RESET_WK } as StatuslineData, () => win as never)
+    expect(sent[sent.length - 1].usageBuckets).toBe(own)
   })
 
   it('what is filed is not changed: the sink is handed the live figures in the read\'s place, as before', () => {

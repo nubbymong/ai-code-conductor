@@ -51,7 +51,7 @@ export function statuslineUsageOf(data: StatuslineData): UsageBucket[] {
  * another account's, so the live two stand alone); a live figure with no reset
  * of its own takes the read window's, as the filing does (statuslineUsageOf).
  * Windows with no key in common are left as they came: a provider whose limits
- * have other keys (Codex's) is untouched, by key and not by name. The list
+ * have other keys than these two is untouched, by key and not by name. The list
  * keeps the read's order; the same payload comes back when nothing changed.
  * Only what is drawn: the filing (statuslineUsageOf) is not changed.
  */
