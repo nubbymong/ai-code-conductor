@@ -293,6 +293,20 @@ describe('what its controls do', () => {
     expect(useAccountGateStore.getState().queue).toHaveLength(1)
   })
 
+  it('Escape with the menu open and the focus elsewhere in the dialog closes the menu only', async () => {
+    await draw({ accounts: [MAIN, WORK, HOME], pin: WORK.id, resume: true })
+    await press('account-launch-select')
+    expect(document.body.querySelector('[role="menu"][aria-label="Account"]')).not.toBeNull()
+    await keyOn(byTest('account-launch-confirm')!, 'Escape')
+    expect(document.body.querySelector('[role="menu"][aria-label="Account"]')).toBeNull()
+    expect(resolve).not.toHaveBeenCalled()
+    expect(useAccountGateStore.getState().queue).toHaveLength(1)
+    // The next Escape, the menu closed, is Not now.
+    await keyOn(byTest('account-launch-confirm')!, 'Escape')
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(resolve).toHaveBeenCalledWith(GATE_NOT_NOW)
+  })
+
   it('several sessions resuming: Not now on the first shows the second\'s dialog, still asking', async () => {
     await draw({ accounts: [MAIN, WORK], pin: WORK.id, resume: true })
     const second = vi.fn()
