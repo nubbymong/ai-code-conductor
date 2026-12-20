@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-20T22:41:10.508Z",
-  "head": "d7bfe1749aa6e17ee4e51eb3105aac4089160845",
-  "tree": "48376e0ed9c527e1bac0dafb43b1411eb2b1b3ad",
+  "generatedAt": "2026-12-20T23:29:03.212Z",
+  "head": "187326978ecde9e0d65aeded67bc7b75b62ae149",
+  "tree": "accd0108133a5cdc4edcc1a91bc51b785ec2752b",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5877,
-  "excludedFileCount": 1089,
-  "scannedFileCount": 4788,
+  "trackedFileCount": 5887,
+  "excludedFileCount": 1090,
+  "scannedFileCount": 4797,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1280,
-  "pathDigest": "530ef382e776df1b62fbea2c8246df7f53e4d19a3abc5f6afdcbd5582539b8ca",
+  "matchedPathCount": 1282,
+  "pathDigest": "9db26db36bac3dbc265ba8fa9017d2664889b9c3158c8ed6f68121cecda9292c",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -3653,7 +3653,7 @@
         "P04",
         "P11"
       ],
-      "lineCount": 60
+      "lineCount": 61
     },
     {
       "path": "src/renderer/onboarding/CommandBarStep.tsx",
@@ -5321,6 +5321,13 @@
         "P13"
       ],
       "lineCount": 8
+    },
+    {
+      "path": "tests/unit/architecture/waiting-exceptions.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/channel-rules-gateway-order.test.ts",
@@ -8239,7 +8246,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 36
+      "lineCount": 37
     },
     {
       "path": "tests/unit/renderer/accounts-identity-lifecycle.test.tsx",
@@ -8308,7 +8315,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 104
+      "lineCount": 105
     },
     {
       "path": "tests/unit/renderer/accounts-usage-cell.test.tsx",
@@ -9056,7 +9063,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 268
+      "lineCount": 272
     },
     {
       "path": "tests/unit/renderer/onboarding-flow-stubs.tsx",
@@ -9173,7 +9180,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 220
+      "lineCount": 222
     },
     {
       "path": "tests/unit/renderer/quick-start-panel.test.tsx",
@@ -9672,6 +9679,13 @@
         "P13"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "tests/unit/renderer/waiting-places.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
     },
     {
       "path": "tests/unit/renderer/webview-pane-browser.test.tsx",
