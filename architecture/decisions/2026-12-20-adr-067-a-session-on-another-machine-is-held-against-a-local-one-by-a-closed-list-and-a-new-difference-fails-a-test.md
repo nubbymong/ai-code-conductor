@@ -44,17 +44,24 @@ the first new field.
    `tests/unit/architecture/remote-parity.test.ts` finds what the code does today, by four scans, and compares it with
    the list both ways round: found and not listed is red, listed and not found is red.
    - A: the fields of a recorded status, for each assistant: the local mapping and the remote keep list with its mapping,
-     by their keys.
-   - B: what a start is given: the same options launched both ways, every app setting on, compared by the settings
-     file's top-level keys, its allowed permissions, the environment's names, the flags' names and the files sent.
+     by their keys. Claude Code's local names are every name its whole deployed status line script sets on the status,
+     the shared gather included, not a slice of it.
+   - B: what a start is given, for each assistant (a driver by provider id; an assistant with no driver fails the test):
+     the remote start is the real launch on a fixture machine with every option set, the local start is read from the
+     source of the functions that build it and of the code that finishes every local start's environment
+     (`pty-manager.ts`), compared by the settings file's top-level keys, its allowed permissions, the environment's names
+     and the flags' names. The second assistant's flags are compared one way, because most of them come from builders
+     both launches call.
    - C: the tools the server offers each side, from the remote tool list and the review tools' rows.
    - D: the places (`remote-places.ts`): every comparison of a session's place with `ssh`, `ssh-tmux`, `local` or
      `remote`, every read of `isSsh`, `isRemote`, `sshConfig`, `mainRunsOn`, `partnerRunsOn` or `runsOn` that is asked, a
      start's `options.ssh`, and every call of a function that asks (`isRemoteHelperTab`, `runsThroughRemoteHelper`,
-     `useHelperTabHost`, `restartTabKind`, `isFarKind`, `runsElsewhere`, `cliSignInOf`).
+     `useHelperTabHost`, `restartTabKind`, `isFarKind`, `runsElsewhere`, `cliSignInOf`, `useRunsOnAMachine`).
    Each scan has a control that must find something, so a scan that stopped working fails instead of passing on nothing.
    A new place reads as: "a new place asks whether a session is remote: make one rule serve both, or add it here with its
    reason", naming the file, the function and the text. Two places in one function are two lines and may not share a reason.
+   An entry that says `same` carries no scan name and no harness gap: those compare against every entry whatever its state,
+   so a name left on a same entry would keep a difference that is still in the code looking listed.
 3. **The harness contract's gaps are tied in.** Every gap the contract still names in its helper-there column has its
    entry, and no entry names a gap the contract has closed. A package that closes a gap takes its entry out in the same
    change, or the test is red.

@@ -20,7 +20,7 @@
 //  - options: `ssh` on a start's options (options.ssh, options?.ssh, opts.ssh), asked the same way: the widest way main asks,
 //    and the one behind the canvas stamp's old condition.
 //  - call: isRemoteHelperTab, runsThroughRemoteHelper, useHelperTabHost, restartTabKind, isFarKind, runsOn,
-//    runsElsewhere and cliSignInOf, called, or the callee of a call (`(deps.x ?? isRemoteHelperTab)(id)`). A call that is a side of
+//    runsElsewhere, cliSignInOf and useRunsOnAMachine (the renderer's hook that asks main's record the same question), called, or the callee of a call (`(deps.x ?? isRemoteHelperTab)(id)`). A call that is a side of
 //    a comparison that asks is that comparison's place and not a second one.
 //
 // WHAT IT CANNOT SEE (said in the test's header too): a question asked through a name it does not know (an alias such as
@@ -54,7 +54,7 @@ const REMOTE_OF = new Set(['mainRunsOn', 'partnerRunsOn', 'runsOn', 'kind', 'whe
 const NAMES = new Set(['isSsh', 'isRemote', 'sshConfig', 'mainRunsOn', 'partnerRunsOn', 'runsOn'])
 /** The names of a start's options whose `ssh` is a question when it is asked. */
 const OPTIONS_OBJECTS = new Set(['options', 'opts'])
-const CALLS = new Set(['isRemoteHelperTab', 'runsThroughRemoteHelper', 'useHelperTabHost', 'restartTabKind', 'isFarKind', 'runsOn', 'runsElsewhere', 'cliSignInOf'])
+const CALLS = new Set(['isRemoteHelperTab', 'runsThroughRemoteHelper', 'useHelperTabHost', 'restartTabKind', 'isFarKind', 'runsOn', 'runsElsewhere', 'cliSignInOf', 'useRunsOnAMachine'])
 
 const WRAPPERS = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'ParenthesizedExpression', 'TSTypeAssertion'])
 const unwrap = (n: N): N => (WRAPPERS.has(n.type) ? unwrap(n.expression) : n)
