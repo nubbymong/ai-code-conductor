@@ -37,6 +37,8 @@ const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHi
 const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useHeldLinkStore } = await import('../../../src/renderer/utils/heldLink')
 const { TOAST_WORDS } = await import('../../../src/renderer/lib/tab-toast-words')
+const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
+const { useKeptLinkStore, KEPT_LINK_ORIGIN, _resetKeptLinksForTest } = await import('../../../src/renderer/utils/keptLink')
 
 const DID = 'did-build'
 const BOX = { did: DID, name: 'dev@build-box:22', target: 'dev@build-box:22', label: 'build-box', kind: 'ubuntu', reachable: true, checked: true } as unknown as RemoteMachineView
@@ -61,6 +63,8 @@ beforeEach(() => {
   _resetReachForTest()
   _resetReachToastsForTest()
   _resetLinkRetryForTest()
+  _resetKeptLinksForTest()
+  useTabLinkStore.setState({ links: {} } as never)
   restartSessionNow.mockClear()
   reconnectHeld.mockReset()
   reconnectHeld.mockImplementation(async () => 'started')
@@ -235,8 +239,35 @@ describe('the tab\'s toast', () => {
     expect(restartSessionNow.mock.calls[0][2]).toEqual({ keepPartner: true })
   })
 
-  it('a tab that left the lists loses its toast; a tab main never listed (not kept, or taken) gets none', () => {
-    syncReachToasts(view({ machines: [machine('unreachable')], waiting: ['t1'], taken: ['t2'] }))
+  it('a tab main lists as taken reads Disconnected here (its link off, its Disconnected toast with Reconnect) whether or not a retry word reached the window, and is let go of when it leaves the list', async () => {
+    syncReachToasts(view({ taken: ['t2'] }))
+    expect(useTabLinkStore.getState().links.t2).toBe('off')
+    expect(noticeOf('t2')).toMatchObject({ text: TOAST_WORDS.disconnected, origin: KEPT_LINK_ORIGIN, action: { label: 'Reconnect' } })
+    // Heard again (another change of the view): the same notice, not a second.
+    const first = noticeOf('t2')
+    syncReachToasts(view({ taken: ['t2'], waiting: ['t1'], machines: [machine('reconnecting')] }))
+    expect(noticeOf('t2')).toBe(first)
+    // Reconnect on it asks the door; no Restart runs.
+    first.action!.run()
+    await flush()
+    expect(reconnectHeld).toHaveBeenCalledWith('t2')
+    expect(restartSessionNow).not.toHaveBeenCalled()
+    // The tab is attached again (it left the list): not Disconnected any more.
+    syncReachToasts(view())
+    expect(useTabLinkStore.getState().links.t2 ?? null).toBeNull()
+    expect(noticeOf('t2')).toBeUndefined()
+    expect(useKeptLinkStore.getState().off.t2).toBeUndefined()
+  })
+
+  it('a tab that is not kept is not read as taken here', () => {
+    useSessionStore.setState({ sessions: [tab('t1'), tab('t2', { remoteNotKept: true })], activeSessionId: 't1', isRestoring: false })
+    syncReachToasts(view({ taken: ['t2'] }))
+    expect(useTabLinkStore.getState().links.t2 ?? null).toBeNull()
+    expect(noticeOf('t2')).toBeUndefined()
+  })
+
+  it('a tab that left the lists loses its toast; a tab main never listed (not kept) gets none', () => {
+    syncReachToasts(view({ machines: [machine('unreachable')], waiting: ['t1'] }))
     expect(noticeOf('t1')).toBeDefined()
     expect(noticeOf('t2')).toBeUndefined()
     syncReachToasts(view())
