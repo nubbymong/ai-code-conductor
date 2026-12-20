@@ -222,7 +222,7 @@ const door = (channel: string, ...args: unknown[]): Promise<any> => {
 }
 const focus = (id: string | null): void => { h.listeners.get(IPC.GITHUB_FOCUS_CHANGED)!(APP, id) }
 
-/** One row per door that runs git, reads a conversation or registers a sync. */
+/** One row per door that runs git, reads a conversation, sends a GitHub request for a session or registers a sync. */
 interface Door { name: string; run: (id: string) => Promise<any> }
 const DOORS: Door[] = [
   { name: 'repo detect', run: (id) => door(IPC.GITHUB_REPO_DETECT, FOLDER_HERE, id) },
@@ -231,6 +231,11 @@ const DOORS: Door[] = [
   { name: 'sync now', run: (id) => door(IPC.GITHUB_SYNC_NOW, id) },
   { name: 'sync of the focused session', run: async (id) => { focus(id); return door(IPC.GITHUB_SYNC_FOCUSED_NOW) } },
   { name: 'session context', run: (id) => door(IPC.GITHUB_SESSION_CONTEXT_GET, id) },
+  // The buttons of the panel act with the focused session's token.
+  { name: 're-run (button)', run: async (id) => { focus(id); return door(IPC.GITHUB_ACTIONS_RERUN, SLUG, 42) } },
+  { name: 'merge (button)', run: async (id) => { focus(id); return door(IPC.GITHUB_PR_MERGE, SLUG, 7, 'squash') } },
+  { name: 'ready for review (button)', run: async (id) => { focus(id); return door(IPC.GITHUB_PR_READY, SLUG, 7) } },
+  { name: 'reply to a review (button)', run: async (id) => { focus(id); return door(IPC.GITHUB_REVIEW_REPLY, SLUG, '123', 'thanks-for-the-review') } },
 ]
 
 beforeEach(() => {
