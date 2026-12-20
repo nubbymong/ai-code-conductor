@@ -1189,6 +1189,39 @@ describe('D9: windows held back until they are known to be new', () => {
     }
   })
 
+  // The recheck's probe R2: a launch on another account, the link drops before its first windows and comes back hours
+  // later. The status the holder sends first is the one it kept while the link was down: other windows than the
+  // earlier account's, so the replay of the earlier account is over, but not a launch's own.
+  it('a launch on another account whose link came back before its first windows: the first other windows are the kept status, so muted and not filed; the next is filed', async () => {
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
+    noteHelperStart('tab-remote', 'launch', DID)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(30))
+    await settle()
+    _resetTabLaunchAccountsForTest()
+    landed = []; sent = []
+    setHelperAccount('tab-remote', { account: 'home@example.com' }, src())
+    noteHelperStart('tab-remote', 'launch', DID)
+    await settle()
+    // The link drops before the launch's first windows, and comes back nine hours later.
+    noteHelperRelinked('tab-remote')
+    now += 9 * 3_600_000
+    sent = []
+    dispatchHelperStatus('tab-remote', frame(33))
+    await settle()
+    expect(sent[0].windowsTimeUnknown, 'muted: its time is not known').toBe(true)
+    expect(own(sent[0]).some((b) => b.readingAt !== undefined), 'with no age').toBe(false)
+    expect(filed(), 'nothing filed').toEqual([])
+    dispatchHelperStatus('tab-remote', frame(33))
+    await settle()
+    expect(filed(), 'the same windows again: still held').toEqual([])
+    sent = []
+    dispatchHelperStatus('tab-remote', frame(34))
+    await settle()
+    expect(sent[0].windowsTimeUnknown).toBeUndefined()
+    expect(filed()).toEqual([['reading', 'profile-home', [34, 40]]])
+  })
+
   it('windows held back do not stop the account\'s reading being read again once it is due: a working attach whose two percents stand still keeps up with this computer\'s newer reading', async () => {
     answer = async () => usageOk({ buckets: [{ key: 'session:', label: '5h', group: 'session', percent: 12, resetsAt: RESET, severity: 'normal' }] })
     setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
