@@ -18,29 +18,40 @@ was filed as this account's reading and drawn as current.
   footer and (through `windowOldAge`) each line of the Accounts page. The pending and no-reading looks lost their
   `--%`; a test searches the renderer for it. The strip and the footer draw again once a minute (`useRenderEvery`)
   while they show a limit with a time, and start no timer when they show none. A status the subscription receives is
-  stamped with the time it came for each window that has none; main's mark `windowsTimeUnknown` (never taken from a
-  host) says the time is not known.
+  stamped with the time its reading was made where it says so (`rateLimitsAt`, by the field and not by the provider),
+  else with the time it came, for each window that has none; main's mark `windowsTimeUnknown` (never taken from a
+  host) says the time is not known. Extra usage follows the same rule with its own time (`rateLimitExtraAt`, main's
+  alone too): the strip says its age beside the amount, and the footer's pill hover and dots carry the age of an old
+  figure. At an equal percent of one window the footer takes the reading with a known time, then the newest.
 - `windowsDrawn(own, readings, now)` (usage/reset-agreement.ts, pure) is what a tab draws: a reading the own windows
   contradict is another account's and nothing of it is drawn (its limits by model and its extra usage included); the
   same window in two places draws the higher percent, then the one whose time is known, then the newest; another window
   or one past its reset draws the one that resets later, and a window with no readable reset gives way. No step
   compares the clocks of two computers. A helper tab joins it in `helperAccountFields` and a local status in
-  `deliverStatus`, for the windows whose keys are in both; a provider whose limits have other keys is drawn as it came,
-  by key and not by name (no name check was added; the count of the ratchet did not rise). What is filed did not change.
+  `deliverStatus`, for the windows whose keys are in both (a live window the read does not have is drawn too); a
+  provider whose limits have other keys is drawn as it came, by key and not by name (no name check was added; the count
+  of the ratchet did not rise). A local session keeps the last read its status line script made, with the time its
+  status came (`withKeptRead`, bounded), so a status that carries its own figures and no read draws them over it and
+  the limit by model says how old it is; a read the live figures contradict loses its extra usage with the rest.
+  What is filed did not change.
 - D9 (helper-status.ts): every window of a start is held back until the start's kind is known. A launch's first status
-  is released, drawn with its time and filed; an attach's kept status, and a status replayed after a link that came back
-  (a new connection of the same start; `RemoteSignals` tells it as `relinked`), stays held, muted and filed nowhere,
-  until a status with other windows comes. The earlier account's windows replayed at a start on another account stay
-  neither drawn nor filed, and a launch does not let go of them.
+  is released, drawn with its time and filed; an attach's kept status stays held, muted and filed nowhere, until a
+  status with other windows comes, also for a tab whose account read was refused (a bare record) and after the earlier
+  account's windows have passed. After a link that came back (a new connection of the same start) the first status the
+  tab has not had is the one its holder kept while the link was down: `RemoteSignals` tells `relinked` just before it,
+  and it is held whatever its windows are (a kept status with a seq already seen is dropped, nothing is held). Windows
+  held back still let the account's reading be read again once it is due. The earlier account's windows replayed at a
+  start on another account stay neither drawn nor filed, and a launch does not let go of them.
 - The feature map's count of `RateLimitBar.tsx` went from 7 to 6 (the two `--%` spans left, one text span stayed).
 
 **What was not run here.** The one end-to-end spec that builds the waiting meter's markup by hand
-(`tests/e2e/session-strip-1280.spec.ts`) was changed to the new markup and could not be run on this PC. No machine was
+(`tests/e2e/session-strip-1280.spec.ts`) was changed to the new markup, with one more shape whose meters carry an age,
+and could not be run on this PC (it runs in the Snap end-to-end job). No machine was
 reached. No live check of a real tab was made.
 
 **ADR-009 note.** This pull request touches none of the paths that need the pass: no IPC channel or preload, no
 Conductor tool server, no PTY argument, no credential code, no updater, no `webPreferences`, no runtime dependency. It
-reads text from a host only through the existing sanitiser, which now also drops `windowsTimeUnknown`. What the round
+reads text from a host only through the existing sanitiser, which now also drops `windowsTimeUnknown` and `rateLimitExtraAt`. What the round
 before stable should attack: a figure under the wrong account (every path to `fileLiveReading`: a frame after an
 attach, a frame whose windows contradict the held reading, two accounts whose windows reset at the same minute, a
 machine whose clock is hours off; the own two may be drawn, never filed) and a figure that poses as current (a window
