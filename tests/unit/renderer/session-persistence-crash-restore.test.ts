@@ -260,6 +260,67 @@ describe('Don\'t open keeps a remote session its machine holds in sight (2.1.3-b
     expect(save.mock.calls[0][0].detachedRemotes?.map((e) => [e.sessionId, e.mux, e.did])).toEqual([[R, 'helper', DID]])
   })
 
+  it('the work name wins over the config label, as for Leave running', () => {
+    closeDeclinedTabs(state([kept(R, { customName: ' Release box ' })]))
+    expect(useDetachedRemotesStore.getState().entries.map((e) => e.label)).toEqual(['Release box'])
+  })
+
+  it('an entry the registry already held for that session is one entry after it, the one made from the saved tab', () => {
+    useDetachedRemotesStore.getState().add({ sessionId: R, host: 'old.example', username: 'ops', remotePath: '~', mux: 'tmux', label: 'Old', detachedAt: 5 })
+    useDetachedRemotesStore.getState().add({ sessionId: 'held-2', host: 'other.example', username: 'ops', remotePath: '~', mux: 'tmux', label: 'Other', detachedAt: 6 })
+    closeDeclinedTabs(state([kept(R)]))
+    const entries = useDetachedRemotesStore.getState().entries
+    expect(entries.map((e) => e.sessionId).sort()).toEqual(['held-2', R].sort())
+    expect(entries.find((e) => e.sessionId === R)).toMatchObject({ host: 'box.example', mux: 'helper', did: DID, label: 'Build box', detachedAt: NOW })
+  })
+
+  it('every kept tab of the offer gets its entry with its own machine, in the offered order, and one open now is skipped', () => {
+    const R2 = 'abcdef0123456789abcdef61'
+    const R3 = 'abcdef0123456789abcdef62'
+    openNow(R2)
+    closeDeclinedTabs(state([kept(R), kept(R2), kept(R3, { remoteDid: 'fedcba9876543210fedcba9876543210', sshConfig: ssh({ host: 'other.example' }) })]))
+    expect(useDetachedRemotesStore.getState().entries.map((e) => [e.sessionId, e.host, e.did])).toEqual([
+      [R, 'box.example', DID],
+      [R3, 'other.example', 'fedcba9876543210fedcba9876543210'],
+    ])
+  })
+
+  it('only the tabs its machine keeps leave an entry: a mixed offer ends the local tabs in main and leaves every other SSH tab with no entry', () => {
+    const R2 = 'abcdef0123456789abcdef61'
+    closeDeclinedTabs(state([tab(A), kept(R), kept(R2, { remoteVia: undefined, remoteDid: undefined }), tab(B, { shellOnly: true })]))
+    expect(useDetachedRemotesStore.getState().entries.map((e) => e.sessionId)).toEqual([R])
+    expect(killed).toEqual([A, B])
+  })
+
+  it('a saved tab that does not read gets no entry, throws nothing, and the others still do', () => {
+    const bad = [
+      kept('abcdef0123456789abcdef63', { sshConfig: ssh({ host: undefined as never }) }),
+      kept('abcdef0123456789abcdef64', { sshConfig: ssh({ username: 7 as never }) }),
+      { ...kept('abcdef0123456789abcdef66'), id: 5 } as never,
+      null as never,
+      'text' as never,
+    ]
+    expect(() => closeDeclinedTabs(state([...bad, kept(R)]))).not.toThrow()
+    expect(useDetachedRemotesStore.getState().entries.map((e) => e.sessionId)).toEqual([R])
+  })
+
+  it('the registry never grows past its bound: a session already in it is replaced, a new one is not added', async () => {
+    const { DETACHED_REMOTES_MAX } = await import('../../../src/renderer/stores/detachedRemotesStore')
+    const full = Array.from({ length: DETACHED_REMOTES_MAX }, (_v, i) => ({ sessionId: `held-${i}`, host: 'h.example', username: 'ops', remotePath: '~', mux: 'tmux' as const, label: `H${i}`, detachedAt: i + 1 }))
+    useDetachedRemotesStore.setState({ entries: full })
+    closeDeclinedTabs(state([kept(R), kept('held-3')]))
+    const entries = useDetachedRemotesStore.getState().entries
+    expect(entries).toHaveLength(DETACHED_REMOTES_MAX)
+    expect(entries.some((e) => e.sessionId === R)).toBe(false)
+    expect(entries.find((e) => e.sessionId === 'held-3')).toMatchObject({ mux: 'helper', did: DID })
+  })
+
+  it('it ends, starts and attaches nothing: no tab closed in main for a kept remote one, and no session in the store', () => {
+    closeDeclinedTabs(state([kept(R)]))
+    expect(killed).toEqual([])
+    expect(useSessionStore.getState().sessions).toEqual([])
+  })
+
   it('a local tab gets none, and is closed in main as before', () => {
     closeDeclinedTabs(state([tab(A)]))
     expect(useDetachedRemotesStore.getState().entries).toEqual([])

@@ -2,8 +2,10 @@
 // (main/remote-helper/route.ts, remote-helper/index.ts) and the close and
 // update dialogs (renderer/utils/closeDialogText.ts), so
 // what the dialogs say keeps running on a host is the rule main goes by, not
-// a copy of it. Pure and dependency-free. No default export (project
-// convention).
+// a copy of it. Pure: its one import is a pattern in a shared file that has
+// none but types. No default export (project convention).
+
+import { REMOTE_DID_RE } from './remote-machines'
 
 /** Whether a tab is SSH Persistent by its config and kind: its config's
  *  Connection (no `detachable` value, or true), and not a plain terminal
@@ -11,4 +13,31 @@
  *  ends with its tab, as its plain connection does on the usual path). */
 export function persistentTab(ssh: { detachable?: boolean }, shellOnly: boolean): boolean {
   return ssh.detachable !== false && !shellOnly
+}
+
+/** The one reading of "its machine keeps this tab's session": an SSH tab
+ *  with the saved mark (remoteVia 'helper' with its machine's device id, as
+ *  main's own reading of the saved file takes it) AND an SSH Persistent
+ *  Connection that is not a Terminal only tab (persistentTab), which is what
+ *  main routes by and a launch reads (renderer/utils/sessionLaunch.ts
+ *  isHelperTab). The mark alone is not enough: a marked tab whose Connection
+ *  was set to SSH since (detachable false) ended with the app, and a
+ *  Terminal only tab is never kept. Read for a saved tab, a live one and a
+ *  tab the saved file offers, by the renderer and by main, so no place has a
+ *  reading of its own. Takes what it is given with no trust: a saved file
+ *  can say anything. */
+export function keptOnMachine(
+  tab: {
+    sessionType?: string
+    shellOnly?: boolean
+    remoteVia?: string
+    remoteDid?: unknown
+    sshConfig?: { detachable?: boolean } | null
+  } | null | undefined,
+): boolean {
+  if (!tab || tab.sessionType !== 'ssh') return false
+  const ssh = tab.sshConfig
+  if (!ssh || typeof ssh !== 'object') return false
+  if (tab.remoteVia !== 'helper' || typeof tab.remoteDid !== 'string' || !REMOTE_DID_RE.test(tab.remoteDid)) return false
+  return persistentTab(ssh, tab.shellOnly === true)
 }

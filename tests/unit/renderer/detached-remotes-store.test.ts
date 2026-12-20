@@ -200,6 +200,32 @@ describe('hydrate — a session the session helper keeps', () => {
     expect(useDetachedRemotesStore.getState().entries).toEqual([kept])
   })
 
+  // 2.1.3-beta.42 (lane WAIT42, PR 1): Don't open makes this entry for a remote
+  // tab its machine keeps (session-persistence.ts closeDeclinedTabs). At the
+  // next start it is back from the file, and the section for left-running
+  // sessions offers it, with Open, for its config.
+  it('an entry made of a declined helper tab is back from the file at the next start, paired with its config for Open', async () => {
+    const { buildSessionState, closeDeclinedTabs } = await import('../../../src/renderer/session-persistence')
+    const { pairDetachedEntry, resumableRemotesForConfig } = await import('../../../src/renderer/utils/detachedRemotes')
+    const ssh = { host: 'box.example', port: 22, username: 'ops', remotePath: '~/work' }
+    const declined = {
+      sessions: [{ id: 'kept-2', configId: 'cfg-2', label: 'Box', workingDirectory: '', color: '#89B4FA', sessionType: 'ssh' as const, provider: 'claude' as const, sshConfig: ssh, remoteVia: 'helper' as const, remoteDid: DID }],
+      activeSessionId: 'kept-2', savedAt: 1,
+    }
+    closeDeclinedTabs(declined as never, 7000)
+    const file = JSON.parse(JSON.stringify(buildSessionState())) as SessionState
+    // The next start: a new run, the registry empty, the file read back.
+    useDetachedRemotesStore.getState().hydrate([])
+    useDetachedRemotesStore.getState().hydrate(file.detachedRemotes)
+    const entries = useDetachedRemotesStore.getState().entries
+    expect(entries).toEqual([{ sessionId: 'kept-2', configId: 'cfg-2', host: 'box.example', username: 'ops', remotePath: '~/work', port: 22, runtime: { type: 'host' }, mux: 'helper', did: DID, label: 'Box', detachedAt: 7000 }])
+    const config = { id: 'cfg-2', sessionType: 'ssh' as const, sshConfig: ssh }
+    expect(pairDetachedEntry(entries[0], [config as never])).toEqual({ kind: 'paired', config })
+    expect(resumableRemotesForConfig(entries, config as never, [])).toEqual(entries)
+    // Open on the card is not offered while its session is open.
+    expect(resumableRemotesForConfig(entries, config as never, ['kept-2'])).toEqual([])
+  })
+
   it('a helper entry with no device id, or a malformed one, is dropped; a tmux entry with a non-string did too', () => {
     const noDid = { ...helper() } as Record<string, unknown>
     delete noDid.did

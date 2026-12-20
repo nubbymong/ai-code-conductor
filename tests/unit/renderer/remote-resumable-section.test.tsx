@@ -323,6 +323,24 @@ describe('Remote Resumable — click to resume', () => {
     expect(revealed).toEqual(['det-1'])
   })
 
+  // 2.1.3-beta.42 (lane WAIT42, PR 1): the entry Don't open makes for a remote
+  // tab its machine keeps (session-persistence.ts closeDeclinedTabs) has this
+  // shape: the helper's mark and its machine's device id, the port and runtime
+  // the saved tab records. It is in the section, and Open brings the session
+  // back marked as kept there, on the original id.
+  it('an entry made of a declined helper tab shows its card, and Open resumes it on its original id, marked as kept on its machine', async () => {
+    const DID = '0123456789abcdef0123456789abcdef'
+    useDetachedRemotesStore.setState({ entries: [entry({ sessionId: 'kept-1', mux: 'helper', did: DID, port: 22, runtime: { type: 'host' } })] })
+    checkDetachedLive.mockResolvedValue(verified(['kept-1']))
+    await mount()
+    expect(cards()).toHaveLength(1)
+    await click(cards()[0])
+    expect(addSession).toHaveBeenCalledTimes(1)
+    expect(addSession.mock.calls[0][0]).toMatchObject({ id: 'kept-1', remoteVia: 'helper', remoteDid: DID })
+    expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
+    expect(revealed).toEqual(['kept-1'])
+  })
+
   it('an UNVERIFIABLE entry still resumes — fail-open, the reattach self-heals', async () => {
     useDetachedRemotesStore.setState({ entries: [entry()] })
     checkDetachedLive.mockResolvedValue(unverified)

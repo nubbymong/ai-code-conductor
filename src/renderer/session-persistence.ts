@@ -1,14 +1,16 @@
 import { useSessionStore, type Session } from './stores/sessionStore'
 import { useAccountGateStore } from './stores/accountGateStore'
 import { useSettingsStore } from './stores/settingsStore'
-import { useDetachedRemotesStore } from './stores/detachedRemotesStore'
+import { useDetachedRemotesStore, sanitizeRestoredDetachedRemotes, DETACHED_REMOTES_MAX } from './stores/detachedRemotesStore'
 import { useCommandBarStore } from './stores/commandBarStore'
 import type { SessionState, SavedSession } from './types/electron'
 import { migrateColorRecords } from './utils/migrateIdentityColors'
 import { markSessionForResumePicker } from './utils/resumePicker'
 import { shouldPredetermineRestoredAccount } from './utils/sessionLaunch'
+import { buildDetachedRemote } from './utils/detachedRemotes'
 import { isConfigLaunchBlocked } from './hooks/useLaunchConfig'
 import { isProviderId } from '../shared/providers/ids'
+import { keptOnMachine } from '../shared/ssh-persistent'
 import { compareVersions, releaseLine } from '../shared/version-order'
 import { tryGetRendererProvider } from './providers/core'
 import { handoverOutcomesFrom, type HandoverTab } from '../shared/update-handover'
@@ -544,13 +546,46 @@ async function liveTabsAtStart(offer: SessionState): Promise<{ kept: Set<string>
  * main kept for it after a crash ends now rather than waiting with no limit
  * for a tab that never comes (its answer at the load did not come, so the
  * prompt offered it). A start that kept none closes nothing that runs. An
- * SSH tab is left alone: main keeps none of them, and its machine's
- * left-running entry is the registry's. Never throws.
+ * SSH tab is not closed: main keeps none of them, and its machine's
+ * left-running entry is the registry's.
+ *
+ * 2.1.3-beta.42 (lane WAIT42, PR 1): there was no such entry, because only
+ * Leave running makes one, so a remote session its machine keeps
+ * (shared/ssh-persistent.ts keptOnMachine) ran on with nothing in the app
+ * pointing at it. Each such tab that is not open now gets the entry Leave
+ * running makes of it (buildDetachedRemote), so the section for left-running
+ * sessions offers it and the file keeps it. Any other SSH tab gets none: the
+ * registry would record it as a tmux session, and the app knows of none
+ * there. An entry already there for the same session is replaced, not
+ * doubled. The caller hydrates the saved registry first, then calls this,
+ * then counts and saves. Nothing here ends, starts or attaches a session.
+ * Never throws.
  */
-export function closeDeclinedTabs(declined: SessionState | null | undefined): void {
+export function closeDeclinedTabs(declined: SessionState | null | undefined, now: number = Date.now()): void {
   const sessions = declined?.sessions
   if (!Array.isArray(sessions)) return
   closeTabsNotRestored(sessions.filter((s) => s?.sessionType !== 'ssh'))
+  keepDeclinedRemotes(sessions, now)
+}
+
+/** The entries closeDeclinedTabs adds, one for each declined tab its machine
+ *  keeps and that is not open now. An entry the registry would not accept at
+ *  the next start (sanitizeRestoredDetachedRemotes: a saved file can say
+ *  anything) is not added, and the registry never grows past its bound. */
+function keepDeclinedRemotes(sessions: ReadonlyArray<SavedSession | null | undefined>, now: number): void {
+  for (const s of sessions) {
+    try {
+      if (!s || typeof s.id !== 'string' || !keptOnMachine(s)) continue
+      if (useSessionStore.getState().getSession(s.id)) continue
+      const entry = buildDetachedRemote(s, now)
+      if (!entry || sanitizeRestoredDetachedRemotes([entry]).length === 0) continue
+      const registry = useDetachedRemotesStore.getState()
+      if (registry.entries.length >= DETACHED_REMOTES_MAX && !registry.entries.some((e) => e.sessionId === entry.sessionId)) continue
+      registry.add(entry)
+    } catch {
+      /* a saved tab that does not read gets no entry; the rest do */
+    }
+  }
 }
 
 /**
