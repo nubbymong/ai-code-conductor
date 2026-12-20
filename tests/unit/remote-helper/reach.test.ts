@@ -606,18 +606,6 @@ describe('what stops the tries', () => {
     expect(t.state).toBe('pending')
   })
 
-  it('three attaches in a row that fail while the machine answers stop it', async () => {
-    const m: FakeMachine = { answer: () => listedWith([holder('rmA')]), lookMs: 0 }
-    const r = rig({ m })
-    const w = fakeWaiter(r.clock, { id: 'tab-1', did: 'm', sid: 'rmA', script: [machineLost, { kind: 'attach' }, { kind: 'attach' }, { kind: 'attach' }] })
-    const t = track(r.reach.wait(w))
-    await settle()
-    await r.clock.advance(HOUR)
-    expect(w.attempts.length).toBe(4)
-    expect(t.state).toBe('rejected')
-    expect(r.reach.stateOf('m')?.mode).toBe('needs-check')
-  })
-
   it('a reading that stays lost doubles its 5 minutes each time up to 15, so no kind of try goes on at a steady rate', async () => {
     const lost: FakeMachine = { answer: () => notReached('lost'), lookMs: 0 }
     const refused: FakeMachine = { answer: () => notReached('refused'), lookMs: 0 }
@@ -637,6 +625,66 @@ describe('what stops the tries', () => {
     await settle()
     await b.clock.advance(4 * HOUR)
     expect(b.counter.starts.length).toBeGreaterThan(a.counter.starts.length * 1.5)
+  })
+})
+
+describe('an attach that fails on the tab\'s own account says nothing of the machine', () => {
+  const own = { kind: 'attach' } as const
+
+  it('three attaches in a row that fail while the machine answers end that tab alone: the others attach, the machine is not out and not stopped', async () => {
+    const m: FakeMachine = { answer: () => listedWith([holder('rmA'), holder('rmB')]), lookMs: 0 }
+    const r = rig({ m })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', script: [machineLost, own, own, own] })
+    const b = fakeWaiter(r.clock, { id: 'b', did: 'm', sid: 'rmB' })
+    const ta = track(r.reach.wait(a))
+    const tb = track(r.reach.wait(b))
+    await settle()
+    await r.clock.advance(HOUR)
+    // The first try (the machine lost), then three of its own: the third ends it.
+    expect(a.attempts.length).toBe(4)
+    expect(ta.state).toBe('rejected')
+    expect(tb.state).toBe('resolved')
+    expect(b.attempts.length).toBe(1)
+    expect(r.reach.stateOf('m')?.mode).not.toBe('needs-check')
+    expect(r.reach.stateOf('m')?.mode).not.toBe('out')
+    // Nothing waits any more: nothing is tried.
+    expect(r.clock.armed).toBe(0)
+  })
+
+  it('a tab that is not kept and cannot attach beside a kept tab whose session runs: the kept one attaches, the other ends at its own 95 s, and the machine is never stopped', async () => {
+    const m = silent()
+    const r = rig({ m })
+    const c = fakeWaiter(r.clock, { id: 'c', did: 'm', kept: false, script: [machineLost, own, own, own, own, own, own, own, own, own] })
+    const k = fakeWaiter(r.clock, { id: 'k', did: 'm', sid: 'rmK' })
+    const tc = track(r.reach.wait(c))
+    const tk = track(r.reach.wait(k))
+    await settle()
+    m.answer = () => listedWith([holder('rmK')])
+    await r.clock.advance(2 * S)
+    expect(tk.state).toBe('resolved')
+    expect(k.attempts.length).toBe(1)
+    expect(r.reach.stateOf('m')?.mode).toBe('up')
+    // Its own quick times (1, 2, 4, 8, 16, 32 and 32 s) are its own: not spent at 92 s, spent at 95 s.
+    await r.clock.advance(90 * S)
+    expect(tc.state).toBe('pending')
+    await r.clock.advance(5 * S)
+    expect(tc.state).toBe('rejected')
+    expect(c.attempts.length).toBe(8)
+    expect(r.reach.stateOf('m')?.mode).not.toBe('needs-check')
+    expect(r.clock.armed).toBe(0)
+  })
+
+  it('the first tab\'s own attach fails on its own account: the tabs that waited for its result are owed a look at once', async () => {
+    const m: FakeMachine = { answer: () => listedWith([holder('rmA'), holder('rmB')]), lookMs: 0 }
+    const r = rig({ m })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', script: [own, own, own] })
+    const b = fakeWaiter(r.clock, { id: 'b', did: 'm', sid: 'rmB' })
+    track(r.reach.wait(a))
+    const tb = track(r.reach.wait(b))
+    await settle()
+    await r.clock.advance(1 * S)
+    expect(tb.state).toBe('resolved')
+    expect(r.reach.stateOf('m')?.mode).toBe('up')
   })
 })
 
