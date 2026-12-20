@@ -110,6 +110,31 @@ describe('a limit on the strip says how old it is', () => {
   })
 })
 
+describe('extra usage says how old it is, by the same rule as a window', () => {
+  const EXTRA = { enabled: true, utilization: 25, usedUsd: 5, limitUsd: 20 }
+  const extraAges = () => [...container.querySelectorAll('[data-testid="extra-usage-age"]')].map((e) => e.textContent)
+
+  it('read three hours ago: "3h old" beside the amount, with the windows or on its own figures; read just now, nothing', () => {
+    tab({ usageReadAt: NOW.getTime() - 1_000, usageBuckets: [win('session:', '5h', 7)], rateLimitExtra: EXTRA, rateLimitExtraAt: NOW.getTime() - 3 * HOUR })
+    draw()
+    expect(container.textContent).toContain('extra: $5.00/$20')
+    expect(extraAges()).toEqual(['3h old'])
+    tab({ usageReadAt: NOW.getTime() - 1_000, rateLimitCurrent: 30, rateLimitCurrentResets: AHEAD, usageBuckets: [], rateLimitExtra: EXTRA, rateLimitExtraAt: NOW.getTime() - 3 * HOUR })
+    draw()
+    expect(extraAges()).toEqual(['3h old'])
+    tab({ usageReadAt: NOW.getTime() - 1_000, usageBuckets: [win('session:', '5h', 7)], rateLimitExtra: EXTRA, rateLimitExtraAt: NOW.getTime() - 1_000 })
+    draw()
+    expect(extraAges()).toEqual([])
+  })
+
+  it('an extra usage that ages with nothing else to move starts the once-a-minute redraw', () => {
+    const spy = vi.spyOn(globalThis, 'setInterval')
+    tab({ usageBuckets: [win('session:', '5h', 7, { resetsAt: '2026-12-20T06:00:00.000Z' })], rateLimitExtra: EXTRA, rateLimitExtraAt: NOW.getTime() - MIN })
+    draw()
+    expect(minuteTimers(spy)).toBe(1)
+  })
+})
+
 describe('the age moves while nothing else happens', () => {
   it('an idle tab whose figure passes ten minutes of age says so, with no other change', () => {
     tab({ usageReadAt: NOW.getTime() - 9 * MIN, usageBuckets: [win('session:', '5h', 7)] })

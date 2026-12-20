@@ -207,6 +207,23 @@ describe('D24: a local status draws its own windows over an older read of the sa
       expect(sent[sent.length - 1].usageBuckets).toBeUndefined()
     })
 
+    it('the extra usage of the last read is kept with it: drawn with the time of that read, and switched off when the live figures contradict the read', () => {
+      const EXTRA = { enabled: true, utilization: 25, usedUsd: 5, limitUsd: 20 }
+      deliverStatus({ sessionId: 's-kept-5', usageBuckets: READ(), rateLimitExtra: EXTRA } as StatuslineData, () => win as never)
+      // The first status carries its own extra usage, as read now: no time of its own is added.
+      expect(sent[sent.length - 1].rateLimitExtraAt).toBeUndefined()
+      vi.setSystemTime(t1 + 3 * HOUR)
+      deliverStatus({ sessionId: 's-kept-5', rateLimitCurrent: 61, rateLimitCurrentResets: FIVE_H, rateLimitWeekly: 44, rateLimitWeeklyResets: RESET_WK } as StatuslineData, () => win as never)
+      expect(sent[sent.length - 1]).toMatchObject({ rateLimitExtra: EXTRA, rateLimitExtraAt: t1 })
+      // Live figures of another account: nothing of its read is drawn, its extra usage included.
+      deliverStatus({ sessionId: 's-kept-5', rateLimitCurrent: 61, rateLimitCurrentResets: '2026-12-02T18:00:00.000Z', rateLimitWeekly: 5, rateLimitWeeklyResets: RESET_WK } as StatuslineData, () => win as never)
+      expect(sent[sent.length - 1].rateLimitExtra).toEqual({ enabled: false, utilization: 0, usedUsd: 0, limitUsd: 0 })
+      expect(sent[sent.length - 1].rateLimitExtraAt).toBeUndefined()
+      // And a fresh read that the live figures contradict.
+      deliverStatus({ sessionId: 's-kept-6', usageBuckets: READ(), rateLimitExtra: EXTRA, rateLimitCurrent: 61, rateLimitCurrentResets: '2026-12-02T18:00:00.000Z', rateLimitWeekly: 5, rateLimitWeeklyResets: RESET_WK } as StatuslineData, () => win as never)
+      expect(sent[sent.length - 1].rateLimitExtra).toEqual({ enabled: false, utilization: 0, usedUsd: 0, limitUsd: 0 })
+    })
+
     it('what is filed is not changed: the sink is handed the live figures alone, as before', () => {
       const got: UsageBucket[][] = []
       setStatuslineUsageSink((_sid, buckets) => { got.push(buckets as UsageBucket[]) })

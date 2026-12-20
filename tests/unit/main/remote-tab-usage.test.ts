@@ -27,6 +27,19 @@ const reading = (over: Partial<AccountUsage> = {}): AccountUsage => ({
   buckets: [b({ resetsAt: PAST }), b({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 60 })], ...over,
 })
 
+describe('usageViewOf: extra usage says when it was read (PARI42 PR 2)', () => {
+  const CREDITS = { currency: 'USD', used: 5, limit: 20, remaining: 15, enabled: true }
+  it('carries the time of the figure it was read with, and none when it is off', () => {
+    const view = usageViewOf(reading({ credits: CREDITS })) as { shown: boolean; extra?: unknown; extraAt?: number }
+    expect(view.shown).toBe(true)
+    expect(view.extra).toEqual({ enabled: true, utilization: 25, usedUsd: 5, limitUsd: 20 })
+    expect(view.extraAt).toBe(NOW - 3_600_000)
+    expect((usageViewOf(reading()) as { extraAt?: number }).extraAt).toBeUndefined()
+    // A figure whose own time is not a time adds none.
+    expect((usageViewOf(reading({ credits: CREDITS, fetchedAt: Number.NaN })) as { extraAt?: number }).extraAt).toBeUndefined()
+  })
+})
+
 describe('usageViewOf: a stale reading', () => {
   it('from a source whose stale reading is the account\'s own: shown, each window past its reset kept with its reset time (no figure), never 0%', () => {
     // Each window carries the figure's own time (the figure was read an hour before NOW).

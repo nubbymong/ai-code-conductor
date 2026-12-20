@@ -4,7 +4,7 @@
 // number of a bucket. A host's frame never sets either on its own: the helper
 // tab's account fields are main's (helper-status.ts).
 import { describe, it, expect } from 'vitest'
-import { sanitiseUsageBuckets } from '../../../src/main/session-signals/status-post'
+import { sanitiseUsageBuckets, sanitiseStatusPayload } from '../../../src/main/session-signals/status-post'
 
 describe('the bucket checker keeps the time fields of a window', () => {
   it('keeps readingAt and the unknown-time flag; drops what is not a bucket field type', () => {
@@ -16,5 +16,11 @@ describe('the bucket checker keeps the time fields of a window', () => {
       { key: 'session:', label: '5h', group: 'session', percent: 7, resetsAt: '', severity: 'normal', readingAt: 1_000, timeUnknown: true },
       { key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 9, resetsAt: '', severity: 'normal' },
     ])
+  })
+})
+
+describe('the time of an extra usage reading is main\'s alone', () => {
+  it('a payload a host or a file sends has it dropped, as the mark of a time not known is', () => {
+    expect(sanitiseStatusPayload({ sessionId: 's1', model: 'm', rateLimitExtraAt: 5, windowsTimeUnknown: true })).toEqual({ sessionId: 's1', model: 'm' })
   })
 })

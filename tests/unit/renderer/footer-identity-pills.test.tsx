@@ -697,6 +697,16 @@ describe('the statusline subscription stamps the time a status came (PARI42 PR 2
     expect(again.usageReadAt).toBe(Date.parse('2026-12-20T12:00:00.000Z'))
   })
 
+  it('extra usage is stamped with the time it came, or the time main says it was read; a status with none leaves the stamp', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
+    const extra = { enabled: true, utilization: 25, usedUsd: 5, limitUsd: 20 }
+    const readAt = Date.now() - 3 * 3_600_000
+    expect((run([{ rateLimitExtra: extra }]) as { rateLimitExtraAt?: number }).rateLimitExtraAt).toBe(Date.now())
+    expect((run([{ rateLimitExtra: extra, rateLimitExtraAt: readAt }]) as { rateLimitExtraAt?: number }).rateLimitExtraAt).toBe(readAt)
+    expect((run([{ rateLimitExtra: extra, rateLimitExtraAt: readAt }, { model: 'm' }]) as { rateLimitExtraAt?: number }).rateLimitExtraAt).toBe(readAt)
+  })
+
   it('a status that says when its reading was made is stamped with that time, and not with the time it came', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))

@@ -160,6 +160,27 @@ describe('a helper tab\'s account label', () => {
   })
 })
 
+describe('a helper tab\'s extra usage says when it was read (PARI42 PR 2)', () => {
+  const CREDITS = { currency: 'USD', used: 5, limit: 20, remaining: 15, enabled: true }
+  it('carries the time of the reading it was drawn from; a host line\'s own claim of it is dropped', async () => {
+    answer = async () => usageOk({ credits: CREDITS, fetchedAt: now - 3 * 3_600_000 })
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, SOURCE)
+    await settle()
+    expect(last()).toMatchObject({ rateLimitExtra: { enabled: true, utilization: 25, usedUsd: 5, limitUsd: 20 }, rateLimitExtraAt: now - 3 * 3_600_000 })
+    // The host's line says its own: dropped, as main's mark of a time not known is.
+    sent = []
+    dispatchHelperStatus('tab-remote', { model: 'Opus', rateLimitExtraAt: now })
+    expect(sent[0].rateLimitExtraAt).toBe(now - 3 * 3_600_000)
+    // No extra usage: no time of one (a reading serves the tabs of an account for a minute).
+    now += 2 * 60_000
+    answer = async () => usageOk({ credits: undefined })
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, SOURCE)
+    await settle()
+    expect(last().rateLimitExtra).toEqual({ ...EXTRA_USAGE_OFF })
+    expect(last().rateLimitExtraAt).toBeUndefined()
+  })
+})
+
 describe('a helper tab\'s weekly bars and extra usage, from this computer', () => {
   it('bars for an account this computer holds: its own usage reading of that account, and its extra usage', async () => {
     answer = async () => usageOk({ credits: { currency: 'USD', used: 5, limit: 20, remaining: 15, enabled: true } })
