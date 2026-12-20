@@ -26,7 +26,7 @@ import { EMPTY_REACH_VIEW, type ReachView, type ReachViewState } from '../../../
 const { applyReachView, _resetReachForTest } = await import('../../../src/renderer/stores/reachStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { machinePartsOf, listenForLinkRetry, _resetLinkRetryForTest, useLinkRetryStore, LINK_WAIT_MS } = await import('../../../src/renderer/lib/linkRetry')
-const { announcementsOf, machineStatusPart } = await import('../../../src/renderer/lib/titleStatus')
+const { announcementsOf, machineStatusPart, newAnnouncements } = await import('../../../src/renderer/lib/titleStatus')
 const { default: MachineOutPart } = await import('../../../src/renderer/components/MachineOutPart')
 const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 
@@ -122,6 +122,17 @@ describe('what the live region says of a machine', () => {
   it('Unreachable and Needs Check are each their own line', () => {
     const keys = ['reconnecting', 'unreachable', 'needs-check'].map((s) => saysOf(s)[0].key)
     expect(new Set(keys).size).toBe(3)
+  })
+
+  it('an outage whose tries go Unreachable, Checking, Unreachable, Checking, Unreachable is said once', () => {
+    let spoken = new Set<string>()
+    const said: string[] = []
+    for (const state of ['unreachable', 'checking', 'unreachable', 'checking', 'unreachable']) {
+      const r = newAnnouncements(spoken, saysOf(state))
+      spoken = r.spoken
+      said.push(...r.say.map((a) => a.say))
+    }
+    expect(said).toEqual(['build-box unreachable'])
   })
 })
 
