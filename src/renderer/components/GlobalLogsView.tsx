@@ -44,7 +44,7 @@ const NO_HITS: PlacedHit[] = []
 export function logsMenu(act: { exportAll: () => void; loggingSettings: () => void; deleteAll: () => void; exporting?: boolean }): MenuEntry[] {
   return [
     { id: 'export-all', label: 'Export all', run: act.exportAll, why: act.exporting ? 'Exporting' : null },
-    { id: 'logging-settings', label: 'Logging settings', run: act.loggingSettings },
+    { id: 'logging-settings', label: 'Transcripts settings', run: act.loggingSettings },
     menuRule('rule'),
     { id: 'delete-all', label: 'Delete all', run: act.deleteAll, red: true },
   ]
@@ -337,8 +337,8 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
 
   if (loggingEnabled === false) {
     return (
-      <PageFrame icon={logsIcon} iconAccent="mauve" title="Logs" scrollable={false}>
-        <LogState className="lg-off" words="Logging is off" action="Turn on" onAction={() => void updateSettings({ loggingEnabled: true })} />
+      <PageFrame icon={logsIcon} iconAccent="mauve" title="Transcripts" scrollable={false}>
+        <LogState className="lg-off" words="Indexing is off" action="Turn on" onAction={() => void updateSettings({ loggingEnabled: true })} />
       </PageFrame>
     )
   }
@@ -382,7 +382,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
       <DotsButton label="More" expanded={moreAt !== null} onOpen={(el) => setMoreAt((x) => (x ? null : el))} testId="logs-more" className="lg-ib" />
       {moreAt && (
         <ItemMenu
-          label="Logs"
+          label="Transcripts"
           items={logsMenu({
             exportAll: () => {
               if (exporting) return
@@ -405,7 +405,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     <PageFrame
       icon={logsIcon}
       iconAccent="mauve"
-      title="Logs"
+      title="Transcripts"
       context={total > 0 ? <span data-testid="logs-count">{countOf(total, 'conversation')}</span> : undefined}
       actions={head}
       scrollable={false}

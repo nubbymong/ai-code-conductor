@@ -334,7 +334,7 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
 
   /** A folder of its own for one Export all inside `parent`: named of the day, a number added when that name is taken. */
   async function makeExportFolder(parent: string): Promise<string> {
-    const stem = `Logs ${dayKey(Date.now())}`
+    const stem = `Transcripts ${dayKey(Date.now())}`
     for (let n = 1; ; n++) {
       const folder = resolve(parent, n === 1 ? stem : `${stem} (${n})`)
       if (!isInside(parent, folder)) throw new Error('export folder outside the chosen one')

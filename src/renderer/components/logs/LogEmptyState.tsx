@@ -49,7 +49,7 @@ function copyFor(reason: LogEmptyReason, watchedCwd?: string | null, agentName =
       return { title: machine?.trim() || 'Remote', body: 'Not read' }
     case 'logging-off':
       // the page's words (LogState says them); no sentence
-      return { title: 'Logging is off', body: '' }
+      return { title: 'Indexing is off', body: '' }
     case 'no-transcript':
     default:
       return {

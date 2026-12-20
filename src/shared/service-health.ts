@@ -24,7 +24,7 @@ export type ServiceId = (typeof SERVICE_ID)[keyof typeof SERVICE_ID]
  *  its owner wrote it or the registry did (for a service that is not there). */
 export const SERVICE_LABEL: Record<ServiceId, string> = {
   hooks: 'Hooks gateway',
-  logging: 'Session logging',
+  logging: 'Transcripts',
   tokenomics: 'Tokenomics',
   watchdog: 'Watchdog',
   mcp: 'MCP server',

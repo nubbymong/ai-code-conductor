@@ -61,7 +61,7 @@ const STEPS: TourStep[] = [
     id: 'rail',
     selector: '[data-tour="nav-rail"]',
     title: 'Everything has a home',
-    body: 'The Orchestration preview, Insights, Tokenomics, Machines, Accounts, Memory, Logs and Agent tools all live on this rail. Accounts holds every account, with its usage and its sign-ins. Each opens a full page, in the page tab beside your sessions.',
+    body: 'The Orchestration preview, Insights, Tokenomics, Machines, Accounts, Memory, Transcripts and Agent tools all live on this rail. Accounts holds every account, with its usage and its sign-ins. Each opens a full page, in the page tab beside your sessions.',
   },
   {
     // Anchored on the always-mounted Saved TAB, not the "+ New" button

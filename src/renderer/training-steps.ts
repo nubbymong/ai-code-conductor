@@ -324,7 +324,7 @@ export const trainingSteps: TrainingStep[] = [
     sinceVersion: '1.5.0',
     section: 'integrations',
     summary:
-      "OpenAI's Codex CLI runs beside Claude, or on its own. A saved config picks Codex and the Codex account it runs under; the models your installed Codex offers, permission presets with Plan mode, the resume picker, Logs, Switch Account and Tokenomics by account are all wired in.",
+      "OpenAI's Codex CLI runs beside Claude, or on its own. A saved config picks Codex and the Codex account it runs under; the models your installed Codex offers, permission presets with Plan mode, the resume picker, Transcripts, Switch Account and Tokenomics by account are all wired in.",
     highlights: [
       'Codex sessions run on this computer, and, as a preview, on another machine through the session helper, on its Codex account signed in on that machine or that machine\'s own Codex sign-in',
       'On a Linux machine, a Codex session has its terminal, the Conductor\'s tools, its status line, the Watchdog and picture paste (**Alt+V**, **Ctrl+V** and **Snap**). Sign a Codex account in there from the **Accounts** page: the account\'s **Machines** row. Codex asks you once for each account there to review the app\'s hooks: choose **Trust all and continue**. If Codex then offers a newer model, **Try new model** moves the session to it and **Use existing model** keeps the model the config names. On a Windows machine you added, a Codex session starts through the helper the same way, but a whole session there has not been tried yet',
@@ -335,7 +335,7 @@ export const trainingSteps: TrainingStep[] = [
       'With two or more Codex accounts, the **account pill** on a Codex session\'s status line, or **Switch Account** in its right-click menu, moves it to another account and keeps the conversation',
       'On a running session, **Compact** types Codex\'s own /compact, and **Model** and **Effort** its /model line (on an older Codex than 0.164.0, its own picker), only while Codex waits at an empty prompt',
       'The status line shows the account\'s **credits** after its 5-hour and weekly meters (a count of Codex credits, never money), and the Codex part of the header has the same **refresh** as a Claude session\'s, which checks both sign-ins again',
-      '**Tokenomics** shows Codex spend beside Claude, per account (the Provider and Account filters), per day and per model; each Codex account\'s allowance is on the **Accounts** page; the Logs page indexes Codex conversations as it does Claude\'s',
+      '**Tokenomics** shows Codex spend beside Claude, per account (the Provider and Account filters), per day and per model; each Codex account\'s allowance is on the **Accounts** page; the Transcripts page indexes Codex conversations as it does Claude\'s',
       'A Codex account can be signed in to **chatgpt.com** inside the app, as a Claude account can to claude.ai: the sign-in window keeps it in that account\'s own browser storage, apart from every other account, and a Codex session\'s browser pane offers chatgpt.com on its start page, as the account the session runs under',
     ],
     howToTrigger: [
@@ -839,11 +839,11 @@ export const trainingSteps: TrainingStep[] = [
   },
   {
     id: 'logs',
-    title: 'Logs',
+    title: 'Transcripts',
     sinceVersion: '1.5.30',
     section: 'admin',
     summary:
-      "Logs is a chat-transcript viewer. The Conductor indexes Claude's own conversation transcripts (which live in ~/.claude/projects), and a local Codex session's conversation (from its Codex account's sessions folder), and renders them back as a readable chat -- messages and tool calls -- listed as conversations, with an outline for fast jumping and full-text search across everything.",
+      "Transcripts (called Logs before 2.1.3) is a chat-transcript viewer. The Conductor indexes Claude's own conversation transcripts (which live in ~/.claude/projects), and a local Codex session's conversation (from its Codex account's sessions folder), and renders them back as a readable chat -- messages and tool calls -- listed as conversations, with an outline for fast jumping and full-text search across everything.",
     highlights: [
       'Browse conversations as a chat, grouped five ways: Recent, Projects, Machines, Accounts and Dates',
       'An outline beside the open conversation has a tick for each of your prompts; click one to jump',
@@ -851,17 +851,17 @@ export const trainingSteps: TrainingStep[] = [
       'Resume opens a tab on the config the conversation last ran on, and says beside itself why it is off when it cannot; Export saves it as Markdown or JSON, or copies it as text',
       'Its head says where it ran, and lists the tools it ran and the files its edits touched (Files is empty for a Codex conversation, for now)',
       'Full-text search across all conversations; its matches stay in the list, and a click opens one at that turn',
-      'Logs in a session\'s command bar opens that session\'s conversation beside its terminal, and follows it live while it is on screen',
+      'Transcripts in a session\'s command bar opens that session\'s conversation beside its terminal, and follows it live while it is on screen',
       "Deleting an index never touches your conversations -- those stay in ~/.claude/projects, and in each Codex account's sessions folder",
-      'Logging, in Settings, General, Logs, or in a config, turns indexing off at once (an Index row there leaves one assistant out; Index subagents leaves out a conversation\'s subagents); what a session writes while it is off is never indexed, Claude or Codex',
-      'Keep for, in the same group, removes conversations older than 1 year, 90 days or 30 days from the index, after a dialog with Export first; the page\'s More has Logging settings, and Delete all is there and in that group (with Logging off, the group keeps Size and Delete all)',
+      'Indexing (called Logging before 2.1.3), in Settings, General, Transcripts, or in a config, turns indexing off at once (an Index row there leaves one assistant out; Index subagents leaves out a conversation\'s subagents); what a session writes while it is off is never indexed, Claude or Codex',
+      'Keep for, in the same group, removes conversations older than 1 year, 90 days or 30 days from the index, after a dialog with Export first; the page\'s More has Transcripts settings, and Delete all is there and in that group (with Indexing off, the group keeps Size and Delete all)',
     ],
     howToTrigger: [
-      { label: 'Open', value: 'Click the Logs icon in the sidebar nav' },
+      { label: 'Open', value: 'Click the Transcripts icon in the sidebar nav' },
       { label: 'Search', value: 'Header search box, or press / (full-text across all conversations)' },
       { label: 'Resume', value: 'Resume in an open conversation\'s head; Export beside it' },
       { label: 'Rename', value: 'More on an open conversation, then Rename' },
-      { label: 'Per-session', value: 'Click Logs in the session command bar' },
+      { label: 'Per-session', value: 'Click Transcripts in the session command bar' },
     ],
     proTip:
       "Reading back a long session? Use the outline to jump straight to one of your prompts -- and search jumps you to the exact turn without scrolling.",
@@ -869,7 +869,7 @@ export const trainingSteps: TrainingStep[] = [
       "**Chat-transcript viewer** -- Claude's and Codex's own transcripts, rendered as readable chat",
       '**Grouped** by Recent, Projects, Machines, Accounts or Dates; conversations live in ~/.claude/projects and each Codex account\'s sessions folder',
       '**Full-text search** across all conversations; jump straight to the matching turn',
-      '**Outline** beside the open conversation, and **Logs** in each session\'s command bar',
+      '**Outline** beside the open conversation, and **Transcripts** in each session\'s command bar',
     ],
     // 2.1.3-beta.40 sweep: step-logs.jpg showed the page before the conversations list, and it is gone. The shell shot
     // stands in until a shot of the new page with no account, no assistant's mark and no version in it.
@@ -891,7 +891,7 @@ export const trainingSteps: TrainingStep[] = [
       'GitHub -- sign in (OAuth / PAT / gh CLI) and configure per-session integration',
       'Custom Commands -- every command button across your configs, and what a prompt button does in every session: **Send the prompt** (the default) or **Type it only**, which leaves its text for you to send with Enter; **Announce** follows the same choice. Each button\'s row gives its kind, where it runs and where it shows',
       'About -- version, build time, replay training, view What\'s New',
-      'Services -- the **Statuses** button, just left of the theme toggle, holds the title bar\'s statuses: open it for a row and a pin on each group; a pinned group is on the bar, and one that is not pinned slides a part out beside the button only for news, and takes it back when the news clears. **Services**, beside Sentinel in the title bar\'s first group, opens the Services overlay: a row for each background service (hooks gateway, session logging, Tokenomics, Watchdog, MCP server, whose menu also has **Start browser** and **Stop browser** for Vision\'s browser) with its real state and a Restart where one makes sense, and a card for the session helper on every machine, with **Open machine** in its menu. **Simple** or **Advanced**, as you chose last; Advanced also lists today\'s freezes, and a freeze that is slow now makes the part say **Slow**; a press opens **Freezes today**. In Advanced, the **chevron** on the App head, or beside a machine\'s name, reads its CPU and memory once: the app\'s main, window and GPU, or a machine\'s helper and its sessions. A machine you added that is lost shows in the title bar, with **Reconnect**, only while a tab is open on it',
+      'Services -- the **Statuses** button, just left of the theme toggle, holds the title bar\'s statuses: open it for a row and a pin on each group; a pinned group is on the bar, and one that is not pinned slides a part out beside the button only for news, and takes it back when the news clears. **Services**, beside Sentinel in the title bar\'s first group, opens the Services overlay: a row for each background service (hooks gateway, Transcripts, Tokenomics, Watchdog, MCP server, whose menu also has **Start browser** and **Stop browser** for Vision\'s browser) with its real state and a Restart where one makes sense, and a card for the session helper on every machine, with **Open machine** in its menu. **Simple** or **Advanced**, as you chose last; Advanced also lists today\'s freezes, and a freeze that is slow now makes the part say **Slow**; a press opens **Freezes today**. In Advanced, the **chevron** on the App head, or beside a machine\'s name, reads its CPU and memory once: the app\'s main, window and GPU, or a machine\'s helper and its sessions. A machine you added that is lost shows in the title bar, with **Reconnect**, only while a tab is open on it',
     ],
     howToTrigger: [
       { label: 'Open', value: 'Click  ⚙  in the sidebar nav' },
@@ -901,7 +901,7 @@ export const trainingSteps: TrainingStep[] = [
       { label: 'What\'s new', value: 'About → View full changelog' },
     ],
     proTip:
-      'Settings is also where you pick Stable or Beta updates, rebind every shortcut, choose which statusline metrics show, and toggle local log indexing -- all without leaving the app.',
+      'Settings is also where you pick Stable or Beta updates, rebind every shortcut, choose which statusline metrics show, and toggle local transcript indexing -- all without leaving the app.',
     bullets: [
       '**Disable dynamic workflows** globally',
       '**Sandbox enabled** -- renderer runs in a sandboxed process',

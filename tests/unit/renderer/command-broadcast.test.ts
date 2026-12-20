@@ -487,7 +487,7 @@ describe('the sessions a chosen side reaches at the press (#819: never wider tha
     expect(choicesOnSide(choices, 'all').map((c) => c.id)).toEqual(['l1', 'r1', 'l2', 'r2'])
   })
 
-  it('a remote row names its machine by the name the user gave it, as the Memory page and the Logs button do; an address only when the machine is not added', () => {
+  it('a remote row names its machine by the name the user gave it, as the Memory page and the Transcripts button do; an address only when the machine is not added', () => {
     const machines = [{ did: 'd1', name: 'Build box (u@build-box:22)', target: 'u@build-box:22', label: 'Build box' }]
     expect(broadcastChoices(SESSIONS, ['r1'], machines)[0].machine).toBe('Build box')
     expect(broadcastChoices(SESSIONS, ['r1'], [])[0].machine).toBe('build-box')

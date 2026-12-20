@@ -113,7 +113,7 @@ export default function LoggingConsentPrompt() {
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
             You can change this at any time in{' '}
             <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Settings &rarr; Security
+              Settings &rarr; General &rarr; Transcripts
             </span>
             . Turning it off only stops the app from indexing (at once, sessions already running too); it does not
             delete or move your conversations. Turning it on again applies to sessions started after.

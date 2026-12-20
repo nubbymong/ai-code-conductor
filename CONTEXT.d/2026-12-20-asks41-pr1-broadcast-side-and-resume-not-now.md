@@ -21,7 +21,7 @@ dialog had two buttons, Keep this session's account and Launch, that both starte
   Choose sessions lists that side with every session ticked, and a change of side while the list is open keeps what was
   unticked. A side with no session is off; a press that asked for a side with none stays on it with Send off and is
   never widened to All. A row of the list names a machine by the name the user gave it (the address only for a machine
-  not added), as the Memory page and the Logs button do, in place of the SSH host it showed before.
+  not added), as the Memory page and the Transcripts button do, in place of the SSH host it showed before.
 - The button dialog's More row that read Send to all is named Broadcast; with its switch on, the same segmented control
   stands beside it, without counts. The right-click item is Broadcast..., which opens the chooser on All. The pill on a
   button says all, local or remote.

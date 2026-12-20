@@ -121,11 +121,11 @@ describe('Settings, General: the Logs group', () => {
   const dialog = () => document.querySelector('[data-testid="settings-logs-keep-dialog"]') as HTMLElement | null
   const dialogButton = (text: string) => ([...(dialog()?.querySelectorAll('button') ?? [])] as HTMLElement[]).find((b) => b.textContent?.trim() === text)
 
-  it('one group "Logs" straight after Sentinel, with a row each for Logging, every assistant, Index subagents, Keep for and Size, in that order', async () => {
+  it('one group "Transcripts" straight after Sentinel, with a row each for Indexing, every assistant, Index subagents, Keep for and Size, in that order', async () => {
     await render()
     expect(section()).not.toBeNull()
     expect(byId('settings-sentinel').nextElementSibling).toBe(section())
-    expect(section().firstElementChild!.textContent).toBe('Logs')
+    expect(section().firstElementChild!.textContent).toBe('Transcripts')
     const body = section().lastElementChild as HTMLElement
     expect([...body.children].map((r) => r.getAttribute('data-testid'))).toEqual([
       'settings-logs-row-logging',
@@ -136,9 +136,20 @@ describe('Settings, General: the Logs group', () => {
     ])
   })
 
-  it('Logging says one word and has no sentence; each assistant row says "Index" and its registry name beside its mark; Index subagents likewise', async () => {
+  it('the group\'s heading says on hover what it was called before 2.1.3, and its words stay Transcripts: a search for logs finds where the group went', async () => {
     await render()
-    expect(byId('settings-logs-row-logging').textContent).toBe('Logging')
+    const heading = section().firstElementChild as HTMLElement
+    expect(heading.getAttribute('title')).toBe('Logs before 2.1.3')
+    expect(heading.textContent).toBe('Transcripts')
+    // no other group of Settings carries a hover of its own: the part takes one only when a caller gives it
+    const others = [...container.querySelectorAll('.settings-card')].filter((c) => c !== section())
+    expect(others.length).toBeGreaterThan(0)
+    for (const c of others) expect((c.firstElementChild as HTMLElement).hasAttribute('title')).toBe(false)
+  })
+
+  it('Indexing says one word and has no sentence; each assistant row says "Index" and its registry name beside its mark; Index subagents likewise', async () => {
+    await render()
+    expect(byId('settings-logs-row-logging').textContent).toBe('Indexing')
     for (const id of PROVIDER_IDS) {
       const row = byId(`settings-logs-row-${id}`)
       expect(row.textContent).toBe(`Index ${PROVIDER_NAMES[id]}`)
@@ -153,6 +164,31 @@ describe('Settings, General: the Logs group', () => {
     expect(logsSettingsSource).toMatch(/PROVIDER_IDS/)
     expect(logsSettingsSource).toMatch(/PROVIDER_NAMES/)
     expect(logsSettingsSource).toMatch(/ProviderMark/)
+  })
+
+  it('a settings file of 2.1.2 and one of 2.1.3-beta.41 read the same under the new words: the group Transcripts, its switch Indexing', async () => {
+    // 2.1.2 wrote the switch and the notice; the beta wrote the assistants left out, the subagents and the age beside them.
+    store.settings = { ...BOTH, loggingEnabled: true, loggingConsentSeen: true, loggingConsentVersion: 2 }
+    await render()
+    expect(section().firstElementChild!.textContent).toBe('Transcripts')
+    expect(byId('settings-logs-row-logging').textContent).toBe('Indexing')
+    expect(switchOf('logging').getAttribute('aria-label')).toBe('Indexing')
+    expect(switchOf('logging').getAttribute('aria-checked')).toBe('true')
+    for (const id of PROVIDER_IDS) expect(switchOf(id).getAttribute('aria-checked')).toBe('true')
+    expect(switchOf('subagents').getAttribute('aria-checked')).toBe('true')
+    expect((byId('settings-logs-keep') as HTMLSelectElement).value).toBe('')
+    store.settings = { ...BOTH, loggingEnabled: true, loggingConsentSeen: true, loggingConsentVersion: 2, loggingOffProviders: [A], loggingSubagents: false, loggingKeepDays: 90 }
+    await render()
+    expect(section().firstElementChild!.textContent).toBe('Transcripts')
+    expect(switchOf('logging').getAttribute('aria-checked')).toBe('true')
+    expect(switchOf(A).getAttribute('aria-checked')).toBe('false')
+    expect(switchOf(B).getAttribute('aria-checked')).toBe('true')
+    expect(switchOf('subagents').getAttribute('aria-checked')).toBe('false')
+    expect((byId('settings-logs-keep') as HTMLSelectElement).value).toBe('90')
+    store.settings = { ...BOTH, loggingEnabled: false }
+    await render()
+    expect(switchOf('logging').getAttribute('aria-checked')).toBe('false')
+    expect(byId('settings-logs-row-subagents')).toBeNull()
   })
 
   it('Logging is a switch: on while nothing is saved; a press saves the other state', async () => {

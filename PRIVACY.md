@@ -84,7 +84,7 @@ during installation (and can change later in Settings):
   the app quits first they are lost, and the notes of an account archived in
   the meantime stay in the file
 - an index of your Claude Code and Codex session transcripts, used to power
-  the Logs view (the Logs index reads a Codex session's transcript from that
+  the Transcripts page (the transcript index reads a Codex session's transcript from that
   session's own Codex account folder)
 - a record of when sessions ran with conversation indexing off, so that what
   a session wrote then is never indexed later: start and end times, each kept
@@ -126,9 +126,9 @@ machine you added, that machine's session helper reads the same there and
 sends the app counts, sizes and folder paths, never a note's name or a file's
 text. None of it is sent anywhere else.
 
-Indexing your transcripts for the Logs page can be switched off in **Settings →
-General** (Index conversation logs), or for one saved config in its own
-settings; switching it off stops indexing at once, sessions already running
+Indexing your transcripts for the Transcripts page can be switched off in
+**Settings → General → Transcripts** (Indexing), or for one saved config in its
+own settings (Index transcripts); switching it off stops indexing at once, sessions already running
 too, and switching it on applies to sessions started after.
 The Tokenomics cost index is separate and is not affected by that switch.
 

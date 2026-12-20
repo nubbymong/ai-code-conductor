@@ -203,13 +203,13 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
           <div className="tool-card">
             <div className="tc-ic">{CHART}</div>
             <div className="tc-body">
-              <div className="tc-t">Index conversation logs</div>
+              <div className="tc-t">Index transcripts</div>
               <div className="tc-d">{logIndexTransparencyText({ claude: claudeOn, codex: codex === 'on' })}</div>
             </div>
             <button
               className={loggingOn ? 'tc-sw on' : 'tc-sw'}
               onClick={() => save({ loggingEnabled: !loggingOn })}
-              aria-label={`${loggingOn ? 'Disable' : 'Enable'} log indexing`}
+              aria-label={`${loggingOn ? 'Disable' : 'Enable'} transcript indexing`}
               type="button"
             />
           </div>
@@ -231,7 +231,7 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
             <div className="tc-ic">{GEAR}</div>
             <div className="tc-body">
               <div className="tc-t">What should we call this machine?</div>
-              <div className="tc-d">Shows in your logs and status line, handy once SSH machines join.</div>
+              <div className="tc-d">Shows in your transcripts and status line, handy once SSH machines join.</div>
             </div>
             <input
               className="gh-input"

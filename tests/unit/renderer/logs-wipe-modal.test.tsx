@@ -47,7 +47,7 @@ function render(ui: React.ReactElement) {
 }
 
 const wipeBtn = (c: HTMLElement) =>
-  Array.from(c.querySelectorAll<HTMLButtonElement>('button')).find((b) => /delete old logs|deleting/i.test(b.textContent ?? ''))
+  Array.from(c.querySelectorAll<HTMLButtonElement>('button')).find((b) => /delete old transcripts|deleting/i.test(b.textContent ?? ''))
 
 beforeEach(() => {
   vi.clearAllMocks()

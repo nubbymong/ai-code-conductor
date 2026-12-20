@@ -26,7 +26,7 @@
  * - logs-head.png, logs-conversation-more.png and logs-more.png (PR 3): the head with Resume (the one brand button,
  *   on the config the conversation last ran on, a saved config of this app) and its Export menu open; the open
  *   conversation's More (Rename, Open project folder, Open in Tokenomics, a rule, Delete); the page's More (Export
- *   all, Logging settings, a rule, Delete all). Nothing is pressed that does something: the channels of the actions answer a made-up
+ *   all, Transcripts settings, a rule, Delete all). Nothing is pressed that does something: the channels of the actions answer a made-up
  *   target, and the menus are shot open and closed again.
  *
  * - logs-resume-off.png, logs-resume-start.png and logs-rename.png (PR 3, the same test): the head of a live conversation with
@@ -523,12 +523,12 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
       await page().screenshot({ path: path.join(OUT, 'logs-conversation-more.png') })
       await page().keyboard.press('Escape')
       await expect(conversationMenu).toHaveCount(0)
-      // The page's More: Export all, Logging settings, a rule, Delete all
+      // The page's More: Export all, Transcripts settings, a rule, Delete all
       await page().locator('[data-testid="logs-more"]').click()
       const pageMenu = page().locator('[data-testid="logs-menu"]')
       await expect(pageMenu).toBeVisible()
       expect(await pageMenu.locator('[role="menuitem"], [role="separator"]').evaluateAll((els) => els.map((e) => (e.getAttribute('role') === 'separator' ? '---' : e.textContent?.trim())))).toEqual(
-        ['Export all', 'Logging settings', '---', 'Delete all'],
+        ['Export all', 'Transcripts settings', '---', 'Delete all'],
       )
       await page().mouse.move(2, 2)
       await page().waitForTimeout(500)
@@ -601,11 +601,11 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
       ipcMain.removeHandler('logs2:storage')
       ipcMain.handle('logs2:storage', () => s)
     }, STORAGE)
-    // The page's More, Logging settings: Settings opens on General with the group scrolled into view.
+    // The page's More, Transcripts settings: Settings opens on General with the group scrolled into view.
     await page().locator('aside [data-tour="nav-logs"]').click()
     await expect(page().locator('[data-testid="page-tab"][data-page="logs"][aria-current="page"]')).toBeVisible({ timeout: 15_000 })
     await page().locator('[data-testid="logs-more"]').click()
-    await page().locator('[data-testid="logs-menu"] [role="menuitem"]', { hasText: 'Logging settings' }).click()
+    await page().locator('[data-testid="logs-menu"] [role="menuitem"]', { hasText: 'Transcripts settings' }).click()
     await expect(page().locator('[data-testid="page-tab"][data-page="settings"][aria-current="page"]')).toBeVisible({ timeout: 15_000 })
     const section = page().locator('[data-testid="settings-logs"]')
     // (0.95, not 1: the runner drew it with 0.9992 of its height in view, a pixel under a sticky edge)
@@ -614,7 +614,7 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     expect(top, 'the group was scrolled to, not left where the page puts it').toBeLessThan(450)
     // After Sentinel; the words of each row; the switches on; Forever; the size as it reads it.
     await expect(page().locator('[data-testid="settings-sentinel"] + [data-testid="settings-logs"]')).toHaveCount(1)
-    await expect(section.locator('[data-testid="settings-logs-row-logging"]')).toHaveText('Logging')
+    await expect(section.locator('[data-testid="settings-logs-row-logging"]')).toHaveText('Indexing')
     // An Index row for each assistant in use: this app's one config is for the first assistant, so the others have none.
     const [first, ...others] = PROVIDER_IDS
     await expect(section.locator(`[data-testid="settings-logs-row-${first}"]`)).toHaveText(`Index ${PROVIDER_NAMES[first]}`)

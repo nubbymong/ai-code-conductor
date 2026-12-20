@@ -789,7 +789,7 @@ describe('right-click a Core tool: the core tool menu', () => {
     rightClick(mustGet('core-tool-logs'))
     expect(menus()).toHaveLength(1)
     const menu = mustGet('core-tool-menu')
-    expect(headerOf(menu)).toEqual({ title: 'Logs', sub: '' })
+    expect(headerOf(menu)).toEqual({ title: 'Transcripts', sub: '' })
     click(byTestId('menu-hide-tool'))
     expect(byTestId('menu-hide-session')?.textContent).toBe('In this session')
     expect(byTestId('menu-hide-everywhere')?.textContent).toBe('Everywhere')

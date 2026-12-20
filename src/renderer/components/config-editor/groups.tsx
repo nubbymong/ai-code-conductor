@@ -367,8 +367,8 @@ export function Groups(p: GroupsProps) {
           </MoreRow>
         )}
         {only('session-logs') && values && (
-          <MoreRow name="Index logs" uxId="session-logs" title={HINTS.logs}>
-            <Switch label="Index logs" checked={values.logging} onChange={(on) => setValue({ logging: on })} testId="logging-enabled" />
+          <MoreRow name="Index transcripts" uxId="session-logs" title={HINTS.logs}>
+            <Switch label="Index transcripts" checked={values.logging} onChange={(on) => setValue({ logging: on })} testId="logging-enabled" />
           </MoreRow>
         )}
         {only('session-auto-memory') && values && (

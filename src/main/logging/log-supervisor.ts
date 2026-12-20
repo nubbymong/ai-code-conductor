@@ -135,7 +135,7 @@ export class LogSupervisor {
       onExhausted: () => this.degradePermanently(),
       onRestartCount: (restarts) => { this.health = { ...this.health, restartCount: restarts } },
       onBudgetRestored: () => {
-        this.appendLog('info', 'budget-restored', 'logging worker stable; restart budget restored')
+        this.appendLog('info', 'budget-restored', 'transcripts worker stable; restart budget restored')
         this.pushHealth()
       },
     })
@@ -201,7 +201,7 @@ export class LogSupervisor {
       startedAt: null,
       state: this.sup.getRestarts() > 0 ? 'restarting' : 'starting',
     }
-    this.appendLog('info', 'worker-up', `logging worker forked (restart ${this.sup.getRestarts()})`)
+    this.appendLog('info', 'worker-up', `transcripts worker forked (restart ${this.sup.getRestarts()})`)
     // Tell the fresh worker to open (re-open) the DB. The worker closes dangling
     // runs + resumes tails itself, then posts `ready`; only then do we replay
     // the while-down buffer.
@@ -234,7 +234,7 @@ export class LogSupervisor {
           host: 'utility-process',
           startedAt: this.now(),   // this worker's: each ready starts the uptime over
         }
-        this.appendLog('info', 'ready', 'logging worker ready (DB open)')
+        this.appendLog('info', 'ready', 'transcripts worker ready (DB open)')
         this.flushBuffer()
         // A worker starts not following: only an on view is said again. After the
         // replay, so its catch-up pass reads the tails the replay just bound.
@@ -430,7 +430,7 @@ export class LogSupervisor {
         dropsTotal: this.health.dropsTotal + dropped,
       }
       this.appendLog('warn', 'buffer-overflow',
-        `while-down log buffer exceeded ${cap}B: dropped ${dropped} oldest message(s)`)
+        `while-down buffer exceeded ${cap}B: dropped ${dropped} oldest message(s)`)
       this.pushHealth()
     }
   }
@@ -458,16 +458,16 @@ export class LogSupervisor {
   query(kind: string, args: Record<string, unknown>, timeoutMs?: number): Promise<unknown[]> {
     // A query while the worker is unavailable rejects quickly rather than
     // hanging — the caller can retry once the pill shows listening again.
-    if (this.sup.isShuttingDown()) return Promise.reject(new Error('log supervisor is shutting down'))
+    if (this.sup.isShuttingDown()) return Promise.reject(new Error('transcripts supervisor is shutting down'))
     if (!this.isListening() || !this.worker) {
-      return Promise.reject(new Error(`logging worker not available (state=${this.health.state})`))
+      return Promise.reject(new Error(`transcripts worker not available (state=${this.health.state})`))
     }
     const id = this.nextQueryId++
     return new Promise<unknown[]>((resolve, reject) => {
       const limitMs = timeoutMs ?? this.opts.queryTimeoutMs ?? DEFAULT_QUERY_TIMEOUT_MS
       const timer = setTimeout(() => {
         if (this.pending.delete(id)) {
-          reject(new Error(`log query timed out after ${limitMs}ms (kind=${kind})`))
+          reject(new Error(`transcripts query timed out after ${limitMs}ms (kind=${kind})`))
         }
       }, limitMs)
       // unref so a pending query timer can't keep the process alive (no-op in tests).
@@ -495,13 +495,13 @@ export class LogSupervisor {
     if (forkError) {
       // The fork itself failed (a restart): shown as a crash with the reason.
       this.health = { ...this.health, pid: null, startedAt: null, state: 'crashed', lastError: { message: `fork failed: ${forkError.message}`, ts: this.now() } }
-      this.appendLog('error', 'fork-failed', `logging worker could not be forked: ${forkError.message}`)
+      this.appendLog('error', 'fork-failed', `transcripts worker could not be forked: ${forkError.message}`)
     } else {
       this.health = { ...this.health, pid: null, startedAt: null, state: 'crashed', lastError: { message: 'worker exited', ts: this.now() } }
-      this.appendLog('error', 'crashed', 'logging worker exited unexpectedly')
+      this.appendLog('error', 'crashed', 'transcripts worker exited unexpectedly')
     }
     // Reject every in-flight query so no caller hangs on a dead worker.
-    this.rejectAllPending('logging worker exited')
+    this.rejectAllPending('transcripts worker exited')
     this.pushHealth()
     // The supervisor restarts it after the backoff (the spawn re-sends
     // {type:'open'} so the worker reopens the DB), or degrades it for good.
@@ -514,7 +514,7 @@ export class LogSupervisor {
    *  the honest label "Degraded" rather than the misleading "Fallback". */
   private degradePermanently(): void {
     this.appendLog('error', 'degraded',
-      `logging worker failed to recover after ${this.sup.getRestarts()} restarts; logging degraded (runs will not be recorded)`)
+      `transcripts worker failed to recover after ${this.sup.getRestarts()} restarts; indexing degraded (runs will not be recorded)`)
     this.health = { ...this.health, host: 'utility-process', state: 'degraded', restartCount: this.sup.getRestarts(), pid: null, startedAt: null }
     // Free the dead worker; there is nothing to fall back to.
     try { this.worker?.kill() } catch { /* best-effort */ }
@@ -550,6 +550,6 @@ export class LogSupervisor {
     // best-effort graceful close, then kill.
     try { this.worker?.transport.post({ type: 'shutdown' }) } catch { /* worker gone */ }
     try { this.worker?.kill() } catch { /* already dead */ }
-    this.rejectAllPending('log supervisor is shutting down')
+    this.rejectAllPending('transcripts supervisor is shutting down')
   }
 }

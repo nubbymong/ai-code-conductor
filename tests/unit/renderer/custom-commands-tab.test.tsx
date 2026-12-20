@@ -74,7 +74,7 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
   }),
 }))
 
-// --- the General → Logs → Logging switch the Logs row points at,
+// --- the General → Transcripts → Indexing switch the Logs row points at,
 // and (#333) what prompt buttons do; a choice saves through updateSettings.
 let SETTINGS: Record<string, unknown> = { loggingEnabled: true }
 const updateSettings = vi.fn(async (updates: Record<string, unknown>) => { SETTINGS = { ...SETTINGS, ...updates } })
@@ -233,7 +233,7 @@ describe('Command bar card -- writes the shared commandBarStore', () => {
 })
 
 describe('Core tools card -- where hidden tools come back', () => {
-  it('lists one row per Core tool, each "Shown" by default; Snap and Logs carry their caveats', () => {
+  it('lists one row per Core tool, each "Shown" by default; Snap and Transcripts carry their caveats', () => {
     render()
     expect(CORE_TOOL_IDS).toEqual(['snap', 'canvas', 'logs', 'browser', 'artifacts', 'partner', 'notes'])
     for (const tool of CORE_TOOL_IDS) {
@@ -243,17 +243,17 @@ describe('Core tools card -- where hidden tools come back', () => {
       expect(byTestId(`settings-core-${tool}-show`), `${tool} show link`).toBeNull()
     }
     expect(must('settings-core-snap-status').textContent).toContain('not in terminal-only sessions')
-    expect(must('settings-core-logs-status').textContent).toContain('General → Logs → Logging')
+    expect(must('settings-core-logs-status').textContent).toContain('General → Transcripts → Indexing')
     // A plain tool carries no caveat.
     expect(must('settings-core-canvas-status').textContent).toBe('Shown')
   })
 
-  it('Logs says it is off when General → Logs → Logging is off', () => {
+  it('Transcripts says it is off when General → Transcripts → Indexing is off', () => {
     SETTINGS = { loggingEnabled: false }
     render()
     const status = must('settings-core-logs-status').textContent ?? ''
     expect(status).toMatch(/\boff\b/)
-    expect(status).toContain('General → Logs → Logging')
+    expect(status).toContain('General → Transcripts → Indexing')
     // Still a row that starts with its visibility -- the caveat is appended, not a replacement.
     expect(status.startsWith('Shown')).toBe(true)
   })
@@ -280,6 +280,17 @@ describe('Core tools card -- where hidden tools come back', () => {
     expect(useCommandBarStore.getState().state.hiddenCoreTools.bySession).toEqual({})
     expect(must('settings-core-canvas-status').textContent?.startsWith('Shown')).toBe(true)
     expect(byTestId('settings-core-canvas-show')).toBeNull()
+  })
+
+  it('a bar saved with the page button hidden comes back under its new name, Transcripts (2.1.3-beta.42), and shows it again from there', () => {
+    useCommandBarStore.setState({ state: coerceCommandBarUi({ hiddenCoreTools: { everywhere: ['logs'], bySession: { 's-2': ['logs'] } } }) })
+    render()
+    expect(must('settings-core-logs').textContent).toContain('Transcripts')
+    expect(must('settings-core-logs').textContent).not.toMatch(/\bLogs\b/)
+    expect(must('settings-core-logs-status').textContent).toContain('Hidden everywhere')
+    click(must('settings-core-logs-show'))
+    expect(useCommandBarStore.getState().state.hiddenCoreTools.everywhere).toEqual([])
+    expect(useCommandBarStore.getState().state.hiddenCoreTools.bySession).toEqual({})
   })
 
   it('one session is singular: "Hidden in 1 session (Beta)"', () => {

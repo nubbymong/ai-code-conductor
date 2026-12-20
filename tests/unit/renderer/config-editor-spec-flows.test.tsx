@@ -5,7 +5,7 @@
  * seen here before a dispatched Snap job spends forty minutes on it. The spec's
  * steps, with the test ids it uses: a new Terminal config with a command, an
  * argument carrying {secret} and a secret argument; a config made by picking a
- * machine, with Persistent and After connecting on it and Index logs not.
+ * machine, with Persistent and After connecting on it and Index transcripts not.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mountEditor, stubBridge, resetStores, buildBox, BUILD_BOX, type Mounted } from '../../helpers/config-editor'
@@ -43,7 +43,7 @@ describe('SPEC FLOW: a Terminal config on This computer with a secret argument',
 })
 
 describe('SPEC FLOW: a remote config is made by picking the machine', () => {
-  it('shows Persistent and After connecting, not Index logs, and saves the machine\'s target', async () => {
+  it('shows Persistent and After connecting, not Index transcripts, and saves the machine\'s target', async () => {
     const n = await mount({ machines: [buildBox()] })
     n.press(`machine-${BUILD_BOX.did}`)
     expect(n.ux(`machine-${BUILD_BOX.did}`)!.getAttribute('aria-checked')).toBe('true')

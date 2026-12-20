@@ -571,13 +571,17 @@ test.describe('The sidebar, beside mockup v8', () => {
 
     // 2.1.3-beta.40 (PAGE39 PR 2; the review of it, finding 14): the strip with
     // two pinned pages, the page tab and More tabs, in the built app. The main
-    // column is held to 760px, as a stand-in for a window at its 1280px minimum
-    // with the sidebar at its widest, so the session tabs do not all fit and
+    // column is held to 797px, as a stand-in for a window at its 1280px minimum
+    // with the sidebar at its widest (a little wide, see below), so the session tabs do not all fit and
     // More tabs counts the rest. (860px was the stand-in while every page tab
     // was 136px wide; with the pinned tabs as wide as their names the first CI
     // read at 860px was Insights 106px, Logs 89px, the page tab 136px, and the
-    // session tabs all fit, so More tabs was off.) Then 540px: the pinned tabs
-    // give way first. Every page is closed again for the shots after.
+    // session tabs all fit, so More tabs was off. Then Logs became Transcripts,
+    // a pinned tab 126px wide and 37px wider, the three tabs and their gaps took
+    // 374px of the 373.5px that is half this strip, and the pinned names gave
+    // way at the first stand-in, 760px: 797px leaves the session tabs the same room
+    // as before.) Then 540px: the pinned tabs give way first. Every page is closed
+    // again for the shots after.
     const main = page().locator('main').first()
     const pageTab = (v: string) => page().locator(`[data-testid="tab-pages"] [data-testid="page-tab"][data-page="${v}"]`)
     const rail = (v: string) => page().locator(`aside [data-tour="nav-${v}"]`)
@@ -589,7 +593,7 @@ test.describe('The sidebar, beside mockup v8', () => {
       await page().getByTestId('page-tab-menu-pin').click()
       await expect(pageTab(v)).toHaveAttribute('aria-label', /, pinned$/)
     }
-    await main.evaluate((el) => { (el as HTMLElement).style.maxWidth = '760px' })
+    await main.evaluate((el) => { (el as HTMLElement).style.maxWidth = '797px' })
     await pin('insights')
     await pin('logs')
     await rail('tokenomics').click()
@@ -625,7 +629,7 @@ test.describe('The sidebar, beside mockup v8', () => {
     const wide = await readPages()
     record('page-tabs', wide)
     expect(wide.pinned).toEqual([true, true, false])
-    expect(wide.names).toEqual(['Insights, pinned', 'Logs, pinned', 'Tokenomics'])
+    expect(wide.names).toEqual(['Insights, pinned', 'Transcripts, pinned', 'Tokenomics'])
     // The page tab, the one the next page replaces, is italic; a pinned tab is upright.
     expect(wide.fontStyle).toEqual(['normal', 'normal', 'italic'])
     // The page tab alone has the fixed width (136px); a pinned tab is as wide as its name, so

@@ -435,7 +435,7 @@ describe('CARRIED: Model and Effort picks (menus 15 and 42) reach the saved conf
     expect(n.onConfirm.mock.calls[0][0].claudeOptions?.effortLevel).toBe('high')
   })
 
-  it('an Index logs switch shows what is stored: on when never set or on, off when off', async () => {
+  it('an Index transcripts switch shows what is stored: on when never set or on, off when off', async () => {
     for (const [stored, on] of [[undefined, true], [true, true], [false, false]] as const) {
       const n = await mount({ initial: claude(stored === undefined ? {} : { loggingEnabled: stored }) })
       expect((n.ux('session-logs')!.querySelector('input') as HTMLInputElement).checked, String(stored)).toBe(on)
@@ -468,7 +468,7 @@ describe('CARRIED: Model and Effort picks (menus 15 and 42) reach the saved conf
     }
   })
 
-  it('a terminal-only config has no Index logs row', async () => {
+  it('a terminal-only config has no Index transcripts row', async () => {
     const n = await mount({ initial: savedConfig({ shellOnly: true, provider: undefined, workingDirectory: 'C:\\proj' }) })
     expect(n.ux('session-logs')).toBeNull()
   })

@@ -1379,7 +1379,7 @@ const TYPOGRAPHY_REGIONS: { key: TypographyRegionKey; label: string; hint: strin
   { key: 'status', label: 'Status bars', hint: 'Per-session strip and the bottom footer' },
   { key: 'sidebar', label: 'Sidebar', hint: 'Session list and the collapsed nav rail' },
   { key: 'header', label: 'Session header + tabs', hint: 'Tab strip and the header above the terminal' },
-  { key: 'panels', label: 'Panels', hint: 'Settings, Tokenomics, Memory, Insights, Agent tools, Logs, Machines' },
+  { key: 'panels', label: 'Panels', hint: 'Settings, Tokenomics, Memory, Insights, Agent tools, Transcripts, Machines' },
 ]
 
 function asPercent(scale: number): string {
@@ -1617,8 +1617,10 @@ function TitleBarStatusesField() {
 
 /* ── Shared section/field helpers ─────────────────────── */
 
-export function Section({ title, icon, mark, testId, ref, children }: {
+export function Section({ title, hover, icon, mark, testId, ref, children }: {
   title: string
+  /** A hover on the heading, for a group whose name changed (it says the old one). Nothing is drawn for it. */
+  hover?: string
   /** The card's element, for a part that scrolls to it. */
   ref?: React.Ref<HTMLDivElement>
   icon?: React.ReactNode
@@ -1633,7 +1635,7 @@ export function Section({ title, icon, mark, testId, ref, children }: {
       className="settings-card overflow-hidden"
       data-testid={testId}
     >
-      <div className="px-4 py-2.5 flex items-center gap-2 border-b settings-divider">
+      <div className="px-4 py-2.5 flex items-center gap-2 border-b settings-divider" title={hover} data-testid={hover ? 'settings-section-hover' : undefined}>
         {mark ?? (icon && (
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" className="shrink-0" style={{ color: 'var(--text-secondary)' }}>
             {icon}

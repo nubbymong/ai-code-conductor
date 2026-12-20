@@ -76,9 +76,9 @@ interface Props {
   onDelete?: () => void
 }
 
-/** What the Next start pill says on its hover: the sessions that run keep the settings they launched with (turning Index logs off still stops their indexing at once); an edit applies from now on; and the two things a restart after an edit does. */
+/** What the Next start pill says on its hover: the sessions that run keep the settings they launched with (turning Index transcripts off still stops their indexing at once); an edit applies from now on; and the two things a restart after an edit does. */
 const liveNote = (n: number): string =>
-  `${n === 1 ? 'A session launched from this config is running.' : `${n} sessions launched from this config are running.`} They keep the settings they launched with (but turning Index logs off stops indexing them at once); your edits apply to sessions started from now on. Restarting a live SSH session after changing its connection details will be refused, and a restarted shell whose command line changed will run without its secret argument.`
+  `${n === 1 ? 'A session launched from this config is running.' : `${n} sessions launched from this config are running.`} They keep the settings they launched with (but turning Index transcripts off stops indexing them at once); your edits apply to sessions started from now on. Restarting a live SSH session after changing its connection details will be refused, and a restarted shell whose command line changed will run without its secret argument.`
 
 const colourName = (k: string): string => k.charAt(0).toUpperCase() + k.slice(1).replace(/-/g, ' ')
 

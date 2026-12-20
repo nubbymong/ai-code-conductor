@@ -194,7 +194,7 @@ export type BroadcastChoiceSession = BroadcastSession & Partial<Pick<Session, 'l
  * is not added, so All answers what the chooser showed. A terminal-only tab,
  * Ask Conductor and an ended tab are never listed (`isBroadcastTarget`).
  * #819: a session on another machine is named by the machine's own name, the
- * name the user gave it, as the Memory page and the Logs button name it
+ * name the user gave it, as the Memory page and the Transcripts button name it
  * (`tabMachine`); the address only for a machine not added.
  */
 export function broadcastChoices(sessions: readonly BroadcastChoiceSession[], listed: readonly string[], machines: readonly HostMachineRef[] = []): BroadcastChoice[] {
