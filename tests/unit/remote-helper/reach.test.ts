@@ -1320,3 +1320,25 @@ describe('an asker is never left to look for itself', () => {
     expect(r.counter.aborted).toBe(0)
   })
 })
+
+describe('a link that came up is proof the machine answers', () => {
+  it('releases a machine that needed a Check: a refused sign-in, a link that comes up (a tab a restore brought back), then a drop an hour later waits', async () => {
+    const r = rig({ m: silent() })
+    const first = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', script: [{ kind: 'final', how: 'sign-in' }] })
+    const t1 = track(r.reach.wait(first))
+    await settle()
+    expect(t1.state).toBe('rejected')
+    expect(r.reach.stateOf('m')?.mode).toBe('needs-check')
+    // No press and no Check: the tab's own start linked to the machine.
+    r.reach.linked('m')
+    expect(r.reach.stateOf('m')?.mode).toBe('up')
+    await r.clock.advance(1 * HOUR)
+    const later = fakeWaiter(r.clock, { id: 'b', did: 'm', sid: 'rmB', script: [machineLost] })
+    const t2 = track(r.reach.wait(later))
+    await settle()
+    // Its own attach is made and it waits; it is not ended at once with no attach.
+    expect(later.attempts.length).toBe(1)
+    expect(t2.state).toBe('pending')
+    expect(r.logs.some((l) => /a link came up; its tries are let go of/.test(l))).toBe(true)
+  })
+})
