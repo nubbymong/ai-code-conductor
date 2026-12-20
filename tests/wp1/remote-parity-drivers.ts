@@ -6,6 +6,8 @@
 //    status (the keys of its object and each `s.name =` anywhere in it, the shared gather included), a value or not, so a field
 //    added to the local mapping with no value in the recording is still found; remote names count when the mapping gives them a
 //    value from the recording, which holds every field the assistant sends.
+//  - start: the names of the settings, permissions, variables and flags one start is given, the local side read from the source of
+//    the functions that build it and the remote side from the real launch on a fixture machine (scan B).
 // Nothing here starts a process, reads a file or opens a connection: the local mapping of Claude Code is the text of its
 // status line script, taken from the source as the template writes it and read by its syntax tree.
 import { parseSource } from '../unit/architecture/renderer-scan'
@@ -19,6 +21,7 @@ import { normaliseCodexRateLimits } from '../../src/main/providers/codex/rate-li
 import { claudeProtectiveEnv } from '../../src/main/providers/claude/spawn'
 import { SHIM_GATHER_JS, SHIM_STATUS_URL_JS } from '../../src/main/providers/claude/statusline-gather'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
+import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
 import { remoteLaunchOf } from '../../src/main/remote-helper'
 import { remoteSessionId } from '../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../src/main/remote-helper/machines'
@@ -358,11 +361,149 @@ export function claudeRemoteStartNames(launch: ReturnType<typeof claudeRemoteSta
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------
+// The second provider's start. Its local launch (buildCodexSpawn) reads this computer's tool server, the deployed hook forwarder,
+// the resume list's node and the files under the owner's folder, and takes a path of this computer's for each, so as for the first
+// provider's the names are read from the functions that build it: the variables its own code sets (`setOwned(env, NAME, ...)`, `x.NAME =`)
+// in every route it has, and the `-c key` pairs and long flags its own literals name. What its flags get from the shared builders
+// (session-flags.ts, hooks.ts: the model, the sandbox, the tool server's entries, the hooks) both launches call, so nothing there is
+// read here. The remote side is the real launch on a fixture machine.
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/** The `const NAME = '...'` strings of the top level of some files, so a variable named by a constant is read as its text. */
+function stringConstants(files: readonly string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const file of files) {
+    for (const s of programOf(file).body as any[]) {
+      const decl = s.type === 'ExportNamedDeclaration' ? s.declaration : s
+      if (decl?.type !== 'VariableDeclaration') continue
+      for (const d of decl.declarations) if (d.id?.type === 'Identifier' && d.init?.type === 'StringLiteral') out[d.id.name as string] = d.init.value as string
+    }
+  }
+  return out
+}
+
+/** The names a function sets on an environment with `setOwned(env, NAME, ...)`: NAME a string, or a constant of `constants`. */
+function setOwnedNames(fn: any, constants: Readonly<Record<string, string>>): string[] {
+  const names = new Set<string>()
+  const visit = (n: any): void => {
+    if (!n || typeof n !== 'object') return
+    if (n.type === 'CallExpression' && n.callee?.type === 'Identifier' && n.callee.name === 'setOwned') {
+      const arg = n.arguments[1]
+      if (arg?.type === 'StringLiteral') names.add(arg.value as string)
+      else if (arg?.type === 'Identifier' && arg.name in constants) names.add(constants[arg.name as string])
+      else throw new Error('setOwned names a variable this scan cannot read in ' + (fn.id?.name ?? 'a function'))
+    }
+    for (const k of Object.keys(n)) {
+      if (k === 'loc' || k === 'extra') continue
+      const v = n[k]
+      if (Array.isArray(v)) v.forEach(visit)
+      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
+    }
+  }
+  visit(fn)
+  return [...names]
+}
+
+/** The `-c key` of every `'-c', 'key=value'` pair a function writes into a list or a call (the value a string or a template). */
+function dashCKeysIn(fn: any): string[] {
+  const keys = new Set<string>()
+  const pieceOf = (n: any): string | null => (n?.type === 'StringLiteral' ? (n.value as string) : n?.type === 'TemplateLiteral' ? ((n.quasis[0]?.value.cooked ?? '') as string) : null)
+  const pairs = (list: any[]): void => {
+    for (let i = 0; i + 1 < list.length; i++) {
+      if (list[i]?.type !== 'StringLiteral' || list[i].value !== '-c') continue
+      const m = /^([A-Za-z][A-Za-z0-9_.-]*)=?/.exec(pieceOf(list[i + 1]) ?? '')
+      if (m) keys.add(m[1])
+    }
+  }
+  const visit = (n: any): void => {
+    if (!n || typeof n !== 'object') return
+    if (n.type === 'ArrayExpression') pairs(n.elements)
+    if (n.type === 'CallExpression') pairs(n.arguments)
+    for (const k of Object.keys(n)) {
+      if (k === 'loc' || k === 'extra') continue
+      const v = n[k]
+      if (Array.isArray(v)) v.forEach(visit)
+      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
+    }
+  }
+  visit(fn)
+  return [...keys]
+}
+
+/** The upper-case names a function sets on an object whose name ends in Env (`finalSpawnEnv.CCC_X = ...`). */
+function envMembersSet(fn: any): string[] {
+  const names = new Set<string>()
+  const visit = (n: any): void => {
+    if (!n || typeof n !== 'object') return
+    if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression' && !n.left.computed && n.left.object?.type === 'Identifier' && /Env$/.test(n.left.object.name as string) && /^[A-Z][A-Z0-9_]{4,}$/.test(n.left.property?.name ?? '')) names.add(n.left.property.name as string)
+    for (const k of Object.keys(n)) {
+      if (k === 'loc' || k === 'extra') continue
+      const v = n[k]
+      if (Array.isArray(v)) v.forEach(visit)
+      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
+    }
+  }
+  visit(fn)
+  return [...names]
+}
+
+/** The second provider's local start, as its source names it. */
+export function codexLocalStartNames(): StartNames {
+  const file = 'src/main/providers/codex/spawn.ts'
+  const program = programOf(file)
+  const fns = ['buildCodexSpawn', 'buildCodexSpawnCommand'].map((n) => functionNamed(program, n))
+  const constants = stringConstants([file, 'src/main/providers/codex/hooks.ts'])
+  const env = new Set<string>()
+  const flags = new Set<string>()
+  for (const fn of fns) {
+    for (const n of setOwnedNames(fn, constants)) env.add(n)
+    for (const n of upperNamesSet(fn)) env.add(n)
+    for (const k of dashCKeysIn(fn)) flags.add(`-c ${k}`)
+    for (const f of flagsInLiterals(literalsIn(fn))) flags.add(f)
+  }
+  return { settings: [], allow: [], env: [...env].sort(), flags: [...flags].sort() }
+}
+
+/** A machine as its last Check records it, with Codex found on it. */
+const FIXTURE_CODEX_MACHINE = { ...FIXTURE_MACHINE, codex: { path: '/home/dev/.local/bin/codex', version: '0.177.0' } } as unknown as RemoteMachineRecord
+
+/** The real remote launch of the second provider on the fixture machine, with the tools served and a conversation to resume. */
+export function codexRemoteStartLaunch(): ReturnType<typeof remoteLaunchOf> {
+  const options = {
+    sessionId: 'probe', provider: 'codex', model: 'gpt-5.5', effortLevel: 'high', extraArgs: '--search',
+    codexOptions: { model: 'gpt-5.5', reasoningEffort: 'high', permissionsPreset: 'unrestricted', extraArgs: '--search' },
+    ssh: { host: 'fixture.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: true, reconnect: true }, configLabel: 'a config',
+  }
+  const settings = { classicTerminalCopyPaste: true, clickableQuestions: false, disableBackgroundTasks: true, theme: 'dark' }
+  return remoteLaunchOf(codexRemoteLaunch, FIXTURE_CODEX_MACHINE, options as never, settings, () => true, remoteSessionId('probe-tab'), 120, 40, true, false,
+    { configDir: '/home/dev/.aicc/accounts/p1', conversation: '0f8fad5b-d9cb-469f-a165-70867728950e' })
+}
+
+/** The remote start of the second provider: its variables, and its arguments as `-c key` and long flags. A local `-c` key that is
+ *  the start of a longer remote one (a key the launch builds from a tool's name) is named by the local key, so the two compare. */
+export function codexRemoteStartNames(launch: ReturnType<typeof remoteLaunchOf> = codexRemoteStartLaunch(), localKeys: readonly string[] = []): StartNames {
+  const args = launch.first.args as string[]
+  const flags = new Set<string>()
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '-c' && i + 1 < args.length) {
+      const key = /^([A-Za-z][A-Za-z0-9_.-]*)=?/.exec(args[i + 1])?.[1]
+      if (key) flags.add(`-c ${localKeys.find((l) => key.startsWith(l)) ?? key}`)
+    } else if (/^--[a-z][a-z-]{2,}$/.test(args[i])) flags.add(args[i])
+  }
+  return { settings: [], allow: [], env: Object.keys(launch.spec.env as Record<string, string>).sort(), flags: [...flags].sort() }
+}
+
 export interface StartDriver {
   /** What the local start names, read from the source of the functions that build it. */
   readonly local: () => StartNames
   /** What the remote start names, from the real launch on a fixture machine. */
   readonly remote: () => StartNames
+  /** Variables both starts have though no function of the start names them (the account's own folder). */
+  readonly inherited: readonly string[]
+  /** The kinds of name compared one way only: what the local start gives that the remote one does not. What the remote start adds
+   *  there is its own shape, built by code both starts do not share (the helper's relay, its hook mode), and is not listed. */
+  readonly localOnly: ReadonlyArray<keyof StartNames>
 }
 
 /** The drivers by provider id. A registered provider with no driver is a failure of scan B, named. */
@@ -370,5 +511,13 @@ export const START_DRIVERS: Readonly<Record<string, StartDriver>> = {
   claude: {
     local: () => claudeLocalStartNames(),
     remote: () => claudeRemoteStartNames(),
+    inherited: ['CLAUDE_CONFIG_DIR'],
+    localOnly: [],
+  },
+  codex: {
+    local: () => codexLocalStartNames(),
+    remote: () => codexRemoteStartNames(undefined, codexLocalStartNames().flags.filter((f) => f.startsWith('-c ')).map((f) => f.slice(3))),
+    inherited: ['CODEX_HOME'],
+    localOnly: ['flags'],
   },
 }

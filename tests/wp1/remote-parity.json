@@ -813,10 +813,13 @@
    "what": "Ask Conductor and its app state tool",
    "state": "different",
    "natural": true,
-   "why": "Natural, by reason: It reads this app. Here: On this computer. On a machine: Not served: src/main/remote-helper/remote-tools.ts.",
+   "why": "Natural, by reason: It reads this app. Here: On this computer. On a machine: Not served: src/main/remote-helper/remote-tools.ts. Ask Conductor on the second assistant also sets its project-file limits and its git ceiling in its own start (src/main/providers/codex/spawn.ts), and a remote session is never an Ask session.",
    "scans": [
     "B:claude:allow:mcp__conductor__app_state",
     "B:claude:env:CCC_ASK_PROMPT",
+    "B:codex:env:GIT_CEILING_DIRECTORIES",
+    "B:codex:flag:-c project_doc_max_bytes",
+    "B:codex:flag:-c project_root_markers",
     "C:app_state"
    ]
   },
@@ -853,7 +856,21 @@
    "what": "The session's environment",
    "state": "different",
    "natural": true,
-   "why": "Natural, by reason: It runs there. Here: This computer's. On a machine: The machine's: src/main/remote-helper/session.ts."
+   "why": "Natural, by reason: It runs there. Here: This computer's. On a machine: The machine's: src/main/remote-helper/session.ts. Scan B finds these for the second assistant’s start (src/main/providers/codex/spawn.ts against src/main/providers/codex/remote-launch.ts), each a variable of one side’s own machinery: here the resume list’s program of this computer (CCC_CODEX_EXECUTABLE, CCC_CODEX_PICK_FILE, CCC_CODEX_PICK_DIR_ID, CCC_CODEX_OPEN_ELSEWHERE, CCC_CONFIG_DIR), the hook forwarder’s file and the session id it names the session by (CCC_CODEX_HOOK_FILE, CLAUDE_MULTI_SESSION_ID), the token of this computer’s tool server (CONDUCTOR_MCP_TOKEN) and, on Windows, the setting that has cmd.exe look programs up on PATH only (NoDefaultCurrentDirectoryInExePath); on a machine the helper’s hook mode names the session and its store (AICC_HELPER_SESSION, AICC_HELPER_STORE, AICC_HELPER_STATUS_FROM) and the tools go through its relay with no token.",
+   "scans": [
+    "B:codex:env:AICC_HELPER_SESSION",
+    "B:codex:env:AICC_HELPER_STATUS_FROM",
+    "B:codex:env:AICC_HELPER_STORE",
+    "B:codex:env:CCC_CODEX_EXECUTABLE",
+    "B:codex:env:CCC_CODEX_HOOK_FILE",
+    "B:codex:env:CCC_CODEX_OPEN_ELSEWHERE",
+    "B:codex:env:CCC_CODEX_PICK_DIR_ID",
+    "B:codex:env:CCC_CODEX_PICK_FILE",
+    "B:codex:env:CCC_CONFIG_DIR",
+    "B:codex:env:CLAUDE_MULTI_SESSION_ID",
+    "B:codex:env:CONDUCTOR_MCP_TOKEN",
+    "B:codex:env:NoDefaultCurrentDirectoryInExePath"
+   ]
   },
   {
    "id": "D85",

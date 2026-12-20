@@ -15,16 +15,20 @@
 //     are every name the WHOLE deployed script sets on the status, the shared gather included (the keys of its object and each
 //     `s.name =` anywhere), not a slice of it. A name on one side only is a difference, but for what the receiver stamps on every
 //     status (sessionId, timestamp) and the conversation's two names.
-//  B  what a start is given, for Claude Code: the remote side is the real launch (remoteLaunchOf) on a fixture machine with every
-//     option of a start set; the local side is read from the source of the functions that build the local start (its settings
-//     file's keys, the permissions it allows, the variables, the flags), because the local start writes under the owner's folder
-//     with the permissions hardened and types into a terminal, which a unit test must not do. The second provider's start is NOT
-//     scanned here; its places and its status fields are (D, A).
+//  B  what a start is given, for each registered provider (tests/wp1/remote-parity-drivers.ts, START_DRIVERS by provider id; a provider
+//     with no driver fails, so a third assistant brings its own): the remote side is the real launch (remoteLaunchOf) on a fixture
+//     machine with every option of a start set; the local side is read from the source of the functions that build the local start
+//     (its settings file's keys, the permissions it allows, the variables, the flags), because the local start writes under the
+//     owner's folder with the permissions hardened and types into a terminal, which a unit test must not do. Claude Code's compares
+//     both ways round. The second assistant's local start names few flags itself (the rest come from builders both launches call), so
+//     it compares its flags one way (what the local start's own code gives and the remote one does not), and its variables both
+//     ways; the variables and settings that the start of EVERY provider is finished with in pty-manager are read for each.
 //  C  tools: every row of the remote tool list (the Conductor server's own and the review tools') whose servedToRemote is false.
 //  D  places: remote-places.ts, the finder of every question about where a session runs, by file, function, text and number.
 // WHAT THE TEST CANNOT SEE: a difference that asks nothing and has no field of its own (a feature built for a local session only,
 // with no question about where it is: the places miss it, and only a person reading the comparison finds it); a question asked
-// through a name the finder does not know; a field put on the local status by another way than a named assignment (Object.assign,
+// through a name the finder does not know; a flag the second assistant's start gets from a builder both launches call, which neither
+// side names itself; a field put on the local status by another way than a named assignment (Object.assign,
 // a spread); what a program does once started, and what a machine answers; what is drawn; whether
 // a reason is right (it holds that one exists, is unique and is not a stub). Each of these is for the live checks and the review
 // of the pull request that adds the line.
@@ -36,8 +40,8 @@
 //      the list at all today: that is entry D14, and the mutant of its own closing is 9.)
 //   3  a setting, a permission, a variable or a flag added to the local launch only (`sesCfg.newSetting`; a fourth canvas tool in
 //      CANVAS_TOOL_PERMISSIONS; `env.CCC_NEW_VARIABLE`; ` --new-flag` on the launch line): "scan B (start) found a difference the
-//      list does not name: ..." with 'B:settings:newSetting', 'B:allow:mcp__conductor__canvas_extra', 'B:env:CCC_NEW_VARIABLE'
-//      and 'B:flag:--new-flag'.
+//      list does not name: ..." with 'B:claude:settings:newSetting', 'B:claude:allow:mcp__conductor__canvas_extra',
+//      'B:claude:env:CCC_NEW_VARIABLE' and 'B:claude:flag:--new-flag'.
 //   4  a tool's servedToRemote set false (vision_status): "scan C (tools) found a difference the list does not name: ...
 //      [ 'C:vision_status' ]".
 //   5  one more `=== 'ssh'` in a component with no line: "a new place asks whether a session is remote: make one rule serve both,
@@ -59,6 +63,10 @@
 //  13  a field set on the local status one line below where the old reading stopped (`s.foo = 1;` after the seven_day line of the deployed
 //      script): "scan A (status fields) found a difference the list does not name: ... [ 'A:claude:foo' ]". Before the script was
 //      read whole this was green, and so were the account's email, the extra usage and the model buckets the gather sets.
+//  14  a variable, a `-c` key or a long flag added to the SECOND assistant's local start only (`setOwned(env, 'CCC_NEW_VARIABLE', ...)`,
+//      `flags.push('-c', 'new.key=1')`, `flags.push('--new-flag')` in buildCodexSpawnCommand): "scan B (start) found a difference the list
+//      does not name: ..." with 'B:codex:env:CCC_NEW_VARIABLE', 'B:codex:flag:-c new.key' and 'B:codex:flag:--new-flag'. A registered
+//      provider with no start driver: "provider <id> has no start driver ... scan B cannot compare its two starts".
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -259,9 +267,9 @@ describe('scan A: the fields of a status', () => {
 })
 
 describe('scan B: what a start is given', () => {
-  /** Variables both sides have, whichever function sets them: the host account's own on a machine, the app's environment's here;
-   *  the account's own folder (CLAUDE_CONFIG_DIR) is set locally by the profile's launch environment (the harness's accountIsolation). */
-  const INHERITED = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'PATH', 'LANG', 'TERM', 'COLORTERM', 'CLAUDE_CONFIG_DIR']
+  /** Variables both sides have, whichever function sets them: the host account's own on a machine, the app's environment's here.
+   *  Each driver names its own besides (the account's own folder, which the profile's launch environment sets locally). */
+  const INHERITED = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'PATH', 'LANG', 'TERM', 'COLORTERM']
   const found = new Set<string>()
   const counts: Array<[string, StartNames, StartNames]> = []
   for (const id of PROVIDER_IDS) {
@@ -270,10 +278,11 @@ describe('scan B: what a start is given', () => {
     const local = driver.local()
     const remote = driver.remote()
     counts.push([id, local, remote])
-    for (const n of onlyOne(local.settings, remote.settings)) found.add(`B:${id}:settings:${n}`)
-    for (const n of onlyOne(local.allow, remote.allow)) found.add(`B:${id}:allow:${n}`)
-    for (const n of onlyOne(local.env, remote.env)) if (!INHERITED.includes(n)) found.add(`B:${id}:env:${n}`)
-    for (const n of onlyOne(local.flags, remote.flags)) found.add(`B:${id}:flag:${n}`)
+    const differ = (kind: keyof StartNames, a: readonly string[], b: readonly string[]): string[] => (driver.localOnly.includes(kind) ? a.filter((x) => !b.includes(x)) : onlyOne(a, b))
+    for (const n of differ('settings', local.settings, remote.settings)) found.add(`B:${id}:settings:${n}`)
+    for (const n of differ('allow', local.allow, remote.allow)) found.add(`B:${id}:allow:${n}`)
+    for (const n of differ('env', local.env, remote.env)) if (!INHERITED.includes(n) && !driver.inherited.includes(n)) found.add(`B:${id}:env:${n}`)
+    for (const n of differ('flags', local.flags, remote.flags)) found.add(`B:${id}:flag:${n}`)
   }
 
   it('every registered provider has a start driver, which a third assistant must bring with it', () => {
@@ -282,7 +291,9 @@ describe('scan B: what a start is given', () => {
 
   it('control: both launches of each provider give flags and variables, or the scan has stopped working', () => {
     for (const [id, local, remote] of counts) {
-      expect(local.flags.length, `scan B ${id}: the local launch names no flag`).toBeGreaterThanOrEqual(6)
+      // The second provider's own start names few flags itself (its model, sandbox and tool entries come from builders both launches
+      // call), so what counts is that the scan read something there and that the real remote launch gave its many.
+      expect(local.flags.length, `scan B ${id}: the local launch names no flag`).toBeGreaterThanOrEqual(1)
       expect(remote.flags.length, `scan B ${id}: the remote launch gave no flag`).toBeGreaterThanOrEqual(6)
       expect(local.env.length, `scan B ${id}: the local launch names no variable`).toBeGreaterThanOrEqual(4)
       expect(remote.env.length, `scan B ${id}: the remote launch gave no variable`).toBeGreaterThanOrEqual(4)
