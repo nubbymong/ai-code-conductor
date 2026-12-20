@@ -286,6 +286,22 @@ describe('the Usage heading\'s aside and the bar\'s rows (#517; the Usage read r
     expect(keptWindowAges(ownerSeed().profiles.usage[pid('w0rk')].buckets, NOW)).toEqual(['Sonnet as of 3 h ago'])
   })
 
+  // PARI42 PR 2: a window kept from an older reading says its own age on its
+  // line, in the open (it used to be a tooltip only); Live covers the windows
+  // the open session reported, and says nothing of the others.
+  it('a window kept from an older reading says its own age on its line; the windows the live session reported say none', () => {
+    const p = props(itemOf(ownerSeed(), 'Work'))
+    draw(p)
+    const lines = all('accounts-window')
+    const sonnet = lines.find((l) => l.querySelector('[data-testid="accounts-window-label"]')?.textContent === 'Sonnet')!
+    expect(sonnet.querySelector('[data-testid="accounts-window-old"]')?.textContent).toBe('3h old')
+    const others = lines.filter((l) => l !== sonnet)
+    expect(others.length).toBeGreaterThan(0)
+    for (const l of others) expect(l.querySelector('[data-testid="accounts-window-old"]'), l.textContent ?? '').toBeNull()
+    // The heading's tooltip no longer carries the age: the line says it.
+    expect(usageAside(p)!.title).toBe('Live from its open session')
+  })
+
   it('the credits row: a profile\'s money with its own age; a registry account\'s count', () => {
     draw(props(itemOf(ownerSeed(), 'Work')))
     expect(one('accounts-credits-row')!.textContent).toBe(`Credits${money(37.6, 'USD')} left · as of 12 min ago`)
