@@ -749,7 +749,7 @@ describe('the age on a window line: one rule for both providers', () => {
     /** The heading, "Live · 30 min ago" or "Last reading 20 h ago". */
     aside: string
     /** A Codex account (Build): its view of the readings. */
-    codex: (s: Seed) => void
+    codexAccount: (s: Seed) => void
     codexAges: Ages
     /** A Claude Code account (the named seat): its row. */
     claudeSeat: string
@@ -757,13 +757,15 @@ describe('the age on a window line: one rule for both providers', () => {
     claudeAges: Ages
   }
   const reset = on(DEC, 9, 2, 0)
-  /** Codex's readings of one limit (a 5-hour and a weekly window), or of two (the second's weekly window beside the first's two). */
-  const readOne = (at: number) => mergeRolloutRateLimits(null, {
-    limit_id: 'codex', primary: { used_percent: 33, window_minutes: 300, resets_at: Math.floor((NOW + 3 * HOUR) / 1000) }, secondary: { used_percent: 30, window_minutes: 10080, resets_at: Math.floor(reset / 1000) },
-  }, at, NOW)!
-  const readTwoLimits = (firstAt: number, secondAt: number) => mergeRolloutRateLimits(readOne(firstAt), {
-    limit_id: 'codex_other', limit_name: 'Other', secondary: { used_percent: 12, window_minutes: 10080, resets_at: Math.floor(reset / 1000) },
-  }, secondAt, NOW)!
+  /** One rollout rate_limits snapshot of a limit, as the session's token_count events carry it. */
+  const snapshot = (limitId: string, name: string | null, primary: number | null, secondary: number) => ({
+    limit_id: limitId, ...(name ? { limit_name: name } : {}),
+    ...(primary !== null ? { primary: { used_percent: primary, window_minutes: 300, resets_at: Math.floor((NOW + 3 * HOUR) / 1000) } } : {}),
+    secondary: { used_percent: secondary, window_minutes: 10080, resets_at: Math.floor(reset / 1000) },
+  })
+  /** The readings of one limit (a 5-hour and a weekly window), or of two (the second's weekly window beside the first's two). */
+  const readOne = (at: number) => mergeRolloutRateLimits(null, snapshot('codex', null, 33, 30), at, NOW)!
+  const readTwoLimits = (firstAt: number, secondAt: number) => mergeRolloutRateLimits(readOne(firstAt), snapshot('codex_other', 'Other', null, 12), secondAt, NOW)!
   const codexView = (source: 'live' | 'last-seen', reading: ReturnType<typeof readOne>) => (s: Seed) => {
     s.registry.usage[rid(1)] = { ...s.registry.usage[rid(1)]!, source, buckets: readingToBuckets(reading), readingAt: reading.readingAt ?? undefined }
   }
@@ -775,25 +777,25 @@ describe('the age on a window line: one rule for both providers', () => {
     {
       name: 'one limit read 20 hours ago: the heading says so once, no line repeats it',
       aside: 'Last reading 20 h ago',
-      codex: codexView('last-seen', readOne(NOW - 20 * HOUR)), codexAges: { Weekly: null },
+      codexAccount: codexView('last-seen', readOne(NOW - 20 * HOUR)), codexAges: { Weekly: null },
       claudeSeat: 'Research', claude: claudeRow('res3arch', NOW - 20 * HOUR), claudeAges: { Weekly: null },
     },
     {
       name: 'live, a reading 30 minutes old: no line carries an age',
       aside: 'Live · 30 min ago',
-      codex: codexView('live', readOne(NOW - 30 * MIN)), codexAges: { Weekly: null },
+      codexAccount: codexView('live', readOne(NOW - 30 * MIN)), codexAges: { Weekly: null },
       claudeSeat: 'Studio', claude: claudeRow('stud10', NOW - 30 * MIN), claudeAges: { Weekly: null, Opus: null },
     },
     {
       name: 'two limits, the first read 20 hours ago and the second just now: the heading is the newest time, "20h old" on the first and nothing on the second',
       aside: 'Last reading just now',
-      codex: codexView('last-seen', readTwoLimits(NOW - 20 * HOUR, NOW - 1_000)), codexAges: { Weekly: '20h old', 'Other Weekly': null },
+      codexAccount: codexView('last-seen', readTwoLimits(NOW - 20 * HOUR, NOW - 1_000)), codexAges: { Weekly: '20h old', 'Other Weekly': null },
       claudeSeat: 'Research', claude: claudeRow('res3arch', NOW - 1_000, [model('Opus', 41, reset), { ...weekly(3, reset), readingAt: NOW - 20 * HOUR }]), claudeAges: { Weekly: '20h old', Opus: null },
     },
     {
       name: 'two limits, the first read 20 hours ago and the second 3 hours ago: the heading is the newer, so the second\'s line says nothing',
       aside: 'Last reading 3 h ago',
-      codex: codexView('last-seen', readTwoLimits(NOW - 20 * HOUR, NOW - 3 * HOUR)), codexAges: { Weekly: '20h old', 'Other Weekly': null },
+      codexAccount: codexView('last-seen', readTwoLimits(NOW - 20 * HOUR, NOW - 3 * HOUR)), codexAges: { Weekly: '20h old', 'Other Weekly': null },
       claudeSeat: 'Research', claude: claudeRow('res3arch', NOW - 3 * HOUR, [model('Opus', 41, reset), { ...weekly(3, reset), readingAt: NOW - 20 * HOUR }]), claudeAges: { Weekly: '20h old', Opus: null },
     },
   ]
@@ -811,7 +813,7 @@ describe('the age on a window line: one rule for both providers', () => {
   for (const row of rows) {
     it(`Codex: ${row.name}`, () => {
       const s = ownerSeed()
-      row.codex(s)
+      row.codexAccount(s)
       expect(said(itemOf(s, 'Build'))).toEqual({ aside: row.aside, ages: row.codexAges })
     })
     it(`Claude Code: ${row.name}`, () => {
