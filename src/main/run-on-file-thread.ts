@@ -25,7 +25,7 @@
 // The program, its arguments and its time limit are the caller's; the worker accepts only absolute paths
 // of two Windows programs (whoami.exe, icacls.exe) and holds the sizes (file-thread-worker.cjs).
 import { isAbsolute } from 'path'
-import { defaultFileThreads, type FileThreads } from './file-thread'
+import { defaultFileThreads, textEnvironment, type FileThreads } from './file-thread'
 
 /** How long past its time limit a run is waited for before it is given up as one that did not end. */
 export const RUN_ANSWER_MARGIN_MS = 10_000
@@ -59,15 +59,6 @@ export interface ProgramRun {
 
 const DID_NOT_END: ProgramRun = { code: null, stdout: '' }
 
-/** The process's own environment, text values only. */
-function ownEnvironment(): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(process.env)) {
-    if (typeof v === 'string' && !k.includes('\0') && !v.includes('\0')) out[k] = v
-  }
-  return out
-}
-
 /**
  * One run on the file thread. Answers null AT ONCE (not a promise) when the thread did not take it:
  * nothing was started, and the caller goes on in the same turn with its own start, as it always did (a
@@ -98,7 +89,7 @@ export function startProgramOnFileThread(request: ProgramRunRequest): Promise<Pr
       args: [...request.args],
       timeoutMs: request.timeoutMs,
       capture: request.capture,
-      env: request.env ?? ownEnvironment(),
+      env: request.env ?? textEnvironment(process.env),
       notAfter: Date.now() + RUN_QUEUE_WAIT_MS,
     }, (answer) => {
       if (answer.kind === 'ran') finish({ code: answer.code, stdout: answer.text })

@@ -34,6 +34,8 @@ const h = vi.hoisted(() => {
     calls,
     rec,
     config: { authProfiles: {} } as Record<string, unknown>,
+    /** What the Local Git read does, when a test names it (null: the state of a repository on main). */
+    localGit: null as null | (() => Promise<unknown>),
   }
 })
 
@@ -105,7 +107,7 @@ vi.mock('../../../src/main/github/session/repo-detector', () => ({
   defaultGitRun: h.rec('defaultGitRun', () => async () => 'main'),
 }))
 vi.mock('../../../src/main/github/session/local-git-reader', () => ({
-  readLocalGitState: h.rec('readLocalGitState', async () => ({ branch: 'main' })),
+  readLocalGitState: h.rec('readLocalGitState', async () => (h.localGit ? h.localGit() : { branch: 'main' })),
 }))
 vi.mock('../../../src/main/github/security/slug-validator', () => ({
   validateSlug: h.rec('validateSlug', () => true),
@@ -164,6 +166,7 @@ vi.mock('../../../src/main/github/copilot-usage', () => ({
 
 const { registerGitHubHandlers } = await import('../../../src/main/ipc/github-handlers')
 const { IPC } = await import('../../../src/shared/ipc-channels')
+const { GitNotAnswered } = await import('../../../src/main/github/session/git-not-answered')
 
 /** The `{ ok }` channels' refusal, in this file's error vocabulary. */
 const NOT_APP = { ok: false, error: 'not-app-window' }
@@ -304,5 +307,42 @@ describe('every github channel answers only the app window', () => {
     expect(h.logs.length).toBe(1)
     expect(h.logs[0]).toMatch(/^WARN \[github\] .*refused: not the app window$/)
     for (const part of requestStrings(ROWS[channel].args)) expect(h.logs[0]).not.toContain(part)
+  })
+})
+
+describe('the Local Git read: what the section is told when git said nothing (GITS42)', () => {
+  const asApp = (): Promise<unknown> => Promise.resolve(h.handlers.get(IPC.GITHUB_LOCALGIT_GET)!(APP, 'C:/fake/repo-folder'))
+
+  it('a state is { ok: true, state }, as before', async () => {
+    h.localGit = null
+    expect(await asApp()).toEqual({ ok: true, state: { branch: 'main' } })
+  })
+
+  it('git that did not answer (the file thread refused, failed or gave up) is { ok: false, state: null }: the section keeps the state it had, it is not blanked', async () => {
+    h.localGit = () => Promise.reject(new GitNotAnswered('EGIVENUP'))
+    try {
+      expect(await asApp()).toEqual({ ok: false, state: null })
+    } finally { h.localGit = null }
+  })
+
+  it('a poll that comes while a look at the same folder is out joins it: one look is made, and both polls are answered with its state', async () => {
+    let release: (v: unknown) => void = () => {}
+    h.localGit = () => new Promise((resolve) => { release = resolve })
+    const before = h.calls.filter((c) => c === 'readLocalGitState').length
+    try {
+      const first = asApp()
+      const second = asApp() // the next poll, with the first look still out
+      release({ branch: 'main' })
+      expect(await first).toEqual({ ok: true, state: { branch: 'main' } })
+      expect(await second).toEqual({ ok: true, state: { branch: 'main' } })
+      expect(h.calls.filter((c) => c === 'readLocalGitState').length - before).toBe(1)
+    } finally { h.localGit = null }
+  })
+
+  it('any other failure is not swallowed here: it is the handler\'s own failure, as before', async () => {
+    h.localGit = () => Promise.reject(new Error('something else'))
+    try {
+      await expect(asApp()).rejects.toThrow('something else')
+    } finally { h.localGit = null }
   })
 })

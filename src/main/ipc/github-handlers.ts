@@ -24,7 +24,8 @@ import { verifyToken, probeRepoAccess } from '../github/auth/pat-verifier'
 import { scopesToCapabilities } from '../github/auth/capability-mapper'
 import { detectRepoFromCwd, defaultGitRun } from '../github/session/repo-detector'
 import { branchOf } from '../github/session/branch-from-head'
-import { readLocalGitState } from '../github/session/local-git-reader'
+import { lookAtLocalGit } from '../github/session/local-git-look'
+import { isGitNotAnswered } from '../github/session/git-not-answered'
 import { validateSlug } from '../github/security/slug-validator'
 import { CacheStore } from '../github/cache/cache-store'
 import { EtagCache } from '../github/client/etag-cache'
@@ -956,8 +957,15 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
 
   ipcMain.handle(IPC.GITHUB_LOCALGIT_GET, async (e, cwd: string) => {
     if (!trusted(e)) return refused('local git read', { ok: false, state: null })
-    const state = await readLocalGitState(cwd, defaultGitRun())
-    return { ok: true, state }
+    try {
+      const state = await lookAtLocalGit(cwd, defaultGitRun())
+      return { ok: true, state }
+    } catch (err) {
+      // git said nothing: its thread did not answer in time. That is not "no repository": the section
+      // keeps the state it had (the renderer reads ok: false as no news), and asks again at its next poll.
+      if (isGitNotAnswered(err)) return { ok: false, state: null }
+      throw err
+    }
   })
 
   ipcMain.handle(IPC.GITHUB_DATA_GET, async (e, slug: string) => {

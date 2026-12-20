@@ -18,6 +18,10 @@
       "reason": "Names icacls only in the messages and comments of a check that READS source files (it walks src/main with readdirSync and reads each .ts file's text) and counts the places that name hardenCredentialDir and hardenDirAclWindows. It runs no program, reads or changes no access list, makes no link and writes nothing."
     },
     {
+      "path": "tests/unit/architecture/git-off-main-thread.test.ts",
+      "reason": "Reads and parses source files only (it walks src/main with readdirSync and reads each .ts file's text): the process calls the rules see are text inside its mutant strings, handed to a parser and never run. No process starts."
+    },
+    {
       "path": "tests/unit/claude-account-rotation-hardening.test.ts",
       "reason": "Names icacls only as the program its fake node:child_process answers from an in-memory list of folders (whoami is a fake answer too, and every other program start throws); its folders are plain temp folders of its own under a temp resources root, and nothing is linked. No process starts, no access list on this machine is read or changed and no link is made. The real-list twin is tests/unit/main/claude-account-rotation-r2.test.ts (VM and CI only)."
     },

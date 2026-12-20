@@ -68,6 +68,27 @@
 //         order, a run can wait behind a slow one past what its caller allows, and one
 //         that reaches the front after `notAfter` is answered { error, ELATE } and
 //         starts nothing (its caller has given it up).
+//   git   git started from this thread (2.1.3-beta.42, lane GITS42, #826), so the start is not made on the
+//         main thread: the process is MADE on the thread that calls spawn, and one start of git.exe held the
+//         window 14.1 s and 22.5 s on beta.41. `file` is git's working folder (its drive chooses the thread:
+//         git has a thread of its own per drive, apart from the reads and from `run`). By absolute path, and
+//         only git (git.exe on Windows, git elsewhere; a name only, a relative path, and the programs the `run`
+//         job starts are refused). The program, the arguments (at most 64 plain strings of 4096 characters), the
+//         time limit (one second to two minutes, counted from the START), the latest start and the environment
+//         are held to the same checks as the `run` job's (startJobIsWellFormed: one function for both);
+//         stdout and stderr are each bounded (1 KiB to 16 MiB) and a
+//         git that writes past the bound is killed and answered ENOBUFS, never cut; the program gets the
+//         environment the job carries and none of this thread's own, and on Windows the setting that keeps
+//         the working folder out of the program lookup (NoDefaultCurrentDirectoryInExePath=1) whatever the job
+//         carried. Run with spawnSync, no shell, no window, stdin closed. The job carries `notAfter` (the
+//         latest time it may START: a git that reaches the front after it is answered { error, ELATE } and
+//         starts nothing) and `endBy` (null, or the latest time it may still be running: the limit is cut to
+//         what is left, and a run with less than GIT_MIN_LEFT_MS left is answered ELATE). Answers
+//         { kind: 'git', code, bytes, text, error }: `code` is the exit code of a git that ended on its own
+//         (null for one that did not), `bytes` its stdout whole, `text` its stderr decoded once, and `error`
+//         null for a git that ended on its own, else the errno name of a start that failed (ENOENT: git or the
+//         working folder is not there), ETIMEDOUT, ENOBUFS, ESIGNAL or EKILLED. The exit code and the error
+//         text come TOGETHER, as the callers show or judge both.
 // An error (the file is missing, the drive reports one) is answered
 // { kind: 'error', name } with the errno name, and nothing else.
 //
@@ -261,44 +282,63 @@ function save(fs, path, job) {
 }
 
 
+/** What every job that starts a program (`run`, `git`) is held to. */
+const START_MAX_ARGS = 64
+const START_MAX_ARG_CHARS = 4096
+const START_MAX_ENV_ENTRIES = 512
+const START_MIN_TIMEOUT_MS = 1000
+const START_MAX_TIMEOUT_MS = 120000
+
+const EINVAL = () => ({ kind: 'error', name: 'EINVAL' })
+
+/**
+ * The checks of a job that starts a program, made once for both (`run` and `git`; before a job starts anything):
+ * the program is a path of a length, with no NUL, absolute; the arguments are a short list of short text with no NUL;
+ * the time limit is one second to two minutes; `notAfter` is a time; the environment is an object of text with no
+ * NUL, of a few entries. true when all hold. What differs is each job's own (its allow-list, its output, `endBy`).
+ */
+function startJobIsWellFormed(path, job) {
+  const program = job.program
+  if (typeof program !== 'string' || program.length === 0 || program.length > 4096 || program.includes('\0') || !path.isAbsolute(program)) return false
+  const args = job.args
+  if (!Array.isArray(args) || args.length > START_MAX_ARGS) return false
+  for (const a of args) {
+    if (typeof a !== 'string' || a.length > START_MAX_ARG_CHARS || a.includes('\0')) return false
+  }
+  const timeoutMs = job.timeoutMs
+  if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs < START_MIN_TIMEOUT_MS || timeoutMs > START_MAX_TIMEOUT_MS) return false
+  const notAfter = job.notAfter
+  if (typeof notAfter !== 'number' || !Number.isFinite(notAfter) || notAfter <= 0) return false
+  const env = job.env
+  if (!env || typeof env !== 'object' || Array.isArray(env)) return false
+  const keys = Object.keys(env)
+  if (keys.length > START_MAX_ENV_ENTRIES) return false
+  for (const k of keys) {
+    if (typeof env[k] !== 'string' || k.includes('\0') || env[k].includes('\0')) return false
+  }
+  return true
+}
+
 const RUN_PROGRAMS = new Set(['icacls.exe', 'whoami.exe'])
-const RUN_MAX_ARGS = 64
-const RUN_MAX_ARG_BYTES = 4096
-const RUN_MAX_ENV_ENTRIES = 512
 const RUN_MAX_OUTPUT_BYTES = 1024 * 1024
 
 /** One of Windows' own programs, started here and waited for (see the head of this file). */
 function run(path, job) {
+  if (!startJobIsWellFormed(path, job)) return EINVAL()
   const program = job.program
-  if (typeof program !== 'string' || program.length === 0 || program.length > 4096 || program.includes('\0') || !path.isAbsolute(program)) return { kind: 'error', name: 'EINVAL' }
-  if (!RUN_PROGRAMS.has(path.basename(program).toLowerCase())) return { kind: 'error', name: 'EINVAL' }
   const args = job.args
-  if (!Array.isArray(args) || args.length > RUN_MAX_ARGS) return { kind: 'error', name: 'EINVAL' }
-  for (const a of args) {
-    if (typeof a !== 'string' || a.length > RUN_MAX_ARG_BYTES || a.includes('\0')) return { kind: 'error', name: 'EINVAL' }
-  }
-  const timeoutMs = job.timeoutMs
-  if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs < 1000 || timeoutMs > 120000) return { kind: 'error', name: 'EINVAL' }
+  if (!RUN_PROGRAMS.has(path.basename(program).toLowerCase())) return EINVAL()
   const capture = job.capture === undefined ? null : job.capture
-  if (capture !== null && capture !== 'utf8' && capture !== 'latin1') return { kind: 'error', name: 'EINVAL' }
-  const notAfter = job.notAfter
-  if (typeof notAfter !== 'number' || !Number.isFinite(notAfter) || notAfter <= 0) return { kind: 'error', name: 'EINVAL' }
-  const env = job.env
-  if (!env || typeof env !== 'object' || Array.isArray(env)) return { kind: 'error', name: 'EINVAL' }
-  const keys = Object.keys(env)
-  if (keys.length > RUN_MAX_ENV_ENTRIES) return { kind: 'error', name: 'EINVAL' }
-  for (const k of keys) {
-    if (typeof env[k] !== 'string' || k.includes('\0') || env[k].includes('\0')) return { kind: 'error', name: 'EINVAL' }
-  }
+  if (capture !== null && capture !== 'utf8' && capture !== 'latin1') return EINVAL()
   // The caller counts its wait from the send, and the runs ahead of this one may have taken longer than it
   // allowed: a run whose time has passed is not started (its caller has answered for it already).
-  if (Date.now() > notAfter) return { kind: 'error', name: 'ELATE' }
+  if (Date.now() > job.notAfter) return { kind: 'error', name: 'ELATE' }
   let result
   try {
     result = require('node:child_process').spawnSync(program, args, {
-      env,
+      env: job.env,
       windowsHide: true,
-      timeout: timeoutMs,
+      timeout: job.timeoutMs,
       stdio: ['ignore', capture === null ? 'ignore' : 'pipe', 'ignore'],
       maxBuffer: RUN_MAX_OUTPUT_BYTES,
       encoding: capture === null ? undefined : capture,
@@ -312,8 +352,72 @@ function run(path, job) {
   return { kind: 'ran', code: result.status, text: capture !== null && typeof result.stdout === 'string' ? result.stdout : '' }
 }
 
-/** Run one job with `fs` and `path`; the answer to post (without its id). Never throws. */
-function runJob(job, fs, path) {
+const GIT_MIN_OUTPUT_BYTES = 1024
+const GIT_MAX_OUTPUT_BYTES = 16 * 1024 * 1024
+/** A git with less time left than this before its end time is not started. */
+const GIT_MIN_LEFT_MS = 100
+/** A path to git on Windows: a drive and a folder, or a share (no rooted path with no drive, no device path). */
+const WINDOWS_FULL_PATH = /^(?:[A-Za-z]:[\\/]|\\\\[^\\?.])/
+
+const NO_BYTES = () => Buffer.alloc(0)
+
+/** git started here and waited for (see the head of this file). `cp` is the test's stand-in for child_process. */
+function git(path, job, cp) {
+  if (!startJobIsWellFormed(path, job)) return EINVAL()
+  const program = job.program
+  const win = process.platform === 'win32'
+  if (win && !WINDOWS_FULL_PATH.test(program)) return EINVAL()
+  const base = path.basename(program)
+  if (win ? base.toLowerCase() !== 'git.exe' : base !== 'git') return EINVAL()
+  const maxBytes = job.maxBytes
+  if (typeof maxBytes !== 'number' || !Number.isInteger(maxBytes) || maxBytes < GIT_MIN_OUTPUT_BYTES || maxBytes > GIT_MAX_OUTPUT_BYTES) return EINVAL()
+  const endBy = job.endBy === undefined ? null : job.endBy
+  if (endBy !== null && (typeof endBy !== 'number' || !Number.isFinite(endBy) || endBy <= 0)) return EINVAL()
+  const now = Date.now()
+  // The caller counts its wait from the send, and the gits ahead of this one may have taken longer than it allowed.
+  if (now > job.notAfter) return { kind: 'error', name: 'ELATE' }
+  let timeout = job.timeoutMs
+  if (endBy !== null) {
+    const left = endBy - now
+    if (left < GIT_MIN_LEFT_MS) return { kind: 'error', name: 'ELATE' }
+    timeout = Math.min(timeout, left)
+  }
+  // The environment is the job's, a copy; on Windows git (which starts the programs it names by name) never looks
+  // for them in the working folder, whatever the caller built (every spelling of the name is replaced).
+  const env = {}
+  for (const k of Object.keys(job.env)) {
+    if (win && k.toUpperCase() === 'NODEFAULTCURRENTDIRECTORYINEXEPATH') continue
+    env[k] = job.env[k]
+  }
+  if (win) env.NoDefaultCurrentDirectoryInExePath = '1'
+  const failed = (error, stderr) => ({ kind: 'git', code: null, bytes: NO_BYTES(), text: stderr || '', error })
+  let result
+  try {
+    const childProcess = cp || require('node:child_process')
+    result = childProcess.spawnSync(program, job.args, {
+      cwd: job.file,
+      env,
+      windowsHide: true,
+      timeout,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: maxBytes,
+      encoding: 'buffer',
+    })
+  } catch (err) {
+    return failed(nameOf(err))
+  }
+  if (!result) return failed('EKILLED')
+  const stderr = Buffer.isBuffer(result.stderr) ? result.stderr.toString('utf8') : ''
+  // `error` is set for a start that failed (ENOENT: git or the working folder), a kill on the limit (ETIMEDOUT) and
+  // output past the bound (ENOBUFS): none of those is an exit code, and what a git wrote past its bound is not sent.
+  if (result.error) return failed(nameOf(result.error), stderr)
+  if ((result.signal ?? null) !== null) return failed('ESIGNAL', stderr)
+  if (typeof result.status !== 'number') return failed('EKILLED', stderr)
+  return { kind: 'git', code: result.status, bytes: Buffer.isBuffer(result.stdout) ? result.stdout : NO_BYTES(), text: stderr, error: null }
+}
+
+/** Run one job with `fs` and `path`; the answer to post (without its id). Never throws. `cp` is for a test. */
+function runJob(job, fs, path, cp) {
   try {
     if (!job || typeof job !== 'object') return { kind: 'error', name: 'EINVAL' }
     if (typeof job.file !== 'string' || job.file.length === 0 || job.file.length > 4096 || job.file.includes('\0') || !path.isAbsolute(job.file)) {
@@ -325,6 +429,7 @@ function runJob(job, fs, path) {
       case 'read': return read(fs, job)
       case 'save': return save(fs, path, job)
       case 'run': return run(path, job)
+      case 'git': return git(path, job, cp)
       default: return { kind: 'error', name: 'EINVAL' }
     }
   } catch (err) {

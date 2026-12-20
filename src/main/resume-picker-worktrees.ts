@@ -2,12 +2,19 @@
 // (scripts/resume-picker.js), for the project-settings gate of a managed
 // launch that runs the picker: pty-manager.ts gates each folder in the list
 // before the launch starts (managedPickerLaunch, gatePickerSiblingDirs).
-import { execFile } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { parseWorktreePaths } from './spawn-claude-command'
 import { findOnWindowsPathAsync } from './windows-programs'
+import { textEnvironment, type FileThreads } from './file-thread'
+import { runGitOnFileThread } from './git-on-file-thread'
+
+/** The picker's own limit on its worktree list: for the WHOLE wait, queue behind other gits included, because a
+ *  session's launch waits for it. */
+export const PICKER_LIST_WAIT_MS = 5000
+/** The most its output may be (the picker's own maxBuffer). */
+const PICKER_LIST_MAX_BYTES = 1 << 20
 
 /**
  * The directories the resume PICKER may relaunch the CLI in: every worktree of
@@ -42,20 +49,37 @@ import { findOnWindowsPathAsync } from './windows-programs'
  * NoDefaultCurrentDirectoryInExePath=1 in one spelling, so nothing git starts
  * by name comes from the project folder. The project folder is git's working
  * folder only.
+ *
+ * git is started on the FILE THREAD (git-on-file-thread.ts, 2.1.3-beta.42, #826), never here:
+ * one start of git.exe held the window 14.1 s and 22.5 s on beta.41, and this runs before a
+ * session's launch, which waits for it. The 5 s are for the whole wait, the queue behind other
+ * gits on that drive included (a git that is held holds the list, never the window). A thread
+ * that refuses, fails or does not answer is no list, exactly as a git that fails is, and git is
+ * not started here instead. `threads` is for the test.
  */
-export function pickerCandidateDirs(cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+export function pickerCandidateDirs(cwd: string, env: NodeJS.ProcessEnv = process.env, threads?: () => FileThreads): Promise<string[]> {
   const platform = os.platform()
-  return pickerGitLookup(env, platform).then((git) => new Promise<string[]>((resolve) => {
-    if (!git) { resolve([]); return }
+  return pickerGitLookup(env, platform).then(async (git) => {
+    if (!git) return []
     try {
-      execFile(git, [...PICKER_GIT_WORKTREE_ARGS], { cwd, env: pickerGitEnv(env, platform), timeout: 5000, windowsHide: true, maxBuffer: 1 << 20, encoding: 'utf8' }, (err, stdout) => {
-        if (err || !stdout) { resolve([]); return }
-        resolve(parseWorktreePaths(String(stdout)).map((p) => path.resolve(p)))
+      const run = await runGitOnFileThread({
+        program: git,
+        args: [...PICKER_GIT_WORKTREE_ARGS],
+        cwd,
+        timeoutMs: PICKER_LIST_WAIT_MS,
+        maxBytes: PICKER_LIST_MAX_BYTES,
+        within: PICKER_LIST_WAIT_MS,
+        env: textEnvironment(pickerGitEnv(env, platform)),
+        ...(threads ? { threads } : {}),
       })
+      // An exit that is not 0, no output, and a run that did not end on its own (a thread that did not
+      // answer, a git that hit its limit or its bound) are no list.
+      if (run.error !== null || run.code !== 0 || run.stdout.length === 0) return []
+      return parseWorktreePaths(run.stdout.toString('utf8')).map((p) => path.resolve(p))
     } catch {
-      resolve([])
+      return []
     }
-  }), () => [])
+  }, () => [])
 }
 
 /** git's arguments for the picker's worktree list: the picker's own
