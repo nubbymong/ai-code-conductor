@@ -1,0 +1,343 @@
+// The closed list of what a session on another machine shows and does differently from a local one, held both ways round
+// (2.1.3-beta.42, lane PARI42, PR 3; ADR-067). The list is tests/wp1/remote-parity.json: `entries` (every difference, one
+// state each: same, different or missing, with its reason or its issue) and `places` (every line of the app that asks whether a
+// session is remote, with the reason it asks). This test reads the code and fails when:
+//  - the list is malformed (an id twice, a state outside the three, a reason missing or copied, an issue or a closer missing,
+//    a kind that says same over a difference, or one that says different over nothing but sames);
+//  - a scan finds a difference the list does not name (a new field, setting, variable, flag, tool or question), or the list
+//    names one no scan finds any more (the difference is gone and its entry stays);
+//  - the harness contract still names a gap at the helper-there place that no entry carries, or an entry carries one the contract
+//    has closed.
+// THE FOUR SCANS (each compared with the list both ways; each has a control that must find something, so a scan that stopped
+// working fails instead of passing on nothing):
+//  A  status fields: for each registered provider, one recorded status through the local mapping and through the remote one
+//     (the keep list, then the mapping), by the field names (tests/wp1/remote-parity-drivers.ts). A name on one side only is a
+//     difference, but for what the receiver stamps on every status (sessionId, timestamp) and the conversation's two names.
+//  B  what a start is given, for Claude Code: the remote side is the real launch (remoteLaunchOf) on a fixture machine with every
+//     option of a start set; the local side is read from the source of the functions that build the local start (its settings
+//     file's keys, the permissions it allows, the variables, the flags), because the local start writes under the owner's folder
+//     with the permissions hardened and types into a terminal, which a unit test must not do. The second provider's start is NOT
+//     scanned here; its places and its status fields are (D, A).
+//  C  tools: every row of the remote tool list (the Conductor server's own and the review tools') whose servedToRemote is false.
+//  D  places: remote-places.ts, the finder of every question about where a session runs, by file, function, text and number.
+// WHAT THE TEST CANNOT SEE: a difference that asks nothing and has no field of its own (a feature built for a local session only,
+// with no question about where it is: the places miss it, and only a person reading the comparison finds it); a question asked
+// through a name the finder does not know; what a program does once started, and what a machine answers; what is drawn; whether
+// a reason is right (it holds that one exists, is unique and is not a stub). Each of these is for the live checks and the review
+// of the pull request that adds the line.
+// MUTANTS (each applied, seen red with the message given, taken back):
+//  1  a field added to the local status mapping only (a `foo: data.brand_new` in the deployed script): "scan A found a difference
+//     the list does not name: A:claude:foo".
+//  2  a field taken out of the remote keep list (context_window.used_percentage out of CLAUDE_STATUS_KEEP): "scan A found ...
+//     A:claude:contextUsedPercent" (before PR 6; effort.level is not in the list at all, which is entry D14).
+//  3  a setting, a permission, a variable or a flag added to the local launch only (`sesCfg.newSetting`, a fourth canvas tool in
+//     CANVAS_TOOL_PERMISSIONS, `env.CCC_NEW_VARIABLE`, a `--new-flag` in the launch line): "scan B found ... B:settings:newSetting",
+//     "B:allow:...", "B:env:CCC_NEW_VARIABLE", "B:flag:--new-flag".
+//  4  a tool's servedToRemote set false (vision_status): "scan C found ... C:vision_status".
+//  5  one more `=== 'ssh'` in a component that has no line: "a new place asks whether a session is remote: make one rule serve
+//     both, or add it here with its reason" with its file, function and text.
+//  6  a second question in an already listed function (the same text twice, or another text): the same message, with its number.
+//  7  the old condition of the canvas stamp, `if (!options?.ssh)`, put in a function that has no line: the same message.
+//  8  an entry removed (D14): "a place names an entry that is not on the list" and "scan A found ... A:claude:effortLevel".
+//  9  an entry left after its difference is gone (effort.level kept in the status mapping): "the list names a difference no scan
+//     finds any more: A:claude:effortLevel".
+// 10  a harness gap closed with its entry left (the gap taken out of a package's claim): "an entry names a harness gap the contract
+//     has closed" naming it.
+// 11  a scan that finds nothing (the status mapping's segment emptied): the control fails: "scan A ... found no field".
+import { describe, it, expect } from 'vitest'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import list from '../../wp1/remote-parity.json'
+import { ROOT, parseSource } from './renderer-scan'
+import { scanPlaces, type Place } from './remote-places'
+import { PROVIDER_IDS } from '../../../src/shared/providers'
+import { HARNESS_SEAM_GAP } from '../../../src/shared/providers/harness'
+import { claimCells } from '../../../src/main/providers/core/harness'
+import { composeProviders } from '../../../src/main/providers/compose'
+import { listProviderPackages, _resetProviderRegistryForTest } from '../../../src/main/providers/core'
+import { STATUS_DRIVERS, KEEP_LISTS, CLAUDE_RECORDED_STATUS, cutToKeep, claudeLocalStartNames, claudeRemoteStartNames } from '../../wp1/remote-parity-drivers'
+
+type State = 'same' | 'different' | 'missing'
+interface Entry {
+  id: string
+  what: string
+  state: State
+  why: string
+  issues?: number[]
+  closes?: string
+  natural?: boolean
+  covers?: string[]
+  scans?: string[]
+  gaps?: string[]
+}
+interface PlaceLine { file: string; in: string; asks: string; nth?: number; entry: string; why: string }
+const entries = (list as unknown as { entries: Entry[] }).entries
+const lines = (list as unknown as { places: PlaceLine[] }).places
+const byId = new Map(entries.map((e) => [e.id, e]))
+
+const STATES: readonly State[] = ['same', 'different', 'missing']
+const CLOSERS = /^(PARI42 PR [1-9]|REACH41 PR 3|later)$/
+/** The twelve kinds of difference the issue names, in its order. */
+const KINDS = ['Status fields', 'Limits', 'Account', 'Model and effort', 'Hooks and attention', 'Tools', 'Pictures', 'Links', 'Restart', 'Switch account', 'Transcripts', 'Usage']
+
+describe('the list is well formed', () => {
+  it('every id once, in the three families, and every difference of the comparison (D1 to D85) once', () => {
+    const ids = entries.map((e) => e.id)
+    expect(new Set(ids).size, 'an id is on the list twice').toBe(ids.length)
+    for (const id of ids) expect(id, `${id} is not D, S, K or N and a number`).toMatch(/^(D|S|K|N)[1-9]\d*$/)
+    for (let n = 1; n <= 85; n++) expect(byId.has(`D${n}`), `D${n} is not on the list`).toBe(true)
+    for (let n = 1; n <= 14; n++) expect(byId.has(`S${n}`), `S${n} (a same of the comparison) is not on the list`).toBe(true)
+    expect(entries.filter((e) => e.id.startsWith('D')).length).toBe(85)
+    expect(entries.filter((e) => e.id.startsWith('S')).length).toBe(14)
+  })
+
+  it('each entry has one state, a reason, and for a difference its issue and closer (or its natural reason)', () => {
+    for (const e of entries) {
+      expect(STATES, `${e.id}: ${e.state} is not a state`).toContain(e.state)
+      expect(typeof e.what === 'string' && e.what.length >= 8, `${e.id}: what is missing`).toBe(true)
+      expect(typeof e.why === 'string' && e.why.length >= 40, `${e.id}: its reason is missing or a stub`).toBe(true)
+      if (e.state === 'same') {
+        expect(e.issues, `${e.id} is the same and names an issue`).toBeUndefined()
+        expect(e.closes, `${e.id} is the same and names a closer`).toBeUndefined()
+        expect(e.natural, `${e.id} is the same and natural`).toBeUndefined()
+      } else if (e.natural === true) {
+        expect(e.state, `${e.id}: a natural difference is a different one`).toBe('different')
+        expect(e.closes, `${e.id}: a natural difference has no closer`).toBeUndefined()
+      } else if (e.covers === undefined) {
+        expect(Array.isArray(e.issues) && e.issues.length > 0 && e.issues.every((n) => Number.isInteger(n) && n > 0), `${e.id}: ${e.state} with no issue`).toBe(true)
+        expect(e.closes ?? '', `${e.id}: its closer is not a pull request of the lane, or later`).toMatch(CLOSERS)
+      }
+    }
+  })
+
+  it('a kind is the same only when everything under it is, and covers only what is on the list', () => {
+    for (const e of entries.filter((x) => x.covers !== undefined)) {
+      expect(e.id.startsWith('K'), `${e.id} covers and is not a kind`).toBe(true)
+      expect(e.covers!.length, `${e.id} covers nothing`).toBeGreaterThan(0)
+      for (const c of e.covers!) expect(byId.has(c), `${e.id} covers ${c}, which is not on the list`).toBe(true)
+      const allSame = e.covers!.every((c) => byId.get(c)!.state === 'same')
+      expect(e.state === 'same', `${e.id} is ${e.state} over ${e.covers!.map((c) => `${c} ${byId.get(c)!.state}`).join(', ')}`).toBe(allSame)
+    }
+  })
+
+  it('the twelve kinds of the issue are there, and every difference of the comparison is under a kind', () => {
+    const kinds = entries.filter((e) => /^K\d+$/.test(e.id))
+    for (const [i, name] of KINDS.entries()) expect(kinds.find((k) => k.id === `K${i + 1}`)?.what.startsWith(`${name}:`), `K${i + 1} is not ${name}`).toBe(true)
+    const covered = new Set(kinds.flatMap((k) => k.covers!))
+    for (const e of entries.filter((x) => /^[DN]\d+$/.test(x.id))) expect(covered.has(e.id), `${e.id} is under no kind`).toBe(true)
+  })
+
+  it('a scan name or a gap sits on a difference, not on a kind or a same', () => {
+    for (const e of entries) {
+      if (e.scans === undefined && e.gaps === undefined) continue
+      expect(/^[DN]\d+$/.test(e.id), `${e.id} carries a scan name or a gap`).toBe(true)
+    }
+    const all = entries.flatMap((e) => e.scans ?? [])
+    expect(new Set(all).size, 'two entries name one scan finding').toBe(all.length)
+    const gaps = entries.flatMap((e) => e.gaps ?? [])
+    expect(new Set(gaps).size, 'two entries name one harness gap').toBe(gaps.length)
+  })
+
+  it('each place names an entry that is on the list, and has its own reason', () => {
+    const seen = new Set<string>()
+    const reasons = new Set<string>()
+    const entryReasons = new Set(entries.map((e) => e.why.trim().toLowerCase()))
+    for (const p of lines) {
+      const at = `${p.file} ${p.in}: ${p.asks}`
+      expect(byId.has(p.entry), `a place names an entry that is not on the list: ${p.entry} (${at})`).toBe(true)
+      expect(typeof p.why === 'string' && p.why.trim().length >= 40, `no reason for ${at}`).toBe(true)
+      const key = `${p.file}\n${p.in}\n${p.asks}\n${p.nth ?? 0}`
+      expect(seen.has(key), `a place is on the list twice: ${at}`).toBe(false)
+      seen.add(key)
+      const why = p.why.trim().toLowerCase()
+      expect(reasons.has(why), `two places share a reason (read each place on its own): ${at}`).toBe(false)
+      reasons.add(why)
+      expect(entryReasons.has(why), `a place's reason is an entry's: ${at}`).toBe(false)
+      if (p.nth !== undefined) expect(Number.isInteger(p.nth) && p.nth > 0, `${at}: its number`).toBe(true)
+    }
+  })
+})
+
+// ---- the scans ---------------------------------------------------------------------------------------------------------------
+
+const listed = (prefix: string): Set<string> => new Set(entries.flatMap((e) => e.scans ?? []).filter((s) => s.startsWith(`${prefix}:`)))
+const same = (found: ReadonlySet<string>, prefix: string, label: string): void => {
+  const named = listed(prefix)
+  const unlisted = [...found].filter((f) => !named.has(f)).sort()
+  const gone = [...named].filter((n) => !found.has(n)).sort()
+  expect(unlisted, `scan ${prefix} (${label}) found a difference the list does not name: make one rule serve both sides, or add it to an entry's scans with its reason`).toEqual([])
+  expect(gone, `the list names a difference no scan ${prefix} finds any more: take it out of its entry (and the entry's state when it was the last)`).toEqual([])
+}
+const onlyOne = (a: readonly string[], b: readonly string[]): string[] => [...a.filter((x) => !b.includes(x)), ...b.filter((x) => !a.includes(x))]
+
+describe('scan A: the fields of a status', () => {
+  /** What the receiver stamps on every status on either side. */
+  const RECEIVER_STAMPS = ['sessionId', 'timestamp']
+  /** The conversation a status is from: the local status names it by its transcript path, the remote one by its id (S3). */
+  const CONVERSATION = ['transcriptPath', 'conversationId']
+
+  const found = new Set<string>()
+  const counts: Array<[string, number, number]> = []
+  for (const id of PROVIDER_IDS) {
+    const driver = STATUS_DRIVERS[id]
+    if (!driver) continue
+    const local = driver.local()
+    const remote = driver.remote()
+    counts.push([id, local.length, remote.length])
+    for (const n of onlyOne(local, remote)) if (!RECEIVER_STAMPS.includes(n) && !CONVERSATION.includes(n)) found.add(`A:${id}:${n}`)
+  }
+
+  it('every registered provider has a driver, and a recorded status that reaches the keep list', () => {
+    for (const id of PROVIDER_IDS) {
+      expect(STATUS_DRIVERS[id], `provider ${id} has no status driver in tests/wp1/remote-parity-drivers.ts`).toBeDefined()
+      expect(KEEP_LISTS[id]?.length ?? 0, `${id}: no keep list`).toBeGreaterThan(5)
+    }
+    expect(Object.keys(cutToKeep(CLAUDE_RECORDED_STATUS, KEEP_LISTS.claude)).length).toBeGreaterThan(5)
+  })
+
+  it('control: each side of each provider gives fields, or the scan has stopped working', () => {
+    for (const [id, l, r] of counts) {
+      expect(l, `scan A ${id}: the local mapping found no field`).toBeGreaterThanOrEqual(10)
+      expect(r, `scan A ${id}: the remote mapping found no field`).toBeGreaterThanOrEqual(8)
+    }
+  })
+
+  it('what the sides do not both give is on the list, and what the list names is still different', () => {
+    same(found, 'A', 'status fields')
+  })
+})
+
+describe('scan B: what a start is given (Claude Code)', () => {
+  const local = claudeLocalStartNames()
+  const remote = claudeRemoteStartNames()
+  /** Variables both sides have, whichever function sets them: the host account's own on a machine, the app's environment's here;
+   *  the account's own folder (CLAUDE_CONFIG_DIR) is set locally by the profile's launch environment (the harness's accountIsolation). */
+  const INHERITED = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'PATH', 'LANG', 'TERM', 'COLORTERM', 'CLAUDE_CONFIG_DIR']
+  const found = new Set<string>()
+  for (const n of onlyOne(local.settings, remote.settings)) found.add(`B:settings:${n}`)
+  for (const n of onlyOne(local.allow, remote.allow)) found.add(`B:allow:${n}`)
+  for (const n of onlyOne(local.env, remote.env)) if (!INHERITED.includes(n)) found.add(`B:env:${n}`)
+  for (const n of onlyOne(local.flags, remote.flags)) found.add(`B:flag:${n}`)
+
+  it('control: both launches give flags, variables and a settings file, or the scan has stopped working', () => {
+    expect(local.flags.length, 'scan B: the local launch names no flag').toBeGreaterThanOrEqual(6)
+    expect(remote.flags.length, 'scan B: the remote launch gave no flag').toBeGreaterThanOrEqual(6)
+    expect(local.env.length, 'scan B: the local launch names no variable').toBeGreaterThanOrEqual(6)
+    expect(remote.env.length, 'scan B: the remote launch gave no variable').toBeGreaterThanOrEqual(6)
+    expect(local.settings).toContain('statusLine')
+    expect(remote.settings).toContain('statusLine')
+    expect(remote.flags).toEqual(expect.arrayContaining(['--settings', '--mcp-config', '--effort', '--model', '--permission-mode', '--name', '--resume']))
+  })
+
+  it('what only one launch gives is on the list, and what the list names is still different', () => {
+    same(found, 'B', 'start')
+  })
+})
+
+describe('scan C: the tools a remote session is served', () => {
+  /** The rows of a tool list a source file declares: `{ name: '...', ..., servedToRemote: bool }`. */
+  const rowsOf = (file: string, listName: string): Array<{ name: string; served: boolean }> => {
+    const program = parseSource(readFileSync(join(ROOT, file), 'utf8'), file)
+    const rows: Array<{ name: string; served: boolean }> = []
+    const visit = (n: any, inList: boolean): void => {
+      if (!n || typeof n !== 'object') return
+      if (n.type === 'VariableDeclarator' && n.id?.name === listName) inList = true
+      if (inList && n.type === 'ObjectExpression') {
+        const name = n.properties.find((p: any) => p.key?.name === 'name')?.value
+        const served = n.properties.find((p: any) => p.key?.name === 'servedToRemote')?.value
+        if (name?.type === 'StringLiteral' && served?.type === 'BooleanLiteral') rows.push({ name: name.value as string, served: served.value as boolean })
+      }
+      for (const k of Object.keys(n)) {
+        if (k === 'loc' || k === 'extra') continue
+        const v = n[k]
+        if (Array.isArray(v)) v.forEach((c) => visit(c, inList))
+        else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v, inList)
+      }
+    }
+    visit(program, false)
+    return rows
+  }
+  /** The files under src/main that declare the list (found by the declaration, not named here). */
+  const filesDeclaring = (listName: string): string[] => {
+    const out: string[] = []
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+        const rel = `${dir}/${entry.name}`
+        if (entry.isDirectory()) walk(rel)
+        else if (/\.ts$/.test(entry.name) && new RegExp(`export const ${listName}\\b`).test(readFileSync(join(ROOT, rel), 'utf8'))) out.push(rel)
+      }
+    }
+    walk('src/main')
+    return out
+  }
+  const own = filesDeclaring('REMOTE_TOOLS').flatMap((f) => rowsOf(f, 'REMOTE_TOOLS'))
+  const review = filesDeclaring('REVIEW_REMOTE_TOOLS').flatMap((f) => rowsOf(f, 'REVIEW_REMOTE_TOOLS'))
+  const rows = [...own, ...review]
+  const found = new Set(rows.filter((r) => !r.served).map((r) => `C:${r.name}`))
+
+  it('control: the server\'s own list and the review tools\' rows are read, and most tools are served', () => {
+    expect(filesDeclaring('REMOTE_TOOLS')).toHaveLength(1)
+    expect(filesDeclaring('REVIEW_REMOTE_TOOLS')).toHaveLength(1)
+    expect(own.length, 'scan C: the server\'s own list gave no row').toBeGreaterThanOrEqual(25)
+    expect(review.length, 'scan C: the review tools gave no row').toBeGreaterThanOrEqual(2)
+    expect(rows.filter((r) => r.served).length).toBeGreaterThan(20)
+    expect(new Set(rows.map((r) => r.name)).size, 'a tool has two rows').toBe(rows.length)
+  })
+
+  it('a tool that is not served is on the list, and what the list names is still not served', () => {
+    same(found, 'C', 'tools')
+  })
+})
+
+describe('scan D: the places that ask whether a session is remote', () => {
+  const places: Place[] = scanPlaces()
+  const keyOf = (p: { file: string; in: string; asks: string; nth?: number }): string => `${p.file}\n${p.in}\n${p.asks}\n${p.nth ?? 0}`
+  const say = (p: { file: string; in: string; asks: string; nth?: number }): string => `${p.file}, in ${p.in}${p.nth ? ` (number ${p.nth})` : ''}: ${p.asks}`
+
+  it('control: the finder finds the app\'s questions in both sides, or it has stopped working', () => {
+    expect(places.length, 'scan D found no place').toBeGreaterThan(150)
+    expect(places.some((p) => p.file.startsWith('src/main/'))).toBe(true)
+    expect(places.some((p) => p.file.startsWith('src/renderer/'))).toBe(true)
+  })
+
+  it('every place found is on the list', () => {
+    const named = new Set(lines.map(keyOf))
+    const fresh = places.filter((p) => !named.has(keyOf(p))).map(say)
+    expect(fresh, 'a new place asks whether a session is remote: make one rule serve both, or add it here with its reason (tests/wp1/remote-parity.json, places)').toEqual([])
+  })
+
+  it('every place on the list is still there', () => {
+    const found = new Set(places.map(keyOf))
+    const gone = lines.filter((p) => !found.has(keyOf(p))).map(say)
+    expect(gone, 'the list names a place that no longer asks, or asks in another function or with another text: take its line out, or move it').toEqual([])
+  })
+})
+
+describe('the harness contract at the helper-there place', () => {
+  const registered = (): Array<{ id: string; cells: ReturnType<typeof claimCells> }> => {
+    _resetProviderRegistryForTest()
+    try {
+      composeProviders()
+      return listProviderPackages().map((pkg) => ({ id: pkg.id, cells: claimCells((pkg as unknown as { harness?: unknown }).harness) }))
+    } finally {
+      _resetProviderRegistryForTest()
+    }
+  }
+  const open = registered().flatMap((p) => p.cells.flatMap((c) => ('gap' in c.cell && c.place === 'helperThere' && c.cell.gap !== HARNESS_SEAM_GAP ? [`${p.id}|${c.item}|${c.place}|${c.cell.gap}`] : [])))
+  const named = entries.flatMap((e) => e.gaps ?? [])
+
+  it('control: the claims are read, and at least one package claims cells at the place', () => {
+    const all = registered()
+    expect(all.length).toBeGreaterThanOrEqual(2)
+    expect(all.every((p) => p.cells.length > 20), 'a package\'s claim gave few cells').toBe(true)
+    expect(all.some((p) => p.cells.some((c) => c.place === 'helperThere'))).toBe(true)
+  })
+
+  it('every gap the contract still names there has its entry', () => {
+    expect(open.filter((g) => !named.includes(g)), 'a harness gap at the helper-there place has no entry: add it to the entry of its difference (gaps)').toEqual([])
+  })
+
+  it('no entry names a gap the contract has closed', () => {
+    expect(named.filter((g) => !open.includes(g)), 'an entry names a harness gap the contract has closed: take it out of the entry, and the entry\'s state when it was the last').toEqual([])
+  })
+})

@@ -1,0 +1,326 @@
+// The provider-specific half of the remote parity scans (2.1.3-beta.42, remote parity, ADR-067). The scans themselves are in
+// tests/unit/architecture/remote-parity.test.ts and name no assistant; what has to know each one's own functions is here, in
+// the folder the legacy-assistant manifest leaves out. One driver per registered provider id:
+//  - status: the names of the fields one recorded status gives the tab, read through the local mapping and through the
+//    remote one (the keep list, then the mapping). Local names count when the mapping's object holds them, a value or not, so
+//    a field added to the local mapping with no value in the recording is still found; remote names count when the mapping
+//    gives them a value from the recording, which holds every field the assistant sends.
+// Nothing here starts a process, reads a file or opens a connection: the local mapping of Claude Code is the text of its
+// status line script, taken from the source as the template writes it, and run on the recording in-process.
+import { parseSource } from '../unit/architecture/renderer-scan'
+import { ROOT } from '../unit/architecture/renderer-scan'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { CLAUDE_STATUS_KEEP, claudeRemoteStatusLine } from '../../src/main/providers/claude/remote-launch'
+import { CODEX_REMOTE_STATUS_KEEP, codexRemoteStatusLine } from '../../src/main/providers/codex/remote-status'
+import { mapTokenCountToStatusline, withAllowance } from '../../src/main/providers/codex/telemetry'
+import { normaliseCodexRateLimits } from '../../src/main/providers/codex/rate-limits'
+import { claudeProtectiveEnv } from '../../src/main/providers/claude/spawn'
+import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
+import { remoteLaunchOf } from '../../src/main/remote-helper'
+import { remoteSessionId } from '../../src/main/remote-helper/session'
+import type { RemoteMachineRecord } from '../../src/main/remote-helper/machines'
+
+type Obj = Record<string, unknown>
+
+/** The status as the CLI sends it, every field it has: what the keep list cuts and the local mapping reads. */
+export const CLAUDE_RECORDED_STATUS: Obj = {
+  session_id: '0f8fad5b-d9cb-469f-a165-70867728950e',
+  session_name: 'a name',
+  transcript_path: '/home/u/.claude/projects/p/0f8fad5b.jsonl',
+  cwd: '/work/p',
+  version: '2.1.0',
+  model: { id: 'claude-model-1', display_name: 'Model 1' },
+  effort: { level: 'high' },
+  fast_mode: true,
+  workspace: { current_dir: '/work/p', project_dir: '/work/p' },
+  context_window: {
+    used_percentage: 12.5,
+    remaining_percentage: 87.5,
+    context_window_size: 200000,
+    current_usage: { input_tokens: 10, output_tokens: 20, cache_creation_input_tokens: 30, cache_read_input_tokens: 40 },
+  },
+  cost: { total_cost_usd: 1.25, total_duration_ms: 90000, total_lines_added: 12, total_lines_removed: 3 },
+  rate_limits: {
+    five_hour: { used_percentage: 41, resets_at: 1900000000 },
+    seven_day: { used_percentage: 62, resets_at: 1900500000 },
+  },
+}
+
+/** `payload` cut to the dotted paths of `keep`, as the helper's hook mode cuts a status before it crosses. */
+export function cutToKeep(payload: Obj, keep: readonly string[]): Obj {
+  const out: Obj = {}
+  for (const path of keep) {
+    const parts = path.split('.')
+    let from: unknown = payload
+    for (const p of parts) from = from !== null && typeof from === 'object' ? (from as Obj)[p] : undefined
+    if (from === undefined) continue
+    let into = out
+    for (const p of parts.slice(0, -1)) {
+      const next = into[p]
+      into = (next !== null && typeof next === 'object' ? next : (into[p] = {})) as Obj
+    }
+    into[parts[parts.length - 1]] = from
+  }
+  return out
+}
+
+/** The text of the status line script the app deploys for a local session, from the template in the source (not from a file). */
+function claudeBridgeSource(): string {
+  const file = 'src/main/providers/claude/statusline.ts'
+  const program = parseSource(readFileSync(join(ROOT, file), 'utf8'), file)
+  let text: string | null = null
+  const visit = (n: any): void => {
+    if (text !== null || !n || typeof n !== 'object') return
+    if (n.type === 'TemplateLiteral' && n.quasis[0]?.value.cooked?.startsWith('#!/usr/bin/env node')) {
+      text = n.quasis.map((q: any) => q.value.cooked as string).join('${}')
+      return
+    }
+    for (const k of Object.keys(n)) {
+      const v = n[k]
+      if (Array.isArray(v)) v.forEach(visit)
+      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
+    }
+  }
+  visit(program)
+  if (text === null) throw new Error('the deployed status line script was not found in statusline.ts')
+  return text
+}
+
+/** The names of what the local bridge builds from one status, with the object's own keys (a value or not). */
+export function claudeLocalStatusNames(source: string = claudeBridgeSource(), payload: Obj = CLAUDE_RECORDED_STATUS): string[] {
+  const from = source.indexOf('const cw = data.context_window')
+  const to = source.indexOf('\n', source.indexOf('if (rl.seven_day)'))
+  if (from < 0 || to < 0) throw new Error('the status mapping was not found in the deployed script')
+  const body = source.slice(from, to)
+  const build = new Function('data', 'sid', `${body}\nreturn s`) as (data: Obj, sid: string) => Obj
+  return Object.keys(build(payload, 'sid')).sort()
+}
+
+const definedNames = (o: Obj | null): string[] => (o === null ? [] : Object.keys(o).filter((k) => o[k] !== undefined).sort())
+
+/** The second provider's recorded status as its helper posts it, and the rollout event the local tail reads. */
+const SECOND_RECORDED_HELPER_STATUS: Obj = {
+  model: 'gpt-5.5',
+  effort: 'high',
+  window: 200000,
+  tokens: { input: 1000, cached: 200, output: 300, reasoning: 100, total: 1300 },
+  last: { input: 900, output: 100 },
+  limits: {
+    id: 'codex',
+    plan: 'plus',
+    primary: { used: 41, minutes: 300, resets: 1900000000 },
+    secondary: { used: 62, minutes: 10080, resets: 1900500000 },
+  },
+  at: '2030-03-17T17:46:40Z',
+}
+
+/** The same, with counts and no limits: the status a limit-less report gives. */
+const SECOND_RECORDED_NO_LIMITS: Obj = { ...SECOND_RECORDED_HELPER_STATUS, limits: undefined, at: undefined }
+
+function secondLocalStatusNames(): string[] {
+  const tc = {
+    total_token_usage: { input_tokens: 1000, cached_input_tokens: 200, output_tokens: 300, reasoning_output_tokens: 100, total_tokens: 1300 },
+    last_token_usage: { input_tokens: 900, output_tokens: 100 },
+  }
+  const meta = { id: 'r', cwd: '/work/p', model: 'gpt-5.5', reasoningEffort: 'high', cli_version: '0.164.0' }
+  const reading = normaliseCodexRateLimits(
+    {
+      limit_id: 'codex',
+      plan_type: 'plus',
+      primary: { used_percent: 41, window_minutes: 300, resets_at: 1900000000 },
+      secondary: { used_percent: 62, window_minutes: 10080, resets_at: 1900500000 },
+      credits: { has_credits: true, unlimited: false, balance: '10' },
+    },
+    'rollout',
+    Date.parse('2030-03-17T17:46:40Z'),
+    Date.parse('2030-03-17T17:50:00Z'),
+  )
+  const base = mapTokenCountToStatusline(tc as never, meta as never, 'sid', 200000)
+  // With a reading, and with none yet once a report has come: the two ways its status is filed.
+  const names = new Set([...Object.keys(withAllowance(base, reading, true)), ...Object.keys(withAllowance(base, null, true))])
+  return [...names].sort()
+}
+
+/** The remote names over both recordings. */
+function secondRemoteStatusNames(): string[] {
+  const now = Date.parse('2030-03-17T17:50:00Z')
+  const names = new Set<string>()
+  for (const rec of [SECOND_RECORDED_HELPER_STATUS, SECOND_RECORDED_NO_LIMITS]) {
+    for (const n of definedNames(codexRemoteStatusLine(cutToKeep(rec, CODEX_REMOTE_STATUS_KEEP), now) as Obj | null)) names.add(n)
+  }
+  return [...names].sort()
+}
+
+export interface StatusDriver {
+  /** The names of the fields the local mapping builds from one recorded status. */
+  readonly local: () => string[]
+  /** The names of the fields the remote mapping gives from the same recording, after the keep list. */
+  readonly remote: () => string[]
+}
+
+/** The drivers by provider id. A registered provider with no driver is a failure of the scan, named. */
+export const STATUS_DRIVERS: Readonly<Record<string, StatusDriver>> = {
+  claude: {
+    local: () => claudeLocalStatusNames(),
+    remote: () => definedNames(claudeRemoteStatusLine(cutToKeep(CLAUDE_RECORDED_STATUS, CLAUDE_STATUS_KEEP)) as Obj | null),
+  },
+  codex: {
+    local: () => secondLocalStatusNames(),
+    remote: () => secondRemoteStatusNames(),
+  },
+}
+
+/** The keep lists, for the scan's own control that a cut recording is not empty. */
+export const KEEP_LISTS: Readonly<Record<string, readonly string[]>> = { claude: CLAUDE_STATUS_KEEP, codex: CODEX_REMOTE_STATUS_KEEP }
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// What a start is given (scan B). The remote side is the real function, remoteLaunchOf, on a fixture machine with every option
+// of the start set: its program's arguments, the variables of the launch (the provider's and the terminal's), and the files it
+// sends. The local side is what the local launch code names, read from its source: the launch writes a settings file under the
+// owner's folder (with its permissions hardened), builds a shell's environment from the login shell and types a line into a
+// terminal, none of which a unit test may do; so the names it sets are read from the functions that set them, and the ones that
+// come from a function that can be called without a process (the protective variables) are called.
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/** The text of every string and template piece in a node, comments left out (the syntax tree has none). */
+function literalsIn(node: any, out: string[] = []): string[] {
+  if (!node || typeof node !== 'object') return out
+  if (node.type === 'StringLiteral') out.push(node.value as string)
+  else if (node.type === 'TemplateElement') out.push((node.value.cooked ?? '') as string)
+  for (const k of Object.keys(node)) {
+    if (k === 'loc' || k === 'extra' || k === 'leadingComments' || k === 'trailingComments' || k === 'innerComments') continue
+    const v = node[k]
+    if (Array.isArray(v)) for (const c of v) literalsIn(c, out)
+    else if (v && typeof v === 'object' && typeof v.type === 'string') literalsIn(v, out)
+  }
+  return out
+}
+
+const programOf = (file: string): any => parseSource(readFileSync(join(ROOT, file), 'utf8'), file)
+
+/** A function (declaration or `export function`) of a file by name, as a node. */
+function functionNamed(program: any, name: string): any {
+  let found: any = null
+  const visit = (n: any): void => {
+    if (found || !n || typeof n !== 'object') return
+    if (n.type === 'FunctionDeclaration' && n.id?.name === name) { found = n; return }
+    for (const k of Object.keys(n)) {
+      if (k === 'loc' || k === 'extra') continue
+      const v = n[k]
+      if (Array.isArray(v)) v.forEach(visit)
+      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
+    }
+  }
+  visit(program)
+  if (!found) throw new Error(`the function ${name} was not found`)
+  return found
+}
+
+/** The upper-case names a function sets: `x.NAME = ...` and `{ NAME: ... }` of at least five characters. */
+function upperNamesSet(fn: any): string[] {
+  const names = new Set<string>()
+  const ok = (s: string): boolean => /^[A-Z][A-Z0-9_]{4,}$/.test(s)
+  const visit = (n: any): void => {
+    if (!n || typeof n !== 'object') return
+    if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression' && !n.left.computed && n.left.property?.type === 'Identifier' && ok(n.left.property.name)) names.add(n.left.property.name as string)
+    if (n.type === 'ObjectProperty' && !n.computed && n.key?.type === 'Identifier' && ok(n.key.name)) names.add(n.key.name as string)
+    for (const k of Object.keys(n)) {
+      if (k === 'loc' || k === 'extra') continue
+      const v = n[k]
+      if (Array.isArray(v)) v.forEach(visit)
+      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
+    }
+  }
+  visit(fn)
+  return [...names]
+}
+
+/** The long flags a source's strings and templates name: `--word`, at the start of a string or after a space. */
+function flagsInLiterals(literals: readonly string[]): string[] {
+  const flags = new Set<string>()
+  for (const t of literals) for (const m of t.matchAll(/(?:^|[\s=])(--[a-z][a-z-]{2,})/g)) flags.add(m[1])
+  return [...flags]
+}
+
+/** A module-level `const NAME = [ ... ]` of strings. */
+function stringArrayConst(program: any, name: string): string[] {
+  for (const s of program.program?.body ?? program.body ?? []) {
+    const decl = s.type === 'ExportNamedDeclaration' ? s.declaration : s
+    if (decl?.type !== 'VariableDeclaration') continue
+    for (const d of decl.declarations) if (d.id?.name === name && d.init?.type === 'ArrayExpression') return d.init.elements.map((e: any) => e.value as string)
+  }
+  throw new Error(`the list ${name} was not found`)
+}
+
+export interface StartNames {
+  /** Top-level keys of the settings file the session is given. */
+  readonly settings: string[]
+  /** What `permissions.allow` names. */
+  readonly allow: string[]
+  /** The names of the variables the launch carries. */
+  readonly env: string[]
+  /** The long flags the program is started with. */
+  readonly flags: string[]
+}
+
+/** The local start of Claude Code, as its source names it. */
+export function claudeLocalStartNames(): StartNames {
+  const settingsProgram = programOf('src/main/hooks/per-session-settings.ts')
+  const writer = functionNamed(settingsProgram, 'writeLocalSessionSettings')
+  const keys = new Set<string>()
+  const visit = (n: any): void => {
+    if (!n || typeof n !== 'object') return
+    if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression' && n.left.object?.name === 'sesCfg' && !n.left.computed) keys.add(n.left.property.name as string)
+    for (const k of Object.keys(n)) {
+      if (k === 'loc' || k === 'extra') continue
+      const v = n[k]
+      if (Array.isArray(v)) v.forEach(visit)
+      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
+    }
+  }
+  visit(writer)
+  // The hooks block is overlaid on this same file by the hook writer (session-hooks-writer.ts injectHooks) for every local session.
+  keys.add('hooks')
+  const allow = [...stringArrayConst(settingsProgram, 'CANVAS_TOOL_PERMISSIONS'), ...stringArrayConst(settingsProgram, 'ASK_TOOL_PERMISSIONS')]
+  const spawn = programOf('src/main/providers/claude/spawn.ts')
+  const env = new Set<string>(upperNamesSet(functionNamed(spawn, 'buildClaudeLocalSpawn')))
+  for (const n of Object.keys(claudeProtectiveEnv({ classicTerminalCopyPaste: true, clickableQuestions: false, disableBackgroundTasks: true }))) env.add(n)
+  const flags = new Set<string>()
+  for (const file of ['src/main/spawn-claude-command.ts', 'src/main/providers/claude/local-launch.ts']) for (const f of flagsInLiterals(literalsIn(programOf(file)))) flags.add(f)
+  return { settings: [...keys].sort(), allow: allow.sort(), env: [...env].sort(), flags: [...flags].sort() }
+}
+
+const SHA = 'a'.repeat(64)
+/** A machine as its last Check records it: a Linux box with the helper installed and Claude Code found. */
+const FIXTURE_MACHINE = {
+  did: '0123456789abcdef0123456789abcdef', host: 'fixture.lan', port: 22, user: 'dev', label: 'Fixture', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null,
+  helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+} as unknown as RemoteMachineRecord
+
+/** The real remote launch of Claude Code on the fixture machine, with every option of a start set and every app setting on. */
+export function claudeRemoteStartLaunch(): ReturnType<typeof remoteLaunchOf> {
+  const options = {
+    sessionId: 'probe', provider: 'claude', model: 'a-model', effortLevel: 'high', permissionMode: 'plan', disableAutoMemory: true,
+    ssh: { host: 'fixture.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: true, reconnect: true }, configLabel: 'a config',
+  }
+  const settings = { classicTerminalCopyPaste: true, clickableQuestions: false, disableBackgroundTasks: true, theme: 'dark' }
+  return remoteLaunchOf(claudeRemoteLaunch, FIXTURE_MACHINE, options as never, settings, () => true, remoteSessionId('probe-tab'), 120, 40, true, false,
+    { configDir: '/home/dev/.aicc/accounts/p1', conversation: CLAUDE_RECORDED_STATUS.session_id as string })
+}
+
+/** The remote start of Claude Code, from the real launch on a fixture machine, every option of the start set. */
+export function claudeRemoteStartNames(launch: ReturnType<typeof claudeRemoteStartLaunch> = claudeRemoteStartLaunch()): StartNames {
+  const file = launch.first.files.find((f: { name?: string }) => f.name === 'settings.json')
+  const text = file && typeof (file as { content?: unknown }).content === 'string' ? ((file as { content: string }).content) : '{}'
+  const settings = JSON.parse(text) as Obj
+  const allow = ((settings.permissions as Obj | undefined)?.allow as string[] | undefined) ?? []
+  return {
+    settings: Object.keys(settings).sort(),
+    allow: [...allow].sort(),
+    env: Object.keys(launch.spec.env as Record<string, string>).sort(),
+    flags: flagsInLiterals(launch.first.args).sort(),
+  }
+}
