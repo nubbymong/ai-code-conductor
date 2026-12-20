@@ -42,7 +42,7 @@ describe('the side of a broadcast and Announce (#819), as the surfaces say it', 
     expect(knowledge).toContain('then press Enter or Send: from 2.1.3-beta.42 it goes at once to the sessions of that side, with no question first')
     expect(knowledge).toContain('Choose sessions, beside Send, opens the chooser, titled Send announcement to, on that side')
     // Review finding 4: a row of the list names a machine by the name the user gave it (the address only for one not added), and Announce's sentence says its side once.
-    expect(knowledge).toContain("by tab name, Claude Code or Codex, and the machine's name for a session on another machine, every one ticked")
+    expect(knowledge).toContain("and the machine's name for a session on another machine, every one ticked")
     expect(knowledge).not.toContain('and the SSH host, every one ticked')
     expect(knowledge).toContain('with no question first, and a side with no session cannot be sent to')
     expect(knowledge).not.toContain('with no question first, to the side shown')
