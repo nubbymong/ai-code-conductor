@@ -280,6 +280,7 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
     const now = deps.now ?? Date.now
     const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
     const started = now()
+    let waited = false
     let stored: { press?: PictureKey }
     for (;;) {
       try {
@@ -292,8 +293,15 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
             deps.log?.(`[paste] ${sessionId}: the machine's turn for a picture stayed taken for ${MACHINE_BUSY_WAIT_MS / 1000} s`)
             return noteOf('machine-busy', PASTE_NOTES['machine-busy'])
           }
+          waited = true
           await sleep(MACHINE_BUSY_RETRY_MS)
           continue
+        }
+        // The link went while the route waited for the machine's turn: if the tab itself is gone by now, it
+        // is not there to be told "try again once it is back" (the same answer as a tab that closed first).
+        if (waited && codeOf(err) === 'not-connected' && deps.tab(sessionId) === null) {
+          deps.log?.(`[paste] ${sessionId}: the tab closed while the route waited for the machine's turn for a picture`)
+          return notPasted('session-gone')
         }
         const why = refused(err, bytes.kind)
         deps.log?.(`[paste] ${sessionId}: the picture was not sent to the tab's machine (${why.code})`)
