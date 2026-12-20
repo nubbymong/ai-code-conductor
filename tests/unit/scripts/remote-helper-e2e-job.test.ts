@@ -4372,13 +4372,16 @@ describe('tests/e2e/remote-app-machine.spec.ts E20: no picture path in the paste
   })
 })
 
-// Lane MACP41, stage 3 (fix round 2): the Codex tab of the live check waits for its prompt by the title the app reads. A
-// spinner title is a turn running only while the session keeps SETTING its title (src/shared/codex-screen.ts
-// createCodexTitleWatch), and the tab's own clock is the app's: every chunk of output goes to it and to the run, and
-// every title read from the holder's screen goes through it, in the ready wait, the readings, the start-up wait and the
-// look for the placeholder. Each wait of the tab is noted with how long it took and whether a spinner title was set
-// aside, on every run, so a green run shows whether the stale title was met.
-describe('tests/live/remote-paste.live.ts: the Codex tab reads its title as the app does', () => {
+// Lane MACP41, stage 3 (fix round 3): the Codex tab of the live check waits for its prompt as the app's door does. A spinner
+// title is a turn running only while the session keeps SETTING its title (src/shared/codex-screen.ts createCodexTitleWatch),
+// and the door reads that through the run's own clock (openCodexScreen's, read in each of the door's looks). A clock of the
+// tab's own that every poll of a wait read let the tab through where the run's clock, last read at the paste before, held the
+// next paste busy: the check could pass where the app would refuse (the recheck of fix round 2). So every look the tab takes
+// goes through the run's own reading (readCodexScreenOnce: the run's holder read, the run's clock), and the one other clock
+// the tab keeps is fed the same output and never read: it is only asked how long since a title was set, for the claim's
+// reading of the placeholder and for the notes. Each wait of the tab is noted with how long it took and whether a spinner
+// title was set aside, on every run, so a green run shows whether the stale title was met.
+describe('tests/live/remote-paste.live.ts: the Codex tab reads its title as the app\'s door does, through the run\'s own clock', () => {
   const live = read('tests/live/remote-paste.live.ts')
   const start = live.indexOf('async function startCodex()')
   const codexTab = live.slice(start, live.indexOf('/** What one paste did, for the readings and the claims. */'))
@@ -4388,35 +4391,48 @@ describe('tests/live/remote-paste.live.ts: the Codex tab reads its title as the 
     expect(codexTab).toContain('ready: async () => {')
   })
 
-  it('keeps one title clock for the tab, the app\'s own (createCodexTitleWatch)', () => {
+  it('keeps one clock besides the run\'s, and nothing reads it: it is fed the output and asked how long since a title was set', () => {
     expect(live).toMatch(/import \{[^}]*\bcreateCodexTitleWatch\b[^}]*\} from '..\/..\/src\/shared\/codex-screen'/)
-    expect(codexTab).toMatch(/const titleClock = createCodexTitleWatch\(\)/)
+    expect(codexTab).toMatch(/const titleSetAt = createCodexTitleWatch\(\)/)
+    expect(live.match(/createCodexTitleWatch\(/g), 'one watch of the tab\'s own, no more').toHaveLength(1)
+    expect(live, 'no read of any clock but the run\'s').not.toMatch(/titleSetAt\.read\(/)
+    expect(live, 'the clock the waits read is gone').not.toMatch(/\btitleClock\b/)
     expect(live, 'the time-since-output reading of the first mend is gone').not.toMatch(/lastDataAt/)
-    expect(live).not.toMatch(/codexTitleStanding\(rows\.title, Date\.now\(\)/)
+    // Why there is a second one at all, in one line beside it.
+    expect(codexTab).toMatch(/\/\/ [^\n]*never read[^\n]*\n\s*const titleSetAt/)
   })
 
-  it('takes every reading of the holder\'s title through that clock: the ready wait, the readings, the start-up wait and the look for the placeholder', () => {
+  it('waits through the run\'s own reading, the one the door takes: the ready wait, the readings and the start-up wait', () => {
+    expect(live).toMatch(/import \{[^}]*\breadCodexScreenOnce\b[^}]*\} from '..\/..\/src\/main\/providers\/codex\/session-screen'/)
     const ready = codexTab.slice(codexTab.indexOf('ready: async () => {'), codexTab.indexOf('reading: async () => {'))
-    expect(ready).toContain('standing(rows.title)')
-    expect(ready, 'both readings of the wait use the standing title').not.toMatch(/\{ title: rows\.title \}/)
-    expect(ready).not.toMatch(/codexImagePlaceholderShown\([^)]*rows\.title\)/)
+    expect(ready).toContain('await readCodexScreenOnce(id)')
+    expect(ready).toContain('{ title: shot.title }')
+    expect(ready).not.toMatch(/pty\.screenRead/)
+    expect(ready).not.toMatch(/rows\.title/)
     const reading = codexTab.slice(codexTab.indexOf('reading: async () => {'), codexTab.indexOf('screen: async () =>'))
-    expect(reading).toContain('standing(rows.title)')
-    expect(reading).not.toMatch(/\{ title: rows\.title \}/)
+    expect(reading).toContain('await readCodexScreenOnce(id)')
+    expect(reading).toContain('{ title: shot.title }')
+    expect(reading).not.toMatch(/rows\.title/)
     const startup = codexTab.slice(codexTab.indexOf("await until('Codex\\'s ready composer on the holder\\'s screen'"))
-    expect(startup).toContain('standing(rows.title)')
-    expect(startup).not.toMatch(/\{ title: rows\.title \}/)
+    expect(startup).toContain('await readCodexScreenOnce(id)')
+    expect(startup).toContain('{ title: shot.title }')
+    expect(startup).not.toMatch(/rows\.title|pty\.screenRead/)
+  })
+
+  it('the claim\'s reading of the placeholder takes the title as the run\'s clock counts it, by the time since a title was set', () => {
     const remote = codexTab.slice(codexTab.indexOf('remote: {'), codexTab.indexOf('helperPasteRoute({'))
-    expect(remote).toContain('standing(rows.title)')
+    expect(remote).toMatch(/const given = codexTitleStanding\(rows\.title, titleSetAt\.sinceSetMs\(\)\)/)
+    expect(remote).toMatch(/codexImagePlaceholderShown\(rows\.lines as never, models\(\), given\)/)
     expect(remote).not.toMatch(/codexImagePlaceholderShown\([^)]*\brows\.title\)/)
   })
 
   it('keeps the title the reader was given in its readings, beside the raw one, so a next red shows both', () => {
     expect(codexTab).toMatch(/standing: visibleTitle\(/)
+    expect(codexTab).toMatch(/title: visibleTitle\(rawTitle\)/)
   })
 
   it('feeds the clock and the run each chunk of the tab\'s output, as the app\'s output path does', () => {
-    expect(codexTab).toMatch(/pty\.onData\(\(d\) => \{[^}]*titleClock\.feed\(d\)[^}]*feedCodexScreen\(id, d\)[^}]*\}\)/)
+    expect(codexTab).toMatch(/pty\.onData\(\(d\) => \{[^}]*titleSetAt\.feed\(d\)[^}]*feedCodexScreen\(id, d\)[^}]*\}\)/)
     expect(live).toMatch(/import \{[^}]*\bfeedCodexScreen\b[^}]*\} from '..\/..\/src\/main\/providers\/codex\/session-screen'/)
   })
 
@@ -4428,7 +4444,21 @@ describe('tests/live/remote-paste.live.ts: the Codex tab reads its title as the 
     expect(atPrompt).toMatch(/note\(`\$\{tab\.id\}-waits`, tab\.waits\)/)
     expect(codexTab).toMatch(/waits\.push\(\{ what: 'start-up'/)
     expect(codexTab).toMatch(/note\(`\$\{id\}-waits`, waits\)/)
-    // A spinner the reader gave no title for is what "set aside" means.
-    expect(codexTab).toMatch(/codexTitleBusy\(raw\) && title === null/)
+    // A spinner the clock gave no title for is what "set aside" means: noted where every look of the run passes, the holder's read.
+    expect(codexTab).toMatch(/codexTitleBusy\(rows\.title\) && given === null/)
+  })
+
+  it('a paste notes whether a spinner title was set aside during it, beside its other readings', () => {
+    const fire = live.slice(live.indexOf('async function fire('), live.indexOf('/** What the assistant itself showed'))
+    expect(fire).toMatch(/tab\.titleSetAside\?\.\(\)/)
+    expect(live).toMatch(/interface Paste \{[^}]*setAside: boolean/)
+    expect(live).toMatch(/note\(`\$\{tab\.id\}-\$\{label\}`, \{[^}]*setAside: p\.setAside/)
+  })
+
+  it('has its second and third pictures into the same Codex tab after a real turn (the model stand-in answers it, no model is called), each waited for through the run\'s clock', () => {
+    const seven = live.slice(live.indexOf("it('7. "), live.indexOf("it('8. "))
+    expect(seven).toMatch(/await atPrompt\(codexTab\)\s*\n\s*const next = events\.length\s*\n\s*const s = await fire\(codexTab, 'snap', PIC_I/)
+    const eight = live.slice(live.indexOf("it('8. "), live.indexOf('if (NO_DESKTOP)'))
+    expect(eight).toMatch(/atPrompt\(codexTab\)/)
   })
 })
