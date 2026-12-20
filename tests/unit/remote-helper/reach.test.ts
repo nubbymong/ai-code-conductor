@@ -1092,6 +1092,25 @@ describe('tabs that are not kept', () => {
     expect(t.state).toBe('rejected')
   })
 
+  it('one that cannot attach on its own account is tried early by rounds made for other tabs, and those are not its tries: it still lasts its 95 s', async () => {
+    const sids = Array.from({ length: 10 }, (_, i) => `rmK${i}`)
+    const r = rig({ m: { answer: () => listedWith(sids.map((sid) => holder(sid))), lookMs: 0 } })
+    const n = fakeWaiter(r.clock, { id: 'n', did: 'm', kept: false, script: Array(60).fill({ kind: 'attach' }) })
+    const t0 = r.clock.t
+    const tn = track(r.reach.wait(n))
+    await settle()
+    // A kept tab drops every 700 ms for 7 s: each one's first attach is followed by a round, and the round tries n again.
+    for (const sid of sids) {
+      track(r.reach.wait(fakeWaiter(r.clock, { id: sid, did: 'm', sid })))
+      await r.clock.advance(700)
+    }
+    expect(n.attempts.length).toBeGreaterThan(8)
+    await r.clock.advance(t0 + 94 * S - r.clock.t)
+    expect(tn.state).toBe('pending')
+    await r.clock.advance(3 * S)
+    expect(tn.state).toBe('rejected')
+  })
+
   it('one that drops 10 minutes into an outage still gets its own quick tries', async () => {
     const r = rig({ m: silent() })
     const kept = fakeWaiter(r.clock, { id: 'kept', did: 'm', script: [machineLost] })
