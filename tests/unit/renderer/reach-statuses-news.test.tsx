@@ -8,13 +8,18 @@
  * - a tab that waits reads nothing in Statuses for 10 s, whatever the tries say (Reconnecting or Checking); then it reads what main says;
  * - Unreachable and Needs Check are on the bar at once, and stay on it through the Checking of the try that follows;
  * - a tab that leaves the waiting list before 10 s, and comes back, counts its 10 s afresh;
- * - the announcement of a machine is one key for its Reconnecting and its Checking, another for Unreachable, another for Needs Check.
+ * - the announcement of a machine is one key for its Reconnecting and its Checking, another for Unreachable, another for Needs Check;
+ * - the part on the bar draws Unreachable red and every other word amber (Needs Check is amber, as it is in the fold, the toast and the header).
  *
  * Mutants this must catch: a part at once for a tab that has waited a second (Reconnecting or Checking); the 10 s counted from the machine's
  * `since` (which every try renews); the key that follows the word (a line said at every try); Unreachable held behind the 10 s; Checking
  * the part's own news after Unreachable (it leaves the bar for the try).
  */
+import React, { act } from 'react'
+import { createRoot } from 'react-dom/client'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { EMPTY_REACH_VIEW, type ReachView, type ReachViewState } from '../../../src/shared/reach-view'
 
@@ -22,6 +27,8 @@ const { applyReachView, _resetReachForTest } = await import('../../../src/render
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { machinePartsOf, listenForLinkRetry, _resetLinkRetryForTest, useLinkRetryStore, LINK_WAIT_MS } = await import('../../../src/renderer/lib/linkRetry')
 const { announcementsOf, machineStatusPart } = await import('../../../src/renderer/lib/titleStatus')
+const { default: MachineOutPart } = await import('../../../src/renderer/components/MachineOutPart')
+const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 
 const DID = 'did-build'
 const BOX = { did: DID, name: 'dev@build-box:22', target: 'dev@build-box:22', label: 'build-box', kind: 'ubuntu', reachable: true, checked: true } as unknown as RemoteMachineView
@@ -115,5 +122,29 @@ describe('what the live region says of a machine', () => {
   it('Unreachable and Needs Check are each their own line', () => {
     const keys = ['reconnecting', 'unreachable', 'needs-check'].map((s) => saysOf(s)[0].key)
     expect(new Set(keys).size).toBe(3)
+  })
+})
+
+describe('the part on the bar draws what main says', () => {
+  const toneOf = (state: ReachViewState): string | null => {
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    const root = createRoot(el)
+    useHostAccountsStore.setState({ machines: [BOX] } as never)
+    applyReachView(view({ machines: [machine(state)], waiting: ['t1'] }))
+    act(() => { root.render(<MachineOutPart onOpenServices={() => {}} />) })
+    const part = el.querySelector('[data-testid="status-out-machine"]')
+    const tone = part?.getAttribute('data-tone') ?? null
+    act(() => { root.unmount() })
+    el.remove()
+    return tone
+  }
+
+  it('Unreachable is red; Needs Check, Reconnecting and Checking are amber', () => {
+    expect(toneOf('unreachable')).toBe('down')
+    expect(toneOf('needs-check')).toBe('warn')
+    vi.advanceTimersByTime(LINK_WAIT_MS)
+    expect(toneOf('reconnecting')).toBe('warn')
+    expect(toneOf('checking')).toBe('warn')
   })
 })
