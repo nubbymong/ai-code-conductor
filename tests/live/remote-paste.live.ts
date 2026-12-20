@@ -581,6 +581,20 @@ async function fire(tab: Tab, how: 'press' | 'snap', picture: Buffer, sentence: 
   return { result, ms: Date.now() - t0, typed: [...tab.typed], placeholder: tab.shown.placeholder, keyWritten: tab.shown.keyWritten, setAside: tab.titleSetAside?.() ?? false }
 }
 
+/** A paste the door turned away as busy (the assistant had not settled after its last turn; nothing was pasted or typed, and the door
+ *  says so itself: "Press Alt+V in the session to try again") is made again once the tab is at its prompt, up to three more times.
+ *  Any other outcome is the paste's own and is returned as it is. */
+async function fireSettled(tab: Tab, how: 'press' | 'snap', picture: Buffer, sentence: string): Promise<Paste> {
+  const busy = (p: Paste): boolean => { const r = p.result as { outcome?: string; reason?: string }; return r.outcome === 'not-pasted' && r.reason === 'busy' }
+  let p = await fire(tab, how, picture, sentence)
+  for (let n = 1; n <= 3 && busy(p); n++) {
+    note(`${tab.id}-${how}-busy-${n}`, { result: p.result, typed: p.typed })
+    await atPrompt(tab)
+    p = await fire(tab, how, picture, sentence)
+  }
+  return p
+}
+
 /** What the assistant itself showed, and what the model got: the paste was sent, the key went once, the placeholder
  *  showed in the tab's prompt after it, the sentence and Enter followed, and the model's request carried the tab's
  *  picture last. `others`: pictures of another tab, which this tab's request must not carry. */
@@ -810,11 +824,11 @@ describe('a picture into a Claude Code tab, a Codex tab and two tabs at once, th
     expect(codexTab.pty.pasteNotAvailable).toBeUndefined()
     await atPrompt(codexTab)
     const from = events.length
-    const p = await fire(codexTab, 'press', PIC_H, PASTE_SENTENCE)
+    const p = await fireSettled(codexTab, 'press', PIC_H, PASTE_SENTENCE)
     await expectTook(codexTab, 'press', p, PIC_H, PASTE_SENTENCE, from)
     await atPrompt(codexTab)
     const next = events.length
-    const s = await fire(codexTab, 'snap', PIC_I, SNAP_RECTANGLE_SENTENCE)
+    const s = await fireSettled(codexTab, 'snap', PIC_I, SNAP_RECTANGLE_SENTENCE)
     await expectTook(codexTab, 'snap', s, PIC_I, SNAP_RECTANGLE_SENTENCE, next)
   }, 600_000)
 
