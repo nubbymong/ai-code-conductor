@@ -121,6 +121,15 @@ Names a driver does not read that are real differences, left for the owner to ru
 and CCC_CLAUDE_BIN on Claude Code's local side (D84 would carry them), CLAUDE_CODE_PLUGIN_DIRS (D79, an Ask launch only) and the Button
 secrets' variables (D70).
 
+The same round, the walker check. The control that no reader walks a tree by hand read the drivers and the parity test and said every scan
+walks with the architecture tests' walker; scan D's finder (`remote-places.ts`) keeps its own recursion, `walkUp`, which the check did
+not read. `walkUp` is the one hand walker kept, and it has a reason: the architecture tests' `walk` gives a node its parent only, never
+the chain of parents a place needs to name its function and see what it is asked in, and it walks the type-only declarations, where
+nothing asks (their `walkWithin` is not exported). The check now reads that file too: the loop over the keys of a node is in `walkUp`
+and nowhere else in it, there is one loop in `walkUp`, and `walkUp`'s own comment says it is the one hand walker kept and why. Seen
+red on a made-up second hand walker in `remote-places.ts` and written back; the file's reader of folders (`readdirSync`) is held out
+as the parity test's is.
+
 **ADR-009 note.** PR 3 touches no ADR-009 path (no IPC, preload, MCP server, PTY argv, credential, updater or webPreferences
 code; it reads sources and writes tests and a list). What an attacker should try: a scan that passes on nothing (each has a
 control; try emptying a keep list or the tool list); a second question in a function that already has a line (the number is part

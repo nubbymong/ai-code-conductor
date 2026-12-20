@@ -16,7 +16,7 @@ const places = readFileSync(join(ROOT, 'tests/unit/architecture/remote-places.ts
 /** The shape of a tree walked by hand: a loop over the keys, values or entries of a variable named like a node, or a for-in over one. */
 const BY_HAND = /Object\.(?:keys|values|entries)\(\s*(?:n|node|ast|tree|child)\s*\)|for\s*\(\s*(?:const|let|var)\s+\w+\s+in\s+(?:n|node|ast|tree|child)\b/g
 
-describe('the drivers and the scans read syntax trees through the one walker the architecture tests have', () => {
+describe('the drivers and the scans read syntax trees through the walker the architecture tests have, but for the one the finder of places keeps', () => {
   it('walk and keyName come from renderer-scan, in one import line, and no second keyName is written', () => {
     const imports = drivers.match(/from '\.\.\/unit\/architecture\/renderer-scan'/g) ?? []
     expect(imports, 'the drivers import from renderer-scan in one line').toHaveLength(1)
@@ -25,9 +25,10 @@ describe('the drivers and the scans read syntax trees through the one walker the
     expect(drivers.match(/(?:const|function)\s+keyName\b/g) ?? [], 'a second keyName is written here').toEqual([])
   })
 
-  // A tree walked by hand is one more copy of the walker to keep right (nine were found and removed, and a tenth stood in scan C).
-  // What this reads is the shape of the source: a loop over the keys, values or entries of a variable named like a node, or a for-in
-  // over one. A copy under another variable name is not seen here; the review of the pull request that adds it is the check.
+  // A tree walked by hand is one more copy of the walker to keep right (nine were found and removed, a tenth stood in scan C, and the
+  // eleventh, walkUp, is kept on purpose: see the next check). What this reads is the shape of the source: a loop over the keys, values
+  // or entries of a variable named like a node, or a for-in over one. A copy under another variable name is not seen here; the review
+  // of the pull request that adds it is the check.
   it('no reader walks a tree by hand (a loop over the keys of a node), in the drivers or in the scans', () => {
     for (const [name, text] of [['the drivers', drivers], ['the scans', parityTest]] as const) {
       expect(text.match(BY_HAND) ?? [], `${name}: a reader walks a syntax tree by hand: write it as a walk callback`).toEqual([])

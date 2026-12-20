@@ -181,7 +181,12 @@ const SKIP = new Set(['loc', 'start', 'end', 'extra', 'leadingComments', 'traili
 /** Declarations that only describe a type: nothing in them asks. */
 const TYPE_ONLY = new Set(['TSInterfaceDeclaration', 'TSTypeAliasDeclaration', 'TSDeclareFunction', 'TSModuleDeclaration', 'TSEnumDeclaration'])
 
-/** walk, with each node's parents (nearest first). A type is not walked: it holds no question. */
+/** walk, with each node's parents (nearest first). A type is not walked: it holds no question.
+ *  This is the one hand walker kept in the parity tests, and its reason is this: the architecture tests' walk (renderer-scan.ts) gives a
+ *  node its parent only, never the chain of parents a place needs to name the function around it and to see what it is asked in, and
+ *  it walks the type-only declarations (an interface, a type alias, a declared function), where nothing asks; its walkWithin (the
+ *  functions around a node) is not exported and does not leave them out. Every other reader of the parity tests walks with renderer-scan's
+ *  walk (tests/unit/architecture/remote-parity-drivers.test.ts holds that, and holds this one to a single loop). */
 function walkUp(node: N, visit: (n: N, up: readonly N[]) => void, up: readonly N[] = []): void {
   visit(node, up)
   const next = [node, ...up]
