@@ -482,6 +482,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     const off = window.electronAPI.ssh.onFlowState(sessionId, (msg) => {
       pushed = true
       noteHold(msg)
+      // 2.1.3-beta.41 (lane REACH41, PR 1): every start main refuses pushes this
+      // flow state with `nothing: true` (index.ts: startsNothing, notStarted,
+      // helperOnlyNotStarted and the others), a KEPT tab's among them, which
+      // has no route note. It is a refusal for the tab's own header dot; a
+      // partner terminal's is not its tab's. Read from the push only: the
+      // catch-up answer (below) may be an earlier start's.
+      if (msg.nothing === true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, 'refused')
       // 2.1.3-beta.19: a session the session helper keeps until it is ended: the tab is marked.
       if (msg.kept) { markKeptByHelper(sessionId, msg.kept.did); return }
       if (msg.state !== 'claude-running') return
