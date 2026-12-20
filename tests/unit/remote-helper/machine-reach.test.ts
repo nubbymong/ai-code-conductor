@@ -36,18 +36,26 @@
  *     lines, and a refused sign-in in ssh's own form ('user@host: Permission
  *     denied (methods).', or older ssh's without the user and host) stays the
  *     sign-in and final, a jump host's included;
- *   - a read that timed out after the sign-in ('Read from remote host X:
- *     Connection timed out') is lost, 'ssh could not connect to it'. It said
- *     'it did not answer' (not measured).
+ *   - any other text that names a time-out, a refusal, no route, a network
+ *     that is unreachable or a name not known, and is not on ssh's own
+ *     connect line, name line or banner time-out line, says the generic
+ *     'ssh could not connect to it'. One of those words anywhere in the text
+ *     used to pick its sentence ('it did not answer', 'it refused the
+ *     connection', 'its host name was not found'). Examples, none measured:
+ *     'Read from remote host X: Connection timed out' (a read that timed out
+ *     after the sign-in), 'ssh_dispatch_run_fatal: Connection to X port N:
+ *     Connection timed out' (a key exchange that stalls after the connection
+ *     is made) and 'client_loop: send disconnect: Connection timed out': each
+ *     is lost.
  * What was not measured is NOT a row: it reads as lost, and the rows that say
  * so are marked.
  *
  * Mutants this must catch: a sign-in read from the connect line's Permission
  * denied; a sign-in read from a proxy program's own Permission denied; a
- * jump host's refused sign-in read as lost; a refusal read from a jump's closed banner; a silence read from an
- * unknown reason (a localized Windows one); a state final that is not; a
- * refused sign-in read as anything but final; a state said for an ssh that
- * did not fail.
+ * jump host's refused sign-in read as lost; a refusal read from a jump's
+ * closed banner; a silence read from an unknown reason (a localized Windows
+ * one); a state final that is not; a refused sign-in read as anything but
+ * final; a state said for an ssh that did not fail.
  *
  * Red before its green commit: src/shared/machine-reach.ts and reachOf did not exist.
  */
@@ -282,6 +290,40 @@ describe('a link lost after the sign-in, and a jump whose machine behind it is n
     const stderr = 'Read from remote host build.lan: Connection timed out\r\nclient_loop: send disconnect: Broken pipe\r\n'
     expect(reachOf(end(stderr))).toBe('lost')
     expect(sshFailure(end(stderr))).toBe(SSH_NOT_CONNECTED)
+  })
+
+  it('ssh\'s other lines that say a time-out after the connection was made are lost, in no detail, not "it did not answer"', () => {
+    // A key exchange that stalls, and a link that dropped with a time-out (SSH_LOST_CONNECTION_LINE knows both forms). Not measured.
+    for (const stderr of [
+      'ssh_dispatch_run_fatal: Connection to build.lan port 22: Connection timed out\r\n',
+      'client_loop: send disconnect: Connection timed out\r\n',
+    ]) {
+      expect(reachOf(end(stderr)), stderr).toBe('lost')
+      expect(sshFailure(end(stderr)), stderr).toBe(SSH_NOT_CONNECTED)
+      expect(isFinalSshFailure(end(stderr)), stderr).toBe(false)
+    }
+  })
+
+  it('the rule: a time-out, refusal, no-route or name text that is not on ssh\'s own connect, name or banner time-out line says the generic sentence, wherever else it is', () => {
+    for (const stderr of [
+      'Connection timed out\r\n',
+      'Connection refused\r\n',
+      'No route to host\r\n',
+      'Network is unreachable\r\n',
+      'Name or service not known\r\n',
+      'No such host is known.\r\n',
+      'mux_client_request_session: read from master failed: Connection timed out\r\n',
+      'kex_exchange_identification: read: Connection refused\r\n',
+      'channel 0: open failed: connect failed: Connection timed out\r\nstdio forwarding failed\r\n',
+    ]) {
+      expect(sshFailure(end(stderr)), stderr).toBe(SSH_NOT_CONNECTED)
+      expect(isFinalSshFailure(end(stderr)), stderr).toBe(false)
+    }
+    // On ssh's own lines the sentence is still the one for what they say.
+    expect(sshFailure(end('ssh: connect to host build.lan port 22: Connection timed out\r\n'))).toBe(DID_NOT_ANSWER)
+    expect(sshFailure(end('ssh: connect to host build.lan port 22: Connection refused\r\n'))).toBe(REFUSED)
+    expect(sshFailure(end('ssh: Could not resolve hostname build.lan: Name or service not known\r\n'))).toBe(NAME_NOT_FOUND)
+    expect(sshFailure(end('Connection timed out during banner exchange\r\nConnection to build.lan port 22 timed out\r\n'))).toBe(DID_NOT_ANSWER)
   })
 
   it('a jump host whose forwarding could not name the machine behind it is lost, as for every forwarding reason', () => {

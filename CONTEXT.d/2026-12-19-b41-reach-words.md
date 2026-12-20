@@ -43,7 +43,8 @@ wrong. No word is put on screen yet (the mockup decides the words; they wait for
 
 The sentence is now read off the state, not off the text, so these changed with the reading. Of the 40 measured
 rows in the test, 4 changed: the two Permission denied rows below and the macOS and Linux jump rows. The other 36
-say what they said before, and so does every unmeasured text that the old and the new reading answer alike.
+say what they said before. For the texts that were not measured, the last bullet gives the rule by which the
+sentence changed.
 
 - `ssh: connect to host X port N: Permission denied` is this computer's own firewall or a route it forbids
   (Windows' firewall block, Linux's prohibit route; both measured below). It read as a refused sign-in and
@@ -62,11 +63,17 @@ say what they said before, and so does every unmeasured text that the old and th
   (refused, silent, name), and a refused sign-in in ssh's own form (`user@host: Permission denied (methods).`,
   or older ssh's without the user and host) stays the sign-in and final, a jump host's included. Not measured:
   the runners have no proxy program of the user's; the rows in the test are ssh's known words.
-- A read that timed out after the sign-in (`Read from remote host X: Connection timed out`) is `lost` and says
-  "ssh could not connect to it". It said "it did not answer". Not measured.
+- Any other text that names a time-out, a refusal, no route, a network that is unreachable or a name not known,
+  and is not on ssh's own connect line, name line or banner time-out line, says the generic "ssh could not
+  connect to it". One of those words anywhere in the text used to pick the sentence ("it did not answer", "it
+  refused the connection", "its host name was not found"). Examples, none measured: `Read from remote host X:
+  Connection timed out` (a read that timed out after the sign-in), `ssh_dispatch_run_fatal: Connection to X port N:
+  Connection timed out` (a key exchange that stalls after the connection is made) and `client_loop: send
+  disconnect: Connection timed out`; each is `lost`. Checked old against new over a list of ssh's lines: a text
+  with none of those words says what it said before.
 
-The unit test (`machine-reach.test.ts`) pins each of these. The plan allowed only the first to change; the other
-three came with reading the state off ssh's own words and keeping one reading, so that a start, a look and a
+The unit test (`machine-reach.test.ts`) pins each of these. The plan allowed only the first to change; the others
+came with reading the state off ssh's own words and keeping one reading, so that a start, a look and a
 Check cannot read one text two ways. Restoring the old sentence for them would bring back a second reading of
 the text beside the state; if the old words are wanted, that is a change of its own.
 
