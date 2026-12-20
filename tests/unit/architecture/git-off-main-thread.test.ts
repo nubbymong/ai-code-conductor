@@ -9,19 +9,28 @@
 // WHAT IS SCANNED: every .ts file under src/main is parsed. A call that starts a process is
 //  - a call of a child_process function by its own name (spawn, spawnSync, execFile, execFileSync, execSync, exec, fork),
 //    an import alias of one, or a name a const gives one: `const start = spawn`, `const start = cp.spawn`,
-//    `const run = promisify(execFile)` or `util.promisify(cp.execFile)`, `spawn.bind(...)`, and a copy of a copy of
-//    those (followed until no new name appears);
+//    `const run = promisify(execFile)` or `util.promisify(cp.execFile)`, `spawn.bind(...)`, either side of a fallback
+//    or a condition (`const start = deps.spawn ?? spawn`, `a || spawn`, `quick ? spawn : execFile`), and a copy of a
+//    copy of those (followed until no new name appears);
+//  - a call made where the start is promisified or bound, with no name between: `promisify(execFile)(git, ...)`,
+//    `(util.promisify(cp.execFile) as Run)(git, ...)`, `spawn.bind(null)(git, ...)`;
 //  - a `.spawn` / `.execFile` / `.execFileSync` / `.spawnSync` / `.execSync` / `.fork` call on any object, called or
 //    optionally called (`deps.spawn?.(x)`), through a type assertion or a non-null assertion;
 //  - `.exec` on the child_process module, however it was loaded: a default or namespace import, `require`,
-//    `import cp = require(...)`, `await import(...)` (also `cp.default.exec`), or a destructured name of those.
+//    `import cp = require(...)`, `await import(...)` (also `cp.default.exec`), a const that keeps one of these
+//    (`const cp2 = cp`), or a name destructured from the module or from a const that keeps it
+//    (`const { execFile: go } = cp`, `= cp.default`, `= require('child_process')`).
 // It is a start of git when the program it is given names git: its first argument's code mentions "git" (git, gitPath,
 // findGit(), 'git.exe', a shell string that begins `git `), or the first argument is a name this file declares
 // with `const` and the declaration's code mentions it (one step only: a program handed on through a parameter is
 // not followed).
-// NOT FOLLOWED: a start passed to a function as an argument and called there under the parameter's name, a start
-// reached through a computed member (`cp['spawn']`), a name given by assignment after its declaration
-// (`let start; start = spawn`), and a program built from parts that do not say git. The spawn-site inventory
+// NOT FOLLOWED: a start passed to a function as an argument and called there under the parameter's name, a function
+// of the file's own that forwards its parameters to a start (claude-cli-auth.ts keeps
+// `const execFileAsync = (file, args) => promisify(execFile)(file, args)`: a call of execFileAsync with git is not
+// seen, because the program is a parameter there), a start reached through a computed member (`cp['spawn']`),
+// `.call` / `.apply` on a start (`spawn.call(null, git)`: the program is not the first argument), a name given by
+// assignment after its declaration (`let start; start = spawn`), and a program built from parts that do not say
+// git. The spawn-site inventory
 // (tests/unit/main/spawn-site-inventory.json) asks for an entry for any new start of any program: it is the other
 // net, and this scan is the one that names git.
 // The worker (src/main/file-thread-worker.cjs) is not a .ts file: its one git start is a reviewed site of
@@ -113,7 +122,18 @@ export function gitStartsIn(rel: string, code: string): string[] {
       if ((nameOf(callee) === 'promisify' || (isMember(callee) && propOf(callee) === 'promisify')) && startRef((u.arguments as Node[])[0])) return true
       if (isMember(callee) && propOf(callee) === 'bind' && startRef(callee.object)) return true
     }
+    // Either side of a fallback (`deps.spawn ?? spawn`, `a || spawn`) or a condition (`quick ? spawn : execFile`).
+    if (u.type === 'LogicalExpression') return startRef(u.left) || startRef(u.right)
+    if (u.type === 'ConditionalExpression') return startRef(u.consequent) || startRef(u.alternate)
     return false
+  }
+  /** The child_process module itself, or a name that keeps it (`const cp2 = cp`) or its default (`cp.default`). */
+  const isModuleRef = (v: unknown): boolean => {
+    if (!isNode(v)) return false
+    if (loadsChildProcess(v)) return true
+    const u = unwrap(v)
+    if (u.type === 'Identifier') return modules.has(nameOf(u))
+    return isMember(u) && propOf(u) === 'default' && isModuleRef(u.object)
   }
   const declared = new Map<string, string>()
   each(ast, (n) => {
@@ -138,9 +158,9 @@ export function gitStartsIn(rel: string, code: string): string[] {
       const id = n.id as Node
       if (id.type === 'Identifier') {
         const name = nameOf(id)
-        if (loadsChildProcess(n.init)) { if (!modules.has(name)) { modules.add(name); grew = true } }
+        if (isModuleRef(n.init)) { if (!modules.has(name)) { modules.add(name); grew = true } }
         else if (startRef(n.init) && !names.has(name)) { names.add(name); grew = true }
-      } else if (id.type === 'ObjectPattern' && loadsChildProcess(n.init)) {
+      } else if (id.type === 'ObjectPattern' && isModuleRef(n.init)) {
         for (const p of id.properties as Node[]) {
           const v = (p as { value?: Node }).value
           if (v?.type === 'Identifier' && !names.has(nameOf(v))) { names.add(nameOf(v)); grew = true }
@@ -155,6 +175,11 @@ export function gitStartsIn(rel: string, code: string): string[] {
     let label = ''
     if (callee.type === 'Identifier' && names.has(nameOf(callee))) label = nameOf(callee)
     else if (isMember(callee) && startRef(callee)) label = `${rootOf(callee.object as Node) || '?'}.${propOf(callee)}`
+    else if (isCall(callee) && startRef(callee)) {
+      // promisify(execFile)(git, ...) and spawn.bind(null)(git, ...): called where it is made, with no name between.
+      const made = unwrap(callee.callee as Node)
+      label = `${isMember(made) ? propOf(made) : nameOf(made)}(...)`
+    }
     if (!label) return
     const first = (n.arguments as Node[])[0]
     if (!first) return
@@ -222,9 +247,10 @@ describe('a start of git put back on the main thread is seen', () => {
     'a destructured require': `const { execFile: go } = require('child_process')\ngo(findGit(), [])`,
     'a program through a const': `import { execFileSync } from 'child_process'\nconst program = gitPathFor(dir)\nexecFileSync(program, ['status'])`,
     'an injected runner': `deps.spawn(gitExe, ['status'])`,
-    // The forms below are how this repository itself writes a start of another program (claude-cli-auth.ts,
-    // cli-handlers.ts, legacy-version-manager.ts: promisify(execFile) in a const), and how a start is kept or
-    // reached under another name. A scan that missed them would stay green for the likeliest way a git start comes back.
+    // The forms below are how this repository itself writes a start of another program (cli-handlers.ts and
+    // legacy-version-manager.ts: promisify(execFile) in a const), and how a start is kept or reached under another
+    // name. A scan that missed them would stay green for the likeliest way a git start comes back. (claude-cli-auth.ts
+    // wraps promisify(execFile) in an arrow that takes the program as a parameter: that form is NOT FOLLOWED, see the head.)
     'a promisified execFile kept in a const': `import { execFile } from 'child_process'\nimport { promisify } from 'util'\nconst run = promisify(execFile)\nawait run(gitPath, ['status'])`,
     'a promisified member of the module': `import * as cp from 'child_process'\nimport * as util from 'util'\nconst run = util.promisify(cp.execFile)\nawait run(gitPath, [])`,
     'a start name copied to a const': `import { spawn } from 'child_process'\nconst start = spawn\nstart(gitPath, [])`,
@@ -239,9 +265,12 @@ describe('a start of git put back on the main thread is seen', () => {
     'a start destructured from await import': `const { execFile } = await import('child_process')\nexecFile(gitPath, [])`,
     'exec on the default of a module loaded with await import': `const cp = await import('child_process')\ncp.default.exec('git status')`,
     'exec on a module loaded with import equals require': `import cp = require('child_process')\ncp.exec('git status', () => {})`,
-    // Review of the guard, round 2: the forms this repository writes that a name-following scan still passed by.
-    // private-window.ts keeps `const start = deps.spawn ?? spawn`; a start called where it is promisified has no name to follow;
-    // a start can be taken from an imported module by destructuring it.
+    // The forms a name-following scan still passed by: private-window.ts keeps `const start = deps.spawn ?? spawn`; a start
+    // called where it is promisified or bound has no name to follow; a start can be taken from an imported module by
+    // destructuring it. Each branch of the scan that sees one of these was taken out in turn: its mutants go red.
+    'a start bound and called where it is bound': `import { spawn } from 'child_process'\nspawn.bind(null)(gitPath, ['status'])`,
+    'exec on a const that keeps the module': `import * as cp from 'child_process'\nconst cp2 = cp\ncp2.exec('git status', () => {})`,
+    'exec on a const that keeps the default of the module': `import * as cp from 'child_process'\nconst cp2 = cp.default\ncp2.exec('git status', () => {})`,
     'a promisified execFile called where it is made': `import { execFile } from 'child_process'\nimport { promisify } from 'util'\nawait promisify(execFile)(gitPath, ['status'])`,
     'a promisified execFile called through a type assertion': `import { execFile } from 'child_process'\nimport { promisify } from 'util'\nawait (promisify(execFile) as unknown as Run)(gitPath, [])`,
     'a util.promisify of a member called where it is made': `import * as cp from 'child_process'\nimport * as util from 'util'\nawait util.promisify(cp.execFile)(gitPath, [])`,
