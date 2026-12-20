@@ -36,8 +36,8 @@ import { SERVICE_ID, SERVICE_LABEL } from '../../../src/shared/service-health'
 /** The noun, in any case. `log in` and `log out` (and `logs in`) are the verb. */
 const WORD = /\b(?:logs?(?!\s+(?:in|out)\b)|logging)\b/gi
 
-/** A find: where it is, and the text around it. */
-interface Find { file: string; line: number; around: string; word: string }
+/** A find: where it is, the text around it, and where the word starts in that text. */
+interface Find { file: string; line: number; around: string; word: string; start: number }
 
 /** Why a text is not user-read: an attribute that holds names for the code, a call that takes a selector or writes the app's own log. */
 const CODE_ATTRS = new Set(['className', 'class', 'id', 'htmlFor', 'key', 'ref', 'role', 'type', 'href', 'src', 'rel', 'target', 'viewBox', 'd', 'points', 'fill', 'stroke', 'transform', 'labelledBy', 'describedBy', 'titleId', 'testId'])
@@ -70,7 +70,6 @@ const OWN_LOG: readonly RegExp[] = [
   /\b[\w-]+\.log\b/,                                       // a log file by its name (sign-in.log)
   /\b(?:debug|verbose|start|event|freeze) logs?\b/i,       // the debug log, the start log, the event log
   /\b(?:Debug|Verbose) Logging\b/,                         // Settings, General: the app's own logging switches
-  /\b(?:Open logs|Show log)\b/,                            // the Services and Sentinel menus
   /\blogs? folders?\b|\blogs folder\b/i,                   // where the app's log is kept
   /\bthe log (?:says|names|has|line)\b|\blog line\b/i,     // "the log says...", after the app log was named
 ]
@@ -92,7 +91,9 @@ function findsIn(text: string, file: string, line: number): Find[] {
   for (const m of text.matchAll(WORD)) {
     const at = m.index ?? 0
     if (ownLog(text, at, m[0].length)) continue
-    out.push({ file, line, word: m[0], around: text.slice(Math.max(0, at - 40), at + m[0].length + 40).replace(/\s+/g, ' ') })
+    const before = text.slice(Math.max(0, at - 40), at).replace(/\s+/g, ' ')
+    const after = text.slice(at + m[0].length, at + m[0].length + 40).replace(/\s+/g, ' ')
+    out.push({ file, line, word: m[0], start: before.length, around: before + m[0] + after })
   }
   return out
 }
@@ -141,10 +142,12 @@ const MARKDOWN_FILES = ['README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']
 const OWN = 'the app\'s own log or its data folder, not a conversation'
 const OLD_NAME = 'the old name once, beside the new, so the Feature Guide, the tips and Ask Conductor find the page by it'
 const HISTORY = 'a dated What\'s New line: history, as the changelog is'
+const MENU = 'the word of the Services and Sentinel menus (Open logs, Show log): the app\'s own log, not a conversation'
 const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/components/CapturedRunModal.tsx': [['Stop showing this log', 'the output of a command the user ran, not a conversation']],
   'src/renderer/components/SetupDialog.tsx': [['session configs, logs, debug captures', OWN], ['Terminal logs', OWN]],
   'src/renderer/components/SettingsPage.tsx': [['Logs PTY input/output', 'the Debug Logging switch\'s own text: Logs is the verb, into the app\'s own log']],
+  'src/renderer/components/ui/menuWords.ts': [['Open logs', MENU], ['Show log', MENU]],
   'src/renderer/components/services/servicesCss.ts': [['svc-sec--log', 'the class of the Event log section, CSS'], ['the log last', 'a CSS comment about the Event log section']],
   'src/renderer/components/settings/LogsSettings.tsx': [['Logs before 2.1.3', 'the Settings group\'s hover: the old name once, so a search for logs finds where the group went']],
   'src/renderer/components/settings/AccountLogFoldersPanel.tsx': [
@@ -159,20 +162,20 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/onboarding/WhatsNewV2Step.tsx': [
     ['Compact and Logs work', HISTORY], ['Logs open at once', HISTORY], ['Logs by conversation', HISTORY], ['Logs lists your conversations', HISTORY],
   ],
-  'src/renderer/tips-library.ts': [['Tail a log file', 'a log file of the user\'s own, tailed in a shell'], ['the log tailer', 'a log tailer of the user\'s own, in a shell'], ['called Logs before 2.1.3', OLD_NAME]],
+  'src/renderer/tips-library.ts': [['Tail a log file', 'a log file of the user\'s own, tailed in a shell'], ['the log tailer', 'a log tailer of the user\'s own, in a shell'], ['called Logs before 2.1.3', OLD_NAME], ['Open logs', MENU]],
   'src/renderer/training-steps.ts': [['watch logs', 'a user\'s own logs, watched in a side shell'], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME]],
   'src/shared/app-knowledge.ts': [
     ['sign-in log', 'an assistant\'s own log file'], ['its session log', 'an assistant\'s own log file'],
-    ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME],
+    ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME], ['Open logs', MENU], ['Show log', MENU],
     ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['now logs the rule', 'the verb: the app writes it to its own log'],
     ['(sessions, logs and configuration', OWN], ['sessions and logs from before', OWN], ['(sessions, logs, CONFIG', OWN], ['sessions, logs and resources folders', OWN],
   ],
-  'docs/USER_GUIDE.md': [['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['sessions and logs from before', OWN], ['`logs`, `CONFIG`', OWN], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME]],
+  'docs/USER_GUIDE.md': [['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['sessions and logs from before', OWN], ['`logs`, `CONFIG`', OWN], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME], ['**Open logs**', MENU], ['**Show log**', MENU]],
   'README.md': [['called Logs before 2.1.3', OLD_NAME]],
   'PRIVACY.md': [['logs nothing from that file', 'the verb: the app writes nothing of it to its log'], ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['- application logs', 'the app\'s own log files'], ['writes it to disk or to a log', 'the app\'s own log: the sign-in secret is never written to it']],
 }
 /** The most entries ALLOWED may hold: a new entry raises it here, where a reviewer sees it. */
-const MAX_ALLOWED = 44
+const MAX_ALLOWED = 51
 
 function allFinds(): Find[] {
   const out: Find[] = []
@@ -180,7 +183,14 @@ function allFinds(): Find[] {
   for (const file of MARKDOWN_FILES) out.push(...markdownFinds(readFileSync(join(ROOT, file), 'utf8'), file))
   return out
 }
-const allowedBy = (f: Find): [string, string] | undefined => (ALLOWED[f.file] ?? []).find(([phrase]) => f.around.includes(phrase))
+/** An allowed phrase excuses the find it CONTAINS: it must cover the word itself, not merely stand within 40 characters of it. */
+function excuses(f: Find, phrase: string): boolean {
+  for (let i = f.around.indexOf(phrase); i !== -1; i = f.around.indexOf(phrase, i + 1)) {
+    if (i < f.start + f.word.length && i + phrase.length > f.start) return true
+  }
+  return false
+}
+const allowedBy = (f: Find): [string, string] | undefined => (ALLOWED[f.file] ?? []).find(([phrase]) => excuses(f, phrase))
 const show = (f: Find): string => `${f.file}:${f.line}  ...${f.around.length > 80 ? f.around.slice(0, 80) : f.around}...  <- ${f.word}`
 
 describe('no screen, tip or guide calls conversations logs', () => {
@@ -236,7 +246,7 @@ describe('no screen, tip or guide calls conversations logs', () => {
       for (const [phrase, why] of entries) {
         count++
         expect(why.trim().length, `${file}: "${phrase}" has a reason`).toBeGreaterThan(10)
-        if (!finds.some((f) => f.file === file && f.around.includes(phrase))) stale.push(`${file}: "${phrase}"`)
+        if (!finds.some((f) => f.file === file && excuses(f, phrase))) stale.push(`${file}: "${phrase}"`)
       }
     }
     expect(stale, 'entries that match nothing any more').toEqual([])
