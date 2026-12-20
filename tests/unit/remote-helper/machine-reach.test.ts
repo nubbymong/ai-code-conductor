@@ -228,11 +228,37 @@ describe('a connection through the user\'s own ProxyCommand', () => {
       'nc: connect to build.lan port 22 (tcp) failed: No route to host',
       'nc: getaddrinfo for host "build.lan" port 22: Name or service not known',
       'sh: 1: nosuchproxy: not found',
+      // Its own Permission denied is no sign-in either: the program was refused, or refused to run, and the machine never answered.
+      'nc: connect to build.lan port 22 (tcp) failed: Permission denied',
+      'sh: 1: /usr/local/bin/px: Permission denied',
     ]) {
       expect(reachOf(end(proxied(own))), own).toBe('lost')
       expect(sshFailure(end(proxied(own))), own).toBe(SSH_NOT_CONNECTED)
       expect(isFinalSshFailure(end(proxied(own))), own).toBe(false)
     }
+  })
+
+  it('a jump host\'s own refused sign-in, said in ssh\'s own form before the closed connection, stays the sign-in and final', () => {
+    for (const own of [
+      'alice@jump.lan: Permission denied (publickey).',
+      'alice@jump.lan: Permission denied (publickey,keyboard-interactive).',
+      // Older ssh says it without the user and the host.
+      'Permission denied (publickey).',
+    ]) {
+      for (const stderr of [`${own}\r\nConnection closed by UNKNOWN port 65535\r\n`, proxied(own)]) {
+        expect(reachOf(end(stderr)), stderr).toBe('sign-in')
+        expect(sshFailure(end(stderr)), stderr).toBe(KEY_SIGN_IN_REFUSED)
+        expect(isFinalSshFailure(end(stderr)), stderr).toBe(true)
+      }
+    }
+  })
+
+  it('a program that is ssh itself is read from its own lines: a connect line says refused or silent, a name line says name', () => {
+    expect(reachOf(end(proxied('ssh: connect to host jump.lan port 22: Connection refused')))).toBe('refused')
+    expect(reachOf(end(proxied('ssh: connect to host jump.lan port 22: Connection timed out')))).toBe('silent')
+    expect(reachOf(end(proxied('ssh: Could not resolve hostname jump.lan: Name or service not known')))).toBe('name')
+    // Its connect line that says Permission denied is this computer's firewall, not a sign-in, here as anywhere.
+    expect(reachOf(end(proxied('ssh: connect to host jump.lan port 22: Permission denied')))).toBe('silent')
   })
 
   it('a connection closed or reset with no peer address (port 65535) is lost with or without the key exchange line; one with an address, or Windows\' banner line with its reason, is as measured', () => {
