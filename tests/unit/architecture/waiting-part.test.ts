@@ -228,6 +228,8 @@ describe('the reader: a wait is judged by itself, on small sources', () => {
     expect(isWaitingText('Loading, one moment')).toBe(true)
     expect(isWaitingText('Please wait')).toBe(true)
     expect(isWaitingText('Waiting on you')).toBe(true)
+    // A job under way that the page names in its own words: Discarding is a wait word, with or without an ellipsis.
+    expect(isWaitingText('Discarding now')).toBe(true)
   })
 
   it('a first word that ends in -ing with an ellipsis at the end is a wait; the same words with no ellipsis are not', () => {

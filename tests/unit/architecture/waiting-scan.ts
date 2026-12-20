@@ -30,7 +30,7 @@ export const PART_NAMES: ReadonlySet<string> = new Set(['WaitCover', 'WaitColumn
 export const WAIT_WORDS: readonly string[] = [
   'Loading', 'Building', 'Checking', 'Installing', 'Connecting', 'Starting', 'Opening', 'Restoring', 'Closing', 'Updating',
   'Deleting', 'Exporting', 'Reclaiming', 'Signing in', 'Waiting', 'Stopping', 'Please wait',
-  'Searching', 'Decrypting', 'Refreshing', 'Restarting', 'Reconnecting', 'Retrying',
+  'Searching', 'Decrypting', 'Refreshing', 'Restarting', 'Reconnecting', 'Retrying', 'Discarding',
 ]
 
 export type FindingKind = 'word' | 'cover' | 'placeholder'
