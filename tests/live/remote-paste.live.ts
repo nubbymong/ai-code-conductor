@@ -743,7 +743,9 @@ describe('a picture into a Claude Code tab, a Codex tab and two tabs at once, th
     const from = events.length
     const p = await fire(one, 'press', PIC_C, PASTE_SENTENCE)
     await expectTook(one, 'after-the-cut', p, PIC_C, PASTE_SENTENCE, from)
-    // One picture more than before, never two: the key was not carried across the cut.
+    // What this shows: a paste on the new link works, and the picture reached the model once in each request. No key is waiting
+    // when the link is cut (the paste before it was finished and the tab was back at its prompt), so that a key is not carried
+    // across a cut is not shown here: tests/unit/main/session-helper-picture-key.test.ts proves it.
     const sent = requests(from, one.api).filter((e) => lastImage(e) === rgba(PIC_C))
     expect(sent.every((e) => pixels(e).filter((x) => x === rgba(PIC_C)).length === 1), 'picture C reached the model once in each request').toBe(true)
   }, 300_000)
