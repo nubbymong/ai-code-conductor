@@ -41,6 +41,11 @@ describe('the side of a broadcast and Announce (#819), as the surfaces say it', 
     expect(knowledge).toContain('choose All, Local or Remote above its buttons')
     expect(knowledge).toContain('then press Enter or Send: from 2.1.3-beta.42 it goes at once to the sessions of that side, with no question first')
     expect(knowledge).toContain('Choose sessions, beside Send, opens the chooser, titled Send announcement to, on that side')
+    // Review finding 4: a row of the list names a machine by the name the user gave it (the address only for one not added), and Announce's sentence says its side once.
+    expect(knowledge).toContain("by tab name, Claude Code or Codex, and the machine's name for a session on another machine, every one ticked")
+    expect(knowledge).not.toContain('and the SSH host, every one ticked')
+    expect(knowledge).toContain('with no question first, and a side with no session cannot be sent to')
+    expect(knowledge).not.toContain('with no question first, to the side shown')
     // The old words are gone: Announce no longer asks first, and the chooser's first button is Send.
     expect(knowledge).not.toContain('then press Enter or Send, and the chooser, titled Send announcement to, asks where it goes')
     expect(knowledge).not.toContain('All sends it once to every open Claude Code')
