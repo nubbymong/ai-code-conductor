@@ -7,11 +7,13 @@
 // output of any kind for the 366 seconds that followed. A title that starts with a braille spinner is Codex's busy sign
 // while a reply streams (codexTitleBusy, 2.1.3-beta.13 B2), so the one stale frame held the session busy for good.
 //
-// The rule: a title counts as the busy sign only while the session is still giving output. A turn that runs redraws its
-// spinner every few hundred milliseconds, so it gives output; a frame left standing is followed by nothing.
-// `codexTitleStanding(title, quietMs)` is the title the reader is given: the title, or none once the session has been
-// quiet for CODEX_TITLE_STALE_MS. Not checked here: where each caller gets its quiet time (tests/unit/main/codex-held-screen.test.ts
-// for the app's door; tests/unit/scripts/remote-helper-e2e-job.test.ts for the live check).
+// The rule: a title counts as the busy sign only while the session keeps SETTING its title. A turn that runs sets it again
+// every few hundred milliseconds (its spinner); a frame left standing is never set again. `codexTitleStanding(title, sinceSetMs)`
+// is the title the reader is given: the title, or none once CODEX_TITLE_STALE_MS has passed since a title was set. (The first
+// version of the rule counted from the last output of any kind, which the screen Codex draws after the app's own key undid:
+// tests/unit/main/codex-held-screen.test.ts section 7.) Not checked here: the clock itself (tests/unit/shared/codex-title-watch.test.ts),
+// and where each caller gets it (tests/unit/main/codex-held-screen.test.ts for the app's door;
+// tests/unit/scripts/remote-helper-e2e-job.test.ts for the live check).
 import { describe, it, expect } from 'vitest'
 import { codexTitleStanding, CODEX_TITLE_STALE_MS, codexTitleBusy, readCodexScreen, type ScreenLine } from '../../../src/shared/codex-screen'
 import { codexImagePlaceholderShown } from '../../../src/shared/codex-image-screen'
@@ -43,18 +45,18 @@ const STREAM_END = [
   spin(0x280f, ` | ${FOLDER}`), // one more frame, after the reset: what the holder's screen carried for the next six minutes
 ]
 
-describe('codexTitleStanding: a spinner title counts only while the session is still giving output', () => {
+describe('codexTitleStanding: a spinner title counts only while the session keeps setting its title', () => {
   const SPIN = spin(0x280b, ` ${FOLDER}`)
 
-  it('keeps a spinner title for as long as the quiet time is under the limit', () => {
-    for (const quiet of [0, 1, 250, 1_000, CODEX_TITLE_STALE_MS - 1]) expect(codexTitleStanding(SPIN, quiet), String(quiet)).toBe(SPIN)
+  it('keeps a spinner title for as long as the time since a title was set is under the limit', () => {
+    for (const since of [0, 1, 250, 1_000, CODEX_TITLE_STALE_MS - 1]) expect(codexTitleStanding(SPIN, since), String(since)).toBe(SPIN)
   })
 
   it('has none from the limit on', () => {
-    for (const quiet of [CODEX_TITLE_STALE_MS, CODEX_TITLE_STALE_MS + 1, 60_000, 366_301]) expect(codexTitleStanding(SPIN, quiet), String(quiet)).toBeNull()
+    for (const since of [CODEX_TITLE_STALE_MS, CODEX_TITLE_STALE_MS + 1, 60_000, 366_301]) expect(codexTitleStanding(SPIN, since), String(since)).toBeNull()
   })
 
-  it('leaves every title that is not a spinner as it is, however quiet', () => {
+  it('leaves every title that is not a spinner as it is, however long it has stood', () => {
     for (const title of [FOLDER, '', ' ', 'work', spin(0x27ff, ' work'), spin(0x280b, 'work')]) {
       expect(codexTitleStanding(title, 10 * 60_000), JSON.stringify(title)).toBe(title)
     }
@@ -65,8 +67,8 @@ describe('codexTitleStanding: a spinner title counts only while the session is s
     expect(codexTitleStanding(undefined, 10 * 60_000)).toBeNull()
   })
 
-  it('does not guess when the quiet time is not known: the title as it is (the safe side)', () => {
-    for (const quiet of [null, undefined, Number.NaN, -5]) expect(codexTitleStanding(SPIN, quiet as never), String(quiet)).toBe(SPIN)
+  it('does not guess when the time is not known: the title as it is (the safe side)', () => {
+    for (const since of [null, undefined, Number.NaN, -5]) expect(codexTitleStanding(SPIN, since as never), String(since)).toBe(SPIN)
   })
 
   it('the limit is long against a running spinner (a frame every few hundred milliseconds) and short against a wait', () => {
@@ -89,7 +91,7 @@ describe('run 50587885101: the stream of titles that ended on a stale spinner fr
     expect(readCodexScreen(IDLE, models, { title: last }).screen).toBe('busy')
   })
 
-  it('read through the standing title, it is busy while output is still coming, and ready once the session has been quiet for the limit', () => {
+  it('read through the standing title, it is busy while titles are still being set, and ready once the limit has passed since the last one', () => {
     expect(readCodexScreen(IDLE, models, { title: codexTitleStanding(last, 400) }).screen).toBe('busy')
     expect(readCodexScreen(IDLE, models, { title: codexTitleStanding(last, CODEX_TITLE_STALE_MS - 1) }).screen).toBe('busy')
     const ready = readCodexScreen(IDLE, models, { title: codexTitleStanding(last, 366_301) })

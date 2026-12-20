@@ -96,12 +96,22 @@ Isolated by the fix round's own run, 50587885101 on 2ae56ca02, where the same wa
 the session had given no output for 366 s, and the stream's last titles ended on the reset to the bare folder's name (the turn's end)
 and then ONE MORE spinner frame, 81 characters on in the stream. The title reading (2.1.3-beta.13, B2) holds a spinner title as the busy sign, so the
 frame set after the reset held an idle session busy for good: a fault of the title reading on the Windows console, not of the picture path (seen
-with its titles on x64; on arm64 the same reading is the likeliest, whose titles were not recorded then). The mend: `codexTitleStanding` (src/shared/codex-screen.ts) gives the reader no title when it is a spinner
-frame and the session has been quiet for CODEX_TITLE_STALE_MS (15 s); main's door counts the quiet time from the run's last output.
-A turn that runs redraws its spinner every few hundred milliseconds, so it keeps its title. The live check's Codex tab waits by the
-same title. Not changed: the renderer's own readings (the close and Restart warnings read the same title in the renderer's own
-terminal and would still say "working" for such a session). Left to the beta: a turn that is silent for more than 15 s while Codex
-streams (not seen); a message sent then is queued by Codex.
+with its titles on x64; on arm64 the same reading is the likeliest, whose titles were not recorded then). The first mend gave the reader no
+title when it was a spinner frame and the session had been quiet for 15 s, counting the quiet from the run's last OUTPUT. The recheck showed
+that undid itself at the first key the app pressed: the placeholder Codex draws is output too, so the stale frame counted as a turn running
+again for 15 s, longer than the picture's 10 s wait for its placeholder and the text's 5 s wait to be confirmed (a picture answered
+no-placeholder with the key sent, a text typed and taken back). The mend now (fix round 2): the clock is the last time a window title was SET
+(`createCodexTitleWatch`, src/shared/codex-screen.ts): a chunk of output stamps it only when it ends an OSC 0 or 2 title (BEL or ST), also
+when split over chunks at any byte, and a title read from the holder that differs from the one read last stamps it too; a spinner title
+stands as a turn running only for CODEX_TITLE_STALE_MS (15 s) after that. A turn that runs sets its title every few hundred milliseconds
+(also when its titles are the only output, and when the same glyph is set twice running), so it keeps it. Main's door reads its title through
+that clock (a paste, a Snap, a message into a Codex session, on this computer or another); the live check's Codex tab uses the same clock in
+its ready wait, its readings, its start-up wait and its look for the placeholder, and notes each wait on every run (`<tab>-waits`: how long it
+took, and whether a spinner title was set aside as stale).
+NOT changed: the renderer's own readings of the raw title: the close and Restart warnings, and for a Codex session on this computer the status
+strip's Compact button, the command bar's model pill and Plan mode at launch (src/renderer/lib/codexComposer.ts readRun) would still say
+"working" for such a session. They are on the main session's follow-up list. Left to the beta: a turn that is silent for more than 15 s while
+Codex streams (not seen); a message sent then is queued by Codex.
 
 ### A unit test that passed only sometimes (not this lane's)
 
@@ -154,11 +164,30 @@ An independent reviewer read the stage and found seven things; each is its own c
 - A comment in the cut-link test says what it shows; a carried key is proved by `session-helper-picture-key.test.ts`.
 - The run of this round is on the branch's tip; its number is in the stage 3 fix report, since a commit cannot cite its own run.
 
+### The recheck of that fix round (fix round 2, same branch)
+
+The recheck closed six of the seven findings and found the first one not closed (above: the title clock counted from output) and three
+smaller things. Each is its own commit, a red test first where code changed.
+- The clock is the title's: see the Windows reading above. The recheck's own fake Codex (the echo fed through feedCodexScreen) is the red
+  test: a picture answered no-placeholder with the key sent, a text typed and taken back; both whole now.
+- The words after a pressed key. When the key was pressed and the wait for the placeholder ends with none seen, the Codex door says
+  no-placeholder, and the hint said the session did not show the picture and to press Alt+V, which can put a second copy of a picture that is at
+  the prompt. It now says the picture may already be there (the word Claude Code's door uses) when the prompt could not be read at the end of the
+  wait (a read that failed, a turn running over it, text in it); read to the end and empty, it is as it was. Words only: the key still goes once,
+  nothing more is typed, nothing is taken back.
+- The known issue says what main's door does and no more, names the renderer's readings as unchanged, says no run has met the stale title since,
+  and names 2.1.3-beta.42 (beta.41 went out without this lane).
+- The test of the run's opening: a run on another machine opened with a spinner title and fed nothing is read as running, and fails with the
+  opening stamp at 0 (the old test fed a first chunk that stamped it). Two nits: each Codex wait is noted on every run; a job test's title said six
+  claims for four.
+
 ### Open
 
-- The Windows title reading is mended in code and unit tests; the live proof is the run on the branch's tip (both Windows legs
-  and the Mac and Linux legs, one run). A hint for a session that still reads busy (press the paste key) is the product's own and
-  was not tried on a Windows leg.
+- The Windows title reading is mended in code and unit tests (the recorded titles replayed, a fake Codex whose echo is fed through
+  the run, a running turn for six minutes of moved clock). NO RUN has met a stale title since the mend: a green run proves only that the
+  mend broke nothing. The run of the branch's tip notes each Codex wait (`codex-tab-waits`) with whether a stale title was set aside, so a
+  run that meets it shows it. A hint for a session that still reads busy (press the paste key) is the product's own and was not tried on
+  a Windows leg.
 - The threat model's rows for the app side are not updated yet (stage 2 left it). The helper crate says 0.4.0 where the docs
   say 0.5.0.
 - Stages 4 to 7 (Windows and Linux behind `picture`, the setup guidance #814) are not started.

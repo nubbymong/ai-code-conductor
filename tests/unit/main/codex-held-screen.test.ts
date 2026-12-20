@@ -319,7 +319,7 @@ describe('5. a submission through the holder', () => {
 // screen Codex draws after the app's key (its placeholder, the text) is output too, and counting that made the first
 // mend undo itself at the first key (the fix round's recheck).
 describe('6. a spinner title left standing', () => {
-  /** The clock a run's quiet time is read from, jumped forward; real time goes on, so the waits end as they do. */
+  /** The clock a title's age is read from, jumped forward; real time goes on, so the waits end as they do. */
   function skewClock(): { jump: (ms: number) => void; restore: () => void } {
     const real = Date.now.bind(Date)
     let skew = 0
@@ -328,19 +328,19 @@ describe('6. a spinner title left standing', () => {
   }
   const limit = async (): Promise<number> => (await import('../../../src/shared/codex-screen')).CODEX_TITLE_STALE_MS
 
-  it('holds a submission back while the session gives output, and lets it go once the session has been quiet for the limit', async () => {
+  it('holds a submission back while a title was set a moment ago, and lets it go once the limit has passed with none set', async () => {
     const clock = skewClock()
     try {
       const codex = heldCodex(SID)
       codex.state.title = SPIN
-      // Output a moment ago: the title is a turn running.
+      // The run opened a moment ago: the title is a turn running.
       expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 900 })).toEqual({ delivered: false, reason: 'busy-timeout' })
       expect(codex.sent).toEqual([])
       // Well under the limit (real time goes on while a submission waits, so the margin is a few seconds): still a turn running.
       clock.jump((await limit()) - 6_000)
       expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 900 })).toEqual({ delivered: false, reason: 'busy-timeout' })
       expect(codex.sent).toEqual([])
-      // Past it, with nothing from the session since: the frame is stale, and the screen (ready) says what the session is.
+      // Past it, with no title set since: the frame is stale, and the screen (ready) says what the session is.
       clock.jump(9_000)
       expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 5_000 })).toEqual({ delivered: true })
       expect(codex.submitted).toEqual([NOTE])
@@ -350,7 +350,7 @@ describe('6. a spinner title left standing', () => {
     }
   }, 20_000)
 
-  it('output from the session makes the title count again', async () => {
+  it('a title set again makes it count again', async () => {
     const clock = skewClock()
     try {
       const codex = heldCodex(SID)
@@ -381,7 +381,7 @@ describe('6. a spinner title left standing', () => {
     }
   })
 
-  it('reads a title that is not a spinner as it is, however long the session has been quiet', async () => {
+  it('reads a title that is not a spinner as it is, however long it has stood', async () => {
     const clock = skewClock()
     try {
       const codex = heldCodex(SID)
