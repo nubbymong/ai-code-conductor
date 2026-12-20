@@ -239,6 +239,21 @@ describe('a start of git put back on the main thread is seen', () => {
     'a start destructured from await import': `const { execFile } = await import('child_process')\nexecFile(gitPath, [])`,
     'exec on the default of a module loaded with await import': `const cp = await import('child_process')\ncp.default.exec('git status')`,
     'exec on a module loaded with import equals require': `import cp = require('child_process')\ncp.exec('git status', () => {})`,
+    // Review of the guard, round 2: the forms this repository writes that a name-following scan still passed by.
+    // private-window.ts keeps `const start = deps.spawn ?? spawn`; a start called where it is promisified has no name to follow;
+    // a start can be taken from an imported module by destructuring it.
+    'a promisified execFile called where it is made': `import { execFile } from 'child_process'\nimport { promisify } from 'util'\nawait promisify(execFile)(gitPath, ['status'])`,
+    'a promisified execFile called through a type assertion': `import { execFile } from 'child_process'\nimport { promisify } from 'util'\nawait (promisify(execFile) as unknown as Run)(gitPath, [])`,
+    'a util.promisify of a member called where it is made': `import * as cp from 'child_process'\nimport * as util from 'util'\nawait util.promisify(cp.execFile)(gitPath, [])`,
+    'an injected runner or spawn kept in a const': `import { spawn } from 'child_process'\nconst start = deps.spawn ?? spawn\nstart(gitPath, ['status'])`,
+    'spawn or an injected runner kept in a const': `import { spawn } from 'child_process'\nconst start = spawn ?? deps.run\nstart(gitPath, ['status'])`,
+    'spawn or another name kept in a const': `import { spawn } from 'child_process'\nconst start = override || spawn\nstart(gitPath, ['status'])`,
+    'a start chosen by a condition': `import { spawn, execFile } from 'child_process'\nconst start = quick ? spawn : execFile\nstart(gitPath, ['status'])`,
+    'a start destructured from an imported namespace': `import * as cp from 'node:child_process'\nconst { execFile: go } = cp\ngo(gitPath, [])`,
+    'a start destructured from a default import': `import child_process from 'child_process'\nconst { spawn: go } = child_process\ngo('git', [])`,
+    'a start destructured from a required module kept in a const': `const cp = require('child_process')\nconst { spawnSync: go } = cp\ngo(findGit(), [])`,
+    'a start destructured from a module loaded with await import': `const cp = await import('node:child_process')\nconst { execFile: go } = cp\ngo(gitExe, [])`,
+    'a start destructured from the default of a module loaded with await import': `const cp = await import('node:child_process')\nconst { execFile: go } = cp.default\ngo(gitExe, [])`,
   }
   for (const [name, code] of Object.entries(MUTANTS)) {
     it(name, () => {
@@ -253,6 +268,13 @@ describe('a start of git put back on the main thread is seen', () => {
     'an optional call of ssh': `deps.spawn?.(sshPath, [])`,
     'exec of ping after await import': `const cp = await import('node:child_process')\ncp.exec('ping -n 1 host', () => {})`,
     'a promisified function that is not a start': `import { promisify } from 'util'\nconst wait = promisify(setTimeout)\nawait wait(gitPollMs)`,
+    'a promisified execFile of ssh called where it is made': `import { execFile } from 'child_process'\nimport { promisify } from 'util'\nawait promisify(execFile)(sshPath, [])`,
+    'a promisified function that is not a start, called where it is made': `import { promisify } from 'util'\nawait promisify(setTimeout)(gitPollMs)`,
+    'an injected runner or spawn of ssh': `import { spawn } from 'child_process'\nconst start = deps.spawn ?? spawn\nstart(sshPath, [])`,
+    'a fallback that is not a start': `const log = deps.log ?? console.log\nlog(gitPath)`,
+    'a condition between two names that are not starts': `const pick = quick ? first : second\npick(gitPath)`,
+    'a start destructured from a module of ssh': `import * as cp from 'node:child_process'\nconst { execFile: go } = cp\ngo(sshPath, [])`,
+    'a destructuring of a module that is not child_process': `import * as fs from 'node:fs'\nconst { execFile: go } = fs\ngo(gitPath, [])`,
   }
   for (const [name, code] of Object.entries(NOT_GIT)) {
     it(`${name} is not counted`, () => {
