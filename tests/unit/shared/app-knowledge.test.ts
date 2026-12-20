@@ -3265,10 +3265,31 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   it('the helper-tab image paste known issue says what takes no picture through the helper, and the usual SSH path workaround', () => {
     const k = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')!
     // 2.1.3-beta.25 plan phase 5: a Codex session there takes pictures now.
-    // 2.1.3-beta.30 (plan section 7, L9): from the app on every system, and to a Windows machine through its clipboard; a Mac still takes none.
+    // 2.1.3-beta.30 (plan section 7, L9): from the app on every system, and to a Windows machine through its clipboard; a Mac took none then, and takes pictures from 2.1.3-beta.42 (lane MACP41).
     expect(k).toContain('Alt+V and Snap into a Claude Code tab through the session helper, and into a Codex session there, work from the app on Windows, macOS or Linux to a Linux machine, and to a Windows machine, where the session helper puts the picture on that machine\'s clipboard.')
-    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper says image paste is not available and sends nothing.')
-    expect(k).toContain('but a whole paste from the app over SSH to a Windows machine has not been tried yet. A paste from the app on a Mac or a Linux computer, to any machine, has not been tried yet either.')
+    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper goes the same way from 2.1.3-beta.42, with the session helper putting the picture on that Mac\'s clipboard; a whole paste into Claude Code and Codex was run on an Apple silicon Mac with macOS 26 (see Image paste into a tab on a Mac you added).')
+    // Lane MACP41 stage 3: the live paste checks ran on each system, and say how far.
+    expect(k).toContain('was run in the app\'s tests on a Linux x86-64 machine and on a Linux arm64 machine, a Windows x64 machine, and an Apple silicon Mac with macOS 26, each one reached over SSH from the same type of computer: in one tab; in two Claude Code tabs at once, and in a Claude Code tab and a Codex session at once; and, in a Claude Code tab, after the link was cut between two pastes.')
+    // The review of stage 3: a Codex session idle at its prompt was three times not read as ready (twice on Windows arm64, once on x64), by a spinner title left standing; mended, and said so.
+    expect(k).toContain('Twice on a Windows arm64 machine and once on a Windows x64 machine in those tests, Codex sat idle at its empty prompt for three minutes without the app reading it as ready; on the x64 machine its window title was recorded, and held one spinner frame set after the turn had ended.')
+    // Fix round 2: said as what main's door does and no more (the beta.41 release went out without this lane, so it is 2.1.3-beta.42), the renderer's own readings named as unchanged, and that no run has met the stale title since.
+    // Fix round 3: the clock holds the moment the title was SET (the app saw it set). A session kept while the app was away is timed from when the app took it back (its run's opening, or its replay when that carries titles): the first read stamps nothing, so the 15 seconds are not counted from it.
+    expect(k).toContain('From 2.1.3-beta.42, when the app types into a Codex session, for a paste, a Snap or a message, it takes a spinner title as a turn running only while the session keeps setting its title, and not once 15 seconds have passed since the last one was set; for a session kept while the app was away, the 15 seconds count from when the app took it back.')
+    expect(k).toContain('The close and Restart warnings, and, for a Codex session on this computer, the status strip\'s Compact button, the command bar\'s model pill and Plan mode at launch, still read the title as before, so they may call such a session working.')
+    expect(k).toContain('No run has met a stale title since this change; it rests on a replay of the titles that were recorded.')
+    expect(k).toContain('If it happens again, a paste with its sentence into that Codex session says Not pasted: session busy and types nothing until 15 seconds have passed counted that way; the hint under that, to press the paste key, was not tried there.')
+    expect(k).not.toContain('have passed since the title was set;')
+    expect(k).toContain('A turn that runs for more than 15 seconds without setting its title was not seen; the app would read it as idle, and a message typed then is queued by Codex.')
+    expect(k).not.toContain('is still giving output')
+    expect(k).not.toContain('15 seconds of silence')
+    expect(k).not.toContain('From 2.1.3-beta.41 the app takes a spinner title')
+    expect(k).not.toContain('counts from the first time the app read it')
+    expect(k).not.toContain('The cause was not found.')
+    expect(k).not.toContain('a Windows x64 machine and a Windows arm64 machine')
+    expect(k).toContain('A paste from a Windows computer into a Linux machine ran too, on a Linux in WSL version 1 on one Windows computer.')
+    expect(k).toContain('so the real delays of a network were not part of it, and Snap\'s own screen capture ran on Windows only.')
+    expect(k).toContain('A paste from any other kind of computer to another kind, such as a Mac to a Linux machine, or any computer to a Windows machine or a Mac of another type, has not been tried.')
+    expect(k).not.toContain('a whole paste from the app over SSH to a Windows machine has not been tried yet')
     expect(k).not.toContain('from the Windows app to a Linux machine only')
     expect(k).not.toContain('takes no picture yet')
     const codex = issue('Image paste (preview): in a Codex session on a Linux machine, a paste says Codex did not show the picture within 10 seconds')!
@@ -3284,7 +3305,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(body('remote-sessions')).toContain("Its 5-hour and weekly bars are Codex's own figures from that machine. On one of your Codex accounts, while this computer has a current reading of that account (for example, while a Codex session on this computer uses it), they show that reading instead, with the account's limits by model, never read on the machine; otherwise a note beside them says Model limits: not available.")
     expect(body('remote-sessions')).not.toContain('as this computer last read them')
     // Fix round 1 (review NIT 5): only what was tried is said to be tried.
-    expect(k).toContain("Paste into a Claude Code tab there was tried on a Linux x86-64 machine. For a Codex session there, only the session helper's part (the socket Codex reads the picture from) was tried on such a machine; a whole paste from the app into Codex there has not been tried yet.")
+    // Lane MACP41 stage 3: a whole paste into Codex there ran in CI, so the sentence that it had not is gone.
+    expect(k).toContain('A whole paste, Alt+V and Snap, into a Claude Code tab and into a Codex session, with Claude Code 2.1.332 and Codex 0.157.1')
+    expect(k).not.toContain('a whole paste from the app into Codex there has not been tried yet')
     expect(k).not.toContain('It was tried on a Linux x86-64 machine')
     for (const text of [codex, m, body('remote-sessions')]) {
       expect(text).not.toMatch(/—/)
@@ -3455,7 +3478,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const m = body('machines')
     // Plan phase 5 fix round 1 (review NIT 6): the paragraph covers a Codex session too.
     // 2.1.3-beta.30 (plan section 7, L9): pictures to Windows machines too, from the app on every system.
-    expect(m).toContain("Pictures and reviews in a tab through the helper (part of the remote sessions preview: pictures to Linux and Windows machines, reviews to Linux x86-64 machines). In a Claude Code tab, Alt+V, Ctrl+V with only a picture on the clipboard, and Snap send the picture to the machine")
+    expect(m).toContain("Pictures and reviews in a tab through the helper (part of the remote sessions preview: pictures to Linux, Windows and Mac machines, reviews to Linux x86-64 machines). In a Claude Code tab, Alt+V, Ctrl+V with only a picture on the clipboard, and Snap send the picture to the machine")
     expect(m).toContain('the session helper there puts it on that machine\'s clipboard, and the app presses Alt+V, the assistant\'s own paste key there')
     expect(m).not.toContain('Pictures and reviews in a Claude Code tab')
     expect(m).toContain("send the picture to the machine over the tab's own connection, into a folder for that session there that only your user can read")
@@ -4449,9 +4472,9 @@ describe('image paste and the Accounts entry after the lanes merged after L11', 
   it('an arm64 machine: tried by hand with a Claude Code tab, not by the app\'s tests; nothing else in the entry changes', () => {
     const k = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')
     expect(k).not.toContain('An arm64 machine, such as a Raspberry Pi, has not been tried yet.')
-    expect(k).toContain('On an arm64 machine, a paste into a Claude Code tab through the session helper was tried by hand on a Raspberry Pi 5 with 2.1.3-beta.30, not by the app\'s tests;')
-    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper says image paste is not available and sends nothing.')
-    expect(k).toContain('but a whole paste from the app over SSH to a Windows machine has not been tried yet.')
+    expect(k).toContain('On an arm64 machine, a paste into a Claude Code tab through the session helper was tried by hand on a Raspberry Pi 5 with 2.1.3-beta.30, and from 2.1.3-beta.42 in the app\'s tests on a Linux arm64 test machine for Claude Code and Codex; a Codex session on a Raspberry Pi has not been tried.')
+    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper goes the same way from 2.1.3-beta.42, with the session helper putting the picture on that Mac\'s clipboard; a whole paste into Claude Code and Codex was run on an Apple silicon Mac with macOS 26 (see Image paste into a tab on a Mac you added).')
+    expect(k).not.toContain('a whole paste from the app over SSH to a Windows machine has not been tried yet')
   })
 
   it('the hint for a picture that may already be at the prompt or sent, its two narrow cases, and its workaround', () => {

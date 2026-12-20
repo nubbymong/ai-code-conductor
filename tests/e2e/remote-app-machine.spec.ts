@@ -95,6 +95,15 @@
  *      first for a Linux machine or a Mac, which needs a Linux row's file
  *      (every package carries every row). That Add, asked again for Windows,
  *      runs in tests/live/remote-windows-host.live.ts on both Windows legs.
+ *   E20 (2.1.3-beta.42, lane MACP41, stage 3; before E15) A picture pasted by the
+ *      built app into a Claude Code tab on the machine E1 added: a config whose
+ *      post-connect command makes the fake CLI draw Claude Code's prompt box;
+ *      the app's own route (the picture on this computer's clipboard, the
+ *      machine's turn, the key pressed from outside the terminal, the sentence
+ *      and Enter) answers `sent`, and the fake CLI shows its placeholder in the
+ *      prompt and takes the line. The fake CLI reads no clipboard, so this is
+ *      the app's half on each system; the picture's pixels at the model are
+ *      tests/live/remote-paste.live.ts, with the real Claude Code and Codex.
  *   E16 (2.1.3-beta.31, lane L16.6; after E15,
  *      while the machine E1 added is there) A config whose extra CLI
  *      arguments are the owner's form, `--dangerously-load-development-channels
@@ -343,6 +352,8 @@ const WIN_RELAUNCH_USER_DATA = 'electron-userdata-relaunched'
 
 const KEY = { id: 'cfg-e2e-app-key', label: 'E2E key' }
 const POST = { id: 'cfg-e2e-app-post', label: 'E2E post-connect' }
+/** E20 (2.1.3-beta.42, lane MACP41, stage 3): a Claude Code config on the machine whose post-connect command makes the fake CLI draw Claude Code's prompt box, so the app's paste route reads it ready. */
+const PICTURE = { id: 'cfg-e2e-app-picture', label: 'E2E picture' }
 // Of the app's own id shape (plain letters and digits): the credentials door takes no other key (src/main/credential-key.ts).
 const PASSWORD = { id: 'cfgE2eAppPassword', label: 'E2E password' }
 /** E8 (lane L7 part 2g): a Terminal only config whose folder holds `&`, which the spawn's door refuses. */
@@ -444,6 +455,8 @@ function readWindowsShell(): 'cmd' | 'powershell' | 'pwsh' {
 const SAY = {
   /** E5's post-connect command: the run's mark exported for the CLI after it. */
   postConnect: (): string => !IS_WIN ? `export AICC_APP_PC=${PC_MARK}` : winShell === 'cmd' ? `set "AICC_APP_PC=${PC_MARK}"` : `$env:AICC_APP_PC = '${PC_MARK}'`,
+  /** E20's post-connect command: the fake CLI as Claude Code, which draws the prompt box and footer src/shared/claude-screen.ts reads. */
+  fakeClaude: (): string => !IS_WIN ? 'export AICC_FAKE_CLI_AS=claude' : winShell === 'cmd' ? 'set "AICC_FAKE_CLI_AS=claude"' : "$env:AICC_FAKE_CLI_AS = 'claude'",
   /** E6: the partner's folder (and on POSIX a sum, so the typed line is not the answer). */
   partner: (): string => !IS_WIN ? 'echo "PARTNER:$((6*7)):$(pwd -P)"' : winShell === 'cmd' ? 'echo PARTNER:%CD%' : "Write-Output ('PARTNER:' + (Get-Location).Path)",
   /** E17: this computer's partner of the tab, in this computer's shell (a local tab's: Windows PowerShell on Windows, the login shell elsewhere): the account and the folder. */
@@ -642,6 +655,8 @@ function seed(dir: string): void {
     { ...base, id: KEY.id, label: KEY.label, sshConfig: ssh(hosts.port) },
     // SSH (detachable off), with a post-connect command (in the machine's ssh shell's words).
     { ...base, id: POST.id, label: POST.label, sshConfig: ssh(hosts.port, { detachable: false, postCommand: SAY.postConnect() }) },
+    // E20 (lane MACP41, stage 3): SSH (detachable off), the fake CLI drawn as Claude Code by its post-connect command.
+    { ...base, id: PICTURE.id, label: PICTURE.label, sshConfig: ssh(hosts.port, { detachable: false, postCommand: SAY.fakeClaude() }) },
     // E8 (lane L7 part 2g): the run's folder with `&x` after it, which the spawn's door refuses.
     { ...base, id: AMPERSAND.id, label: AMPERSAND.label, shellOnly: true, sshConfig: ssh(hosts.port, { detachable: false, remotePath: `${remoteFolder()}&x` }) },
     // E9 (lane L7 part 2g): a Terminal only tab on the key port, the machine's account.
@@ -1747,6 +1762,61 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await type(page, id, 'env AICC_APP_PC\r')
     await shows(page, id, `env AICC_APP_PC=${PC_MARK}`, 'E5-export')
     await closeTab(page, POST.label, false)
+  })
+
+  // E20 (2.1.3-beta.42, lane MACP41, stage 3): the built app pastes a picture into a Claude Code tab on the machine
+  // the app added, through the session helper, on every leg of the three jobs that has the app (linux-x64, macos-arm64,
+  // windows-x64). The assistant here is the fake CLI drawn as Claude Code (its post-connect command says so), and it
+  // reads no clipboard: what this row shows is that the BUILT app's route (its queue, its door, its press of the key
+  // from outside the terminal, the sentence and Enter) takes the picture to the machine and presses the key, and that
+  // the assistant it reached showed its placeholder in the prompt and took the line. The picture itself (its pixels at
+  // the model) is tests/live/remote-paste.live.ts, with the real Claude Code and Codex, under plain Node: not the app.
+  test('E20: a picture pasted into the Claude Code tab on the machine by the built app: the route says it was sent, and the assistant showed its placeholder in its prompt and took the line', async () => {
+    test.setTimeout(240_000)
+    const page = pageOf()
+    const from = mainLines.length
+    const id = await launchConfig(page, PICTURE.label)
+    const route = await routeOf(id, from)
+    note('E20-route', route.line)
+    // The fake CLI as Claude Code: its pointer row and footer, no turn running, no picture in the prompt yet.
+    const pointer = new RegExp('^ {0,2}' + String.fromCodePoint(0x276f) + '\\s*$', 'm')
+    const readyAt = Date.now() + 90_000
+    let screen = ''
+    while (Date.now() < readyAt) {
+      screen = await screenOf(page, id)
+      if (pointer.test(screen) && screen.includes('? for shortcuts') && !screen.includes('esc to interrupt')) break
+      await sleep(250)
+    }
+    note('E20-ready', screen.split('\n').filter((l) => l.trim()).slice(-12))
+    expect(pointer.test(screen) && screen.includes('? for shortcuts'), 'the fake CLI did not draw Claude Code\'s ready prompt on the machine').toBe(true)
+    // One clipboard.write of one image/png item, as src/main/paste/clipboard-writer.ts writes; read back as the paste module reads it.
+    const held = await live!.app.evaluate(async ({ clipboard, nativeImage, ClipboardItem }) => {
+      const width = 64
+      const height = 48
+      const bgra = Buffer.alloc(width * height * 4)
+      for (let i = 0; i < bgra.length; i += 4) { bgra[i] = 0x40; bgra[i + 1] = 0x80; bgra[i + 2] = 0xc0; bgra[i + 3] = 0xff }
+      const png = nativeImage.createFromBitmap(bgra, { width, height }).toPNG()
+      await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
+      return (await clipboard.read()).some((it) => Array.isArray(it?.types) && it.types.includes('image/png'))
+    })
+    expect(held, 'the clipboard does not hold the picture written to it').toBe(true)
+    const pasteFrom = mainLines.length
+    const pasted = await page.evaluate(async (sid) => {
+      const p = (window as unknown as { electronAPI: { paste: { imageKey: (a: unknown) => Promise<{ outcome: string; reason?: string; note?: string }> } } }).electronAPI.paste
+      // From outside the terminal: the route presses the key itself, then types its sentence and Enter.
+      return p.imageKey({ sessionId: sid, chord: 'image', focused: false })
+    }, id)
+    const pasteLines = mainLines.slice(pasteFrom).filter((l) => /\[(paste|clipboard-paste)\]/.test(l))
+    const lines = pasteLines.slice(-12)
+    note('E20-paste', { outcome: pasted.outcome, ...(pasted.reason ? { reason: pasted.reason } : {}), ...(pasted.note ? { note: pasted.note } : {}), lines })
+    if (pasted.outcome !== 'sent') note('E20-screen', (await screenOf(page, id)).split('\n').filter((l) => l.trim()).slice(-20))
+    expect(pasted, `the route did not send the picture: ${JSON.stringify(pasted)}`).toEqual({ outcome: 'sent' })
+    // The assistant's own placeholder, in its prompt and then in the line it took, on this tab's screen.
+    await shows(page, id, /\[Image #1\]/, 'E20-placeholder', 30_000)
+    // No picture path or content in the lines the paste module printed for it (the tags [paste] and [clipboard-paste]), and at least one such line: a check of no line passes on nothing.
+    expect(pasteLines.length, 'the paste module logged no line for the paste').toBeGreaterThan(0)
+    for (const l of pasteLines) expect(l, 'a line names a picture\'s path').not.toMatch(/\.(png|jpe?g)\b|[\\/]\.aicc[\\/]/i)
+    await closeTab(page, PICTURE.label, false)
   })
 
   // E15 (2.1.3-beta.31, lane L7): NOT the planned reproduction row. See the header for

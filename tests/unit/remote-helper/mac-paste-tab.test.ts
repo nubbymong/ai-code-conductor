@@ -1,24 +1,27 @@
 /**
- * 2.1.3-beta.40 (owner report 19 Dec, issue 813; the route itself is beta.42's): a picture pasted
- * into a tab on a Mac you added (Alt+V, or Snap) is refused, as it was, but the refusal now says
- * why, the way a Windows tab's old helper does (HOST_CLIPBOARD_OLD_HELPER, read by the paste route
- * as the tab's `notAvailable`). Before, the tab gave no reason, the route fell back to its own
- * plain line, and the toast read "Image paste not available here" with no way to tell a Mac's gap
- * (nothing to do but paste another way) from a tab that needs a Restart.
+ * Lane MACP41 (stage 2, issue 813): a picture pasted into a tab on a Mac you added (Alt+V, or Snap)
+ * goes through the same one request as every machine's. It replaces beta.40's "the session helper does
+ * not paste pictures into a Mac yet" refusal (HOST_CLIPBOARD_MAC, "Not on Macs yet"), which is gone.
  *
  * Through the real remote driver (src/main/remote-helper/session.ts) and the real paste route
  * (src/main/paste/helper-route.ts), against a fake holder and a fake ssh:
  *
- * - a Darwin machine's tab, Apple silicon or Intel: the tab starts, its paste says it is not
- *   available in this tab, and why (the session helper does not paste pictures into a Mac yet);
- *   nothing is sent and nothing typed, for Alt+V and for Snap;
- * - unchanged: a Linux tab (served, or one whose launch asks for no stand-in), a tab no helper
- *   holds (this computer's own sessions never reach the route's helper path), and a Windows
- *   machine's old helper (windows-paste-tab.test.ts, its own reason).
+ * - a Mac whose holder offers `picture` (helper 0.5.0), Claude Code: the launch names `pictures`
+ *   ("programs"), so the tab's connection asks for the screen and the title (a launch decides, not a
+ *   system); the tab is served; Alt+V and Snap send the picture by file.put and press the key through
+ *   the one-use press of that picture; when the placeholder shows the app sends file.done, when it does
+ *   not it sends none (the holder's 30 s ends the turn);
+ * - an old Mac holder (offers neither `picture`, `clipboard` nor `wayland`): the launch names no
+ *   `pictures` to it, the tab says why ("start this tab again", which the toast reads as "restart tab"),
+ *   and nothing is sent or typed, for Alt+V and for Snap; no system is named and none is chosen;
+ * - unchanged: a Linux tab (served, or one whose launch asks for no pictures), a tab no helper holds
+ *   (this computer's own sessions never reach the route's helper path), and a Windows machine's old
+ *   helper (windows-paste-tab.test.ts, its own reason).
  *
- * Mutants this must catch: the reason given to a Linux tab whose launch asks for no stand-in; the
- * reason given to every tab; a reason that names the socket or the clipboard (session.ts's own
- * socket line is the only string with "socket"); nothing sent and typed broken by the reason.
+ * Mutants this must catch: `pictures` sent to a holder that does not offer `picture` (it would refuse
+ * the launch); the old-holder reason given to a served tab, to a tab whose launch asks for no pictures,
+ * or one that names a system; file.done sent for a picture the placeholder did not show; the key typed
+ * through the write port instead of the press.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
@@ -28,7 +31,7 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { forgetRemoteHelperTab, remoteHelperPty, remoteTabPaste, setRemoteHelperDeps } from '../../../src/main/remote-helper'
-import { HOST_CLIPBOARD_MAC, remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
+import { remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import { helperPasteRoute, type RoutePicture } from '../../../src/main/paste/helper-route'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { notPasted } from '../../../src/shared/clipboard-paste'
@@ -50,11 +53,13 @@ const mac = (arch: 'arm64' | 'x86_64'): RemoteMachineRecord => ({
   path: '/opt/homebrew/bin:/usr/bin:/bin', helper: { path: arch === 'arm64' ? 'darwin-arm64/aicc-helper' : 'darwin-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` },
 })
 const OFFERS = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste']
+/** A holder from helper 0.5.0 on a Mac: it offers `picture`. */
+const PICTURE_OFFERS = [...OFFERS, 'app', 'picture']
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
 const picture = (bytes: Buffer): RoutePicture => ({ isEmpty: () => false, toPNG: () => bytes, toJPEG: () => Buffer.from('jpeg') }) as unknown as RoutePicture
 const press = (sessionId: string) => ({ press: { sessionId, chord: 'image' as const, focused: false } })
-const MAC_SENTENCE = `Image paste is not available in this tab: ${HOST_CLIPBOARD_MAC}.`
+const OLD_HOLDER_NOTE = 'Image paste is not available in this tab: the session helper holding this tab is from an earlier version of the app: start this tab again to paste pictures into it.'
 
 let store = ''
 let logs: string[] = []
@@ -62,7 +67,7 @@ let ssh: FakeSsh
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
 
 function provider(asks: boolean): SessionProvider {
-  const remoteLaunch = asks ? claudeRemoteLaunch : { ...claudeRemoteLaunch, launch: (...a: Parameters<typeof claudeRemoteLaunch.launch>) => ({ ...claudeRemoteLaunch.launch(...a), clipStandIn: false }) }
+  const remoteLaunch = asks ? claudeRemoteLaunch : { ...claudeRemoteLaunch, launch: (...a: Parameters<typeof claudeRemoteLaunch.launch>) => ({ ...claudeRemoteLaunch.launch(...a), clipStandIn: false, pictures: undefined }) }
   return {
     id: DEFAULT_PROVIDER_ID, displayName: 'The default provider', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
     detectUiRunning: () => false, exitKeys: [], ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
@@ -112,21 +117,22 @@ async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> 
   }
 }
 
-function holderFor(id: string): FakeHolder {
+function holderFor(id: string, caps = OFFERS): FakeHolder {
   const h = new FakeHolder(remoteSessionId(id), id, store)
-  h.caps = OFFERS
+  h.caps = caps
   return h
 }
 
-/** The route, with this computer's clipboard holding a picture, and a door that records each key it is asked to type. */
-function route() {
+/** The route, with this computer's clipboard holding a picture, and a door that records each key it is asked to type
+ *  and presses it through the picture's press, as the Claude Code package does, answering `outcome`. */
+function route(outcome: 'sent' | 'placeholder' | 'no-placeholder' = 'sent') {
   const typed: Array<{ key: string; sentence: string | null }> = []
   const r = helperPasteRoute({
     tab: (sid) => remoteTabPaste(sid),
     readPicture: async () => picture(PNG),
     readCopiedImage: async () => ({ error: 'no-image' }),
     write: async () => 'written',
-    door: async (_sid, key, sentence) => { typed.push({ key, sentence }); return { outcome: 'sent' } as never },
+    door: async (_sid, key, sentence, press) => { typed.push({ key, sentence }); await press?.press(key); return { outcome } as never },
     log: (l) => logs.push(l),
   })
   return { r, typed }
@@ -141,30 +147,100 @@ afterEach(() => {
   fs.rmSync(store, { recursive: true, force: true })
 })
 
-describe('a tab on a Mac says why image paste is not available in it (issue 813)', () => {
-  it.each(['arm64', 'x86_64'] as const)('a %s Mac: the tab starts, its paste and its Snap say why, and nothing is sent or typed', async (arch) => {
+describe('a tab on a Mac takes pictures through the one request (issue 813)', () => {
+  it.each(['arm64', 'x86_64'] as const)('a %s Mac, Claude Code: the launch names pictures, the connection asks for the screen, the tab is served', async (arch) => {
     plugIn(mac(arch))
-    const id = `mac-paste-${arch}`
+    const id = `mac-paste-served-${arch}`
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id, PICTURE_OFFERS)
+    host(holder)
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(holder.launch!.pictures).toBe('programs')
+    expect(holder.attached!.ackedCaps).toEqual(expect.arrayContaining(['paste', 'screen', 'title']))
+    const tab = remoteTabPaste(id)!
+    expect(tab.standIn).toBe(true)
+    expect(tab).not.toHaveProperty('notAvailable')
+    pty.kill()
+    await pty.ended
+  })
+
+  it('Alt+V and Snap: the picture goes by file.put, the key through the press, and file.done follows the placeholder', async () => {
+    plugIn(mac('arm64'))
+    const id = 'mac-paste-send'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id, PICTURE_OFFERS)
+    host(holder)
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    // The key the tab's launch gave for the CLI's own image paste on that machine (a Mac's: Ctrl+V).
+    const KEY = remoteTabPaste(id)!.key!.bytes!
+    expect(KEY).toBe('\u0016')
+    const { r, typed } = route('placeholder')
+    expect(await r.paste(id, press(id))).toEqual({ outcome: 'pasted' })
+    await until('the key', () => holder.input.some((b) => b.toString('utf8') === KEY))
+    await until('file.done', () => holder.pictureDone.length === 1)
+    expect(holder.pictures).toHaveLength(1)
+    expect(holder.pictures[0].bytes.equals(PNG)).toBe(true)
+    expect(holder.pictureDone[0].put).toBe(holder.requests.find((m) => m.t === 'file.put')!.id)
+    expect(typed).toEqual([{ key: KEY, sentence: expect.any(String) }])
+    // Snap: the same, with its own sentence.
+    const snapped = route('sent')
+    expect(await snapped.r.paste(id, { snap: { picture: picture(PNG) as unknown as NativeImage, sentence: 'Look at this.' } })).toEqual({ outcome: 'sent' })
+    await until('the second file.done', () => holder.pictureDone.length === 2)
+    expect(holder.pictures).toHaveLength(2)
+    expect(snapped.typed).toEqual([{ key: KEY, sentence: 'Look at this.' }])
+    // Never typed through the tab's write port: the only bytes the holder read are the two keys.
+    expect(holder.input.map((b) => b.toString('utf8')).filter((t) => t !== KEY)).toEqual([])
+    pty.kill()
+    await pty.ended
+  })
+
+  it('a placeholder that did not show: the key went, and no file.done is sent (the holder\'s 30 s ends the turn)', async () => {
+    plugIn(mac('arm64'))
+    const id = 'mac-paste-late'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id, PICTURE_OFFERS)
+    host(holder)
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    const KEY = remoteTabPaste(id)!.key!.bytes!
+    const { r } = route('no-placeholder')
+    expect(await r.paste(id, press(id))).toMatchObject({ outcome: 'not-pasted', reason: 'no-placeholder' })
+    await until('the key', () => holder.input.some((b) => b.toString('utf8') === KEY))
+    await new Promise((res) => setTimeout(res, 60))
+    expect(holder.pictureDone).toEqual([])
+    pty.kill()
+    await pty.ended
+  })
+})
+
+describe('an old holder on a Mac (it offers neither picture, clipboard nor wayland): the tab says why, nothing is sent or typed', () => {
+  it.each(['arm64', 'x86_64'] as const)('a %s Mac: no pictures field sent to it, the tab says to start it again, and its paste and its Snap send and type nothing', async (arch) => {
+    plugIn(mac(arch))
+    const id = `mac-paste-old-${arch}`
     forgetRemoteHelperTab(id)
     const holder = holderFor(id)
     host(holder)
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    // A holder from before it refuses the field: it is sent only to one that offers `picture`.
+    expect(holder.launch).not.toHaveProperty('pictures')
     const tab = remoteTabPaste(id)!
     expect(tab.standIn).toBe(false)
-    expect(tab.notAvailable).toBe(MAC_SENTENCE)
+    expect(tab.notAvailable).toBe(OLD_HOLDER_NOTE)
     const { r, typed } = route()
-    expect(await r.paste(id, press(id))).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: MAC_SENTENCE })
-    expect(await r.paste(id, { snap: { picture: picture(PNG) as unknown as NativeImage, sentence: 'Look at this.' } })).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: MAC_SENTENCE })
+    expect(await r.paste(id, press(id))).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: OLD_HOLDER_NOTE })
+    expect(await r.paste(id, { snap: { picture: picture(PNG) as unknown as NativeImage, sentence: 'Look at this.' } })).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: OLD_HOLDER_NOTE })
     expect(holder.pictures).toEqual([])
+    expect(holder.requests.filter((m) => m.t === 'file.put' || m.t === 'file.done')).toEqual([])
     expect(typed).toEqual([])
     pty.kill()
     await pty.ended
   })
 
-  it('the reason is short and plain: no socket, no clipboard, no Windows', () => {
-    expect(HOST_CLIPBOARD_MAC).toMatch(/does not paste pictures into a Mac/)
-    expect(HOST_CLIPBOARD_MAC).not.toMatch(/socket|clipboard|Windows|Check|Restart/i)
+  it('the reason names no system, no socket and no clipboard: a new system needs no new words', () => {
+    expect(OLD_HOLDER_NOTE).not.toMatch(/Mac|Windows|Linux|socket|clipboard|Check/i)
   })
 })
 

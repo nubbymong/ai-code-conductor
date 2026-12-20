@@ -289,10 +289,10 @@ pub fn report_message(re: u64, f: &Figures) -> Value {
 pub fn parse_read(v: &Value) -> Result<u64, Refusal> {
     let id = match request_id(v) {
         Some(id) => id,
-        None => return Err(Refusal { code: CODE_BAD_FIELD, re: None, text: "id must be an even whole number up to 2^53 - 1".to_string() }),
+        None => return Err(Refusal { code: CODE_BAD_FIELD, re: None, text: "id must be an even whole number up to 2^53 - 1".to_string(), why: None }),
     };
     if !keys_fit(v, &["t", "id"], &[]) {
-        return Err(Refusal { code: CODE_BAD_FIELD, re: Some(id), text: "a field is unknown, missing or given twice".to_string() });
+        return Err(Refusal { code: CODE_BAD_FIELD, re: Some(id), text: "a field is unknown, missing or given twice".to_string(), why: None });
     }
     Ok(id)
 }

@@ -157,6 +157,16 @@ const readings: Record<string, unknown> = {}
  *  file) and the host's own commands for its system (tests/live/host-tools.ts). */
 const LEG = legOf()
 const TOOLS = hostTools(LEG)
+/** A picture's bytes: its type's own first bytes, then random ones. From helper
+ *  0.5.0 (MACP41) a Mac checks them (`wrong-type`), so every system is sent a
+ *  real PNG or JPEG signature; the rest is as random as it was. */
+const PNG_HEAD = Buffer.from('89504e470d0a1a0a', 'hex')
+const JPEG_HEAD = Buffer.from('ffd8ff', 'hex')
+const pictureBytes = (head: Buffer, n: number): Buffer => Buffer.concat([head, randomBytes(Math.max(0, n - head.length))])
+/** What the session's picture folder holds after a stored picture: a Mac keeps
+ *  no name for it (it is put on the pasteboard, helper 0.5.0), the others the
+ *  picture itself. */
+const KEEPS_NAMES = LEG.os !== 'Darwin'
 const note = (k: string, v: unknown) => { readings[k] = v }
 
 let target: SshTarget
@@ -1751,7 +1761,8 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       // found the stand-in the launch above wrote, so the tab takes pictures
       // again (2.1.3-beta.25).
       expect(second.clipStandInReady, standInLines()).toBe(standIn)
-      expect(second.pasteStandIn, standInLines()).toBe(standIn)
+      // A Mac has no stand-in, but its holder offers the picture request (2.1.3-beta.42), so its tab is ready for pictures too.
+      expect(second.pasteStandIn, standInLines()).toBe(standIn || LEG.os === 'Darwin')
       // 1.1's contract: the attach ran the host reads and the field read again
       // (section 3's readHostForStart), through this machine's real helper.
       note('kept-account-reads', accountsOf(id))
@@ -2168,16 +2179,23 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     pty.onData((x) => { out += x })
     try {
       await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
-      const png = randomBytes(200_000)
+      const png = pictureBytes(PNG_HEAD, 200_000)
       const first = await pty.putPicture(png, 'png')
       expect(first.sha256).toBe(sha(png))
-      const read = sshRun(`${TOOLS.sha256} "${pictures}/${first.name}" | cut -d' ' -f1; ${TOOLS.modeAndUid} "${pictures}" "${pictures}/${first.name}"; id -u`).out.trim().split('\n')
-      note('paste-tab-read', read)
-      const uid = read.pop()
-      expect(read).toEqual([sha(png), `700 ${uid}`, `600 ${uid}`])
-      const jpg = randomBytes(5_000)
+      // This check presses no key: end the picture's turn so the next put is not refused as taken.
+      first.press.done()
+      if (KEEPS_NAMES) {
+        const read = sshRun(`${TOOLS.sha256} "${pictures}/${first.name}" | cut -d' ' -f1; ${TOOLS.modeAndUid} "${pictures}" "${pictures}/${first.name}"; id -u`).out.trim().split('\n')
+        note('paste-tab-read', read)
+        const uid = read.pop()
+        expect(read).toEqual([sha(png), `700 ${uid}`, `600 ${uid}`])
+      } else {
+        // A Mac: stored, and the folder is empty (the picture has no name).
+        expect(sshRun(`ls -A "${pictures}"`).out.trim()).toBe('')
+      }
+      const jpg = pictureBytes(JPEG_HEAD, 5_000)
       const second = await pty.putPicture(jpg, 'jpg')
-      expect(sshRun(`ls -A "${pictures}"`).out.trim().split('\n')).toEqual([second.name])
+      expect(sshRun(`ls -A "${pictures}"`).out.trim().split('\n').filter(Boolean)).toEqual(KEEPS_NAMES ? [second.name] : [])
       // Nothing was typed into the session for either.
       expect(out).not.toContain('echo:')
       note('paste-tab', { first, second })
@@ -2210,7 +2228,10 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       expect([conn.hello.caps.includes('paste'), conn.paste]).toEqual([true, true])
       await conn.request({ t: 'term.launch', argv: [`${d}/aicc-fake-cli`], cwd: machine.home, env: { PATH: '/usr/bin:/bin', HOME: machine.home }, cols: 80, rows: 24 })
       await conn.request({ t: 'term.attach', from: 0 })
-      const data = randomBytes(150_000)
+      const data = pictureBytes(PNG_HEAD, 150_000)
+      // What the folder holds after the first picture was stored: it, on
+      // Windows and Linux; nothing on a Mac.
+      const kept = KEEPS_NAMES ? ['paste-1.png'] : []
       // The caps and the names: each refused before a byte, the link stays.
       const refused: string[] = []
       for (const [name, size, code] of [['paste-01.png', 10, 'bad-field'], ['../paste-1.png', 10, 'bad-field'], ['paste-1.gif', 10, 'bad-field'], ['paste-1.png', 0, 'bad-field'], ['paste-1.png', PASTE_PICTURE_MAX + 1, 'too-large']] as const) {
@@ -2221,26 +2242,29 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       // A round trip: stored, and read back on the host by its hash.
       const stored = await conn.putFile('paste-1.png', data)
       expect(stored.sha256).toBe(sha(data))
-      expect(sshRun(`${TOOLS.sha256} "${ph1Pictures}/paste-1.png" | cut -d' ' -f1`).out.trim()).toBe(sha(data))
+      if (KEEPS_NAMES) expect(sshRun(`${TOOLS.sha256} "${ph1Pictures}/paste-1.png" | cut -d' ' -f1`).out.trim()).toBe(sha(data))
       ph1.roundTrip = stored.sha256
       // The session's 100 MiB, which the holder reads from its own folder on
       // the host: a sparse file there makes what it holds, with one more
       // picture of this size, one byte over. Refused before a byte, with no
       // partial file and no picture left; then the file goes.
-      expect(ls()).toEqual(['paste-1.png'])
-      const filler = PASTE_SESSION_MAX - 2 * data.length + 1
-      expect(sshRun(`truncate -s ${filler} "${ph1Pictures}/paste-9.png" && echo made`).out.trim()).toBe('made')
-      await expect(conn.request({ t: 'file.put', name: 'paste-4.png', size: data.length, sha256: sha(data) })).rejects.toMatchObject({ code: 'too-large' })
-      const atCap = ls()
-      expect(atCap).toEqual(['paste-1.png', 'paste-9.png'])
-      expect(sshRun(`rm -f -- "${ph1Pictures}/paste-9.png" && echo gone`).out.trim()).toBe('gone')
-      ph1.sessionCap = { filler, refused: 'too-large', left: atCap }
-      expect(ls()).toEqual(['paste-1.png'])
+      expect(ls()).toEqual(kept)
+      // (A Mac keeps nothing in the folder, so it has no sum to cap.)
+      if (KEEPS_NAMES) {
+        const filler = PASTE_SESSION_MAX - 2 * data.length + 1
+        expect(sshRun(`truncate -s ${filler} "${ph1Pictures}/paste-9.png" && echo made`).out.trim()).toBe('made')
+        await expect(conn.request({ t: 'file.put', name: 'paste-4.png', size: data.length, sha256: sha(data) })).rejects.toMatchObject({ code: 'too-large' })
+        const atCap = ls()
+        expect(atCap).toEqual(['paste-1.png', 'paste-9.png'])
+        expect(sshRun(`rm -f -- "${ph1Pictures}/paste-9.png" && echo gone`).out.trim()).toBe('gone')
+        ph1.sessionCap = { filler, refused: 'too-large', left: atCap }
+      }
+      expect(ls()).toEqual(kept)
       // A bad hash: refused after the last byte, nothing new kept.
       const bad = conn.request({ t: 'file.put', name: 'paste-2.png', size: data.length, sha256: '0'.repeat(64) })
       for (let at = 0; at < data.length; at += 65536) opened.stream.write(encodeRawFrame(data.subarray(at, at + 65536), PASTE_CHANNEL))
       await expect(bad).rejects.toMatchObject({ code: 'bad-field' })
-      expect(ls()).toEqual(['paste-1.png'])
+      expect(ls()).toEqual(kept)
       ph1.badHash = ls()
       // A stalled upload: timeout once its chunk wait passed, nothing new kept.
       const started = Date.now()
@@ -2250,7 +2274,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       const waited = Date.now() - started
       ph1.stall = { waitedMs: waited, left: ls() }
       expect(waited).toBeGreaterThanOrEqual(PASTE_CHUNK_WAIT_MS - 2_000)
-      expect(ls()).toEqual(['paste-1.png'])
+      expect(ls()).toEqual(kept)
       // The holder's end removes the folder.
       await conn.request({ t: 'term.end' })
       await untilHost('PH1\'s picture folder to go', `test -e "${ph1Pictures}" && echo there || echo gone`, 'gone')

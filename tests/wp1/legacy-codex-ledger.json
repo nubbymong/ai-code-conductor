@@ -1830,6 +1830,16 @@
       "note": "measures whether the macOS pasteboard can be written and read over SSH with and without a desktop login, for Claude Code and Codex image paste"
     },
     {
+      "path": "helper/probes/b41-wsl-setup.sh",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 3 (issue 813): the set-up script of the Windows-to-WSL probe job in ci.yml (an ssh server, an account and the two assistants unpacked inside a throwaway distribution on a CI runner); dispatch-only, never shipped; no legacy Codex code path; its only mention of Codex is the path of the unpacked binary (WP1.68); tests/unit/scripts/remote-helper-e2e-job.test.ts",
+      "note": "names Codex as one of the two assistants it unpacks and the path it writes down"
+    },
+    {
       "path": "helper/probes/c7-scenarios.json",
       "predicates": [
         "P14"
@@ -2037,6 +2047,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25 plan phase 3: the library lists the codex_status module (WP1.68); helper/src/codex_status.rs (its cargo tests and the helper status integration test, a_codex_hook_event_posts_the_status_from_its_session_file), tests/unit/providers/codex/remote-signals.test.ts",
       "note": ""
+    },
+    {
+      "path": "helper/src/picture.rs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 1 (issue 813): the helper's one picture request (prepare, ready, turn, deliver per system); new code whose only mention of Codex is a comment on the reader value that says the assistant reads the system's clipboard itself, with no legacy Codex code path (WP1.68); helper/src/picture.rs unit tests and helper/tests (cargo test), tests/unit/main/session-helper-protocol.test.ts",
+      "note": "P14: one doc comment on the clipboard reader names Codex as the assistant that reads it"
     },
     {
       "path": "helper/src/serve.rs",
@@ -6849,6 +6869,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.21 phase 3 (ADR-032) end-to-end spec (tests/e2e/paste-unix.spec.ts), run only by the paste-e2e job on the GitHub macOS and Ubuntu runners: probes PM1, PM2 and PL1, then the app's own clipboard paste route into a Claude Code tab and a Codex tab (real Codex 0.157.1 on a throwaway account folder whose CODEX_HOME and config point at the loopback model stand-in), each turn carrying the picture by its decoded pixels (WP1.2); tests/unit/scripts/paste-e2e-job.test.ts",
       "note": "created by the clipboard paste on macOS and Linux; never run on this repo's own computers; P04: the account folder's CODEX_HOME for the CLI it starts"
+    },
+    {
+      "path": "tests/e2e/remote-app-machine.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 3 (issue 813): the machine check gains E20, one picture pasted by the built app into a Claude Code tab on the machine; two of its comments name the real Claude Code and Codex that tests/live/remote-paste.live.ts runs; no legacy Codex code path (WP1.68); tests/e2e/remote-app-machine.spec.ts",
+      "note": "P13: two comments name the real Codex of the live paste check"
     },
     {
       "path": "tests/e2e/session-dialog-permutations.spec.ts",
@@ -13213,6 +13243,16 @@
       "note": "created by 2.1.3-beta.6 (plan section C); the real page over a fake bridge, no IPC"
     },
     {
+      "path": "tests/unit/renderer/macp41-picture-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane MACP41 stage 2 (issue 813) test: the changelog entry, the known issues, the tip, the user guide, the README and the running log say that a picture into a tab on another machine, a Mac included, goes by one request in Claude Code and Codex alike, with the notices it adds (WP1.68); tests/unit/renderer/macp41-picture-copy.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/memory-account-memories.test.tsx",
       "predicates": [
         "P05",
@@ -14792,6 +14832,17 @@
       "note": "created by 2.1.3-beta.13 section B2; pure rows, nothing started"
     },
     {
+      "path": "tests/unit/shared/codex-screen-title-stale.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 3 (issue 813): the unit test of codexTitleStanding, the title the Codex reader is given (src/shared/codex-screen.ts), on the stream of window titles that run 50587885101 recorded on a Windows machine; no legacy Codex code path (WP1.68); tests/unit/shared/codex-screen-title-stale.test.ts",
+      "note": "P01 and P13: the file name and its lines name the Codex reader and its screens"
+    },
+    {
       "path": "tests/unit/shared/codex-screen-warning-row.test.ts",
       "predicates": [
         "P01",
@@ -14823,6 +14874,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.15 (row 70) test (the renderer's codex-image-paste.test.ts): Alt+V with focus outside the terminal on a Codex session types an ASCII line naming the saved image only into Codex's ready, empty composer and presses Enter on its own after the burst; when it cannot (not at the prompt, busy, text already typed, a wrapped line, the start-up row, a question put up, a restart) it says why or nothing, and takes back only what it typed (WP1.68); WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.68): the wrapped line is sent wherever the wrap falls, more than the line or a stray row stops it, and codexTextTyped's own cases; the renderer's codex-image-paste.test.ts; WP2 PR 3 P3.15 round 2 (the round 1 spec, code-quality and ADR-009 pass 2 findings) (WP1.68): a withheld wrapped line is never taken back and the hint says it was not sent; the renderer's codex-image-paste.test.ts; 2.1.3-beta.17 section C6: the line with the caller's words, and a composer holding the image main left there gets nothing typed and the image-at-the-prompt note (WP1.68); the renderer's codex-image-paste.test.ts; 2.1.3-beta.22 (ADR-032): the image line's cases went with sendImagePathToCodex and the path route; only codexTextTyped's wrapped-composer cases (round 1, F8) are left, so the file moved here from the renderer's codex-image-paste.test.ts, beside the reading, which it imports from src/shared/codex-screen.ts as main does (WP1.68); tests/unit/shared/codex-text-typed-wrap.test.ts",
       "note": "created by WP2 PR 3 P3.15 as the renderer's codex-image-paste.test.ts; moved and renamed in 2.1.3-beta.22; pure"
+    },
+    {
+      "path": "tests/unit/shared/codex-title-watch.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 3 (issue 813), fix round 2: the unit test of createCodexTitleWatch (src/shared/codex-screen.ts), the clock of the last window title a Codex session set, which decides when a spinner title is a turn running; no legacy Codex code path (WP1.68); tests/unit/shared/codex-title-watch.test.ts",
+      "note": "P01 and P13: the file name and its lines name the Codex reader and its titles"
     },
     {
       "path": "tests/unit/shared/extra-args.test.ts",

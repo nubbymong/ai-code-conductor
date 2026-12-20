@@ -457,19 +457,15 @@ describe('the harness contract: each registered package claims a level, and is h
    *  starts here: first it extends this list by surface, then it empties it.
    *  A gap may sit on a cell where the package HAS the members the other Full
    *  harness names (Codex's status line at helperThere): see SAME_MEMBER_GAPS.
-   *  Image paste on a machine (both harnesses, the harness definition's first
-   *  PR): a tab on a machine pastes a picture through the app's remote route,
-   *  which serves a Linux host (the helper's clipboard stand-in, or Codex's
-   *  data-control socket) and a Windows host (its own clipboard), and no
-   *  other: a macOS machine's tab answers "not available". The member of the
-   *  cell is not read there (the paste module hands a machine's tab to the
-   *  route before it reads the provider's clipboard rule), so the cell is the
-   *  gap, not session.clipboardPaste. Evidence: the harness definition's
-   *  fragment (2026-12-15-b39-harness-definition-pr1.md). */
+   *  Image paste on a machine (both harnesses): lane MACP41 (2.1.3-beta.42,
+   *  issue 813) closed the gap this list held for it (`pictureOnMacMachine`):
+   *  one request serves every machine the app adds, a Mac's too, so the cells
+   *  at helperThere name the members that do it (the remote launch, and the
+   *  run screen's clipboard member that presses the key). The harness
+   *  definition's fragment (2026-12-15-b39-harness-definition-pr1.md) records
+   *  how the gap was first named. */
   const KNOWN_GAPS: ReadonlyArray<readonly [string, string, Place, string]> = [
-    ['claude', 'imagePaste', 'helperThere', 'pictureOnMacMachine'],
     ['claude', 'sentinel', 'helperThere', 'versionOnMachine'],
-    ['codex', 'imagePaste', 'helperThere', 'pictureOnMacMachine'],
     ['codex', 'status', 'local', 'activeStatusInEveryState'],
     ['codex', 'status', 'helperHere', 'activeStatusInEveryState'],
     ['codex', 'status', 'helperThere', 'activeStatusInEveryState'],

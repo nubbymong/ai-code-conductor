@@ -78,6 +78,7 @@ import { NoticePty, RemoteDriver, type ContainerStart, RemoteHelperPty, WindowsS
 import { tmuxMarkScanner, tmuxSidOf } from './tmux-reattach'
 import { endTmuxSession, safeSid } from '../upgrade/end-left-tmux'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
+import type { PictureKey } from '../session-helper/picture-press'
 import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-screen'
 import { codexModelNames } from '../../shared/model-registry'
 import { getRegistry } from '../model-registry-service'
@@ -415,7 +416,7 @@ export interface RemoteTabPaste {
   readonly key: PasteKey | undefined
   readonly dataControl?: boolean
   readonly notAvailable?: string
-  put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string }>
+  put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string; press?: PictureKey }>
 }
 
 /** The paste of this app session's open tab through the helper, or null:

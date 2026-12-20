@@ -220,7 +220,10 @@ describe('the reads stay true to what is on screen', () => {
   })
 
   it('the toast fades out before it leaves: shown for its time, then faded for its fade, then gone', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    // The date is faked with the timers: the toast keeps "the rest of its time" by the date (parts.tsx, PageToast), so on a
+    // loaded runner one real millisecond between its two reads of the date shortened the fade's timer to 3999 fake ms, and
+    // the check at TOAST_MS - 1 read it already faded (run 50578556604, macOS: expected '0' to be '1').
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     install()
     await mount(page())
     await openThisBar()

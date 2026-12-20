@@ -443,3 +443,79 @@ get on with it i trust your judgement", 2026-12-08.
   library is gone: nothing the app writes there is kept. Pictures an earlier
   build kept carry no mark and are never swept; Settings shows their count
   and size, with Clear, while the folder holds any.
+
+## Amendment, 2.1.3-beta.42: the macOS host row is built (stage 1, the helper)
+
+Lane MACP41 (issue #813), stage 1: the helper only. The app does not change in
+this stage; the stages after it move the app, and then Windows and Linux,
+behind the same request. Owner direction, 19 Dec 2026: image paste into a tab
+on any added machine must work, one request, one path, no new choice by system
+in the app.
+
+- **The macOS host row (R6) is built.** A Mac holder now offers the capability
+  `picture` (helper 0.5.0) in the place Windows offers `clipboard` and Linux
+  `wayland`: one list of capabilities for every system, the system's own at
+  index 10. `file.stored` there means the picture is on that Mac's pasteboard
+  as `public.png` or `public.jpeg` (the picture's own type, the bytes as they
+  came; the TIFF flavour of the row above is not written). The row's "Formats
+  written" and "Writes the clipboard" columns read: `public.png` or
+  `public.jpeg`; the holder, through a short-lived mode of its own program
+  that loads AppKit at run time (helper protocol section 15, "The session's
+  picture"). Windows and Linux hosts keep what the rows above say until their
+  stage.
+- **Decision 5** ("after Snap the picture stays on this computer's clipboard")
+  is amended for a Mac host: the holder clears the pasteboard for this computer
+  only (`prepareForNewContentsWithOptions:` 1), so the picture is not handed
+  to the person's other Apple devices through the shared pasteboard. It stays
+  there until the next copy, as on Windows.
+- **The picture has no name on a Mac host.** The partial file's name is removed
+  before the first byte arrives, so the upload lives only in an open file and
+  `paste/` stays empty whatever the end (stored, refused, failed, cut, killed).
+  This is what the claim of the existing tests becomes on a Mac: "stored, and
+  the folder is empty". The 100 MiB total, the mode and the read-back claims of
+  Linux and Windows hosts are unchanged.
+- **One picture at a time per account.** A Mac's pasteboard is the account's,
+  not the session's: the holder keeps a turn (an exclusive non-waiting lock on
+  its own run folder, or on `picture.lock` in it when the system refuses a lock
+  on a folder), for 30 s after `file.stored` unless the app's `file.done` ends
+  it. A second session gets `busy` at `file.put`, before a byte.
+- **Security note, replaced.** "The macOS host write ... can raise a prompt
+  where nobody sees it": the write needs no permission and raises none; the
+  assistant's later read may ask, which is the machine-setup guidance of a
+  later stage. A Mac with nobody signed in at its desktop has no pasteboard
+  service: the holder looks the service up before it takes a byte and answers
+  `signed-out`. The writer takes a type word and its input, never a path;
+  loads system libraries by their full paths with a cleared environment; checks
+  size and first bytes itself. Another program of the same account can hold
+  the lock and block image paste; it could already do far more than that, and
+  the turn ends by itself after 30 s. An assistant that does not read its
+  terminal for 15 to 30 s (the key may go up to 15 s after `file.stored`, and
+  the turn ends 30 s after it), and then takes the key, may read another
+  picture.
+- **Nobody signed in at the Mac's desktop: the ruling.** The helper does not
+  load the pasteboard service to make a clipboard where there is none. The tab
+  says "Nobody signed in there", and a later stage of the machine-setup
+  guidance says where to sign in. This is PR5's logged-out half (the row
+  above) measured again on hosted Macs with a second account that has no
+  desktop: macOS 26 arm64 (run 50454785397), macOS 27 arm64 and macOS 15
+  Intel (run 50455555484), the look-up's timing and the writer as it is built
+  (run 50456326027). `NSPasteboard`'s general pasteboard is nil, `osascript`
+  writes nothing and exits 0, the look-up of `com.apple.pasteboard.1` answers
+  1102 (0 with a desktop, usually in under 1 ms), and the system's own agent
+  file is refused for the account ("Bootstrap failed: 5"). A copy of that file
+  edited to run in the background session loaded without root and gave a
+  working clipboard until it was taken away, on all three systems, each with
+  system integrity protection off. It is not used, for five reasons: it runs
+  an altered copy of one of Apple's own service files on somebody else's
+  machine, which no Apple page offers; it belongs to the account, not to the
+  session, so a killed holder leaves it running until a restart; what happens
+  when the person then signs in at the desktop was not shown, and the worst
+  case is their own copy and paste going to the wrong service; every reading
+  had system integrity protection off, and an ordinary Mac may refuse it; and
+  the need is small (a Mac that restarts by itself can have "Automatically log
+  in as" turned on, not with FileVault and not when the account logs in with
+  its Apple Account password; until then the picture can be copied to that
+  Mac and its path typed, as the known issue says). The whole choice is one
+  function in `helper/src/picture.rs`, so looking again is cheap.
+- **The stand-in section** (the holder writes the scripts, not the app) is
+  unchanged until its own stage.

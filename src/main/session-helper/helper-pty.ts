@@ -92,7 +92,8 @@
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { StringDecoder } from 'string_decoder'
 import { HolderError, type HolderConnection } from './connection'
-import { LAUNCH_LIMITS, type HolderRecord, type LaunchSpec, type ScreenRows } from './protocol'
+import type { PictureKey } from './picture-press'
+import { LAUNCH_LIMITS, type HolderRecord, type LaunchSpec, type PictureReader, type ScreenRows } from './protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { TERMINAL_SCROLLBACK_LINES } from '../../shared/terminal-scrollback'
 import { replayTail, rowsOf } from './replay-tail'
@@ -190,6 +191,11 @@ export interface HelperPtyDriver {
   /** What the holder's `term.launched` said of that socket (`wayland`, as it
    *  came: the driver reads it), for a launch that asked; never otherwise. */
   waylandLaunched?(answer: unknown): void
+  /** Lane MACP41 (stage 2, helper 0.5.0): how the CLI of this launch reads a
+   *  picture (`pictures` in `term.launch`), or none. Only given for a holder
+   *  whose hello offers `picture`: a holder from before it refuses the field
+   *  (`bad-field`), so the launch never names it there. */
+  launchPictures?(conn: HolderConnection): PictureReader | undefined
   /** 2.1.3-beta.31: the launch on `conn` asks its holder to
    *  keep the session's canvas decisions (`inbox`: true). Only true for a
    *  connection that acked `inbox` (so its holder takes the field), for a
@@ -744,10 +750,12 @@ export class HelperPty implements IPty {
    * (`unknown-type`). Rejects `not-connected` on the usual way and while no
    * connection is attached.
    */
-  putFile(name: string, bytes: Buffer): Promise<{ sha256: string }> {
+  putFile(name: string, bytes: Buffer): Promise<{ sha256: string; put: number; press: PictureKey }> {
     const conn = this.conn
     if (this.inner || this.exited || !this.attached || !conn || conn.isClosed) return Promise.reject(new HolderError('not-connected', 'no connection is attached to the holder now'))
-    return conn.putFile(name, bytes)
+    // Lane MACP41: the answer carries the one-use press of the picture's paste key, tied to THIS connection:
+    // it presses only while this connection is still the tab's, attached and open (never through write()).
+    return conn.putPicture(name, bytes, { current: () => this.conn === conn && this.attached && !this.exited && !this.inner && !conn.isClosed })
   }
 
   write(data: string | Buffer): void {
@@ -932,6 +940,12 @@ export class HelperPty implements IPty {
     } catch (err) {
       this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
     }
+    let pictures: PictureReader | undefined
+    try {
+      pictures = conn.picture ? this.driver.launchPictures?.(conn) : undefined
+    } catch (err) {
+      this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
+    }
     let inbox = false
     try {
       inbox = conn.inbox && this.driver.launchInbox?.(conn) === true
@@ -970,6 +984,8 @@ export class HelperPty implements IPty {
         // 2.1.3-beta.25 plan phase 5: only for a launch that asks for the
         // data-control socket, to a holder that takes it.
         ...(wayland ? { wayland: true } : {}),
+        // Lane MACP41: only for a launch whose CLI reads a picture, to a holder that offers `picture`.
+        ...(pictures !== undefined ? { pictures } : {}),
         // 2.1.3-beta.31: only for a launch that asks its
         // holder to keep the session's canvas decisions, on a connection that
         // acked `inbox`.

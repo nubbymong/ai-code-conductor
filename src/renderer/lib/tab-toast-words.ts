@@ -214,7 +214,7 @@ const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note:
     test: (n) => n.startsWith(NOT_AVAILABLE_IN_TAB),
     words: (n) => ({
       text: TOAST_WORDS.pasteNotAvailable,
-      ...(/Press Check on the Machines page/.test(n) ? { hint: ['update helper'] } : /start this tab again/.test(n) ? { hint: ['restart tab'] } : /does not paste pictures into a Mac/.test(n) ? { hint: ['Not on Macs yet'] } : {}),
+      ...(/Press Check on the Machines page/.test(n) ? { hint: ['update helper'] } : /start this tab again/.test(n) ? { hint: ['restart tab'] } : {}),
     }),
   },
   { test: (n) => n.startsWith('No image in clipboard'), words: () => ({ text: 'No image in clipboard', hint: ['copy an image'] }) },

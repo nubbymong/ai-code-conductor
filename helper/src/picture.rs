@@ -1,0 +1,1473 @@
+//! The session's picture, one request for every system (protocol section 15,
+//! capability `picture`, from helper 0.5.0; lane MACP41, issue #813; ADR-032).
+//! `file.put` and `file.stored` keep their form; on a holder that offers
+//! `picture`, `file.stored` means "the picture is where this session's
+//! assistant reads it". This file is the one place that knows what that means
+//! on each system, in four steps:
+//!
+//! | step      | Mac                                | Windows (today)                  | Linux (today)                  |
+//! |-----------|------------------------------------|----------------------------------|--------------------------------|
+//! | `prepare` | nothing                            | nothing                          | the app's scripts and socket   |
+//! | `ready`   | the pasteboard look-up             | yes                              | yes                            |
+//! | `turn`    | the lock on the run folder         | none needed                      | none needed                    |
+//! | `deliver` | the writer, from an unnamed file   | `hostclip` puts the stored file  | nothing: read from the store   |
+//!
+//! Only the Mac part is offered from this stage (`OFFERED`); Windows and
+//! Linux keep what they do today behind the same four names and offer
+//! `picture` in later stages, and their holders already read the launch's
+//! `pictures` and the app's `file.done` (which they have no turn to end).
+//!
+//! The Mac part. Nobody signed in at the Mac's desktop has no clipboard, and
+//! the holder does not load the pasteboard service to make one (ADR-032, the
+//! 2.1.3-beta.42 amendment): a look-up of the service in the holder's own bootstrap, before
+//! any byte is asked for, says so (`signed-out`). The picture never has a
+//! name: the upload's partial file is made in the session's own folder and
+//! its name removed before the first byte, and the holder starts itself once
+//! more as `__clipboard png|jpg <holder pid>` with that open file as its
+//! input, a cleared environment and no terminal. Only that process loads
+//! AppKit (and the Objective-C runtime), by their full system paths, at run
+//! time; no crate and no link-time framework. It checks the size and the
+//! first bytes itself, checks just before it writes that its parent is still
+//! the holder that started it, then writes the bytes as `public.png` or
+//! `public.jpeg`, for this computer only. What was copied there before is
+//! replaced, as ruled.
+//!
+//! The turn. A Mac's clipboard is shared by every session of the account, so
+//! the helper, not the app, keeps one picture at a time per account: an
+//! exclusive, non-waiting lock on the helper's own run folder
+//! (`/tmp/aicc-<uid>`, one per account, already checked private), opened by
+//! its path at each turn and close-on-exec, so the writer never inherits it;
+//! after the lock the path must still name the folder locked (a folder that
+//! could not be opened, or that is not the one locked, is tried once more and
+//! then answered `io`: never taken through the file). Only if macOS refuses a
+//! lock on a folder, a file `picture.lock` in that folder, 0600, made once and
+//! never removed, with the same checks, and the folder checked again after
+//! its lock (`Lock`). The system
+//! frees the lock when its holder ends. It is taken at `file.put`, before any
+//! byte (`busy` when not free); the session that holds it may take it again.
+//! It ends (`Turn`): at once, when an upload is refused, fails or its link
+//! closes before `file.stored`, `file.stored` that could not be written
+//! included (the turn is settled after the answer is written, so a link cut
+//! while the writer ran frees it when the writer has gone); when the app
+//! sends `file.done` for the picture, from the connection that sent it; else
+//! `TURN_AFTER_STORED` after `file.stored`; and when the holder ends. It is never freed while a writer
+//! this holder started is alive: the writer is ended and waited for first
+//! (`WriterGuard`), and a second put of the same session that fails gives
+//! back the earlier end time, one that is stored starts a new one.
+//!
+//! Unsafe code: on a Mac only, the calls the writer cannot make otherwise:
+//! the service look-up, loading the two libraries, and sending the
+//! Objective-C messages. Each block holds one call or one short run of them
+//! and says why it is sound (`// SAFETY:`); `tests/unsafe_notes.rs` keeps that so. Nothing here
+//! unwraps anything that came from the wire.
+#![allow(unsafe_code)]
+
+use crate::frame::CODE_IO;
+use crate::json::Value;
+use crate::paste::Kind;
+use crate::request::{Refusal, CODE_BAD_FIELD, CODE_BUSY, CODE_NO_READER, CODE_SIGNED_OUT, CODE_WRONG_TYPE, MAX_SAFE_INTEGER};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// The capability a holder offers when its system's picture part is complete.
+pub const CAP: &str = "picture";
+/// True on a system whose holder offers `picture` in this build: the Mac.
+pub const OFFERED: bool = cfg!(target_os = "macos");
+/// The hidden mode's name (`main.rs`; askpass.rs HELPER_COMMANDS).
+pub const COMMAND: &str = "__clipboard";
+/// `file.done`, from the app: the picture's turn may end.
+pub const DONE: &str = "file.done";
+/// After `file.stored` the turn lasts this long unless `file.done` ends it.
+pub const TURN_RELEASE: Duration = Duration::from_secs(30);
+/// The same in a build with debug assertions, the one `cargo test` runs.
+pub const TURN_TEST: Duration = Duration::from_secs(6);
+/// The turn's length after `file.stored` in this build.
+pub const TURN_AFTER_STORED: Duration = if cfg!(debug_assertions) { TURN_TEST } else { TURN_RELEASE };
+/// How long the holder waits for the writer in the build the installers
+/// carry: within the 10 s in which it answers `file.stored`
+/// (`paste::REPLY_WITHIN`).
+pub const WRITER_WAIT_RELEASE: Duration = Duration::from_secs(8);
+/// The same in a build with debug assertions, so a test can wait one out.
+pub const WRITER_WAIT_TEST: Duration = Duration::from_secs(3);
+/// How long the holder waits for the writer in this build.
+pub const WRITER_WAIT: Duration = if cfg!(debug_assertions) { WRITER_WAIT_TEST } else { WRITER_WAIT_RELEASE };
+/// The file in the run folder the turn falls back to, when a lock on the
+/// folder is refused.
+pub const LOCK_FILE: &str = "picture.lock";
+
+pub const EXIT_PUT: u8 = 0;
+pub const EXIT_USAGE: u8 = 2;
+pub const EXIT_FILE: u8 = 3;
+pub const EXIT_NOT_ITS_TYPE: u8 = 4;
+pub const EXIT_NO_APPKIT: u8 = 5;
+pub const EXIT_NO_PASTEBOARD: u8 = 7;
+pub const EXIT_HOLDER_GONE: u8 = 8;
+pub const EXIT_REFUSED: u8 = 9;
+
+/// How the session's assistant reads a picture (the launch's `pictures`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reader {
+    /// It runs clipboard programs (Claude Code).
+    Programs,
+    /// The same, and this launch runs no shell text, so the holder itself
+    /// puts `bin` first on the program's PATH.
+    ProgramsPath,
+    /// It reads the system's clipboard itself (Codex).
+    Clipboard,
+}
+
+impl Reader {
+    /// The word a launch carries.
+    pub fn word(self) -> &'static str {
+        match self {
+            Reader::Programs => "programs",
+            Reader::ProgramsPath => "programs-path",
+            Reader::Clipboard => "clipboard",
+        }
+    }
+
+    /// The reader a launch's word names.
+    pub fn from_word(word: &str) -> Option<Reader> {
+        match word {
+            "programs" => Some(Reader::Programs),
+            "programs-path" => Some(Reader::ProgramsPath),
+            "clipboard" => Some(Reader::Clipboard),
+            _ => None,
+        }
+    }
+}
+
+/// Why a session could not be given pictures when it started: the closed
+/// words `no-reader` carries (`why`), those of `wayland::Unavailable`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    PathTooLong,
+    NotPrivate,
+    InTheWay,
+    Io,
+}
+
+impl Why {
+    pub const ALL: [Why; 4] = [Why::PathTooLong, Why::NotPrivate, Why::InTheWay, Why::Io];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Why::PathTooLong => "path-too-long",
+            Why::NotPrivate => "not-private",
+            Why::InTheWay => "in-the-way",
+            Why::Io => "io",
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl From<crate::wayland::Unavailable> for Why {
+    fn from(u: crate::wayland::Unavailable) -> Why {
+        use crate::wayland::Unavailable;
+        match u {
+            Unavailable::PathTooLong => Why::PathTooLong,
+            Unavailable::NotPrivate => Why::NotPrivate,
+            Unavailable::InTheWay => Why::InTheWay,
+            Unavailable::Io => Why::Io,
+        }
+    }
+}
+
+fn refusal(code: &'static str, re: Option<u64>, text: &str, why: Option<&'static str>) -> Refusal {
+    Refusal { code, re, text: text.to_string(), why }
+}
+
+// ── The four steps ──────────────────────────────────────────────────────────
+
+/// At launch: what this system makes for the session's reader. Nothing on a
+/// Mac. Windows and Linux keep what they do today (the app writes the
+/// scripts, the holder serves the Linux socket from `wayland`), so this is
+/// `None` for every system in this stage; a later stage returns the word
+/// `no-reader` carries when the reader could not be made.
+pub fn prepare(_reader: Option<Reader>) -> Option<Why> {
+    None
+}
+
+/// Before a byte is asked for: the answer to `file.put` `re` when it cannot
+/// go ahead. `prepared` is what `prepare` said at launch.
+pub fn ready(re: Option<u64>, prepared: Option<Why>) -> Result<(), Refusal> {
+    if let Some(why) = prepared {
+        return Err(refusal(CODE_NO_READER, re, "this session could not be given pictures when it started", Some(why.word())));
+    }
+    if !desktop() {
+        return Err(refusal(CODE_SIGNED_OUT, re, "nobody is signed in at this machine's desktop, so there is no clipboard to put a picture on", None));
+    }
+    Ok(())
+}
+
+/// True when this machine has a clipboard for the account: on a Mac, the
+/// pasteboard service answers in the holder's own bootstrap; elsewhere the
+/// system's part decides for itself.
+pub fn desktop() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        mac::pasteboard_answers()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        true
+    }
+}
+
+/// What the writer's end says, for the answer to the picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Delivery {
+    SignedOut,
+    WrongType,
+    Failed(&'static str),
+}
+
+impl Delivery {
+    /// The answer to `file.put` `re`: a closed code, and fixed text for a log.
+    pub fn refusal(&self, re: Option<u64>) -> Refusal {
+        match self {
+            Delivery::SignedOut => refusal(CODE_SIGNED_OUT, re, "nobody is signed in at this machine's desktop, so there is no clipboard to put a picture on", None),
+            Delivery::WrongType => refusal(CODE_WRONG_TYPE, re, "the bytes do not begin as a picture of the type named", None),
+            Delivery::Failed(text) => refusal(CODE_IO, re, text, None),
+        }
+    }
+}
+
+/// The answer for a writer that did not put the picture: `io` with the fixed
+/// `text`, unless nobody is signed in at the desktop any more (`desktop_now`
+/// looks the pasteboard service up again, once), which is `signed-out`: a
+/// sign-out between the look-up and the write, or a writer that hung because
+/// the service went away, is the same state as none at the start, and the tab
+/// should say so, not "try again".
+fn failed(text: &'static str, desktop_now: impl FnOnce() -> bool) -> Delivery {
+    if desktop_now() {
+        Delivery::Failed(text)
+    } else {
+        Delivery::SignedOut
+    }
+}
+
+/// The answer for the end of the writer, from its exit code (`None` when a
+/// signal ended it): a success, a picture that is not its type, or no
+/// pasteboard for the account, as the writer says; any other end is read
+/// again (`failed`): `io` with the fixed text of its code, or `signed-out`.
+pub fn delivery_for(code: Option<i32>, desktop_now: impl FnOnce() -> bool) -> Result<(), Delivery> {
+    let text = match code {
+        Some(c) if c == i32::from(EXIT_PUT) => return Ok(()),
+        Some(c) if c == i32::from(EXIT_NOT_ITS_TYPE) => return Err(Delivery::WrongType),
+        Some(c) if c == i32::from(EXIT_NO_PASTEBOARD) => return Err(Delivery::SignedOut),
+        Some(c) if c == i32::from(EXIT_HOLDER_GONE) => "the clipboard mode found its holder gone",
+        Some(c) if c == i32::from(EXIT_NO_APPKIT) => "the clipboard mode could not load the system's pasteboard code",
+        Some(c) if c == i32::from(EXIT_REFUSED) => "the pasteboard refused the picture",
+        _ => "the clipboard mode did not put the picture",
+    };
+    Err(failed(text, desktop_now))
+}
+
+/// What a named upload does once its file is in place, for the system's own
+/// way: Windows puts the file on the clipboard of its window station through
+/// `hostclip` when its first bytes begin as its type; Linux does nothing,
+/// since its assistant reads the file from the store. An error is the text of
+/// the `io` answer.
+pub fn deliver_named(path: &std::path::Path, begins_as_its_type: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        if begins_as_its_type {
+            return crate::hostclip::put(path);
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (path, begins_as_its_type);
+        Ok(())
+    }
+}
+
+/// Hand the open file `file` (read from its start) to the system's writer: a
+/// Mac only, in this stage. `guard` says that a writer is alive, so the turn
+/// is not freed meanwhile, and is how the holder's end stops it.
+pub fn deliver(file: &std::fs::File, kind: Kind, guard: &WriterGuard) -> Result<(), Delivery> {
+    #[cfg(target_os = "macos")]
+    {
+        mac::start_and_wait(file, kind, guard)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (file, kind, guard);
+        Err(Delivery::Failed("this system has no writer for an unnamed picture"))
+    }
+}
+
+/// The hidden mode `__clipboard png|jpg <holder pid> [<delay ms>]`: the
+/// picture on its standard input, onto the pasteboard. Only on a Mac; on any
+/// other system the mode is a usage error (`main.rs` does not dispatch it
+/// there). The delay is read only by a build with debug assertions.
+pub fn command(args: &[String]) -> ExitCode {
+    #[cfg(target_os = "macos")]
+    {
+        mac::command(args)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = args;
+        ExitCode::from(EXIT_USAGE)
+    }
+}
+
+/// The debug-build delay (milliseconds) the holder passes the writer, from
+/// its own environment, so a test can hold a writer alive. None in a release
+/// build, whatever the environment says.
+pub fn debug_delay_ms() -> Option<u64> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var("AICC_PICTURE_WRITER_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&ms| ms <= 60_000)
+}
+
+// ── file.done ───────────────────────────────────────────────────────────────
+
+/// Check a `file.done` `{t, put}`: exactly those fields, `put` the id of the
+/// `file.put` it ends the turn of (an even whole number up to 2^53 - 1).
+/// There is no answer to it.
+pub fn parse_done(v: &Value) -> Result<u64, Refusal> {
+    if !crate::request::keys_fit(v, &["t", "put"], &[]) {
+        return Err(refusal(CODE_BAD_FIELD, None, "a field is unknown, missing or given twice", None));
+    }
+    match v.get("put").and_then(Value::as_u64) {
+        Some(put) if put % 2 == 0 && put <= MAX_SAFE_INTEGER => Ok(put),
+        _ => Err(refusal(CODE_BAD_FIELD, None, "put must be the id of a file.put: an even whole number up to 2^53 - 1", None)),
+    }
+}
+
+// ── The lock ────────────────────────────────────────────────────────────────
+
+/// Which of the two places a lock was taken in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LockKind {
+    /// On the run folder itself.
+    Folder,
+    /// On `picture.lock` in it (macOS refused a lock on the folder).
+    File,
+}
+
+/// Why a lock was not taken. (Only a system with a lock to take makes either.)
+#[derive(Debug)]
+#[cfg_attr(not(unix), allow(dead_code))]
+enum Grab {
+    Busy,
+    Io,
+}
+
+#[cfg(unix)]
+mod flock {
+    use super::{Grab, LockKind, LOCK_FILE};
+    use std::fs::{self, File, OpenOptions, TryLockError};
+    use std::io;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    use std::path::Path;
+
+    /// A held lock; the system frees it when this is dropped or the process ends.
+    pub struct Lock {
+        _file: File,
+        pub kind: LockKind,
+    }
+
+    /// How many times the folder is tried when it could not be opened or is
+    /// not the one that was locked.
+    const FOLDER_TRIES: usize = 2;
+
+    /// Why a lock on the folder was not taken.
+    enum Miss {
+        /// Another holds it.
+        Busy,
+        /// The system refuses a lock on a folder (an error of the lock call
+        /// itself): the one case in which the file `picture.lock` takes its place.
+        Refused,
+        /// The folder could not be opened, or the path no longer names the
+        /// folder that was locked (another was put in its place): no refusal
+        /// of the system's, so never a reason to take the file.
+        Changed,
+    }
+
+    /// True when `file` is the folder `dir` names now (never a link, and not
+    /// another folder put at the path since it was opened).
+    fn names_same(dir: &Path, file: &File) -> io::Result<bool> {
+        let by_path = fs::symlink_metadata(dir)?;
+        let by_file = file.metadata()?;
+        Ok(by_path.file_type().is_dir() && by_path.dev() == by_file.dev() && by_path.ino() == by_file.ino())
+    }
+
+    /// The folder `dir` opened by its path, never through a link, close-on-exec
+    /// (std's own default).
+    fn open_folder(dir: &Path) -> io::Result<File> {
+        OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir)
+    }
+
+    /// A lock on the folder `dir`: exclusive and non-waiting.
+    fn on_folder(dir: &Path, between: &dyn Fn()) -> Result<Lock, Miss> {
+        let file = open_folder(dir).map_err(|_| Miss::Changed)?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Err(Miss::Busy),
+            Err(TryLockError::Error(_)) => return Err(Miss::Refused),
+        }
+        between();
+        match names_same(dir, &file) {
+            Ok(true) => Ok(Lock { _file: file, kind: LockKind::Folder }),
+            Ok(false) | Err(_) => Err(Miss::Changed),
+        }
+    }
+
+    /// A lock on `picture.lock` in `dir`: made once with mode 0600, never
+    /// removed, never opened through a link, a plain file of this user's own
+    /// open to nobody else, checked again by its open handle after the lock.
+    /// The folder is held open from before the file is made, a real folder of
+    /// this user's own open to nobody else, and after the lock the path must
+    /// still name it: a folder (or a link) put in its place meanwhile is refused.
+    fn on_file(dir: &Path, between: &dyn Fn()) -> Result<Lock, Grab> {
+        let folder = open_folder(dir).map_err(|_| Grab::Io)?;
+        let folder_md = folder.metadata().map_err(|_| Grab::Io)?;
+        if folder_md.uid() != crate::store::euid() || folder_md.mode() & 0o077 != 0 {
+            return Err(Grab::Io);
+        }
+        let path = dir.join(LOCK_FILE);
+        let file = OpenOptions::new().read(true).write(true).create(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&path).map_err(|_| Grab::Io)?;
+        let md = file.metadata().map_err(|_| Grab::Io)?;
+        if !md.is_file() || md.uid() != crate::store::euid() || md.mode() & 0o077 != 0 {
+            return Err(Grab::Io);
+        }
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Err(Grab::Busy),
+            Err(TryLockError::Error(_)) => return Err(Grab::Io),
+        }
+        between();
+        // The path must still name the folder opened above, and in it the file locked.
+        if !matches!(names_same(dir, &folder), Ok(true)) {
+            return Err(Grab::Io);
+        }
+        let by_path = fs::symlink_metadata(&path).map_err(|_| Grab::Io)?;
+        if !by_path.file_type().is_file() || by_path.dev() != md.dev() || by_path.ino() != md.ino() {
+            return Err(Grab::Io);
+        }
+        Ok(Lock { _file: file, kind: LockKind::File })
+    }
+
+    /// How a turn takes its lock.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum How {
+        /// The folder, and the file when the system refuses a lock on a folder.
+        Auto,
+        /// The file only, so a test can run the fallback where the folder works.
+        FileOnly,
+    }
+
+    /// The lock in `dir`, a run folder. `Busy` when another holds it.
+    pub(super) fn take(dir: &Path, how: How) -> Result<Lock, Grab> {
+        take_with(dir, how, &|| {})
+    }
+
+    /// `take`, with `between` run each time right after a lock is taken and
+    /// before the check that the path still names what was locked: a test
+    /// puts another folder, or a link, in the folder's place there.
+    pub(super) fn take_with(dir: &Path, how: How, between: &dyn Fn()) -> Result<Lock, Grab> {
+        if how == How::Auto {
+            // Only the system's own refusal of a lock on a folder sends the
+            // turn to the file: a lock on the file does not exclude one on the
+            // folder, so a holder that fell back for any other reason could
+            // hold the turn beside one that holds the folder. A folder that
+            // could not be opened, or changed under its lock, is tried once
+            // more, and then answered `io`.
+            for _ in 0..FOLDER_TRIES {
+                crate::transport::check_dir(dir).map_err(|_| Grab::Io)?;
+                match on_folder(dir, between) {
+                    Ok(lock) => return Ok(lock),
+                    Err(Miss::Busy) => return Err(Grab::Busy),
+                    Err(Miss::Refused) => return on_file(dir, between),
+                    Err(Miss::Changed) => {}
+                }
+            }
+            return Err(Grab::Io);
+        }
+        crate::transport::check_dir(dir).map_err(|_| Grab::Io)?;
+        on_file(dir, between)
+    }
+}
+
+#[cfg(not(unix))]
+mod flock {
+    use super::{Grab, LockKind};
+    use std::path::Path;
+
+    /// No lock on a system that offers no unnamed picture (Windows keeps its
+    /// own clipboard per logon).
+    pub struct Lock {
+        pub kind: LockKind,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum How {
+        Auto,
+        FileOnly,
+    }
+
+    pub(super) fn take(_dir: &Path, _how: How) -> Result<Lock, Grab> {
+        Ok(Lock { kind: LockKind::Folder })
+    }
+}
+
+pub use flock::How;
+use flock::Lock;
+
+// ── The turn ────────────────────────────────────────────────────────────────
+
+/// The picture a turn was last stored for: its connection and `file.put` id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Owner {
+    conn: u64,
+    put: u64,
+}
+
+struct State {
+    lock: Option<Lock>,
+    /// While an upload of this session holds the turn open, no end is set.
+    open: bool,
+    /// When the turn lapses by itself: after `file.stored`.
+    end: Option<Instant>,
+    owner: Option<Owner>,
+    /// Writers this holder started and that have not ended yet.
+    writers: u32,
+}
+
+/// The one picture at a time of the account's clipboard (see the module
+/// notes). Every time-dependent step takes `now`, so a test passes a clock.
+pub struct Turn {
+    dir: std::path::PathBuf,
+    how: How,
+    state: Mutex<State>,
+    /// Set once the holder ends: every writer is told to stop.
+    stop: AtomicBool,
+}
+
+fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+impl Turn {
+    /// A turn kept by a lock in `dir`, the account's run folder.
+    pub fn new(dir: std::path::PathBuf) -> Arc<Turn> {
+        Turn::with(dir, How::Auto)
+    }
+
+    /// As `new`, with the way the lock is taken named.
+    pub fn with(dir: std::path::PathBuf, how: How) -> Arc<Turn> {
+        Arc::new(Turn { dir, how, state: Mutex::new(State { lock: None, open: false, end: None, owner: None, writers: 0 }), stop: AtomicBool::new(false) })
+    }
+
+    /// Take the turn for the picture `put` that `conn` is sending, at `file.put`
+    /// and before a byte. `busy` when another holder (or another turn
+    /// of this account) holds it; the same session may take it again. The
+    /// ticket ends the turn when it is dropped before `Ticket::stored`.
+    pub fn take(self: &Arc<Turn>, conn: u64, put: u64) -> Result<Ticket, Refusal> {
+        let re = Some(put);
+        let mut st = locked(&self.state);
+        if st.open {
+            return Err(refusal(CODE_BUSY, re, "a picture is being sent in this session already: one at a time", None));
+        }
+        let earlier = st.end;
+        if st.lock.is_none() {
+            match flock::take(&self.dir, self.how) {
+                Ok(lock) => st.lock = Some(lock),
+                Err(Grab::Busy) => return Err(refusal(CODE_BUSY, re, "another picture is being taken on this machine's clipboard", None)),
+                Err(Grab::Io) => return Err(refusal(CODE_IO, re, "the picture turn could not be taken", None)),
+            }
+        }
+        st.open = true;
+        st.end = None;
+        drop(st);
+        Ok(Ticket { turn: Arc::clone(self), conn, put, earlier, settled: false })
+    }
+
+    /// The upload `conn` sent is stored: the turn lasts `TURN_AFTER_STORED`
+    /// from `now` unless `done` ends it.
+    fn stored(&self, conn: u64, put: u64, now: Instant) {
+        let mut st = locked(&self.state);
+        st.open = false;
+        st.owner = Some(Owner { conn, put });
+        st.end = Some(now + TURN_AFTER_STORED);
+    }
+
+    /// The upload ended any other way: the earlier end time comes back (the
+    /// turn was held already), or, with none, the turn is freed. Not
+    /// freed while a writer is alive (a later `tick` does it).
+    fn failed(&self, earlier: Option<Instant>, now: Instant) {
+        let mut st = locked(&self.state);
+        st.open = false;
+        st.end = earlier;
+        if st.end.is_none() {
+            st.owner = None;
+        }
+        Self::free_if_due(&mut st, now);
+    }
+
+    /// Free the lock when no upload holds it open, no writer is alive, and
+    /// either nothing set an end or the end has come.
+    fn free_if_due(st: &mut State, now: Instant) {
+        if st.open || st.writers > 0 || st.lock.is_none() {
+            return;
+        }
+        let due = match st.end {
+            None => true,
+            Some(end) => now >= end,
+        };
+        if due {
+            st.lock = None;
+            st.end = None;
+            st.owner = None;
+        }
+    }
+
+    /// `file.done` for the picture `put`, from connection `conn`: only from
+    /// the connection that sent it, only for the picture the turn was last
+    /// stored for, and only once it is stored. True when it ended the turn.
+    pub fn done(&self, conn: u64, put: u64, now: Instant) -> bool {
+        let mut st = locked(&self.state);
+        if st.open || st.owner != Some(Owner { conn, put }) {
+            return false;
+        }
+        // At once: the end is now.
+        st.end = Some(now);
+        Self::free_if_due(&mut st, now);
+        st.lock.is_none()
+    }
+
+    /// The clock's step: free a turn whose end has come.
+    pub fn tick(&self, now: Instant) {
+        let mut st = locked(&self.state);
+        Self::free_if_due(&mut st, now);
+    }
+
+    /// True while the turn is held.
+    pub fn held(&self) -> bool {
+        locked(&self.state).lock.is_some()
+    }
+
+    /// Which place the lock is in, while held.
+    pub fn lock_kind(&self) -> Option<LockKind> {
+        locked(&self.state).lock.as_ref().map(|l| l.kind)
+    }
+
+    /// A writer this holder starts is alive while the guard is: the turn is
+    /// not freed meanwhile.
+    pub fn writer(self: &Arc<Turn>) -> WriterGuard {
+        locked(&self.state).writers += 1;
+        WriterGuard { turn: Arc::clone(self) }
+    }
+
+    /// The holder ends: every writer is told to stop, and this returns when
+    /// none is alive, or after `wait`. Then, and only then, the process may exit.
+    pub fn end_writers(&self, wait: Duration) {
+        self.stop.store(true, Ordering::SeqCst);
+        let until = Instant::now() + wait;
+        while locked(&self.state).writers > 0 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Writers alive now (for a test).
+    pub fn writers(&self) -> u32 {
+        locked(&self.state).writers
+    }
+}
+
+/// A turn taken for one upload. Dropped without `stored`, it ends the turn
+/// (the earlier end time comes back if there was one).
+pub struct Ticket {
+    turn: Arc<Turn>,
+    conn: u64,
+    put: u64,
+    earlier: Option<Instant>,
+    settled: bool,
+}
+
+impl Ticket {
+    /// The picture is stored and `file.stored` has been written to the app:
+    /// the turn lasts `TURN_AFTER_STORED` from `now`.
+    pub fn stored(mut self, now: Instant) {
+        self.turn.stored(self.conn, self.put, now);
+        self.settled = true;
+    }
+
+    /// The upload failed, or `file.stored` could not be written to the app:
+    /// as a drop, with the clock named.
+    pub fn failed(mut self, now: Instant) {
+        self.turn.failed(self.earlier, now);
+        self.settled = true;
+    }
+
+    /// The turn this ticket belongs to.
+    pub fn turn(&self) -> &Arc<Turn> {
+        &self.turn
+    }
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        if !self.settled {
+            self.turn.failed(self.earlier, Instant::now());
+        }
+    }
+}
+
+/// A writer is alive while this is held (`Turn::writer`).
+pub struct WriterGuard {
+    turn: Arc<Turn>,
+}
+
+impl WriterGuard {
+    /// True once the holder is ending: the writer must be ended and waited for.
+    pub fn stopping(&self) -> bool {
+        self.turn.stop.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for WriterGuard {
+    /// The writer is gone: a turn that was waiting only for it is freed now.
+    fn drop(&mut self) {
+        let mut st = locked(&self.turn.state);
+        st.writers = st.writers.saturating_sub(1);
+        Turn::free_if_due(&mut st, Instant::now());
+    }
+}
+
+// ── The Mac part ────────────────────────────────────────────────────────────
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::{Delivery, WriterGuard, EXIT_FILE, EXIT_HOLDER_GONE, EXIT_NOT_ITS_TYPE, EXIT_NO_APPKIT, EXIT_NO_PASTEBOARD, EXIT_PUT, EXIT_REFUSED, EXIT_USAGE, WRITER_WAIT};
+    use crate::paste::{Kind, MAX_PICTURE};
+    use std::ffi::{c_char, c_int, c_void, CString};
+    use std::io::Read;
+    use std::os::unix::process::parent_id;
+    use std::process::{Command, ExitCode, Stdio};
+    use std::time::{Duration, Instant};
+
+    type Id = *mut c_void;
+    type Sel = *mut c_void;
+
+    extern "C" {
+        static bootstrap_port: u32;
+        fn bootstrap_look_up(bp: u32, name: *const c_char, port: *mut u32) -> c_int;
+        static mach_task_self_: u32;
+        fn mach_port_deallocate(task: u32, name: u32) -> c_int;
+    }
+
+    const APPKIT: &str = "/System/Library/Frameworks/AppKit.framework/AppKit";
+    const OBJC: &str = "/usr/lib/libobjc.A.dylib";
+    /// The pasteboard service every Mac desktop session has.
+    const SERVICE: &str = "com.apple.pasteboard.1";
+
+    /// The service to look up: the pasteboard's. A build with debug assertions
+    /// reads another name from `AICC_PICTURE_LOOKUP`, so a test can stand in
+    /// for an account with no desktop; a release build never does.
+    fn service() -> String {
+        if cfg!(debug_assertions) {
+            if let Ok(name) = std::env::var("AICC_PICTURE_LOOKUP") {
+                if !name.is_empty() && name.len() <= 128 {
+                    return name;
+                }
+            }
+        }
+        SERVICE.to_string()
+    }
+
+    /// True when the pasteboard service answers in this process's own
+    /// bootstrap: nobody has to be asked, and nothing is started. 0 is the
+    /// system's answer for a desktop session; another status (1102 without
+    /// one) is none. The port right the look-up returned is given back.
+    pub fn pasteboard_answers() -> bool {
+        let name = match CString::new(service()) {
+            Ok(n) => n,
+            Err(_) => return false,
+        };
+        let mut port: u32 = 0;
+        // SAFETY: `bootstrap_port` is the process's bootstrap port, set by the
+        // system at start and never written after; `name` is NUL-ended and
+        // lives through the call, and `port` is a local the call may write.
+        let status = unsafe { bootstrap_look_up(bootstrap_port, name.as_ptr(), &mut port) };
+        if status == 0 && port != 0 {
+            // SAFETY: `port` is the send right the look-up above returned,
+            // given back once; `mach_task_self_` is this task's own port.
+            unsafe { mach_port_deallocate(mach_task_self_, port) };
+            return true;
+        }
+        false
+    }
+
+    /// The holder's side: the writer started with `file` as its input, waited
+    /// for at most `WRITER_WAIT`, and ended and waited for if it is not done
+    /// by then or the holder is ending. Nothing returns before the writer is gone.
+    pub fn start_and_wait(file: &std::fs::File, kind: Kind, guard: &WriterGuard) -> Result<(), Delivery> {
+        let exe = std::env::current_exe().map_err(|_| Delivery::Failed("this program's own path is not known"))?;
+        let input = file.try_clone().map_err(|_| Delivery::Failed("the picture could not be handed to the clipboard mode"))?;
+        let word = match kind {
+            Kind::Png => "png",
+            Kind::Jpeg => "jpg",
+        };
+        let mut cmd = Command::new(exe);
+        cmd.arg(super::COMMAND).arg(word).arg(std::process::id().to_string());
+        if let Some(ms) = super::debug_delay_ms() {
+            cmd.arg(ms.to_string());
+        }
+        cmd.env_clear().stdin(Stdio::from(input)).stdout(Stdio::null()).stderr(Stdio::null());
+        let mut child = cmd.spawn().map_err(|_| Delivery::Failed("the clipboard mode could not be started"))?;
+        let started = Instant::now();
+        let code = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status.code(),
+                Ok(None) => {}
+                Err(_) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(super::failed("the clipboard mode could not be waited for", pasteboard_answers));
+                }
+            }
+            if guard.stopping() || started.elapsed() >= WRITER_WAIT {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(super::failed("the clipboard mode did not end in time", pasteboard_answers));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        super::delivery_for(code, pasteboard_answers)
+    }
+
+    /// The Objective-C runtime and AppKit, loaded by their full system paths,
+    /// and the three calls the writer makes of them.
+    struct Objc {
+        get_class: unsafe extern "C" fn(*const c_char) -> Id,
+        sel: unsafe extern "C" fn(*const c_char) -> Sel,
+        send: *mut c_void,
+    }
+
+    fn c(s: &str) -> CString {
+        // Only fixed names without a NUL are given here.
+        CString::new(s).unwrap_or_default()
+    }
+
+    impl Objc {
+        fn load() -> Option<Objc> {
+            let objc = c(OBJC);
+            let appkit = c(APPKIT);
+            // SAFETY: `objc` is a NUL-ended path alive through the call.
+            let lib = unsafe { libc::dlopen(objc.as_ptr(), libc::RTLD_NOW) };
+            if lib.is_null() {
+                return None;
+            }
+            // SAFETY: `appkit` is a NUL-ended path alive through the call.
+            let kit = unsafe { libc::dlopen(appkit.as_ptr(), libc::RTLD_NOW) };
+            if kit.is_null() {
+                return None;
+            }
+            let (n_class, n_sel, n_send, n_push) = (c("objc_getClass"), c("sel_registerName"), c("objc_msgSend"), c("objc_autoreleasePoolPush"));
+            // SAFETY: `lib` is the live handle above and each name is NUL-ended.
+            let get_class = unsafe { libc::dlsym(lib, n_class.as_ptr()) };
+            // SAFETY: as above.
+            let sel = unsafe { libc::dlsym(lib, n_sel.as_ptr()) };
+            // SAFETY: as above.
+            let send = unsafe { libc::dlsym(lib, n_send.as_ptr()) };
+            // SAFETY: as above.
+            let push = unsafe { libc::dlsym(lib, n_push.as_ptr()) };
+            if get_class.is_null() || sel.is_null() || send.is_null() || push.is_null() {
+                return None;
+            }
+            // SAFETY: `push` is `objc_autoreleasePoolPush`, which takes nothing and
+            // returns a pointer; the pool lives until this short-lived process ends.
+            unsafe {
+                let push: unsafe extern "C" fn() -> *mut c_void = std::mem::transmute(push);
+                push();
+            }
+            // SAFETY: `get_class` and `sel` are `objc_getClass` and `sel_registerName`,
+            // each taking one C string and returning a pointer, as the types say.
+            let (get_class, sel) = unsafe { (std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_char) -> Id>(get_class), std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*const c_char) -> Sel>(sel)) };
+            Some(Objc { get_class, sel, send })
+        }
+
+        fn class(&self, name: &str) -> Id {
+            let n = c(name);
+            // SAFETY: `objc_getClass` is given a NUL-ended name alive through the call.
+            unsafe { (self.get_class)(n.as_ptr()) }
+        }
+
+        fn selector(&self, name: &str) -> Sel {
+            let n = c(name);
+            // SAFETY: `sel_registerName` is given a NUL-ended name alive through the call.
+            unsafe { (self.sel)(n.as_ptr()) }
+        }
+
+        /// `[o method]`, returning an object.
+        fn id0(&self, o: Id, method: &str) -> Id {
+            let s = self.selector(method);
+            // SAFETY: `objc_msgSend` called as a function of one object and one
+            // selector returning an object, which is how a method with no
+            // argument and an object result is called; `o` is a live object or class.
+            unsafe {
+                let f: unsafe extern "C" fn(Id, Sel) -> Id = std::mem::transmute(self.send);
+                f(o, s)
+            }
+        }
+
+        /// `[o method: n]`, with an unsigned number, returning a number.
+        fn int1(&self, o: Id, method: &str, n: usize) -> isize {
+            let s = self.selector(method);
+            // SAFETY: `objc_msgSend` called as a function of an object, a selector
+            // and one unsigned number returning a number, as that method is declared.
+            unsafe {
+                let f: unsafe extern "C" fn(Id, Sel, usize) -> isize = std::mem::transmute(self.send);
+                f(o, s, n)
+            }
+        }
+
+        /// `[NSString stringWithUTF8String: s]`.
+        fn string(&self, s: &str) -> Id {
+            let text = c(s);
+            let class = self.class("NSString");
+            let sel = self.selector("stringWithUTF8String:");
+            // SAFETY: `objc_msgSend` called as a function of a class, a selector and
+            // a C string returning an object; `text` is NUL-ended and alive through the call.
+            unsafe {
+                let f: unsafe extern "C" fn(Id, Sel, *const c_char) -> Id = std::mem::transmute(self.send);
+                f(class, sel, text.as_ptr())
+            }
+        }
+
+        /// `[NSData dataWithBytes: bytes length: n]`: a copy of `bytes`.
+        fn data(&self, bytes: &[u8]) -> Id {
+            let class = self.class("NSData");
+            let sel = self.selector("dataWithBytes:length:");
+            // SAFETY: `objc_msgSend` called as a function of a class, a selector, a
+            // pointer and a length returning an object; the pointer and length are
+            // those of `bytes`, which is alive through the call, and the call copies.
+            unsafe {
+                let f: unsafe extern "C" fn(Id, Sel, *const u8, usize) -> Id = std::mem::transmute(self.send);
+                f(class, sel, bytes.as_ptr(), bytes.len())
+            }
+        }
+
+        /// `[pb setData: data forType: uti]`, true when the pasteboard took it.
+        fn set_data(&self, pb: Id, data: Id, uti: Id) -> bool {
+            let sel = self.selector("setData:forType:");
+            // SAFETY: `objc_msgSend` called as a function of an object, a selector and
+            // two objects returning a BOOL (one byte); `pb`, `data` and `uti` are live.
+            unsafe {
+                let f: unsafe extern "C" fn(Id, Sel, Id, Id) -> i8 = std::mem::transmute(self.send);
+                f(pb, sel, data, uti) != 0
+            }
+        }
+
+        /// The general pasteboard; null when the account has none.
+        fn pasteboard(&self) -> Id {
+            self.id0(self.class("NSPasteboard"), "generalPasteboard")
+        }
+    }
+
+    /// The mode: `__clipboard png|jpg <holder pid> [<delay ms>]`.
+    pub fn command(args: &[String]) -> ExitCode {
+        let (kind, holder, delay) = match args {
+            [kind, holder] => (kind, holder, None),
+            [kind, holder, delay] => (kind, holder, delay.parse::<u64>().ok()),
+            _ => return ExitCode::from(EXIT_USAGE),
+        };
+        let kind = match kind.as_str() {
+            "png" => Kind::Png,
+            "jpg" => Kind::Jpeg,
+            _ => return ExitCode::from(EXIT_USAGE),
+        };
+        let holder: u32 = match holder.parse() {
+            Ok(p) => p,
+            Err(_) => return ExitCode::from(EXIT_USAGE),
+        };
+        ExitCode::from(match put(kind, holder, delay) {
+            Ok(()) => EXIT_PUT,
+            Err(code) => code,
+        })
+    }
+
+    fn put(kind: Kind, holder: u32, delay: Option<u64>) -> Result<(), u8> {
+        // The picture is the whole of the standard input: at most one byte
+        // more than the cap is read, so a longer one is seen.
+        let mut bytes = Vec::new();
+        std::io::stdin().lock().take(MAX_PICTURE + 1).read_to_end(&mut bytes).map_err(|_| EXIT_FILE)?;
+        if bytes.is_empty() || bytes.len() as u64 > MAX_PICTURE {
+            return Err(EXIT_FILE);
+        }
+        if !bytes.starts_with(kind.signature()) {
+            return Err(EXIT_NOT_ITS_TYPE);
+        }
+        // Only a build with debug assertions waits: a test holds a writer alive.
+        if cfg!(debug_assertions) {
+            if let Some(ms) = delay {
+                std::thread::sleep(Duration::from_millis(ms.min(60_000)));
+            }
+        }
+        let o = Objc::load().ok_or(EXIT_NO_APPKIT)?;
+        let pb = o.pasteboard();
+        if pb.is_null() {
+            return Err(EXIT_NO_PASTEBOARD);
+        }
+        // Just before the write: still the holder's own child. A holder that
+        // ended (killed, or its link and turn gone with it) leaves this
+        // process with another parent, and nothing is written.
+        if parent_id() != holder {
+            return Err(EXIT_HOLDER_GONE);
+        }
+        // This computer only (NSPasteboardContentsCurrentHostOnly), then the bytes.
+        o.int1(pb, "prepareForNewContentsWithOptions:", 1);
+        let uti = match kind {
+            Kind::Png => "public.png",
+            Kind::Jpeg => "public.jpeg",
+        };
+        if o.set_data(pb, o.data(&bytes), o.string(uti)) {
+            Ok(())
+        } else {
+            Err(EXIT_REFUSED)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::json;
+
+    #[cfg(unix)]
+    fn at(secs: u64) -> Instant {
+        // One base for every clock of a test: `Instant` has no zero of its own.
+        static BASE: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        *BASE.get_or_init(Instant::now) + Duration::from_secs(secs)
+    }
+
+    #[test]
+    fn a_reader_is_one_of_three_words() {
+        for r in [Reader::Programs, Reader::ProgramsPath, Reader::Clipboard] {
+            assert_eq!(Reader::from_word(r.word()), Some(r));
+        }
+        assert_eq!(Reader::from_word("Programs"), None);
+        assert_eq!(Reader::from_word(""), None);
+        assert_eq!(Reader::from_word("both"), None);
+    }
+
+    #[test]
+    fn why_has_four_closed_words_that_are_those_of_todays_refusals() {
+        let words: Vec<&str> = Why::ALL.iter().map(|w| w.word()).collect();
+        assert_eq!(words, vec!["path-too-long", "not-private", "in-the-way", "io"]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn why_is_the_word_a_wayland_launch_carries() {
+        use crate::wayland::Unavailable;
+        for u in [Unavailable::PathTooLong, Unavailable::NotPrivate, Unavailable::InTheWay, Unavailable::Io] {
+            assert_eq!(Why::from(u).word(), u.word());
+        }
+    }
+
+    #[test]
+    fn no_reader_carries_its_closed_word_and_nothing_private() {
+        for why in Why::ALL {
+            let r = ready(Some(6), Some(why)).unwrap_err();
+            assert_eq!((r.code, r.re, r.why), (CODE_NO_READER, Some(6), Some(why.word())));
+            assert!(!r.text.contains('/') && !r.text.contains('\\'), "{}", r.text);
+        }
+        // Nothing prepared, a desktop: ready (a Mac's look-up is its own test).
+        if !cfg!(target_os = "macos") {
+            assert!(ready(Some(6), None).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_delivery_has_a_closed_code_and_a_fixed_text() {
+        let r = Delivery::SignedOut.refusal(Some(4));
+        assert_eq!((r.code, r.re, r.why), (CODE_SIGNED_OUT, Some(4), None));
+        assert_eq!(Delivery::WrongType.refusal(None).code, CODE_WRONG_TYPE);
+        let r = Delivery::Failed("a fixed text").refusal(Some(8));
+        assert_eq!((r.code, r.text.as_str()), (CODE_IO, "a fixed text"));
+    }
+
+    #[test]
+    fn a_success_a_wrong_type_and_no_pasteboard_are_what_the_writer_says_and_ask_nothing() {
+        let asked = std::cell::Cell::new(0u32);
+        let look = || {
+            asked.set(asked.get() + 1);
+            false
+        };
+        assert_eq!(delivery_for(Some(i32::from(EXIT_PUT)), &look), Ok(()));
+        assert_eq!(delivery_for(Some(i32::from(EXIT_NOT_ITS_TYPE)), &look), Err(Delivery::WrongType));
+        assert_eq!(delivery_for(Some(i32::from(EXIT_NO_PASTEBOARD)), &look), Err(Delivery::SignedOut));
+        assert_eq!(asked.get(), 0, "the service was looked up again for an end that says what it is");
+    }
+
+    #[test]
+    fn any_other_end_is_read_again_signed_out_when_nobody_is_signed_in_any_more_else_io_with_its_fixed_text() {
+        let texts = [
+            (Some(i32::from(EXIT_FILE)), "the clipboard mode did not put the picture"),
+            (Some(i32::from(EXIT_NO_APPKIT)), "the clipboard mode could not load the system's pasteboard code"),
+            (Some(i32::from(EXIT_HOLDER_GONE)), "the clipboard mode found its holder gone"),
+            (Some(i32::from(EXIT_REFUSED)), "the pasteboard refused the picture"),
+            (Some(1), "the clipboard mode did not put the picture"),
+            (None, "the clipboard mode did not put the picture"),
+        ];
+        for (code, text) in texts {
+            let asked = std::cell::Cell::new(0u32);
+            let gone = || {
+                asked.set(asked.get() + 1);
+                false
+            };
+            assert_eq!(delivery_for(code, &gone), Err(Delivery::SignedOut), "{code:?}: the service was gone");
+            assert_eq!(asked.get(), 1, "{code:?}: the look-up was made {} times", asked.get());
+            let asked = std::cell::Cell::new(0u32);
+            let there = || {
+                asked.set(asked.get() + 1);
+                true
+            };
+            assert_eq!(delivery_for(code, &there), Err(Delivery::Failed(text)), "{code:?}");
+            assert_eq!(asked.get(), 1, "{code:?}: the look-up was made {} times", asked.get());
+        }
+    }
+
+    #[test]
+    fn a_file_done_reads_strictly() {
+        let ok = |s: &str| parse_done(&json::parse(s.as_bytes()).unwrap());
+        assert_eq!(ok("{\"t\":\"file.done\",\"put\":8}").unwrap(), 8);
+        assert_eq!(ok("{\"t\":\"file.done\",\"put\":9007199254740990}").unwrap(), 9_007_199_254_740_990);
+        for bad in [
+            "{\"t\":\"file.done\"}",
+            "{\"t\":\"file.done\",\"put\":7}",
+            "{\"t\":\"file.done\",\"put\":-2}",
+            "{\"t\":\"file.done\",\"put\":2.5}",
+            "{\"t\":\"file.done\",\"put\":\"2\"}",
+            "{\"t\":\"file.done\",\"put\":9007199254740992}",
+            "{\"t\":\"file.done\",\"put\":2,\"id\":4}",
+            "{\"t\":\"file.done\",\"put\":2,\"put\":2}",
+        ] {
+            assert_eq!(ok(bad).unwrap_err().code, CODE_BAD_FIELD, "{bad}");
+        }
+    }
+
+    #[cfg(unix)]
+    mod turns {
+        use super::*;
+        use std::fs;
+        use std::path::PathBuf;
+
+        /// A run folder of this test's own, 0700, removed when dropped.
+        struct Run(PathBuf);
+
+        impl Run {
+            fn new(name: &str) -> Run {
+                Run(crate::test_folder::fresh(&std::env::temp_dir().join(format!("aicc-picture-unit-{name}-{}", std::process::id()))))
+            }
+        }
+
+        impl Drop for Run {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        fn busy(r: Result<Ticket, Refusal>) -> bool {
+            matches!(r, Err(ref e) if e.code == CODE_BUSY)
+        }
+
+        /// A run folder inside a folder of its own, so that a test can put
+        /// another folder, or a link, in its place and keep the first aside.
+        struct Nest {
+            root: PathBuf,
+            run: PathBuf,
+        }
+
+        impl Nest {
+            fn new(name: &str) -> Nest {
+                let root = crate::test_folder::fresh(&std::env::temp_dir().join(format!("aicc-picture-nest-{name}-{}", std::process::id())));
+                let run = crate::test_folder::made(&root.join("run"));
+                Nest { root, run }
+            }
+
+            /// The run folder goes aside under `aside`, and a new, empty one takes its place.
+            fn put_a_folder_in_its_place(&self, aside: &str) {
+                fs::rename(&self.run, self.root.join(aside)).expect("the run folder goes aside");
+                crate::test_folder::made(&self.run);
+            }
+
+            /// The run folder goes aside under `aside`, and a link to it takes its place.
+            fn put_a_link_in_its_place(&self, aside: &str) {
+                fs::rename(&self.run, self.root.join(aside)).expect("the run folder goes aside");
+                std::os::unix::fs::symlink(self.root.join(aside), &self.run).expect("a link in its place");
+            }
+        }
+
+        impl Drop for Nest {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.root);
+            }
+        }
+
+        #[test]
+        fn a_lock_on_the_run_folder_is_taken_by_one_holder_and_freed_by_its_end() {
+            let run = Run::new("lock");
+            let a = Turn::new(run.0.clone());
+            let b = Turn::new(run.0.clone());
+            let ticket = a.take(2, 8).expect("the first turn");
+            // Which place the runner's system allowed: recorded for the report.
+            let kind = a.lock_kind().expect("held");
+            {
+                // Written to the real standard output (the test harness captures
+                // only the print macros), as a run annotation, so the log shows it.
+                use std::io::Write;
+                let _ = writeln!(std::io::stdout(), "\n::notice title=picture turn::the lock was taken on the {kind:?} ({} {})", std::env::consts::OS, std::env::consts::ARCH);
+                if let Ok(path) = std::env::var("GITHUB_STEP_SUMMARY") {
+                    if let Ok(mut f) = fs::OpenOptions::new().append(true).open(path) {
+                        let _ = writeln!(f, "picture turn: the lock was taken on the {kind:?} ({})", std::env::consts::OS);
+                    }
+                }
+            }
+            assert!(busy(b.take(2, 8)), "a second holder on the account took the turn");
+            drop(ticket);
+            assert!(!a.held(), "a refused or closed upload frees the turn at once");
+            assert!(b.take(2, 8).is_ok(), "the turn is free again");
+        }
+
+        #[test]
+        fn the_file_fallback_excludes_too_is_never_removed_and_is_private() {
+            use std::os::unix::fs::PermissionsExt;
+            let run = Run::new("fallback");
+            let a = Turn::with(run.0.clone(), How::FileOnly);
+            let b = Turn::with(run.0.clone(), How::FileOnly);
+            let t = a.take(2, 8).expect("the first turn");
+            assert_eq!(a.lock_kind(), Some(LockKind::File));
+            let lock = run.0.join(LOCK_FILE);
+            assert_eq!(fs::metadata(&lock).unwrap().permissions().mode() & 0o777, 0o600);
+            assert!(busy(b.take(2, 8)));
+            drop(t);
+            let held = b.take(2, 8).expect("the turn is free again");
+            // Never removed: it stays while it is held and after the turn ends.
+            assert!(lock.exists());
+            drop(held);
+            assert!(lock.exists());
+            assert!(Turn::with(run.0.clone(), How::FileOnly).take(2, 8).is_ok(), "the file is taken again");
+        }
+
+        #[test]
+        fn a_lock_file_that_is_a_link_or_open_to_others_is_refused() {
+            use std::os::unix::fs::PermissionsExt;
+            let run = Run::new("hostile");
+            let elsewhere = run.0.join("elsewhere");
+            fs::write(&elsewhere, b"x").unwrap();
+            std::os::unix::fs::symlink(&elsewhere, run.0.join(LOCK_FILE)).unwrap();
+            let t = Turn::with(run.0.clone(), How::FileOnly);
+            assert_eq!(t.take(2, 8).err().map(|e| e.code), Some(CODE_IO), "a link was followed");
+            fs::remove_file(run.0.join(LOCK_FILE)).unwrap();
+            fs::write(run.0.join(LOCK_FILE), b"").unwrap();
+            fs::set_permissions(run.0.join(LOCK_FILE), fs::Permissions::from_mode(0o666)).unwrap();
+            assert_eq!(t.take(2, 8).err().map(|e| e.code), Some(CODE_IO), "a file open to others was used");
+            // A run folder open to others is refused as a whole.
+            fs::set_permissions(&run.0, fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(Turn::new(run.0.clone()).take(2, 8).err().map(|e| e.code), Some(CODE_IO));
+        }
+
+        #[test]
+        fn the_turn_ends_30_seconds_after_the_picture_is_stored_and_the_clock_frees_it() {
+            let run = Run::new("thirty");
+            let a = Turn::new(run.0.clone());
+            let b = Turn::new(run.0.clone());
+            a.take(2, 8).unwrap().stored(at(10));
+            // A link closed after file.stored changes nothing: there is nothing to close here.
+            a.tick(at(10) + TURN_AFTER_STORED - Duration::from_millis(1));
+            assert!(a.held() && busy(b.take(2, 8)));
+            a.tick(at(10) + TURN_AFTER_STORED);
+            assert!(!a.held());
+            assert!(b.take(2, 8).is_ok());
+            assert_eq!(TURN_RELEASE, Duration::from_secs(30));
+            assert!(TURN_TEST < Duration::from_secs(30));
+        }
+
+        #[test]
+        fn file_done_ends_the_turn_only_from_the_connection_that_sent_the_picture_and_for_that_picture() {
+            let run = Run::new("done");
+            let a = Turn::new(run.0.clone());
+            let b = Turn::new(run.0.clone());
+            // Connection 6 sends picture 8.
+            let t = a.take(6, 8).unwrap();
+            assert!(!a.done(6, 8, at(1)), "ended while the upload is open");
+            t.stored(at(2));
+            assert!(!a.done(4, 8, at(3)), "another connection ended it");
+            assert!(!a.done(6, 10, at(3)), "another picture's done ended it");
+            assert!(busy(b.take(2, 8)));
+            assert!(a.done(6, 8, at(3)));
+            assert!(!a.held());
+            assert!(b.take(2, 8).is_ok());
+        }
+
+        #[test]
+        fn the_same_session_may_take_the_turn_again_and_a_refused_retry_gives_back_the_earlier_end() {
+            let run = Run::new("retry");
+            let a = Turn::new(run.0.clone());
+            let b = Turn::new(run.0.clone());
+            // A first picture, stored at 0: its turn lasts until TURN_AFTER_STORED.
+            a.take(6, 8).unwrap().stored(at(0));
+            let first_end = at(0) + TURN_AFTER_STORED;
+            // Its key showed no placeholder, and a retry in the same session is
+            // refused or fails 1 s later: the earlier end comes back, not an
+            // end at once, so the first picture is still protected.
+            let retry = a.take(6, 10).expect("the same session takes the turn again");
+            retry.failed(at(1));
+            assert!(a.held(), "a refused retry freed the turn the first picture still needed");
+            assert!(busy(b.take(2, 8)));
+            a.tick(first_end);
+            assert!(!a.held());
+            // A retry that is stored starts a new end, from its own time.
+            let b2 = Turn::new(run.0.clone());
+            b2.take(6, 8).unwrap().stored(at(0));
+            b2.take(6, 10).unwrap().stored(at(2));
+            b2.tick(first_end);
+            assert!(b2.held(), "a stored retry did not start a new end");
+            b2.tick(at(2) + TURN_AFTER_STORED);
+            assert!(!b2.held());
+        }
+
+        #[test]
+        fn a_failed_retry_after_the_earlier_end_has_passed_frees_the_turn() {
+            let run = Run::new("late");
+            let a = Turn::new(run.0.clone());
+            a.take(6, 8).unwrap().stored(at(0));
+            let retry = a.take(6, 10).unwrap();
+            // The earlier end passes while the retry's upload is open: nothing frees it then.
+            a.tick(at(0) + TURN_AFTER_STORED + Duration::from_secs(5));
+            assert!(a.held(), "the turn was freed under an open upload");
+            retry.failed(at(0) + TURN_AFTER_STORED + Duration::from_secs(6));
+            assert!(!a.held());
+        }
+
+        #[test]
+        fn one_upload_at_a_time_is_the_turns_too() {
+            let run = Run::new("open");
+            let a = Turn::new(run.0.clone());
+            let t = a.take(6, 8).unwrap();
+            assert!(busy(a.take(6, 10)), "a second upload while one is open");
+            drop(t);
+            assert!(a.take(6, 10).is_ok());
+        }
+
+        /// The lock is taken on the folder; the file is only for a system that
+        /// refuses a lock on a folder. A folder that is not the one that was
+        /// locked (another put in its place) is no refusal: it is tried again.
+        #[test]
+        fn a_folder_replaced_by_another_while_it_is_locked_is_tried_again_and_the_file_is_not_used() {
+            use crate::picture::flock::take_with;
+            let nest = Nest::new("swap-folder");
+            let swapped = std::cell::Cell::new(false);
+            let hook = || {
+                if !swapped.replace(true) {
+                    nest.put_a_folder_in_its_place("aside");
+                }
+            };
+            let lock = take_with(&nest.run, How::Auto, &hook).ok().expect("the second try locks the folder that is there now");
+            assert!(swapped.get(), "the hook never ran");
+            assert_eq!(lock.kind, LockKind::Folder, "a folder that changed was locked through the file");
+            assert!(!nest.run.join(LOCK_FILE).exists(), "a lock file was made");
+        }
+
+        #[test]
+        fn a_folder_replaced_by_a_link_while_it_is_locked_is_refused_and_nothing_is_made_through_the_link() {
+            use crate::picture::flock::take_with;
+            let nest = Nest::new("swap-link");
+            let swapped = std::cell::Cell::new(false);
+            let hook = || {
+                if !swapped.replace(true) {
+                    nest.put_a_link_in_its_place("aside");
+                }
+            };
+            let taken = take_with(&nest.run, How::Auto, &hook);
+            assert!(matches!(taken, Err(crate::picture::Grab::Io)), "a link in the folder's place was used");
+            assert!(!nest.root.join("aside").join(LOCK_FILE).exists(), "a lock file was made through the link");
+        }
+
+        #[test]
+        fn a_folder_that_changes_on_every_try_is_io_and_no_lock_file_is_made() {
+            use crate::picture::flock::take_with;
+            let nest = Nest::new("swap-always");
+            let calls = std::cell::Cell::new(0u32);
+            let hook = || {
+                let n = calls.get();
+                calls.set(n + 1);
+                nest.put_a_folder_in_its_place(&format!("aside-{n}"));
+            };
+            let taken = take_with(&nest.run, How::Auto, &hook);
+            assert!(matches!(taken, Err(crate::picture::Grab::Io)), "a folder that kept changing was locked");
+            assert!(calls.get() >= 1, "the hook never ran");
+            for n in 0..calls.get() {
+                assert!(!nest.root.join(format!("aside-{n}")).join(LOCK_FILE).exists(), "a lock file was made in a folder that was put aside");
+            }
+            assert!(!nest.run.join(LOCK_FILE).exists(), "a lock file was made in the folder that is there now");
+        }
+
+        #[test]
+        fn the_file_lock_checks_the_folder_again_after_its_lock() {
+            use crate::picture::flock::take_with;
+            let nest = Nest::new("swap-file");
+            let swapped = std::cell::Cell::new(false);
+            let hook = || {
+                if !swapped.replace(true) {
+                    nest.put_a_link_in_its_place("aside");
+                }
+            };
+            let taken = take_with(&nest.run, How::FileOnly, &hook);
+            assert!(swapped.get(), "the hook never ran");
+            assert!(matches!(taken, Err(crate::picture::Grab::Io)), "the lock file was kept although the folder had been put aside");
+        }
+
+        #[test]
+        fn the_turn_is_never_freed_while_a_writer_this_holder_started_is_alive() {
+            let run = Run::new("writer");
+            let a = Turn::new(run.0.clone());
+            let b = Turn::new(run.0.clone());
+            // The link is cut during a slow writer: the upload is dropped.
+            let t = a.take(6, 8).unwrap();
+            let guard = a.writer();
+            drop(t);
+            assert!(a.held(), "freed while a writer was alive");
+            assert!(busy(b.take(2, 8)));
+            // The end is time too: a stored turn whose end passes under a writer.
+            // The writer ends, and the turn nobody waits for goes with it.
+            drop(guard);
+            assert!(!a.held(), "the turn stayed after its writer ended and nothing waited for it");
+            let c = Turn::new(run.0.clone());
+            c.take(6, 8).unwrap().stored(at(0));
+            let guard = c.writer();
+            c.tick(at(0) + TURN_AFTER_STORED + Duration::from_secs(1));
+            assert!(c.held(), "the clock freed the turn under a writer");
+            assert!(!c.done(6, 8, at(200)), "file.done freed the turn under a writer");
+            assert!(c.held());
+            drop(guard);
+            c.tick(at(300));
+            assert!(!c.held());
+            // The holder ends: writers are told to stop, and the end waits for them.
+            let d = Turn::new(run.0.clone());
+            let g = d.writer();
+            assert!(!g.stopping());
+            let d2 = Arc::clone(&d);
+            let waiter = std::thread::spawn(move || d2.end_writers(Duration::from_secs(5)));
+            let until = Instant::now() + Duration::from_secs(5);
+            while !g.stopping() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(g.stopping(), "the writer was not told to stop");
+            drop(g);
+            waiter.join().unwrap();
+            assert_eq!(d.writers(), 0);
+        }
+    }
+}

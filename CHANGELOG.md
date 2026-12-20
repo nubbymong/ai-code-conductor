@@ -11,8 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.1.3-beta.42] - 2026-12-20
 
+### Warnings
+- Image paste and Snap into a tab through the session helper on a Mac you added now take pictures, the same way as on a Linux or Windows machine. In the app's tests for this release, a whole paste into the real Claude Code and Codex took a picture on an Apple silicon Mac with macOS 26, on a Linux x64 machine, a Linux arm64 machine, a Windows x64 machine and a Windows arm64 machine, each reached from the same type of computer, and from a Windows computer into a Linux in WSL; it was not tried with them on an Intel Mac or another macOS version, so a paste may still fail there. A tab started before this update, or on a session helper from an earlier version of the app, says Image paste not available here, with restart tab under it, and sends nothing: restart the tab. If a paste still does not work on your Mac, copy the picture to it another way (a shared folder, AirDrop or scp) and type its path in the prompt: Claude Code reads a picture from its path.
+- The warnings of 2.1.3-beta.40 still apply, except the one about image paste on a Mac, which this release replaces.
+
+> Image paste and Snap into a tab on another machine take one path on every system, a Mac you added included: the picture goes to the machine over the tab's own connection, the assistant's own paste key is pressed once, and the tab says in a few words when it could not.
+
+### Added
+- Alt+V, Ctrl+V with only a picture on the clipboard, and Snap into a tab on another machine take one path on every system, in Claude Code and Codex alike: the app sends the picture over the tab's own connection, presses the assistant's own paste key once it is there, and, on a Mac, tells that Mac when the picture's turn is over. A Mac you added takes pictures now; before, it sent nothing. When another picture is still being pasted on that machine the tab waits up to 10 seconds and then says Not pasted: machine busy, with try again under it; when the account is not signed in on that machine's own screen it says Nobody signed in there, with sign in there under it. The key waits at most 15 seconds after the picture is stored, and it is never sent after the connection was lost and came back: the tab says Not pasted: not connected instead.
+
 ### Changed
 - The dot in a tab's header, the machine's on a tab on another machine and the part's on a local tab, is no longer green when the app refused to start the tab before it connected (a machine whose last Check failed, a provider that is off): it shows as a ring until the tab is started again.
+- A tab on a Mac that was kept running from before this update now says Image paste not available here, with restart tab under it, in place of Not on Macs yet. Tabs kept on Linux and Windows machines go on taking pictures as before.
 
 ### Fixed
 - A tab on a machine you added is no longer stopped at Press Check because the last Check could not reach the machine. That Check never got to the machine, so it says nothing of it: the tab starts, and its own connection is the look at the machine. A Check that did reach the machine and failed (a refused sign-in, a changed host key, a helper that did not pass its test) still stops the tab, and Press Check is still what mends it.

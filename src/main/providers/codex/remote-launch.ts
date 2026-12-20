@@ -504,6 +504,8 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
       // reads it from that machine's clipboard, where the holder puts it
       // (the field asks for nothing there), and its key is its Windows one.
       wayland: true,
+      // Lane MACP41: and, for a holder that offers `picture` (a Mac's first), it reads the system's clipboard itself.
+      pictures: 'clipboard',
       imagePasteKey: codexImagePasteKey(m.flavour === 'windows' ? 'win32' : 'linux'),
       // Plan phase 3: a Plan mode launch starts read-only (codexLeadingFlags),
       // then Codex's own /plan is typed at its first ready prompt, by the

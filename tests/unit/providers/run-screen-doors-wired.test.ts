@@ -63,3 +63,42 @@ describe('the real packages offer the doors\' members', () => {
     expect(pathMembers(new CodexProvider().runScreen)).toEqual([undefined, undefined])
   })
 })
+
+// Review of stage 2, finding 3 (lane MACP41, issue 813): the Codex package's clipboard member hands the
+// picture's one-use press on to the paste rule. A member that drops it makes Codex's key go through the tab's
+// write port, which queues while the link is off and whose queue a reconnect carries on: the fault the press
+// exists to remove, with every rule test still green (they call the rule directly). Mutant this must catch: the
+// `pressKey` spread dropped from the member.
+describe('the Codex package\'s clipboard member hands the press on', () => {
+  const OPTS = { readyWaitMs: 5_000, placeholderWaitMs: 5_000 }
+  const seen = () => {
+    const calls: Array<{ key: string; sentence: string | null; opts: Record<string, unknown> }> = []
+    const base = {
+      has: () => true,
+      submit: async () => ({ delivered: true }),
+      submitClipboard: async (_id: string, key: string, sentence: string | null, opts: Record<string, unknown>) => { calls.push({ key, sentence, opts }); return { outcome: 'placeholder' as const } },
+    }
+    return { calls, base }
+  }
+
+  it('a typing port with a press: the rule is given that same function', async () => {
+    const { codexDoorMembers } = await import('../../../src/main/providers/codex/run-screen-doors')
+    const { calls, base } = seen()
+    const pressKey = async () => 'sent' as const
+    const typing = { write: () => {}, live: () => true, pressKey } as never
+    expect(await codexDoorMembers(base as never).clipboard('s', '\u001bv', null, OPTS, typing)).toEqual({ outcome: 'placeholder' })
+    expect(calls).toHaveLength(1)
+    expect(calls[0].opts.pressKey).toBe(pressKey)
+    expect(calls[0].opts).toMatchObject(OPTS)
+  })
+
+  it('a typing port with none (a tab on this computer), or no typing port: the rule is given none', async () => {
+    const { codexDoorMembers } = await import('../../../src/main/providers/codex/run-screen-doors')
+    const { calls, base } = seen()
+    const members = codexDoorMembers(base as never)
+    await members.clipboard('s', '\u001bv', null, OPTS, { write: () => {}, live: () => true } as never)
+    await members.clipboard('s', '\u001bv', null, OPTS)
+    expect(calls).toHaveLength(2)
+    for (const c of calls) expect('pressKey' in c.opts).toBe(false)
+  })
+})

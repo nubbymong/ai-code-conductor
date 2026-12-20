@@ -1132,7 +1132,10 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(macRun).toContain("if [ \"$LEG\" = macos-arm64 ]; then row 'password check' vitest-password.json; else echo '- password check: not on this entry (the macos-arm64 entry only)'; fi")
     expect(macRun).not.toMatch(/the password check \(/)
     expect(macRun).not.toContain('not built for macOS')
-    for (const c of ['the review check', 'the paste check', 'the sudo and container check', 'the logind check', 'the no-CLI check']) expect(macRun, c).toMatch(new RegExp(`${c} \\([^)]+\\)`))
+    for (const c of ['the review check', 'the sudo and container check', 'the logind check', 'the no-CLI check']) expect(macRun, c).toMatch(new RegExp(`${c} \\([^)]+\\)`))
+    // Lane MACP41 stage 3: the paste check runs on the macos-arm64 entry (its row), and the Intel entry names why it does not (no real assistant is installed there).
+    expect(macRun).toContain("if [ \"$LEG\" = macos-arm64 ]; then row 'paste check (real Claude Code and Codex; Alt+V, Snap, a cut link, two tabs at once, an account with no desktop)' vitest-paste.json; else echo '- paste check: not on this entry (the macos-arm64 entry only: this Intel entry installs no real assistant")
+    expect(macRun).not.toMatch(/the paste check \(its stand-in is Linux only\)/)
   })
 
   it('has a job timeout, which no step raises', () => {
@@ -1369,7 +1372,9 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
   it('runs no check a Mac host is not given here (each named in the job\'s comment)', () => {
     const all = JSON.stringify(mac.steps)
     // The password check is given to the macos-arm64 entry from plan 2.1.3-beta.30, step L7.9 (its pins below).
-    for (const f of ['remote-review', 'remote-paste', 'remote-sudo', 'remote-logind', 'remote-no-cli']) expect(all, f).not.toContain(`tests/live/${f}.live.ts`)
+    for (const f of ['remote-review', 'remote-sudo', 'remote-logind', 'remote-no-cli']) expect(all, f).not.toContain(`tests/live/${f}.live.ts`)
+    // Lane MACP41 stage 3: the paste check is given to the macos-arm64 entry (the one with real assistants); its pins are below.
+    expect(all).toContain('tests/live/remote-paste.live.ts')
     expect(read('.github/workflows/ci.yml')).not.toContain('askpass is not built for macOS')
   })
 
@@ -1615,8 +1620,13 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     // 2.1.3-beta.39 (lane LEG39, PR 4): the opens-a-shell real-shell rows and their verdict follow the machine step's.
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 9].name)).toBe("Run the opens-a-shell real-shell rows on this runner's sh family (lane LEG39, PR 4)")
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 10].name)).toBe('Fail the opens-a-shell real-shell rows when no test ran, or one did not pass')
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 11].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 12].uses)).toMatch(/^actions\/setup-python@/)
+    // Lane MACP41 stage 3: the second account with no desktop, the paste check and its verdict, and the account's removal follow (pinned below).
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 11].name)).toBe('Make a second account nobody signs in to at the desktop (macos-arm64 entry)')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 12].name)).toMatch(/^Run the clipboard paste check on the machine/)
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 13].name)).toBe('Fail the paste check when no test ran, or one did not pass')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 14].name)).toBe('Take the second account away again (macos-arm64 entry, always)')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 15].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 16].uses)).toMatch(/^actions\/setup-python@/)
     expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the password check when no test ran') + 1)
     expect(macAt('Upload the two programs')).toBe(macAt('Fail the password check when no test ran') + 2)
     // The CLI it runs is the one that entry installed, before it, on the same entry.
@@ -1631,6 +1641,52 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(live).not.toContain("if (!read) return 'no-screen'")
     expect(live).not.toMatch(/a macOS or Windows machine/)
     expect(String(read('.github/workflows/ci.yml'))).not.toContain('      # a macOS or Windows machine.\n')
+  })
+
+  it('runs the picture paste check (lane MACP41, stage 3) on the macos-arm64 entry only: the real Claude Code and Codex the entry installed, a second account with no desktop, its own report that must show a pass, and the account taken away again whatever happened', () => {
+    const second = macStep('Make a second account nobody signs in to at the desktop')
+    expect(second.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(second.env).toEqual({ PORT: '${{ steps.sshd.outputs.port }}' })
+    const made = String(second.run)
+    // A local account with a home folder, its own shell, and the job's key; sshd's own group when the Mac has one.
+    for (const l of ['UniqueID', 'PrimaryGroupID 20', 'UserShell /bin/zsh']) expect(made, l).toContain(l)
+    expect(made).toContain('createhomedir')
+    expect(made).toContain('com.apple.access_ssh')
+    // Whether the account answers over ssh is read before the check starts.
+    expect(made).toContain("[ \"$said\" = SECOND_UP ]")
+    const run = macStep('Run the clipboard paste check on the machine')
+    expect(run.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(evalIf(run.if, { matrix: macLegs()[0] })).toBe(true)
+    expect(evalIf(run.if, { matrix: OTHER })).toBe(false)
+    expect(run.env).toEqual({
+      REMOTE_HELPER_HOSTS: '${{ runner.temp }}/remote-helper-e2e/hosts.json',
+      REMOTE_HELPER_BIN: 'helper/target/${{ matrix.helper_dir }}/aicc-helper',
+      REMOTE_HELPER_MANIFEST: 'helper/target/helper-manifest/manifest.json',
+      REMOTE_PASTE_CLAUDE: '${{ steps.claudebin.outputs.bin }}',
+      REMOTE_PASTE_CODEX: '${{ runner.temp }}/rh-codex/bin/codex',
+      REMOTE_PASTE_NO_DESKTOP: 'aiccnodesk',
+      REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e',
+    })
+    expect(String(run.run).trim()).toBe('npx vitest run --config vitest.live.config.ts tests/live/remote-paste.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-paste.json"')
+    const verdict = mac.steps[macAt('Run the clipboard paste check on the machine') + 1]
+    expect(verdict.name).toBe('Fail the paste check when no test ran, or one did not pass')
+    expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-paste.json' })
+    expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    // The order: the account, the check, its verdict, the account's removal (which runs whatever happened).
+    expect(macAt('Run the clipboard paste check on the machine')).toBe(macAt('Make a second account nobody signs in to at the desktop') + 1)
+    const gone = mac.steps[macAt('Run the clipboard paste check on the machine') + 2]
+    expect(gone.name).toBe('Take the second account away again (macos-arm64 entry, always)')
+    expect(gone.if).toBe(ARM64_ALWAYS)
+    expect(String(gone.run)).toContain('sudo dscl . -delete /Users/aiccnodesk')
+    // The entry that installed real assistants (the one the restart check names the Claude Code of), after the installs.
+    expect(macAt('Run the clipboard paste check on the machine')).toBeGreaterThan(macAt('Locate the installed Claude Code'))
+    // The Intel entry's summary line names why no assistant is driven there; the arm64 entry's row reads the report.
+    expect(String(mac.steps.find((x) => x.name === 'List the checks the leg ran in its summary')?.run)).toContain("row 'paste check (real Claude Code and Codex; Alt+V, Snap, a cut link, two tabs at once, an account with no desktop)' vitest-paste.json")
+    // The one live file carries the claim for every system: it names no system's own paste tool, process table or socket.
+    const live = read('tests/live/remote-paste.live.ts')
+    expect(live).toContain('REMOTE_PASTE_NO_DESKTOP')
+    expect(live).not.toMatch(/\/proc\/|bin\/xclip|clipStandIn|\.wayland\b|wl-paste|osascript|pbpaste/)
   })
 
   it('runs the device check as the Linux job runs it, with the entry\'s helper and fake CLI and the account\'s rc files expected, then its own verdict', () => {
@@ -1668,7 +1724,8 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(live).toMatch(/await untilHost\('the command\\'s sleep to run on the host', running\('sleep 117'\), '1'\)\n(?:(?![^\n]*ctrlCThenShell)[^\n]*\n)*\s+const shellMs = await ctrlCThenShell\(/)
     expect(live).toMatch(/await untilHost\('the typed sleep to run on the host', running\('sleep 116'\), '1'\)\n(?:(?![^\n]*ctrlCThenShell)[^\n]*\n)*\s+const typedMs = await ctrlCThenShell\(/)
     expect(live.match(/\.clipStandInReady, standInLines\(\)\)\.toBe\(standIn\)/g)).toHaveLength(2)
-    expect(live).toContain('expect(second.pasteStandIn, standInLines()).toBe(standIn)')
+    // 2.1.3-beta.42 (MACP41): a Mac has no stand-in, but its holder offers the picture request, so its tab is ready for pictures.
+    expect(live).toContain("expect(second.pasteStandIn, standInLines()).toBe(standIn || LEG.os === 'Darwin')")
     expect(live).not.toMatch(/(clipStandInReady|pasteStandIn), standInLines\(\)\)\.toBe\(true\)/)
   })
 
@@ -2277,7 +2334,7 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // The live file is the legs' own (step L7.3), run again on windows-arm64
     // under x64 Node (step L7.8); from lane L7 part 2b's fix round the restart
     // check (E9, F11, and F10 in its own run) and the password check (E10).
-    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file', 'Run the restart check on the Windows host (E9, fact F11)', 'Run the password sign-in check on the Windows host (E10)', "Run the Windows host live file's x64 Node round (step L7.8)", "Run fact F10's one start as the apostrophe-profile account with Git for Windows there (lane L7 part 2f's fix round)", 'Run the restart check with Git for Windows hidden (fact F10)', "Run fact F10's restart check again as the apostrophe-profile account, Git for Windows still hidden (lane L7 part 2f)"])
+    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file', 'Run the restart check on the Windows host (E9, fact F11)', 'Run the clipboard paste check on the Windows host (real Claude Code 2.1.332 and real Codex 0.157.1)', 'Run the password sign-in check on the Windows host (E10)', "Run the Windows host live file's x64 Node round (step L7.8)", "Run fact F10's one start as the apostrophe-profile account with Git for Windows there (lane L7 part 2f's fix round)", 'Run the restart check with Git for Windows hidden (fact F10)', "Run fact F10's restart check again as the apostrophe-profile account, Git for Windows still hidden (lane L7 part 2f)"])
   })
 
   it('runs the legs\' own live file (step L7.3) under PowerShell 7 on the system ssh, whatever an earlier step did, and fails when no test ran or one did not pass', () => {
@@ -2479,9 +2536,25 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(round).toContain('asStep: true')
   })
 
+  it('runs the picture paste check (lane MACP41, stage 3) on both Windows legs after the restart check: the real Claude Code and Codex the job installed, its own report that must show a pass, never skipped', () => {
+    const run = winStep('Run the clipboard paste check on the Windows host')
+    expect([run.if, run.shell]).toEqual(['${{ !cancelled() }}', 'pwsh'])
+    expect(run.env).toEqual({ REMOTE_HELPER_HOSTS: `${WIN_OUT}/windows-hosts.json`, REMOTE_HELPER_OUT: WIN_OUT, REMOTE_HELPER_BIN: 'helper/target/debug/aicc-helper.exe', REMOTE_PASTE_CLAUDE: '${{ steps.claudebin.outputs.bin }}', REMOTE_PASTE_CODEX: 'C:\\aicc-e2e\\codex\\codex.cmd' })
+    expect(String(run.run).trim()).toBe('npx vitest run --config vitest.live.config.ts tests/live/remote-paste.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-paste.json"')
+    const verdict = winStep('Fail the paste check')
+    expect([verdict.if, verdict.env]).toEqual(['${{ !cancelled() }}', { REPORT: `${WIN_OUT}/vitest-paste.json` }])
+    expect(win.steps.indexOf(verdict)).toBe(win.steps.indexOf(run) + 1)
+    expect(win.steps.indexOf(run)).toBe(win.steps.indexOf(winStep('Fail the restart check')) + 1)
+    // A leg's summary reads its report.
+    expect(String(winStep('List the set-up readings in the leg\'s summary').run)).toContain("@('vitest-paste.json', 'the paste check (real Claude Code and Codex: Alt+V, Snap, a cut link, two tabs at once)')")
+    // The file asks for the Windows route's own things, by the leg: its bundle, its accounts, the model stand-in's forwarder.
+    const live = read('tests/live/remote-paste.live.ts')
+    for (const w of ['makeWindowsBundle(LEG.row.id, LEG.row, need(\'REMOTE_HELPER_BIN\'))', "...(WINDOWS ? { remoteOs: 'windows' } : {})", 'forwardTo(port)', "'Use non-admin sandbox'"]) expect(live, w).toContain(w)
+  })
+
   it('runs the restart check (E9, fact F11) on both legs after the live file, then on windows-x64 the passphrase key and the password check (E10), each check followed by its own verdict (plan steps L7.5 and L7.9)', () => {
     const x64 = "${{ !cancelled() && matrix.leg == 'windows-x64' }}"
-    const order = ['Fail the Windows host live file', 'Run the restart check on the Windows host', 'Fail the restart check', 'Make a key with a passphrase', 'Run the password sign-in check on the Windows host', 'Fail the password check']
+    const order = ['Fail the Windows host live file', 'Run the restart check on the Windows host', 'Fail the restart check', 'Run the clipboard paste check on the Windows host', 'Fail the paste check', 'Make a key with a passphrase', 'Run the password sign-in check on the Windows host', 'Fail the password check']
     const at = order.map((n) => win.steps.indexOf(winStep(n)))
     expect(at).toEqual(at.map((_, i) => at[0] + i))
     const restart = winStep('Run the restart check on the Windows host')
@@ -2875,8 +2948,9 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
   it('runs on the macOS job\'s macos-arm64 entry only, after the restart check and before the summary, in its order: the password sshd, the app with a keychain of the run\'s, then the password check', () => {
     const ids = mac.steps.map(stepId)
     // Lane L7 part 2f's fix round: after the session folder's real-shell rows, the journals script's, (lane LEG39) the tmux re-attach step's, (lane CPC39) the machine step's and (LEG39, PR 4) the opens-a-shell rows', which follow the restart check (pinned below).
-    const start = ids.indexOf('Fail the opens-a-shell real-shell rows when no test ran, or one did not pass') + 1
-    expect(start - 11).toBe(ids.indexOf('Fail the restart check when no test ran, or one did not pass'))
+    // Lane MACP41 stage 3: the paste check's four steps (the second account, the check, its verdict, the account's removal) follow the opens-a-shell rows, before the password sshd.
+    const start = ids.indexOf('Take the second account away again (macos-arm64 entry, always)') + 1
+    expect(start - 15).toBe(ids.indexOf('Fail the restart check when no test ran, or one did not pass'))
     expect(ids.slice(start, start + MAC_APP_STEPS.length)).toEqual(MAC_APP_STEPS)
     expect(ids[start + MAC_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
     for (const s of mac.steps.slice(start, start + MAC_APP_STEPS.length)) {
@@ -4186,5 +4260,279 @@ describe('ci.yml: each Remote helper e2e job uploads the stall readings from the
     expect(helper).toContain('test.info().outputDir')
     expect(helper).toContain('const name = `launch-stall-${path.basename(dataDir)}.json`')
     expect(read('playwright.config.ts')).not.toMatch(/\boutputDir\b/)
+  })
+})
+
+// Lane MACP41, stage 3 (issue 813): the Windows to Linux probe, a job of its own.
+describe('ci.yml: the Windows to Linux probe (remote-helper-e2e-wsl, lane MACP41 stage 3)', () => {
+  const wsl = ci.jobs['remote-helper-e2e-wsl']
+  const wslStep = (start: string): Step => {
+    const s = wsl.steps.find((x) => String(x.name ?? '').startsWith(start))
+    if (!s) throw new Error(`no step starting "${start}" in the probe job`)
+    return s
+  }
+
+  it('is a job of its own on its own dispatch input: no other job needs it, it needs no other job, and the legs above do not name it', () => {
+    expect(wsl).toBeDefined()
+    expect(String(wsl.if)).toBe("github.event_name == 'workflow_dispatch' && inputs.remote_helper_wsl == true")
+    const input = ci.on.workflow_dispatch.inputs.remote_helper_wsl as { type?: string; default?: unknown; description?: string }
+    expect(input.type).toBe('boolean')
+    expect(input.default).toBe(false)
+    expect(wsl.needs).toBeUndefined()
+    expect(Object.entries(ci.jobs).filter(([id, j]) => id !== 'remote-helper-e2e-wsl' && ([] as unknown[]).concat(j.needs ?? []).includes('remote-helper-e2e-wsl'))).toEqual([])
+    // The other legs' input does not start it, and it does not start with theirs.
+    for (const id of ['remote-helper-e2e', 'remote-helper-e2e-macos', 'remote-helper-e2e-windows']) expect(String(ci.jobs[id].if), id).not.toContain('remote_helper_wsl')
+    expect(wsl['continue-on-error']).toBeUndefined()
+    // Not a required check, and not in the release gate.
+    expect(read('.github/workflows/release.yml')).not.toContain('remote-helper-e2e-wsl')
+  })
+
+  it('has a short job limit that no step raises, read permissions only, no secret, and a hosted Windows runner', () => {
+    expect(wsl['runs-on']).toBe('windows-2025')
+    // Short on purpose: WSL version 2's set-up can freeze a job (actions/runner-images #14938), and only a job limit ends one.
+    expect(wsl['timeout-minutes']).toBe(30)
+    for (const s of wsl.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name ?? s.uses)).toBeUndefined()
+    expect(wsl.permissions).toEqual({ contents: 'read' })
+    expect(JSON.stringify(wsl)).not.toMatch(/secrets\.|GITHUB_TOKEN|github\.token/)
+    const checkout = wsl.steps.find((s) => String(s.uses ?? '').startsWith('actions/checkout@'))
+    expect(checkout?.with).toEqual({ 'persist-credentials': false })
+    for (const s of wsl.steps.filter((x) => x.uses)) expect(String(s.uses), String(s.uses)).toMatch(/^actions\/[a-z-]+@[0-9a-f]{40}$/)
+    for (const s of wsl.steps) expect(String(s.run ?? ''), String(s.name)).not.toContain('${{')
+  })
+
+  it('takes the leg of a Linux x86-64 machine, though the app is on Windows', () => {
+    expect(wsl.env).toMatchObject({ REMOTE_HELPER_ROW: 'linux-x64', REMOTE_HELPER_ARCH: 'x86_64', REMOTE_HELPER_TARGET: 'x86_64-unknown-linux-musl', REMOTE_HELPER_RC_FILE: '~/.bashrc' })
+    // A job's own env cannot name the runner context (the workflow would not parse): the readings' folder is named by a step.
+    expect(JSON.stringify(wsl.env ?? {})).not.toContain('runner.')
+    expect(String(wslStep('Name the readings folder').run)).toContain('REMOTE_HELPER_OUT=$out')
+    expect(wsl.steps.indexOf(wslStep('Name the readings folder'))).toBeLessThan(wsl.steps.indexOf(wslStep('Build the static Linux helper')))
+  })
+
+  it('downloads directly only three things, each with its checksum checked before use: the distribution (SHA-256) and the two npm tarballs (SHA-512 integrity)', () => {
+    const fetchStep = wslStep('Fetch the pinned distribution')
+    expect(fetchStep.env).toEqual({
+      DISTRO_URL: 'https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz',
+      DISTRO_SHA256: '8251e27ffff381a4af5f41dcb94d867de3e0d9774a9241908ab34555d99315ea',
+    })
+    expect(String(fetchStep.run)).toContain('if ($got -ne $env:DISTRO_SHA256) { throw')
+    // A dated folder, never the moving `current`.
+    expect(String(fetchStep.env?.DISTRO_URL)).not.toContain('/current/')
+    // Checked before the import.
+    expect(String(fetchStep.run).indexOf('DISTRO_SHA256')).toBeLessThan(String(fetchStep.run).indexOf('--import'))
+    const pkgs = String(wslStep('Fetch the pinned Claude Code and Codex tarballs').run)
+    expect(pkgs).toContain('claude-code-linux-x64/-/claude-code-linux-x64-2.1.332.tgz')
+    expect(pkgs).toContain('sha512-f4JWhzwYutJIHScC7/dYOPX6s28tt7ZADhsOi8zwOHq5fFPEuUeChh2NMfinSg0GrUckYxaeebC4h0DqiKzLcw==')
+    expect(pkgs).toContain('codex-0.157.1-linux-x64.tgz')
+    expect(pkgs).toContain('sha512-Eac8XlC0nCXSeUjDU9l8yLJ6P9evv1mO+AnvILoNwlegBC7B3AVXqJ05QcMhQX7RcJ3Lk2618ykCb2X2ui8VAQ==')
+    expect(pkgs).toContain('if ($got -ne $p.integrity) { throw')
+    // No other download in the job: every address it fetches by is one of these three.
+    const urls = [...JSON.stringify(wsl).matchAll(/https?:\/\/[^\s'"\\]+/g)].map((m) => m[0]).filter((u) => !/^https?:\/\/(127\.0\.0\.1|localhost)/.test(u))
+    expect(urls.map((u) => u.replace(/[,;)]+$/, ''))).toEqual([
+      'https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz',
+      'https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.332.tgz',
+      'https://registry.npmjs.org/@openai/codex/-/codex-0.157.1-linux-x64.tgz',
+    ].filter((u) => urls.some((x) => x.startsWith(u))).map((u) => urls.find((x) => x.startsWith(u))!.replace(/[,;)]+$/, '')))
+  })
+
+  // The test above counts the direct downloads. The job also installs through package managers; this names each of those.
+  it('installs through package managers only what the repo pins or the distribution\'s own archive offers: npm ci, the pinned Rust toolchain, and one apt package, openssh-server', () => {
+    const script = read('helper/probes/b41-wsl-setup.sh').split('\n').filter((l) => !l.trim().startsWith('#'))
+    const installs = script.filter((l) => /\bapt(-get)?\b/.test(l) && /\binstall\b/.test(l))
+    expect(installs, 'one install line in the set-up script').toHaveLength(1)
+    const words = installs[0].trim().split(/\s+/)
+    expect(words.slice(words.indexOf('install') + 1).filter((w) => !w.startsWith('-')), 'the only package named').toEqual(['openssh-server'])
+    expect(script.filter((l) => /\b(pip3?|npm|npx|curl|wget|snap|dpkg|add-apt-repository|apt-key|gem|cargo)\b/.test(l)), 'no other way of fetching or installing in the set-up script').toEqual([])
+    // The job's own steps: the package managers it runs, each line.
+    const lines = wsl.steps.flatMap((s) => String(s.run ?? '').split('\n')).map((l) => l.trim()).filter((l) => /^(npm ci|rustup|cargo build)\b/.test(l))
+    expect(lines).toEqual([
+      'npm ci --ignore-scripts',
+      'rustup show active-toolchain || rustup toolchain install',
+      'rustup target add x86_64-unknown-linux-musl',
+      'cargo build --locked --release --target x86_64-unknown-linux-musl --bin aicc-helper',
+    ])
+  })
+
+  it('tries WSL version 1 first, reads the version back, and stops (not falls back unseen) when it is not 1', () => {
+    const run = String(wslStep('Fetch the pinned distribution').run)
+    expect(run).toContain('--set-default-version 1')
+    expect(run).toContain('--version 1')
+    expect(run).toContain('if ($version -ne \'1\') { throw')
+    // Version 2 is not taken by this job as written: its freeze (runner-images #14938) is named where it would be.
+    expect(JSON.stringify(wsl)).not.toMatch(/--set-version|--set-default-version 2/)
+    expect(read('.github/workflows/ci.yml')).toContain('actions/runner-images #14938')
+  })
+
+  it('builds the static Linux helper on Windows with the toolchain\'s own linker, and writes its manifest, before the machine is set up', () => {
+    const build = wslStep('Build the static Linux helper on Windows')
+    expect(build['working-directory']).toBe('helper')
+    expect(build.env).toEqual({ CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: 'rust-lld' })
+    expect(String(build.run)).toContain('cargo build --locked --release --target x86_64-unknown-linux-musl --bin aicc-helper')
+    expect(String(wslStep('Write the helper\'s manifest').run)).toContain('node scripts/write-helper-manifest.mjs --only-present')
+    expect(wsl.steps.indexOf(build)).toBeLessThan(wsl.steps.indexOf(wslStep('Set the distribution up')))
+  })
+
+  it('runs the one paste live file the other jobs run, on the Linux row, with its own verdict after it', () => {
+    const run = wslStep('Run the clipboard paste check on the machine')
+    expect(run.env).toEqual({
+      REMOTE_HELPER_HOSTS: '${{ runner.temp }}/remote-helper-e2e/hosts.json',
+      REMOTE_HELPER_BIN: 'helper/target/helper-linux-musl/aicc-helper',
+      REMOTE_HELPER_MANIFEST: 'helper/target/helper-manifest/manifest.json',
+    })
+    expect(String(run.run)).toContain('npx vitest run --config vitest.live.config.ts tests/live/remote-paste.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-paste.json"')
+    const verdict = wsl.steps[wsl.steps.indexOf(run) + 1]
+    expect(verdict.name).toBe('Fail the paste check when no test ran, or one did not pass')
+    expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs $env:REPORT')
+    // Always: the distribution goes, and the readings are kept.
+    expect(wslStep('Stop the distribution').if).toBe('always()')
+    expect(wslStep('Upload the readings').if).toBe('always()')
+    // The set-up inside the distribution is a file of the repo, written for sh, with line feeds.
+    expect(read('helper/probes/b41-wsl-setup.sh')).not.toContain('\r')
+    expect(String(wslStep('Set the distribution up').run)).toContain('helper/probes/b41-wsl-setup.sh')
+  })
+})
+
+// Lane MACP41, stage 3, the review's findings: what the paste live file's assertions can tell apart. The file itself runs on
+// CI only, so these read its source.
+describe('tests/live/remote-paste.live.ts: each two-tabs assertion can tell the tabs apart', () => {
+  /** The arguments of one call, split at its top-level commas (strings, brackets and parentheses counted). */
+  const argsOf = (call: string): string[] => {
+    const out: string[] = []
+    let depth = 0
+    let quote = ''
+    let cur = ''
+    for (const ch of call) {
+      if (quote) { cur += ch; if (ch === quote) quote = ''; continue }
+      if (ch === "'" || ch === '"' || ch === '`') { quote = ch; cur += ch; continue }
+      if (ch === '(' || ch === '[' || ch === '{') depth += 1
+      if (ch === ')' || ch === ']' || ch === '}') depth -= 1
+      if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; continue }
+      cur += ch
+    }
+    if (cur.trim()) out.push(cur.trim())
+    return out
+  }
+  const callsIn = (text: string): string[][] => [...text.matchAll(/await expectTook\(([^\n]*)\)\s*$/gm)].map((m) => argsOf(m[1]))
+  const live = read('tests/live/remote-paste.live.ts')
+  const testSix = live.slice(live.indexOf("it('6. "), live.indexOf("it('7. "))
+
+  it('finds the four claims of the two Claude Code tabs, and the signature that takes a run as its eighth argument', () => {
+    expect(live).toContain('async function expectTook(tab: Tab, label: string, p: Paste, picture: Buffer, sentence: string, from: number, others: Buffer[] = [], run?: string)')
+    expect(callsIn(testSix).map((a) => `${a[0]} ${a[1]}`)).toEqual(["one 'together'", "two 'together'", "two 'together-again'", "one 'together-again'"])
+  })
+
+  it('names the tab\'s own run in every claim of the second pair too: both tabs say the same sentence there, so the other tab\'s picture in the wrong request would pass without it', () => {
+    for (const a of callsIn(testSix)) {
+      expect(a, `${a[0]} ${a[1]}: the eighth argument names the run`).toHaveLength(8)
+      expect(a[7], `${a[0]} ${a[1]}`).toBe(`'paste-${a[0]}-1'`)
+    }
+  })
+})
+
+// Lane MACP41, stage 3, the review's findings: the built app's picture check (E20) must not pass on no line at all.
+describe('tests/e2e/remote-app-machine.spec.ts E20: no picture path in the paste module\'s log lines, and at least one such line', () => {
+  const spec = read('tests/e2e/remote-app-machine.spec.ts')
+  const e20 = spec.slice(spec.indexOf("test('E20: "), spec.indexOf('// E15 (2.1.3-beta.31, lane L7): NOT the planned reproduction row.'))
+
+  it('reads the E20 test', () => {
+    expect(e20.length).toBeGreaterThan(500)
+    expect(e20).toContain('closeTab(page, PICTURE.label, false)')
+  })
+
+  it('looks at every line the paste module logged since the paste (the tags [paste] and [clipboard-paste]), not the last twelve, and fails when there is none', () => {
+    expect(e20).toMatch(/const pasteLines = mainLines\.slice\(pasteFrom\)\.filter\(\(l\) => \/\\\[\(paste\|clipboard-paste\)\\\]\/\.test\(l\)\)/)
+    expect(e20).toMatch(/expect\(pasteLines\.length, [^\n]*\)\.toBeGreaterThan\(0\)/)
+    expect(e20).toMatch(/for \(const l of pasteLines\) expect\(l, [^\n]*\)\.not\.toMatch\(/)
+    expect(e20, 'the check no longer reads only the last twelve lines').not.toMatch(/for \(const l of lines\)/)
+  })
+})
+
+// Lane MACP41, stage 3 (fix round 3): the Codex tab of the live check waits for its prompt as the app's door does. A spinner
+// title is a turn running only while the session keeps SETTING its title (src/shared/codex-screen.ts createCodexTitleWatch),
+// and the door reads that through the run's own clock (openCodexScreen's, read in each of the door's looks). A clock of the
+// tab's own that every poll of a wait read let the tab through where the run's clock, last read at the paste before, held the
+// next paste busy: the check could pass where the app would refuse (the recheck of fix round 2). So every look the tab takes
+// goes through the run's own reading (readCodexScreenOnce: the run's holder read, the run's clock), and the one other clock
+// the tab keeps is fed the same output and never read: it is only asked how long since a title was set, for the claim's
+// reading of the placeholder and for the notes. Each wait of the tab is noted with how long it took and whether a spinner
+// title was set aside, on every run, so a green run shows whether the stale title was met.
+describe('tests/live/remote-paste.live.ts: the Codex tab reads its title as the app\'s door does, through the run\'s own clock', () => {
+  const live = read('tests/live/remote-paste.live.ts')
+  const start = live.indexOf('async function startCodex()')
+  const codexTab = live.slice(start, live.indexOf('/** What one paste did, for the readings and the claims. */'))
+
+  it('finds the Codex tab\'s start-up', () => {
+    expect(start).toBeGreaterThan(0)
+    expect(codexTab).toContain('ready: async () => {')
+  })
+
+  it('keeps one clock besides the run\'s, and nothing reads it: it is fed the output and asked how long since a title was set', () => {
+    expect(live).toMatch(/import \{[^}]*\bcreateCodexTitleWatch\b[^}]*\} from '..\/..\/src\/shared\/codex-screen'/)
+    expect(codexTab).toMatch(/const titleSetAt = createCodexTitleWatch\(\)/)
+    expect(live.match(/createCodexTitleWatch\(/g), 'one watch of the tab\'s own, no more').toHaveLength(1)
+    expect(live, 'no read of any clock but the run\'s').not.toMatch(/titleSetAt\.read\(/)
+    expect(live, 'the clock the waits read is gone').not.toMatch(/\btitleClock\b/)
+    expect(live, 'the time-since-output reading of the first mend is gone').not.toMatch(/lastDataAt/)
+    // Why there is a second one at all, in one line beside it.
+    expect(codexTab).toMatch(/\/\/ [^\n]*never read[^\n]*\n\s*const titleSetAt/)
+  })
+
+  it('waits through the run\'s own reading, the one the door takes: the ready wait, the readings and the start-up wait', () => {
+    expect(live).toMatch(/import \{[^}]*\breadCodexScreenOnce\b[^}]*\} from '..\/..\/src\/main\/providers\/codex\/session-screen'/)
+    const ready = codexTab.slice(codexTab.indexOf('ready: async () => {'), codexTab.indexOf('reading: async () => {'))
+    expect(ready).toContain('await readCodexScreenOnce(id)')
+    expect(ready).toContain('{ title: shot.title }')
+    expect(ready).not.toMatch(/pty\.screenRead/)
+    expect(ready).not.toMatch(/rows\.title/)
+    const reading = codexTab.slice(codexTab.indexOf('reading: async () => {'), codexTab.indexOf('screen: async () =>'))
+    expect(reading).toContain('await readCodexScreenOnce(id)')
+    expect(reading).toContain('{ title: shot.title }')
+    expect(reading).not.toMatch(/rows\.title/)
+    const startup = codexTab.slice(codexTab.indexOf("await until('Codex\\'s ready composer on the holder\\'s screen'"))
+    expect(startup).toContain('await readCodexScreenOnce(id)')
+    expect(startup).toContain('{ title: shot.title }')
+    expect(startup).not.toMatch(/rows\.title|pty\.screenRead/)
+  })
+
+  it('the claim\'s reading of the placeholder takes the title as the run\'s clock counts it, by the time since a title was set', () => {
+    const remote = codexTab.slice(codexTab.indexOf('remote: {'), codexTab.indexOf('helperPasteRoute({'))
+    expect(remote).toMatch(/const given = codexTitleStanding\(rows\.title, titleSetAt\.sinceSetMs\(\)\)/)
+    expect(remote).toMatch(/codexImagePlaceholderShown\(rows\.lines as never, models\(\), given\)/)
+    expect(remote).not.toMatch(/codexImagePlaceholderShown\([^)]*\brows\.title\)/)
+  })
+
+  it('keeps the title the reader was given in its readings, beside the raw one, so a next red shows both', () => {
+    expect(codexTab).toMatch(/standing: visibleTitle\(/)
+    expect(codexTab).toMatch(/title: visibleTitle\(rawTitle\)/)
+  })
+
+  it('feeds the clock and the run each chunk of the tab\'s output, as the app\'s output path does', () => {
+    expect(codexTab).toMatch(/pty\.onData\(\(d\) => \{[^}]*titleSetAt\.feed\(d\)[^}]*feedCodexScreen\(id, d\)[^}]*\}\)/)
+    expect(live).toMatch(/import \{[^}]*\bfeedCodexScreen\b[^}]*\} from '..\/..\/src\/main\/providers\/codex\/session-screen'/)
+  })
+
+  it('notes each wait of the Codex tab on every run: how long it took and whether a spinner title was set aside as stale', () => {
+    // The tab carries its waits; atPrompt and the start-up wait note them.
+    expect(live).toMatch(/waits\?: Array<\{ what: string; secs: number; setAside: boolean \}>/)
+    const atPrompt = live.slice(live.indexOf('async function atPrompt('), live.indexOf('/** One paste through the app\'s route into'))
+    expect(atPrompt).toMatch(/tab\.waits/)
+    expect(atPrompt).toMatch(/note\(`\$\{tab\.id\}-waits`, tab\.waits\)/)
+    expect(codexTab).toMatch(/waits\.push\(\{ what: 'start-up'/)
+    expect(codexTab).toMatch(/note\(`\$\{id\}-waits`, waits\)/)
+    // A spinner the clock gave no title for is what "set aside" means: noted where every look of the run passes, the holder's read.
+    expect(codexTab).toMatch(/codexTitleBusy\(rows\.title\) && given === null/)
+  })
+
+  it('a paste notes whether a spinner title was set aside during it, beside its other readings', () => {
+    const fire = live.slice(live.indexOf('async function fire('), live.indexOf('/** What the assistant itself showed'))
+    expect(fire).toMatch(/tab\.titleSetAside\?\.\(\)/)
+    expect(live).toMatch(/interface Paste \{[^}]*setAside: boolean/)
+    expect(live).toMatch(/note\(`\$\{tab\.id\}-\$\{label\}`, \{[^}]*setAside: p\.setAside/)
+  })
+
+  it('has its second and third pictures into the same Codex tab after a real turn (the model stand-in answers it, no model is called), each waited for through the run\'s clock', () => {
+    const seven = live.slice(live.indexOf("it('7. "), live.indexOf("it('8. "))
+    expect(seven).toMatch(/await atPrompt\(codexTab\)\s*\n\s*const next = events\.length\s*\n\s*const s = await fire\(codexTab, 'snap', PIC_I/)
+    const eight = live.slice(live.indexOf("it('8. "), live.indexOf('if (NO_DESKTOP)'))
+    expect(eight).toMatch(/atPrompt\(codexTab\)/)
   })
 })

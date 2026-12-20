@@ -94,6 +94,9 @@ describe('the modules the remote helper device check imports', () => {
       // 2.1.3-beta.36 (lane SVB): the usage reader the live file reads a
       // machine's helper and sessions with, over the same links.
       import('../../../src/main/helper-usage'),
+      // 2.1.3-beta.42 (lane MACP41, stage 3): the Codex composer's picture
+      // placeholder reader, which the paste check reads each tab's claim with.
+      import('../../../src/shared/codex-image-screen'),
     ])
     expect(typeof modules[0].remoteLaunchOf).toBe('function')
     // The account each helper tab was launched on (owner, 12 Dec 2026):
@@ -122,6 +125,7 @@ describe('the modules the remote helper device check imports', () => {
     expect(modules[23].CODEX_HOOK_EVENTS).toHaveLength(6)
     expect(typeof modules[26].HelperHealthCollector).toBe('function')
     expect(typeof modules[27].createMachineUsageReader).toBe('function')
+    expect(typeof modules[28].codexImagePlaceholderShown).toBe('function')
   })
 
   it('the paste check\'s live file imports no other module of the app', async () => {
@@ -146,6 +150,7 @@ describe('the modules the remote helper device check imports', () => {
       '../../src/main/remote-helper/ssh-exec',
       '../../src/shared/claude-screen',
       '../../src/shared/clipboard-paste',
+      '../../src/shared/codex-image-screen',
       '../../src/shared/codex-screen',
     ])
   })

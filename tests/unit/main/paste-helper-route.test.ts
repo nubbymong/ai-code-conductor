@@ -288,12 +288,12 @@ describe('the picture to the machine: its size and file.put\'s refusals', () => 
     expect(door).toHaveLength(1)
   })
 
-  it('each refusal its own hint, nothing typed after it', async () => {
+  it('each refusal (but the machine\'s turn taken, which waits: paste-helper-route-picture.test.ts) its own hint, nothing typed after it', async () => {
     const cases: Array<[string, { reason: string; note: string }]> = [
       ['not-connected', { reason: 'not-written', note: route.HELPER_NOT_CONNECTED_NOTE }],
       ['unknown-type', { reason: 'not-available', note: PASTE_NOTES['not-available'] }],
       ['too-large', { reason: 'too-large', note: route.HELPER_TOO_LARGE_NOTE }],
-      ['busy', { reason: 'busy', note: route.HELPER_BUSY_NOTE }],
+      // `busy` at put is the machine's turn taken: asked again for 10 s, then said (paste-helper-route-picture.test.ts).
       ['io', { reason: 'not-written', note: route.HELPER_NOT_SENT_NOTE }],
       ['timeout', { reason: 'not-written', note: route.HELPER_NOT_SENT_NOTE }],
     ]
@@ -404,6 +404,14 @@ describe('a helper tab served by the session\'s data-control socket (Codex)', ()
     expect(route.HELPER_CODEX_NO_PLACEHOLDER_NOTE).toBe('The picture was sent to the session\'s machine, but Codex did not show it within 10 seconds, so nothing more was typed. A command Codex is running may be reading its clipboard there: press Alt+V again once it finishes.')
     tab = { ...tab!, dataControl: false }
     expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: route.HELPER_NO_PLACEHOLDER_NOTE })
+  })
+
+  it('no placeholder because the door could not read the prompt (may-be-sent): the hint says the picture may already be at the prompt, on the data-control tab as on any other', async () => {
+    doorAnswer = { outcome: 'no-placeholder', why: 'may-be-sent' }
+    tab = { ...tab!, dataControl: true }
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: route.HELPER_MAY_BE_SENT_NOTE })
+    tab = { ...tab!, dataControl: false }
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: route.HELPER_MAY_BE_SENT_NOTE })
   })
 
   it('a tab that says why image paste is not available there: that line, by a press and by Snap, and nothing sent or typed; with no reason, the paste module\'s own', async () => {

@@ -227,6 +227,7 @@ use crate::hello::{self, Hello, PROTO_VERSIONS};
 use crate::holder::{lock, HookEvent, HookQueue, Holder, Stamp};
 use crate::json::Value;
 use crate::paste::{self, Upload};
+use crate::picture;
 use crate::pids;
 use crate::pty::SpawnOptions;
 use crate::request::{self, Allowed, Launch, Refusal, Request, MAX_MCP_TO_APP};
@@ -290,6 +291,28 @@ pub const WAYLAND_CAP: &str = crate::wayland::CAP;
 /// of it changes nothing.
 #[cfg(windows)]
 pub const CLIPBOARD_CAP: &str = crate::hostclip::CAP;
+/// The capability that says the holder's system part of the session's
+/// picture is complete (from helper 0.5.0, lane MACP41; `picture.rs`):
+/// `file.stored` then means the picture is where the session's assistant
+/// reads it, and the holder keeps the turn on a shared clipboard. An app
+/// reads it from the hello and may drop its own choice by system; it need not
+/// ack it, and an ack of it changes nothing. Offered on a Mac in helper 0.5.0;
+/// Windows and Linux offer it when their part moves behind `picture.rs`.
+pub const PICTURE_CAP: &str = picture::CAP;
+/// The one capability each system offers for its own part of the picture,
+/// at the same place in `HOLDER_CAPS` on every system: Linux's `wayland`
+/// (the Codex socket), Windows' `clipboard`, and the Mac's `picture`. The
+/// helper is built for those three systems only, and `picture::OFFERED` is
+/// true on exactly the one whose capability this is `picture` (a build for
+/// any other system stops here, so it never claims what it cannot do).
+#[cfg(target_os = "linux")]
+pub const SYSTEM_CAP: &str = WAYLAND_CAP;
+#[cfg(windows)]
+pub const SYSTEM_CAP: &str = CLIPBOARD_CAP;
+#[cfg(target_os = "macos")]
+pub const SYSTEM_CAP: &str = PICTURE_CAP;
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+compile_error!("the helper is built for Linux, macOS and Windows: another system has no part in picture.rs and no capability of its own in HOLDER_CAPS");
 /// The capability that allows the session's sudo asks (from 2.1.3-beta.26;
 /// `sudo.rs`): `sudo.ask` from a connection that acked it
 /// without `local` (the asker mode's), passed to the connection attached to
@@ -338,13 +361,10 @@ pub const USAGE_CAP: &str = usage::CAP;
 /// `health` last, on every system: the holder's own report (`HEALTH_CAP`);
 /// no helper mode acks it. From helper 0.4.0 (2.1.3-beta.36) it offers
 /// `usage` last, on every system: the usage read (`USAGE_CAP`); no helper
-/// mode acks it.
-#[cfg(target_os = "linux")]
-pub const HOLDER_CAPS: [&str; 15] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, WAYLAND_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP];
-#[cfg(windows)]
-pub const HOLDER_CAPS: [&str; 15] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, CLIPBOARD_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP];
-#[cfg(not(any(target_os = "linux", windows)))]
-pub const HOLDER_CAPS: [&str; 14] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP];
+/// mode acks it. From helper 0.5.0 (lane MACP41) one list serves every
+/// system: the system's own capability (`SYSTEM_CAP`: Linux `wayland`,
+/// Windows `clipboard`, a Mac `picture`) is at index 10, before `sudo`.
+pub const HOLDER_CAPS: [&str; 15] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SYSTEM_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP];
 /// The least time between two rounds of `status` (10 a second for the
 /// session, protocol section 12); a status posted between two rounds waits
 /// for the next, and only the newest goes.
@@ -593,14 +613,20 @@ impl Conn {
     }
 
     fn send_error(&self, re: Option<u64>, code: &str, text: &str) -> io::Result<()> {
+        self.send_error_why(re, code, text, None)
+    }
+
+    /// An `error`, with the closed word `why` after its text when it has one
+    /// (only `no-reader` does).
+    fn send_error_why(&self, re: Option<u64>, code: &str, text: &str, why: Option<&str>) -> io::Result<()> {
         // Counted whether or not the write goes through: the report says
         // how often the holder refused or gave up, not what the app read.
         self.errors.fetch_add(1, Ordering::SeqCst);
-        self.send_json(hello::error_message(re, code, text))
+        self.send_json(hello::error_message_why(re, code, text, why))
     }
 
     fn refuse(&self, r: &Refusal) -> io::Result<()> {
-        self.send_error(r.re, r.code, &r.text)
+        self.send_error_why(r.re, r.code, &r.text, r.why)
     }
 
     /// Terminal bytes on channel 1, at most 64 KiB a frame.
@@ -897,6 +923,14 @@ struct Serve {
     paste_dir: Option<PathBuf>,
     /// One picture at a time for the session.
     paste_slot: paste::Slot,
+    /// The turn on the account's clipboard, where one is shared (a Mac;
+    /// `picture.rs`, from helper 0.5.0): its lock is in the run folder, and
+    /// its clock step is the clock thread's.
+    turn: Arc<picture::Turn>,
+    /// What the system made for the session's reader at launch (`prepare`):
+    /// the closed word `no-reader` carries when it could not be made. Taken
+    /// alone, never with another lock held.
+    picture_why: Mutex<Option<picture::Why>>,
     /// The app process that keeps a clock holder past its away time
     /// (`AppProcess`): set by the launch that started its program with an
     /// `appPid`, and set again by each attach taken that names one
@@ -1179,7 +1213,7 @@ struct Asked {
 /// them. Returns what the ack allowed (`local`, `hooks`, `mcp`, `screen`), and
 /// what else it asked for (`Asked`).
 fn check_ack(v: &Value) -> Result<(Allowed, Asked), Refusal> {
-    let bad = |code: &'static str, text: &str| Err(Refusal { code, re: None, text: text.to_string() });
+    let bad = |code: &'static str, text: &str| Err(Refusal { code, re: None, text: text.to_string(), why: None });
     match v.get("t").and_then(Value::as_str) {
         Some("hello.ack") => {}
         Some(_) => return bad(request::CODE_UNKNOWN_TYPE, "the first message must be hello.ack"),
@@ -1468,19 +1502,19 @@ impl Serve {
         let asked = {
             let st = lock(&self.state);
             if st.attached.as_ref().map(|a| a.id) != Some(conn.id) {
-                return Err(Refusal { code: request::CODE_NOT_CONNECTED, re, text: "only the connection attached to the terminal uses the session's inbox".to_string() });
+                return Err(Refusal { code: request::CODE_NOT_CONNECTED, re, text: "only the connection attached to the terminal uses the session's inbox".to_string(), why: None });
             }
             st.inbox
         };
         if !asked {
-            return Err(Refusal { code: request::CODE_BAD_FIELD, re, text: "this session's launch did not ask for the inbox".to_string() });
+            return Err(Refusal { code: request::CODE_BAD_FIELD, re, text: "this session's launch did not ask for the inbox".to_string(), why: None });
         }
         let answer = {
             let mut items = lock(&self.inbox);
             match frame {
                 inbox::AppFrame::Put { id, key, line } => {
                     if items.put(&key, &line).is_err() {
-                        return Err(Refusal { code: request::CODE_BUSY, re, text: "the session's inbox holds 32 items; take one back first".to_string() });
+                        return Err(Refusal { code: request::CODE_BUSY, re, text: "the session's inbox holds 32 items; take one back first".to_string(), why: None });
                     }
                     inbox::state_message(Some(id), &items)
                 }
@@ -1926,7 +1960,7 @@ impl Serve {
             _ => None,
         };
         match refused {
-            Some((code, text)) => Err(Refusal { code, re: None, text: text.to_string() }),
+            Some((code, text)) => Err(Refusal { code, re: None, text: text.to_string(), why: None }),
             None => Ok(req),
         }
     }
@@ -2023,6 +2057,10 @@ impl Serve {
         while lock(&self.state).launching && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
+        // A writer this holder started is ended and waited for before the
+        // process goes, so the turn the system frees at its end is never
+        // freed under a writer that could still write (`picture.rs`).
+        self.turn.end_writers(Duration::from_secs(2));
         let code = self.holder().and_then(|h| h.end());
         // The output the program gave up before its end goes out first. A
         // connection too slow for that loses the rest of it.
@@ -2122,6 +2160,9 @@ impl Serve {
             // (`health::SAMPLE_EVERY`): this process's CPU time and memory.
             // The meter's lock is taken alone.
             self.health.tick();
+            // The picture's turn lapses 30 s after `file.stored` unless the
+            // app ended it (`picture.rs`).
+            self.turn.tick(Instant::now());
             // A clock holder nobody is attached to: once a second, does that
             // app process still run? Looked at outside both locks: the app
             // lock is held only to copy the process, the state lock only to
@@ -2389,7 +2430,7 @@ impl Serve {
     /// refusal comes before a byte is taken.
     fn begin_put(&self, conn: &Conn, put: paste::Put) -> Result<Upload, Refusal> {
         let re = Some(put.id);
-        let refused = |code: &'static str, text: &str| Refusal { code, re, text: text.to_string() };
+        let refused = |code: &'static str, text: &str| Refusal { code, re, text: text.to_string(), why: None };
         {
             let st = lock(&self.state);
             if st.ending {
@@ -2403,8 +2444,38 @@ impl Serve {
             }
         }
         let dir = self.paste_dir.as_deref().ok_or_else(|| refused(frame::CODE_IO, "the session's picture folder cannot be named"))?;
+        if picture::OFFERED {
+            // The picture's own system part (`picture.rs`): ready (`no-reader`,
+            // `signed-out`), the session's slot, the turn on the account's
+            // clipboard (`busy`), then an upload that never has a name.
+            let prepared = *lock(&self.picture_why);
+            picture::ready(re, prepared)?;
+            let slot = self.paste_slot.take().ok_or_else(|| refused(request::CODE_BUSY, "a picture is being sent in this session already: one at a time"))?;
+            let ticket = self.turn.take(conn.id, put.id)?;
+            return Upload::begin_unnamed(put, dir, slot, ticket);
+        }
         let slot = self.paste_slot.take().ok_or_else(|| refused(request::CODE_BUSY, "a picture is being sent in this session already: one at a time"))?;
         Upload::begin(put, dir, slot)
+    }
+
+    /// The last byte of a picture is in: stored in its folder (Windows and
+    /// Linux today), or, where the holder keeps no name for it (a Mac), put
+    /// on the clipboard by the writer, which is waited for and counted so the
+    /// turn is not freed under it. The answer to the `file.put`, and with a
+    /// Mac's the turn's ticket, which the caller settles once the answer is
+    /// written (`picture_chunk`).
+    fn finish_upload(&self, u: Upload) -> Result<(Value, Option<picture::Ticket>), Refusal> {
+        let id = u.id;
+        if picture::OFFERED {
+            let turn = &self.turn;
+            return u
+                .finish_unnamed(|file, kind| {
+                    let guard = turn.writer();
+                    picture::deliver(file, kind, &guard)
+                })
+                .map(|d| (paste::stored_message(id, &d.sha), d.ticket));
+        }
+        u.finish().map(|sha| (paste::stored_message(id, &sha), None))
     }
 
     /// One chunk of the picture `conn` is sending: raw bytes on the paste
@@ -2431,10 +2502,7 @@ impl Serve {
         let answer = match taken {
             Ok(false) => return Flow::Continue,
             Ok(true) => match upload.take() {
-                Some(u) => {
-                    let id = u.id;
-                    u.finish().map(|sha| paste::stored_message(id, &sha))
-                }
+                Some(u) => self.finish_upload(u),
                 None => return Flow::Continue,
             },
             Err(r) => {
@@ -2444,8 +2512,21 @@ impl Serve {
             }
         };
         match answer {
-            Ok(stored) => {
-                let _ = conn.send_json(stored);
+            Ok((stored, ticket)) => {
+                // The turn is kept for the key only when the app can have got
+                // `file.stored`: it is settled after the answer is written, by
+                // whether it was. A link cut meanwhile means no key and no
+                // `file.done` will come, so the turn ends with the writer. A
+                // `file.done` of this connection is read after this returns,
+                // so it cannot come before the turn is settled.
+                let sent = conn.send_json(stored).is_ok();
+                if let Some(ticket) = ticket {
+                    if sent {
+                        ticket.stored(Instant::now());
+                    } else {
+                        ticket.failed(Instant::now());
+                    }
+                }
                 Flow::Continue
             }
             Err(r) => {
@@ -2569,6 +2650,26 @@ impl Serve {
                     if f.channel != 0 {
                         let _ = conn.send_error(None, frame::CODE_BAD_FRAME, "a control message off channel 0");
                         return;
+                    }
+                    // The app's word that a picture's turn may end (`file.done`,
+                    // from helper 0.5.0): no answer. It counts only from the
+                    // connection that sent the picture, for that picture
+                    // (`Turn::done`), and where there is no turn it changes
+                    // nothing. Without `paste` acked it is a type the
+                    // connection does not allow, below.
+                    if pictures && v.get("t").and_then(Value::as_str) == Some(picture::DONE) {
+                        match picture::parse_done(&v) {
+                            Ok(put) => {
+                                self.turn.done(conn.id, put, Instant::now());
+                            }
+                            Err(r) => {
+                                let _ = conn.refuse(&r);
+                                if counts_toward_budget(&r) && over_budget(&mut refusals) {
+                                    return;
+                                }
+                            }
+                        }
+                        continue;
                     }
                     // A picture (`paste`): its request is read here, since its
                     // upload is this connection's own. Without `paste` acked
@@ -2884,6 +2985,8 @@ impl Serve {
             st.hook_kinds = l.hook_kinds.clone();
             st.inbox = l.inbox;
         }
+        // What this system makes for the session's reader (`pictures`).
+        *lock(&self.picture_why) = picture::prepare(l.pictures);
         // A launch that asked for the data-control socket: the socket made and
         // served first, and the two variables in the program's environment.
         #[cfg(target_os = "linux")]
@@ -3326,6 +3429,11 @@ pub fn run(opts: Options) -> io::Result<()> {
     // finds it the same whatever its working folder.
     let store_path = std::path::absolute(&opts.store).ok();
     let paste_dir = store_path.as_deref().and_then(|s| paste::folder_of(s, &opts.sid));
+    // The account's run folder, where the picture turn's lock lives.
+    #[cfg(unix)]
+    let turn_dir = transport::run_dir();
+    #[cfg(not(unix))]
+    let turn_dir = PathBuf::new();
     let serve = Arc::new(Serve {
         opts,
         nonce,
@@ -3358,6 +3466,8 @@ pub fn run(opts: Options) -> io::Result<()> {
         forwarders: AtomicUsize::new(0),
         paste_dir,
         paste_slot: paste::Slot::new(),
+        turn: picture::Turn::new(turn_dir),
+        picture_why: Mutex::new(None),
         app: Mutex::new(None),
         #[cfg(target_os = "linux")]
         store_path,
@@ -3421,15 +3531,16 @@ mod tests {
         assert_eq!(HOLDER_CAPS[..10].to_vec(), vec!["core", "local", "hooks", "mcp", "away", "screen", "title", "status", "paste", "app"]);
         // From 2.1.3-beta.25 a holder on Linux offers `wayland` after them,
         // from 2.1.3-beta.30 one on Windows `clipboard` there instead, from
-        // 2.1.3-beta.26 one on every system `sudo` after that, from
-        // 2.1.3-beta.31 `inbox` after it, from helper 0.3.0 `health` after
-        // that, and from helper 0.4.0 `usage` last.
+        // helper 0.5.0 one on a Mac `picture` there (one list, one place:
+        // `SYSTEM_CAP`), from 2.1.3-beta.26 one on every system `sudo` after
+        // that, from 2.1.3-beta.31 `inbox` after it, from helper 0.3.0
+        // `health` after that, and from helper 0.4.0 `usage` last.
         #[cfg(target_os = "linux")]
         assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["wayland", "sudo", "inbox", "health", "usage"]);
         #[cfg(windows)]
         assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["clipboard", "sudo", "inbox", "health", "usage"]);
-        #[cfg(not(any(target_os = "linux", windows)))]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["sudo", "inbox", "health", "usage"]);
+        #[cfg(target_os = "macos")]
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage"]);
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok(both));
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"hooks\"]}"), Ok(Allowed { local: false, hooks: true, mcp: false, screen: false, status: false }));
@@ -3859,8 +3970,8 @@ mod tests {
     #[test]
     fn app_is_offered_after_paste_and_an_ack_of_it_changes_nothing() {
         assert_eq!(HOLDER_CAPS[9], APP_CAP);
-        #[cfg(not(any(target_os = "linux", windows)))]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP]);
+        #[cfg(target_os = "macos")]
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![PICTURE_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP]);
         assert_eq!(APP_CAP, "app");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false })));
@@ -3919,6 +4030,34 @@ mod tests {
         }
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&"clipboard"));
+        }
+    }
+
+    /// `picture` (helper 0.5.0, lane MACP41) is offered in the system's own
+    /// place of the one list (`SYSTEM_CAP`), on a Mac only in this build: its
+    /// holder keeps the turn on the account's clipboard and takes the picture
+    /// by `file.put` with no name. An ack of it is taken and allows nothing
+    /// more; no helper mode acks it. Elsewhere it is not offered, so an ack
+    /// of it is refused.
+    #[test]
+    fn picture_is_offered_on_a_mac_only_in_the_systems_place_and_an_ack_of_it_changes_nothing() {
+        let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"picture\"]}");
+        assert_eq!(PICTURE_CAP, "picture");
+        assert_eq!(HOLDER_CAPS.len(), 15);
+        assert_eq!(HOLDER_CAPS[10], SYSTEM_CAP);
+        #[cfg(target_os = "macos")]
+        {
+            let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
+            assert_eq!(HOLDER_CAPS[10], PICTURE_CAP);
+            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false })));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert!(!HOLDER_CAPS.contains(&"picture"));
+            assert!(ack.is_err(), "an ack of a capability not offered was taken");
+        }
+        for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
+            assert!(!caps.contains(&"picture"));
         }
     }
 

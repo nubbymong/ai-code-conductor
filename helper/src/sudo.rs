@@ -99,7 +99,7 @@ pub struct Answer {
 }
 
 fn refuse<T>(re: Option<u64>, code: &'static str, text: &str) -> Result<T, Refusal> {
-    Err(Refusal { code, re, text: text.to_string() })
+    Err(Refusal { code, re, text: text.to_string(), why: None })
 }
 
 /// Whether `prompt` may be passed on: at most `PROMPT_MAX` bytes, with no

@@ -149,7 +149,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 208
+      "lineCount": 231
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -220,7 +220,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 46
+      "lineCount": 47
     },
     {
       "path": "docs/remote/helper-threat-model.md",
@@ -1111,6 +1111,13 @@
       "lineCount": 1
     },
     {
+      "path": "helper/probes/b41-wsl-setup.sh",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 10
+    },
+    {
       "path": "helper/probes/c7-scenarios.json",
       "predicates": [
         "P14"
@@ -1260,11 +1267,18 @@
       "lineCount": 1
     },
     {
-      "path": "helper/src/serve.rs",
+      "path": "helper/src/picture.rs",
       "predicates": [
         "P14"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "helper/src/serve.rs",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 2
     },
     {
       "path": "helper/src/status.rs",
@@ -2492,7 +2506,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 96
+      "lineCount": 102
     },
     {
       "path": "src/main/providers/codex/spawn.ts",
@@ -2576,7 +2590,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 84
+      "lineCount": 85
     },
     {
       "path": "src/main/pty-input-guard.ts",
@@ -4134,7 +4148,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 242
+      "lineCount": 260
     },
     {
       "path": "src/shared/container-command.ts",
@@ -4429,6 +4443,13 @@
         "P13"
       ],
       "lineCount": 70
+    },
+    {
+      "path": "tests/e2e/remote-app-machine.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/e2e/session-restore.spec.ts",
@@ -5245,7 +5266,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 113
+      "lineCount": 99
     },
     {
       "path": "tests/live/remote-restart.live.ts",
@@ -5831,7 +5852,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 33
+      "lineCount": 48
     },
     {
       "path": "tests/unit/main/codex-composer-submit.test.ts",
@@ -5885,7 +5906,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 97
+      "lineCount": 222
     },
     {
       "path": "tests/unit/main/codex-history-copy-not-link.test.ts",
@@ -7964,7 +7985,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 12
+      "lineCount": 19
     },
     {
       "path": "tests/unit/pty-manager-watchdog-teardown.test.ts",
@@ -8041,7 +8062,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 34
+      "lineCount": 38
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route-codex.test.ts",
@@ -8941,6 +8962,13 @@
       "lineCount": 2
     },
     {
+      "path": "tests/unit/renderer/macp41-picture-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 6
+    },
+    {
       "path": "tests/unit/renderer/memory-account-memories.test.tsx",
       "predicates": [
         "P05",
@@ -9836,7 +9864,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 78
+      "lineCount": 124
     },
     {
       "path": "tests/unit/scripts/snap-e2e-job.test.ts",
@@ -9976,6 +10004,14 @@
       "lineCount": 39
     },
     {
+      "path": "tests/unit/shared/codex-screen-title-stale.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 29
+    },
+    {
       "path": "tests/unit/shared/codex-screen-title.test.ts",
       "predicates": [
         "P01",
@@ -10006,6 +10042,14 @@
         "P13"
       ],
       "lineCount": 15
+    },
+    {
+      "path": "tests/unit/shared/codex-title-watch.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 32
     },
     {
       "path": "tests/unit/shared/extra-args.test.ts",

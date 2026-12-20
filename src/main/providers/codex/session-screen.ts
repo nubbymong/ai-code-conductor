@@ -57,11 +57,11 @@
 // imports no shared module that reaches the other provider's package. It is
 // required: a pane is never fed unclamped output.
 import { Terminal } from '@xterm/headless'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, createCodexTitleWatch, type CodexTitleWatch, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
 import type { SessionSandboxState } from '../../../shared/types'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
-import type { HeldScreenRows, RunScreenClipboardResult } from '../types'
+import type { HeldScreenRows, PressKey, RunScreenClipboardResult } from '../types'
 import {
   submitToCodexComposer,
   SUBMIT_READY_POLL_MS, SUBMIT_READY_SECOND_READ_MS, SUBMIT_CONFIRM_POLL_MS,
@@ -117,6 +117,10 @@ interface RunScreen {
   /** Review round 2: the launch was given MXC (onCodexSandboxScreen), so
    *  Codex's MXC refusal is read on its screen; no other run reads it. */
   sandboxMxc?: boolean
+  /** When the run last SET a window title (its opening until the first one): a title that is a spinner
+   *  frame counts as a turn running only while the session keeps setting its title (createCodexTitleWatch).
+   *  The run's output does not count as such: the screen Codex draws after the app's key is output too. */
+  title: CodexTitleWatch
 }
 
 // CXSB (2.1.3-beta.35, Part 3): CODEX'S SANDBOX SCREENS. A run whose output
@@ -256,7 +260,7 @@ export function openCodexScreen(sessionId: string, opts: { cols: number; rows: n
   const source: ScreenSource = remote ? { kind: 'holder', read: remote.read } : typeof opts.held === 'function' ? { kind: 'first-byte', held: opts.held } : openPane(cols, rows)
   if (remote) logInfo(`[codex-screen] ${sessionId}: on another machine through the session helper, so its composer rule reads the holder's screen there, by the stricter check`)
   const sink = remote && typeof remote.sandbox === 'function' ? remote.sandbox : undefined
-  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, chain: Promise.resolve(), cols, rows, source, ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
+  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, chain: Promise.resolve(), cols, rows, source, title: createCodexTitleWatch(), ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
 }
 
 /** 2.1.3-beta.25 plan phase 3: a run on another machine through the session
@@ -301,6 +305,7 @@ function decideAtFirstByte(sessionId: string, run: RunScreen, held: () => HeldSc
 export function feedCodexScreen(sessionId: string, data: string): void {
   const run = runs.get(sessionId)
   if (!run) return
+  run.title.feed(data)
   if (run.source.kind === 'first-byte') decideAtFirstByte(sessionId, run, run.source.held)
   const source = run.source
   if (source.kind === 'pane') {
@@ -441,11 +446,15 @@ function screenReader(run: RunScreen, live: () => boolean): ScreenReader {
       if (source.kind === 'pane') return readXtermScreen(source.term)
       return source.kind === 'holder' && shot ? shot.lines : null
     },
+    // A spinner title is a turn running only while the session keeps setting its title: one left standing after the turn is no busy sign.
+    // A read that gave no screen is no reading of the title either (it must not look like a title that changed): the clock is not
+    // asked then. (Every reader returns before it asks for the title when its settle gave no screen, so this guard is the second line;
+    // tests/unit/main/codex-held-screen.test.ts keeps the behaviour.)
     title: () => {
       if (!live()) return null
       const source = run.source
-      if (source.kind === 'pane') return source.title
-      return source.kind === 'holder' && shot ? shot.title : null
+      if (source.kind === 'pane') return run.title.read(source.title)
+      return source.kind === 'holder' && shot ? run.title.read(shot.title) : null
     },
     size: () => {
       const source = run.source
@@ -538,6 +547,12 @@ export function submitCodexText(sessionId: string, text: string, opts: ComposerS
   })
 }
 
+/** The door's word for a placeholder not seen where the picture may be at the prompt all the same (the prompt could not be
+ *  read at the end of the wait): shared/clipboard-paste.ts PASTE_MAY_BE_SENT_WHY, which the hint reads (notSeenNote). Spelled
+ *  here because this package imports no shared module that reaches the other provider's package (clipboard-paste.ts does);
+ *  tests/unit/main/codex-clipboard-paste.test.ts holds the two equal. */
+const MAY_BE_SENT_WHY = 'may-be-sent'
+
 /** C6: how long the sentence waits for the composer that holds only the
  *  placeholder, read ready on two reads, before nothing more is typed. */
 export const IMAGE_SENTENCE_READY_WAIT_MS = 2_000
@@ -567,7 +582,9 @@ function draftPlaceholders(draft: string | null): number {
  *    reads the clipboard itself;
  * 3. polls for Codex's image placeholder alone in the ready composer within
  *    `placeholderWaitMs` (`no-placeholder` when it does not show: nothing
- *    more typed, nothing taken back);
+ *    more typed, nothing taken back; with the word MAY_BE_SENT_WHY when the
+ *    prompt could not be read at the end of the wait, so the hint says the
+ *    picture may already be there and does not send the user to paste it twice);
  * 4. the sentence, after a space, through the submit primitive past the
  *    placeholder (codexScreenPastPlaceholder): Enter only once the screen
  *    shows the placeholder and the whole sentence. Not confirmed: nothing
@@ -583,7 +600,7 @@ function draftPlaceholders(draft: string | null): number {
  * A prompt up after the key: nothing more typed (`prompt-on-screen`). Never
  * sends Ctrl+C. A run that ends meanwhile: `session-gone`.
  */
-export async function pasteClipboardIntoCodexComposer(key: string, sentence: string | null, deps: ComposerSubmitDeps, opts: { readyWaitMs: number; placeholderWaitMs: number }): Promise<RunScreenClipboardResult> {
+export async function pasteClipboardIntoCodexComposer(key: string, sentence: string | null, deps: ComposerSubmitDeps, opts: { readyWaitMs: number; placeholderWaitMs: number; pressKey?: PressKey }): Promise<RunScreenClipboardResult> {
   const models = deps.models ?? null
   const read = async (): Promise<ImageShot> => {
     if (deps.settle) {
@@ -623,12 +640,25 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     before = draftPlaceholders(draft)
   }
 
-  // 2. The key, in one write.
-  deps.write(key)
+  // 2. The key, in one write. Lane MACP41: on a tab on another machine, pressed through the picture's
+  // one-use press (written to the connection that got file.stored, or not at all); the wait runs from the write.
+  if (opts.pressKey) {
+    const pressed = await opts.pressKey(key)
+    if (pressed !== 'sent') {
+      // A program that ended while its key waited ends the link too: that session will not come back,
+      // so it says so, not "not connected, retry once back" (as the write port said before this stage).
+      if (!deps.live()) return { outcome: 'session-gone' }
+      return pressed === 'expired' ? { outcome: 'busy' } : { outcome: 'not-connected' }
+    }
+  } else {
+    deps.write(key)
+  }
   const keyAt = deps.now()
 
   // 3. Codex's placeholder for the picture.
   let placeholder: string | null = null
+  // A press in the terminal: whether the last look found no composer to read (its draft is none).
+  let noDraft = false
   for (;;) {
     await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
     if (!deps.live()) return { outcome: 'session-gone' }
@@ -640,9 +670,16 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     } else {
       let draft: string | null = null
       try { draft = codexComposerDraft(shot.lines, models) } catch { draft = null }
+      noDraft = draft === null
       if (draftPlaceholders(draft) > before) return { outcome: 'placeholder' }
     }
-    if (deps.now() >= keyAt + Math.max(0, opts.placeholderWaitMs)) return { outcome: 'no-placeholder' }
+    if (deps.now() >= keyAt + Math.max(0, opts.placeholderWaitMs)) {
+      // The prompt was not read to the end of the wait when the last look gave no rows or no composer to read (with a sentence:
+      // no ready one, a turn running over it or text in it; without: none at all, as when Codex's transcript view is open): the
+      // placeholder may be there all the same, so the hint must not say it was not shown.
+      const unread = shot.lines === null || (sentence !== null ? state(shot) !== 'ready' : noDraft)
+      return unread ? { outcome: 'no-placeholder', why: MAY_BE_SENT_WHY } : { outcome: 'no-placeholder' }
+    }
   }
 
   // 4. The sentence, through the primitive, past the placeholder.
@@ -674,7 +711,7 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
  * is a picture or a copied image file (which Codex reads itself), and only
  * the paste module's own line knows which.
  */
-export function submitCodexClipboard(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number }): Promise<RunScreenClipboardResult> {
+export function submitCodexClipboard(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number; pressKey?: PressKey }): Promise<RunScreenClipboardResult> {
   return onRun<RunScreenClipboardResult>(sessionId, 'codex-paste', { outcome: 'session-gone' }, async (deps, screen) => {
     try {
       const result = await pasteClipboardIntoCodexComposer(key, sentence, deps, opts)

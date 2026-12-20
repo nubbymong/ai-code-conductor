@@ -300,6 +300,11 @@ fn main() -> ExitCode {
         // picture's folder. Not a public command.
         #[cfg(windows)]
         "__clipboard" => aicc_helper::hostclip::command(rest),
+        // On a Mac, one picture the holder took, from its standard input onto
+        // the pasteboard, for its CLI's own paste there (picture.rs, from
+        // helper 0.5.0); the holder starts it. Not a public command.
+        #[cfg(target_os = "macos")]
+        "__clipboard" => aicc_helper::picture::command(rest),
         _ => usage(&format!("unknown command {command}")),
     }
 }

@@ -56,7 +56,8 @@ const MACHINE: RemoteMachineRecord = {
   // A host where logind keeps a user's processes after a sign-out, so an SSH Persistent tab goes through the helper.
   logind: { kill: 'no', exclude: 'root', linger: 'no' },
 }
-const OFFERS = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste']
+/** What a Linux holder from 2.1.3-beta.25 on offers: it offers `wayland`, so no holder here is "from before pictures" (lane MACP41's old-holder rule is by what a holder offers). */
+const OFFERS = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app', 'wayland']
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 const PERSISTENT: SSHOptions = { ...SSH_TAB, detachable: true }
 const CTRL_V = '\u0016'
@@ -71,7 +72,7 @@ let ssh: FakeSsh
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
 
 function provider(asks: boolean): SessionProvider {
-  const remoteLaunch = asks ? claudeRemoteLaunch : { ...claudeRemoteLaunch, launch: (...a: Parameters<typeof claudeRemoteLaunch.launch>) => ({ ...claudeRemoteLaunch.launch(...a), clipStandIn: false }) }
+  const remoteLaunch = asks ? claudeRemoteLaunch : { ...claudeRemoteLaunch, launch: (...a: Parameters<typeof claudeRemoteLaunch.launch>) => ({ ...claudeRemoteLaunch.launch(...a), clipStandIn: false, pictures: undefined }) }
   return {
     id: DEFAULT_PROVIDER_ID, displayName: 'The default provider', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
     detectUiRunning: () => false, exitKeys: [], ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],

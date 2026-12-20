@@ -1,5 +1,6 @@
 import { clipboard } from 'electron'
 import { fileURLToPath } from 'url'
+import { PASTE_COPIED_IMAGE_MAX_BYTES } from '../shared/clipboard-paste'
 
 // Reading copied FILE references off the clipboard (Unit 5 W1 / BUG-8).
 // A bitmap read sees only bitmaps, so an image FILE copied in Explorer or
@@ -105,7 +106,7 @@ async function payloadText(payload: unknown): Promise<string> {
 }
 
 const ALLOWED_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'])
-const MAX_IMAGE_BYTES = 10 * 1024 * 1024 // 10 MB — a format-preserving copy skips the bitmap path's clamp
+const MAX_IMAGE_BYTES = PASTE_COPIED_IMAGE_MAX_BYTES // 10 MB — a format-preserving copy skips the bitmap path's clamp
 
 function extOf(p: string): string {
   const i = p.lastIndexOf('.')

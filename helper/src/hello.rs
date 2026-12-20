@@ -259,6 +259,13 @@ pub fn parse_ack(value: &Value) -> Option<(u64, Vec<String>)> {
 
 /// An `error` message: `{t:"error", re?, code, text}`, text at most 512 characters.
 pub fn error_message(re: Option<u64>, code: &str, text: &str) -> Value {
+    error_message_why(re, code, text, None)
+}
+
+/// `error_message` with a closed word `why` after the text, for the one
+/// answer that has one: `no-reader` (helper 0.5.0, `picture::Why`). The
+/// word is from a fixed list, never a path or a name.
+pub fn error_message_why(re: Option<u64>, code: &str, text: &str, why: Option<&str>) -> Value {
     let mut members = vec![("t", Value::str("error"))];
     if let Some(id) = re {
         members.push(("re", Value::uint(id)));
@@ -266,6 +273,9 @@ pub fn error_message(re: Option<u64>, code: &str, text: &str) -> Value {
     members.push(("code", Value::str(code)));
     let cut: String = text.chars().take(MAX_ERROR_TEXT_CHARS).collect();
     members.push(("text", Value::Str(cut)));
+    if let Some(word) = why {
+        members.push(("why", Value::str(word)));
+    }
     Value::obj(members)
 }
 

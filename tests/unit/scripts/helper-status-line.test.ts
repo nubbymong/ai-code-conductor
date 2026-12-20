@@ -89,7 +89,9 @@ describe('the holder\'s report and the app\'s contract name the same things', ()
     // came after it.
     expect(SERVE).toContain('pub const HEALTH_CAP: &str = health::CAP;')
     const lists = [...SERVE.matchAll(/^pub const HOLDER_CAPS: \[&str; \d+\] = \[([^\]]*)\];$/gm)]
-    expect(lists.length).toBe(3)
+    // One list for every system since helper 0.5.0 (the system's own
+    // capability sits at index 10), not one per system.
+    expect(lists.length).toBe(1)
     for (const l of lists) expect(l[1].endsWith('INBOX_CAP, HEALTH_CAP, USAGE_CAP')).toBe(true)
   })
 

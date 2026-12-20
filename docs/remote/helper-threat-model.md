@@ -339,6 +339,44 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   attach to a kept session reads only whether the session folder's `wl` is
   a 0600 socket of the user's own, never a link, and connects to nothing
   (the `wlsock` fixed script).
+- **The Mac writer and the turn serving it** (ADR-032 amendment, helper
+  0.5.0, lane MACP41; a Mac host only, capability `picture`). The holder puts
+  the picture on the account's general pasteboard itself. The upload never has
+  a name on the disk: its partial file is opened and its name removed before
+  the first byte, so `paste/` is empty whatever the end, and the writer takes
+  that open file as its standard input. The writer is the helper's own program
+  started once more as `__clipboard png|jpg <holder pid>` (the one hidden mode
+  of that name on a Mac; Windows has its own, below), with no terminal, a
+  cleared environment, and ended by the holder after 8 s. It takes a type word
+  and the holder's process id, never a path, and nothing the host sends
+  reaches it. It loads the Objective-C runtime and AppKit by their full system
+  paths at run time (no other mode does; no crate and no link-time
+  framework), checks the size (at most 20 MiB) and the first bytes of its
+  type itself, and checks just before it writes that its parent is still the
+  holder that started it, else it writes nothing. It writes `public.png` or
+  `public.jpeg` for this computer only, so the picture is not handed on to the
+  person's other Apple devices, and replaces whatever was copied there; it
+  reads nothing from the clipboard. Where nobody is signed in at the desktop
+  there is no pasteboard service: the holder looks it up before it takes a
+  byte, and answers `signed-out`; it never loads that service itself (ADR-032
+  amendment). A Mac's pasteboard is the account's, not the session's, so the
+  holder keeps one picture at a time per account: an exclusive, non-waiting
+  lock on its own run folder (or on `picture.lock` in it, only where the
+  system refuses a lock on a folder), taken at `file.put` before any byte and
+  freed by the system if the holder dies. The turn ends when an upload is
+  refused, fails or its link closes before `file.stored`, at the app's
+  `file.done` (counted only from the connection that sent the picture, and
+  only for that picture), 30 s after `file.stored`, or when the holder ends,
+  and it is never freed while a writer this holder started is alive. What this
+  does not stop: any program of the same account can read the pasteboard, and
+  can hold the lock to block image paste (it could already do far more); a
+  person, a clipboard manager or a local session on that Mac copying something
+  in the one to four seconds between `file.stored` and the assistant's read
+  replaces the picture, and a clipboard manager may keep it; and macOS may ask
+  the person before an assistant reads the clipboard (macOS 15.4 and later).
+  An assistant that does not read its terminal for 15 to 30 s (the key may go
+  up to 15 s after `file.stored`, and the turn ends 30 s after it), and then
+  takes the key, may read another picture.
 
 ### 3.4 Other users, shared homes and containers
 
@@ -1131,7 +1169,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   most 16384 pixels on a side and a run at most 16 displays, so one run writes
   at most 16 files, each at most 1 GiB of pixels after a 54-byte header.
   Its window-manager DLLs (user32, gdi32, shcore) load only when the mode
-  or the clipboard mode (`__clipboard`, whose own code calls user32 alone;
+  or the clipboard mode (`__clipboard` on Windows, whose own code calls user32 alone;
   its process also loads gdi32, which user32 itself imports) runs; no other
   mode loads them (they are delay-loaded, and
   `scripts/check-pe-imports.mjs` fails a build that imports one at load

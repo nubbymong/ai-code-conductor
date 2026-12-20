@@ -28,6 +28,7 @@ pub mod json;
 pub mod memory;
 pub mod notice;
 pub mod paste;
+pub mod picture;
 pub mod pids;
 pub mod pty;
 pub mod random;

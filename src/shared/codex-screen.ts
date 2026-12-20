@@ -367,6 +367,127 @@ export function codexTitleBusy(title: string | null | undefined): boolean {
   const first = title.charCodeAt(0)
   return first >= 0x2800 && first <= 0x28ff && title.charCodeAt(1) === 0x20
 }
+
+/** 2.1.3-beta.42 (lane MACP41, stage 3): how long a spinner title may stand with nothing setting a title
+ *  before it is no longer a turn running. The Windows legs of the picture check (runs 50574675586 on
+ *  arm64 and 50587885101 on x64) read an idle Codex prompt as busy for the whole wait: the x64 run's
+ *  stream of titles ended on the title reset to the folder's name at the turn's end, then one more
+ *  spinner frame, then nothing for 366 s. A turn that runs sets its title again every few hundred
+ *  milliseconds (its spinner), so 15 s is long against that and short against a wait for a prompt.
+ *  It counts from the last time a title was SET, not from the last output: the screen Codex draws
+ *  after a key or a picture is output too, and counting that made the 15 s start again at the first
+ *  key the app pressed (the picture waited 10 s for its placeholder, the text 5 s, both under the limit). */
+export const CODEX_TITLE_STALE_MS = 15_000
+
+/** The title a reader is given (codexTitleBusy's reader, readCodexScreen's `title`): the title, or none
+ *  when it is a spinner frame and `sinceSetMs`, the time since a title was last set, is
+ *  CODEX_TITLE_STALE_MS or more. A title that is not a spinner is returned as it is, however long it
+ *  has stood. `sinceSetMs` unknown (null, undefined, not a number, below 0): the title as it is, the
+ *  safe side. */
+export function codexTitleStanding(title: string | null | undefined, sinceSetMs: number | null | undefined): string | null {
+  if (typeof title !== 'string') return null
+  if (typeof sinceSetMs !== 'number' || !Number.isFinite(sinceSetMs) || sinceSetMs < 0) return title
+  return codexTitleBusy(title) && sinceSetMs >= CODEX_TITLE_STALE_MS ? null : title
+}
+
+/** A session's window title clock (lane MACP41, stage 3): when a title was last SET, which is what
+ *  codexTitleStanding needs to tell a spinner that runs from one left standing. */
+export interface CodexTitleWatch {
+  /** The session's output, a chunk at a time, in order. Stamps the clock when the chunk ends a window
+   *  title (OSC 0 or 2, ended by BEL or by ST), also when the sequence is split over any number of
+   *  chunks, at any byte. Nothing else stamps it: not output of any other kind, and not a title that
+   *  was begun and never ended. Each chunk is looked at once, and nothing is kept but a few flags and the
+   *  text of the last title that ended (at most CODEX_TITLE_TEXT_MAX characters). */
+  feed(data: string): void
+  /** `title`, as a reader read it from the session's screen (the holder's, or main's own pane), as the
+   *  reader should take it: the title, or none for a spinner left standing. The clock holds the moment the
+   *  title was SET: the output knows it, and a read only helps where the output never showed the change.
+   *  So a title that differs from the one read last stamps the clock only when it is not the text of the
+   *  last title the output set (feed() keeps that text, at most CODEX_TITLE_TEXT_MAX characters; a longer
+   *  title is not kept, so a look that sees it times it from the read, the side that holds a session back):
+   *  a title set where the output was not seen is timed from the read that saw it. A title the output did
+   *  set, read later, is timed from the output, however much later and however many looks came between: the
+   *  turn that ends on a spinner frame, then a paste a minute on; also a look whose answer was taken before
+   *  that frame reached feed(). A session kept while the app was away is timed from when the app took it
+   *  back: the run's clock starts at its opening, and its replay stamps it when that carries titles; the
+   *  first read has none to differ from, so it stamps nothing, and a read stamps only a later change the
+   *  output did not show. A read that gave no screen is not a read (the readers return before they ask).
+   *  One case no text can tell: a title the output never showed that is the very text the output set last
+   *  (the title went back to it where no output saw) is taken for the output's, and timed from the output. */
+  read(title: string | null | undefined): string | null
+  /** How long since a title was last set, in ms (since the opening, until one is). */
+  sinceSetMs(): number
+}
+
+/** The characters that end a title's text: BEL, and ESC (the start of ST, or of whatever follows: the parser
+ *  ends the string at it either way), which dispatch it; CAN and SUB, which drop it. */
+const TITLE_END = /[\x07\x1b\x18\x1a]/g
+const ESC_CODE = 0x1b
+const BEL_CODE = 0x07
+/** How many characters of a title's text the clock keeps (the last title the output set, to tell it from a
+ *  title the output never showed). A title longer than this, or one that is begun and never ended, keeps
+ *  nothing that grows: its text is not kept. Codex's titles are a spinner frame and a name. */
+export const CODEX_TITLE_TEXT_MAX = 1_024
+
+/** The clock of `now` (default Date.now, read at each use so a test can move it). It starts at its
+ *  opening, so a session opened a moment ago, read before it has set a title, is not stale at once. */
+export function createCodexTitleWatch(now: () => number = () => Date.now()): CodexTitleWatch {
+  let setAt = now()
+  /** The last title read from the screen (undefined: none yet). */
+  let lastRead: string | null | undefined
+  /** The text of the last title the output set (undefined: none yet, or one longer than CODEX_TITLE_TEXT_MAX). */
+  let lastSet: string | undefined
+  /** The text of the title in progress (at 4), and whether it has outgrown CODEX_TITLE_TEXT_MAX. */
+  let text = ''
+  let over = false
+  /** Where a title sequence stood at the end of the last chunk: 0 none, 1 after ESC, 2 after ESC ], 3 after
+   *  ESC ] 0 or ESC ] 2, 4 inside the title's text. */
+  let at = 0
+  return {
+    feed(data) {
+      const n = data.length
+      let i = 0
+      while (i < n) {
+        if (at === 0) {
+          // The next ESC ] anywhere in the chunk; none, and the chunk ends on ESC: the next chunk may begin with ].
+          const j = data.indexOf('\x1b]', i)
+          if (j < 0) { if (data.charCodeAt(n - 1) === ESC_CODE) at = 1; return }
+          at = 2
+          i = j + 2
+        } else if (at === 1) {
+          if (data.charCodeAt(i) === 0x5d) { at = 2; i++ } else at = 0
+        } else if (at === 2) {
+          const c = data.charCodeAt(i)
+          if (c === 0x30 || c === 0x32) { at = 3; i++ } else at = 0
+        } else if (at === 3) {
+          if (data.charCodeAt(i) === 0x3b) { at = 4; text = ''; over = false; i++ } else at = 0
+        } else {
+          TITLE_END.lastIndex = i
+          const m = TITLE_END.exec(data)
+          const stop = m ? m.index : n
+          if (!over) {
+            if (text.length + (stop - i) > CODEX_TITLE_TEXT_MAX) { over = true; text = '' } else text += data.slice(i, stop)
+          }
+          if (!m) return
+          const c = data.charCodeAt(m.index)
+          at = 0
+          if (c === BEL_CODE || c === ESC_CODE) { setAt = now(); lastSet = over ? undefined : text }
+          text = ''
+          // An ESC begins what follows (the backslash of ST, or a new sequence): looked at again from it.
+          i = c === ESC_CODE ? m.index : m.index + 1
+        }
+      }
+    },
+    read(title) {
+      const seen = typeof title === 'string' ? title : null
+      // A change the output showed was timed when the output set it; only one it never showed is timed from here.
+      if (lastRead !== undefined && seen !== lastRead && seen !== lastSet) setAt = now()
+      lastRead = seen
+      return codexTitleStanding(seen, now() - setAt)
+    },
+    sinceSetMs: () => now() - setAt,
+  }
+}
 /**
  * QWARN40: whether Codex shows a turn running: the busy reading of its screen,
  * its status row or queue hint, or the title's spinner (above). The close

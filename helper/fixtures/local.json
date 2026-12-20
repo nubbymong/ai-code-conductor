@@ -4454,5 +4454,423 @@
       "re": 9007199254740990,
       "state_bytes": 5427
     }
+  },
+  "picture": {
+    "_doc": "The picture, one request for every system (capability picture, from helper 0.5.0, lane MACP41, issue #813; protocol section 15, \"The session's picture\"). `offered` is what a holder offers on each system: one list, the system's own capability at index 10. `launch` is term.launch with the pictures member (programs, programs-path or clipboard, on every system, or left out); `done` is file.done, from the app, which ends a picture's turn and has no answer; `answers` are the closed answers a holder sends, each exactly as it is written (only no-reader carries a why, from a closed list of four). Read by helper/tests/fixtures.rs (the holder) and tests/unit/main/session-helper-protocol.test.ts (the app).",
+    "cap": "picture",
+    "offered": {
+      "linux": [
+        "core",
+        "local",
+        "hooks",
+        "mcp",
+        "away",
+        "screen",
+        "title",
+        "status",
+        "paste",
+        "app",
+        "wayland",
+        "sudo",
+        "inbox",
+        "health",
+        "usage"
+      ],
+      "windows": [
+        "core",
+        "local",
+        "hooks",
+        "mcp",
+        "away",
+        "screen",
+        "title",
+        "status",
+        "paste",
+        "app",
+        "clipboard",
+        "sudo",
+        "inbox",
+        "health",
+        "usage"
+      ],
+      "macos": [
+        "core",
+        "local",
+        "hooks",
+        "mcp",
+        "away",
+        "screen",
+        "title",
+        "status",
+        "paste",
+        "app",
+        "picture",
+        "sudo",
+        "inbox",
+        "health",
+        "usage"
+      ]
+    },
+    "offered_picture": [
+      "macos"
+    ],
+    "limits": {
+      "turn_ms": 30000,
+      "writer_ms": 8000,
+      "lock_file": "picture.lock"
+    },
+    "readers": [
+      "programs",
+      "programs-path",
+      "clipboard"
+    ],
+    "whys": [
+      "path-too-long",
+      "not-private",
+      "in-the-way",
+      "io"
+    ],
+    "launch": {
+      "valid": [
+        {
+          "name": "a launch whose assistant reads pictures as programs",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":4,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"pictures\":\"programs\"}",
+          "expect": {
+            "type": "term.launch",
+            "id": 4,
+            "argv": [
+              "/usr/bin/env",
+              "claude"
+            ],
+            "cwd": "/home/user/project",
+            "env": [
+              [
+                "HOME",
+                "/home/user"
+              ],
+              [
+                "PATH",
+                "/usr/bin:/bin"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40,
+            "pictures": "programs"
+          }
+        },
+        {
+          "name": "a launch whose assistant reads pictures as programs-path",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":4,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"pictures\":\"programs-path\"}",
+          "expect": {
+            "type": "term.launch",
+            "id": 4,
+            "argv": [
+              "/usr/bin/env",
+              "claude"
+            ],
+            "cwd": "/home/user/project",
+            "env": [
+              [
+                "HOME",
+                "/home/user"
+              ],
+              [
+                "PATH",
+                "/usr/bin:/bin"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40,
+            "pictures": "programs-path"
+          }
+        },
+        {
+          "name": "a launch whose assistant reads pictures as clipboard",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":4,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"pictures\":\"clipboard\"}",
+          "expect": {
+            "type": "term.launch",
+            "id": 4,
+            "argv": [
+              "/usr/bin/env",
+              "claude"
+            ],
+            "cwd": "/home/user/project",
+            "env": [
+              [
+                "HOME",
+                "/home/user"
+              ],
+              [
+                "PATH",
+                "/usr/bin:/bin"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40,
+            "pictures": "clipboard"
+          }
+        },
+        {
+          "name": "a launch with no pictures member asks for nothing",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":4,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40}",
+          "expect": {
+            "type": "term.launch",
+            "id": 4,
+            "argv": [
+              "/usr/bin/env",
+              "claude"
+            ],
+            "cwd": "/home/user/project",
+            "env": [
+              [
+                "HOME",
+                "/home/user"
+              ],
+              [
+                "PATH",
+                "/usr/bin:/bin"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40
+          }
+        },
+        {
+          "name": "a launch whose assistant reads pictures as programs on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":6,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40,\"pictures\":\"programs\"}",
+          "expect": {
+            "type": "term.launch",
+            "id": 6,
+            "argv": [
+              "C:\\Windows\\System32\\cmd.exe"
+            ],
+            "cwd": "C:\\Users\\user\\project",
+            "env": [
+              [
+                "Path",
+                "C:\\Windows\\System32"
+              ],
+              [
+                "SystemRoot",
+                "C:\\Windows"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40,
+            "pictures": "programs"
+          }
+        },
+        {
+          "name": "a launch whose assistant reads pictures as clipboard on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":6,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40,\"pictures\":\"clipboard\"}",
+          "expect": {
+            "type": "term.launch",
+            "id": 6,
+            "argv": [
+              "C:\\Windows\\System32\\cmd.exe"
+            ],
+            "cwd": "C:\\Users\\user\\project",
+            "env": [
+              [
+                "Path",
+                "C:\\Windows\\System32"
+              ],
+              [
+                "SystemRoot",
+                "C:\\Windows"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40,
+            "pictures": "clipboard"
+          }
+        },
+        {
+          "name": "a launch with no pictures member asks for nothing on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":6,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40}",
+          "expect": {
+            "type": "term.launch",
+            "id": 6,
+            "argv": [
+              "C:\\Windows\\System32\\cmd.exe"
+            ],
+            "cwd": "C:\\Users\\user\\project",
+            "env": [
+              [
+                "Path",
+                "C:\\Windows\\System32"
+              ],
+              [
+                "SystemRoot",
+                "C:\\Windows"
+              ]
+            ],
+            "cols": 120,
+            "rows": 40
+          }
+        }
+      ],
+      "invalid": [
+        {
+          "name": "pictures as a word in the wrong case",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":4,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"pictures\":\"Programs\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "pictures as a word that is none of the three",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":4,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"pictures\":\"both\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "pictures as an empty word",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":4,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"pictures\":\"\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "pictures as a boolean",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":4,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"pictures\":true}",
+          "error": "bad-field"
+        },
+        {
+          "name": "pictures as null",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":4,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"pictures\":null}",
+          "error": "bad-field"
+        },
+        {
+          "name": "pictures as a list",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":4,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"pictures\":[\"programs\"]}",
+          "error": "bad-field"
+        },
+        {
+          "name": "pictures as a number",
+          "os": "unix",
+          "json": "{\"t\":\"term.launch\",\"id\":4,\"argv\":[\"/usr/bin/env\",\"claude\"],\"cwd\":\"/home/user/project\",\"env\":{\"HOME\":\"/home/user\",\"PATH\":\"/usr/bin:/bin\"},\"cols\":120,\"rows\":40,\"pictures\":7}",
+          "error": "bad-field"
+        },
+        {
+          "name": "pictures as a word in the wrong case on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":6,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40,\"pictures\":\"Programs\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "pictures as a boolean on Windows",
+          "os": "windows",
+          "json": "{\"t\":\"term.launch\",\"id\":6,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"Path\":\"C:\\\\Windows\\\\System32\",\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":120,\"rows\":40,\"pictures\":true}",
+          "error": "bad-field"
+        }
+      ]
+    },
+    "done": {
+      "valid": [
+        {
+          "name": "the end of the first picture",
+          "json": "{\"t\":\"file.done\",\"put\":2}",
+          "put": 2
+        },
+        {
+          "name": "the largest id a JavaScript number holds",
+          "json": "{\"t\":\"file.done\",\"put\":9007199254740990}",
+          "put": 9007199254740990
+        }
+      ],
+      "invalid": [
+        {
+          "name": "no put",
+          "json": "{\"t\":\"file.done\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "an odd id",
+          "json": "{\"t\":\"file.done\",\"put\":3}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a negative id",
+          "json": "{\"t\":\"file.done\",\"put\":-2}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a fraction",
+          "json": "{\"t\":\"file.done\",\"put\":2.5}",
+          "error": "bad-field"
+        },
+        {
+          "name": "a string",
+          "json": "{\"t\":\"file.done\",\"put\":\"2\"}",
+          "error": "bad-field"
+        },
+        {
+          "name": "an id past 2^53 - 1",
+          "json": "{\"t\":\"file.done\",\"put\":9007199254740992}",
+          "error": "bad-field"
+        },
+        {
+          "name": "an id member beside put",
+          "json": "{\"t\":\"file.done\",\"put\":2,\"id\":4}",
+          "error": "bad-field"
+        },
+        {
+          "name": "put twice",
+          "json": "{\"t\":\"file.done\",\"put\":2,\"put\":2}",
+          "error": "bad-field"
+        }
+      ]
+    },
+    "answers": [
+      {
+        "name": "nobody signed in at the machine's desktop",
+        "kind": "signed-out",
+        "re": 4,
+        "json": "{\"t\":\"error\",\"re\":4,\"code\":\"signed-out\",\"text\":\"nobody is signed in at this machine's desktop, so there is no clipboard to put a picture on\"}"
+      },
+      {
+        "name": "a session that could not be given pictures: path-too-long",
+        "kind": "no-reader",
+        "why": "path-too-long",
+        "re": 4,
+        "json": "{\"t\":\"error\",\"re\":4,\"code\":\"no-reader\",\"text\":\"this session could not be given pictures when it started\",\"why\":\"path-too-long\"}"
+      },
+      {
+        "name": "a session that could not be given pictures: not-private",
+        "kind": "no-reader",
+        "why": "not-private",
+        "re": 4,
+        "json": "{\"t\":\"error\",\"re\":4,\"code\":\"no-reader\",\"text\":\"this session could not be given pictures when it started\",\"why\":\"not-private\"}"
+      },
+      {
+        "name": "a session that could not be given pictures: in-the-way",
+        "kind": "no-reader",
+        "why": "in-the-way",
+        "re": 4,
+        "json": "{\"t\":\"error\",\"re\":4,\"code\":\"no-reader\",\"text\":\"this session could not be given pictures when it started\",\"why\":\"in-the-way\"}"
+      },
+      {
+        "name": "a session that could not be given pictures: io",
+        "kind": "no-reader",
+        "why": "io",
+        "re": 4,
+        "json": "{\"t\":\"error\",\"re\":4,\"code\":\"no-reader\",\"text\":\"this session could not be given pictures when it started\",\"why\":\"io\"}"
+      },
+      {
+        "name": "bytes that do not begin as their type",
+        "kind": "wrong-type",
+        "re": 4,
+        "json": "{\"t\":\"error\",\"re\":4,\"code\":\"wrong-type\",\"text\":\"the bytes do not begin as a picture of the type named\"}"
+      }
+    ]
   }
 }

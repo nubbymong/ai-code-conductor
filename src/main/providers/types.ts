@@ -484,6 +484,14 @@ export interface RemoteLaunch {
    *  with the clipboard stand-in reads the holder's screen (Claude Code's
    *  paste placeholder), as before. */
   readonly readsScreen?: boolean
+  /** Lane MACP41 (stage 2, issue 813; docs/remote/helper-protocol.md section 15, "The session's picture"):
+   *  how the CLI reads a picture, said once for every system: `programs` (it runs clipboard programs: Claude
+   *  Code), `programs-path` (the same, and this launch runs no shell text, so the holder puts `bin` first on
+   *  PATH) or `clipboard` (it reads the system's clipboard itself: Codex). The launch sends it to a holder
+   *  that offers `picture` only (an older holder refuses the field), and a launch that names it asks for
+   *  `screen` and `title` too, as `readsScreen` does: the paste reads the CLI's placeholder on the holder's
+   *  screen. Absent: the CLI reads no picture this way. */
+  readonly pictures?: 'programs' | 'programs-path' | 'clipboard'
   /** 2.1.3-beta.21 (ADR-032, row 14; plan block 5.1): the key the app sends
    *  for the CLI's own image paste in this session, from the provider's
    *  table and what its host reads found (Claude Code: `chat:imagePaste` in
@@ -1418,7 +1426,7 @@ export interface SessionRunScreen {
    *  paste on the package's own screen reading, after anything already in
    *  flight for the run (the door member `clipboard` says what it does).
    *  Never rejects. Absent: the package reads no screen of its own. */
-  submitClipboard?(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number }): Promise<RunScreenClipboardResult>
+  submitClipboard?(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number; pressKey?: PressKey }): Promise<RunScreenClipboardResult>
 
   // 2.1.3-beta.18 section 4: the doors' members. The session input module
   // calls each for a session this provider runs, with the door's own waits
@@ -1513,11 +1521,23 @@ export interface RunScreenTyping {
    *  Resolves true when it was written, false when the run ended first.
    *  Absent for every other session. */
   readonly owedWrite?: (data: string, after: Promise<void>) => Promise<boolean>
+  /** Lane MACP41 (stage 2, issue 813): for a picture into a tab on another machine, the one-use press
+   *  of the picture just stored (session-helper/picture-press.ts), tied to the connection that got
+   *  `file.stored`. The clipboard paste member presses its key through it and never through `write`:
+   *  it writes the key to that connection only, once, while that connection is still the tab's,
+   *  attached and open, and says `sent` when the key is written (the placeholder wait starts then),
+   *  `expired` when its 15 s window is over or the door had answered (nothing written; the member says
+   *  `busy`), or `link-changed` when the tab is no longer on that connection (nothing written; the member
+   *  says `not-connected`). Absent for every other session, whose key goes through `write`. */
+  readonly pressKey?: PressKey
   /** 2.1.3-beta.25: with owedWrite, true while the tab, closed, restarted or
    *  quit, waits for what is owed to its session before it lets go of its
    *  holder (an owed write may still go then). */
   readonly lettingGo?: () => boolean
 }
+
+/** Lane MACP41: what pressing a picture's key came to (RunScreenTyping.pressKey). */
+export type PressKey = (key: string) => Promise<'sent' | 'expired' | 'link-changed'>
 
 /** ADR-032: what a run screen's clipboard paste member did. `placeholder`:
  *  the key went and the CLI showed its image placeholder; `sent`: and then
@@ -1538,7 +1558,9 @@ export type RunScreenClipboardResult =
    *  module (tests/wp1/dependency-boundaries.test.ts R1); a word the
    *  hint's words do not know adds nothing (shared/clipboard-paste.ts). */
   | { outcome: 'no-placeholder'; why?: string }
-  | { outcome: 'session-gone' | 'busy' | 'sentence-not-sent' | 'prompt-on-screen' | 'no-screen' }
+  /** Lane MACP41: a tab on another machine's key could not be pressed because the link it was
+   *  bound to is no longer the tab's (`not-connected`): nothing was typed. */
+  | { outcome: 'session-gone' | 'busy' | 'sentence-not-sent' | 'prompt-on-screen' | 'no-screen' | 'not-connected' }
 
 /** ADR-032 (row 14): a CLI's image paste key, as the bytes of one write, or
  *  none: `unbound`, the account's keybindings took the default away and
