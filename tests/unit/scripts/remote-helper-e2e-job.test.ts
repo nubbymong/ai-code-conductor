@@ -3040,7 +3040,10 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(macRun.env?.REMOTE_APP_PASSWORD_FILE).toBe('${{ runner.temp }}/sshd-password/password')
     expect(macRun.env?.REMOTE_APP_PASSWORD_USER).toBe('aiccpw')
     expect(macRun.env?.REMOTE_APP_KEYCHAIN).toBe(`${String(macStep('Make a keychain of the run\'s').env?.K)}/app.keychain-db`)
-    expect(Object.keys(linuxRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_APP_PASSWORD_FILE', 'REMOTE_APP_PASSWORD_PORT', 'REMOTE_APP_SECRET_SERVICE', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT', 'REMOTE_UPGRADE_CONTAINER', 'XDG_RUNTIME_DIR'])
+    expect(Object.keys(linuxRun.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'REMOTE_APP_KEYRING_FILE', 'REMOTE_APP_PASSWORD_FILE', 'REMOTE_APP_PASSWORD_PORT', 'REMOTE_APP_SECRET_SERVICE', 'REMOTE_APP_SSHD_DIR', 'REMOTE_HELPER_HOSTS', 'REMOTE_HELPER_OUT', 'REMOTE_UPGRADE_CONTAINER', 'XDG_RUNTIME_DIR'])
+    // 2.1.3-beta.42 (lane REACH41, PR 2): E3b stops and starts the key sshd the job provisioned: its folder, where the job made its sshd_config and sshd.pid.
+    expect(linuxRun.env?.REMOTE_APP_SSHD_DIR).toBe('${{ runner.temp }}/sshd')
+    expect(read(APP_SPEC)).toContain("test('E3b: its machine out of reach past the quick tries")
     // 2.1.3-beta.39: the upgrade spec's container config starts in the container check's own container (still running).
     expect(linuxRun.env?.REMOTE_UPGRADE_CONTAINER).toBe('aicc-e2e-probe')
     const order = names()

@@ -405,6 +405,28 @@ describe('a refused sign-in, a changed host key and ssh itself stopping are fina
     expect(sshFailure({ code: 255, stderr: 'Permission denied (publickey).', timedOut: false, signInNote: 'its own words' })).toBe('its own words')
   })
 
+  it('a disconnect for too many authentication failures is a refused sign-in, in ssh\'s own form, final; another disconnect is not', () => {
+    for (const stderr of [
+      'Received disconnect from 192.0.2.1 port 22:2: Too many authentication failures\r\n',
+      'Received disconnect from build.lan port 22:2: Too many authentication failures\r\nDisconnected from build.lan port 22\r\n',
+      // A jump host's own, said before the closed connection.
+      'Received disconnect from jump.lan port 22:2: Too many authentication failures\r\nConnection closed by UNKNOWN port 65535\r\n',
+    ]) {
+      expect(reachOf(end(stderr)), stderr).toBe('sign-in')
+      expect(sshFailure(end(stderr)), stderr).toBe(KEY_SIGN_IN_REFUSED)
+      expect(isFinalSshFailure(end(stderr)), stderr).toBe(true)
+    }
+    for (const stderr of [
+      'Received disconnect from 192.0.2.1 port 22:2: Too many sessions\r\n',
+      'Disconnected from 192.0.2.1 port 22\r\n',
+      // Only ssh's own line counts: a word of a program in front of it does not.
+      'the proxy said: Received disconnect from 192.0.2.1 port 22:2: Too many authentication failures\r\n',
+    ]) {
+      expect(reachOf(end(stderr)), stderr).toBe('lost')
+      expect(isFinalSshFailure(end(stderr)), stderr).toBe(false)
+    }
+  })
+
   it('a host key that is not the known one', () => {
     for (const stderr of ['Host key verification failed.\r\n', '@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\r\nHost key verification failed.\r\n']) {
       expect(reachOf(end(stderr)), stderr).toBe('host-key')
@@ -434,7 +456,6 @@ describe('what is not measured reads as lost', () => {
       'client_loop: send disconnect: Broken pipe\r\n',
       'Timeout, server build.lan not responding.\r\n',
       'Connection to build.lan closed by remote host.\r\n',
-      'Received disconnect from 192.0.2.1 port 22:2: Too many authentication failures\r\n',
     ]) {
       expect(reachOf(end(stderr)), stderr).toBe('lost')
       expect(sshFailure(end(stderr)), stderr).toBe(SSH_NOT_CONNECTED)

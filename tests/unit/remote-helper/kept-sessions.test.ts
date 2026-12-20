@@ -16,9 +16,11 @@
  *   while away and a tool call under the same app session id;
  * - a clock holder left for the session is still ended first, as today;
  * - End sends term.end over a link of its own, then its folder goes;
- * - a link that stays down past every try lets go of it: no term.end, even
- *   when the link comes back for the end; an attach again that finds no
- *   holder says the session is over there;
+ * - a link that ssh itself stops (a final answer: ssh's own configuration, a
+ *   refused sign-in) lets go of it: no term.end, even when the link comes back
+ *   for the end; an attach again that finds no holder says the session is over
+ *   there; a link that only stays down is not given up on (reach-tab.test.ts:
+ *   the machine's one owner of the tries attaches it again when it answers);
  * - a Restart launches with --continue only when the tab has a conversation
  *   to come back to (it showed its session, or a restore brought it back),
  *   never after a first start that failed;
@@ -45,6 +47,7 @@ import { SSH_THROUGH_HELPER } from '../../../src/shared/remote-machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { testReach } from './reach-fixtures'
 
 const SHA = 'a'.repeat(64)
 /** A machine whose last Check read logind as not ending the user's processes
@@ -379,7 +382,7 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     forgetRemoteHelperTab(id)
   })
 
-  it('a link that stays down past every try lets go of it: no term.end, even when the link is back for the end; the app is told its holder runs on', async () => {
+  it('a link that ssh itself stops lets go of it: no term.end, even when the link is back for the end; the app is told its holder runs on', async () => {
     const id = 'kept-lost'
     const holder = holderFor(id)
     const s = signals()
@@ -391,12 +394,12 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
         return { stdout: result(n, {}) }
       },
       bridge: () => holder.connect(),
-      // The first bridge attaches; the next three (the re-attach's tries) are
-      // cut on this computer; from the fifth on the link is back.
-      bridgeCut: () => { bridges++; return bridges >= 2 && bridges <= 4 ? { code: 255 } : undefined },
+      // The first bridge attaches; the re-attach's first try is stopped by ssh's own configuration (a final answer);
+      // from the third on the link would be back.
+      bridgeCut: () => { bridges++; return bridges === 2 ? { code: 255, stderr: 'Bad owner or permissions on C:\\Users\\dev/.ssh/config\r\n' } : undefined },
     })
     const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
-    const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh2, spec, kind: 'until-ended', signals: s.deps, log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh2, spec, kind: 'until-ended', signals: s.deps, log: (m) => logs.push(m), reach: testReach({ runner: ssh2, machine: MACHINE, installId: INSTALL, log: (m) => logs.push(m) }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
     let exit: number | null = null
     let shown = ''
     let shownAtExit = ''
@@ -408,11 +411,12 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     await until('given up', () => exit !== null)
     // The tab says, before its exit, that its session runs on and how to reach it.
     // Reconnect is the re-attach (Restart session v2: Restart ends the CLI on the machine), so the line names it, never Restart (issue 805).
-    expect(shownAtExit).toContain('[This tab is no longer attached to its session on pi.lan (the link stayed down, or another tab took it). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]')
+    // The words are true of every end this tab can have: another tab took it, or ssh stopped it (this case: this computer's ssh settings;
+    // also a refused sign-in or a changed host key), or the session helper there did not run.
+    expect(shownAtExit).toContain('[This tab is no longer attached to its session on pi.lan (another tab took it, or ssh stopped it: a refused sign-in, a changed host key or this computer\'s ssh settings, or its session helper there did not run). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]')
     expect(shownAtExit).not.toContain('Restart attaches')
     // Time for any end it might send over the link that is back.
-    await until('the link back', () => bridges >= 5, 3000).catch(() => { /* no try made: no end either */ })
-    await new Promise((r) => setTimeout(r, 100))
+    await new Promise((r) => setTimeout(r, 150))
     expect(holder.endsAsked).toBe(0)
     expect(holder.ended).toBe(false)
     // The account its launch was on stays kept for the Restart's attach.
@@ -423,7 +427,7 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
   // 2.1.3-beta.40 (issue 805, review NIT 3): the tab's strip reads Disconnected with Reconnect from the `gaveup` word, so
   // main says it BEFORE the text the tab writes and before the exit, which carries no exit line of Restart's (the exit
   // is -1 for a tab kept until it is ended, and the tab draws nothing for it).
-  it('a link that stays down says gaveup before the tab\'s note and before its exit', async () => {
+  it('a link that ssh itself stops says gaveup before the tab\'s note and before its exit', async () => {
     const id = 'kept-lost-order'
     const holder = holderFor(id)
     const s = signals()
@@ -435,13 +439,13 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
         return { stdout: result(n, {}) }
       },
       bridge: () => holder.connect(),
-      bridgeCut: () => { bridges++; return bridges >= 2 ? { code: 255 } : undefined },
+      bridgeCut: () => { bridges++; return bridges >= 2 ? { code: 255, stderr: 'Bad owner or permissions on C:\\Users\\dev/.ssh/config\r\n' } : undefined },
     })
     const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
     const events: string[] = []
     setLinkRetryNotice((sid, word) => { if (sid === id) events.push(`word:${word}`) })
     try {
-      const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh2, spec, kind: 'until-ended', signals: s.deps, log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+      const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh2, spec, kind: 'until-ended', signals: s.deps, log: (m) => logs.push(m), reach: testReach({ runner: ssh2, machine: MACHINE, installId: INSTALL, log: (m) => logs.push(m) }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
       let exit: number | null = null
       pty.onData((d) => { if (d.includes('is no longer attached to its session')) events.push('note') })
       pty.onExit((e) => { exit = e.exitCode; events.push(`exit:${e.exitCode}`) })
@@ -476,7 +480,7 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
       bridge: () => (++bridges === 1 ? holder.connect() : null),
     })
     const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
-    const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh2, spec, kind: 'until-ended', signals: s.deps, log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh2, spec, kind: 'until-ended', signals: s.deps, log: (m) => logs.push(m), reach: testReach({ runner: ssh2, machine: MACHINE, installId: INSTALL, log: (m) => logs.push(m) }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
     let exit: number | null = null
     let shown = ''
     let shownAtExit = ''
@@ -695,6 +699,8 @@ describe('list mode on the machines: the Machines rows and a left-running entry\
       ['neither', () => ({ stdout: 'Welcome!\n' }), 'pi.lan did not answer the session helper'],
     ]
     for (const [name, answer, why] of cases) {
+      // The app's one owner of the looks gives an answer less than 10 s old again (reach.ts `ask`): each case is a new run.
+      plugIn(signals().deps)
       ssh.host = { answer: (c) => (c.script === 'list' ? answer(c) : { code: 1 }) }
       // 2.1.3-beta.32 (plan D57): the Sessions row's code, with the reason as data (one line, no full stop at its end).
       expect(await listRemoteSessions(), name).toEqual([{ did: MACHINE.did, ok: false, why, whyCode: 'sessions-not-listed', whyData: why }])
@@ -706,6 +712,8 @@ describe('list mode on the machines: the Machines rows and a left-running entry\
     const kept = holderFor('live-kept')
     listing([linuxRecord(kept)])
     expect(await remoteHelperLiveness({ host: 'pi.lan', port: 22, username: 'dev' }, ['live-kept', 'live-gone'])).toEqual({ outcome: 'verified', liveSessionIds: ['live-kept'] })
+    // A new run: the owner would give the answer less than 10 s old again.
+    plugIn(signals().deps)
     ssh.host = { answer: () => ({ code: 255, stderr: 'Connection timed out' }) }
     expect(await remoteHelperLiveness({ host: 'pi.lan', port: 22, username: 'dev' }, ['live-kept'])).toEqual({ outcome: 'unverified', liveSessionIds: [] })
   })

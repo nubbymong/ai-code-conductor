@@ -18,10 +18,12 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { FakeHolder } from '../main/session-helper-fake-holder'
-import { RemoteHelperPty, remoteSessionId, remoteLaunchSpec, remotePlainLaunchSpec, remoteCwd, hostLang, hostRunEnv, RECONNECT_DELAYS_MS } from '../../../src/main/remote-helper/session'
+import { RemoteHelperPty, remoteSessionId, remoteLaunchSpec, remotePlainLaunchSpec, remoteCwd, hostLang, hostRunEnv } from '../../../src/main/remote-helper/session'
+import { REACH_SCHEDULE } from '../../../src/main/remote-helper/reach'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { testReach } from './reach-fixtures'
 import { linksGivenUp } from '../../../src/main/helper-health'
 
 const SHA = 'a'.repeat(64)
@@ -56,7 +58,7 @@ function holdAnswer(c: ExecCall, h: FakeHolder): FakeAnswer {
 
 function tab(ssh: FakeSsh, appPtyId: string, logs: string[] = [], machine: RemoteMachineRecord = MACHINE) {
   const spec = remoteLaunchSpec(machine, { program: machine.claudePath!, args: ['--model', 'opus[1m]'], env: { CLAUDE_CODE_DISABLE_MOUSE: '1' } }, {}, '~/work', 100, 30)
-  const pty = new RemoteHelperPty({ appPtyId, machine, installId: INSTALL, runner: ssh, spec, log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+  const pty = new RemoteHelperPty({ appPtyId, machine, installId: INSTALL, runner: ssh, spec, log: (m) => logs.push(m), reach: testReach({ runner: ssh, machine: machine, installId: INSTALL, quickMs: [10, 10], log: (m) => logs.push(m) }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
   let out = ''
   pty.onData((d) => { out += d })
   let exit: number | null = null
@@ -202,7 +204,7 @@ describe('remote session: a dropped link', () => {
     await until('the end', () => t.exit() !== null, 6000)
     // One try to come back (it found no holder), then the end's own try: nothing more.
     expect(ssh.scripts().filter((s) => s === 'bridge').length).toBeLessThanOrEqual(3)
-    expect(RECONNECT_DELAYS_MS.reduce((a, b) => a + b, 0)).toBeLessThan(120_000)
+    expect(REACH_SCHEDULE.quickMs.reduce((a, b) => a + b, 0)).toBeLessThan(120_000)
   })
 })
 
@@ -216,7 +218,8 @@ describe('remote session: a link that stays down is noted for the Services overl
     const m = machineOf('b')
     const holder = new FakeHolder(remoteSessionId('tab-down'), 'tab-down', store)
     let bridges = 0
-    const ssh = new FakeSsh({ answer: answerHold(holder), bridge: () => holder.connect(), bridgeCut: () => (++bridges >= 2 ? { code: 255 } : undefined) })
+    // Every try is cut: the bridge, and the owner's look (list mode) too.
+    const ssh = new FakeSsh({ answer: (c) => (c.script === 'hold' ? holdAnswer(c, holder) : { code: 255 }), bridge: () => holder.connect(), bridgeCut: () => (++bridges >= 2 ? { code: 255 } : undefined) })
     const logs: string[] = []
     const t = tab(ssh, 'tab-down', logs, m)
     await until('attached', () => holder.attached !== null)
@@ -224,7 +227,10 @@ describe('remote session: a link that stays down is noted for the Services overl
     const before = Date.now()
     ssh.children[1].kill()
     await until('the end', () => t.exit() !== null, 6000)
-    expect(logs.filter((l) => l.includes('is not back yet')).length).toBeGreaterThanOrEqual(2)
+    // The tab's own attach is logged, and the owner says the machine is not reached, once.
+    expect(logs.filter((l) => l.includes('is not back yet'))).toHaveLength(1)
+    expect(logs.filter((l) => l.includes(`${m.host}: not reached`))).toHaveLength(1)
+    expect(ssh.scripts().filter((s) => s === 'list')).toHaveLength(2)
     const at = linksGivenUp().get(m.did)
     expect(at).toBeGreaterThanOrEqual(before)
     expect(at).toBeLessThanOrEqual(Date.now())
@@ -258,7 +264,7 @@ describe('remote session: a link that stays down is noted for the Services overl
     })
     const logs: string[] = []
     const spec = remoteLaunchSpec(m, { program: m.claudePath!, args: [], env: {} }, {}, '~/work', 100, 30)
-    const pty = new RemoteHelperPty({ appPtyId: 'tab-shut', machine: m, installId: INSTALL, runner: ssh, spec, log: (l) => logs.push(l), reconnectDelaysMs: [400, 400], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+    const pty = new RemoteHelperPty({ appPtyId: 'tab-shut', machine: m, installId: INSTALL, runner: ssh, spec, log: (l) => logs.push(l), reach: testReach({ runner: ssh, machine: m, installId: INSTALL, quickMs: [400, 400] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
     let exit: number | null = null
     pty.onExit((e) => { exit = e.exitCode })
     shut = () => pty.kill()

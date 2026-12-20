@@ -635,6 +635,13 @@ const NO_PEER_LINE = /^Connection (?:closed|reset) by UNKNOWN port 65535\b/m
  * no "@" in it.
  */
 const SIGN_IN_REFUSED_LINE = /(?:^|.@[^\s@]+: )Permission denied \(/m
+/**
+ * The machine's sshd ended the sign-in because too many keys or passwords were
+ * offered ("Received disconnect from X port 22:2: Too many authentication
+ * failures"): a refused sign-in, said in ssh's own form, final as the others
+ * are, so that tries again do not add to the count the machine keeps.
+ */
+const TOO_MANY_FAILURES_LINE = /^(?:[A-Za-z_]+: )*Received disconnect from \S+ port \d+:\d+: Too many authentication failures\b/m
 /** A key exchange or banner cut short, or a connection closed or reset before the sign-in. */
 const CUT_SHORT_LINE = /^(?:(?:[A-Za-z_]+: )*(?:kex_exchange_identification|ssh_exchange_identification): |Connection (?:closed|reset) by \S+ port \d+)/m
 
@@ -650,7 +657,7 @@ function readSshStderr(stderr: string, signInNote?: string): SshReading {
   // the machine's sign-in: it falls through to lost below.
   const outsideConnects = stderr.replace(CONNECT_LINE, '')
   const signInRefused = NO_PEER_LINE.test(stderr) ? SIGN_IN_REFUSED_LINE.test(outsideConnects) : /Permission denied/i.test(outsideConnects)
-  if (signInRefused) return { state: 'sign-in', why: signInNote ?? KEY_SIGN_IN_REFUSED }
+  if (signInRefused || TOO_MANY_FAILURES_LINE.test(stderr)) return { state: 'sign-in', why: signInNote ?? KEY_SIGN_IN_REFUSED }
   if (NAME_LINE.test(stderr)) return { state: 'name', why: 'its host name was not found' }
   // A jump that was reached while the machine behind it was not: its closed banner is no refusal of the machine's.
   if (FORWARD_LINE.test(stderr)) return { state: 'lost', why: SSH_NOT_CONNECTED }

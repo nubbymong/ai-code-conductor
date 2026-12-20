@@ -304,6 +304,11 @@ const IS_MAC = process.platform === 'darwin'
 const IS_WIN = process.platform === 'win32'
 /** The saved password case runs on a Linux, a macOS and a Windows app machine (step L7.9; Windows from lane L7 part 2e). */
 const SAVED_PASSWORD_CASE = IS_LINUX || IS_MAC || IS_WIN
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 2), Linux only: the folder of the key sshd the job started (its sshd_config and sshd.pid), which
+ * E3b stops under the kept tab and starts again. Empty where the job did not give it (E3b is then skipped, with its reason).
+ */
+const SSHD_DIR = IS_LINUX ? (process.env.REMOTE_APP_SSHD_DIR ?? '') : ''
 /** macOS: the keychain of the run's that the job made the account's default (its path). */
 const KEYCHAIN = process.env.REMOTE_APP_KEYCHAIN ?? ''
 /** The run's own mark: the session folder on the machine and the post-connect command's value. */
@@ -1744,6 +1749,59 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     expect(next, 'no new connection within 60 s').toBeDefined()
     await type(page, id, 'after-drop\r')
     await shows(page, id, 'echo: after-drop', 'E3-after')
+  })
+
+  // 2.1.3-beta.42 (lane REACH41, PR 2): the machine itself is out of reach for longer than the tab's quick tries (95 s), then it
+  // comes back. The machine's one owner of the tries (reach.ts) goes on trying by itself, attaches the tab to the program it
+  // already runs (no hold, no launch: no second banner), and nobody presses anything. Written for the Linux entry, where the
+  // job's own key sshd is a process this spec may stop and start (REMOTE_APP_SSHD_DIR); the owner's timings are proved on a
+  // fake clock (tests/unit/remote-helper/reach.test.ts), this is the one time it is seen against a real sshd.
+  // Registered only where the job gives the sshd's folder (the Linux entries; the job's own step gives it, and
+  // tests/unit/scripts/remote-helper-e2e-job.test.ts holds that it does): the stop and start of an sshd are that job's.
+  if (SSHD_DIR !== '') test('E3b: its machine out of reach past the quick tries, then back: the tab attaches again by itself to the same program, no press', async () => {
+    test.setTimeout(480_000)
+    const page = pageOf()
+    const id = run.keyTab!
+    const sid = run.helperSid!
+    await type(page, id, 'before-outage\r')
+    await shows(page, id, 'echo: before-outage', 'E3b-before')
+    const banners = (screen: string): number => screen.split('FAKE-CLI READY').length - 1
+    const before = banners(await screenOf(page, id))
+    const from = mainLines.length
+    // The runner's own shell for the sshd's stop and start: its PATH and home, and the folder (no copy of the whole environment).
+    const sshd = (script: string): number | null => spawnSync('bash', ['-c', script], { env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SSHD_DIR }, encoding: 'utf8', timeout: 30_000 }).status
+    const listening = (): boolean => spawnSync('bash', ['-c', 'nc -z 127.0.0.1 2222'], { timeout: 10_000 }).status === 0
+    let stopped = false
+    try {
+      // The sshd stops (the connections it already carries stay), then the tab's own link is cut: every new connection is refused.
+      expect(sshd('sudo -n kill "$(cat "$SSHD_DIR/sshd.pid")"'), 'the sshd was not stopped').toBe(0)
+      stopped = true
+      for (let i = 0; i < 40 && listening(); i++) await sleep(250)
+      expect(listening(), 'the sshd still listens').toBe(false)
+      for (const link of bridgeSsh(appPid(), sid)) process.kill(link.pid, 'SIGTERM')
+      // Past the quick tries: the owner says so in the app's own log, and goes on by the minute.
+      const quick = Date.now() + 240_000
+      while (Date.now() < quick && !mainLines.slice(from).some((l) => l.includes('still not reached after its quick tries'))) await sleep(1000)
+      note('E3b-owner', mainLines.slice(from).filter((l) => l.includes('[remote-helper]')).slice(-12))
+      expect(mainLines.slice(from).some((l) => l.includes('still not reached after its quick tries')), 'the owner did not report its quick tries over within 240 s').toBe(true)
+    } finally {
+      // Always put the sshd back: the legs after this one use it.
+      if (stopped) {
+        sshd('sudo -n "$(command -v sshd)" -f "$SSHD_DIR/sshd_config" -E "$SSHD_DIR/sshd.log"')
+        for (let i = 0; i < 40 && !listening(); i++) await sleep(250)
+      }
+    }
+    expect(listening(), 'the sshd did not start again').toBe(true)
+    // No press: the owner's next try (by the minute) finds the machine and attaches the tab.
+    const back = Date.now() + 150_000
+    while (Date.now() < back && !mainLines.slice(from).some((l) => l.includes('reached again'))) await sleep(1000)
+    note('E3b-back', mainLines.slice(from).filter((l) => l.includes('[remote-helper]')).slice(-12))
+    expect(mainLines.slice(from).some((l) => l.includes('reached again')), 'the owner did not report the machine reached again within 150 s').toBe(true)
+    await type(page, id, 'after-outage\r')
+    const screen = await shows(page, id, 'echo: after-outage', 'E3b-after', 60_000)
+    // The same program: no second banner, so nothing was launched; and the earlier line is still its own.
+    expect(banners(screen), 'a second banner: a program was launched').toBe(before)
+    expect(screen).toContain('echo: before-outage')
   })
 
   test('E5: a tab whose config has a post-connect command runs it first; its program sees what the command exported', async () => {

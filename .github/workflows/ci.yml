@@ -5294,6 +5294,8 @@ jobs:
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
           REMOTE_APP_PASSWORD_PORT: '2223'
           REMOTE_APP_PASSWORD_FILE: ${{ runner.temp }}/app-e2e/password
+          # 2.1.3-beta.42 (lane REACH41, PR 2): the key sshd's folder (its sshd_config and sshd.pid, made above): E3b stops that sshd under the kept tab and starts it again.
+          REMOTE_APP_SSHD_DIR: ${{ runner.temp }}/sshd
           # 2.1.3-beta.39: the upgrade spec's container config starts in this container (the container check's own, still running).
           REMOTE_UPGRADE_CONTAINER: aicc-e2e-probe
           REMOTE_APP_SECRET_SERVICE: gnome-keyring

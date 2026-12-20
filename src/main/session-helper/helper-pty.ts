@@ -107,14 +107,27 @@ import type { LinkRetryState } from '../../shared/link-retry'
 import type { ProviderId } from '../../shared/providers/ids'
 import { tryGetProvider } from '../providers'
 
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 2): what a tab's attach again tells the driver whose tries the machine's one owner makes
+ * (remote-helper/reach.ts). `overBudget`: the tab's own budget of attaches for the minute is spent (a link that comes and
+ * goes), so it waits for the owner's schedule. `slowed`: the owner's quick tries are over (about 95 s), and the tab says so.
+ */
+export interface ConnectHooks {
+  overBudget?: boolean
+  slowed?: () => void
+}
+
 export interface HelperPtyDriver {
   /** Start a holder for `sid` and answer its record. Throws when the helper
    *  cannot be used for it now (nothing was started through it then).
    *  `abandoned` is true once this terminal no longer wants starting (it was
    *  ended meanwhile): then no holder may be started for it. */
   hold(sid: string, label: string, abandoned: () => boolean): Promise<HolderRecord>
-  /** Open a checked connection to a holder. */
-  connect(record: HolderRecord): Promise<HolderConnection>
+  /** Open a checked connection to a holder. `hooks`: given by a terminal's attach again (see ConnectHooks), never by the end it sends over a link of its own. */
+  connect(record: HolderRecord, hooks?: ConnectHooks): Promise<HolderConnection>
+  /** 2.1.3-beta.42: a tab whose session its machine keeps: its link, once dropped, is tried again by the machine's one owner
+   *  for as long as it takes, so it stays (reads Disconnected after the quick tries) instead of ending with its link. */
+  readonly waitsOnOwner?: boolean
   /** The terminal the usual way: node-pty with the spawn's own arguments. `answered`: whether the far machine answered the
    *  start that failed (fallBack's), the value the tab's `back` or `gaveup` was said with, so a driver that only says why
    *  names the control that word leaves live. */
@@ -644,6 +657,8 @@ export class HelperPty implements IPty {
   /** 2.1.3-beta.34: its connection kept dropping, and it waits, its holder
    *  kept, for its tab's Reconnect (waitForReconnect). */
   private linkOff = false
+  /** 2.1.3-beta.42: its link dropped past the owner's quick tries and it waits on the owner (ConnectHooks.slowed): typed input waits, capped as with the link off. */
+  private ownerWait = false
   /** Its tab was told `up` or `off` (sayLink), so `none` is owed at the end. */
   private linkSaid = false
   /** Its own `retrying` was said and neither `back` nor `gaveup` has been since (sayRetry, closeRetry). */
@@ -768,7 +783,7 @@ export class HelperPty implements IPty {
     // the input would reach the program. 2.1.3-beta.34: while its link is
     // off it waits for a Reconnect for as long as that takes, so the same
     // cap holds then, and what is typed past it is dropped.
-    if ((!this.everAttached || this.linkOff) && this.queuedBytes + bytes.length > QUEUE_MAX_BYTES) return
+    if ((!this.everAttached || this.linkOff || this.ownerWait) && this.queuedBytes + bytes.length > QUEUE_MAX_BYTES) return
     this.queued.push(bytes)
     this.queuedBytes += bytes.length
   }
@@ -1206,6 +1221,15 @@ export class HelperPty implements IPty {
         this.conn = undefined
         conn.close()
         this.waitForReconnect(`the terminal could not be attached again: ${why}`)
+        return
+      }
+      // 2.1.3-beta.42: a tab whose machine keeps its session, whose holder said hello and sent no reply in time, is not told it is
+      // gone: the connection is let go of and the attach is tried again (the budget of attaches for the minute hands it to the
+      // machine's owner of the tries when it comes and goes).
+      if (mode === 'again' && this.driver.waitsOnOwner === true && err instanceof HolderError && err.code === 'timeout') {
+        this.conn = undefined
+        conn.close()
+        void this.reconnect(`the terminal could not be attached again: ${why}`)
         return
       }
       // An attach again its holder refused (it is ending by its away clock): lost, as a holder gone is.
@@ -1668,7 +1692,9 @@ export class HelperPty implements IPty {
     const old = this.conn
     const now = this.now()
     this.reattachTimes = this.reattachTimes.filter((t) => now - t < REATTACH_WINDOW_MS)
-    if (!record || this.reattachTimes.length >= REATTACH_TRIES) {
+    // 2.1.3-beta.42: a tab whose machine keeps its session hands a link that comes and goes to the machine's owner of the tries.
+    const overBudget = record !== undefined && this.reattachTimes.length >= REATTACH_TRIES
+    if (!record || (overBudget && this.driver.waitsOnOwner !== true)) {
       // 2.1.3-beta.34: a tab's own terminal on this computer keeps its holder,
       // its link off, for its tab's Reconnect.
       if (record && this.handReconnects && !this.ending) { this.waitForReconnect(`${why}, and it was attached again ${REATTACH_TRIES} times within a minute`); return }
@@ -1694,9 +1720,10 @@ export class HelperPty implements IPty {
     }
     let conn: HolderConnection
     try {
-      conn = await this.driver.connect(record)
+      conn = await this.driver.connect(record, { overBudget, slowed: () => this.ownerSlowed() })
     } catch (err) {
       this.reconnecting = false
+      this.ownerWait = false
       const because = `the terminal could not be attached again: ${(err as Error).message}`
       // 2.1.3-beta.34: a tab's own terminal on this computer whose holder did
       // not answer (a hello that never came, a stream that failed for another
@@ -1717,10 +1744,23 @@ export class HelperPty implements IPty {
       return
     }
     this.reconnecting = false
+    this.ownerWait = false
     if (this.exited || this.released) { conn.close(); return }
     this.useConnection(conn)
     if (this.ending) { void this.endHolder(null); return }
     await this.attach(conn, this.offset, 'again')
+  }
+
+  /**
+   * 2.1.3-beta.42: the owner's quick tries for this tab's link are over: it keeps waiting, typed input queued, and says it
+   * (`gaveup`: the title bar reads Disconnected with Reconnect, which restarts the tab on its session until its own
+   * Reconnect is built). Nothing ends and nothing starts: the owner attaches it when its machine answers (`back`).
+   */
+  private ownerSlowed(): void {
+    if (this.exited || this.released || this.ending) return
+    this.ownerWait = true
+    this.driver.log(`[session-helper] ${this.sid}: the link is not back after the quick tries; it keeps waiting, and attaches again when the machine answers`)
+    this.sayRetry('gaveup')
   }
 
   /** 2.1.3-beta.34: a tab's own terminal on this computer (not a partner

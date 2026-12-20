@@ -88,6 +88,9 @@ import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentence
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
+import { createReach, systemAddresses, systemReachClock, type Reach } from './reach'
+import { getActiveSessionId } from '../active-session'
+import { noteLinkGivenUp } from '../helper-health'
 import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate } from './helper-update'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
@@ -180,20 +183,84 @@ function passwordSignInOf(d: RemoteHelperDeps, ssh: Pick<SSHOptions, 'host' | 'p
 
 /** The user is at machine `m` (they opened a tab there): its ssh may ask them
  *  for a key passphrase or a password for a while (askpass.ts asking). */
-function askingOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'>): void {
+function askingOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'> & { did?: string }): void {
   try { d.runner.signIn?.asking?.({ host: m.host, port: m.port, user: m.user }) } catch { /* it asks nothing */ }
+  pressOn(m)
 }
 
 /** 2.1.3-beta.32 (lane L15 review, MAJOR): Retry after a helper update
  *  failed is the user's own press, as Check is (machines.ts check): a saved
  *  password the machine refused is tried again, and its ssh may ask them. */
-function retryPressOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'>): void {
+function retryPressOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'> & { did?: string }): void {
   try { d.runner.signIn?.retry({ host: m.host, port: m.port, user: m.user }) } catch { /* it asks nothing */ }
+  pressOn(m)
+}
+
+/** 2.1.3-beta.42 (lane REACH41, PR 2): the user is at the machine, so this is a press on the owner of the tries there (reach.ts
+ *  `press`): the quick tries afresh, now, and a machine that needed a Check tried again. Only these two doors call it, and both are
+ *  the user's own (a tab a restore brought back asks nothing): an automatic try never presses. */
+function pressOn(m: { did?: string }): void {
+  try { if (typeof m.did === 'string') reach?.press(m.did) } catch { /* the owner's own */ }
+}
+
+/**
+ * A Check (or the helper update a start runs) of the machine ended: the answer the owner kept for askers is let go of (the list
+ * asked for right after is a new look), and one that passed lets go of what the owner kept (reach.ts `stale`, `checked`).
+ */
+export function noteMachineChecked(did: string, passed = true): void {
+  try {
+    reach?.stale(did)
+    if (passed) reach?.checked(did)
+  } catch { /* the owner's own */ }
+}
+
+/** The PC is going to sleep: the tries in flight are aborted and the owner's timer stays (reach.ts `suspend`). */
+export function suspendMachineReach(): void {
+  try { reach?.suspend() } catch { /* the owner's own */ }
+}
+
+/** The PC woke: the quick tries afresh, once (reach.ts `resume`). */
+export function resumeMachineReach(): void {
+  try { reach?.resume() } catch { /* the owner's own */ }
+}
+
+/** The machine was removed from the list: every wait on it ends now (reach.ts `forget`). */
+export function forgetMachineReach(did: string): void {
+  try { reach?.forget(did) } catch { /* the owner's own */ }
 }
 
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   deps = d
   endsAsked.clear()
+  reach?.stop()
+  reach = d ? remoteReach(d) : null
+}
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 2): the ONE owner of trying a machine again for every tab of this app (reach.ts). A look
+ * is the helper's list mode over the plugged-in runner; the machine's list is told (machineSessions), once for each look
+ * that was not aborted. The tab in front settles first.
+ */
+let reach: Reach | null = null
+
+/** The owner of the tries the app's tabs wait on (none before the deps are plugged in: a tab then makes its own). */
+function remoteReach(d: RemoteHelperDeps): Reach {
+  return createReach({
+    clock: systemReachClock(),
+    look: async (did, signal) => {
+      const m = d.machines.get(did)
+      if (!m) return null
+      const listing = await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m, signal)
+      return { listing, ...(signal.aborted ? {} : { view: machineSessions(did, listing) }) }
+    },
+    addresses: systemAddresses,
+    front: () => getActiveSessionId(),
+    label: (did) => { try { return d.machines.get(did)?.host ?? did } catch { return did } },
+    givenUp: (did) => noteLinkGivenUp(did),
+    // A look that listed: the machine's record that only did not reach it reads reachable again.
+    reached: (did) => { try { d.machines.noteLookAnswered(did) } catch { /* an older store, or the record's own */ } },
+    log: d.log,
+  })
 }
 
 /** 2.1.3-beta.38 fix round (the remote cutover, ADR-046): why this run of the
@@ -246,6 +313,7 @@ function helperPtyOf(d: RemoteHelperDeps, o: Omit<ConstructorParameters<typeof R
   const m = o.machine
   return new RemoteHelperPty({
     ...o,
+    ...(reach ? { reach } : {}),
     onJobReading: (reading) => {
       try { d.machines.noteJobReading(m.did, reading) } catch (err) { d.log(`[remote-helper] ${m.host}: its record's job reading was not corrected (${(err as Error).message})`) }
     },
@@ -448,6 +516,8 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   // session under tmux ends that session first; the tab's next start is a new
   // session of the helper's, which never attaches, and waits for the End.
   if (restart) endUnderTmuxAtRestart(sessionId)
+  // 2.1.3-beta.42: a tab closed or restarted waits no more on the machine's owner of the tries.
+  reach?.leave(sessionId)
   forgetStart(sessionId)
   if (restart) return
   closedSignInTab(sessionId)
@@ -2367,6 +2437,12 @@ async function accountsLeftTextOf(m: RemoteMachineRecord, via: RemoteAccounts): 
 
 /** One machine's sessions, by list mode (2.1.3-beta.19 section 1.2). */
 async function sessionsOn(d: RemoteHelperDeps, m: RemoteMachineRecord): Promise<RemoteMachineSessions> {
+  // 2.1.3-beta.42 (lane REACH41, PR 2): the look in flight, or an answer less than 10 s old, or a new one: the machine's one owner's.
+  const look = await reach?.ask(m.did)
+  // An answer of the owner is the answer, a look cut as the PC slept too (not reached): the asker never makes an ssh of its own. Null: the
+  // machine is not known any more; none: no owner yet.
+  if (look) return (look.view as RemoteMachineSessions | undefined) ?? machineSessions(m.did, look.listing)
+  if (look === null) return machineSessions(m.did, { ok: false, why: 'that machine was removed' })
   return machineSessions(m.did, await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m))
 }
 
@@ -2397,6 +2473,8 @@ export async function endRemoteSession(did: string, sid: string): Promise<Remote
   if (!rec) return { ok: true, message: 'That session had ended already.' }
   const driver = RemoteDriver.forEnd({ appPtyId: rec.label, machine: m, installId: d.machines.installId(), runner: d.runner, log: d.log, ...(d.signals ? { signals: d.signals } : {}) })
   const r = await driver.endKept(rec)
+  // The list asked for after this End is a new look, not an answer from before it.
+  try { reach?.stale(did) } catch { /* the owner's own */ }
   d.log(`[remote-helper] ${sid}: ${r.ok ? 'ended' : `not ended (${r.why})`} on ${m.host} from the Machines page`)
   // 2.1.3-beta.32 (lane L15): an earlier helper copy kept for it may go now.
   if (r.ok) sweepEarlierSoon(d, m.did)
@@ -2412,6 +2490,7 @@ export async function endRemoteTab(sessionId: string, did?: string): Promise<Rem
   const open = transportOf(sessionId)?.open
   if (open) {
     const r = await open.end()
+    try { reach?.stale(open.machineDid) } catch { /* the owner's own */ }
     return r.ok ? { ok: true, message: 'Ended.' } : { ok: false, message: `The session was not ended: ${r.why}.` }
   }
   if (!did) return { ok: false, message: 'No machine keeps that session.' }
@@ -2431,7 +2510,10 @@ export async function remoteHelperLiveness(target: { host: string; port: number;
   let m: RemoteMachineRecord | undefined
   try { m = d.machines.findByTarget(target) } catch { m = undefined }
   if (!m) return unverified
-  const listed = await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m)
+  // 2.1.3-beta.42 (lane REACH41, PR 2): through the machine's one owner of the looks, as the Machines page's list is.
+  const look = await reach?.ask(m.did)
+  if (look === null) return unverified
+  const listed = look?.listing ?? await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m)
   if (!listed.ok) return unverified
   const held = new Set(listed.sessions.map((s) => s.session))
   return { outcome: 'verified', liveSessionIds: sessionIds.filter((id) => held.has(remoteSessionId(id))) }

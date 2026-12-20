@@ -37,6 +37,7 @@ import type { RemoteMachines, RemoteMachineRecord } from '../../../src/main/remo
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer, type FakeHost } from './fake-ssh'
+import { testReach } from './reach-fixtures'
 import { adoptRun } from '../../../src/main/sessions/session-directory'
 
 /** pty-manager.ts's door: the terminal remoteHelperPty returns is adopted at once as its session's run. */
@@ -280,7 +281,7 @@ describe('a container tab whose step is the start: the step\'s own end says what
     const outer = machineStepLaunchSpec(MACHINE, 'true', 'sh', {}, 80, 24).spec
     const pty = new RemoteHelperPty({
       appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec: outer, log: () => {}, container,
-      step: { spec: made.spec, machine: MACHINE }, reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      step: { spec: made.spec, machine: MACHINE }, reach: testReach({ runner: ssh, machine: MACHINE, installId: INSTALL, quickMs: [10, 10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     })
     let text = ''
     pty.onData((d) => { text += d })

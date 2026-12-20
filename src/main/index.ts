@@ -15,7 +15,7 @@ import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptP
 import { holdsCodexGatewayToken } from './sessions/launch-bindings'
 import { carryTranscriptReported } from './sessions/carry-doors'
 import { submitRetry, submitMarker, providerOfSession } from './session-input'
-import { isRemoteHelperTab } from './remote-helper'
+import { isRemoteHelperTab, resumeMachineReach, suspendMachineReach } from './remote-helper'
 import { atomicWriteFileSync } from './atomic-write'
 import { readsHookReply, startDecisionInbox, type DecisionInboxRecordItem, type RouteReading } from './canvas/decision-inbox'
 import { registerResumeHandlers } from './ipc/resume-handlers'
@@ -1543,6 +1543,13 @@ if (!gotTheLock) {
       powerMonitor.on('suspend', () => { try { noteSystemSleep() } catch { /* never stops the suspend */ } })
       powerMonitor.on('resume', () => { try { noteSystemSleep() } catch { /* never stops the resume */ } })
     } catch (err) { logWarn('[freeze] the freeze record did not start:', err) }
+    // 2.1.3-beta.42 (lane REACH41, PR 2): the one owner of trying a machine again follows the PC's sleep: a suspend aborts the
+    // tries in flight (its timer stays), a resume starts the quick tries afresh. Its own guard, after the freeze record's: a
+    // freeze record that does not start leaves these armed, and these never stop the PC's own suspend or resume.
+    try {
+      powerMonitor.on('suspend', () => { try { suspendMachineReach() } catch { /* never stops the suspend */ } })
+      powerMonitor.on('resume', () => { try { resumeMachineReach() } catch { /* never stops the resume */ } })
+    } catch (err) { logWarn('[remote-helper] the owner of the tries does not follow the PC\'s sleep:', err) }
     // Main-process event-loop jank monitor: feeds the "Jank m/c" main half on the
     // Conductor services pill (the service registry stamps stallsLastMin() onto
     // every service). Stopped in before-quit.
