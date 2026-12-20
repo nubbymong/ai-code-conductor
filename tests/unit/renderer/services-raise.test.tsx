@@ -527,7 +527,10 @@ describe('Slow now, from today\'s freezes (STAT40)', () => {
       requestWeekFocus()
       const c = await mountPanel(slowSnap({ week: WEEK, raise: [WEEK[0].cause] }))
       expect(viewOf(c)).toBe('advanced')
-      expect((scroll.mock.contexts[0] as Element).getAttribute('data-testid')).toBe('services-week')
+      // To This week: the raised row in it.
+      const target = scroll.mock.contexts[0] as Element
+      expect(target.closest('[data-testid="services-week"]')).not.toBeNull()
+      expect(target.hasAttribute('data-raised')).toBe(true)
     })
   })
 })
@@ -562,9 +565,52 @@ describe('Services opened from a raise', () => {
     expect(viewOf(c)).toBe('advanced')
     expect(c.querySelector('[data-testid="services-week"]')).not.toBeNull()
     expect(scroll).toHaveBeenCalled()
-    expect((scroll.mock.contexts[0] as Element).getAttribute('data-testid')).toBe('services-week')
+    // The raised row itself is the one scrolled to (#827), not only the section's head.
+    const target = scroll.mock.contexts[0] as Element
+    expect(target.hasAttribute('data-raised')).toBe(true)
+    expect(target.textContent).toContain(WEEK[0].cause)
+    expect(target.closest('[data-testid="services-week"]')).not.toBeNull()
     expect((window as any).electronAPI.config.save).not.toHaveBeenCalled()
     expect(useSettingsStore.getState().settings.servicesView).toBe('simple')
+  })
+
+  it('opened from the mark, the raised row is the one scrolled to and it carries the mark; a row that is not raised does not', async () => {
+    useSettingsStore.getState().hydrate(stored({ servicesView: 'simple' }))
+    const scroll = vi.fn()
+    ;(Element.prototype as any).scrollIntoView = scroll
+    requestWeekFocus()
+    // The raised cause is the second row: neither the section's head nor the first row is where it goes.
+    const c = await mountPanel(snap({ week: WEEK, raise: [WEEK[1].cause] }))
+    expect(scroll).toHaveBeenCalledTimes(1)
+    const target = scroll.mock.contexts[0] as Element
+    expect(target.hasAttribute('data-raised')).toBe(true)
+    expect(target.textContent).toContain(WEEK[1].cause)
+    expect(target.querySelector('[data-raised-mark]')).not.toBeNull()
+    const rows = [...c.querySelectorAll('[data-testid="services-week"] .svc-tr:not(.svc-th)')]
+    expect(rows.map((r) => r.hasAttribute('data-raised'))).toEqual([false, true])
+    expect(rows[0].querySelector('[data-raised-mark]')).toBeNull()
+  })
+
+  it('opened from the mark with no raised row in the week, it goes to the head of This week and nothing is marked', async () => {
+    useSettingsStore.getState().hydrate(stored({ servicesView: 'simple' }))
+    const scroll = vi.fn()
+    ;(Element.prototype as any).scrollIntoView = scroll
+    requestWeekFocus()
+    const c = await mountPanel(snap({ week: WEEK, raise: [] }))
+    expect((scroll.mock.contexts[0] as Element).getAttribute('data-testid')).toBe('services-week')
+    expect(c.querySelector('[data-raised], [data-raised-mark]')).toBeNull()
+  })
+
+  it('the row stays marked for as long as the cause is raised, seen or not, and the mark goes when the cause leaves the raise', async () => {
+    useSettingsStore.getState().hydrate(stored({ servicesView: 'advanced', servicesWeekSeen: [WEEK[0].cause] }))
+    const c = await mountPanel(snap({ week: WEEK, raise: [WEEK[0].cause], weekRead: true }))
+    expect(c.querySelectorAll('[data-testid="services-week"] [data-raised]')).toHaveLength(1)
+    await act(async () => { for (const cb of pushed) cb(snap({ week: WEEK, raise: [WEEK[0].cause], weekRead: true })) })
+    await settle()
+    expect(c.querySelectorAll('[data-testid="services-week"] [data-raised]')).toHaveLength(1)
+    await act(async () => { for (const cb of pushed) cb(snap({ week: WEEK, raise: [], weekRead: true })) })
+    await settle()
+    expect(c.querySelector('[data-raised], [data-raised-mark]')).toBeNull()
   })
 
   it('tells the title bar the causes of the rows it draws: open and in Advanced only, none in Simple, none once it is shut or gone', async () => {

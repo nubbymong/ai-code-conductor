@@ -125,6 +125,36 @@ describe('This week', () => {
     expect(sec.querySelector('[data-cell]')!.getAttribute('title')).toBe(WEEK[0].cause)
   })
 
+  // #827: the row of a cause that raised the title bar is marked, so the eye finds it when Services opens from the mark. It stays
+  // marked for as long as the cause is raised (the snapshot's raise, the one list), seen or not; it has no sentence and no colour of
+  // its own, and a name for whoever cannot tell the amber.
+  it('a raised cause\'s row carries a mark with a name, and only that row does; with none raised nothing is marked', () => {
+    const c = render({ ...base, week: WEEK, raise: ['Not tracked', 'Utility tokenomics CPU'] })
+    const sec = c.querySelector('[data-testid="services-week"]')!
+    const rows = [...sec.querySelectorAll('.svc-tr:not(.svc-th)')]
+    expect(rows.filter((r) => r.hasAttribute('data-raised')).map((r) => r.querySelector('[data-cell]')!.textContent)).toEqual(['Not tracked', 'Utility tokenomics CPU'])
+    const marks = [...sec.querySelectorAll('[data-raised-mark]')]
+    expect(marks).toHaveLength(2)
+    for (const m of marks) {
+      expect(m.closest('[data-raised]')).not.toBeNull()
+      expect(m.getAttribute('role')).toBe('img')
+      expect(m.getAttribute('aria-label')).toBe('Slow')
+      expect(m.textContent).toBe('')
+    }
+    // The amber figure the table already has stays on the length of the same rows.
+    expect([...sec.querySelectorAll('[data-hot]')].map((e) => e.textContent)).toEqual(['5.9s', '7h'])
+    expect(sentencesIn(sec)).toEqual([])
+    act(() => root?.unmount())
+    host?.remove()
+    const none = render({ ...base, week: WEEK })
+    expect(none.querySelector('[data-raised], [data-raised-mark]')).toBeNull()
+  })
+
+  it('a raise that names no row of the week marks no row', () => {
+    const c = render({ ...base, week: WEEK, raise: ['a cause that is not listed'] })
+    expect(c.querySelector('[data-raised], [data-raised-mark], [data-hot]')).toBeNull()
+  })
+
   it('no new colour: only the marks Freezes today has', () => {
     const c = render({ ...base, week: WEEK })
     const sec = c.querySelector('[data-testid="services-week"]')!
@@ -136,6 +166,10 @@ describe('This week', () => {
     // The hot mark the table already has is on the length of a cause that raised the bar, and only there.
     const hot = render({ ...base, week: WEEK, raise: ['Not tracked', 'Utility tokenomics CPU'] }).querySelectorAll('[data-testid="services-week"] [data-hot]')
     expect([...hot].map((e) => e.textContent)).toEqual(['5.9s', '7h'])
+    // A raised cause adds the row's mark and its dot, and nothing that is a tone.
+    const raisedAttrs = new Set<string>()
+    for (const el of host!.querySelector('[data-testid="services-week"]')!.querySelectorAll('*')) for (const a of el.getAttributeNames()) if (a.startsWith('data-')) raisedAttrs.add(a)
+    expect([...raisedAttrs].sort()).toEqual(['data-cell', 'data-hot', 'data-new', 'data-new-mark', 'data-raised', 'data-raised-mark', 'data-reason'])
   })
 })
 
