@@ -758,12 +758,13 @@ describe('a picture into a Claude Code tab, a Codex tab and two tabs at once, th
     const [a, b] = await Promise.all([fire(one, 'snap', PIC_D, sentenceOne), fire(two, 'snap', PIC_E, sentenceTwo)])
     await expectTook(one, 'together', a, PIC_D, sentenceOne, from, [PIC_E], 'paste-one-1')
     await expectTook(two, 'together', b, PIC_E, sentenceTwo, from, [PIC_D], 'paste-two-1')
-    // The other way round on the next pair, so neither tab is only ever first.
+    // The other way round on the next pair, so neither tab is only ever first. Both tabs say the same sentence now, so a
+    // request is the tab's by the run its conversation named in the pair before (the stand-in reads the newest run named).
     await Promise.all([atPrompt(one), atPrompt(two)])
     const next = events.length
     const [c, d] = await Promise.all([fire(two, 'press', PIC_F, PASTE_SENTENCE), fire(one, 'press', PIC_G, PASTE_SENTENCE)])
-    await expectTook(two, 'together-again', c, PIC_F, PASTE_SENTENCE, next, [PIC_G])
-    await expectTook(one, 'together-again', d, PIC_G, PASTE_SENTENCE, next, [PIC_F])
+    await expectTook(two, 'together-again', c, PIC_F, PASTE_SENTENCE, next, [PIC_G], 'paste-two-1')
+    await expectTook(one, 'together-again', d, PIC_G, PASTE_SENTENCE, next, [PIC_F], 'paste-one-1')
   }, 600_000)
 
   it('7. a Codex 0.157.1 tab there: Alt+V, then Snap, each shown in its composer and carried to the model, pixel for pixel on /v1/responses', async () => {
