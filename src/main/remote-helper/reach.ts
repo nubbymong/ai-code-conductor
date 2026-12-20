@@ -395,7 +395,7 @@ export function createReach(deps: ReachDeps): Reach {
       e.quickSaid = e.step >= sched.quickMs.length
       e.minuteSaid = e.step >= sched.quickMs.length + sched.minuteTries
       e.slowSaid = e.minuteSaid
-      e.givenUpSaid = e.quickSaid
+      e.givenUpSaid = false
       e.loggedHow = null
       if (e.nextAt === null) e.nextAt = t
     }
@@ -404,6 +404,15 @@ export function createReach(deps: ReachDeps): Reach {
       e.loggedHow = how
       log(`[remote-helper] ${deps.label(e.did)}: not reached${REACH_WORDS[how] ? ` (${REACH_WORDS[how]})` : ''}; ${e.waiters.size} waiting`)
     }
+    // An outage that carries on from an earlier one (a link that came and went) is past its quick part from its first miss: the tabs
+    // that wait are told, as one that drops into an outage that is on is (wait). The log has said it for this machine already.
+    if (e.quickSaid) sayQuickEnded(e)
+  }
+
+  /** A link to the machine is up: when the last one had held for a minute, the next drop starts the quick part afresh. */
+  function noteLinkUp(e: Entry, t: number): void {
+    if (e.mode !== 'out' && (e.lastUpAt === null || t - e.lastUpAt >= REACH_LINK_HELD_MS)) e.upStep = 0
+    e.lastUpAt = t
   }
 
   function recover(e: Entry): void {
@@ -765,7 +774,7 @@ export function createReach(deps: ReachDeps): Reach {
       return wt.settled && e.gen === gen && !stopped ? 'left' : 'stop'
     }
     e.helperRun = 0
-    e.lastUpAt = now()
+    noteLinkUp(e, now())
     resolveWait(e, wt, c)
     if (e.mode === 'out' && e.waiters.size === 0) recover(e)
     return 'ok'
@@ -882,7 +891,7 @@ export function createReach(deps: ReachDeps): Reach {
   function linked(did: string): void {
     const e = entries.get(did)
     if (!e) return
-    e.lastUpAt = now()
+    noteLinkUp(e, now())
     if (e.mode === 'out' && e.waiters.size > 0 && !e.settling && !e.firstTry) { requestExtra(e); rearm() }
   }
 
@@ -894,7 +903,7 @@ export function createReach(deps: ReachDeps): Reach {
       e.how = null
       e.loggedHow = null
       e.helperRun = 0
-      e.lastUpAt = now()
+      noteLinkUp(e, now())
       log(`[remote-helper] ${deps.label(did)}: a Check passed; its tries are let go of`)
       rearm()
       return
