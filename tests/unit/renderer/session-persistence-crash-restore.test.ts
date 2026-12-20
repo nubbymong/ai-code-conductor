@@ -21,7 +21,7 @@
 // before this start is said on screen once its tab is back (the restore
 // notice's stopped state, with the crash's title); a restore in two steps
 // keeps the saved order.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { SessionState, SavedSession } from '../../../src/shared/types'
 import { IDENTITY_COLOR_KEYS } from '../../../src/shared/identity-colors'
 
@@ -220,5 +220,81 @@ describe('a restore in two steps keeps the saved order (2.1.3-beta.38 fix round 
     await restoreSavedSessions(state([tab(A)]), { current: true }, deps)
     await restoreSavedSessions(state([tab(B)]), { current: true }, deps)
     expect(useSessionStore.getState().sessions.map((s) => s.id)).toEqual([B, A])
+  })
+})
+
+// 2.1.3-beta.42 (lane WAIT42, PR 1): Don't open drops the saved set, and an
+// SSH tab of it that its machine keeps (the session helper's mark, on an SSH
+// Persistent Connection) is not closed here: its session runs on there. Until
+// now nothing in the app pointed at it, because only Leave running makes a
+// left-running entry. A declined tab of that kind that is not open now gets
+// the entry Leave running makes, so the section for left-running sessions
+// offers it and the next start still has it.
+describe('Don\'t open keeps a remote session its machine holds in sight (2.1.3-beta.42)', () => {
+  const R = 'abcdef0123456789abcdef60'
+  const DID = '0123456789abcdef0123456789abcdef'
+  const NOW = 1_800_000_000_000
+  const ssh = (over: Partial<NonNullable<SavedSession['sshConfig']>> = {}): SavedSession['sshConfig'] =>
+    ({ host: 'box.example', port: 22, username: 'ops', remotePath: '~/work', hasPassword: false, ...over }) as SavedSession['sshConfig']
+  /** An SSH tab of the saved set as the session helper's mark leaves it (remoteVia and its machine's device id). */
+  const kept = (id: string, o: Partial<SavedSession> = {}): SavedSession =>
+    tab(id, { sessionType: 'ssh', configId: 'cfg-kept', label: 'Build box', sshConfig: ssh(), remoteVia: 'helper', remoteDid: DID, ...o })
+  const openNow = (id: string): void => {
+    useSessionStore.setState({ sessions: [{ id, label: 'Open', workingDirectory: 'C:/work', color: '#89B4FA', sessionType: 'ssh', provider: 'claude', status: 'idle', createdAt: 1 } as never], activeSessionId: id })
+  }
+  let clock: ReturnType<typeof vi.spyOn> | null = null
+  beforeEach(() => { clock = vi.spyOn(Date, 'now').mockReturnValue(NOW) })
+  afterEach(() => { clock?.mockRestore(); clock = null })
+
+  it('a helper-kept remote tab left out leaves one registry entry (session id, config, machine, helper, label), and the saved file holds it', async () => {
+    closeDeclinedTabs(state([kept(R)]))
+    expect(useDetachedRemotesStore.getState().entries).toEqual([{
+      sessionId: R, configId: 'cfg-kept', host: 'box.example', username: 'ops', remotePath: '~/work', port: 22, runtime: { type: 'host' },
+      mux: 'helper', did: DID, label: 'Build box', detachedAt: NOW,
+    }])
+    // The save that follows (nothing open: the registry alone) writes it.
+    setUnansweredRestore(null)
+    expect(await persistAfterDontOpen()).toBe('saved')
+    expect(clear).not.toHaveBeenCalled()
+    expect(save.mock.calls[0][0].sessions).toEqual([])
+    expect(save.mock.calls[0][0].detachedRemotes?.map((e) => [e.sessionId, e.mux, e.did])).toEqual([[R, 'helper', DID]])
+  })
+
+  it('a local tab gets none, and is closed in main as before', () => {
+    closeDeclinedTabs(state([tab(A)]))
+    expect(useDetachedRemotesStore.getState().entries).toEqual([])
+    expect(killed).toEqual([A])
+  })
+
+  it('an SSH tab with no helper mark gets none (the registry would record it as a tmux session the app knows of none of), and is not closed', () => {
+    closeDeclinedTabs(state([kept(R, { remoteVia: undefined, remoteDid: undefined })]))
+    expect(useDetachedRemotesStore.getState().entries).toEqual([])
+    expect(killed).toEqual([])
+  })
+
+  it('a marked tab whose Connection was set to SSH since gets none (its session ended with the app)', () => {
+    closeDeclinedTabs(state([kept(R, { sshConfig: ssh({ detachable: false }) })]))
+    expect(useDetachedRemotesStore.getState().entries).toEqual([])
+  })
+
+  it('a Terminal only tab gets none (it is never kept)', () => {
+    closeDeclinedTabs(state([kept(R, { shellOnly: true })]))
+    expect(useDetachedRemotesStore.getState().entries).toEqual([])
+  })
+
+  it('a tab open now gets none and is not closed', () => {
+    openNow(R)
+    closeDeclinedTabs(state([kept(R)]))
+    expect(useDetachedRemotesStore.getState().entries).toEqual([])
+    expect(killed).toEqual([])
+  })
+
+  it('an offer with no sessions changes nothing (an entry already in the registry stays as it is)', async () => {
+    const held = { sessionId: 'held-1', host: 'old.example', username: 'ops', remotePath: '~', mux: 'tmux' as const, label: 'Old', detachedAt: 5 }
+    useDetachedRemotesStore.getState().add(held)
+    closeDeclinedTabs(state([]))
+    closeDeclinedTabs(null)
+    expect(useDetachedRemotesStore.getState().entries).toEqual([held])
+    expect(killed).toEqual([])
   })
 })
