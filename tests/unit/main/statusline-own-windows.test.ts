@@ -118,6 +118,20 @@ describe('D24: a local status draws its own windows over an older read of the sa
     expect(drawn()).toEqual(['session:=61', 'weekly_all:=5'])
   })
 
+  // The session's own two windows stand first, the 5-hour before the weekly, then the read's others in their order:
+  // a live window the read has no window for is not put ahead of the one it has.
+  it('a read with no weekly window that the live two contradict: the 5-hour is drawn before the weekly, and the limit by model is gone', () => {
+    const read = [bucket('session:', '5h', 'session', 10, RESET_5H_SAME), bucket('weekly_scoped:Fable', 'Fable', 'weekly', 30, RESET_WK)]
+    deliverStatus({ sessionId: 's-order', usageBuckets: read, rateLimitCurrent: 61, rateLimitCurrentResets: '2026-12-02T18:00:00.000Z', rateLimitWeekly: 5, rateLimitWeeklyResets: RESET_WK } as StatuslineData, () => win as never)
+    expect(drawn()).toEqual(['session:=61', 'weekly_all:=5'])
+  })
+
+  it('a live weekly figure the read has no window for, beside a read that stands: the 5-hour, the weekly, then the read\'s others', () => {
+    const read = [bucket('session:', '5h', 'session', 10, RESET_5H_SAME), bucket('weekly_scoped:Fable', 'Fable', 'weekly', 30, RESET_WK)]
+    deliverStatus({ sessionId: 's-order-2', usageBuckets: read, rateLimitCurrent: 61, rateLimitCurrentResets: RESET_5H_SAME, rateLimitWeekly: 5, rateLimitWeeklyResets: RESET_WK } as StatuslineData, () => win as never)
+    expect(drawn()).toEqual(['session:=61', 'weekly_all:=5', 'weekly_scoped:Fable=30'])
+  })
+
   it('no live windows: the read is drawn as it came (the same list)', () => {
     const read = READ()
     deliverStatus({ sessionId: 's1', usageBuckets: read } as StatuslineData, () => win as never)
