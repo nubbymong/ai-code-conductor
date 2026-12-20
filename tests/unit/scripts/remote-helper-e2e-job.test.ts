@@ -1132,7 +1132,10 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(macRun).toContain("if [ \"$LEG\" = macos-arm64 ]; then row 'password check' vitest-password.json; else echo '- password check: not on this entry (the macos-arm64 entry only)'; fi")
     expect(macRun).not.toMatch(/the password check \(/)
     expect(macRun).not.toContain('not built for macOS')
-    for (const c of ['the review check', 'the paste check', 'the sudo and container check', 'the logind check', 'the no-CLI check']) expect(macRun, c).toMatch(new RegExp(`${c} \\([^)]+\\)`))
+    for (const c of ['the review check', 'the sudo and container check', 'the logind check', 'the no-CLI check']) expect(macRun, c).toMatch(new RegExp(`${c} \\([^)]+\\)`))
+    // Lane MACP41 stage 3: the paste check runs on the macos-arm64 entry (its row), and the Intel entry names why it does not (no real assistant is installed there).
+    expect(macRun).toContain("if [ \"$LEG\" = macos-arm64 ]; then row 'paste check (real Claude Code and Codex; Alt+V, Snap, a cut link, two tabs at once, an account with no desktop)' vitest-paste.json; else echo '- paste check: not on this entry (the macos-arm64 entry only: this Intel entry installs no real assistant")
+    expect(macRun).not.toMatch(/the paste check \(its stand-in is Linux only\)/)
   })
 
   it('has a job timeout, which no step raises', () => {
@@ -1369,7 +1372,9 @@ describe('ci.yml: the Remote helper e2e macOS job, its first part (plan section 
   it('runs no check a Mac host is not given here (each named in the job\'s comment)', () => {
     const all = JSON.stringify(mac.steps)
     // The password check is given to the macos-arm64 entry from plan 2.1.3-beta.30, step L7.9 (its pins below).
-    for (const f of ['remote-review', 'remote-paste', 'remote-sudo', 'remote-logind', 'remote-no-cli']) expect(all, f).not.toContain(`tests/live/${f}.live.ts`)
+    for (const f of ['remote-review', 'remote-sudo', 'remote-logind', 'remote-no-cli']) expect(all, f).not.toContain(`tests/live/${f}.live.ts`)
+    // Lane MACP41 stage 3: the paste check is given to the macos-arm64 entry (the one with real assistants); its pins are below.
+    expect(all).toContain('tests/live/remote-paste.live.ts')
     expect(read('.github/workflows/ci.yml')).not.toContain('askpass is not built for macOS')
   })
 
@@ -1615,8 +1620,13 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     // 2.1.3-beta.39 (lane LEG39, PR 4): the opens-a-shell real-shell rows and their verdict follow the machine step's.
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 9].name)).toBe("Run the opens-a-shell real-shell rows on this runner's sh family (lane LEG39, PR 4)")
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 10].name)).toBe('Fail the opens-a-shell real-shell rows when no test ran, or one did not pass')
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 11].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 12].uses)).toMatch(/^actions\/setup-python@/)
+    // Lane MACP41 stage 3: the second account with no desktop, the paste check and its verdict, and the account's removal follow (pinned below).
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 11].name)).toBe('Make a second account nobody signs in to at the desktop (macos-arm64 entry)')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 12].name)).toMatch(/^Run the clipboard paste check on the machine/)
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 13].name)).toBe('Fail the paste check when no test ran, or one did not pass')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 14].name)).toBe('Take the second account away again (macos-arm64 entry, always)')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 15].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 16].uses)).toMatch(/^actions\/setup-python@/)
     expect(macAt('List the checks the leg ran in its summary')).toBe(macAt('Fail the password check when no test ran') + 1)
     expect(macAt('Upload the two programs')).toBe(macAt('Fail the password check when no test ran') + 2)
     // The CLI it runs is the one that entry installed, before it, on the same entry.
@@ -1631,6 +1641,52 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(live).not.toContain("if (!read) return 'no-screen'")
     expect(live).not.toMatch(/a macOS or Windows machine/)
     expect(String(read('.github/workflows/ci.yml'))).not.toContain('      # a macOS or Windows machine.\n')
+  })
+
+  it('runs the picture paste check (lane MACP41, stage 3) on the macos-arm64 entry only: the real Claude Code and Codex the entry installed, a second account with no desktop, its own report that must show a pass, and the account taken away again whatever happened', () => {
+    const second = macStep('Make a second account nobody signs in to at the desktop')
+    expect(second.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(second.env).toEqual({ PORT: '${{ steps.sshd.outputs.port }}' })
+    const made = String(second.run)
+    // A local account with a home folder, its own shell, and the job's key; sshd's own group when the Mac has one.
+    for (const l of ['UniqueID', 'PrimaryGroupID 20', 'UserShell /bin/zsh']) expect(made, l).toContain(l)
+    expect(made).toContain('createhomedir')
+    expect(made).toContain('com.apple.access_ssh')
+    // Whether the account answers over ssh is read before the check starts.
+    expect(made).toContain("[ \"$said\" = SECOND_UP ]")
+    const run = macStep('Run the clipboard paste check on the machine')
+    expect(run.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(evalIf(run.if, { matrix: macLegs()[0] })).toBe(true)
+    expect(evalIf(run.if, { matrix: OTHER })).toBe(false)
+    expect(run.env).toEqual({
+      REMOTE_HELPER_HOSTS: '${{ runner.temp }}/remote-helper-e2e/hosts.json',
+      REMOTE_HELPER_BIN: 'helper/target/${{ matrix.helper_dir }}/aicc-helper',
+      REMOTE_HELPER_MANIFEST: 'helper/target/helper-manifest/manifest.json',
+      REMOTE_PASTE_CLAUDE: '${{ steps.claudebin.outputs.bin }}',
+      REMOTE_PASTE_CODEX: '${{ runner.temp }}/rh-codex/bin/codex',
+      REMOTE_PASTE_NO_DESKTOP: 'aiccnodesk',
+      REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e',
+    })
+    expect(String(run.run).trim()).toBe('npx vitest run --config vitest.live.config.ts tests/live/remote-paste.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-paste.json"')
+    const verdict = mac.steps[macAt('Run the clipboard paste check on the machine') + 1]
+    expect(verdict.name).toBe('Fail the paste check when no test ran, or one did not pass')
+    expect(verdict.if).toBe(ARM64_UNLESS_CANCELLED)
+    expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-paste.json' })
+    expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
+    // The order: the account, the check, its verdict, the account's removal (which runs whatever happened).
+    expect(macAt('Run the clipboard paste check on the machine')).toBe(macAt('Make a second account nobody signs in to at the desktop') + 1)
+    const gone = mac.steps[macAt('Run the clipboard paste check on the machine') + 2]
+    expect(gone.name).toBe('Take the second account away again (macos-arm64 entry, always)')
+    expect(gone.if).toBe(ARM64_ALWAYS)
+    expect(String(gone.run)).toContain('sudo dscl . -delete /Users/aiccnodesk')
+    // The entry that installed real assistants (the one the restart check names the Claude Code of), after the installs.
+    expect(macAt('Run the clipboard paste check on the machine')).toBeGreaterThan(macAt('Locate the installed Claude Code'))
+    // The Intel entry's summary line names why no assistant is driven there; the arm64 entry's row reads the report.
+    expect(String(mac.steps.find((x) => x.name === 'List the checks the leg ran in its summary')?.run)).toContain("row 'paste check (real Claude Code and Codex; Alt+V, Snap, a cut link, two tabs at once, an account with no desktop)' vitest-paste.json")
+    // The one live file carries the claim for every system: it names no system's own paste tool, process table or socket.
+    const live = read('tests/live/remote-paste.live.ts')
+    expect(live).toContain('REMOTE_PASTE_NO_DESKTOP')
+    expect(live).not.toMatch(/\/proc\/|bin\/xclip|clipStandIn|\.wayland\b|wl-paste|osascript|pbpaste/)
   })
 
   it('runs the device check as the Linux job runs it, with the entry\'s helper and fake CLI and the account\'s rc files expected, then its own verdict', () => {
@@ -2204,7 +2260,7 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // The live file is the legs' own (step L7.3), run again on windows-arm64
     // under x64 Node (step L7.8); from lane L7 part 2b's fix round the restart
     // check (E9, F11, and F10 in its own run) and the password check (E10).
-    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file', 'Run the restart check on the Windows host (E9, fact F11)', 'Run the password sign-in check on the Windows host (E10)', "Run the Windows host live file's x64 Node round (step L7.8)", "Run fact F10's one start as the apostrophe-profile account with Git for Windows there (lane L7 part 2f's fix round)", 'Run the restart check with Git for Windows hidden (fact F10)', "Run fact F10's restart check again as the apostrophe-profile account, Git for Windows still hidden (lane L7 part 2f)"])
+    expect(win.steps.filter((s) => /\bvitest(?![-\w.])/.test(String(s.run ?? ''))).map((s) => String(s.name))).toEqual(['Run the Windows host live file', 'Run the restart check on the Windows host (E9, fact F11)', 'Run the clipboard paste check on the Windows host (real Claude Code 2.1.332 and real Codex 0.157.1)', 'Run the password sign-in check on the Windows host (E10)', "Run the Windows host live file's x64 Node round (step L7.8)", "Run fact F10's one start as the apostrophe-profile account with Git for Windows there (lane L7 part 2f's fix round)", 'Run the restart check with Git for Windows hidden (fact F10)', "Run fact F10's restart check again as the apostrophe-profile account, Git for Windows still hidden (lane L7 part 2f)"])
   })
 
   it('runs the legs\' own live file (step L7.3) under PowerShell 7 on the system ssh, whatever an earlier step did, and fails when no test ran or one did not pass', () => {
@@ -2406,9 +2462,25 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(round).toContain('asStep: true')
   })
 
+  it('runs the picture paste check (lane MACP41, stage 3) on both Windows legs after the restart check: the real Claude Code and Codex the job installed, its own report that must show a pass, never skipped', () => {
+    const run = winStep('Run the clipboard paste check on the Windows host')
+    expect([run.if, run.shell]).toEqual(['${{ !cancelled() }}', 'pwsh'])
+    expect(run.env).toEqual({ REMOTE_HELPER_HOSTS: `${WIN_OUT}/windows-hosts.json`, REMOTE_HELPER_OUT: WIN_OUT, REMOTE_HELPER_BIN: 'helper/target/debug/aicc-helper.exe', REMOTE_PASTE_CLAUDE: '${{ steps.claudebin.outputs.bin }}', REMOTE_PASTE_CODEX: 'C:\\aicc-e2e\\codex\\codex.cmd' })
+    expect(String(run.run).trim()).toBe('npx vitest run --config vitest.live.config.ts tests/live/remote-paste.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-paste.json"')
+    const verdict = winStep('Fail the paste check')
+    expect([verdict.if, verdict.env]).toEqual(['${{ !cancelled() }}', { REPORT: `${WIN_OUT}/vitest-paste.json` }])
+    expect(win.steps.indexOf(verdict)).toBe(win.steps.indexOf(run) + 1)
+    expect(win.steps.indexOf(run)).toBe(win.steps.indexOf(winStep('Fail the restart check')) + 1)
+    // A leg's summary reads its report.
+    expect(String(winStep('List the set-up readings in the leg\'s summary').run)).toContain("@('vitest-paste.json', 'the paste check (real Claude Code and Codex: Alt+V, Snap, a cut link, two tabs at once)')")
+    // The file asks for the Windows route's own things, by the leg: its bundle, its accounts, the model stand-in's forwarder.
+    const live = read('tests/live/remote-paste.live.ts')
+    for (const w of ['makeWindowsBundle(LEG.row.id, LEG.row, need(\'REMOTE_HELPER_BIN\'))', "...(WINDOWS ? { remoteOs: 'windows' } : {})", 'forwardTo(port)', "'Use non-admin sandbox'"]) expect(live, w).toContain(w)
+  })
+
   it('runs the restart check (E9, fact F11) on both legs after the live file, then on windows-x64 the passphrase key and the password check (E10), each check followed by its own verdict (plan steps L7.5 and L7.9)', () => {
     const x64 = "${{ !cancelled() && matrix.leg == 'windows-x64' }}"
-    const order = ['Fail the Windows host live file', 'Run the restart check on the Windows host', 'Fail the restart check', 'Make a key with a passphrase', 'Run the password sign-in check on the Windows host', 'Fail the password check']
+    const order = ['Fail the Windows host live file', 'Run the restart check on the Windows host', 'Fail the restart check', 'Run the clipboard paste check on the Windows host', 'Fail the paste check', 'Make a key with a passphrase', 'Run the password sign-in check on the Windows host', 'Fail the password check']
     const at = order.map((n) => win.steps.indexOf(winStep(n)))
     expect(at).toEqual(at.map((_, i) => at[0] + i))
     const restart = winStep('Run the restart check on the Windows host')
@@ -2802,8 +2874,9 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
   it('runs on the macOS job\'s macos-arm64 entry only, after the restart check and before the summary, in its order: the password sshd, the app with a keychain of the run\'s, then the password check', () => {
     const ids = mac.steps.map(stepId)
     // Lane L7 part 2f's fix round: after the session folder's real-shell rows, the journals script's, (lane LEG39) the tmux re-attach step's, (lane CPC39) the machine step's and (LEG39, PR 4) the opens-a-shell rows', which follow the restart check (pinned below).
-    const start = ids.indexOf('Fail the opens-a-shell real-shell rows when no test ran, or one did not pass') + 1
-    expect(start - 11).toBe(ids.indexOf('Fail the restart check when no test ran, or one did not pass'))
+    // Lane MACP41 stage 3: the paste check's four steps (the second account, the check, its verdict, the account's removal) follow the opens-a-shell rows, before the password sshd.
+    const start = ids.indexOf('Take the second account away again (macos-arm64 entry, always)') + 1
+    expect(start - 15).toBe(ids.indexOf('Fail the restart check when no test ran, or one did not pass'))
     expect(ids.slice(start, start + MAC_APP_STEPS.length)).toEqual(MAC_APP_STEPS)
     expect(ids[start + MAC_APP_STEPS.length]).toBe('List the checks the leg ran in its summary')
     for (const s of mac.steps.slice(start, start + MAC_APP_STEPS.length)) {
