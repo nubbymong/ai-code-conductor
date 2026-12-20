@@ -49,7 +49,9 @@ restarting"); PR 5 takes those two sentences out. (4) Where the plan said the pa
 are a state (a step of the SSH flow, the message of an Insights run): they are the part's `word` and change as the state
 changes. (5) The eight that stay (one value's pending sweep, a checking dot) are named in the net's list, each by its mark.
 (6) The Insights report that is read is a column in the middle of the page, not a skeleton of its cards. (7) The census's
-browser-pane red cases run on the real `SettingsPage.tsx`, not on a fixture. (8) `.lg-rskel` stays as a margin class (`margin: 16px 20px`) on the Logs page's and pane's column, where it draws nothing else; a place pads its own wrapper (`.lg-edge--wait`), never the part. (9) The plan's
+browser-pane red cases run on the real `SettingsPage.tsx`, not on a fixture, and its rule that no selector of the part is written
+outside the part's block of `styles.css` is read over every renderer stylesheet (the four that sit beside a page or an overlay count
+whole, as they have no block of the part). (8) `.lg-rskel` stays as a margin class (`margin: 16px 20px`) on the Logs page's and pane's column, where it draws nothing else; a place pads its own wrapper (`.lg-edge--wait`), never the part. (9) The plan's
 "nothing for 300 ms, except a press" is wider in the code: 29 mounts are drawn at once, and the registry says which kind each is:
 20 are the answer to a press the user just made, 6 are a status word standing where a state word stands (a pill, a row's
 line, the strip of the browser pane), 3 are a step that opens on its check (Find Claude, Codex setup, the Setup CLI check).

@@ -56,18 +56,33 @@ const WAITING_FILE = 'src/renderer/components/ui/Waiting.tsx'
 const WAIT_LIST_FILE = 'src/renderer/lib/windowMotion.ts'
 const WAIT_BLOCK_START = '/* The one waiting part (#823;'
 const WAIT_BLOCK_END = '  .wt-fill { transition: none; }\n}'
+const STYLES_FILE = 'src/renderer/styles.css'
 /** Selectors of the part (.wt-...) written in a stylesheet outside the part's one block. A place passes the part a className or
- *  styles its own wrapper; it never styles the part's inside (a second way of styling the same thing). */
-function waitSelectorsOutsideBlock(css: string): string[] {
+ *  styles its own wrapper; it never styles the part's inside (a second way of styling the same thing). In the stylesheet that holds
+ *  the block (`whole` false) that is everything but the block; in any other stylesheet (`whole` true) the whole file is outside it. */
+function waitSelectorsOutsideBlock(css: string, whole = false): string[] {
   const text = css.replace(/\r\n/g, '\n')
-  const a = text.indexOf(WAIT_BLOCK_START)
-  const end = text.indexOf(WAIT_BLOCK_END, a)
-  if (a < 0 || end < 0) return ['the part\'s block is not in the stylesheet']
-  const outside = (text.slice(0, a) + text.slice(end + WAIT_BLOCK_END.length)).replace(/\/\*[\s\S]*?\*\//g, '')
+  let outside = text
+  if (!whole) {
+    const a = text.indexOf(WAIT_BLOCK_START)
+    const end = text.indexOf(WAIT_BLOCK_END, a)
+    if (a < 0 || end < 0) return ['the part\'s block is not in the stylesheet']
+    outside = text.slice(0, a) + text.slice(end + WAIT_BLOCK_END.length)
+  }
+  outside = outside.replace(/\/\*[\s\S]*?\*\//g, '')
   const found: string[] = []
   for (const m of outside.matchAll(/([^{}]*)\{/g)) {
     const selector = m[1].trim()
     if (/(?<![\w-])\.wt(?:-[\w-]*)?(?![\w-])/.test(selector) && !selector.startsWith('@')) found.push(selector)
+  }
+  return found
+}
+/** The same, over every stylesheet of the renderer (styles.css and the four that sit beside a page or an overlay), by file. */
+function waitSelectorsOutsideBlockIn(sources: SourceFiles): string[] {
+  const found: string[] = []
+  for (const [file, css] of sources) {
+    if (!file.endsWith('.css')) continue
+    for (const selector of waitSelectorsOutsideBlock(css, file !== STYLES_FILE)) found.push(`${file}: ${selector}`)
   }
   return found
 }
@@ -429,6 +444,23 @@ describe('the motion census (#555, L1.4)', () => {
   it('the part\'s selectors are in its one block of the stylesheet and nowhere else in it: a place styles its own wrapper, never the part', () => {
     expect(styles.replace(/\r\n/g, '\n'), 'the part\'s block starts with its comment').toContain(WAIT_BLOCK_START)
     expect(waitSelectorsOutsideBlock(styles)).toEqual([])
+  })
+
+  it('and in none of the other stylesheets of the renderer, which have no block of the part at all', () => {
+    expect([...files.keys()].filter((f) => f.endsWith('.css') && f !== STYLES_FILE).length, 'the stylesheets that sit beside a page or an overlay are read').toBeGreaterThan(0)
+    expect(waitSelectorsOutsideBlockIn(files)).toEqual([])
+  })
+
+  it('red: a rule of the part\'s in any other stylesheet is found, whole file outside the block; a comment is no rule', () => {
+    for (const sheet of ['src/renderer/components/memory/memory-page.css', 'src/renderer/components/orchestration-preview/orchestration-preview.css', 'src/renderer/onboarding/onboarding.css', 'src/renderer/snap-overlay/snap-overlay.css']) {
+      expect(files.has(sheet), sheet).toBe(true)
+      const was = files.get(sheet) ?? ''
+      expect(waitSelectorsOutsideBlockIn(withFile(sheet, `${was}\n.card .wt-w { padding: 4px; }\n`)), sheet).toEqual([`${sheet}: .card .wt-w`])
+      expect(waitSelectorsOutsideBlockIn(withFile(sheet, `${was}\n@media (max-width: 600px) { .wt--col { display: none; } }\n`)), sheet).toEqual([`${sheet}: .wt--col`])
+      expect(waitSelectorsOutsideBlockIn(withFile(sheet, `${was}\n/* the .wt-w word */\n`)), sheet).toEqual([])
+    }
+    // The stylesheet that holds the block keeps its block: the same rule inside it is the part, outside it is a finding.
+    expect(waitSelectorsOutsideBlockIn(withFile(STYLES_FILE, `${styles}\n.card .wt-w { padding: 4px; }\n`))).toEqual([`${STYLES_FILE}: .card .wt-w`])
   })
 
   it('red: a rule of a place that restyles the part\'s own word or text from outside the block', () => {
