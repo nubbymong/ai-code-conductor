@@ -56,8 +56,11 @@ export function useStatuslineSubscription(sessionId: string) {
       // Dynamic usage buckets (limits[] discovery). Copy even when empty so a
       // bucket that disappeared upstream clears from the strip.
       if (data.usageBuckets) updates.usageBuckets = data.usageBuckets
-      // The time this status came (PARI42 PR 2), for each window that has no
-      // time of its own: the strip and the footer say how old a limit is. Only
+      // The time of the reading (PARI42 PR 2), for each window that has no
+      // time of its own: the strip and the footer say how old a limit is. It is
+      // the time the status says its reading was made (rateLimitsAt: a resumed
+      // conversation's last reading can be a day old), else the time the status
+      // came, by the field and not by the provider. Only
       // a status that carries the session's own windows, or windows with no
       // time, is a reading of something (an account's fields alone are not,
       // and buckets main gave a time or a mark carry their own). Windows main
@@ -67,7 +70,10 @@ export function useStatuslineSubscription(sessionId: string) {
       const untimedBuckets = Array.isArray(data.usageBuckets) && data.usageBuckets.some((b: { readingAt?: unknown; timeUnknown?: unknown }) => !!b && typeof b === 'object' && !timed(b))
       if (ownWindows || untimedBuckets) {
         if (data.windowsTimeUnknown === true) { updates.usageReadAt = undefined; updates.usageTimeUnknown = true }
-        else { updates.usageReadAt = Date.now(); updates.usageTimeUnknown = undefined }
+        else {
+          updates.usageReadAt = typeof data.rateLimitsAt === 'number' && Number.isFinite(data.rateLimitsAt) ? data.rateLimitsAt : Date.now()
+          updates.usageTimeUnknown = undefined
+        }
       }
       // Usage track MP5: that nothing will report the allowance (D3), for the
       // multi-account footer and the strip. The mark is sent once, and a
