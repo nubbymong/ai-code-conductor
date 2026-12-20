@@ -2116,9 +2116,10 @@ export interface RemoteSessionOptions {
   /** 2.1.3-beta.39 (lane CPC39): this session IS a container tab's step (its holder's exit with no status ends it with NO_EXIT_CODE, never 0). Set by RemoteHelperPty for the session it nests; no caller sets it. */
   asStep?: true
   /**
-   * 2.1.3-beta.42 (lane REACH41, PR 3): the tab was restored with the app (a saved tab). Its first try, on a machine this run has
-   * not reached yet, is made one at a time with the other restored tabs of that machine: one that does not reach it makes the
-   * rest wait without trying.
+   * 2.1.3-beta.42 (lane REACH41, PR 3): this is the FIRST start of a tab the app restored (index.ts sets it for that start only,
+   * never for a Restart the user presses later). Before its own try it asks the machine's one owner of the tries for a look,
+   * joined with the looks of the machine's other restored tabs (or an answer less than 10 s old), so ten tabs make one look; it
+   * waits only when that look did not reach the machine (RemoteDriver.firstLook).
    */
   restored?: boolean
   /**
@@ -2229,8 +2230,14 @@ export class RemoteDriver implements HelperPtyDriver {
   get closed(): boolean { return this.closedFlag }
   set closed(v: boolean) {
     this.closedFlag = v
-    if (v) this.reach.leave(this.o.appPtyId)
+    if (v) {
+      this.reach.leave(this.o.appPtyId)
+      // A tab closed (not ended) while its first look is out stops waiting for it; one that was ended carries on, as it always did.
+      if (!this.endAsked) for (const stop of this.whenClosed.splice(0)) stop()
+    }
   }
+  /** What stops waiting for an answer when the tab is closed (firstLook). */
+  private readonly whenClosed: Array<() => void> = []
   /** 2.1.3-beta.42: the owner of the tries this tab waits on (reach.ts), the machine it waits for, and when its link last held. */
   private readonly reach: Reach
   private readonly hostDid: string
@@ -2404,6 +2411,28 @@ export class RemoteDriver implements HelperPtyDriver {
   attachOnly = false
   /** 2.1.3-beta.42: this start's link dropped and was attached again at least once (index.ts: the "start again" word is not sent for it). */
   linkDropped = false
+
+  /**
+   * 2.1.3-beta.42 (REACH41 PR 3, review round): the first start of a restored tab asks the owner of the tries for a look before it makes
+   * a try of its own: the look the machine's other restored tabs joined, or an answer less than 10 s old, so ten tabs make one.
+   * Returns what a start that did not reach its machine throws (how far ssh got); null when the machine answered, whatever it said (the
+   * start then goes on as it always did) or is not known to the owner; `left` when the tab was closed meanwhile. It starts nothing.
+   */
+  async firstLook(): Promise<StartFailure | 'left' | null> {
+    let stop: () => void = () => {}
+    const left = new Promise<'left'>((resolve) => { stop = () => resolve('left'); this.whenClosed.push(stop) })
+    try {
+      const look = await Promise.race([this.reach.ask(this.hostDid), left])
+      if (look === 'left') return 'left'
+      const l = look?.listing
+      if (!l || l.ok || l.how === undefined) return null
+      this.why = l.why
+      return new StartFailure(l.why, false, l.how)
+    } finally {
+      const at = this.whenClosed.indexOf(stop)
+      if (at >= 0) this.whenClosed.splice(at, 1)
+    }
+  }
 
   /** The tab's note says `why`, with its own next step: no other is added (a session that is over, or a launch that was not made). */
   explain(why: string): void {
@@ -3752,21 +3781,6 @@ export interface OwedWritesRun {
 }
 
 /**
- * 2.1.3-beta.42: the first tries of the restored tabs of one machine (one gate for each owner of the tries and machine). A tab
- * whose turn comes tries; a try that did not reach the machine marks it `missed`, and the tabs after it wait without trying; any
- * try that got an answer marks it `proven`, after which every start goes at once, as before.
- */
-interface ContactGate { chain: Promise<void>; proven: boolean; missed: ReachState | null }
-const contacts = new WeakMap<Reach, Map<string, ContactGate>>()
-function contactOf(reach: Reach, did: string): ContactGate {
-  let byMachine = contacts.get(reach)
-  if (!byMachine) { byMachine = new Map(); contacts.set(reach, byMachine) }
-  let g = byMachine.get(did)
-  if (!g) { g = { chain: Promise.resolve(), proven: false, missed: null }; byMachine.set(did, g) }
-  return g
-}
-
-/**
  * The tab's terminal: a HelperPty over the remote driver, shaped as node-pty's
  * IPty. Its pid is 0: the holder's and the CLI's are the host's, and must
  * never be taken for a process on this computer.
@@ -3855,46 +3869,22 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    * Back without it: Ended where the app knows a session of the tab ran there (ranBefore), else its launch was not made; either
    * way nothing is launched and the tab's own Restart is live. A final answer (a refused sign-in, a host key) or any answer of the
    * machine's own ends the start as it always did. Leaving (close, End, Restart) ends the wait at once: nothing is tried then.
-   * A restored tab's first try is made one at a time with the other restored tabs of its machine (contact).
+   * The first start of a restored tab (`restored`, which index.ts sets for that start only) asks the owner for a look before its
+   * own try (RemoteDriver.firstLook), joined with the looks of the machine's other restored tabs, so ten of them make one.
    */
   private async prepareOrWait(abandoned: () => boolean): Promise<HeldStart> {
     const driver = this.driver
-    const gate = driver.waitsOnOwner && this.o.restored === true ? contactOf(driver.owner, driver.machineId) : null
-    let release = (): void => {}
     let first: unknown
-    if (gate && !gate.proven) {
-      const turn = gate.chain
-      gate.chain = new Promise<void>((r) => { release = r })
-      await turn
-      // The machine was reached by the tab before it: nothing is held for the ones after.
-      if (gate.proven) { release(); release = (): void => {} }
-    }
     try {
-      if (gate && !gate.proven && gate.missed !== null) {
-        // A try of another restored tab of this machine found it not reached, and nothing has reached it since: this one waits without trying.
-        first = new StartFailure('its machine was not reached', false, gate.missed)
-      } else {
-        try {
-          const held = await driver.prepare(this.sid, this.o.appPtyId, abandoned)
-          if (gate) { gate.proven = true; gate.missed = null }
-          return held
-        } catch (err) {
-          first = err
-          if (gate) {
-            const how = err instanceof StartFailure ? err.reach : undefined
-            if (how !== undefined && !isFinalReach(how)) gate.missed = how
-            else if (how === undefined) { gate.proven = true; gate.missed = null }
-          }
-        }
-      }
-    } finally {
-      release()
+      const looked = driver.waitsOnOwner && this.o.restored === true ? await driver.firstLook() : null
+      if (looked === 'left' || (looked !== null && abandoned())) throw new NothingStartedError('the tab was closed while it started')
+      if (looked !== null) throw looked
+      return await driver.prepare(this.sid, this.o.appPtyId, abandoned)
+    } catch (err) {
+      first = err
     }
     // A start that only attaches (a press on a tab another connection took) and finds no session of the tab held: the machine's own answer.
-    if (first instanceof GoneError && driver.attachOnly) {
-      if (gate) { gate.proven = true; gate.missed = null }
-      throw this.noSession()
-    }
+    if (first instanceof GoneError && driver.attachOnly) throw this.noSession()
     const how = first instanceof StartFailure ? first.reach : undefined
     if (how === undefined || isFinalReach(how) || !driver.waitsOnOwner || abandoned() || driver.closed) throw first
     this.o.log(`[remote-helper] ${this.o.appPtyId}: ${this.o.machine.host} was not reached at its start; the tab waits for it and only attaches to its session`)
@@ -3902,17 +3892,13 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.reading(startedNothingAs(how))
     try {
       const held = await driver.waitToAttach(this.sid, this.o.appPtyId, abandoned)
-      if (gate) { gate.proven = true; gate.missed = null }
       driver.stand(null)
       this.reading(null)
       return held
     } catch (err) {
       if (err instanceof ReachLeft) { driver.stand(null); throw new NothingStartedError('the tab stopped waiting for its machine') }
-      if (err instanceof GoneError) {
-        // The machine answered with its list and holds no session of this tab: nothing is launched.
-        if (gate) { gate.proven = true; gate.missed = null }
-        throw this.noSession()
-      }
+      // The machine answered with its list and holds no session of this tab: nothing is launched.
+      if (err instanceof GoneError) throw this.noSession()
       driver.stand(null)
       throw err
     }

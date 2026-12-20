@@ -148,8 +148,9 @@ describe('a start that does not reach its machine waits, and only attaches', () 
     w.state.up = false
     const tabs = ids.map((id) => tab(w, id, reach, { restored: true, ranBefore: true }))
     await until('all wait', () => tabs.every((t) => last(t) === 'waiting'))
-    // One look, not ten tries: the owner's list went out once for all of them (joined), and no hold exec at all: nothing was tried that could start a holder.
-    expect(count(w, 'list') - lists).toBe(1)
+    // One look, not ten tries: the owner's list went out once for all of them (the tabs joined it), then the first tab that waits made its
+    // own first attach (the machine's first try, reach.ts): two lists in all, never one for each tab; and no hold exec at all went out.
+    expect(count(w, 'list') - lists).toBeLessThanOrEqual(2)
     expect(count(w, 'hold') - holds).toBe(0)
     await tickOwner(clock, 0)
     await tickOwner(clock, 20 * S)
@@ -184,7 +185,8 @@ describe('a start that does not reach its machine waits, and only attaches', () 
     for (let i = 0; i < 40 && last(t) === 'waiting'; i++) await tickOwner(clock, 5 * S)
     await until('ended', () => last(t) === 'ended')
     expect(t.standing).toEqual(['waiting', 'ended'])
-    expect(count(w, 'hold') - holds).toBe(1)
+    // No hold exec at all: its first try was a look, and the rest only lists and attaches.
+    expect(count(w, 'hold') - holds).toBe(0)
     expect(launches(holder)).toBe(launched)
     expect(t.seen.shown).toContain('is over')
     expect(t.seen.shown).toContain('Restart')
@@ -302,7 +304,7 @@ describe('leaving while a start waits', () => {
     expect(reach.snapshot()).toMatchObject({ waiters: 0, timers: 0 })
   })
 
-  it('a tab closed before its first try asks nothing, and its restored place in the line is given up', async () => {
+  it('a restored tab closed while its machine\'s shared first look is out starts nothing and does not hold the others back', async () => {
     const ids = ['start-gate-a', 'start-gate-b']
     const w = world(ids)
     const clock = new FakeClock()
@@ -313,7 +315,8 @@ describe('leaving while a start waits', () => {
     b.pty.kill()
     await until('a waits', () => last(a) === 'waiting')
     await until('b ends', () => b.seen.exit !== null)
-    expect(count(w, 'hold')).toBe(1)
+    expect(count(w, 'hold')).toBe(0)
+    expect(launches(w.holders.get(ids[1])!)).toBe(0)
     a.pty.kill()
     await until('a ends', () => a.seen.exit !== null)
   })

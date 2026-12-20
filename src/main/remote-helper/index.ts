@@ -1442,11 +1442,12 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       ...(sudo ? { sudo } : {}),
       // Never attached to the session its CLI's Restart ended.
       ...(replacing ? { replaceKept: true } : {}),
-      // 2.1.3-beta.42 (lane REACH41, PR 3): a restored tab's first try goes one at a time with the others of its machine; the app
+      // 2.1.3-beta.42 (lane REACH41, PR 3): a restored tab's first start (never a later Restart: its mark is made at the end of this
+      // start, lastPath) asks the machine's one owner of the tries for a look shared with the others of its machine; the app
       // knows a session of this tab ran there when it showed it this run, it is a Re-attach, or a conversation of it is saved; where
       // the tab stands for the window (waiting, taken, ended, launch not made) is told as it changes; a session another connection
       // took is attached to again with a start that only attaches.
-      ...(restoredTabs.has(sessionId) ? { restored: true } : {}),
+      ...(restoredTabs.has(sessionId) && !lastPath.has(sessionId) ? { restored: true } : {}),
       ...(kind === 'until-ended' && (keptShown.has(sessionId) || ssh.reconnect === true || conversations.has(sessionId)) ? { ranBefore: true } : {}),
       ...(kind === 'until-ended' ? { onStanding: (s: TabStanding | null) => setStanding(sessionId, s), onNothing: nothingReporter(win, sessionId) } : {}),
       log: d.log,
