@@ -384,7 +384,10 @@ describe('another machine\'s bar', () => {
   })
 
   it('VMs and containers: a reading from today says no age; one its Check could not read says Not read; none installed says None found', async () => {
-    install({ remote: remoteState([{ ...ONE, tools: { at: Date.now() - 60_000, tools: [tool({ tool: 'docker' })] } }, { ...TWO, tools: undefined }, { ...DOWN, tools: { at: Date.now(), tools: [tool({ tool: 'podman', installed: false })] } }]) })
+    // A minute ago, but never before this morning: the wording counts calendar days, so a minute ago is yesterday
+    // in the first minute after midnight (a CI run found this at 00:00 UTC).
+    const oneMinuteAgoToday = Math.max(new Date().setHours(0, 0, 0, 0), Date.now() - 60_000)
+    install({ remote: remoteState([{ ...ONE, tools: { at: oneMinuteAgoToday, tools: [tool({ tool: 'docker' })] } }, { ...TWO, tools: undefined }, { ...DOWN, tools: { at: Date.now(), tools: [tool({ tool: 'podman', installed: false })] } }]) })
     await mount(page())
     await click(card(ONE.did))
     expect(visible($('machines-bar-tools'))).toBe('VMs and containers Docker')
