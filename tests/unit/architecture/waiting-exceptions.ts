@@ -74,6 +74,7 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   { file: C + 'services/ServicesParts.tsx', text: 'Waiting', count: 1, kind: 'NOWAIT', why: 'a figure: sessions waiting out a retry' },
   { file: C + 'SetupDialog.tsx', text: 'Installing Claude Code', count: 1, kind: 'NOWAIT', why: 'the title of the step; its wait is the terminal and the part under it' },
   { file: C + 'sidebar/Badges.tsx', text: 'Waiting for input', count: 1, kind: 'NOWAIT', why: 'a session waiting on the user' },
+  { file: C + 'settings/accounts/ManagedAccountsSection.tsx', text: 'Discarding did not finish; Discard finishes it', count: 1, kind: 'NOWAIT', why: 'the outcome of a discard that stopped, with the button that finishes it: nothing is running' },
 
   // ── The eight that stay (one value's pending sweep, or a checking dot) ────
   { file: C + 'BottomBar.tsx', text: 'Checking CLI', count: 2, kind: 'STAYS', why: 'the name of the CLI dot while it checks (BottomBar.tsx:362 stays)' },
