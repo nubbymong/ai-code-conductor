@@ -1869,7 +1869,8 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     // Nothing was launched there: no holder of its session runs, and none started after the word.
     await sleep(5_000)
     expect(mine().length, 'a program was launched there by the app').toBe(0)
-    await closeTab(page, GONE.label, false)
+    // A kept tab asks End or Leave running when it is closed, whatever it reads (a tab that never ran asks nothing); the user ends it.
+    await closeTab(page, GONE.label, true)
   })
 
   test('E5: a tab whose config has a post-connect command runs it first; its program sees what the command exported', async () => {
