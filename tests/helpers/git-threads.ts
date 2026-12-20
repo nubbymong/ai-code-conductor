@@ -47,3 +47,22 @@ export function gitThreads(reply: (job: GitJobSent, n: number) => GitReply = () 
   }
   return t
 }
+
+/**
+ * Answers every git job the app's own file threads get from `reply`, for a test of code that reaches git by itself
+ * (a managed launch's picker list): the app's default threads (globalThis.__cccFileThreads, set by
+ * tests/unit/setup.ts) are replaced by one that sends git jobs here and everything else to what was there.
+ * Returns what to call to put the old ones back (afterEach).
+ */
+export function installGitStandIn(reply: (job: GitJobSent, n: number) => GitReply): { threads: GitThreads; restore(): void } {
+  const g = globalThis as Record<string, unknown>
+  const KEY = '__cccFileThreads'
+  const before = g[KEY] as FileThreads | undefined
+  const stand = gitThreads(reply)
+  const composite: FileThreads = {
+    submit(job, done) { return job.kind === 'git' || !before ? stand.submit(job, done) : before.submit(job, done) },
+    shutdown() { before?.shutdown() },
+  }
+  g[KEY] = composite
+  return { threads: stand, restore() { if (before) g[KEY] = before; else delete g[KEY] } }
+}

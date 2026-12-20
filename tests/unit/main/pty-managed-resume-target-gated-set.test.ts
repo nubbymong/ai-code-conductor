@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { gitExit, gitFailed, gitOk, installGitStandIn } from '../../helpers/git-threads'
 
 const h = vi.hoisted(() => ({
   spawns: [] as Array<{ cwd: string; env: Record<string, string | undefined> }>,
@@ -36,6 +37,7 @@ const h = vi.hoisted(() => ({
 const PROFILE = 'gatedtargetprofile'
 const UUID = '11111111-2222-3333-4444-555555555555'
 const PICKER_GIT = path.join(os.tmpdir(), 'stand-in-bin', 'git')
+let gitStandIn: { restore(): void } | null = null
 
 vi.mock('electron', () => ({
   BrowserWindow: Object.assign(class {}, { getAllWindows: () => [] }),
@@ -53,18 +55,14 @@ vi.mock('node-pty', () => ({
       write() {}, resize() {}, kill() {}, pause() {}, resume() {}, clear() {} }
   },
 }))
-// The picker's worktree list is answered here; anything else is recorded and
-// refused, never started (afterEach checks there was none).
+// The picker's worktree list is run on the file thread (GITS42) and answered by a stand-in (installed in beforeEach);
+// any program started here is recorded and refused, never started (afterEach checks there was none).
 vi.mock('child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('child_process')>()
   const refuse = (file: unknown): never => { h.otherChildren.push(String(file)); throw new Error('no program is started in this test') }
   return {
     ...real,
-    execFile: ((file: string, args: string[], _opts: unknown, cb: (err: Error | null, stdout: string) => void) => {
-      if (file === PICKER_GIT && Array.isArray(args) && args.includes('worktree')) {
-        setTimeout(() => (h.worktreePorcelain === null ? cb(new Error('git failed'), '') : cb(null, h.worktreePorcelain)), 0)
-        return { on() {}, kill() {} }
-      }
+    execFile: ((file: string, _args: string[], _opts: unknown, cb: (err: Error | null, stdout: string) => void) => {
       h.otherChildren.push(String(file))
       setTimeout(() => cb?.(new Error('no program is started in this test'), ''), 0)
       return { on() {}, kill() {}, unref() {} }
@@ -188,8 +186,13 @@ beforeEach(() => {
   consumers._resetProfileConsumersForTest()
   registerFakeClaudePackage({ resolveBinary: () => ({ cmd: 'claude', args: [] }) } as never)
   _setPickerGitLookupForTest(async () => PICKER_GIT)
+  // The picker's worktree list is run on the file thread: the harness answers it (null: git failed).
+  gitStandIn = installGitStandIn((job) => (job.program === PICKER_GIT && job.args.includes('worktree')
+    ? (h.worktreePorcelain === null ? gitExit(128, '', 'git failed') : gitOk(h.worktreePorcelain))
+    : gitFailed('ENOENT')))
 })
 afterEach(() => {
+  gitStandIn?.restore()
   for (const id of ids) { try { killPty(id) } catch { /* not started */ } }
   _setPickerGitLookupForTest(null)
   consumers._resetProfileConsumersForTest()
