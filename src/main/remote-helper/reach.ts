@@ -398,6 +398,9 @@ export function createReach(deps: ReachDeps): Reach {
     wt.settled = true
     if (e.waiters.get(wt.w.id) === wt) e.waiters.delete(wt.w.id)
     if (byWaiter.get(wt.w.id) === e.did) byWaiter.delete(wt.w.id)
+    // The last wait is over, however it ended (a tab that left, a round that settled it, a final answer): a look owed to waits is owed to
+    // nobody, and the next tab to drop on this machine does not find one due.
+    if (e.waiters.size === 0) e.extraAt = null
   }
   function resolveWait(e: Entry, wt: Waiter<unknown>, c: unknown): void {
     if (wt.settled) { try { wt.w.discard?.(c as never) } catch { /* closed */ } return }
@@ -625,6 +628,9 @@ export function createReach(deps: ReachDeps): Reach {
       flight.look = look // every asker that joined is answered by it, whatever became of the entry meanwhile
       if (!look) { forgetEntry(e, new ReachLeft('the machine is no longer known', true)); return }
       e.lastTryEnd = now()
+      // A list that answered proves the sign-in works, as a link that came up does (linked): a machine that needed a Check is let go of.
+      // One that failed, or was cut (a dead look returns above), lets go of nothing.
+      if (look.listing.ok && e.mode === 'needs-check') releaseCheck(e, 'a list answered')
       e.answer = flight.stale ? null : { startedAt, endedAt: e.lastTryEnd, look }
       // A run of attaches is open: it settles the waits. A look made beside it answers its askers only, and no second run starts.
       if (e.attaching) {
@@ -939,17 +945,20 @@ export function createReach(deps: ReachDeps): Reach {
     if (e.flight) e.flight.stale = true
   }
 
+  /** A machine that needed a Check is let go of: something proved that it answers and signs in (a link, a Check, a list). */
+  function releaseCheck(e: Entry, how: string): void {
+    e.mode = 'up'
+    e.how = null
+    e.loggedHow = null
+    e.helperRun = 0
+    log(`[remote-helper] ${deps.label(e.did)}: ${how}; its tries are let go of`)
+  }
+
   function linked(did: string, how = 'a link came up'): void {
     const e = entries.get(did)
     if (!e) return
     // A link that came up is proof that the machine answers and signs in: what stopped the tries is old, a Check or not.
-    if (e.mode === 'needs-check') {
-      e.mode = 'up'
-      e.how = null
-      e.loggedHow = null
-      e.helperRun = 0
-      log(`[remote-helper] ${deps.label(did)}: ${how}; its tries are let go of`)
-    }
+    if (e.mode === 'needs-check') releaseCheck(e, how)
     noteLinkUp(e, now())
     if (e.mode === 'out' && e.waiters.size > 0 && !e.attaching) requestExtra(e)
     rearm()
