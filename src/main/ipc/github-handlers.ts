@@ -1027,10 +1027,10 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
         if (focusedSessionResolver() === sessionId) {
           orchestrator.setFocus(sessionId, true)
         }
-      } else {
-        profileIdBySession.delete(sessionId)
-        cwdBySession.delete(sessionId)
-        orchestrator.unregisterSession(sessionId)
+      } else if (!away) {
+        // Disabled or no repository: nothing is kept for it. (A session that runs elsewhere
+        // was dropped by the question above.)
+        dropSession(sessionId)
       }
       return away ? { ok: true, ...NOT_READ } : { ok: true }
     },
