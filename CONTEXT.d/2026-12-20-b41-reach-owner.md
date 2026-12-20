@@ -6,24 +6,30 @@ kind of tab on it with its own old quick times, and makes the other askers join 
 
 ### What was built (commits on feat/b41-reach-owner, oldest first)
 
-- `src/main/remote-helper/reach.ts` (new, with its tests on a fake clock, reach.test.ts, 45 tests): one entry for each
+- `src/main/remote-helper/reach.ts` (new, with its tests on a fake clock, reach.test.ts, 61 tests, and reach-not-kept.test.ts, 17): one entry for each
   machine, one timer for the app, `createReach(deps)` with `wait`, `leave`, `forget`, `ask`, `linked`, `checked`,
   `press`, `suspend`, `resume`, `stop`, `snapshot`, `stateOf`. Schedule counted from the end of each try: the first try is
   the first dropped tab's own attach, then 1, 2, 4, 8, 16, 32, 32 s, then 15 tries a minute apart, then every 5
   minutes while something waits; a `lost` reading grows the 5 minutes to 15. One timer (at most 60 s, or the earliest
   due). A change of the PC's addresses is one extra try, not before 10 s after the last, the schedule not moved. A
-  late firing (more than 60 s) is a wake; a suspend aborts the tries in flight and the timer stays; a clock set back
-  never stretches a wait beyond its step. Leaving settles at once; the last waiter leaving aborts the flight and clears
+  late firing (more than 60 s) is a wake; a suspend aborts the tries in flight, makes no new one as the PC goes to
+  sleep and keeps the timer a minute off, and the resume looks at once; the owner's own time is never set back (a clock
+  set back counts as no time passed and drops the kept answers), so it makes no loop of looks. Leaving settles at once; the last waiter leaving aborts the flight and clears
   the timer; a late answer settles nobody (generation, dead flights).
 - Final answers (a refused sign-in, a changed host key, an ssh setting on this PC) mark the machine Needs Check and end
-  its waiters; a helper that did not run three times in a row and an attach that failed three times in a row do the
-  same. `check` and `press` release it. A look that does not list a tab's session settles that tab (the session is
-  over there) only when the look began after the tab began waiting and after its last launch or attach, else it looks
-  again at once.
+  its waiters; a helper that did not run three times in a row, as the owner's own look found it, does the same.
+  `check` and `press` release it. An attach that fails on one tab's own account (its container stopped, its holder's
+  endpoint) counts for THAT tab and never for the machine: a kept tab ends alone at its third failure, a tab that is not
+  kept at its 95 s, and the other tabs of the machine attach meanwhile. A look that does not list a tab's session settles
+  that tab (the session is over there) only when the look began after the tab began waiting and after its last launch or
+  attach, else it looks again, at once the first time and 10 s later after that; a look made beside a round of attaches
+  answers its asker and settles nobody, so attaches stay one at a time. An End, a Check (passed or failed) and a tab's
+  first attach let go of the machine's kept answer, so the list asked for right after is a new look. A tab's link that
+  comes up tells the owner (`linked`), so a machine that is out is tried once more.
 - `fix(ssh)`: "Received disconnect ... Too many authentication failures" is a refused sign-in (it was read as lost).
 - The kept tab (session.ts `waitOnOwner`, helper-pty.ts `ownerSlowed`, index.ts wiring): when its link drops it waits
-  on its machine's owner. After the quick tries it says Disconnected once (as for a tab that gave up before), its writes
-  queue (up to 1 MB), and the owner's attach says it is back. An over-budget re-attach (3 in a minute) is handed to the
+  on its machine's owner. After the quick tries it says Disconnected once (as for a tab that gave up before; a drop soon after a long outage is
+  told like the first one), its writes queue (up to 1 MB: reach-tab.test.ts 'reach-cap'), and the owner's attach says it is back. An over-budget re-attach (3 in a minute) is handed to the
   owner, not to the tab's old give-up.
 - Every other tab (plain, partner, container tab and its step, tmux, logind machine) waits on its HOST machine's entry
   with its own budget: an attach of its own at once, then 1, 2, 4, 8, 16, 32, 32 s (95 s in all), then it ends with
@@ -38,7 +44,8 @@ kind of tab on it with its own old quick times, and makes the other askers join 
   its own guard; reach-power.test.ts reads the source for the order and the guards.
 - tests/unit/architecture/remote-starts.test.ts: every timer under src/main/remote-helper is named with its number; only
   the owner's own clock makes a try; reach.ts names nothing that can hold, launch, start or send a program.
-- tests/e2e/remote-app-machine.spec.ts E3b (Linux entry; written without running it, CI only): the job's own key sshd is
+- tests/e2e/remote-app-machine.spec.ts E3b (Linux entry, CI only; it ran once green on linux-x64 in run 50603759278, and the
+  arm64 job does not run it): the job's own key sshd is
   stopped under the kept tab and the tab's link cut, the app's log says its quick tries are over, the sshd is started
   again, and the tab is attached with nothing pressed (one banner, the earlier lines still its own).
   `REMOTE_APP_SSHD_DIR` in the Linux job's run step gives it the sshd's folder.
@@ -55,11 +62,14 @@ Reading: tests/unit/remote-helper/reach.test.ts "a night", run with REACH_NIGHT=
 | timers | one | 1 |
 | log lines | about 6 | 6 (not reached, quick tries over, every 5 minutes, for each machine) |
 | entries / waiters | 2 / 10 | 2 / 10 |
-| heap growth over the night | none asked | 192 KB, the test's own counters included; the owner keeps one answer a machine and nothing a try |
+| heap growth over the night | none asked | 203 KB, the test's own counters included; the owner keeps one answer a machine and nothing a try |
 
 The nine tabs that waited for their machine's result made no attach of their own. With four of the ten tabs not kept,
 those four add nothing after their own 95 s (reach.test.ts, the second night). A list of addresses that changes every
 3 s for an hour made at most 70 tries.
+
+The numbers were counted again after the fix round (same test, same machines and tabs): they are the same except the heap
+(192 KB before, 203 KB now).
 
 ### What a try can reach, and why none starts a program without a press (ADR-009 note)
 
@@ -83,6 +93,8 @@ What an attacker should try (this touches the remote helper's link path, no IPC,
 - A clock set back or a clock that jumps stretching or collapsing a wait; an address list that changes every few
   seconds multiplying tries (at most one more a minute).
 - Another tab's session answering for this one (the list is matched by the tab's own session id).
+- A tab that cannot attach for its own reasons stopping a machine for the tabs that can (it counts for that tab only).
+- A suspend or a clock that goes back making a try or a loop at the wrong moment (the owner's time never goes back).
 - The guard that a start can only attach arrives in PR 3 (attachOnly); until then the owner relies on `connectOnce`
   being an attach, which the architecture test and reach-tab.test.ts (no hold, no launch on the wire) hold.
 
@@ -92,7 +104,11 @@ PR 2 alone leaves a kept tab that comes back by itself but reads Disconnected wh
 still the restart it was. The changelog claims no more. PR 3 (in the same beta) gives the start that waits and the press
 that only attaches; PR 4 the attach-only start for a card, Re-attach and the helper update's wait; PR 5 the cards; PR 6
 the address and the ping; PR 7 Left running. Not done here and known: the attach timeout in the re-attach path for a tab
-on the owner closes the connection and re-attaches (no unit proves it: the request timeout is real time); E3b has not run.
+on the owner closes the connection and re-attaches (no unit proves it: the request timeout is real time).
+
+The line a kept tab leaves when it is let go of changed: it now says "(another tab took it, or ssh stopped it: a refused
+sign-in, a changed host key or this computer's ssh settings, or its session helper there did not run)", true of every
+end it can have (it named another tab, a refused sign-in or a helper only).
 
 ### User-facing surface sweep
 

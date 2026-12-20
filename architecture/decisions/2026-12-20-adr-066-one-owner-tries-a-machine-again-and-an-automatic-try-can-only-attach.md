@@ -40,8 +40,9 @@ there, or attaches a tab to something it was not).
    by a look that began after the tab began waiting and after its last launch or attach; an older look looks again.
 4. **A machine that answered and said no is not tried again by itself.** A refused sign-in, a changed host key,
    and a setting of ssh on this computer are final: the machine is marked Needs Check and its waiters end. A
-   helper that did not run three times in a row, and an attach that failed three times in a row on a machine
-   that answers, are the same. Only a press (opening a tab there, Retry) or a passed Check lets it be tried again.
+   helper that did not run three times in a row are the same. An attach that fails on one tab's own account is
+   that tab's alone: a kept tab ends at its third failure, a tab that is not kept at its 95 seconds, and the machine
+   is never marked for it. Only a press (opening a tab there, Retry) or a passed Check lets it be tried again.
 5. **A tab that is not kept does what it did.** A plain or partner terminal, a container tab and its step, a tab
    under tmux and a machine whose logind ends the user's processes keep their 95 seconds and their words, count
    their own failed tries, and are never settled by the machine's list. They join their host machine's
@@ -49,8 +50,9 @@ there, or attaches a tab to something it was not).
    card as before.
 6. **Everyone who asks about a machine joins the same look:** the start-up list, the Machines page's list and
    the update notice's question take the look in flight, or an answer less than 10 seconds old, so an
-   asker never adds an ssh while the owner's is out. A look that listed tells the machine's record that only failed
-   to reach it that it answered.
+   asker never adds an ssh while the owner's is out (a look made beside a round of attaches answers its asker and
+   settles nobody, so the attaches stay one at a time). An End, a Check and a tab's first attach let go of the kept
+   answer. A look that listed tells the machine's record that only failed to reach it that it answered.
 
 ## Consequences
 
@@ -65,6 +67,10 @@ there, or attaches a tab to something it was not).
 - The owner depends on a tab's `connectOnce` attaching and never starting. That holds today because a try
   passes through the holder record the tab already has; PR 3 adds the guard in the start path itself (a start
   that can only attach), and the architecture test then holds both ends.
+- The owner's own time never goes back (a clock set back counts as no time passed), a suspend makes no new try and the
+  resume looks at once, and a tab's link that comes up tells the owner (`linked`): these keep the count above true.
+- The line a kept tab leaves when it is let go of names every end it can have (another tab, a refused sign-in, a host
+  key, this computer's ssh settings, a helper that did not run).
 - A look that is final for one tab (its session is gone) ends only that tab. A late answer settles nobody: every
   entry has a generation, a flight that was left is marked dead, and a removed machine drops its entry.
 - What this does not do: it does not say anything on screen beyond what a tab said before, it does not touch
