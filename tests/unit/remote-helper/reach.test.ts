@@ -1168,3 +1168,135 @@ describe('what stateOf says of a machine with tabs that wait', () => {
     expect(r.reach.stateOf('m')).toMatchObject({ waiting: 0, dueAt: null })
   })
 })
+
+// ── one attach at a time for a machine, whatever asked for it ───────────────────────────────────────────────────────────────
+
+/** Counts the attaches open at once on the one machine, and for each tab (the fake waiter calls it as an attach starts and ends). */
+function opens() {
+  const c = { open: 0, most: 0, perTab: {} as Record<string, number>, perTabMost: {} as Record<string, number> }
+  const observe = (w: { id: string }, phase: 'start' | 'end'): void => {
+    c.open += phase === 'start' ? 1 : -1
+    c.most = Math.max(c.most, c.open)
+    c.perTab[w.id] = (c.perTab[w.id] ?? 0) + (phase === 'start' ? 1 : -1)
+    c.perTabMost[w.id] = Math.max(c.perTabMost[w.id] ?? 0, c.perTab[w.id])
+  }
+  return { c, observe: observe as never }
+}
+const ownFailure = { kind: 'attach' } as const
+
+describe('one attach at a time for a machine, whatever asked for it', () => {
+  it('a round made while the machine is up (a tab that fails on its own account) has an attach open; a kept tab drops: it waits its turn and is attached once', async () => {
+    const r = rig({ m: { answer: () => listedWith([holder('rmK')]), lookMs: 0 } })
+    const o = opens()
+    const stuck = fakeWaiter(r.clock, { id: 'c', did: 'm', kept: false, attemptMs: 10 * S, script: Array(12).fill(ownFailure), observe: o.observe })
+    track(r.reach.wait(stuck))
+    await settle()
+    // Its first attach failed (10 s); the owed look answered; its second attach is open, in a round for the machine.
+    await r.clock.advance(10 * S + 1 * S + 2 * S)
+    expect(stuck.attempts.length).toBe(2)
+    expect(o.c.open).toBe(1)
+    const kept = fakeWaiter(r.clock, { id: 'k', did: 'm', sid: 'rmK', attemptMs: 12 * S, observe: o.observe })
+    const tk = track(r.reach.wait(kept))
+    await settle()
+    await r.clock.advance(60 * S)
+    expect(o.c.most).toBe(1)
+    expect(kept.attempts.length).toBe(1)
+    expect(kept.discarded).toEqual([])
+    expect(tk.state).toBe('resolved')
+  })
+
+  it('the same with two kept tabs: the first fails on its own account once, the second drops while its attach is open', async () => {
+    const r = rig({ m: { answer: () => listedWith([holder('rmA'), holder('rmB')]), lookMs: 0 } })
+    const o = opens()
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', attemptMs: 10 * S, script: [ownFailure], observe: o.observe })
+    const ta = track(r.reach.wait(a))
+    await settle()
+    await r.clock.advance(13 * S)
+    const b = fakeWaiter(r.clock, { id: 'b', did: 'm', sid: 'rmB', attemptMs: 12 * S, observe: o.observe })
+    const tb = track(r.reach.wait(b))
+    await settle()
+    await r.clock.advance(60 * S)
+    expect(o.c.most).toBe(1)
+    expect(a.attempts.length).toBe(2)
+    expect(b.attempts.length).toBe(1)
+    expect(b.discarded).toEqual([])
+    expect([ta.state, tb.state]).toEqual(['resolved', 'resolved'])
+  })
+
+  it('a tab that leaves during its attach, and another that waits then: the other is attached when that attach has ended, never beside it', async () => {
+    const r = rig({ m: { answer: () => listedWith([holder('rmA'), holder('rmB')]), lookMs: 0 } })
+    const o = opens()
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', attemptMs: 5 * S, observe: o.observe })
+    const ta = track(r.reach.wait(a))
+    await settle()
+    await r.clock.advance(1 * S)
+    r.reach.leave('a')
+    await settle()
+    expect(ta.state).toBe('rejected')
+    const b = fakeWaiter(r.clock, { id: 'b', did: 'm', sid: 'rmB', attemptMs: 1 * S, observe: o.observe })
+    const tb = track(r.reach.wait(b))
+    await r.clock.advance(1 * S)
+    // a's attach is still open (5 s): b waits for it.
+    expect(o.c.open).toBe(1)
+    expect(b.attempts.length).toBe(0)
+    await r.clock.advance(10 * S)
+    expect(o.c.most).toBe(1)
+    expect(a.discarded.length).toBe(1)
+    expect(tb.state).toBe('resolved')
+    expect(b.attempts.length).toBe(1)
+  })
+
+  it('a restart while the tab waits (it leaves and waits again, as a new wait of the same tab): its old attach ends first, the new wait is attached once', async () => {
+    const r = rig({ m: { answer: () => listedWith([holder('rmA')]), lookMs: 0 } })
+    const o = opens()
+    const old = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', attemptMs: 5 * S, observe: o.observe })
+    const t1 = track(r.reach.wait(old))
+    await settle()
+    await r.clock.advance(1 * S)
+    r.reach.leave('a')
+    const fresh = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', attemptMs: 1 * S, observe: o.observe })
+    const t2 = track(r.reach.wait(fresh))
+    await r.clock.advance(20 * S)
+    expect(o.c.perTabMost.a).toBe(1)
+    expect(o.c.most).toBe(1)
+    expect(t1.state).toBe('rejected')
+    expect(old.discarded.length).toBe(1)
+    expect(t2.state).toBe('resolved')
+    expect(fresh.attempts.length).toBe(1)
+    expect(r.reach.snapshot()).toMatchObject({ waiters: 0, flights: 0, timers: 0 })
+  })
+
+  it('a tab that drops in the turns just after a round ended is never left with nothing coming for it', async () => {
+    for (let gap = 0; gap < 14; gap++) {
+      const r = rig({ m: { answer: () => listedWith([holder('rmA'), holder('rmK')]), lookMs: 0 } })
+      const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA' })
+      const k = fakeWaiter(r.clock, { id: 'k', did: 'm', sid: 'rmK' })
+      let tk: ReturnType<typeof track<string>> | undefined
+      void r.reach.wait(a).then(async () => { for (let i = 0; i < gap; i++) await Promise.resolve(); tk = track(r.reach.wait(k)) })
+      await settle()
+      await r.clock.advance(2 * HOUR)
+      expect(tk?.state, `after ${gap} turns`).toBe('resolved')
+      expect(k.attempts.length, `after ${gap} turns`).toBe(1)
+      expect(r.clock.armed).toBe(0)
+    }
+  })
+
+  it('a look cut by a suspend leaves a tab that waits with a look owed: the resume attaches it', async () => {
+    const r = rig({ m: { answer: () => listedWith([holder('rmA')]), lookMs: 8 * S } })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', script: [ownFailure] })
+    const ta = track(r.reach.wait(a))
+    await settle()
+    // Its first attach failed on its own account: a look is owed at 1 s, and it is open (8 s) when the PC goes to sleep.
+    await r.clock.advance(3 * S)
+    expect(r.counter.inFlight).toBe(1)
+    r.reach.suspend()
+    await settle()
+    expect(r.reach.stateOf('m')).toMatchObject({ waiting: 1 })
+    expect(r.reach.stateOf('m')?.busy || r.reach.stateOf('m')?.dueAt != null).toBe(true)
+    r.clock.jump(1 * HOUR)
+    r.reach.resume()
+    await r.clock.advance(1 * MIN)
+    expect(ta.state).toBe('resolved')
+    expect(a.attempts.length).toBe(2)
+  })
+})
