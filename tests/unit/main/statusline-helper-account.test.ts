@@ -116,6 +116,10 @@ const last = (): Record<string, unknown> => sent[sent.length - 1]
 /** Fresh usage readers and tab map, as each test starts with. */
 const RESET_USAGE = () => _resetHelperUsageForTest({ now: () => now })
 
+/** A start that launched its session: its first status is its own (PARI42 D9). Without a start's kind every window is held back. */
+const LAUNCH_DID = '0123456789abcdef0123456789abcdef'
+const startLaunched = (tab: string, read: Parameters<typeof setHelperAccount>[1], usage: RemoteAccountUsage | undefined) => { setHelperAccount(tab, read, usage); noteHelperStart(tab, 'launch', LAUNCH_DID) }
+
 beforeEach(() => {
   sent = []; usageSink = []; reads = []; profilesAsked = 0; core.profiles = 0; core.usage = []; tabHooks.calls.length = 0
   profiles = [{ id: 'profile-work', accountEmail: 'Me@Example.com' }, { id: 'profile-home', accountEmail: 'home@example.com' }]
@@ -369,7 +373,7 @@ describe('#509: a helper tab is a session open on the account it holds', () => {
   ]
 
   it('Claude Code\'s source: open from the start, each frame\'s windows filed as its reading, new windows read again at once, and closed at the end', async () => {
-    setHelperAccount('tab-remote', { account: 'me@example.com' }, claude())
+    startLaunched('tab-remote', { account: 'me@example.com' }, claude())
     await settle()
     expect(tabHooks.calls).toEqual([['session', 'tab-remote', 'profile-core']])
     expect(core.usage).toEqual([['profile-core']])
@@ -399,9 +403,9 @@ describe('#509: a helper tab is a session open on the account it holds', () => {
   })
 
   it('a new start closes the earlier start\'s session before anything of its own; one for an account not held opens none and files nothing', async () => {
-    setHelperAccount('tab-remote', { account: 'me@example.com' }, claude())
+    startLaunched('tab-remote', { account: 'me@example.com' }, claude())
     await settle()
-    setHelperAccount('tab-remote', { account: 'stranger@example.com' }, claude())
+    startLaunched('tab-remote', { account: 'stranger@example.com' }, claude())
     await settle()
     dispatchHelperStatus('tab-remote', frame(30, 40))
     await settle()
@@ -422,7 +426,7 @@ describe('#509: a helper tab is a session open on the account it holds', () => {
       tabSession: async (tab, id) => { if (id) await gate; landed.push(['session', tab, id]) },
       tabReading: async (tab, id, buckets) => { landed.push(['reading', tab, id, buckets.length]) },
     }
-    setHelperAccount('tab-remote', { account: 'me@example.com' }, slow)
+    startLaunched('tab-remote', { account: 'me@example.com' }, slow)
     await settle()
     dispatchHelperStatus('tab-remote', frame(30, 40))
     endHelperAccount('tab-remote')
@@ -430,11 +434,12 @@ describe('#509: a helper tab is a session open on the account it holds', () => {
     expect(landed).toEqual([])
     release()
     await settle()
-    expect(landed).toEqual([['session', 'tab-remote', 'profile-work'], ['reading', 'tab-remote', 'profile-work', 2], ['session', 'tab-remote', null]])
+    // The frame came before the start's kind was known (its account's look-up waited on the slow open) and the tab ended first: not known to be new, so not filed (PARI42 D9).
+    expect(landed).toEqual([['session', 'tab-remote', 'profile-work'], ['session', 'tab-remote', null]])
   })
 
   it('a tab ended before its account is found opens no session', async () => {
-    setHelperAccount('tab-remote', { account: 'me@example.com' }, claude())
+    startLaunched('tab-remote', { account: 'me@example.com' }, claude())
     endHelperAccount('tab-remote')
     await settle()
     expect(tabHooks.calls).toEqual([])
@@ -452,11 +457,11 @@ describe('#509: a helper tab is a session open on the account it holds', () => {
       tabSession: async (tab, id) => { landed.push(['session', tab, id]) },
       tabReading: async (_tab, id, buckets) => { landed.push(['reading', id, buckets.map((b) => b.percent)]) },
     }
-    setHelperAccount('tab-remote', { account: 'me@example.com' }, src)
+    startLaunched('tab-remote', { account: 'me@example.com' }, src)
     await settle()
     dispatchHelperStatus('tab-remote', frame(30, 40))
     await settle()
-    setHelperAccount('tab-remote', { account: 'home@example.com' }, src)
+    startLaunched('tab-remote', { account: 'home@example.com' }, src)
     await settle()
     // The holder's replay of the earlier account's newest status: not filed.
     dispatchHelperStatus('tab-remote', frame(30, 40))
@@ -473,11 +478,11 @@ describe('#509: a helper tab is a session open on the account it holds', () => {
   it('the earlier start on an account this computer does not hold: its windows are not filed under the next start\'s account either', async () => {
     const landed: unknown[][] = []
     const src: RemoteAccountUsage = { ...SOURCE, tabSession: async () => {}, tabReading: async (_tab, id, buckets) => { landed.push([id, buckets.map((b) => b.percent)]) } }
-    setHelperAccount('tab-remote', { account: 'stranger@example.com' }, src)
+    startLaunched('tab-remote', { account: 'stranger@example.com' }, src)
     await settle()
     dispatchHelperStatus('tab-remote', frame(30, 40))
     await settle()
-    setHelperAccount('tab-remote', { account: 'me@example.com' }, src)
+    startLaunched('tab-remote', { account: 'me@example.com' }, src)
     await settle()
     dispatchHelperStatus('tab-remote', frame(30, 40))
     await settle()
@@ -490,11 +495,11 @@ describe('#509: a helper tab is a session open on the account it holds', () => {
   it('a start on the same account files the same windows again (nothing carried)', async () => {
     const landed: unknown[][] = []
     const src: RemoteAccountUsage = { ...SOURCE, tabSession: async () => {}, tabReading: async (_tab, id, buckets) => { landed.push([id, buckets.length]) } }
-    setHelperAccount('tab-remote', { account: 'me@example.com' }, src)
+    startLaunched('tab-remote', { account: 'me@example.com' }, src)
     await settle()
     dispatchHelperStatus('tab-remote', frame(30, 40))
     await settle()
-    setHelperAccount('tab-remote', { account: 'me@example.com' }, src)
+    startLaunched('tab-remote', { account: 'me@example.com' }, src)
     await settle()
     dispatchHelperStatus('tab-remote', frame(30, 40))
     await settle()
@@ -502,7 +507,7 @@ describe('#509: a helper tab is a session open on the account it holds', () => {
   })
 
   it('a frame with neither window files nothing and reads nothing again', async () => {
-    setHelperAccount('tab-remote', { account: 'me@example.com' }, claude())
+    startLaunched('tab-remote', { account: 'me@example.com' }, claude())
     await settle()
     dispatchHelperStatus('tab-remote', { model: 'Opus' })
     await settle()
@@ -743,6 +748,8 @@ describe('launch or attach: the account a tab\'s usage is filed under', () => {
     expect(last()).toMatchObject({ sessionId: 'tab-remote', accountEmail: 'Me@Example.com', usageBuckets: BUCKETS })
     expect(filesOnAgreement('tab-remote')).toBe(false)
     landed = []
+    // The first status of an attach is the one its holder kept: held back, not filed (PARI42 D9); the next, another figure, is.
+    dispatchHelperStatus('tab-remote', frame(8))
     dispatchHelperStatus('tab-remote', frame(9))
     await settle()
     expect(landed).toEqual([['reading', 'profile-work', 2]])
@@ -754,6 +761,7 @@ describe('launch or attach: the account a tab\'s usage is filed under', () => {
     noteHelperStart('tab-remote', 'attach', DID)
     await settle()
     expect(landed.filter((c) => c[0] === 'session')).toEqual([['session', 'tab-remote', 'profile-home'], ['session', 'tab-remote', null], ['session', 'tab-remote', 'profile-work']])
+    dispatchHelperStatus('tab-remote', frame(8))
     dispatchHelperStatus('tab-remote', frame(9))
     await settle()
     expect(landed[landed.length - 1]).toEqual(['reading', 'profile-work', 2])
@@ -809,6 +817,8 @@ describe('launch or attach: the account a tab\'s usage is filed under', () => {
     await settle()
     expect(filesOnAgreement('tab-remote')).toBe(false)
     landed = []
+    // The first status of an attach is the one its holder kept: held back, not filed (PARI42 D9); the next, another figure, is.
+    dispatchHelperStatus('tab-remote', frame(8))
     dispatchHelperStatus('tab-remote', frame(9))
     await settle()
     expect(landed).toEqual([['reading', 'profile-work', 2]])
@@ -843,7 +853,7 @@ describe('D10: a helper tab draws its own windows with its account\'s reading', 
 
   it('a frame the reading contradicts (another account\'s): its own two are drawn and nothing of the reading, from the frame\'s first delivery and after the re-read; no extra usage of it', async () => {
     answer = async () => usageOk({ buckets: READING(), credits: { currency: 'USD', used: 5, limit: 20, remaining: 15, enabled: true } })
-    setHelperAccount('tab-remote', { account: 'me@example.com' }, filing())
+    startLaunched('tab-remote', { account: 'me@example.com' }, filing())
     await settle()
     sent = []
     dispatchHelperStatus('tab-remote', frame(40, 50, OTHER_DAY, OTHER_DAY))
@@ -859,7 +869,7 @@ describe('D10: a helper tab draws its own windows with its account\'s reading', 
 
   it('a frame the reading agrees with: its own two lead (the higher percent of each window), the reading\'s limit by model stays', async () => {
     answer = async () => usageOk({ buckets: READING() })
-    setHelperAccount('tab-remote', { account: 'me@example.com' }, filing())
+    startLaunched('tab-remote', { account: 'me@example.com' }, filing())
     await settle()
     dispatchHelperStatus('tab-remote', frame(70, 35))
     await settle()
@@ -868,7 +878,7 @@ describe('D10: a helper tab draws its own windows with its account\'s reading', 
 
   it('a figure that stood at 40% gives way to the reading of the same window at 70%, and says the reading\'s time', async () => {
     answer = async () => usageOk({ buckets: [real('session:', '5h', 'session', 70), real('weekly_all:', 'Weekly', 'weekly', 40)], fetchedAt: 777 })
-    setHelperAccount('tab-remote', { account: 'me@example.com' }, filing())
+    startLaunched('tab-remote', { account: 'me@example.com' }, filing())
     await settle()
     dispatchHelperStatus('tab-remote', frame(40, 40))
     await settle()
@@ -879,7 +889,7 @@ describe('D10: a helper tab draws its own windows with its account\'s reading', 
 
   it('its own windows keep the time their frame came: a later delivery says so, not the time of the delivery', async () => {
     answer = async () => usageOk({ buckets: READING() })
-    setHelperAccount('tab-remote', { account: 'me@example.com' }, filing())
+    startLaunched('tab-remote', { account: 'me@example.com' }, filing())
     await settle()
     dispatchHelperStatus('tab-remote', frame(70, 50))
     await settle()
@@ -894,7 +904,7 @@ describe('D10: a helper tab draws its own windows with its account\'s reading', 
   })
 
   it('an account this computer does not hold: no reading to join, its own two stand beside the note (guard)', async () => {
-    setHelperAccount('tab-remote', { account: 'stranger@example.com' }, filing())
+    startLaunched('tab-remote', { account: 'stranger@example.com' }, filing())
     await settle()
     sent = []
     dispatchHelperStatus('tab-remote', frame(40, 50))
@@ -905,7 +915,7 @@ describe('D10: a helper tab draws its own windows with its account\'s reading', 
     const filed: unknown[] = []
     const src: RemoteAccountUsage = { ...SOURCE, tabSession: async () => {}, tabReading: async (_t, _id, buckets) => { filed.push(buckets) } }
     answer = async () => usageOk({ buckets: READING() })
-    setHelperAccount('tab-remote', { account: 'me@example.com' }, src)
+    startLaunched('tab-remote', { account: 'me@example.com' }, src)
     await settle()
     dispatchHelperStatus('tab-remote', frame(70, 50))
     await settle()
@@ -994,8 +1004,9 @@ describe('D9: windows held back until they are known to be new', () => {
     noteHelperStart('tab-remote', 'launch', DID)
     await settle()
     expect(filed()).toEqual([['reading', 'profile-work', [40, 40]]])
-    expect(sent[sent.length - 1].windowsTimeUnknown).toBeUndefined()
-    expect(sent[sent.length - 1].rateLimitCurrent).toBe(40)
+    const figures = sent.filter((s) => s.rateLimitCurrent !== undefined)
+    expect(figures[figures.length - 1].windowsTimeUnknown).toBeUndefined()
+    expect(figures[figures.length - 1].rateLimitCurrent).toBe(40)
     // The same, told an attach: nothing is filed, it stays muted, until other windows.
     landed = []
     setHelperAccount('tab-remote', { account: 'me@example.com' }, src())

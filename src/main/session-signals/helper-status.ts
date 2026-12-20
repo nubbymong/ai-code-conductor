@@ -37,7 +37,7 @@ import { getStatusWindow, sanitiseRateLimitExtra, sanitiseRemoteAccountEmail, sa
  * The tab is a session open on that account, so
  * its 5-hour and weekly windows (the frame's rateLimitCurrent and
  * rateLimitWeekly, which Claude Code there reports to its status line) go to
- * the tab's usage source as the session's live reading (noteHelperReading);
+ * the tab's usage source as the session's live reading (fileHelperWindows);
  * when they change, the reading the strip shows is read again.
  */
 export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<string, unknown>>): void {
@@ -49,13 +49,112 @@ export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<str
   } = line
   const data = sanitiseStatusPayload({ ...shown, sessionId: appPtyId })
   if (!data) return
-  // The frame's own two windows are noted BEFORE the first delivery, so what
-  // the strip draws of this frame already has them (PARI42 D10).
-  noteOwnWindows(appPtyId, data)
+  const st = helperAccounts.get(appPtyId)
+  const buckets = helperFrameBuckets(data)
+  if (!st || buckets.length === 0) {
+    deliverStatus({ ...data, ...helperAccountFields(appPtyId) }, win, { usageIsThisComputers: true })
+    refreshHelperUsageIfDue(appPtyId)
+    return
+  }
+  const key = windowsKey(buckets)
+  const at = helperNow()
+  const verdict = judgeFrame(st, key, data, at)
+  if (verdict === 'earlier') {
+    // Another account's windows (kind b below): neither drawn nor filed.
+    deliverStatus({ ...withoutWindows(data), ...helperAccountFields(appPtyId) }, win, { usageIsThisComputers: true })
+    return
+  }
+  if (verdict === 'held') {
+    // Not known to be new (kind a below): drawn muted, with no age, and filed nowhere.
+    st.seenWindows = key
+    noteOwnWindows(st, buckets, null)
+    deliverStatus({ ...data, ...helperAccountFields(appPtyId), windowsTimeUnknown: true }, win, { usageIsThisComputers: true })
+    return
+  }
+  newFrame(appPtyId, data, buckets, key, at)
+}
+
+/** A frame whose windows are known to be new: its own windows are noted BEFORE
+ *  its first delivery, so what the strip draws of this frame already has them
+ *  (PARI42 D10); then the windows are filed and the strip's reading is read
+ *  again once it is due. */
+function newFrame(appPtyId: string, data: StatuslineData, buckets: UsageBucket[], key: string, at: number): void {
+  const win = getStatusWindow()
+  const st = helperAccounts.get(appPtyId)
+  if (!win || !st) return
+  noteOwnWindows(st, buckets, at)
   deliverStatus({ ...data, ...helperAccountFields(appPtyId) }, win, { usageIsThisComputers: true })
-  // New windows from the tab: filed, then the strip's reading is read again.
-  if (noteHelperReading(appPtyId, data)) return
+  if (fileHelperWindows(appPtyId, st, buckets, key)) return
   refreshHelperUsageIfDue(appPtyId)
+}
+
+/** A frame's windows as one key: a frame that repeats them asks for no new reading. */
+function windowsKey(buckets: readonly UsageBucket[]): string {
+  return buckets.map((b) => `${b.key}=${b.percent}@${b.resetsAt}`).join(' ')
+}
+
+/** The frame without its 5-hour and weekly windows. */
+function withoutWindows(data: StatuslineData): StatuslineData {
+  const { rateLimitCurrent: _a, rateLimitCurrentResets: _b, rateLimitWeekly: _c, rateLimitWeeklyResets: _d, ...rest } = data
+  return rest
+}
+
+// ── PARI42 D9: windows held back until they are known to be new ──
+//
+// The holder sends the newest status it kept when a start attaches to a
+// session kept for it, and again when a link comes back: hours old, perhaps,
+// and an earlier account's too. Two kinds of windows are held back:
+//   (a) "not known to be new" (HelperAccount.pending, .unsure): every window of
+//       a start, until its kind is known (a launch's are its own: released and
+//       filed; an attach's kept status stays held), and a replay after a link
+//       that came back. Drawn muted with no age (the mark windowsTimeUnknown,
+//       main's alone), filed nowhere, until a status with other windows comes.
+//   (b) the earlier account's windows (HelperAccount.earlierWindows), replayed
+//       at a start on another account: neither drawn nor filed, until a status
+//       with other windows comes. A launch lets go of (a) only.
+type FrameVerdict = 'earlier' | 'held' | 'new'
+
+function judgeFrame(st: HelperAccount, key: string, data: StatuslineData, at: number): FrameVerdict {
+  let replayOver = false
+  if (st.earlierWindows !== undefined) {
+    if (key === st.earlierWindows) return 'earlier'
+    // Windows other than the earlier account's last: this start's own, the replay is over.
+    st.earlierWindows = undefined
+    st.unsure = undefined
+    replayOver = true
+  }
+  if (!st.start?.applied) {
+    st.pending = { key, data, at }
+    return 'held'
+  }
+  if (st.unsure && !replayOver) {
+    if (st.unsure.key === null) { st.unsure.key = key; return 'held' }
+    if (st.unsure.key === key) return 'held'
+    st.unsure = undefined
+  }
+  return 'new'
+}
+
+/** The start's kind is now known: a launch's held windows are its own (released:
+ *  drawn with the time they came and filed); an attach's stay held. */
+function settleHeldFrames(appPtyId: string, st: HelperAccount, kind: 'launch' | 'attach'): void {
+  const pending = st.pending
+  st.pending = undefined
+  if (kind === 'attach') {
+    st.unsure = { key: pending?.key ?? null }
+    return
+  }
+  st.unsure = undefined
+  if (pending) newFrame(appPtyId, pending.data, helperFrameBuckets(pending.data), pending.key, pending.at)
+}
+
+/** A link of the tab's that came back (remote-helper/signals.ts): its holder
+ *  sends the newest status it kept again, which may be the one last shown or an
+ *  older one; held like an attach's until a status with other windows comes. */
+export function noteHelperRelinked(appPtyId: string): void {
+  const st = helperAccounts.get(appPtyId)
+  if (!st) return
+  st.unsure = { key: st.seenWindows ?? null }
 }
 
 // ── 2.1.3-beta.19 section 3: a helper tab's account ──
@@ -102,6 +201,12 @@ interface HelperAccount {
    *  draws of the account's limits is these and the reading held of the
    *  account (usage/reset-agreement.ts windowsDrawn). */
   ownWindows?: UsageBucket[]
+  /** Kind (a), below: windows shown since a replay may have come, as a key
+   *  (null: the next frame's windows), held until a status with others comes. */
+  unsure?: { key: string | null }
+  /** The newest frame with windows that came before this start's kind was
+   *  known, held back until it is. */
+  pending?: { key: string; data: StatuslineData; at: number }
   /** The look-up of the account is done (profileId set, or none). */
   resolved?: boolean
   /** The accounts this computer holds, as the look-up found them. */
@@ -148,16 +253,17 @@ function helperNow(): number {
   return helperReaderClock.now?.() ?? Date.now()
 }
 
-/** The windows a frame reports are the tab's own, with the time it came; a
- *  window the frame does not report keeps the one an earlier frame gave. */
-function noteOwnWindows(appPtyId: string, frame: StatuslineData): void {
-  const st = helperAccounts.get(appPtyId)
-  if (!st) return
-  const fresh = helperFrameBuckets(frame)
-  if (fresh.length === 0) return
-  const at = helperNow()
+/** The windows a frame reports are the tab's own, with the time it came (`at`);
+ *  held back as not known to be new (`at` null), with none, and marked so. A
+ *  window the frame does not report keeps the one an earlier frame gave; a held
+ *  one equal to a figure already shown with a known time leaves that time. */
+function noteOwnWindows(st: HelperAccount, fresh: readonly UsageBucket[], at: number | null): void {
   const byKey = new Map((st.ownWindows ?? []).map((b) => [b.key, b]))
-  for (const b of fresh) byKey.set(b.key, { ...b, readingAt: at })
+  for (const b of fresh) {
+    const shown = byKey.get(b.key)
+    if (at !== null) byKey.set(b.key, { ...b, readingAt: at })
+    else if (!(shown && shown.timeUnknown !== true && shown.percent === b.percent && shown.resetsAt === b.resetsAt)) byKey.set(b.key, { ...b, timeUnknown: true })
+  }
   st.ownWindows = CHECKED_WINDOW_KEYS.map((k) => byKey.get(k)).filter((b): b is UsageBucket => b !== undefined)
 }
 
@@ -233,18 +339,7 @@ function refreshHelperUsageIfDue(appPtyId: string): void {
  * they changed: the strip's reading is then read again once they are filed
  * (so it takes them), and the caller asks for nothing more.
  */
-function noteHelperReading(appPtyId: string, frame: StatuslineData): boolean {
-  const st = helperAccounts.get(appPtyId)
-  if (!st) return false
-  const buckets = helperFrameBuckets(frame)
-  if (buckets.length === 0) return false
-  const key = buckets.map((b) => `${b.key}=${b.percent}@${b.resetsAt}`).join(' ')
-  // The earlier account's windows, replayed at this start: not this
-  // account's reading. Nothing is filed or read again for them.
-  if (st.earlierWindows !== undefined) {
-    if (key === st.earlierWindows) return true
-    st.earlierWindows = undefined
-  }
+function fileHelperWindows(appPtyId: string, st: HelperAccount, buckets: readonly UsageBucket[], key: string): boolean {
   // Every start keeps the windows its tab last showed, held account or not,
   // for the next start to know them (setHelperAccount).
   st.seenWindows = key
@@ -253,7 +348,7 @@ function noteHelperReading(appPtyId: string, frame: StatuslineData): boolean {
   const { gen, profileId } = st
   const changed = st.lastWindows !== key
   st.lastWindows = key
-  void inTabOrder(appPtyId, () => source.tabReading?.(appPtyId, profileId, buckets)).then(async () => {
+  void inTabOrder(appPtyId, () => source.tabReading?.(appPtyId, profileId, [...buckets])).then(async () => {
     if (!changed || helperAccounts.get(appPtyId)?.gen !== gen) return
     readerFor(source).markDue(profileId)
     await readHelperUsage(appPtyId, gen)
@@ -379,8 +474,12 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   if (kind === 'launch') {
     setFilesOnAgreement(appPtyId, false)
     noteTabLaunch(appPtyId, machineId, st.profileId ?? null)
+    // The kind is known: a launch's windows held back are its own (D9).
+    settleHeldFrames(appPtyId, st, kind)
     return
   }
+  // An attach's kept status, and any replayed after it, stay held back (D9).
+  settleHeldFrames(appPtyId, st, kind)
   const kept = tabLaunchRecord(appPtyId)
   if (!kept || kept.machineId !== machineId) {
     setFilesOnAgreement(appPtyId, st.profileId !== undefined)

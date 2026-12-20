@@ -79,6 +79,11 @@ export interface RemoteSignalDeps {
    *  answered (owner, 12 Dec 2026; session-signals/helper-status.ts noteHelperStart:
    *  which account the tab's usage is filed under). Absent: not told. */
   started?(appPtyId: string, kind: 'launch' | 'attach', machineId: string): void
+  /** A link of the tab's came back (a connection after its first, of the same
+   *  start): its holder sends the newest status it kept again, which may be
+   *  hours old, so the windows it carries are held back as an attach's are
+   *  (session-signals/helper-status.ts noteHelperRelinked). Absent: not told. */
+  relinked?(appPtyId: string): void
   /** The tab's session is over and its holder ended: its hook state goes
    *  (session-signals/hooks.ts endHelperHooks: the mark that an event was
    *  heard from it, and its lost-event mark). Once per run, before a Restart's run starts.
@@ -113,6 +118,8 @@ export interface RemoteSignalsOptions {
 export class RemoteSignals {
   private lastStatus = 0
   private lastEvent = 0
+  /** The tab connections made so far: the first is the start's, any after it a link that came back. */
+  private links = 0
   private launch: LaunchKeeps
 
   constructor(private readonly o: RemoteSignalsOptions) {
@@ -180,6 +187,9 @@ export class RemoteSignals {
   /** A connection of the tab's (its launch's or one that attached again). */
   connected(conn: HolderConnection): void {
     const { appPtyId, deps } = this.o
+    if (this.links++ > 0) {
+      try { deps.relinked?.(appPtyId) } catch (err) { this.o.log(`[remote-helper] ${appPtyId}: a link that came back did not reach the tab (${(err as Error).message})`) }
+    }
     if (this.asks.hooks) deps.began?.(appPtyId)
     // The connection reports each only when it acked its capability (connection.ts).
     conn.on('status', (s) => {
