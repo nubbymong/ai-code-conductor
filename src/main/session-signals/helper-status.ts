@@ -119,7 +119,14 @@ type FrameVerdict = 'earlier' | 'held' | 'new'
 
 function judgeFrame(st: HelperAccount, key: string, data: StatuslineData, at: number): FrameVerdict {
   if (st.earlierWindows !== undefined) {
-    if (key === st.earlierWindows) return 'earlier'
+    if (key === st.earlierWindows) {
+      // A link's return that this frame was the replay of: used up with it, so
+      // the new account's first status is judged again by its start's kind, as
+      // when no link had come back. (An attach's own hold is worked out from
+      // the start's kind at the next status with other windows, below.)
+      if (st.unsure?.key === null) st.unsure = undefined
+      return 'earlier'
+    }
     // Windows other than the earlier account's last: the replay is over. Of an
     // attach they are the status its holder kept, so held as kind (a) until
     // others come; of a link that came back (noteHelperRelinked, which
