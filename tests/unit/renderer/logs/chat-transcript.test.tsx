@@ -507,6 +507,11 @@ describe('ChatTranscriptView (presentational)', () => {
     expect(container.querySelector('[data-testid="logs-conv-wait"]')).toBeTruthy()
     expect(container.querySelector('[data-testid="logs-conv-wait"]')!.getAttribute('data-wait-form')).toBe('column')
     expect(container.textContent).toBe('')
+    expect(container.querySelector('.wt-light')).toBeNull()
+    // After 300 ms the line is drawn with its light and says its word (this file freezes the date, so the clock is moved by hand as the timer runs).
+    await act(async () => { vi.setSystemTime(Date.now() + 400); await new Promise((r) => setTimeout(r, 330)) })
+    expect(container.querySelector('[data-testid="logs-conv-wait"] .wt-light')).not.toBeNull()
+    expect(container.querySelector('[data-testid="logs-conv-wait"] output')!.textContent).toBe('Loading')
     const retry = vi.fn()
     await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps([]), error: new Error('x'), retry })) })
     expect(container.textContent).toContain('Could not load')

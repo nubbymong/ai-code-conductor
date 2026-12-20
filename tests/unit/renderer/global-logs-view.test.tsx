@@ -415,6 +415,20 @@ describe('GlobalLogsView: states', () => {
     expect(container.querySelector('[data-testid="chat-transcript"]')).toBeFalsy()
   })
 
+  it('while the list is first read: the waiting line says Loading (its other word, Building list, is the build above)', async () => {
+    groupsFn.mockImplementation(() => new Promise(() => {}))
+    const { container } = await mount(<GlobalLogsView />)
+    expect(container.querySelector('[data-testid="logs-list"] [data-testid="logs-list-wait"]')).toBeTruthy()
+    expect(container.querySelector('[data-testid="logs-list-wait"] .wt-light')).toBeNull()
+    expect(container.textContent).not.toMatch(/No conversations yet|Loading|Could not load/)
+    await act(async () => { await wait(330) })
+    const w = container.querySelector('[data-testid="logs-list-wait"]')!
+    expect(w.getAttribute('data-wait-form')).toBe('column')
+    expect(w.querySelector('.wt-light')).not.toBeNull()
+    expect(w.querySelector('output')!.textContent).toBe('Loading')
+    expect(container.querySelector('[data-testid="logs-page-wait"] output')!.textContent).toBe('Loading')
+  })
+
   it('when the build ends the list is read again and opens on the latest', async () => {
     groupsFn.mockResolvedValueOnce({ building: true, groups: [] })
     const { container } = await mount(<GlobalLogsView />)
