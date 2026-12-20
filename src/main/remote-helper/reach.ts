@@ -406,8 +406,11 @@ export function createReach(deps: ReachDeps): Reach {
     for (const [did, e] of entries) {
       if (e.mode === 'up' && e.waiters.size === 0 && !e.flight && !e.attaching && (e.lastUpAt === null || t - e.lastUpAt >= REACH_LINK_HELD_MS) && (e.answer === null || t - e.answer.endedAt >= REACH_ANSWER_FRESH_MS)) entries.delete(did)
     }
+    // Room is made from the machines nothing waits on, oldest first: a wait is never ended to make room (its tab would stand in no
+    // list, with no proof its session is over). Entries with a wait are as many as the tabs that wait, so none past that is kept.
     while (entries.size >= ENTRIES_MAX) {
-      const first = entries.keys().next().value as string | undefined
+      let first: string | undefined
+      for (const [did, x] of entries) if (x.waiters.size === 0) { first = did; break }
       if (first === undefined) break
       forgetEntry(entries.get(first)!, new ReachLeft('the machine is no longer tracked'))
       entries.delete(first)
