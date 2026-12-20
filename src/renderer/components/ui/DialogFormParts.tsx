@@ -138,14 +138,17 @@ export interface KindItem {
  *  `onEnter` (2.1.3-beta.42, #819, review finding 1): a switch that sits
  *  beside a primary button (Announce's box) answers an Enter on one of its
  *  segments with that button, as a radio in a form does, and keeps the browser
- *  from pressing the segment again; a held key answers nothing. Space and the
+ *  from pressing the segment again; a held key, or Enter with Shift, Alt, Ctrl
+ *  or Meta, answers nothing (as the box's own field). Space and the
  *  arrow keys still pick. Without it the switch hears no Enter, as before. */
 export function KindSwitch({ label, items, value, onPick, testId, uxId, compact, className, onEnter }: { label: string; items: readonly KindItem[]; value: string; onPick: (key: string) => void; testId?: string; uxId?: string; compact?: boolean; className?: string; onEnter?: () => void }) {
   const stop = (items.find((i) => i.key === value && !i.disabled) ?? items.find((i) => !i.disabled))?.key
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Enter' && onEnter && e.target instanceof Element && e.target.closest('[role="radio"]')) {
       e.preventDefault()
-      if (!e.repeat && !e.nativeEvent.isComposing) onEnter()
+      // Enter with a modifier answers nothing, as the box's field does: Shift+Enter
+      // there is "new line", so it must not send half a message from a segment.
+      if (!e.repeat && !e.nativeEvent.isComposing && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) onEnter()
       return
     }
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
