@@ -82,7 +82,7 @@ import { HARNESS_SEAM_GAP } from '../../../src/shared/providers/harness'
 import { claimCells } from '../../../src/main/providers/core/harness'
 import { composeProviders } from '../../../src/main/providers/compose'
 import { listProviderPackages, _resetProviderRegistryForTest } from '../../../src/main/providers/core'
-import { STATUS_DRIVERS, START_DRIVERS, KEEP_LISTS, CLAUDE_RECORDED_STATUS, cutToKeep, type StartNames } from '../../wp1/remote-parity-drivers'
+import { STATUS_DRIVERS, START_DRIVERS, KEEP_LISTS, RECORDED_STATUSES, cutToKeep, type StartNames } from '../../wp1/remote-parity-drivers'
 
 type State = 'same' | 'different' | 'missing'
 interface Entry {
@@ -265,7 +265,7 @@ describe('scan A: the fields of a status', () => {
       expect(STATUS_DRIVERS[id], `provider ${id} has no status driver in tests/wp1/remote-parity-drivers.ts`).toBeDefined()
       expect(KEEP_LISTS[id]?.length ?? 0, `${id}: no keep list`).toBeGreaterThan(5)
     }
-    expect(Object.keys(cutToKeep(CLAUDE_RECORDED_STATUS, KEEP_LISTS.claude)).length).toBeGreaterThan(5)
+    for (const id of PROVIDER_IDS) expect(Object.keys(cutToKeep(RECORDED_STATUSES[id], KEEP_LISTS[id])).length, `${id}: its recorded status does not reach its keep list`).toBeGreaterThan(5)
   })
 
   it('control: each side of each provider gives fields, or the scan has stopped working', () => {
@@ -311,12 +311,11 @@ describe('scan B: what a start is given', () => {
       expect(remote.flags.length, `scan B ${id}: the remote launch gave no flag`).toBeGreaterThanOrEqual(6)
       expect(local.env.length, `scan B ${id}: the local launch names no variable`).toBeGreaterThanOrEqual(4)
       expect(remote.env.length, `scan B ${id}: the remote launch gave no variable`).toBeGreaterThanOrEqual(4)
+      const { control } = START_DRIVERS[id]
+      expect(local.settings, `scan B ${id}: the local settings lack what the scan must read`).toEqual(expect.arrayContaining([...control.localSettings]))
+      expect(remote.settings, `scan B ${id}: the remote settings lack what the scan must read`).toEqual(expect.arrayContaining([...control.remoteSettings]))
+      expect(remote.flags, `scan B ${id}: the remote launch lacks flags the scan must read`).toEqual(expect.arrayContaining([...control.remoteFlags]))
     }
-    const claude = counts.find(([id]) => id === 'claude')
-    expect(claude, 'scan B has no driver for the first provider').toBeDefined()
-    expect(claude![1].settings).toContain('statusLine')
-    expect(claude![2].settings).toContain('statusLine')
-    expect(claude![2].flags).toEqual(expect.arrayContaining(['--settings', '--mcp-config', '--effort', '--model', '--permission-mode', '--name', '--resume']))
   })
 
   it('what only one launch gives is on the list, and what the list names is still different', () => {

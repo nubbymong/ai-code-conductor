@@ -210,6 +210,9 @@ export const STATUS_DRIVERS: Readonly<Record<string, StatusDriver>> = {
 /** The keep lists, for the scan's own control that a cut recording is not empty. */
 export const KEEP_LISTS: Readonly<Record<string, readonly string[]>> = { claude: CLAUDE_STATUS_KEEP, codex: CODEX_REMOTE_STATUS_KEEP }
 
+/** The recorded status each provider's remote side is cut from, by provider id (the control cuts it with the same keep list). */
+export const RECORDED_STATUSES: Readonly<Record<string, Obj>> = { claude: CLAUDE_RECORDED_STATUS, codex: SECOND_RECORDED_HELPER_STATUS }
+
 // ---------------------------------------------------------------------------------------------------------------------------
 // What a start is given (scan B). The remote side is the real function, remoteLaunchOf, on a fixture machine with every option
 // of the start set: its program's arguments, the variables of the launch (the provider's and the terminal's), and the files it
@@ -515,6 +518,8 @@ export interface StartDriver {
   /** The kinds of name compared one way only: what the local start gives that the remote one does not. What the remote start adds
    *  there is its own shape, built by code both starts do not share (the helper's relay, its hook mode), and is not listed. */
   readonly localOnly: ReadonlyArray<keyof StartNames>
+  /** What the scan must find on each side for this provider, or it has stopped working (the control of scan B). */
+  readonly control: { readonly localSettings: readonly string[]; readonly remoteSettings: readonly string[]; readonly remoteFlags: readonly string[] }
 }
 
 /** The drivers by provider id. A registered provider with no driver is a failure of scan B, named. */
@@ -524,11 +529,13 @@ export const START_DRIVERS: Readonly<Record<string, StartDriver>> = {
     remote: () => claudeRemoteStartNames(),
     inherited: ['CLAUDE_CONFIG_DIR'],
     localOnly: [],
+    control: { localSettings: ['statusLine'], remoteSettings: ['statusLine'], remoteFlags: ['--settings', '--mcp-config', '--effort', '--model', '--permission-mode', '--name', '--resume'] },
   },
   codex: {
     local: () => codexLocalStartNames(),
     remote: () => codexRemoteStartNames(undefined, codexLocalStartNames().flags.filter((f) => f.startsWith('-c ')).map((f) => f.slice(3))),
     inherited: ['CODEX_HOME'],
     localOnly: ['flags'],
+    control: { localSettings: [], remoteSettings: [], remoteFlags: ['--sandbox', '--ask-for-approval', '-c model_reasoning_effort', '-c features.daemon_auto_start'] },
   },
 }
