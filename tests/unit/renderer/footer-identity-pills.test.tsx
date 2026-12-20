@@ -624,6 +624,26 @@ describe('the footer says how old each limit is', () => {
     expect(pillOf('b@x.com').querySelectorAll('[data-testid="rate-limit-age"]')).toHaveLength(0)
   })
 
+  it('at an equal percent of one window the known time wins, then the newest, whichever session is listed first', () => {
+    const n = Date.now()
+    const at = future(2)
+    const read = (ago: number) => bucket('Weekly', 40, { resetsAt: at, readingAt: n - ago })
+    const unknown = bucket('Weekly', 40, { resetsAt: at, timeUnknown: true })
+    expect(preferBucket(read(3 * 3_600_000), read(1_000), n)).toBe(true)
+    expect(preferBucket(read(1_000), read(3 * 3_600_000), n)).toBe(false)
+    expect(preferBucket(unknown, read(3 * 3_600_000), n)).toBe(true)
+    expect(preferBucket(read(3 * 3_600_000), unknown, n)).toBe(false)
+    // A higher percent still decides first, whatever the times.
+    expect(preferBucket(bucket('Weekly', 40, { resetsAt: at, readingAt: n - 1_000 }), bucket('Weekly', 41, { resetsAt: at, readingAt: n - 3 * 3_600_000 }), n)).toBe(true)
+    const idle = claude('a@x.com', { usageReadAt: n - 3 * 3_600_000, usageBuckets: [bucket('Weekly', 40, { resetsAt: at })] })
+    const busy = claude('a@x.com', { usageReadAt: n - 1_000, usageBuckets: [bucket('Weekly', 40, { resetsAt: at })] })
+    const stale = claude('a@x.com', { usageTimeUnknown: true, usageBuckets: [bucket('Weekly', 40, { resetsAt: at })] })
+    for (const sessions of [[idle, busy], [busy, idle], [stale, idle, busy], [idle, busy, stale], [busy, stale, idle]]) {
+      const out = liveIdentityUsage(sessions, profiles, aliases, overrides, snapshot, n)
+      expect(out[0].groups[0].buckets.map((b) => [b.percent, b.readingAt, b.timeUnknown])).toEqual([[40, n - 1_000, undefined]])
+    }
+  })
+
   it('a footer with a limit on it redraws once a minute, so the age moves; one with none starts no such timer', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     const spy = vi.spyOn(globalThis, 'setInterval')
