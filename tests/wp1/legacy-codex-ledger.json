@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "fa8e06801cedcc82e28c2ccedd5b5329bf6829287852cf662166005c64fcfe9a",
-  "manifestHead": "e8577cbaa056f6404d4de66ce6086fa2dd6127c3",
+  "manifestPathDigest": "530ef382e776df1b62fbea2c8246df7f53e4d19a3abc5f6afdcbd5582539b8ca",
+  "manifestHead": "38e005a0242871b4ab7ce2abc1d39c194ffdfa93",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -13158,6 +13158,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.5 VM finding V1 test (tests/unit/renderer/launch-dialogs-during-resume-offer.test.tsx): a launch made while the resume offer is up shows its account choice or its confirm for a sign-in on this computer and goes on; every other boot gate, the Codex question and introduction among them, still holds both back (WP1.34)",
       "note": "created by WP2 PR 3 P3.5 fix for VM finding V1; its Codex mentions are the gate names codexReconfirm and helloCodex"
+    },
+    {
+      "path": "tests/unit/renderer/limit-age-path.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane PARI42 PR 2: every drawn limit window says the age of its own figure, one table over the builder of the status, the fan-out, the subscription and the strip, with made-up readings of one and of two limits (WP1.34); tests/unit/renderer/limit-age-path.test.tsx",
+      "note": "P13: its readings of two limits are the second provider's; no name check is made, the rows are by field"
     },
     {
       "path": "tests/unit/renderer/logging-consent.test.tsx",

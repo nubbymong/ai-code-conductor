@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-20T13:57:16.288Z",
-  "head": "e8577cbaa056f6404d4de66ce6086fa2dd6127c3",
-  "tree": "4789471b8a9e1d6f3cd744a78e8e2cc11ab61fde",
+  "generatedAt": "2026-12-20T20:18:45.730Z",
+  "head": "38e005a0242871b4ab7ce2abc1d39c194ffdfa93",
+  "tree": "33b4f2e89b503dd3306a86dc889d23d74e612729",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5844,
-  "excludedFileCount": 1082,
-  "scannedFileCount": 4762,
+  "trackedFileCount": 5851,
+  "excludedFileCount": 1083,
+  "scannedFileCount": 4768,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1279,
-  "pathDigest": "fa8e06801cedcc82e28c2ccedd5b5329bf6829287852cf662166005c64fcfe9a",
+  "matchedPathCount": 1280,
+  "pathDigest": "530ef382e776df1b62fbea2c8246df7f53e4d19a3abc5f6afdcbd5582539b8ca",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -7624,7 +7624,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 136
+      "lineCount": 143
     },
     {
       "path": "tests/unit/providers/codex/realm-folders-owner-only-wiring.test.ts",
@@ -8315,7 +8315,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 17
+      "lineCount": 21
     },
     {
       "path": "tests/unit/renderer/accounts-widths.test.ts",
@@ -8901,6 +8901,13 @@
         "P13"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "tests/unit/renderer/limit-age-path.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 22
     },
     {
       "path": "tests/unit/renderer/logging-consent.test.tsx",
