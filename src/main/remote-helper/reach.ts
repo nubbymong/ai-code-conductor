@@ -216,9 +216,9 @@ export interface Reach {
    * let go of, and a look in flight (made before) is not given to an asker that comes after. The next ask is a new look.
    */
   stale(did: string): void
-  /** A link to the machine was made (anywhere): a machine that is out is tried once, after the 10 s limit. */
+  /** A link to the machine was made (anywhere): a machine that is out is tried once, after the 10 s limit, and one that needed a Check is let go of. */
   linked(did: string): void
-  /** A Check on the machine succeeded: as `linked`, and a machine that needed a Check is let go of. */
+  /** A Check on the machine succeeded: the same, and the log says so. */
   checked(did: string): void
   /** A press: now, the quick part afresh, a machine that needed a Check tried again. */
   press(did: string): void
@@ -951,27 +951,24 @@ export function createReach(deps: ReachDeps): Reach {
     if (e.flight) e.flight.stale = true
   }
 
-  function linked(did: string): void {
+  function linked(did: string, how = 'a link came up'): void {
     const e = entries.get(did)
     if (!e) return
-    noteLinkUp(e, now())
-    if (e.mode === 'out' && e.waiters.size > 0 && !e.attaching) { requestExtra(e); rearm() }
-  }
-
-  function checked(did: string): void {
-    const e = entries.get(did)
-    if (!e) return
+    // A link that came up is proof that the machine answers and signs in: what stopped the tries is old, a Check or not.
     if (e.mode === 'needs-check') {
       e.mode = 'up'
       e.how = null
       e.loggedHow = null
       e.helperRun = 0
-      noteLinkUp(e, now())
-      log(`[remote-helper] ${deps.label(did)}: a Check passed; its tries are let go of`)
-      rearm()
-      return
+      log(`[remote-helper] ${deps.label(did)}: ${how}; its tries are let go of`)
     }
-    linked(did)
+    noteLinkUp(e, now())
+    if (e.mode === 'out' && e.waiters.size > 0 && !e.attaching) requestExtra(e)
+    rearm()
+  }
+
+  function checked(did: string): void {
+    linked(did, 'a Check passed')
   }
 
   function press(did: string): void {
