@@ -21,16 +21,17 @@ question.
   local mapping against the keep list and the remote mapping, on one recorded status; Claude Code's local names come from the
   whole deployed script, the shared gather included), scan B (what a start is given, for each provider by its id, a provider with
   no driver failing: the real remote launch on a fixture machine against the local launch's source; for Claude Code also the
-  variables pty-manager finishes its start with and the variables its account's launch sets, for the second assistant the
-  variables its own local launch sets), scan C (tools: every row of the remote tool list not
+  variables pty-manager finishes its start with, the variables its account's launch sets and the variables its package's own start
+  function sets; for the second assistant the variables its own local launch sets), scan C (tools: every row of the remote tool list not
   served), scan D (the places), and the tie to the harness contract's helper-there gaps. Each both ways round, each with a
   control. Run time under 10 seconds.
 - ADR-067 (the rule, the three states, why it extends ADR-045 and ADR-050, what the test cannot see) and a line in CONTRIBUTING.
 
-**What the scans found at this base (50 findings, each on an entry).** A (9): effort level, fast mode, the account's email, extra
-usage and the model buckets (Claude Code); cost, credits, the model buckets and their age (the second assistant). B (40): for Claude
+**What the scans found at this base (52 findings, each on an entry).** A (9): effort level, fast mode, the account's email, extra
+usage and the model buckets (Claude Code); cost, credits, the model buckets and their age (the second assistant). B (42): for Claude
 Code the setting that turns workflows off, the canvas tools' permissions, the session id and the worktree, the Ask and secret
-variables, the plugin folder, agent templates, the variables pty-manager finishes its start with and the nine that keep an account
+variables, the plugin folder, agent templates (the flag, and the variable they travel in on Windows when the line is typed, N1), the
+tab name's variable (D84), the variables pty-manager finishes its start with and the nine that keep an account
 apart (N2); for the second assistant 16 variables and flags of its own start (the resume list's program, the hook forwarder's file,
 the tool server's token, Ask's limits, the worktree its own launch designates). C (1): the Ask tool alone is not served.
 
@@ -75,10 +76,50 @@ difference no code makes, and credited the second assistant's worktree to pty-ma
 is counted for Claude Code only, and the second assistant's own start function is read (the launch's `CCC_SESSION_WORKTREE`,
 found where it is set; the control names it, and a mutant that takes the line out is red). D84, D46, the drivers' comments, the
 header of the test and ADR-067 (Decision B, and a new bullet on what a driver does not read) say what is true for each start. 116
-entries; 50 scan findings (A 9, B 40: Claude Code 24, second assistant 16; C 1). Scan C, the one reader still walking a tree by hand,
+entries; 50 scan findings then (A 9, B 40: Claude Code 24, second assistant 16; C 1; 52 after the fourth round). Scan C, the one reader still walking a tree by hand,
 reads the tool lists with the architecture tests' walker and finds its files with their `sourceFiles` (what it read before and after:
 the two files that declare the lists and their 29 and 2 rows, byte for byte), and the control that no reader walks a tree by hand
 now reads the scans as well as the drivers.
+
+**What the fourth review round changed.** Claude Code's start also goes through its package's own start function
+(`startClaudeLocalLaunch`), which pty-manager calls last with the finished environment: both packages have a local launch group,
+and the difference between the starts is the row (Claude Code keeps `claude-shell`, so the prologue and the finish come first; the
+second assistant has no row and is called first), not whether the package has a launch. That function sets two variables no driver
+read: the agent templates' variable (CCC_AGENTS, Windows, line typed; on N1 beside `--agents`) and the tab name's (CCC_SESSION_NAME;
+on D84, whose reason is read from the code: a typed line names the variable after `--name` so that no shell parses the name, and a
+direct start and a machine's launch pass the name as an argument). Scan B now reads that function for variables as well as flags,
+through one shared step for every reader of variables: a key that names a constant (of the program or of the two files the names
+are imported from) is read as its text, and a key that names none is a finding of its own (`<unreadable x[key]>`), never left out.
+The one key read by hand is the PATH of the account's launch (`pathKey`), which both sides have, so the account names now carry
+PATH. 116 entries; 52 scan findings (A 9, B 42: Claude Code 26, second assistant 16; C 1); 258 places in 98 files. Mutants 19 (the
+name's line out of the function), 20 (a new variable through a constant) and 21 (a key naming no constant) are red; 15 to 18 stay
+red. What the drivers read before and after: byte-identical but for CCC_AGENTS, CCC_SESSION_NAME and PATH on Claude Code's local
+side, PATH on the account names, and the two scan names.
+
+The call list, so the next reader can check it once (R: read by scan B; N: not read, with its reason in ADR-067, "what a driver does
+not read"). From `spawnPtyResolved`:
+- Claude Code (row `claude-shell`, the last branch). (1) `buildClaudeLocalSpawn` makes the environment: R; inside it
+  `claudeProtectiveEnv`/`claudeTerminalTabEnv` (R, the same four names), `withAskModPluginDir` (N: an Ask launch only),
+  `withFullyQualifiedProgramLookup` (N: Windows' lookup setting), the Button secrets' variables of a terminal tab (N, a computed
+  key), `elevatedKeptVariables` (reads only). (2) `withProfileHome`, `profileHomeLaunchBase`, `profileRealmSet`,
+  `sharedConfigPins` (R); `realmEnvForProvider` and `applyRealmEnvPatch` set the patch already read and take names away (N).
+  (3) The finish in `spawnPtyResolved`: R; `askGitEnvironment` is a copy that takes names away (N). (4) `startClaudeLocalLaunch`
+  (`provider.localLaunch.start`): R, new in this round, for variables and flags; what it passes the environment into:
+  `claudeShellLine` and `claudeShellLineTextRoom` (read it only), `claudeDirectStart` (a Windows start of Claude Code itself: the
+  user's PowerShell profile's names, CCC_CLAUDE_BIN and the git ceiling again: N), `spawnAgentPty` (N: node-pty or the local session
+  helper's holder, which sets PWD and TERM).
+- The terminal and sign-in rows (`shellOnly`) start no provider: they run 1 to 3, then `spawnPlainPty` (N), and type a line that names a
+  variable and sets none. `takeOverKeptLaunch` hands back a held session and builds no environment.
+- The second assistant (no row; `localLaunch.local.start`, called first, so 1 to 3 do not run for it). `startCodexLocalLaunch`: R.
+  It starts from the account's realm environment (this computer's environment with its PATH narrowed, and the patch that sets CODEX_HOME
+  through `realmEnvForProvider`; CODEX_HOME is the driver's `inherited` name), builds it with `buildCodexSpawn`/
+  `buildCodexSpawnCommand` (R: `setOwned` through constants, members, keys, `-c` keys and flags; `dropVariable` takes away;
+  `codexCmdExeTarget` and `codexShellEnv` read the environment and write none; `pickerNodeFor` reads it; the resume list's copy of it
+  is read), asks `prepareCodexCanvasLaunch` for the worktree (it writes no environment; the launch sets the variable: R) and spawns
+  with `spawnAgentPty` (N).
+Names a driver does not read that are real differences, left for the owner to rule on (none is on the list): NoDefaultCurrentDirectoryInExePath
+and CCC_CLAUDE_BIN on Claude Code's local side (D84 would carry them), CLAUDE_CODE_PLUGIN_DIRS (D79, an Ask launch only) and the Button
+secrets' variables (D70).
 
 **ADR-009 note.** PR 3 touches no ADR-009 path (no IPC, preload, MCP server, PTY argv, credential, updater or webPreferences
 code; it reads sources and writes tests and a list). What an attacker should try: a scan that passes on nothing (each has a
