@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "5205b2a4a2fab112ed042b2cbaba0cdff671377eb1b1e4bfe5487ab10183fcd3",
-  "manifestHead": "550223f3a1cc893dedf681200e9f5ec0f2228e36",
+  "manifestPathDigest": "adea9bff8b3d4b5c917e34f3131a9856afee02f6709dc0e501607dd7bacf2ca2",
+  "manifestHead": "b236112e26185731a26304b7292ce5013ef22646",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -14809,6 +14809,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.13 section B2 test (tests/unit/shared/codex-screen-title.test.ts): a title starting with a braille spinner (U+2800 to U+28FF) and a space reads busy and nothing else does; the reader reads a ready or warning-count screen busy under it, keeps a draft's text, and a prompt, Codex starting or no composer read as before; the typed-text readers refuse under it (WP1.68)",
       "note": "created by 2.1.3-beta.13 section B2; pure rows, nothing started"
+    },
+    {
+      "path": "tests/unit/shared/codex-screen-title-stale.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.41 lane MACP41 stage 3 (issue 813): the unit test of codexTitleStanding, the title the Codex reader is given (src/shared/codex-screen.ts), on the stream of window titles that run 50587885101 recorded on a Windows machine; no legacy Codex code path (WP1.68); tests/unit/shared/codex-screen-title-stale.test.ts",
+      "note": "P01 and P13: the file name and its lines name the Codex reader and its screens"
     },
     {
       "path": "tests/unit/shared/codex-screen-warning-row.test.ts",
