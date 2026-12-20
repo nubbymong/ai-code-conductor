@@ -1044,6 +1044,23 @@ describe('tabs that are not kept', () => {
     expect(r.givenUp).toContain('m')
   })
 
+  it('its own quick times are counted from the end of the try that was counted: a millisecond that turns between the end of a try and its count makes no look not count', async () => {
+    // The first miss is logged between the end of the try and the count of it: the clock reads a millisecond later there, as it does when
+    // a real millisecond turns, or the process pauses, between the two. Looks that begin by the machine's step, a millisecond before
+    // the tab's own time, were then not counted for it, and the machine was looked at twice as many times.
+    const clock = new FakeClock()
+    const { look, counter } = fakeLook(clock, { m: silent() })
+    const reach = createReach({ clock, look, addresses: () => 'a', label: (did) => `host-${did}`, givenUp: () => {}, log: (m) => { if (m.includes('not reached')) clock.t += 1 } })
+    const a = fakeWaiter(clock, { id: 'a', did: 'm', kept: false, script: [machineLost] })
+    const t = track(reach.wait(a))
+    await settle()
+    await clock.advance(100 * S)
+    expect(t.state).toBe('rejected')
+    // The first try is its own attach, then one look for each of the other 6 quick times.
+    expect(counter.starts.length).toBe(7)
+    expect(quickLength).toBe(7)
+  })
+
   it('a machine that answers with no such session in its list does not end it: it attaches', async () => {
     const m = silent()
     const r = rig({ m })
