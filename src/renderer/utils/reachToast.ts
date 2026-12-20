@@ -6,7 +6,8 @@
  * Check): never a new toast for each step, and none raised twice for the same word. How far ssh got is the hover. A tab that
  * waits is trying by itself; Reconnect is offered only where the user's press does something (Unreachable, Needs Check). An
  * ended session and a launch not made say so, with Restart, which is the tab's own and the only thing that starts a program.
- * A tab that another connection took keeps the Disconnected toast it has (keptLink.ts); this module raises nothing for it.
+ * A tab that another connection took reads Disconnected, with Reconnect, from main's list (keptLinkTaken, keptLink.ts): its own
+ * notice and its own giver, not this module's.
  *
  * This does not use the held link's store (utils/heldLink.ts is for tabs on this computer): the toast is the tab's notice with its
  * own giver (`origin`), and goes when the tab leaves the lists or restarts.
@@ -18,7 +19,7 @@ import { TOAST_WORDS } from '../lib/tab-toast-words'
 import { MACHINE_STATE_WORDS } from '../lib/linkRetry'
 import { REACH_WORDS } from '../../shared/machine-reach'
 import { sessionRunStamp } from '../components/TabToast'
-import { pressFarTab } from './keptLink'
+import { pressFarTab, keptLinkTaken, keptLinkRetaken } from './keptLink'
 import { restartSessionNow } from '../hooks/useRestartSession'
 import { sessionMachine } from './hostAccounts'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
@@ -28,6 +29,8 @@ export const REACH_TOAST_ORIGIN = 'reach'
 
 /** What each tab's toast says now, so a word is raised once and a change is told in place. */
 const said = new Map<string, string>()
+/** The tabs main listed as taken at the last view (their Disconnected is let go of when they leave it). */
+let takenBefore = new Set<string>()
 
 function wordOf(view: ReachView, tabId: string, did: string | undefined): { text: string; hover?: string; press: boolean; restart: boolean } | null {
   const standing = standingIn(view, tabId)
@@ -76,6 +79,10 @@ export function syncReachToasts(view: ReachView): void {
     said.delete(id)
     hints.resolve(id, REACH_TOAST_ORIGIN)
   }
+  const taken = new Set(view.taken)
+  for (const id of taken) keptLinkTaken(id)
+  for (const id of takenBefore) if (!taken.has(id)) keptLinkRetaken(id)
+  takenBefore = taken
 }
 
 let listening = false
@@ -91,4 +98,5 @@ export function listenForReachToasts(): void {
 export function _resetReachToastsForTest(): void {
   listening = false
   said.clear()
+  takenBefore = new Set()
 }

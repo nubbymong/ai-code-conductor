@@ -25,25 +25,22 @@
  * - `back` or `retrying`: it is not off any more. The toast goes, and so
  *   does the link, but only if this set it (a helper update's off is its
  *   own).
- * - A press (either one) goes to main's door only (pressFarTab, 2.1.3-beta.42): a tab that waits for its machine is
- *   tried now (`started`), one that is attached needs nothing (`linked`), one whose session is over there says Ended
- *   (`ended`), and one with nothing held to attach to runs its own Restart (`restart`: a launch that was not made, a refused
- *   start, a session another connection took, which then only attaches). `gone` changes nothing: the tab stays as it was.
- *   A press never starts a program by itself, and never ends one.
+ * - A press (either one) goes to main's door only (pressFarTab, 2.1.3-beta.42): a tab that waits for its machine is tried now
+ *   (`started`); one that is attached, or that another connection took, attaches again to the SAME holder in place (`started`:
+ *   its connection is closed and made again; nothing is held or launched); one whose session is over there says Ended (`ended`);
+ *   and one with nothing held to attach to runs its own Restart (`restart`: a launch that was not made, a refused start).
+ *   `gone` changes nothing: the tab stays as it was. A press never starts a program by itself, and never ends one.
  *
  * A word of an earlier terminal of the tab never overrides a later one's.
- * `gaveup` is also said when another connection took the terminal while a retry
- * was open (main's `replaced`), so a tab taken by another connection reads
- * Disconnected too, with the hover below; its Reconnect takes the session back.
- * Main does not say the two apart, and the IPC is not widened for it.
+ * `gaveup` is also said when another connection took the terminal (main's `replaced`), and main lists the tab as taken
+ * (keptLinkTaken, below, for a window that did not hear the word), so a tab taken by another connection reads Disconnected too,
+ * with the hover below; its terminal stays, and its Reconnect takes the session back in place.
  * Heard once for the app (listenForKeptLinks, set up by the first terminal
  * view), separate from the title bar's listener (lib/linkRetry.ts), which
  * names the machine. No timer runs.
  *
- * Nothing retries by itself: that needs polling, or a start that only
- * attaches, and it is the owner's call. The same start would tell a Reconnect
- * that found no session kept (it launches a new CLI on the conversation, and
- * says nothing) from one that attached (issue 807).
+ * Nothing here retries by itself: a tab that waits for its machine is tried by the machine's one owner of the tries (main,
+ * remote-helper/reach.ts), and the words come from main's view (stores/reachStore.ts).
  */
 import { create } from 'zustand'
 import { useSessionStore, type Session } from '../stores/sessionStore'
@@ -57,7 +54,7 @@ import type { LinkRetryWord } from '../../shared/link-retry'
 import type { HeldReconnectAnswer } from '../../shared/held-link'
 
 /** The hover of the tab's Disconnected: why, in a line (main's own line in the
- *  terminal says the same, and what to press). */
+ *  terminal says the same, and what to press). A tab that another connection took reads the same. */
 export const KEPT_LINK_WHY = 'The link to its machine stayed down.'
 
 /** The origin the Disconnected toast carries. */
@@ -138,6 +135,28 @@ export function keptLinkWord(w: LinkRetryWord): void {
     return
   }
   if (was) clearOff(id, was, true)
+}
+
+/**
+ * 2.1.3-beta.42 (REACH41 PR 3, review round): main lists the tab as taken (another connection took its session; its terminal
+ * stays, its link off). It reads Disconnected here, with Reconnect, whether or not main's `gaveup` word reached this window (a
+ * window that reloaded did not hear it; a retry never open before says none of its own). One notice: heard again, nothing is raised.
+ */
+export function keptLinkTaken(tabId: string): void {
+  if (useKeptLinkStore.getState().off[tabId]) return
+  const tab = useSessionStore.getState().getSession(tabId)
+  if (!keptFarTab(tab)) return
+  const ownsLink = useTabLinkStore.getState().links[tabId] !== 'off'
+  // Terminal 0: no terminal of the tab's is older, so a word of a real one takes over from it.
+  setOff(tabId, { terminal: 0, run: sessionRunStamp(tab), ownsLink })
+  useTabLinkStore.getState().set(tabId, 'off')
+  raiseDisconnected(tabId)
+}
+
+/** The tab left main's taken list (it attached again, ended there, or closed): it is not Disconnected for that any more. */
+export function keptLinkRetaken(tabId: string): void {
+  const was = useKeptLinkStore.getState().off[tabId]
+  if (was) clearOff(tabId, was, true)
 }
 
 /**
