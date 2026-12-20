@@ -10,6 +10,11 @@ import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaun
 
 const drivers = readFileSync(join(ROOT, 'tests/wp1/remote-parity-drivers.ts'), 'utf8')
 const parityTest = readFileSync(join(ROOT, 'tests/unit/architecture/remote-parity.test.ts'), 'utf8')
+// Line ends as the repository holds them, so a check of a function's text reads the same on every checkout.
+const places = readFileSync(join(ROOT, 'tests/unit/architecture/remote-places.ts'), 'utf8').replace(/\r\n/g, '\n')
+
+/** The shape of a tree walked by hand: a loop over the keys, values or entries of a variable named like a node, or a for-in over one. */
+const BY_HAND = /Object\.(?:keys|values|entries)\(\s*(?:n|node|ast|tree|child)\s*\)|for\s*\(\s*(?:const|let|var)\s+\w+\s+in\s+(?:n|node|ast|tree|child)\b/g
 
 describe('the drivers and the scans read syntax trees through the one walker the architecture tests have', () => {
   it('walk and keyName come from renderer-scan, in one import line, and no second keyName is written', () => {
@@ -24,16 +29,37 @@ describe('the drivers and the scans read syntax trees through the one walker the
   // What this reads is the shape of the source: a loop over the keys, values or entries of a variable named like a node, or a for-in
   // over one. A copy under another variable name is not seen here; the review of the pull request that adds it is the check.
   it('no reader walks a tree by hand (a loop over the keys of a node), in the drivers or in the scans', () => {
-    const byHand = /Object\.(?:keys|values|entries)\(\s*(?:n|node|ast|tree|child)\s*\)|for\s*\(\s*(?:const|let|var)\s+\w+\s+in\s+(?:n|node|ast|tree|child)\b/g
     for (const [name, text] of [['the drivers', drivers], ['the scans', parityTest]] as const) {
-      expect(text.match(byHand) ?? [], `${name}: a reader walks a syntax tree by hand: write it as a walk callback`).toEqual([])
+      expect(text.match(BY_HAND) ?? [], `${name}: a reader walks a syntax tree by hand: write it as a walk callback`).toEqual([])
     }
+  })
+
+  // The finder of places (scan D) is the one reader that keeps a walker of its own: walkUp. It has a reason to: the architecture tests'
+  // walk gives a node its parent only, never the chain of parents a place needs to name the function around it and to see what it is
+  // asked in, and it walks the declarations that only describe a type, where nothing asks; its walkWithin (the functions around a node)
+  // is not exported either. So the finder is read here too: walkUp is the one hand walker kept, it says so and says why, and a second
+  // one in that file (or a copy of it) is the failure this names.
+  it('the finder of places keeps one hand walker, walkUp, which says why; a second one there fails', () => {
+    const start = places.search(/^function walkUp\(/m)
+    expect(start, 'walkUp is not in remote-places.ts: the one hand walker kept was renamed or taken out; name the reader that walks by hand now').toBeGreaterThanOrEqual(0)
+    const end = places.indexOf('\n}\n', start) + 3
+    const own = places.slice(start, end)
+    const outside = places.slice(0, start) + places.slice(end)
+    expect(outside.match(BY_HAND) ?? [], 'remote-places.ts: a second reader walks a syntax tree by hand: walk with the architecture tests\' walker, or make the case for it in walkUp\'s own comment').toEqual([])
+    expect(own.match(BY_HAND)?.length, 'walkUp is the one hand walker: one loop over the keys of a node').toBe(1)
+    const before = places.slice(0, start)
+    const doc = before.slice(before.lastIndexOf('*/') + 2).trim() === '' ? before.slice(before.lastIndexOf('/**')) : ''
+    expect(doc, 'walkUp says it is the one hand walker kept').toMatch(/one hand walker/)
+    expect(doc, 'walkUp says why: the architecture tests\' walk gives no chain of parents').toMatch(/chain of parents/)
+    expect(doc, 'walkUp says why: it leaves the declarations that only describe a type out').toMatch(/type-only/)
   })
 
   it('the scans find the files that declare a list with the architecture tests\' finder and walk with their walker, not folders and trees of their own', () => {
     expect(parityTest, 'sourceFiles is imported from renderer-scan').toMatch(/import \{[^}]*\bsourceFiles\b[^}]*\} from '\.\/renderer-scan'/)
     expect(parityTest, 'walk is imported from renderer-scan').toMatch(/import \{[^}]*\bwalk\b[^}]*\} from '\.\/renderer-scan'/)
     expect(parityTest.match(/\breaddirSync\b/g) ?? [], 'the scans read a folder by hand').toEqual([])
+    expect(places, 'the finder of places finds its files with the architecture tests\' finder').toMatch(/import \{[^}]*\bsourceFiles\b[^}]*\} from '\.\/renderer-scan'/)
+    expect(places.match(/\breaddirSync\b/g) ?? [], 'the finder of places reads a folder by hand').toEqual([])
   })
 })
 
