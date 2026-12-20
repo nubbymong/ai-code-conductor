@@ -3,9 +3,10 @@
 // bar. The Services part says Slow in amber when the snapshot carries a raised
 // cause it has not shown (a freeze cause seen 3 times or 60 s in the week, or a
 // background process over 5 % of a core for six hours), and a press opens
-// Services in Advanced at This week. It says it once per cause until Services
-// is opened; a cause new after that says it again. It is never a toast. A worse
-// state of its own (Degraded, Down) decides the part as it did.
+// Services in Advanced at This week. It says it for a cause until its row of
+// This week has been drawn (#827, below); a cause new after that says it again.
+// It is never a toast. A worse state of its own (Degraded, Down) decides the
+// part as it did.
 //
 // 2.1.3-beta.40 (STAT40): the same word says a freeze that is slow NOW, on every
 // build, in place of the beta "Froze N s" toast (tests/unit/renderer/services-slow.test.ts
