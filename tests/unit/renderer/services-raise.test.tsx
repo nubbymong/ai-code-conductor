@@ -264,6 +264,23 @@ describe('the Services part of the title bar', () => {
       expect(said(p.btn())).toBe('Slow')
     })
 
+    it('opened from the mark with an older seen cause above a new one: the scroll goes to the new one, and the saving of it comes after the scroll', async () => {
+      const scroll = vi.fn()
+      ;(Element.prototype as any).scrollIntoView = scroll
+      const both = raised({ raise: [WEEK[0].cause, WEEK[1].cause] })
+      const p = await mountPill(both, () => {}, false, [WEEK[0].cause], true, 'simple')
+      // The part says Slow for the new cause only; the older one was seen.
+      expect(said(p.btn())).toBe('Slow')
+      expect(seenList()).toEqual([WEEK[0].cause])
+      requestWeekFocus()
+      await p.show(true)
+      expect(scroll).toHaveBeenCalledTimes(1)
+      expect((scroll.mock.contexts[0] as Element).textContent).toContain(WEEK[1].cause)
+      // It is drawn as it is scrolled to: now it is seen, and the part is quiet.
+      expect(seenList()).toEqual([WEEK[0].cause, WEEK[1].cause])
+      expect(said(p.btn())).toBeNull()
+    })
+
     it('after an update the saved list heals by itself: a cause no longer raised is dropped, one still raised stays, no migration', async () => {
       const gone = ['existsSync of settings.json from silenceWindowMs', 'openSync of rollout-#.jsonl from readNew']
       // The list beta.41 saved: three causes, two of them fixed since. Until the week is read whole nothing is dropped.
@@ -599,6 +616,40 @@ describe('Services opened from a raise', () => {
     const c = await mountPanel(snap({ week: WEEK, raise: [] }))
     expect((scroll.mock.contexts[0] as Element).getAttribute('data-testid')).toBe('services-week')
     expect(c.querySelector('[data-raised], [data-raised-mark]')).toBeNull()
+  })
+
+  it('with two raised causes and the first already seen, it is the row Slow was said for that is scrolled to, and both stay marked', async () => {
+    useSettingsStore.getState().hydrate(stored({ servicesView: 'simple', servicesWeekSeen: [WEEK[0].cause] }))
+    const scroll = vi.fn()
+    ;(Element.prototype as any).scrollIntoView = scroll
+    requestWeekFocus()
+    const c = await mountPanel(snap({ week: WEEK, raise: [WEEK[0].cause, WEEK[1].cause], weekRead: true }))
+    expect(scroll).toHaveBeenCalledTimes(1)
+    const target = scroll.mock.contexts[0] as Element
+    expect(target.hasAttribute('data-raised')).toBe(true)
+    expect(target.textContent).toContain(WEEK[1].cause)
+    expect(target.textContent).not.toContain(WEEK[0].cause)
+    const rows = [...c.querySelectorAll('[data-testid="services-week"] .svc-tr:not(.svc-th)')]
+    expect(rows.map((r) => r.hasAttribute('data-raised'))).toEqual([true, true])
+  })
+
+  it('with every raised cause already seen it goes to the first raised row of the table, and with none seen it goes to the first of them too', async () => {
+    const scroll = vi.fn()
+    ;(Element.prototype as any).scrollIntoView = scroll
+    useSettingsStore.getState().hydrate(stored({ servicesView: 'simple', servicesWeekSeen: [WEEK[1].cause, WEEK[0].cause] }))
+    requestWeekFocus()
+    await mountPanel(snap({ week: WEEK, raise: [WEEK[0].cause, WEEK[1].cause], weekRead: true }))
+    expect(scroll).toHaveBeenCalledTimes(1)
+    expect((scroll.mock.contexts[0] as Element).textContent).toContain(WEEK[0].cause)
+    await act(async () => { root!.unmount() })
+    root = null
+    container!.remove()
+    scroll.mockClear()
+    useSettingsStore.getState().hydrate(stored({ servicesView: 'simple' }))
+    requestWeekFocus()
+    await mountPanel(snap({ week: WEEK, raise: [WEEK[1].cause, WEEK[0].cause], weekRead: true }))
+    expect(scroll).toHaveBeenCalledTimes(1)
+    expect((scroll.mock.contexts[0] as Element).textContent).toContain(WEEK[0].cause)
   })
 
   it('the row stays marked for as long as the cause is raised, seen or not, and the mark goes when the cause leaves the raise', async () => {
