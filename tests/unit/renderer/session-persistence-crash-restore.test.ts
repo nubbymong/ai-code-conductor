@@ -327,7 +327,7 @@ describe('Don\'t open keeps a remote session its machine holds in sight (2.1.3-b
     expect(killed).toEqual([A])
   })
 
-  it('an SSH tab with no helper mark gets none (the registry would record it as a tmux session the app knows of none of), and is not closed', () => {
+  it('an SSH tab with no helper mark gets none (the registry would record it as a tmux session, and the app knows of none there), and is not closed', () => {
     closeDeclinedTabs(state([kept(R, { remoteVia: undefined, remoteDid: undefined })]))
     expect(useDetachedRemotesStore.getState().entries).toEqual([])
     expect(killed).toEqual([])

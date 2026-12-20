@@ -5,7 +5,7 @@ crash, `closeDeclinedTabs` ends that session. An SSH tab was left alone on the r
 left-running entry is the registry's", but no such entry existed: only Leave running makes one. A session the session
 helper keeps for the tab ran on at its machine with nothing in the app pointing at it.
 
-**The mend.** `keptOnMachine(tab)` in `src/shared/ssh-persistent.ts` is the one reading of "its machine keeps this tab's
+**The mend.** `keptOnMachine(tab)` in `src/shared/ssh-persistent.ts` is the rule for "its machine keeps this tab's
 session": an SSH tab with the saved mark (`remoteVia` helper with a device id that matches `REMOTE_DID_RE`, as main's own
 reading of the saved file takes it) AND `persistentTab(sshConfig, shellOnly)`, which main routes by and a launch reads.
 The mark alone is not enough: a marked tab whose own record says SSH (`detachable` false) ended with the

@@ -15,7 +15,7 @@ export function persistentTab(ssh: { detachable?: boolean }, shellOnly: boolean)
   return ssh.detachable !== false && !shellOnly
 }
 
-/** The one reading of "its machine keeps this tab's session": an SSH tab
+/** The rule for "its machine keeps this tab's session": an SSH tab
  *  with the saved mark (remoteVia 'helper' with its machine's device id, as
  *  main's own reading of the saved file takes it) AND an SSH Persistent
  *  Connection that is not a Terminal only tab (persistentTab), which is what

@@ -1,4 +1,4 @@
-// 2.1.3-beta.42 (lane WAIT42, PR 1): keptOnMachine, the one reading of "its
+// 2.1.3-beta.42 (lane WAIT42, PR 1): keptOnMachine, the rule for "its
 // machine keeps this tab's session" (shared/ssh-persistent.ts). It is the saved
 // mark (remoteVia 'helper' with the machine's device id) AND an SSH Persistent
 // Connection that is not a Terminal only tab. Read by the app for a declined
