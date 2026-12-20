@@ -892,9 +892,10 @@ export function createReach(deps: ReachDeps): Reach {
   function leftOver(e: Entry): void {
     if (e.waiters.size > 0) return
     if (e.flight && e.flight.askers === 0) { e.flight.dead = true; e.flight.ac.abort(); e.flight = null }
+    e.extraAt = null // a look owed to a wait that is over is owed to nobody, whatever the machine's mode
     if (e.mode === 'out') {
       log(`[remote-helper] ${deps.label(e.did)}: nothing waits for it any more; its tries stopped`)
-      Object.assign(e, { mode: 'up', how: null, loggedHow: null, nextAt: null, extraAt: null, lastUpAt: null })
+      Object.assign(e, { mode: 'up', how: null, loggedHow: null, nextAt: null, lastUpAt: null })
     }
     rearm()
   }
