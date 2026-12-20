@@ -10,7 +10,10 @@ export { GATE_NOT_NOW }
 // session `predetermined` so the gate is skipped (they already chose).
 
 /** Sentinel resolution meaning "the user cancelled the launch" — the awaiting
- *  spawn must NOT proceed (TerminalView closes the pending tab instead). */
+ *  spawn must NOT proceed (TerminalView closes the pending tab instead). It
+ *  means that for a NEW tab alone: a cancel of a restored session is answered
+ *  Not now (cancelChoice), so no caller can close a session the user chose to
+ *  restore. */
 export const GATE_CANCELLED = '__account-gate-cancelled__' as const
 export type GateChoice = string | undefined | typeof GATE_CANCELLED | typeof GATE_NOT_NOW
 
@@ -31,10 +34,12 @@ interface AccountGateState {
   predetermined: string[]
   /** Sessions RESTORED this app-run (#446). A property of the session, not of
    *  the resume-account setting, so it is marked in BOTH modes. It is what
-   *  makes a cancelled resume-gate keep the session (continue under its saved
-   *  account) instead of discarding it the way a cancelled NEW-tab gate does —
-   *  session.profileId cannot tell the two apart (legacy config.profileId, and
-   *  single-account sessions that carry no pin). Never persisted. */
+   *  keeps a restored session from being discarded the way a cancelled NEW-tab
+   *  gate discards its tab (the dialog's Cancel is a new tab's; a restored
+   *  session's two answers are Not now and Launch, and a cancel of one is
+   *  answered Not now) — session.profileId cannot tell the two apart (legacy
+   *  config.profileId, and single-account sessions that carry no pin). Never
+   *  persisted. */
   restored: string[]
   /** 2.1.3-beta.42 (#820): sessions whose resume dialog was answered Not now,
    *  and that nothing has started again since. A view that mounts for one
@@ -53,7 +58,8 @@ interface AccountGateState {
   ) => Promise<GateChoice>
   /** Answer the head request with the chosen profile id (undefined = Default). */
   resolveChoice: (profileId: string | undefined) => void
-  /** Cancel the head request: the awaiting spawn aborts and the tab closes. */
+  /** Cancel the head request: the awaiting spawn aborts and the tab closes.
+   *  A RESTORED session is never closed by it (#446): its cancel is Not now. */
   cancelChoice: () => void
   /** Not now (#820), a resumed session's third answer: the head request is
    *  answered GATE_NOT_NOW and its session marked, in one step. The next
@@ -97,6 +103,14 @@ export const useAccountGateStore = create<AccountGateState>((set, get) => ({
 
   cancelChoice: () => {
     const head = get().queue[0]
+    // A session the user chose to restore is never thrown away, and never
+    // started on an answer nobody gave: its cancel is Not now (review finding
+    // 2; the dialog offers a restored session no Cancel, so this is the
+    // guard for any other caller).
+    if (head && get().restored.includes(head.sessionId)) {
+      get().notNow()
+      return
+    }
     set((s) => ({ queue: s.queue.slice(1) }))
     head?.resolve(GATE_CANCELLED)
   },

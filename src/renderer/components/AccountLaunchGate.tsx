@@ -71,9 +71,9 @@ export default function AccountLaunchGate({ suppressed = false }: { suppressed?:
   const resolveChoice = useAccountGateStore((s) => s.resolveChoice)
   const cancelChoice = useAccountGateStore((s) => s.cancelChoice)
   const notNow = useAccountGateStore((s) => s.notNow)
-  // #446: on a RESTORED session (the 'ask' resume path) Cancel keeps the
-  // session and continues under its saved account — it does NOT discard the
-  // tab the way it does for a brand-new launch — so the button says so.
+  // #446: a RESTORED session (the 'ask' resume path) is never discarded the
+  // way a brand-new launch's tab is: its two answers are Not now (the tab
+  // stays, nothing starts) and Launch, and it has no Cancel.
   const isRestore = useAccountGateStore((s) => s.restored.includes(pending?.sessionId ?? ''))
   const profiles = useAccountProfilesStore((s) => s.profiles)
   // Only active accounts are selectable at launch: an inactive account has been
