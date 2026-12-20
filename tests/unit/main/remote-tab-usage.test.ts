@@ -67,6 +67,29 @@ describe('usageViewOf: a stale reading', () => {
   })
 })
 
+// PARI42 PR 2, D2/D3: a figure read three hours ago reaches a tab on a machine
+// with that time on every window that has none of its own (usageViewOf used to
+// drop the figure's time, so the strip drew an old figure as current).
+describe('usageViewOf: the time of the figure reaches every window', () => {
+  const THREE_HOURS_AGO = NOW - 3 * 3_600_000
+
+  it('a figure read three hours ago gives every window that time', () => {
+    const view = usageViewOf(reading({ fetchedAt: THREE_HOURS_AGO, buckets: [b({}), b({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 60 })] }))
+    expect(view.shown && view.buckets.map((x) => x.readingAt)).toEqual([THREE_HOURS_AGO, THREE_HOURS_AGO])
+  })
+
+  it('a window with a time of its own keeps it; one without takes the figure\'s', () => {
+    const own = NOW - 5 * 3_600_000
+    const view = usageViewOf(reading({ fetchedAt: THREE_HOURS_AGO, stale: true, buckets: [b({}), b({ key: 'weekly:Fable', label: 'Fable', group: 'weekly', percent: 7, readingAt: own })] }), true)
+    expect(view.shown && view.buckets.map((x) => x.readingAt)).toEqual([THREE_HOURS_AGO, own])
+  })
+
+  it('a figure whose time is not a time leaves the windows as they were', () => {
+    const view = usageViewOf(reading({ fetchedAt: Number.NaN }))
+    expect(view.shown && view.buckets.map((x) => x.readingAt)).toEqual([undefined, undefined])
+  })
+})
+
 describe('helperFrameBuckets: a helper frame\'s 5-hour and weekly windows', () => {
   it('as the page\'s session and weekly buckets, the 5-hour first, each reset time kept when it is one', () => {
     expect(helperFrameBuckets({ rateLimitCurrent: 33.4, rateLimitCurrentResets: LATER, rateLimitWeekly: 50, rateLimitWeeklyResets: PAST })).toEqual([

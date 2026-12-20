@@ -104,7 +104,7 @@ const EMAIL = 'keep@example.test'
 const HOUR = 3_600_000
 const five = (percent: number, over: Partial<UsageBucket> = {}): UsageBucket => ({ key: 'session:', label: '5h', group: 'session', percent, resetsAt: '', severity: 'normal', ...over })
 const week = (percent: number): UsageBucket => ({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent, resetsAt: '', severity: 'normal' })
-const model = (percent: number): UsageBucket => ({ key: 'weekly:Fable', label: 'Fable', group: 'weekly', percent, resetsAt: '', severity: 'normal' })
+const model = (percent: number, over: Partial<UsageBucket> = {}): UsageBucket => ({ key: 'weekly:Fable', label: 'Fable', group: 'weekly', percent, resetsAt: '', severity: 'normal', ...over })
 const CREDITS: CreditsInfo = { currency: 'USD', used: 2, limit: null, remaining: null, enabled: true }
 const transcriptOf = (sid: string) => `/profiles/${P}/projects/p/${sid}.jsonl`
 
@@ -292,6 +292,33 @@ describe('a window a newer reading lacks keeps its own age (#509 recheck)', () =
     expect(percents(r.buckets)).toEqual(['session:=51', 'weekly_all:=52', 'weekly:Fable=30'])
     expect(r.buckets[2].readingAt).toBe(checkedAt)
     expect(r.buckets[0].readingAt).toBeUndefined()
+  })
+})
+
+// PARI42 PR 2, D2: a window only an OLDER open session reports is shown with
+// that session's time, not the newest session's (openSessionFigure used to
+// hand it over with no time of its own, so it posed as read at the newest
+// session's time).
+describe('two open sessions: a window only the older one reports keeps that session\'s time', () => {
+  it('the older session alone has the window of one model: it comes back with the older session\'s time', async () => {
+    const t0 = Date.now()
+    sessionDelivered('s-old', [five(10), week(20), model(30)], 3 * HOUR)
+    sessionDelivered('s-new', [five(50), week(60)], 0)
+    const r = await accountUsageNow(P)
+    expect(percents(r.buckets)).toEqual(['session:=50', 'weekly_all:=60', 'weekly:Fable=30'])
+    const fable = r.buckets.find((x) => x.key === 'weekly:Fable')
+    expect(fable?.readingAt).toBeGreaterThanOrEqual(t0 - 3 * HOUR)
+    expect(fable?.readingAt).toBeLessThan(t0 - 3 * HOUR + 60_000)
+    // The newest session's own windows carry no time of their own: they are the figure's.
+    expect(r.buckets[0].readingAt).toBeUndefined()
+  })
+
+  it('a window the older session reports with a time of its own keeps that time', async () => {
+    const t0 = Date.now()
+    sessionDelivered('s-old', [five(10), model(30, { readingAt: t0 - 5 * HOUR })], 3 * HOUR)
+    sessionDelivered('s-new', [five(50)], 0)
+    const r = await accountUsageNow(P)
+    expect(r.buckets.find((x) => x.key === 'weekly:Fable')?.readingAt).toBe(t0 - 5 * HOUR)
   })
 })
 
