@@ -10,14 +10,28 @@
  * says nothing, a route or firewall rule of its own, the runner's own sshd);
  * none reached another machine. The sentence column is the one sshFailure
  * said before this lane and still says (kex and banner lines say "ssh could
- * not connect to it", as they did), but for two lines:
+ * not connect to it", as they did), but for these, which changed with the
+ * reading (the sentence is now read off the state, not off the text):
  *   - 'connect to host X port N: Permission denied' (this computer's own
  *     firewall or a forbidden route: Windows' firewall block, run
- *     50554616464) was read as a refused sign-in, and as FINAL; it is now
- *     silent and tried again;
+ *     50554616464; Linux's prohibit route, run 50556228385) was read as a
+ *     refused sign-in, and as FINAL; it is now silent ('it did not answer')
+ *     and tried again;
  *   - a jump host reached while the machine behind it is not (a forwarding
- *     line, then a closed banner) said 'it refused the connection' when the
- *     machine behind it did; it is lost now, in no detail.
+ *     line, then a closed banner) is lost, 'ssh could not connect to it',
+ *     whatever reason the forwarding line gives. It said 'it refused the
+ *     connection' for a refused forwarding (measured: the macOS and Linux
+ *     rows), 'it did not answer' for a timed-out or no-route one, and 'its
+ *     host name was not found' for one that could not name the machine
+ *     behind it (the last two not measured);
+ *   - a connection through the user's own ProxyCommand that closed with no
+ *     peer address (port 65535) is lost, 'ssh could not connect to it',
+ *     whatever its program said first. It said the matching sentence of the
+ *     program's words (refused, timed out, name not known), and read as
+ *     refused (not measured);
+ *   - a read that timed out after the sign-in ('Read from remote host X:
+ *     Connection timed out') is lost, 'ssh could not connect to it'. It said
+ *     'it did not answer' (not measured).
  * What was not measured is NOT a row: it reads as lost, and the rows that say
  * so are marked.
  *

@@ -13,30 +13,54 @@ wrong. No word is put on screen yet (the mockup decides the words; they wait for
   reads (Name not found, No answer, SSH refused, Ping only) sit beside it for later; `lost` has none.
 - `reachOf` in `src/main/remote-helper/ssh-exec.ts`: one reading of an exec's end. Only ssh's own words before
   the colon say what kind of line it is; the reason after the colon is the system's, so a reason this does not
-  know is `lost`, never a guess. A jump host's forwarding failure is `lost`, never `refused`. `sshFailure` and
-  `isFinalSshFailure` read off it and say the same sentences as before but for the two lines below. The two
+  know is `lost`, never a guess. A jump host's forwarding failure is `lost`, never `refused`, and so is a
+  connection that closed with no peer address (port 65535: a ProxyCommand's pipe). The app's own time-out is
+  `silent` only when nothing came from the machine (runScript's stdout empty, no byte on the bridge's stream);
+  after the machine said something it is `lost`, in the same words. `sshFailure` and `isFinalSshFailure` read off
+  it and say the same sentences as before, but for the lines listed under "The sentences that change". The two
   regexes they each kept are gone. `openScriptStream`'s failure carries the state beside its words (`reach`),
   and `listKept`'s failure carries it as `how`.
 - `src/main/remote-helper/route.ts`: a record whose last Check only did not reach its machine
   (`check.unreachable === true`) no longer stops a tab, whatever helper is there. Every other failed Check still
   stops it. Three tests that pinned the old answer changed in that commit, each named in its message.
 - `tabLinkStore` and the header dot: one reading beside a tab's link for a start that started nothing, cleared
-  by the tab's next start. The dot is red when the machine was not reached, a ring for any other refusal, and
-  never green.
+  by the tab's next start. A refusal main makes is a ring, never green. It is read from three things main says:
+  `started: false`, a route note for a reason that started nothing, and the flow state pushed with `nothing: true`
+  (every start through the helper that main refuses pushes it, a kept tab's included, which has no route note).
+  A tab that waits for its machine's helper update carries that flow state too; its link is attaching, so it
+  stays grey, and its next start clears the reading. Red (the machine was not reached) is built in the store and
+  the dot and has no producer yet: see the known gap.
 - The probe (`tests/live/remote-host-facts.mjs` `reach <scenario>` and `ping`, steps F23 and F24 in the three
   host-facts jobs of `ci.yml`, and a new macOS job). It runs only on GitHub's own runners. Every address it
   uses is the runner's own or one reserved for documentation (192.0.2.x, nosuch.invalid, 2001:db8::), and
   everything it makes (a listener, a route, a firewall rule, a network namespace, an sshd) is the runner's own
   and removed at the step's end.
 
-### Two sentences change on purpose
+### The sentences that change
+
+The sentence is now read off the state, not off the text, so these changed with the reading. Of the 40 measured
+rows in the test, 4 changed: the two Permission denied rows below and the macOS and Linux jump rows. The other 36
+say what they said before, and so does every unmeasured text that the old and the new reading answer alike.
 
 - `ssh: connect to host X port N: Permission denied` is this computer's own firewall or a route it forbids
   (Windows' firewall block, Linux's prohibit route; both measured below). It read as a refused sign-in and
-  as FINAL, so no try followed. It is `silent` now and tried again.
-- A jump host reached while the machine behind it is not (a forwarding line, then a closed banner) said "it
-  refused the connection" when the forwarding reason said Connection refused. It is `lost` now, and says
-  "ssh could not connect to it".
+  as FINAL, so no try followed. It is `silent` now, "it did not answer", and tried again. Measured.
+- A jump host reached while the machine behind it is not (a forwarding line, then a closed banner), whatever
+  reason the forwarding line gives, is `lost` and says "ssh could not connect to it". It said "it refused the
+  connection" for a refused forwarding (the macOS and Linux rows below, measured), "it did not answer" for a
+  timed-out or no-route one and "its host name was not found" for one that could not name the machine behind
+  it (not measured). The Windows jump row ("administratively prohibited") said the generic sentence already.
+- A connection through the user's own ProxyCommand that closed with no peer address (`Connection closed by
+  UNKNOWN port 65535`) is `lost` and says "ssh could not connect to it", whatever the program said first. It
+  said the sentence of the program's own words (refused, timed out, name not known) and read as refused. Not
+  measured: the runners have no proxy program of the user's; the rows in the test are ssh's known words.
+- A read that timed out after the sign-in (`Read from remote host X: Connection timed out`) is `lost` and says
+  "ssh could not connect to it". It said "it did not answer". Not measured.
+
+The unit test (`machine-reach.test.ts`) pins each of these. The plan allowed only the first to change; the other
+three came with reading the state off ssh's own words and keeping one reading, so that a start, a look and a
+Check cannot read one text two ways. Restoring the old sentence for them would bring back a second reading of
+the text beside the state; if the old words are wanted, that is a change of its own.
 
 ### What ssh says, measured (probe F23, GitHub runners, exact stderr)
 
@@ -47,7 +71,7 @@ OpenSSH_for_Windows_9.5p2 LibreSSL 3.8.2 (x64 and Arm alike). All exit 255 (a cu
 
 - name (nosuch.invalid): macOS `ssh: Could not resolve hostname nosuch.invalid: nodename nor servname provided,
   or not known`; Linux `...: Name or service not known`; Windows `...: No such host is known. ` (a space
-  before the end). R name. 11 to 73 ms.
+  before the end). R name. 11 to 137 ms (Linux 11 to 25, macOS 36 to 50, Windows 62 to 74, Windows on Arm 112 to 137).
 - closed (a port nothing listens on): macOS and Linux `ssh: connect to host 127.0.0.1 port P: Connection
   refused` (9 to 21 ms); Windows `banner exchange: Connection to UNKNOWN port -1: Connection refused` (2 s, no
   host and no port). R refused.
@@ -61,9 +85,9 @@ OpenSSH_for_Windows_9.5p2 LibreSSL 3.8.2 (x64 and Arm alike). All exit 255 (a cu
   127.0.0.1 port P timed out` on all three. 8 s. R silent.
 - a route the runner's own table refuses: macOS reject and Linux unreachable `ssh: connect to host 192.0.2.40
   port 22: No route to host` (8 to 20 ms); macOS blackhole `...: Operation timed out` (8 s); Linux prohibit
-  `ssh: connect to host 192.0.2.41 port 22: Permission denied` (8 ms). R silent.
+  `ssh: connect to host 192.0.2.41 port 22: Permission denied` (8 to 10 ms). R silent.
 - a firewall rule of the runner's own: Linux drop `...: Connection timed out`, reject `...: No route to host`;
-  Windows block `ssh: connect to host 192.0.2.42 port 22: Permission denied` (43 to 64 ms). R silent.
+  Windows block `ssh: connect to host 192.0.2.42 port 22: Permission denied` (43 to 64 ms on x64, 96 to 102 ms on Arm). R silent.
 - no network (Linux namespace with no route): `ssh: connect to host 192.0.2.1 port 22: Network is
   unreachable`. R silent.
 - an address on the runner's own subnet that no one holds (192.0.2.77): macOS `Operation timed out`, Linux `No
@@ -76,7 +100,7 @@ OpenSSH_for_Windows_9.5p2 LibreSSL 3.8.2 (x64 and Arm alike). All exit 255 (a cu
   open failed: administratively prohibited: open failed` and the same two lines. R lost.
 - link cut after the sign-in: macOS and Linux `Connection to 127.0.0.1 closed by remote host.` (5 s); Windows
   `client_loop: send disconnect: Connection reset` (40 s); Linux link made silent `Timeout, server 127.0.0.1 not
-  responding.` (59 s). R lost.
+  responding.` (59 to 60 s). R lost.
 - Windows on Arm (run 50556228385): the same OpenSSH for Windows as x64 and the same words for every row above
   but one: a listener that accepts and resets says `kex_exchange_identification: read: Unknown error` and
   `banner exchange: Connection to 127.0.0.1 port P: Unknown error`. ssh's own words on the first line say the
@@ -91,14 +115,14 @@ OpenSSH_for_Windows_9.5p2 LibreSSL 3.8.2 (x64 and Arm alike). All exit 255 (a cu
   "100.0% packet loss", exit 2. PR 6 must pass -W 3000 on macOS. `::1` and `2001:db8::1` exit 68 `ping:
   cannot resolve ...: Unknown host` (macOS ping takes no IPv6 address, ping6 does). A refused route:
   `ping: sendto: No route to host`, exit 2. The runner's own address, localhost: exit 0.
-- Windows: `ping.exe -n 1 -w 3000 HOST` (milliseconds): silent 192.0.2.1 exit 1 in 2.8 s `Request timed out.`
-  and "100% loss"; `2001:db8::1` exit 1 in 30 ms `PING: transmit failed. General failure.`; localhost and the
+- Windows: `ping.exe -n 1 -w 3000 HOST` (milliseconds): silent 192.0.2.1 exit 1 in 2.6 to 2.9 s `Request timed out.`
+  and "100% loss"; `2001:db8::1` exit 1 in 21 to 44 ms `PING: transmit failed. General failure.`; localhost and the
   runner's own address exit 0 with `TTL=128`. No route can be made that the runner's own router refuses.
 - Linux: `ping -c 1 -W 3 HOST` (-W is seconds there): silent 192.0.2.1 exit 1 in 3.0 s, "100% packet loss"; `::1`
   and the runner's own address exit 0 (`ttl=64`); `2001:db8::1` exit 2 `ping: connect: Network is unreachable`;
   a route the runner's own table refuses (192.0.2.30) exit 2 `ping: connect: No route to host`.
-- os.networkInterfaces(), 100 calls: 2.2 ms on Linux (2 interfaces), 2.7 ms on macOS (6 interfaces), 167 ms on
-  Windows (3 interfaces).
+- os.networkInterfaces(), 100 calls, over the runs named: 2.2 to 3.5 ms on Linux (2 interfaces), 2.4 to 2.7 ms on
+  macOS (6 interfaces), 99 to 167 ms on Windows x64 and 196 to 211 ms on Windows on Arm (3 interfaces).
 
 ### ADR-009 note (adversarial review not run by the author)
 
@@ -110,12 +134,18 @@ was not stopped before ssh started and the failure is not final (`!r.notStarted 
 `route-unreachable-check.test.ts` holds that any failed Check whose flag is not exactly `true` still stops the
 tab, a wrong hash and a refused launcher included. The other loosening is `Permission denied` on a connect line
 no longer being final: it can only make the app try again, never start anything the machine did not answer.
+The two readings added after the first review (a connection closed with no peer address, and the app's own
+time-out after the machine had said something) both give `lost`, which is never final, so neither can stop or
+start a tab. The window now also reads the existing flow-state push (`nothing: true`) for the header dot: no
+channel, field or preload surface is added, and it only ever draws a ring.
 
 ### Known gap, and what is left for the later parts of the lane
 
 - A start that fails in main at the hold because the machine did not answer reaches the window only as a note in
-  the tab and an exit 1, not as a refusal, so the dot shows no red for it yet: red needs main's own report of
-  how far it got (PR 3). In this PR the mechanism, the store and the dot are built and tested; a refusal main
-  or the route says reads as a ring.
+  the tab and an exit 1, so its dot is as it was (green), not red: red needs main's own report of how far it got
+  (PR 3: it comes from session.ts's `failWith`, a file the lane beside this one is changing, so PR 1 does not
+  touch it). The lane's PR 2 and PR 3 go out in the same beta, so it is whole by the release. In this PR the
+  store and the dot are built and tested for red; a refusal main or the route says reads as a ring, a kept
+  tab's included (its flow state, read from the push).
 - Not in this PR: the one owner of the tries and the third-in-a-row `helper` (PR 2), main's report (PR 3), the
   words on screen (PR 7), ping as a second look (PR 6).
