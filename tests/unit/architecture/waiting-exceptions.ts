@@ -35,7 +35,6 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   button(C + 'CanvasQueuePopover.tsx', 'Resuming…', 2, 'Resume anyway and Resume, while the canvas resumes'),
   button(C + 'CanvasQueuePopover.tsx', 'Discarding…'),
   button(C + 'ExcalidrawModal.tsx', 'Copying…', 1, 'the button label of a copy under way'),
-  button(C + 'ExcalidrawPane.tsx', 'Saving…', 1, 'the save button\'s label while a save runs'),
   button(C + 'ExcalidrawPane.tsx', 'Copying…', 1, 'the copy button\'s label while a copy runs'),
   button(C + 'FeatureGuidePage.tsx', 'Opening…', 1, 'Ask, while Ask Conductor opens'),
   button(C + 'github/config/AccountPanel.tsx', 'Starting', 1, 'Re-authorize, while its sign-in starts'),
@@ -58,7 +57,6 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   button(O + 'GitHubStep.tsx', 'Verifying…', 1, 'Verify and save; the page also draws the line on the button\'s edge'),
   button(O + 'PathHintNotice.tsx', 'Adding…'),
   button(O + 'VersionConsentCard.tsx', 'Checking…', 1, 'Run it for me, while the version is read'),
-  { file: C + 'GlobalLogsView.tsx', text: 'Exporting', count: 1, kind: 'BUTTON', why: 'the reason the More menu gives for Export all while it runs; the page also draws the line on its row\'s edge' },
 
   // ── A hover or an accessible name of the control beside it ────────────────
   { file: C + 'AgentCanvasButton.tsx', text: 'Returning to the terminal…', count: 1, kind: 'HOVER', why: 'the hover of the button that was pressed' },
@@ -67,9 +65,11 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   { file: C + 'github/AiUsageChip.tsx', text: 'Loading your AI-credit usage from GitHub. Click for details.', count: 1, kind: 'HOVER', why: 'the hover of the chip before its first reading' },
   { file: C + 'WebviewButton.tsx', text: '\nWaiting: ${…}', count: 1, kind: 'HOVER', why: 'the hover of the browser button while its watch waits for the page' },
   { file: C + 'WebviewButton.tsx', text: '\nWatching ${…}…', count: 1, kind: 'HOVER', why: 'the hover of the browser button while it watches an address' },
+  { file: C + 'GlobalLogsView.tsx', text: 'Exporting', count: 1, kind: 'HOVER', why: 'the reason the More menu gives for Export all while it runs; the page also draws the line on its row\'s edge' },
   { file: C + 'config-editor/MachineField.tsx', text: 'Checking', count: 1, kind: 'HOVER', why: 'the state mark of one row of the machine choice while the machines are read; the choice itself is drawn' },
 
   // ── Words that are no wait ─────────────────────────────────────────────────
+  { file: C + 'ExcalidrawPane.tsx', text: 'Saving…', count: 1, kind: 'NOWAIT', why: 'the autosave\'s status word beside the drawing\'s name: the drawing stays drawn and in use while it saves' },
   { file: C + 'CanvasQueuePopover.tsx', text: 'Waiting on you', count: 1, kind: 'NOWAIT', why: 'a group of reviews that wait on the user' },
   { file: C + 'services/ServicesParts.tsx', text: 'Waiting', count: 1, kind: 'NOWAIT', why: 'a figure: sessions waiting out a retry' },
   { file: C + 'SetupDialog.tsx', text: 'Installing Claude Code', count: 1, kind: 'NOWAIT', why: 'the title of the step; its wait is the terminal and the part under it' },
