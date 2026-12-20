@@ -1635,7 +1635,7 @@ export function Section({ title, hover, icon, mark, testId, ref, children }: {
       className="settings-card overflow-hidden"
       data-testid={testId}
     >
-      <div className="px-4 py-2.5 flex items-center gap-2 border-b settings-divider" title={hover}>
+      <div className="px-4 py-2.5 flex items-center gap-2 border-b settings-divider" title={hover} data-testid={hover ? 'settings-section-hover' : undefined}>
         {mark ?? (icon && (
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" className="shrink-0" style={{ color: 'var(--text-secondary)' }}>
             {icon}

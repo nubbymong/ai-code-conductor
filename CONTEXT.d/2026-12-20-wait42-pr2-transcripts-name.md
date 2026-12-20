@@ -31,7 +31,7 @@ decides it. A button bar with the Transcripts button hidden everywhere or in one
 2.1.3)", and say once that the switch was Logging, so the Feature Guide's filter finds the page for logs, logging and
 transcripts. The app has no Settings search, so that part of the issue is met by two things: the Settings group's heading
 says **Logs before 2.1.3** on hover (the Section part takes one optional hover, drawn as nothing, and only this group
-gives it), and the Feature Guide finds the page by either word. The hover path of the switch (General, Transcripts,
+gives it; it is one element of the feature map, in a new Settings layer that holds only it), and the Feature Guide finds the page by either word. The hover path of the switch (General, Transcripts,
 Indexing) holds no old word.
 
 **The guard.** `tests/unit/architecture/transcripts-word.test.ts` reads the JSX text and the strings and templates that
@@ -42,7 +42,7 @@ lower-case word in a string (an id), a class, a selector, a console line, a line
 other text the main process writes for a screen. The app's own log is told apart by a fixed list of its phrases;
 everything else is an ALLOWED entry with its reason, and an entry excuses only the word it covers, not one near it.
 Open logs and Show log are entries of the files that own them (the menu words and the three guides that describe those
-menus), not a pattern for every file. Entries: 51, and 51 at most, so a new one is a visible change. An entry that
+menus), not a pattern for every file. Entries: 52, and 52 at most, so a new one is a visible change. An entry that
 matches nothing any more fails, so the list only shrinks. The first red run, before any text moved, found 174 places
 that were not the app's own log. The test also pins every id above that must not change.
 

@@ -150,6 +150,7 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/components/CapturedRunModal.tsx': [['Stop showing this log', 'the output of a command the user ran, not a conversation']],
   'src/renderer/components/SetupDialog.tsx': [['session configs, logs, debug captures', OWN], ['Terminal logs', OWN]],
   'src/renderer/components/SettingsPage.tsx': [['Logs PTY input/output', 'the Debug Logging switch\'s own text: Logs is the verb, into the app\'s own log']],
+  'src/shared/feature-map/settings.ts': [['Logs before 2.1.3', 'the feature map\'s name for the Settings group\'s hover: the old name once']],
   'src/renderer/components/ui/menuWords.ts': [['Open logs', MENU], ['Show log', MENU]],
   'src/renderer/components/services/servicesCss.ts': [['svc-sec--log', 'the class of the Event log section, CSS'], ['the log last', 'a CSS comment about the Event log section']],
   'src/renderer/components/settings/LogsSettings.tsx': [['Logs before 2.1.3', 'the Settings group\'s hover: the old name once, so a search for logs finds where the group went']],
@@ -178,7 +179,7 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
   'PRIVACY.md': [['logs nothing from that file', 'the verb: the app writes nothing of it to its log'], ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['- application logs', 'the app\'s own log files'], ['writes it to disk or to a log', 'the app\'s own log: the sign-in secret is never written to it']],
 }
 /** The most entries ALLOWED may hold: a new entry raises it here, where a reviewer sees it. */
-const MAX_ALLOWED = 51
+const MAX_ALLOWED = 52
 
 function allFinds(): Find[] {
   const out: Find[] = []
