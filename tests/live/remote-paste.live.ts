@@ -316,9 +316,21 @@ interface Tab {
   readonly route: RemotePasteRoute
   ready(): Promise<boolean>
   screen(): Promise<string>
+  /** What the tab's reader saw when it was not ready (the Codex tab's: its screen's kind, its window title, and the titles its stream set). */
+  reading?(): Promise<unknown>
   close(): void
 }
 const tabs: Tab[] = []
+
+/** A window title with every character past ASCII, and every control, as its code point, so a reading shows a spinner glyph. */
+const visibleTitle = (title: string | null | undefined): string => [...(title ?? '')].slice(0, 60).map((c) => { const n = c.codePointAt(0) as number; return n < 0x20 || n > 0x7e ? `<U+${n.toString(16).toUpperCase()}>` : c }).join('')
+
+/** The window titles a stream set (OSC 0 or 2), the last `keep` of them with where each stood in the stream. */
+function streamTitles(out: string, keep = 30): { total: number; last: Array<{ at: number; title: string }> } {
+  const found: Array<{ at: number; title: string }> = []
+  for (const m of out.matchAll(/\x1b\](?:0|2);([^\x07\x1b]*)(?:\x07|\x1b\\)/g)) found.push({ at: m.index ?? 0, title: visibleTitle(m[1]) })
+  return { total: found.length, last: found.slice(-keep) }
+}
 
 /** The tab as the remote helper's remoteTabPaste gives it to the route, built from the tab's own RemoteHelperPty. */
 const pasteOf = (pty: RemoteHelperPty): HelperTabPaste => ({
@@ -398,20 +410,32 @@ async function startCodex(): Promise<Tab> {
   expect(plan.first.imagePasteKey).toEqual({ bytes: KEY, chord: WINDOWS ? 'alt+v' : 'ctrl+v', from: 'default' })
   const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, log: (l) => { logs.push(l) } })
   const models = () => codexFooterModels([CODEX_MODEL], { unlisted: false })
+  const polls: Array<{ secs: number; kind: string; title: string }> = []
+  const began = Date.now()
+  let lastDataAt = began
   const tab: Tab = {
     name: 'codex', id, assistant: 'codex', api: '/v1/responses', pty, exited: false, out: '', typed: [], clipboard: PIC_A,
     shown: { keyWritten: false, placeholder: false },
     ready: async () => {
       try {
         const rows = await pty.screenRead!()
-        return readCodexScreen(rows.lines as never, models(), { title: rows.title }).screen === 'ready' && codexImagePlaceholderShown(rows.lines as never, models(), rows.title) === null
+        const kind = readCodexScreen(rows.lines as never, models(), { title: rows.title }).screen
+        // Each change of what the reader says, with the title it was given: when the tab sits at its prompt and still is not ready, this is the whole story.
+        const title = visibleTitle(rows.title)
+        const last = polls[polls.length - 1]
+        if (!last || last.kind !== kind || last.title !== title) { polls.push({ secs: Math.round((Date.now() - began) / 1000), kind, title }); if (polls.length > 60) polls.shift() }
+        return kind === 'ready' && codexImagePlaceholderShown(rows.lines as never, models(), rows.title) === null
       } catch { return false }
+    },
+    reading: async () => {
+      const rows = await pty.screenRead!()
+      return { kind: readCodexScreen(rows.lines as never, models(), { title: rows.title }).screen, title: visibleTitle(rows.title), quietMs: Date.now() - lastDataAt, polls, stream: streamTitles(tab.out) }
     },
     screen: async () => { try { return (await pty.screenRead!()).lines.map((l) => l.text).join('\n') } catch (err) { return `(no screen read: ${(err as Error).message})` } },
     close: () => closeCodexScreen(id),
     route: undefined as unknown as RemotePasteRoute,
   }
-  pty.onData((d) => { tab.out += d })
+  pty.onData((d) => { tab.out += d; lastDataAt = Date.now() })
   pty.onExit((e) => { tab.exited = true; note(`${id}-exit`, e) })
   // Codex's run screen, opened as the remote helper opens it: the holder's screen, the tab's model. The claim's
   // reading: each look after the key sees whether Codex's composer holds its image placeholder.
@@ -509,6 +533,7 @@ async function atPrompt(tab: Tab): Promise<void> {
     await until(`${tab.id} at its prompt, no picture in it`, tab.ready, 180_000)
   } catch (err) {
     note(`${tab.id}-wait-screen`, await tab.screen())
+    if (tab.reading) { try { note(`${tab.id}-wait-reading`, await tab.reading()) } catch (e) { note(`${tab.id}-wait-reading`, `(not read: ${(e as Error).message})`) } }
     throw err
   }
 }
