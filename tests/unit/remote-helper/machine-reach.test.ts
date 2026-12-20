@@ -29,14 +29,15 @@
  *
  * Red before its green commit: src/shared/machine-reach.ts and reachOf did not exist.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import type { ChildProcess } from 'node:child_process'
 import {
   KEY_SIGN_IN_REFUSED, SSH_NOT_CONNECTED, SSH_NOT_STARTED, SSH_OWN_CONFIG, isFinalSshFailure, openScriptStream, reachOf, sshFailure,
 } from '../../../src/main/remote-helper/ssh-exec'
 import { listKept } from '../../../src/main/remote-helper/kept'
 import { REACH_FINAL, REACH_STATES, REACH_WORDS, isFinalReach, isReachState, type ReachState } from '../../../src/shared/machine-reach'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
-import { FakeSsh } from './fake-ssh'
+import { FakeChild, FakeSsh } from './fake-ssh'
 
 type System = 'macos' | 'windows' | 'linux'
 
@@ -261,6 +262,45 @@ describe('an ssh that did not fail has no state', () => {
     // The app's own time-out with nothing from the machine is silence.
     expect(reachOf({ code: null, stderr: '', timedOut: true })).toBe('silent')
     expect(sshFailure({ code: null, stderr: '', timedOut: true })).toBe('the machine did not answer in time')
+  })
+})
+
+describe('the app\'s own time-out reads silence only when nothing came from the machine', () => {
+  afterEach(() => { vi.useRealTimers() })
+  // An exec's end as runScript gives it: what the machine printed before the app ended ssh is in stdout.
+  const timedOut = (stdout: string) => ({ code: null, stdout, stderr: '', timedOut: true })
+
+  it('runScript\'s end: the launcher\'s hash line, or any text, said before the time-out is a machine that answered: lost, with the same words', () => {
+    expect(reachOf(timedOut(''))).toBe('silent')
+    for (const said of ['AICC-HASH 00000000000000000000000000000000 ok\r\n', 'some rc file text\n', 'x']) {
+      expect(reachOf(timedOut(said)), said).toBe('lost')
+      expect(sshFailure(timedOut(said)), said).toBe('the machine did not answer in time')
+    }
+  })
+
+  // A stalled bridge: ssh started, and the host's side prints `heard` (or nothing) and never the launcher's hash line.
+  const stalled = (heard: string) => {
+    const ssh = new FakeSsh({ answer: () => ({}) })
+    ssh.spawn = (() => {
+      const child = new FakeChild(41000)
+      if (heard) child.stdout.write(heard)
+      return child as unknown as ChildProcess
+    }) as typeof ssh.spawn
+    return ssh
+  }
+  const N = '0'.repeat(32)
+  const values = [N, '1'.repeat(32), '2'.repeat(32), `0.1.0-${'a'.repeat(12)}`, 'a'.repeat(64), `rm${'3'.repeat(30)}`]
+  const target = { host: 'build.lan', port: 22, user: 'dev' }
+
+  it('openScriptStream\'s own time-out: silent when no byte came from the machine, lost when one did; never final, the words unchanged', async () => {
+    for (const [heard, reach] of [['', 'silent'], ['some rc file text\n', 'lost']] as const) {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const settled = openScriptStream(stalled(heard), target, 'bridge', values, N, 5000).catch((e) => e as Error)
+      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(5001)
+      expect(await settled, JSON.stringify(heard)).toMatchObject({ message: 'the machine did not answer in time', reach, final: false })
+      vi.useRealTimers()
+    }
   })
 })
 
