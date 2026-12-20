@@ -70,7 +70,7 @@ async function hoverLink(p: { x: number; y: number }) {
  * record). Safe to call again: each call replaces the handler and starts a
  * fresh record.
  */
-async function recordOpenExternal() {
+async function recordTerminalLinkOpens() {
   await ctx.app.evaluate(({ ipcMain }) => {
     ;(globalThis as unknown as { __ext: string[] }).__ext = []
     ipcMain.removeHandler('shell:openTerminalLink')
@@ -101,7 +101,7 @@ test.describe('#21 terminal link handling (real app, real xterm)', () => {
     test.setTimeout(120000)
     // The recorder proves the click routed the URL through the real
     // renderer→IPC path (the rule is unit-tested separately).
-    await recordOpenExternal()
+    await recordTerminalLinkOpens()
     const p = await printUrlAndPoint()
     await hoverLink(p)
     await page.mouse.click(p.x, p.y)
@@ -113,7 +113,7 @@ test.describe('#21 terminal link handling (real app, real xterm)', () => {
 
   test('clicking an http link (a dev server\'s address) routes the same way', async () => {
     test.setTimeout(120000)
-    await recordOpenExternal()
+    await recordTerminalLinkOpens()
     const p = await printUrlAndPoint(HTTP_URL)
     await hoverLink(p)
     await page.mouse.click(p.x, p.y)
@@ -125,7 +125,7 @@ test.describe('#21 terminal link handling (real app, real xterm)', () => {
   test('right-click a link → "Copy link address" copies the URL to the clipboard', async () => {
     test.setTimeout(120000)
     await ctx.app.evaluate(({ clipboard }) => clipboard.writeText(''))
-    await recordOpenExternal()
+    await recordTerminalLinkOpens()
     const p = await printUrlAndPoint()
     await hoverLink(p)
     await page.mouse.click(p.x, p.y, { button: 'right' })
