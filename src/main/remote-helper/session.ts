@@ -2465,6 +2465,14 @@ export class RemoteDriver implements HelperPtyDriver {
     this.stand('taken')
   }
 
+  /**
+   * 2.1.3-beta.42 (REACH41 PR 3): this tab's holder answered its attach again that its session is ending: the session is over there, as a
+   * holder that is not there says (GoneError). The tab then stands Ended (its Restart is the user's own), and the press starts nothing.
+   */
+  sessionOver(): void {
+    this.keptGone = true
+  }
+
   /** The device id of the machine this tab's link is to (a container tab's is its host's). */
   get machineId(): string { return this.hostDid }
   /** The owner of the tries this tab waits on. */

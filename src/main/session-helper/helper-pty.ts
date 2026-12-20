@@ -127,6 +127,8 @@ export interface HelperPtyDriver {
   connect(record: HolderRecord, hooks?: ConnectHooks): Promise<HolderConnection>
   /** 2.1.3-beta.42 (REACH41 PR 3): another connection took this terminal, and it waits for a press (retakeByHand): the tab stands as taken. A driver that has no such tab never gets it. */
   taken?(): void
+  /** 2.1.3-beta.42 (REACH41 PR 3): the holder answered this terminal's attach again with not-found (its session is ending): the session is over there. */
+  sessionOver?(): void
   /** 2.1.3-beta.42: a tab whose session its machine keeps: its link, once dropped, is tried again by the machine's one owner
    *  for as long as it takes, so it stays (reads Disconnected after the quick tries) instead of ending with its link. */
   readonly waitsOnOwner?: boolean
@@ -1249,7 +1251,13 @@ export class HelperPty implements IPty {
         return
       }
       // An attach again its holder refused (it is ending by its away clock): lost, as a holder gone is.
-      if (mode === 'again') { this.lost(`the terminal could not be attached again: ${why}`, attachRefused(err)); return }
+      // 2.1.3-beta.42 (REACH41 PR 3): for a tab whose machine keeps its session, a not-found answer (the session is ending) is a proof
+      // that it is over, as a holder that is not there is: the driver is told, so the tab stands Ended and its press starts nothing.
+      if (mode === 'again') {
+        if (this.driver.waitsOnOwner === true && err instanceof HolderError && err.code === 'not-found') this.driver.sessionOver?.()
+        this.lost(`the terminal could not be attached again: ${why}`, attachRefused(err))
+        return
+      }
       // A launch whose first attach failed on a live connection ends with no attach, as a start that starts nothing does: a retry
       // still open for the tab (an earlier terminal said `retrying` or `gaveup`, and this restart's launch went through) would
       // stay open with no button. The holder's refusal says `back` (the machine answered), no reply or a dropped link `gaveup`.
