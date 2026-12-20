@@ -330,6 +330,78 @@ describe('read: the clock holds the moment the title was SET, and a read helps o
     expect(w.watch.sinceSetMs()).toBe(0)
   })
 
+  it('a look whose answer was taken before the turn\'s last frame reached the output: the next look is timed from that frame, not from itself (the review of fix round 3)', () => {
+    const w = watched()
+    w.watch.feed(OSC0(SPIN_A))
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A) // a paste's look, in the middle of the turn
+    w.move(250)
+    // The turn's last frame arrives while the next look's answer, taken just before it, is on its way: the answer carries the earlier title.
+    w.watch.feed(OSC0(SPIN_B))
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+    // Nothing looks again for a minute. The next look sees the last frame, which the output set a minute ago: no turn is running.
+    w.move(60_000)
+    expect(w.watch.read(SPIN_B), 'a spinner left standing for a minute').toBeNull()
+    expect(w.watch.sinceSetMs()).toBe(60_000)
+  })
+
+  it('a title the output never showed, read after the output set another one, is timed from the read that saw it', () => {
+    const w = watched()
+    w.watch.feed(OSC0('project'))
+    expect(w.watch.read('project')).toBe('project')
+    w.move(60_000)
+    w.watch.feed(OSC0('folder')) // the output set a plain title...
+    w.move(1_000)
+    // ...and the holder's screen carries a spinner the output never showed (set where it was not seen): a turn that runs from this read on.
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+    expect(w.watch.sinceSetMs()).toBe(0)
+    w.move(CODEX_TITLE_STALE_MS - 1)
+    expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+    w.move(1)
+    expect(w.watch.read(SPIN_A)).toBeNull()
+  })
+
+  it('what a read is compared with is the title\'s TEXT as the output set it, however the chunks cut it, at any byte', () => {
+    const whole = OSC2(SPIN_B, ST)
+    for (let cut = 1; cut < whole.length; cut++) {
+      const w = watched()
+      w.watch.feed(OSC0(SPIN_A))
+      expect(w.watch.read(SPIN_A)).toBe(SPIN_A)
+      w.move(60_000)
+      w.watch.feed(whole.slice(0, cut))
+      w.watch.feed(whole.slice(cut))
+      // A look whose answer was taken before the title arrived carries the earlier one: it is no change.
+      expect(w.watch.read(SPIN_A), `cut at ${cut}`).toBe(SPIN_A)
+      w.move(60_000)
+      // The look a minute on sees a title that differs from the last read: the output showed it, so it is not a change the output did not show.
+      expect(w.watch.read(SPIN_B), `cut at ${cut}`).toBeNull()
+      expect(w.watch.sinceSetMs(), `cut at ${cut}`).toBe(60_000)
+    }
+  })
+
+  it('a title the output set that is cancelled (CAN) or never ended is not a title the output showed', () => {
+    for (const torn of [`${ESC}]0;${SPIN_B}\x18`, `${ESC}]0;${SPIN_B}`]) {
+      const w = watched()
+      w.watch.feed(OSC0('project'))
+      expect(w.watch.read('project')).toBe('project')
+      w.watch.feed(torn)
+      w.move(60_000)
+      expect(w.watch.read(SPIN_B), JSON.stringify(torn)).toBe(SPIN_B)
+      expect(w.watch.sinceSetMs()).toBe(0)
+    }
+  })
+
+  it('a title longer than the bound is not kept: a look that sees it times it from the read (the side that holds a session back)', () => {
+    const w = watched()
+    const long = `${SPIN_A} ${'x'.repeat(2_000)}`
+    w.watch.feed(OSC0('project'))
+    expect(w.watch.read('project')).toBe('project')
+    w.move(60_000)
+    w.watch.feed(OSC0(long))
+    w.move(60_000)
+    expect(w.watch.read(long)).toBe(long)
+    expect(w.watch.sinceSetMs()).toBe(0)
+  })
+
   it('a read that sees no change does not stamp, with the flag up or down', () => {
     const w = watched()
     w.watch.feed(OSC0(SPIN_A))
@@ -361,12 +433,13 @@ describe('read: the clock holds the moment the title was SET, and a read helps o
 //  - a title set that the output NEVER showed (the holder's own title moves between two reads);
 //  - other output: text, redraws, OSC 1, 8, 10 and 20, which set no title;
 //  - a title chunk cut in two at a random byte, time passing between the pieces, reads in between;
+//  - a look whose answer was taken before the output's next titles reached feed(): the answer carries the title the last read saw;
 //  - time passing, a read of the holder's title, a read that failed (nothing reaches the watch: every reader returns
 //    before it asks for the title when the settle gave no screen).
 // The reference: for a title the output showed, the moment it ended in the output; for one it never showed, the first
 // read that saw it. What the app cannot know, and so is allowed to be either of two moments (it must be one of them):
-//  - a title the output never showed, set after one it did in the same stretch between two reads: ONE flag cannot say
-//    which came last, so the app times it from the earlier one;
+//  - a title the output never showed that is the very text the output set last (the title goes back to it where no
+//    output saw): the app takes it for the output's, and times it from the output;
 //  - the first read of a session, which has no earlier title to differ from: the session's opening, by design.
 // Everything else is exact: the time since the title was set, after every step, and what the reader is given at every read.
 
@@ -390,6 +463,8 @@ interface Played {
   either: number
   /** Reads that timed a title the output never showed from the read (the only moment the app has for it). */
   fromTheRead: number
+  /** Looks whose answer was taken before the output's next titles arrived. */
+  late: number
   /** Reads that gave none for a spinner left standing, and reads that gave the spinner. */
   setAside: number
   kept: number
@@ -412,10 +487,10 @@ const NOISE = [
   '',
 ]
 const SPEND = [0, 1, 7, 250, 999, 1_000, 5_000, 14_999, 15_000, 15_001, 20_000, 60_000]
-const EVENTS = ['spin', 'spin', 'spin', 'plain', 'again', 'again', 'hidden', 'hidden', 'noise', 'noise', 'cut', 'cut', 'time', 'time', 'time', 'read', 'read', 'read', 'read', 'failed'] as const
+const EVENTS = ['spin', 'spin', 'spin', 'plain', 'again', 'again', 'hidden', 'hidden', 'noise', 'noise', 'cut', 'cut', 'time', 'time', 'time', 'read', 'read', 'read', 'read', 'late', 'late', 'failed'] as const
 
 function play(make: WatchMaker, seed: number, steps: number): Played {
-  const out: Played = { reads: 0, either: 0, fromTheRead: 0, setAside: 0, kept: 0, steps: 0 }
+  const out: Played = { reads: 0, either: 0, fromTheRead: 0, late: 0, setAside: 0, kept: 0, steps: 0 }
   const rnd = seeded(seed)
   const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]
   let t = 1_000_000
@@ -425,28 +500,29 @@ function play(make: WatchMaker, seed: number, steps: number): Played {
   // The reference: when the title was last set, as it knows it (the opening until one is).
   let refSetAt = t
   let lastRead: string | null | undefined
-  /** Whether the output set a title since the last read, and what the last set since the last read was. */
-  let shownSinceRead = false
+  /** What the last title set since the last read was, and the text of the last title the output set. */
   let lastKind: 'shown' | 'hidden' | null = null
+  let lastShownText: string | undefined
   /** A title chunk delivered in two: the second piece, and whether the title ends in it. */
   let tail: { rest: string; text: string; endsInTail: boolean } | null = null
   const fail = (what: string): void => { if (!out.failure) out.failure = `seed ${seed} step ${out.steps}: ${what}` }
 
-  const shown = (text: string): void => { title = text; refSetAt = t; shownSinceRead = true; lastKind = 'shown' }
+  const shown = (text: string): void => { title = text; refSetAt = t; lastShownText = text; lastKind = 'shown' }
   const frame = (text: string, osc: string, end: string): string => `${ESC}]${osc};${text}${end}`
-  const read = (): void => {
-    const seen = title
+  /** A look: the title the holder's screen carries (by default the standing one; an answer taken earlier carries an older one). */
+  const read = (answer: string | null = title): void => {
+    const seen = answer
     const got = watch.read(seen)
     const stamp = t - watch.sinceSetMs()
     const changed = lastRead !== undefined && seen !== lastRead
     let allowed: number[]
     if (lastKind === 'hidden') {
       if (lastRead === undefined) allowed = [refSetAt, t]
-      else if (changed) allowed = shownSinceRead ? [refSetAt, t] : [t]
+      else if (changed) allowed = seen === lastShownText ? [refSetAt, t] : [t]
       else allowed = [refSetAt]
     } else allowed = [refSetAt]
     out.reads++
-    if (!allowed.includes(stamp)) fail(`the clock says the title was set at ${stamp - 1_000_000} (${t - stamp} ms ago); the reference allows ${allowed.map((a) => a - 1_000_000).join(' or ')} (title ${JSON.stringify(seen)}, kind ${lastKind}, changed ${changed}, output set one since the last read ${shownSinceRead})`)
+    if (!allowed.includes(stamp)) fail(`the clock says the title was set at ${stamp - 1_000_000} (${t - stamp} ms ago); the reference allows ${allowed.map((a) => a - 1_000_000).join(' or ')} (title ${JSON.stringify(seen)}, kind ${lastKind}, changed ${changed})`)
     if (allowed.length > 1) out.either++
     else if (lastKind === 'hidden' && changed) out.fromTheRead++
     refSetAt = stamp
@@ -454,7 +530,6 @@ function play(make: WatchMaker, seed: number, steps: number): Played {
     if (got !== expected) fail(`the reader was given ${JSON.stringify(got)}; the title ${JSON.stringify(seen)} was set ${t - refSetAt} ms ago, so ${JSON.stringify(expected)}`)
     if (typeof seen === 'string' && codexTitleBusy(seen)) { if (got === null) out.setAside++; else out.kept++ }
     lastRead = seen
-    shownSinceRead = false
     lastKind = null
   }
   const finishTail = (): void => {
@@ -482,6 +557,18 @@ function play(make: WatchMaker, seed: number, steps: number): Played {
       const candidates = [...FRAMES, ...PLAIN].filter((x) => x !== title)
       title = pick(candidates)
       lastKind = 'hidden'
+    } else if (ev === 'late') {
+      // A look whose answer was taken (the title standing at the last read) before the output's next titles reached feed(); the
+      // answer is read after them, and carries the title the last read saw. Only between two whole titles.
+      if (lastRead !== undefined) {
+        for (let k = 1 + Math.floor(rnd() * 2); k > 0; k--) {
+          const text = rnd() < 0.7 ? pick(FRAMES) : pick(PLAIN)
+          watch.feed(frame(text, pick(['0', '2']), pick(['\x07', `${ESC}\\`])))
+          shown(text)
+        }
+        out.late++
+        read(lastRead)
+      }
     } else if (ev === 'noise') watch.feed(pick(NOISE))
     else if (ev === 'cut') {
       const text = rnd() < 0.7 ? pick(FRAMES) : pick(PLAIN)
@@ -543,13 +630,14 @@ describe('property: the clock holds the moment the title was set (random sequenc
   it('the clock agrees with the reference at every step of every sequence: a few thousand steps', () => {
     const { played, failure } = totals(createCodexTitleWatch)
     expect(failure).toBeUndefined()
-    const sum = (key: 'reads' | 'either' | 'fromTheRead' | 'setAside' | 'kept'): number => played.reduce((n, p) => n + p[key], 0)
+    const sum = (key: 'reads' | 'either' | 'fromTheRead' | 'late' | 'setAside' | 'kept'): number => played.reduce((n, p) => n + p[key], 0)
     // A pass that played too little is no pass: the sequences must reach each case many times.
     expect(SEEDS.length * STEPS).toBeGreaterThanOrEqual(5_000)
     expect(sum('reads')).toBeGreaterThan(1_500)
     expect(sum('setAside'), 'spinners left standing and set aside').toBeGreaterThan(100)
     expect(sum('kept'), 'spinners of a turn running and kept').toBeGreaterThan(500)
     expect(sum('fromTheRead'), 'titles the output never showed, timed from the read that saw them').toBeGreaterThan(50)
+    expect(sum('late'), 'looks whose answer came before the output\'s next titles').toBeGreaterThan(100)
     expect(sum('either'), 'reads where the app could not know which moment').toBeGreaterThan(0)
     expect(sum('either'), 'the allowed difference is rare, not the rule').toBeLessThan(sum('reads') / 5)
   })
