@@ -18,7 +18,8 @@ export interface UsageBucket {
   severity: UsageSeverity
   /** When this window's figure was read (epoch ms), set only when it is older
    *  than the reading it is shown with: a window a newer reading did not
-   *  report, kept from an older one with its own age.
+   *  report, kept from an older one with its own age; and on a helper tab's
+   *  own windows, the time their frame came (session-signals/helper-status.ts).
    *  The Account usage card shows it beside
    *  the window ("as of 3 h ago"). */
   readingAt?: number

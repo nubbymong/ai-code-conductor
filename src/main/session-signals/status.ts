@@ -12,6 +12,7 @@ import { sentinelObserve } from '../sentinel/index'
 import { isBackgroundContext } from '../background-context'
 import { logWarn } from '../debug-logger'
 import { helperFrameBuckets } from '../usage/remote-tab-usage'
+import { windowsDrawn } from '../usage/reset-agreement'
 import type { StatuslineData } from '../../shared/types'
 import type { UsageBucket } from '../../shared/usage-types'
 
@@ -38,6 +39,36 @@ export function statuslineUsageOf(data: StatuslineData): UsageBucket[] {
   })
   const missing = own.filter((b) => !used.has(b.key))
   return missing.length > 0 ? [...missing, ...out] : out
+}
+
+/**
+ * What a LOCAL tab's strip draws of the windows its status carries
+ * (PARI42 D24): the strip draws the windows the status line script read first
+ * and its own figures (Claude Code's own 5-hour and weekly ones, live) only
+ * without any, so a read taken hours before hid the live figure. For the
+ * windows whose keys are in both, usage/reset-agreement.ts windowsDrawn decides
+ * (the higher percent of one window; a read the live windows contradict is
+ * another account's, so the live two stand alone); a live figure with no reset
+ * of its own takes the read window's, as the filing does (statuslineUsageOf).
+ * Windows with no key in common are left as they came: a provider whose limits
+ * have other keys (Codex's) is untouched, by key and not by name. The list
+ * keeps the read's order; the same payload comes back when nothing changed.
+ * Only what is drawn: the filing (statuslineUsageOf) is not changed.
+ */
+export function withLocalWindowsDrawn(data: StatuslineData, now: number): StatuslineData {
+  const read = Array.isArray(data.usageBuckets) ? (data.usageBuckets as UsageBucket[]) : []
+  if (read.length === 0) return data
+  const live: UsageBucket[] = []
+  for (const o of helperFrameBuckets(data)) {
+    const was = read.find((b) => b && typeof b === 'object' && b.key === o.key)
+    if (was) live.push({ ...was, percent: o.percent, resetsAt: o.resetsAt || was.resetsAt })
+  }
+  if (live.length === 0) return data
+  const kept = windowsDrawn(live, [read], now)
+  const at = (b: UsageBucket) => read.findIndex((r) => r && r.key === b.key)
+  const out = [...kept].sort((a, b) => at(a) - at(b))
+  const same = out.length === read.length && out.every((b, i) => b === read[i])
+  return same ? data : { ...data, usageBuckets: out as StatuslineData['usageBuckets'] }
 }
 
 /** The two steps before the sinks, whose throw is logged once per run, not
@@ -123,6 +154,9 @@ export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWin
     delete forDisplay.modelId
     delete forDisplay.effortLevel
   }
+  // A local tab's windows as the strip draws them (PARI42 D24); a helper tab's
+  // are joined in helper-status.ts from its own windows and the reading held.
+  if (!opts.usageIsThisComputers) forDisplay = withLocalWindowsDrawn(forDisplay, Date.now())
   // The window send and the provider's step are guarded as the three sinks
   // below are, each on its own: a window torn down between
   // the check and the send, or a provider that throws, must not stop the

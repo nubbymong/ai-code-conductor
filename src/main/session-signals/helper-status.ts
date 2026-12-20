@@ -6,6 +6,8 @@
 import { REMOTE_ACCOUNT_NOT_SHOWN, type RemoteAccountNotShown, type RemoteUsageNotShown, type StatuslineData } from '../../shared/types'
 import type { RemoteAccountUsage } from '../providers/types'
 import { EXTRA_USAGE_OFF, RemoteTabUsageReader, heldProfileFor, helperFrameBuckets } from '../usage/remote-tab-usage'
+import { CHECKED_WINDOW_KEYS, windowsAgainstHeld, windowsDrawn } from '../usage/reset-agreement'
+import type { UsageBucket } from '../../shared/usage-types'
 import { forgetTabLaunch, noteTabLaunch, setFilesOnAgreement, tabLaunchRecord } from '../remote-helper/tab-launch-account'
 import { setRunAccount } from '../sessions/session-directory'
 import { deliverStatus } from './status'
@@ -47,6 +49,9 @@ export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<str
   } = line
   const data = sanitiseStatusPayload({ ...shown, sessionId: appPtyId })
   if (!data) return
+  // The frame's own two windows are noted BEFORE the first delivery, so what
+  // the strip draws of this frame already has them (PARI42 D10).
+  noteOwnWindows(appPtyId, data)
   deliverStatus({ ...data, ...helperAccountFields(appPtyId) }, win, { usageIsThisComputers: true })
   // New windows from the tab: filed, then the strip's reading is read again.
   if (noteHelperReading(appPtyId, data)) return
@@ -92,6 +97,11 @@ interface HelperAccount {
   /** The windows the tab's frames last showed, filed or not (an account
    *  this computer does not hold has none filed). */
   seenWindows?: string
+  /** The tab's own 5-hour and weekly windows, from its last frames, each with
+   *  the time its frame came on this computer (readingAt): what the strip
+   *  draws of the account's limits is these and the reading held of the
+   *  account (usage/reset-agreement.ts windowsDrawn). */
+  ownWindows?: UsageBucket[]
   /** The look-up of the account is done (profileId set, or none). */
   resolved?: boolean
   /** The accounts this computer holds, as the look-up found them. */
@@ -133,6 +143,24 @@ export function _resetHelperUsageForTest(opts: { now?: () => number; maxAgeMs?: 
   tabCalls.clear()
 }
 
+/** This computer's clock for a helper tab's windows: the readers' (a test's) or the real one. */
+function helperNow(): number {
+  return helperReaderClock.now?.() ?? Date.now()
+}
+
+/** The windows a frame reports are the tab's own, with the time it came; a
+ *  window the frame does not report keeps the one an earlier frame gave. */
+function noteOwnWindows(appPtyId: string, frame: StatuslineData): void {
+  const st = helperAccounts.get(appPtyId)
+  if (!st) return
+  const fresh = helperFrameBuckets(frame)
+  if (fresh.length === 0) return
+  const at = helperNow()
+  const byKey = new Map((st.ownWindows ?? []).map((b) => [b.key, b]))
+  for (const b of fresh) byKey.set(b.key, { ...b, readingAt: at })
+  st.ownWindows = CHECKED_WINDOW_KEYS.map((k) => byKey.get(k)).filter((b): b is UsageBucket => b !== undefined)
+}
+
 /** The account fields a helper tab's strip and header show, each already through its gate. */
 function helperAccountFields(appPtyId: string): Partial<StatuslineData> {
   const st = helperAccounts.get(appPtyId)
@@ -144,8 +172,17 @@ function helperAccountFields(appPtyId: string): Partial<StatuslineData> {
   if (st.profileId && st.usage) {
     const view = readerFor(st.usage).newest(st.profileId)
     if (view?.shown) {
-      const buckets = sanitiseUsageBuckets(view.buckets)
-      const extra = sanitiseRateLimitExtra(view.extra)
+      // What the strip draws: the tab's own windows and the reading held of
+      // the account as one list (PARI42 D10). A reading the tab's own windows
+      // contradict is another account's: none of it is drawn, nor its extra usage.
+      // Only against a reading that names the same windows (their keys): a
+      // provider whose limits have other keys (Codex's) is drawn as it came,
+      // by key and not by provider.
+      const now = helperNow()
+      const own = (st.ownWindows ?? []).length > 0 && view.buckets.some((b) => st.ownWindows!.some((o) => o.key === b.key)) ? st.ownWindows! : []
+      const another = own.length > 0 && windowsAgainstHeld(own, view.buckets, now) === 'contradicts'
+      const buckets = sanitiseUsageBuckets(windowsDrawn(own, [view.buckets], now))
+      const extra = another ? null : sanitiseRateLimitExtra(view.extra)
       if (buckets && buckets.length > 0) out.usageBuckets = buckets as StatuslineData['usageBuckets']
       else why = 'no-reading'
       // A figure the gate refuses switches the block off: the strip keeps
