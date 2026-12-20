@@ -218,7 +218,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/switch-account/SwitchRows.tsx': 3,
     'src/renderer/components/SwitchAccountChoice.tsx': 3,
     'src/renderer/components/TabToast.tsx': 4,
-    'src/renderer/components/terminal/RateLimitBar.tsx': 7,
+    'src/renderer/components/terminal/RateLimitBar.tsx': 6,
     'src/renderer/components/terminal/ScrollToBottomButton.tsx': 1,
     'src/renderer/components/TerminalContextMenu.tsx': 1,
     'src/renderer/components/ThemeToggle.tsx': 1,
