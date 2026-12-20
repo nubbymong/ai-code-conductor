@@ -282,7 +282,6 @@ interface Entry {
   repeats: number
   quickSaid: boolean
   minuteSaid: boolean
-  slowSaid: boolean
   givenUpSaid: boolean
   loggedHow: ReachState | null
 }
@@ -360,7 +359,7 @@ export function createReach(deps: ReachDeps): Reach {
       e = {
         did, waiters: new Map(), mode: 'up', how: null, since: 0, step: 0, stepLen: 0, nextAt: null, extraAt: null, flight: null,
         firstTry: false, settling: false, gen: 0, answer: null, lastTryEnd: -Infinity, helperRun: 0, lastUpAt: null, upStep: 0, repeats: 0,
-        quickSaid: false, minuteSaid: false, slowSaid: false, givenUpSaid: false, loggedHow: null,
+        quickSaid: false, minuteSaid: false, givenUpSaid: false, loggedHow: null,
       }
       entries.set(did, e)
     }
@@ -423,7 +422,6 @@ export function createReach(deps: ReachDeps): Reach {
       e.step = recent ? e.upStep : 0
       e.quickSaid = e.step >= sched.quickMs.length
       e.minuteSaid = e.step >= sched.quickMs.length + sched.minuteTries
-      e.slowSaid = e.minuteSaid
       e.givenUpSaid = false
       e.loggedHow = null
       if (e.nextAt === null) e.nextAt = t
@@ -589,7 +587,6 @@ export function createReach(deps: ReachDeps): Reach {
       e.extraAt = null
       e.quickSaid = false
       e.minuteSaid = false
-      e.slowSaid = false
       e.givenUpSaid = false
       for (const wt of e.waiters.values()) { wt.slowedSaid = false; wt.own = 0; if (!wt.w.kept) wt.tries = 0; wt.dueAt = t }
     }
@@ -980,7 +977,6 @@ export function createReach(deps: ReachDeps): Reach {
     e.nextAt = t
     e.quickSaid = false
     e.minuteSaid = false
-    e.slowSaid = false
     e.extraAt = null
     for (const wt of e.waiters.values()) { wt.slowedSaid = false; wt.own = 0; if (!wt.w.kept) wt.tries = 0; wt.dueAt = t }
     rearm()

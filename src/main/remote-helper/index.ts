@@ -243,7 +243,7 @@ export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
 let reach: Reach | null = null
 
 /** The owner of the tries the app's tabs wait on (none before the deps are plugged in: a tab then makes its own). */
-export function remoteReach(d: RemoteHelperDeps): Reach {
+function remoteReach(d: RemoteHelperDeps): Reach {
   return createReach({
     clock: systemReachClock(),
     look: async (did, signal) => {
