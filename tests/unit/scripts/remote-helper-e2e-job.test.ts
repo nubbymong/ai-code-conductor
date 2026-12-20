@@ -4228,6 +4228,10 @@ describe('ci.yml: the Windows to Linux probe (remote-helper-e2e-wsl, lane MACP41
 
   it('takes the leg of a Linux x86-64 machine, though the app is on Windows', () => {
     expect(wsl.env).toMatchObject({ REMOTE_HELPER_ROW: 'linux-x64', REMOTE_HELPER_ARCH: 'x86_64', REMOTE_HELPER_TARGET: 'x86_64-unknown-linux-musl', REMOTE_HELPER_RC_FILE: '~/.bashrc' })
+    // A job's own env cannot name the runner context (the workflow would not parse): the readings' folder is named by a step.
+    expect(JSON.stringify(wsl.env ?? {})).not.toContain('runner.')
+    expect(String(wslStep('Name the readings folder').run)).toContain('REMOTE_HELPER_OUT=$out')
+    expect(wsl.steps.indexOf(wslStep('Name the readings folder'))).toBeLessThan(wsl.steps.indexOf(wslStep('Build the static Linux helper')))
   })
 
   it('downloads only what it pins, each with its checksum checked before use: the distribution (SHA-256) and the two npm tarballs (SHA-512 integrity)', () => {

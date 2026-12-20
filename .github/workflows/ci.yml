@@ -7532,7 +7532,6 @@ jobs:
       REMOTE_HELPER_ARCH: x86_64
       REMOTE_HELPER_TARGET: x86_64-unknown-linux-musl
       REMOTE_HELPER_RC_FILE: '~/.bashrc'
-      REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: '0'
       # WSL's own tool writes UTF-16 unless told: this makes it write UTF-8.
@@ -7546,6 +7545,14 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
+
+      # The readings' folder, named for every later step (a job's own env cannot name the runner's temp folder).
+      - name: Name the readings folder
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'remote-helper-e2e'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          "REMOTE_HELPER_OUT=$out" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Install dependencies
         run: npm ci --ignore-scripts
