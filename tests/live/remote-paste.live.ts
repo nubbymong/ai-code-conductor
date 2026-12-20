@@ -174,6 +174,13 @@ let codex = ''
 let machines: RemoteMachines
 let machine: RemoteMachineRecord | undefined
 let standIn: { listen(): Promise<number>; close(): Promise<void> } | undefined
+/** Claude Code's config files as the first account has them (settings and env), kept so a second account's tab gets the same. */
+let claudeEnv: Record<string, string> = {}
+const claudeConfigText = (trusted: string[]): string => `${JSON.stringify({
+  hasCompletedOnboarding: true, lastOnboardingVersion: CLAUDE_VERSION, theme: 'dark', numStartups: 1, autoUpdates: false,
+  hasAcknowledgedCostThreshold: true, customApiKeyResponses: { approved: [FAKE_KEY.slice(-20)], rejected: [] },
+  projects: Object.fromEntries(trusted.map((p) => [p, { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true, projectOnboardingSeenCount: 1, allowedTools: [] }])),
+}, null, 2)}\n`
 let port = 0
 /** The run's own folder on the machine, inside the home folder. */
 let hostDir = ''
@@ -211,9 +218,9 @@ async function until(what: string, ok: () => boolean | Promise<boolean>, ms: num
 }
 
 /** A file of the run's own, written on the machine, private to the account. */
-function put(file: string, text: string): void {
+function put(file: string, text: string, as: SshTarget = target): void {
   const p = ACTIONS.putFile(file, '600', text)
-  const r = sshRun(p.command, p.input)
+  const r = sshRun(p.command, p.input, as)
   if (!ACTIONS.wroteFile(r.out)) throw new Error(`a file of the run was not written on the machine: ${r.err.slice(0, 300)}`)
 }
 /** A folder made on the machine. */
@@ -586,15 +593,11 @@ beforeAll(async () => {
   hostDir = made.dir
   mkdir(inDir('codex'))
   // Claude Code's config folder for the tabs: onboarding done, the made-up key approved, the project trusted (every spelling of it).
-  const project = { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true, projectOnboardingSeenCount: 1, allowedTools: [] }
   const spellings = [...new Set([inDir('project'), made.real].flatMap((p) => WINDOWS ? [p, p.split('\\').join('/')].flatMap((q) => [q, q.charAt(0).toLowerCase() + q.slice(1), q.charAt(0).toUpperCase() + q.slice(1)]) : [p]))]
-  put(inDir('config', '.claude.json'), `${JSON.stringify({
-    hasCompletedOnboarding: true, lastOnboardingVersion: CLAUDE_VERSION, theme: 'dark', numStartups: 1, autoUpdates: false,
-    hasAcknowledgedCostThreshold: true, customApiKeyResponses: { approved: [FAKE_KEY.slice(-20)], rejected: [] },
-    projects: Object.fromEntries(spellings.map((p) => [p, project])),
-  }, null, 2)}\n`)
+  put(inDir('config', '.claude.json'), claudeConfigText(spellings))
   // On a Windows leg the stand-in's address is the account's own variable (plan C11, forwarded here), so the settings do not name it.
   const env: Record<string, string> = { ...(WINDOWS ? {} : { ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}` }), ANTHROPIC_API_KEY: FAKE_KEY, DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }
+  claudeEnv = env
   // The model stand-in named in the folder's settings (Claude Code's own `env`), and on a POSIX machine in the env file the rc step reads.
   put(inDir('config', 'settings.json'), `${JSON.stringify({ env }, null, 2)}\n`)
   if (!WINDOWS) {
@@ -765,40 +768,55 @@ describe('a picture into a Claude Code tab, a Codex tab and two tabs at once, th
   }, 600_000)
 
   if (NO_DESKTOP) {
-    it(`9. a Mac account nobody signs in to at the desktop: "Nobody signed in there", nothing typed, and the desktop account's clipboard is not touched`, async () => {
+    it(`9. a Mac account nobody signs in to at the desktop: "Nobody signed in there" and nothing typed`, async () => {
       const second: SshTarget = { host: target.host, user: NO_DESKTOP, port: target.port }
-      const others = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => 1, log: (l) => { logs.push(`no-desktop: ${l}`) } })
-      const prepared = await others.prepare([{ id: 'nodesk', label: 'no desktop', sessionType: 'ssh', sshConfig: { host: second.host, port: second.port, username: second.user } }], 'nodesk')
-      expect(prepared.ok, JSON.stringify(prepared)).toBe(true)
-      if (!prepared.ok) return
-      const added = await others.add(prepared.token)
-      expect(added.ok, added.message).toBe(true)
-      const [m] = others.list()
-      const id = 'paste-nodesk-tab'
-      const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: others.installId(), runner, spec: remotePlainLaunchSpec(m, plainTerminalOf(id, {}), {}, '~', 120, 40), kind: 'until-ended', log: (l) => { logs.push(`no-desktop: ${l}`) } })
-      let out = ''
-      pty.onData((d) => { out += d })
-      const typed: string[] = []
+      // The account's own run folder and Claude Code's config there (the same made-up key and stand-in): the tab is a Claude Code tab, so its launch asks the holder for pictures, which a plain terminal's does not.
+      const made2 = ACTIONS.readRunFolder(sshRun(ACTIONS.makeRunFolder('aicc-paste'), undefined, second).out)
+      if (!made2 || !HOST_DIR_RE.test(made2.dir)) throw new Error('the second account\'s run folder was not made')
+      const dir2 = (...names: string[]): string => [made2.dir, ...names].join('/')
       try {
-        pty.write('echo "UP:$((40+2))"\r')
-        await until('the shell', () => out.includes('UP:42'), 90_000)
-        await until('the holder to take pictures', () => pty.pasteStandIn, 30_000)
-        const route = helperPasteRoute({
-          tab: () => ({ standIn: pty.pasteStandIn, key: { bytes: KEY, chord: 'ctrl+v', from: 'default' }, put: (bytes, kind) => pty.putPicture(bytes, kind) }),
-          readPicture: async () => asPicture(PIC_A),
-          readCopiedImage: async () => ({ error: 'no-image' }),
-          write: async () => 'written',
-          door: async (_s, key) => { typed.push(key); return { outcome: 'placeholder' } as never },
-          log: (l) => { logs.push(l) },
-        })
-        const result = await route.paste(id, { press: { sessionId: id, chord: 'image', focused: false } })
-        note('no-desktop-result', result)
-        expect(result).toEqual({ outcome: 'not-pasted', reason: 'signed-out', note: PASTE_NOTES['signed-out'] })
-        expect(typed, 'nothing was typed for a picture that was not taken').toEqual([])
+        const made = sshRun(`mkdir -p ${ACTIONS.quoted(dir2('config'))} ${ACTIONS.quoted(dir2('project'))} && echo MKDIR-OK`, undefined, second)
+        if (!made.out.includes('MKDIR-OK')) throw new Error(`the second account's folders were not made: ${made.err.slice(0, 200)}`)
+        put(dir2('config', '.claude.json'), claudeConfigText([dir2('project'), made2.real]), second)
+        put(dir2('config', 'settings.json'), `${JSON.stringify({ env: claudeEnv }, null, 2)}\n`, second)
+        const home2 = sshRun(ACTIONS.homeFolder, undefined, second).out.trim()
+        if (!path.posix.isAbsolute(home2)) throw new Error('the second account\'s home folder did not read')
+        put(`${home2}/${ENV_FILE}`, `${Object.entries(claudeEnv).map(([k, v]) => `export ${k}=${ACTIONS.quoted(v)}`).join('\n')}\n`, second)
+        const others = new RemoteMachines({ runner, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [helper] }), inUse: () => 1, log: (l) => { logs.push(`no-desktop: ${l}`) } })
+        const prepared = await others.prepare([{ id: 'nodesk', label: 'no desktop', sessionType: 'ssh', sshConfig: { host: second.host, port: second.port, username: second.user } }], 'nodesk')
+        expect(prepared.ok, JSON.stringify(prepared)).toBe(true)
+        if (!prepared.ok) return
+        const added = await others.add(prepared.token)
+        expect(added.ok, added.message).toBe(true)
+        const [listed] = others.list()
+        const m2: RemoteMachineRecord = { ...listed, claudePath: claude, check: { at: Date.now(), ok: true } }
+        const id = 'paste-nodesk-tab'
+        const plan = remoteLaunchOf(claudeRemoteLaunch, m2, { ssh: { host: second.host, port: second.port, username: second.user, remotePath: dir2('project') } }, null, () => true, remoteSessionId(id), 120, 40, false, false, { configDir: dir2('config') })
+        expect(plan.first.pictures).toBe('programs')
+        const pty = new RemoteHelperPty({ appPtyId: id, machine: m2, installId: others.installId(), runner, spec: plan.spec, plan, log: (l) => { logs.push(`no-desktop: ${l}`) } })
+        const typed: string[] = []
+        try {
+          await until('the holder to take pictures', () => pty.pasteStandIn, 90_000)
+          const route = helperPasteRoute({
+            tab: () => ({ standIn: pty.pasteStandIn, key: { bytes: KEY, chord: 'ctrl+v', from: 'default' }, put: (bytes, kind) => pty.putPicture(bytes, kind) }),
+            readPicture: async () => asPicture(PIC_A),
+            readCopiedImage: async () => ({ error: 'no-image' }),
+            write: async () => 'written',
+            door: async (_s, key) => { typed.push(key); return { outcome: 'placeholder' } as never },
+            log: (l) => { logs.push(l) },
+          })
+          const result = await route.paste(id, { press: { sessionId: id, chord: 'image', focused: false } })
+          note('no-desktop-result', result)
+          expect(result).toEqual({ outcome: 'not-pasted', reason: 'signed-out', note: PASTE_NOTES['signed-out'] })
+          expect(typed, 'nothing was typed for a picture that was not taken').toEqual([])
+        } finally {
+          pty.kill()
+          await Promise.race([pty.ended, sleep(15_000)])
+          try { await others.remove(m2.did) } catch { /* a throwaway runner */ }
+        }
       } finally {
-        pty.kill()
-        await Promise.race([pty.ended, sleep(15_000)])
-        try { await others.remove(m.did) } catch { /* a throwaway runner */ }
+        sshRun(ACTIONS.removeRunFolder(made2.dir), undefined, second)
+        sshRun(ACTIONS.removeFromHome(ENV_FILE), undefined, second)
       }
     }, 300_000)
   }

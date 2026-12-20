@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "dad16461d4bc13811cdf85e044bda5dfd0ca3bb24d4e76c518de766ff9f08a23",
-  "manifestHead": "a46dd4e836b67f58412063b6464c6331a1dce581",
+  "manifestPathDigest": "5205b2a4a2fab112ed042b2cbaba0cdff671377eb1b1e4bfe5487ab10183fcd3",
+  "manifestHead": "0b4d33b2b0dc41a83ae0716e657c8e686f1e65c2",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -1828,6 +1828,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25 phase 1 probe pack: ADR-032 probe PR5, a test-host probe script run by hand over SSH; never shipped; no legacy Codex code path; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
       "note": "measures whether the macOS pasteboard can be written and read over SSH with and without a desktop login, for Claude Code and Codex image paste"
+    },
+    {
+      "path": "helper/probes/b41-wsl-setup.sh",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.41 lane MACP41 stage 3 (issue 813): the set-up script of the Windows-to-WSL probe job in ci.yml (an ssh server, an account and the two assistants unpacked inside a throwaway distribution on a CI runner); dispatch-only, never shipped; no legacy Codex code path; its only mention of Codex is the path of the unpacked binary (WP1.68); tests/unit/scripts/remote-helper-e2e-job.test.ts",
+      "note": "names Codex as one of the two assistants it unpacks and the path it writes down"
     },
     {
       "path": "helper/probes/c7-scenarios.json",
@@ -6849,6 +6859,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.21 phase 3 (ADR-032) end-to-end spec (tests/e2e/paste-unix.spec.ts), run only by the paste-e2e job on the GitHub macOS and Ubuntu runners: probes PM1, PM2 and PL1, then the app's own clipboard paste route into a Claude Code tab and a Codex tab (real Codex 0.157.1 on a throwaway account folder whose CODEX_HOME and config point at the loopback model stand-in), each turn carrying the picture by its decoded pixels (WP1.2); tests/unit/scripts/paste-e2e-job.test.ts",
       "note": "created by the clipboard paste on macOS and Linux; never run on this repo's own computers; P04: the account folder's CODEX_HOME for the CLI it starts"
+    },
+    {
+      "path": "tests/e2e/remote-app-machine.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.41 lane MACP41 stage 3 (issue 813): the machine check gains E20, one picture pasted by the built app into a Claude Code tab on the machine; two of its comments name the real Claude Code and Codex that tests/live/remote-paste.live.ts runs; no legacy Codex code path (WP1.68); tests/e2e/remote-app-machine.spec.ts",
+      "note": "P13: two comments name the real Codex of the live paste check"
     },
     {
       "path": "tests/e2e/session-dialog-permutations.spec.ts",
