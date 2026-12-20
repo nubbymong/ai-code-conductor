@@ -773,7 +773,7 @@ describe('Export all', () => {
     expect(readdirSync(dir).sort()).toEqual(before)
     // the picked folder holds that one folder, named of the day the export was made, and the files are in it
     expect(made()).toHaveLength(1)
-    expect(made()[0]).toMatch(/^Logs \d{4}-\d{2}-\d{2}$/)
+    expect(made()[0]).toMatch(/^Transcripts \d{4}-\d{2}-\d{2}$/)
     const files = readdirSync(inside())
     expect(files).toHaveLength(TITLES.length)
     for (const f of files) {
@@ -791,7 +791,7 @@ describe('Export all', () => {
     expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length })
     expect(made()).toHaveLength(2)
     const second = made().find((f) => f !== first)!
-    expect(second).toMatch(/^Logs \d{4}-\d{2}-\d{2} \(2\)$/)
+    expect(second).toMatch(/^Transcripts \d{4}-\d{2}-\d{2} \(2\)$/)
     // the same names as the first: none of them is numbered again for the files that are already in the picked folder
     expect(readdirSync(join(target, second)).sort()).toEqual(readdirSync(join(target, first)).sort())
     expect(readFileSync(join(target, first, '2026-12-14 Plain title.md'), 'utf8')).toBe('mine')

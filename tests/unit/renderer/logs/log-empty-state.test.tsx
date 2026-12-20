@@ -18,7 +18,7 @@ const render = async (el: React.ReactElement) => {
 const cases: { reason: LogEmptyReason; match: RegExp }[] = [
   { reason: 'shell-only', match: /shell/i },
   { reason: 'ssh', match: /not read/i },
-  { reason: 'logging-off', match: /logging is off/i },
+  { reason: 'logging-off', match: /indexing is off/i },
   { reason: 'no-transcript', match: /no conversation detected/i },
 ]
 
