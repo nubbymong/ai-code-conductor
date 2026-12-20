@@ -49,6 +49,13 @@ interface AccountGateState {
    *  off and asks again. This run of the app only, never persisted: the next
    *  app start restores the tab and asks again. */
   notNowIds: string[]
+  /** 2.1.3-beta.42 (#820, review finding 7): sessions whose Restart took the
+   *  Not now mark off to have the view it mounts ask the account again, and
+   *  whose view has not yet reached that decision (TerminalView reads
+   *  consumePredetermined there, which ends the wait). A second Restart in
+   *  that window still counts as asking, never as "the account was already
+   *  chosen". This run of the app only, never persisted. */
+  askAgainIds: string[]
 
   /** Enqueue a choice request; resolves when the modal is answered. */
   requestChoice: (
@@ -69,11 +76,16 @@ interface AccountGateState {
   isNotNow: (sessionId: string) => boolean
   /** Take the mark off (an explicit Restart, which asks again). */
   clearNotNow: (sessionId: string) => void
+  /** A Restart left the account to be asked: the view that mounts asks it. */
+  armAskAgain: (sessionId: string) => void
+  /** Is a Restart's ask still waiting for its view's decision? */
+  isAskAgain: (sessionId: string) => boolean
   /** Re-entry guard: is a gate already queued for this session? */
   isPending: (sessionId: string) => boolean
   /** Mark the session's next spawn as predetermined (skip the gate once). */
   markPredetermined: (sessionId: string) => void
-  /** Read + clear the predetermined flag for a session. */
+  /** Read + clear the predetermined flag for a session, and with it the wait
+   *  of a Restart's ask (the view is at its decision). */
   consumePredetermined: (sessionId: string) => boolean
   /** Mark sessions as restored-this-run (#446). Idempotent. */
   markRestored: (sessionIds: string[]) => void
@@ -86,6 +98,7 @@ export const useAccountGateStore = create<AccountGateState>((set, get) => ({
   predetermined: [],
   restored: [],
   notNowIds: [],
+  askAgainIds: [],
 
   requestChoice: (sessionId, sessionLabel, currentProfileId) =>
     new Promise<GateChoice>((resolve) => {
@@ -130,6 +143,11 @@ export const useAccountGateStore = create<AccountGateState>((set, get) => ({
   clearNotNow: (sessionId) =>
     set((s) => (s.notNowIds.includes(sessionId) ? { notNowIds: s.notNowIds.filter((id) => id !== sessionId) } : s)),
 
+  armAskAgain: (sessionId) =>
+    set((s) => (s.askAgainIds.includes(sessionId) ? s : { askAgainIds: [...s.askAgainIds, sessionId] })),
+
+  isAskAgain: (sessionId) => get().askAgainIds.includes(sessionId),
+
   isPending: (sessionId) => get().queue.some((p) => p.sessionId === sessionId),
 
   markPredetermined: (sessionId) =>
@@ -141,7 +159,12 @@ export const useAccountGateStore = create<AccountGateState>((set, get) => ({
 
   consumePredetermined: (sessionId) => {
     const had = get().predetermined.includes(sessionId)
-    if (had) set((s) => ({ predetermined: s.predetermined.filter((id) => id !== sessionId) }))
+    if (had || get().askAgainIds.includes(sessionId)) {
+      set((s) => ({
+        predetermined: s.predetermined.filter((id) => id !== sessionId),
+        askAgainIds: s.askAgainIds.filter((id) => id !== sessionId),
+      }))
+    }
     return had
   },
 
