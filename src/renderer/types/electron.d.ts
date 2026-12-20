@@ -1083,6 +1083,10 @@ export interface ElectronAPI {
   }
   shell: {
     openExternal: (url: string) => Promise<void>
+    /** A link clicked in a terminal (MACU42 pull request 1): the address and the
+     *  terminal's id, nothing else. Main decides (http and https only; an address
+     *  of this computer printed on another machine opens nothing). */
+    openTerminalLink: (url: string, sessionId: string) => Promise<import('../../shared/terminal-link').TerminalLinkAnswer>
   }
   github: {
     // The config (null when there is none) and whether github-config.json is

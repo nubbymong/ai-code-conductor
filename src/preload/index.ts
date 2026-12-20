@@ -861,6 +861,10 @@ export interface ElectronAPI {
   }
   shell: {
     openExternal: (url: string) => Promise<void>
+    /** A link clicked in a terminal (MACU42 pull request 1): the address and the
+     *  terminal's id, nothing else. Main decides (http and https only; an address
+     *  of this computer printed on another machine opens nothing). */
+    openTerminalLink: (url: string, sessionId: string) => Promise<import('../shared/terminal-link').TerminalLinkAnswer>
   }
   /** WP2: the provider-neutral Accounts surface. Opaque ids in, views out;
    *  an API key goes only through sendSecret, one way, bound to a handle. */
@@ -1855,6 +1859,7 @@ const electronAPI: ElectronAPI = {
   },
   shell: {
     openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
+    openTerminalLink: (url: string, sessionId: string) => ipcRenderer.invoke(IPC.SHELL_OPEN_TERMINAL_LINK, url, sessionId),
   },
   providerAccounts: {
     snapshot: () => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_SNAPSHOT),
