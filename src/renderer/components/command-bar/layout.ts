@@ -99,7 +99,7 @@ export interface SendToAllOffer {
 
 /**
  * 2.1.3-beta.21, plan block 7: the right-click menu's
- * "Send to all sessions…" for this button in THIS session, a one-off
+ * "Broadcast…" for this button in THIS session, a one-off
  * broadcast through the same chooser, send path and note as a broadcast
  * press; the button's own option does not change. Null when the menu does
  * not offer it: not a send-a-prompt button (a shell line, a page), or a

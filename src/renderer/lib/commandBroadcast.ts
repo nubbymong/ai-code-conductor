@@ -33,7 +33,7 @@
  *
  * 2.1.3-beta.21, plan block 7: any send-a-prompt button
  * that is not a broadcast button can go to all sessions once, from its
- * right-click menu ("Send to all sessions…"): the same chooser, send path and
+ * right-click menu ("Broadcast…"): the same chooser, send path and
  * note, by `oneOffBroadcastBlocker`, the rule below without its Global line.
  * The button's own option does not change.
  *
@@ -259,14 +259,14 @@ const HAS_ARGUMENTS = 'Only a prompt with no arguments can go to every open sess
 export const BROADCAST_BLOCKED = Object.freeze({ notAPrompt: NOT_A_PROMPT, notGlobal: NOT_GLOBAL, hasArguments: HAS_ARGUMENTS } as const)
 export type BroadcastBlocked = (typeof BROADCAST_BLOCKED)[keyof typeof BROADCAST_BLOCKED]
 
-/** Send to all's refusal in words, by the reason broadcastBlocker names (its
+/** Broadcast's refusal in words, by the reason broadcastBlocker names (its
  *  sentence is the hover): the button dialog's hint and the right-click menu's
  *  refused item say it in these words, once. Keyed on the reason, never on its
  *  wording. */
 export const BROADCAST_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.freeze({
   [BROADCAST_BLOCKED.notAPrompt]: 'Prompt only',
   [BROADCAST_BLOCKED.notGlobal]: SHOWS_IN_WORDS.globalOnly,
-  // A state, not a requirement: it sits under Send to all sessions… beside
+  // A state, not a requirement: it sits under Broadcast… beside
   // a live Run with arguments…, where No arguments would read as untrue.
   [BROADCAST_BLOCKED.hasArguments]: 'Has arguments',
 })
@@ -300,8 +300,8 @@ export function broadcastBlocker(cmd: BroadcastFields): BroadcastBlocked | null 
 
 /**
  * 2.1.3-beta.21, plan block 7: why this button's prompt
- * cannot go to all sessions ONCE, from its right-click menu's "Send to all
- * sessions…", or null when it can. broadcastBlocker without its Global line,
+ * cannot go to all sessions ONCE, from its right-click menu's "Broadcast…",
+ * or null when it can. broadcastBlocker without its Global line,
  * so a Session prompt can go too: nothing is stored, and the bar the button
  * shows on does not change. The button's own option is neither read nor
  * changed here.

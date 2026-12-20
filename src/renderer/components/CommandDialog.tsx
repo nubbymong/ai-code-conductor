@@ -26,7 +26,7 @@ import type { CardConn } from './sidebar/Badges'
  * 2026-12-11, canvas b02fbd20; ADR-040, PR 2): short. What the button does
  * (one switch, Prompt / Command / Page), its label, its text, and where it
  * runs; the rest (icon, colour, section, where it shows, arguments, a
- * secret, send to all, a page watch) folded under More, closed when it
+ * secret, broadcast, a page watch) folded under More, closed when it
  * opens. No sentence: a field is named once, a state is a word, and a
  * refusal is one short line.
  *
@@ -272,7 +272,7 @@ export const SECRET_WORDS = Object.freeze({
 /** The states that stand where the old dialog's paragraphs were
  *  (2.1.3-beta.38): arguments are joined with single spaces and never
  *  quoted, a Ctrl+click changes them for one run, and a Shift+click on a
- *  Send to all button asks where too. */
+ *  Broadcast button asks where too. */
 export const MORE_WORDS = Object.freeze({
   notQuoted: 'Not quoted',
   ctrlClick: 'Ctrl+click',
@@ -291,7 +291,7 @@ export function moreHolds(held: { section: boolean; args: boolean; secret: boole
   if (held.pageWatch) names.push('Page watch')
   return names
 }
-/** Send to all's refusal in words: lib/commandBroadcast.ts holds them once
+/** Broadcast's refusal in words: lib/commandBroadcast.ts holds them once
  *  (the right-click menu says the same). */
 export { BROADCAST_WHY }
 
@@ -547,7 +547,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     }
     heldToken.current = commandHoldsToken
   }, [commandHoldsToken])
-  // "Send to every open session", for a simple Global prompt only. Its
+  // Broadcast, for a simple Global prompt only. Its
   // remembered Ctrl+click arguments are forgotten on a save with it on.
   const broadcastWhyNot = broadcastBlocker({ kind, target, scope, defaultArgs, hasSecretArg: anySecretOn || undefined })
   const broadcastOn = kind === 'prompt' && broadcast && broadcastWhyNot === null

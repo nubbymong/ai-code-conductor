@@ -114,7 +114,7 @@ export interface CustomCommand {
    *  (#379). Absent means 'ask', and the dialog writes this only when the user
    *  ticks "remember". See shared/gui-exe.ts. */
   guiExePolicy?: GuiExePolicy
-  /** #399: "Send to every open session". A plain press asks, All or the
+  /** #399: Broadcast. A plain press asks, All or the
    *  sessions picked (#413), and sends the prompt to those agent sessions,
    *  each through its own prompt path, instead of to the pressed tab only
    *  (lib/commandBroadcast). Only a simple prompt can

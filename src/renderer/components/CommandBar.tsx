@@ -847,7 +847,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
 
   /**
    * Whether this button's prompt can go to all sessions
-   * ONCE, from its right-click menu's "Send to all sessions…": canBroadcast
+   * ONCE, from its right-click menu's "Broadcast…": canBroadcast
    * with broadcastBlocker's Global line left out (oneOffBroadcastBlocker), so
    * a Session prompt can too. The menu's enabled state (layout.ts
    * sendToAllOffer) must stay in step with this rule; the menu also hides the
@@ -893,7 +893,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    *  are read from the session store at the press, so the bar does not redraw
    *  on every session change to keep a list nobody is looking at. With no
    *  session to send to, the tab says so and nothing asks. `once`: asked
-   *  from the right-click menu's "Send to all sessions…" (#450), so the
+   *  from the right-click menu's "Broadcast…" (#450), so the
    *  answer is read again by that route's own rule. */
   const askedBroadcast = useRef<{ id: string; once: boolean } | null>(null)
   const broadcastPresses = useRef(0)

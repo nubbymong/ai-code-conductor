@@ -103,7 +103,7 @@ export interface CommandMenuView {
   /** Why it cannot run in THIS session (D5), or null: Run is refused too. */
   cannotRun: Inapplicable | null
   /** #450: the bar has a way to send a prompt (the preload's),
-   *  so Send to all sessions… is offered where sendToAllOffer offers it. */
+   *  so Broadcast… is offered where sendToAllOffer offers it. */
   canSend: boolean
 }
 export interface CommandMenuActions {
