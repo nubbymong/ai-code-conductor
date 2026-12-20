@@ -2,9 +2,12 @@
 /**
  * PARI42 PR 2, the age of a limit, on the whole path (the main session's ruling
  * on the third fault of one kind, "a figure drawn with a time that is not its
- * own"): the builder of the status, the fan-out (deliverStatus), the window's
- * subscription and store, and the words the strip draws, with made-up
- * readings. One rule, and each row says the age every drawn window must show:
+ * own"): the builder of the status, the fan-out (deliverStatus: Claude Code's
+ * local status and a session helper's frames), the window's subscription and
+ * store, and the words the strip draws, with made-up readings. Codex's local
+ * status does not go through the fan-out: its telemetry sends it straight to
+ * the window (providers/codex/lifecycle.ts), and so do its rows here. One rule,
+ * and each row says the age every drawn window must show:
  *
  *   a window carries the time at which THAT window's figure was read; a time
  *   that belongs to the whole status is used only for a window that has none
@@ -12,9 +15,10 @@
  *   another's.
  *
  * Rows: one limit and two limits (Codex's builder, withAllowance, over the
- * rollout merge it uses); the session's own figures only, a read only, both
- * (Claude Code's local status); a live status and a kept one; on this
- * computer and through the session helper (dispatchHelperStatus). A window
+ * rollout merge it uses, sent to the window as lifecycle.ts sends it); the
+ * session's own figures only, a read only, both (Claude Code's local status,
+ * through deliverStatus); a live status and a kept one; on this computer and
+ * through the session helper (dispatchHelperStatus). A window
  * shows "<figure>" when it was read under ten minutes ago, "<figure>, 3h old"
  * after, and "<figure> (time not known)" muted with no age.
  *
@@ -207,11 +211,11 @@ describe('this computer: Codex\'s status (withAllowance over the rollout\'s read
     ...(primary !== null ? { primary: { used_percent: primary, window_minutes: 300, resets_at: Math.floor((T0 + 30 * HOUR) / 1000) } } : {}),
     ...(secondary !== null ? { secondary: { used_percent: secondary, window_minutes: 10080, resets_at: Math.floor((T0 + 90 * HOUR) / 1000) } } : {}),
   })
-  /** The readings of a session's token_count events (oldest first), merged as the telemetry merges them, then the status the builder makes. */
+  /** The readings of a session's token_count events (oldest first), merged as the telemetry merges them, then the status the builder makes, sent to the window as providers/codex/lifecycle.ts sends it (never through deliverStatus). */
   function build(events: Array<{ at: number | null; limits: unknown }>): void {
     let held: AllowanceReading | null = null
     for (const e of events) held = mergeRolloutRateLimits(held, e.limits, e.at, T0)
-    deliverStatus(withAllowance({ sessionId: id } as never, held, true), () => fakeWin as never)
+    fakeWin.webContents.send('statusline:update', withAllowance({ sessionId: id } as never, held, true))
   }
 
   it('one limit, read just now: every window current, and the session\'s own figures too', () => {
