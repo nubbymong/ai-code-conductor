@@ -136,6 +136,17 @@ describe('Settings, General: the Logs group', () => {
     ])
   })
 
+  it('the group\'s heading says on hover what it was called before 2.1.3, and its words stay Transcripts: a search for logs finds where the group went', async () => {
+    await render()
+    const heading = section().firstElementChild as HTMLElement
+    expect(heading.getAttribute('title')).toBe('Logs before 2.1.3')
+    expect(heading.textContent).toBe('Transcripts')
+    // no other group of Settings carries a hover of its own: the part takes one only when a caller gives it
+    const others = [...container.querySelectorAll('.settings-card')].filter((c) => c !== section())
+    expect(others.length).toBeGreaterThan(0)
+    for (const c of others) expect((c.firstElementChild as HTMLElement).hasAttribute('title')).toBe(false)
+  })
+
   it('Indexing says one word and has no sentence; each assistant row says "Index" and its registry name beside its mark; Index subagents likewise', async () => {
     await render()
     expect(byId('settings-logs-row-logging').textContent).toBe('Indexing')
