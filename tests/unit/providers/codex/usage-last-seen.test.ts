@@ -470,7 +470,7 @@ describe('createCodexUsageOperations', () => {
     expect(await ops.live(realm)).toEqual({ ok: true, reading: null })
     expect(f.calls).toEqual([])
     live.record(SESSIONS, { limits: [{ limitId: 'codex', limitName: null, readingAt: 5, primary: { windowMinutes: 300, usedPercent: 44, resetsAt: null }, secondary: null }], planType: 'plus', readingAt: 5 })
-    expect(await ops.live(realm)).toEqual({ ok: true, reading: { buckets: [{ key: 'codex/300:', label: '5h', group: 'session', percent: 44, resetsAt: '', severity: 'normal' }], readingAt: 5, planLabel: 'Plus' } })
+    expect(await ops.live(realm)).toEqual({ ok: true, reading: { buckets: [{ key: 'codex/300:', label: '5h', group: 'session', percent: 44, resetsAt: '', severity: 'normal', readingAt: 5 }], readingAt: 5, planLabel: 'Plus' } })
     expect(f.calls).toEqual([])
     const seen = await ops.lastSeen(realm)
     expect(seen.ok && seen.reading?.buckets.map((b) => [b.label, b.percent])).toEqual([['5h', 33], ['Weekly', 34]])
