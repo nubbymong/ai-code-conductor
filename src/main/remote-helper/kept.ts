@@ -31,7 +31,8 @@ import { reasonDataText } from '../../shared/machine-reason-words'
 import { launchFailure, launchHash, scriptHostOf, type RemoteMachineRecord } from './machines'
 import { hostHelperOs } from './host-flavour'
 import { LABEL_RE } from './scripts'
-import { afterHashLine, newNonce, notStartedLogLine, runScript, sshFailure, type SshRunner } from './ssh-exec'
+import { afterHashLine, newNonce, notStartedLogLine, reachOf, runScript, sshFailure, type SshRunner } from './ssh-exec'
+import type { ReachState } from '../../shared/machine-reach'
 import { keptSessionAccount, noteMachineListing } from '../session-accounts'
 
 /** 2.1.3-beta.30 (plan lane L6; L5's hand-off 1): the script host machine
@@ -51,8 +52,13 @@ export interface KeptDeps {
   log: (message: string) => void
 }
 
-/** One machine's sessions by list mode, or why they were not read. */
-export type KeptListing = { ok: true; sessions: HolderRecord[] } | { ok: false; why: string }
+/**
+ * One machine's sessions by list mode, or why they were not read.
+ * 2.1.3-beta.41 (lane REACH41, PR 1): a listing that failed in ssh itself also
+ * says how far it got (`how`, src/shared/machine-reach.ts); one the launcher or
+ * the helper failed on does not, the machine having been reached.
+ */
+export type KeptListing = { ok: true; sessions: HolderRecord[] } | { ok: false; why: string; how?: ReachState }
 
 /** List mode on machine `m` (scripts.ts `list`, the same exec Remove and a
  *  tab's start run), through the launcher's checks (machines.ts
@@ -73,7 +79,10 @@ export async function listKept(d: KeptDeps, m: RemoteMachineRecord): Promise<Kep
   }
   if (r.notStarted) d.log(notStartedLogLine(m.host, r.stderr))
   const failed = sshFailure(r)
-  if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}` }
+  if (failed) {
+    const how = reachOf(r)
+    return { ok: false, why: `${m.host} could not be reached: ${failed}`, ...(how ? { how } : {}) }
+  }
   const launch = launchFailure(r.stdout, nonce, {
     hash: (state) => `the session helper file on ${m.host} did not pass its hash check (${state}); press Check`,
     refused: (why) => `${m.host} did not start the session helper: ${why}`,

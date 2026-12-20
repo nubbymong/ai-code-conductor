@@ -1801,6 +1801,7 @@ describe('ci.yml: every vitest step of the Remote helper e2e jobs has retries of
 // fact an entry must answer is one the driver or a step records.
 const facts = ci.jobs['remote-host-facts']
 const factsLinux = ci.jobs['remote-host-facts-linux']
+const factsMac = ci.jobs['remote-host-facts-macos']
 const FACTS_DRIVER = 'tests/live/remote-host-facts.mjs'
 const FACTS_SETUP = 'tests/live/windows-host-setup.ps1'
 const FACTS_OUT = '${{ runner.temp }}/remote-host-facts'
@@ -1808,6 +1809,8 @@ const FACTS_OUT = '${{ runner.temp }}/remote-host-facts'
 const FIRST_HOUR_WINDOWS = ['F1', 'F2', 'F3', 'F4', 'F5.1', 'F6', 'F7', 'F8', 'F9', 'F14', 'F15', 'F16', 'F17', 'F18', 'F19', 'F20.signatures', 'F22']
 /** F12's first-hour parts, on windows-11-arm only: the native build and tests, the x64 helper under emulation, x64 Node. */
 const F12_PARTS = ['F12.build', 'F12.test', 'F12.x64-helper', 'F12.x64-node']
+/** The steps of REACH41 PR 1: one F23 scenario each, and the one F24 ping step. */
+const REACH_STEP = /^F2[34]\b/
 const factsLegs = (): Entry[] => facts?.strategy?.matrix?.include ?? []
 const factsStep = (j: Job, start: string): Step => {
   const s = j.steps.find((x) => String(x.name ?? '').startsWith(start))
@@ -1830,9 +1833,10 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
   it('start only on a dispatch that names remote_host_facts: never on a pull request or a push, nor on a dispatch of the e2e legs', () => {
     expect(facts, 'ci.yml has no `remote-host-facts` job').toBeDefined()
     expect(factsLinux, 'ci.yml has no `remote-host-facts-linux` job').toBeDefined()
+    expect(factsMac, 'ci.yml has no `remote-host-facts-macos` job').toBeDefined()
     const others = Object.entries(ci.on.workflow_dispatch.inputs).filter(([name]) => name !== 'remote_host_facts')
     const all = Object.fromEntries(others.map(([name, input]) => [name, input.type === 'boolean' ? true : '1.2.3']))
-    for (const j of [facts, factsLinux]) {
+    for (const j of [facts, factsLinux, factsMac]) {
       expect(j.if).toBe("github.event_name == 'workflow_dispatch' && inputs.remote_host_facts == true")
       for (const action of ci.on.pull_request.types) expect(evalIf(j.if, pr(action, action === 'labeled' || action === 'unlabeled' ? 'ci-run' : undefined)), `pull_request ${action}`).toBe(false)
       expect(evalIf(j.if, push())).toBe(false)
@@ -1861,25 +1865,31 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
   it('sits in the e2e block plan section 8 gives to lane L7: directly before the Remote helper e2e jobs, away from the Helper jobs', () => {
     const ids = Object.keys(ci.jobs)
     expect(ids.indexOf('remote-host-facts-linux')).toBe(ids.indexOf('remote-host-facts') + 1)
-    expect(ids.indexOf('remote-helper-e2e')).toBe(ids.indexOf('remote-host-facts-linux') + 1)
+    expect(ids.indexOf('remote-host-facts-macos')).toBe(ids.indexOf('remote-host-facts-linux') + 1)
+    expect(ids.indexOf('remote-helper-e2e')).toBe(ids.indexOf('remote-host-facts-macos') + 1)
     for (const id of ['helper', 'helper-linux-arm64', 'helper-darwin']) expect(ids.indexOf(id), id).toBeGreaterThan(ids.indexOf('remote-helper-e2e-windows'))
   })
 
   it('is none of the required checks, not a Test job nor a Remote helper e2e leg, needed by no job, and not in release.yml or the release gate', () => {
-    const names = [...factsLegs().map((e) => String(facts.name).replace('${{ matrix.leg }}', e.leg)), String(factsLinux.name)]
-    expect(names).toEqual(['Remote host facts (windows-x64)', 'Remote host facts (windows-arm64)', 'Remote host facts (linux-x64)'])
+    const names = [...factsLegs().map((e) => String(facts.name).replace('${{ matrix.leg }}', e.leg)), String(factsLinux.name), String(factsMac.name)]
+    expect(names).toEqual(['Remote host facts (windows-x64)', 'Remote host facts (windows-arm64)', 'Remote host facts (linux-x64)', 'Remote host facts (macos-arm64)'])
     for (const n of names) {
       expect(REQUIRED_CHECKS).not.toContain(n)
       expect(n.startsWith('Test (')).toBe(false)
       expect(TEST_JOB_RE.test(n), n).toBe(false)
       expect(n.startsWith('Remote helper e2e'), n).toBe(false)
     }
-    for (const [id, j] of [['remote-host-facts', facts], ['remote-host-facts-linux', factsLinux]] as const) {
+    for (const [id, j] of [['remote-host-facts', facts], ['remote-host-facts-linux', factsLinux], ['remote-host-facts-macos', factsMac]] as const) {
       expect(j.needs, id).toBeUndefined()
       expect(Object.values(ci.jobs).some((x) => ([] as unknown[]).concat(x.needs ?? []).includes(id)), id).toBe(false)
       expect(j['continue-on-error'], id).toBeUndefined()
       expect(typeof j['timeout-minutes'], id).toBe('number')
-      for (const s of j.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
+      // A step of its own limit is a reach scenario or the ping one (REACH41, PR 1); every other step runs under the job's.
+      for (const s of j.steps) {
+        const limit = (s as { 'timeout-minutes'?: unknown })['timeout-minutes']
+        if (REACH_STEP.test(String(s.name))) expect(typeof limit, String(s.name)).toBe('number')
+        else expect(limit, String(s.name)).toBeUndefined()
+      }
     }
     expect(read('.github/workflows/release.yml')).not.toMatch(/remote[-_]host[-_]facts/)
     expect(read('scripts/release-gate.mjs')).not.toMatch(/remote[-_ ]host[-_ ]facts/i)
@@ -1897,11 +1907,13 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
     expect(facts.env).toMatchObject({ FACTS_LEG: '${{ matrix.leg }}' })
     expect(factsLinux['runs-on']).toBe('ubuntu-latest')
     expect(factsLinux.env).toEqual({ FACTS_LEG: 'linux-x64' })
+    expect(factsMac['runs-on']).toBe('macos-15')
+    expect(factsMac.env).toEqual({ FACTS_LEG: 'macos-arm64' })
     expect(factsStep(factsLinux, 'Sum up the facts journal').env?.FACTS_EXPECT).toBe('F21')
   })
 
   it('only reads: read permissions, no secret, a checkout that leaves no token, actions pinned by commit, no expression in a shell line', () => {
-    for (const j of [facts, factsLinux]) {
+    for (const j of [facts, factsLinux, factsMac]) {
       expect(j.permissions).toEqual({ contents: 'read' })
       expect(JSON.stringify(j)).not.toMatch(/secrets\.|GITHUB_TOKEN|github\.token/)
       const checkout = j.steps.find((s) => String(s.uses ?? '').startsWith('actions/checkout@'))
@@ -1964,8 +1976,70 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
     expect(driver).toMatch(/\} finally \{\s*setShell\(SHELLS\(\)\[0\]\)\s*\}/)
   })
 
+  // 2.1.3-beta.41, lane REACH41, PR 1: facts F23 (what ssh says for each way a machine is out of reach) and F24 (the app's own ping),
+  // read on the runner itself. They are evidence for the words of src/shared/machine-reach.ts, never a gate, and never a fact a leg must answer.
+  it('F23 and F24: each scenario step names one the driver has, runs whatever happened with a limit of its own, and one ping step closes each job', () => {
+    const driver = read(FACTS_DRIVER)
+    const table = driver.slice(driver.indexOf('const REACH = {'), driver.indexOf('async function reach('))
+    expect(table.length).toBeGreaterThan(200)
+    const seen: Record<string, string[]> = {}
+    for (const [id, j] of [['remote-host-facts', facts], ['remote-host-facts-linux', factsLinux], ['remote-host-facts-macos', factsMac]] as const) {
+      const named = j.steps.filter((s) => REACH_STEP.test(String(s.name)))
+      const scenarios = named.map((s) => /reach ([\w-]+)\s*$/.exec(String(s.run ?? ''))?.[1]).filter((x): x is string => !!x)
+      seen[id] = scenarios
+      expect(new Set(scenarios).size, `${id}: a scenario twice`).toBe(scenarios.length)
+      for (const s of scenarios) expect(table, `${id}: ${s}`).toMatch(new RegExp(`^  '?${s}'?: `, 'm'))
+      for (const s of named) {
+        expect(s.if, String(s.name)).toBe("!cancelled()")
+        expect(typeof (s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBe('number')
+      }
+      const pings = j.steps.filter((s) => String(s.run ?? '').includes(`${FACTS_DRIVER} ping`))
+      expect(pings.length, `${id}: its ping step`).toBe(1)
+      // The readings are put in the same folder the summary and the upload read.
+      expect(j.steps.indexOf(pings[0]), id).toBeLessThan(j.steps.indexOf(factsStep(j, 'Sum up the facts journal')))
+      for (const s of named) expect(j.steps.indexOf(s), String(s.name)).toBeLessThan(j.steps.indexOf(factsStep(j, 'Sum up the facts journal')))
+    }
+    // Every scenario of the table runs somewhere, and the common ones run on all three systems.
+    const all = new Set(Object.values(seen).flat())
+    for (const m of table.matchAll(/^  '?([\w-]+)'?: /gm)) expect(all.has(m[1]), `the table's ${m[1]} runs in no job`).toBe(true)
+    for (const s of ['name', 'closed', 'silent', 'accept-close', 'accept-reset', 'accept-silent', 'wrong-key', 'jump-closed', 'cut-close']) {
+      for (const [id, list] of Object.entries(seen)) expect(list, `${id}: ${s}`).toContain(s)
+    }
+    // Facts the journal may hold, none of which a leg must answer: a scenario that cannot be made on a system reads "not made", not "not measured".
+    for (const e of factsLegs()) expect(e.facts, e.leg).not.toMatch(/F2[34]/)
+    expect(factsStep(factsLinux, 'Sum up the facts journal').env?.FACTS_EXPECT).toBe('F21')
+    expect(factsStep(factsMac, 'Sum up the facts journal').env?.FACTS_EXPECT).toBeUndefined()
+    expect(driver).toContain("answer: `not made: ${r.notMade}`")
+  })
+
+  it('F23 and F24 reach no machine that is not the runner itself: the loopback, its own sshd, or an address reserved for documentation', () => {
+    const driver = read(FACTS_DRIVER)
+    const start = driver.indexOf('// ---------------------------------------------------------------- F23 and F24')
+    const block = driver.slice(start, driver.indexOf('const command = process.argv[2]'))
+    expect(block.length).toBeGreaterThan(2000)
+    // Every IPv4 literal in the scenarios, the ping file and the steps is 127.0.0.1 or in 192.0.2.0/24 (RFC 5737); every name is nosuch.invalid or the runner's.
+    const ping = read('tests/live/remote-ping-facts.live.ts')
+    const yml = read('.github/workflows/ci.yml')
+    const steps = yml.slice(yml.indexOf('# 2.1.3-beta.41 (lane REACH41, PR 1): facts F23 and F24'), yml.indexOf('  remote-helper-e2e:\n'))
+    for (const [what, text] of [['the driver', block], ['the ping file', ping], ['ci.yml', steps]] as const) {
+      const addresses = [...text.matchAll(/\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b/g)].map((m) => m[1])
+      for (const a of addresses) expect(a === '127.0.0.1' || a.startsWith('192.0.2.') || a === '0.0.0.0', `${what}: ${a}`).toBe(true)
+    }
+    expect(block).toContain("const DOC = (n) => `192.0.2.${n}`")
+    expect(block).toContain("'nosuch.invalid'")
+    expect(ping).toContain("'2001:db8::1'")
+    // Every address made on the runner is listed for its own removal: the route, rule, device and namespace each have an undo in the same scenario.
+    for (const [make, undo] of [['ip route add unreachable', 'ip route del unreachable'], ['ip route add prohibit', 'ip route del prohibit'], ['route -n add -host', 'route -n delete -host'], ['New-NetFirewallRule', 'Remove-NetFirewallRule'], ['iptables -I OUTPUT', 'iptables -D OUTPUT'], ['ip netns add', 'ip netns del'], ['ip link add', 'ip link del'], ['ifconfig feth0 create', 'ifconfig feth0 destroy']]) {
+      expect(block, make).toContain(make)
+      expect(block, undo).toContain(undo)
+    }
+    // Nothing of the runner's own is read from outside: no network call but ssh and ping to the above, and nothing is written outside the readings folder.
+    expect(block).not.toMatch(/https?:\/\//)
+    expect(JSON.stringify(factsLinux.permissions) + JSON.stringify(factsMac.permissions)).toBe('{"contents":"read"}{"contents":"read"}')
+  })
+
   it('keeps the journal: the summary and the upload run whatever happened, the upload takes the readings folder only, and the summary is told what to expect', () => {
-    for (const [j, name] of [[facts, 'remote-host-facts-${{ matrix.leg }}'], [factsLinux, 'remote-host-facts-linux-x64']] as const) {
+    for (const [j, name] of [[facts, 'remote-host-facts-${{ matrix.leg }}'], [factsLinux, 'remote-host-facts-linux-x64'], [factsMac, 'remote-host-facts-macos-arm64']] as const) {
       const summary = factsStep(j, 'Sum up the facts journal')
       expect(summary.if).toBe('always()')
       expect(String(summary.run).trim()).toBe(`node ${FACTS_DRIVER} summary`)

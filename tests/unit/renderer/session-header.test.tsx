@@ -558,6 +558,20 @@ describe('the Local group (2.1.3-beta.37, UXS1)', () => {
     expect(s()).toBe('ok')
   })
 
+  // 2.1.3-beta.41 (lane REACH41, PR 1): the same for a tab on this computer.
+  it('a start that started nothing: the part\'s dot is a ring for a refusal, red for one that did not reach, and green again at the next start', () => {
+    render(makeSession())
+    const s = () => machine()?.getAttribute('data-s')
+    act(() => { links.useTabLinkStore.getState().noteNothing('s1', 'refused') })
+    expect(s()).toBe('off')
+    act(() => { links.noteStartIssued('s1', 1) })
+    expect(s()).toBe('ok')
+    act(() => { links.useTabLinkStore.getState().noteNothing('s1', 'unreached') })
+    expect(s()).toBe('down')
+    act(() => { links.noteStartIssued('s1', 2) })
+    expect(s()).toBe('ok')
+  })
+
   it('this computer\'s name, when Settings gives it one, is on the part\'s hover', async () => {
     const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
     const was = useSettingsStore.getState().settings
@@ -897,6 +911,30 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     expect(s()).toBe('down')
     act(() => { useTabLinkStore.getState().set('s1', null) })
     expect(s()).toBe('ok')
+  })
+
+  // 2.1.3-beta.41 (lane REACH41, PR 1): the dot of a tab whose start started nothing is never green.
+  it('a start that started nothing: the machine\'s dot is red when it was not reached, a ring for any other refusal, and green again at the next start', async () => {
+    const links = await import('../../../src/renderer/stores/tabLinkStore')
+    render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: sshCfg }))
+    const s = () => part('ssh-machine').getAttribute('data-s')
+    expect(s()).toBe('ok')
+    act(() => { links.useTabLinkStore.getState().noteNothing('s1', 'unreached') })
+    expect(s()).toBe('down')
+    act(() => { links.noteStartIssued('s1', 1) })
+    expect(s()).toBe('ok')
+    act(() => { links.useTabLinkStore.getState().noteNothing('s1', 'refused') })
+    expect(s()).toBe('off')
+    // Another tab's refusal is not this one's.
+    act(() => { links.noteStartIssued('s1', 2) })
+    act(() => { links.useTabLinkStore.getState().noteNothing('s2', 'refused') })
+    expect(s()).toBe('ok')
+    // The link's own word keeps its priority: off is red, a start in flight is grey.
+    act(() => { links.useTabLinkStore.getState().noteNothing('s1', 'refused'); links.useTabLinkStore.getState().set('s1', 'off') })
+    expect(s()).toBe('down')
+    act(() => { links.useTabLinkStore.getState().set('s1', 'attaching') })
+    expect(s()).toBe('wait')
+    act(() => { links.useTabLinkStore.setState({ links: {}, nothing: {} }) })
   })
 
   it('a terminal tab: Local, then GitHub; the Ask tab: the app\'s group with its account alone', () => {

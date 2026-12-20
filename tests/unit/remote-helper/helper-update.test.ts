@@ -110,15 +110,16 @@ describe('the route: another helper file there', () => {
   })
 
   // 2.1.3-beta.38 (the remote cutover): an unmarked tab took the usual path at notChecked until then; it starts nothing now.
-  it('any other failed Check still stops at notChecked, and so does an unreachable one with nothing to update', () => {
+  // 2.1.3-beta.41 (lane REACH41, PR 1): an unreachable Check no longer stops a tab whatever helper is there (it said nothing of the machine); the answer for it is pinned in route-unreachable-check.test.ts.
+  it('any other failed Check still stops at notChecked; an unreachable one no longer does', () => {
     const refused = { ...BETA31, check: REFUSED }
     const stop = { via: 'nothing', reason: 'notChecked', why: ROUTE_WHY.notChecked, step: HELPER_ONLY_STEP.notChecked }
     expect(routeSshTab(input(refused))).toEqual(stop)
     expect(routeSshTab(input(refused, MARKED_TAB))).toMatchObject({ via: 'nothing', reason: 'notChecked', why: ROUTE_WHY.notChecked })
-    // Unreachable with this build's helper there: nothing an update would do.
-    expect(routeSshTab(input({ ...CURRENT, check: UNREACHABLE }))).toEqual(stop)
-    // Unreachable and no helper of this build's for the machine: as before.
-    expect(routeSshTab(input({ ...BETA31, check: UNREACHABLE }, { bundledSha256: () => null }))).toEqual(stop)
+    // Unreachable with this build's helper there (the answer was notChecked until 2.1.3-beta.41): the tab goes through the helper, which looks at the machine itself.
+    expect(routeSshTab(input({ ...CURRENT, check: UNREACHABLE }))).toEqual({ via: 'helper', machine: { ...CURRENT, check: UNREACHABLE }, kind: 'until-ended' })
+    // Unreachable and no helper of this build's for the machine: the build's own gap is the reason, not the Check (it was notChecked until 2.1.3-beta.41).
+    expect(routeSshTab(input({ ...BETA31, check: UNREACHABLE }, { bundledSha256: () => null }))).toEqual({ via: 'nothing', reason: 'noHelper', why: ROUTE_WHY.noHelper, step: HELPER_ONLY_STEP.noHelper })
   })
 
   // 2.1.3-beta.38 (the remote cutover): no machine added kept the usual path until then; it starts nothing now (Needs helper).

@@ -86,7 +86,7 @@ import type { ProviderId, CodexOptions, TerminalOptions } from '../../shared/typ
 import { spawnRefusalOf, refusedTabText, DEFAULT_PROVIDER_ID } from '../../shared/providers'
 import { copySelection, copySelectionOneLine, copySelectionAsShown, CLAUDE_CODE_WRAP, SECOND_CLI_WRAP, type TuiWrap } from '../lib/smartCopy'
 import { parentOfPartnerPtyId, partnerPlaceOfPtyId } from '../../shared/multi-spawn-rule'
-import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
+import { SSH_THROUGH_HELPER, routeNoteFrom, routeNoteOfStartedTab } from '../../shared/remote-machines'
 import { reportImagePaste, terminalTakesImagePaste } from '../utils/imagePaste'
 import { useThroughHelper } from '../hooks/useThroughHelper'
 import { matchesImagePasteShortcut, DEFAULT_SHORTCUTS } from '../utils/shortcuts'
@@ -482,6 +482,13 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     const off = window.electronAPI.ssh.onFlowState(sessionId, (msg) => {
       pushed = true
       noteHold(msg)
+      // 2.1.3-beta.41 (lane REACH41, PR 1): every start main refuses pushes this
+      // flow state with `nothing: true` (index.ts: startsNothing, notStarted,
+      // helperOnlyNotStarted and the others), a KEPT tab's among them, which
+      // has no route note. It is a refusal for the tab's own header dot; a
+      // partner terminal's is not its tab's. Read from the push only: the
+      // catch-up answer (below) may be an earlier start's.
+      if (msg.nothing === true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, 'refused')
       // 2.1.3-beta.19: a session the session helper keeps until it is ended: the tab is marked.
       if (msg.kept) { markKeptByHelper(sessionId, msg.kept.did); return }
       if (msg.state !== 'claude-running') return
@@ -867,9 +874,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if (!keepTracker) clearSpawned(sessionId)
     }
     /** This start ended with nothing started (main refused it, or it ended
-     *  before a process started): the tab is not a running session. */
+     *  before a process started): the tab is not a running session.
+     *  2.1.3-beta.41 (lane REACH41, PR 1): and its header's dot is never green
+     *  (stores/tabLinkStore.ts `nothing`): a ring, the refusal main made. */
     const markNeverStarted = () => {
       useSessionStore.getState().updateSession(sessionId, { neverStarted: true })
+      useTabLinkStore.getState().noteNothing(sessionId, 'refused')
     }
     /** This view's own start ended: stop holding exits, and end the session
      *  when the hold says so. `line` defaults to the held exit's code. */
@@ -2226,6 +2236,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             else if (note === OPENING_TEXT_NOT_SENT_NOTE) sayStartNote(sessionId, TOAST_WORDS.textRefused)
             return
           }
+          // 2.1.3-beta.41 (lane REACH41, PR 1): a route note for a reason that
+          // started nothing (not one of a tab that started, under tmux) is a
+          // refusal, for the tab's own header dot; a partner terminal's is not
+          // its tab's.
+          const routed = routeNoteFrom(note)
+          if (routed && !routeNoteOfStartedTab(routed.reason) && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, 'refused')
           if (!sayRouteNote(sessionId, note)) sayStartNote(sessionId, note)
         })
       }

@@ -19,7 +19,7 @@ import { ASK_LABEL } from '../lib/askConductor'
 import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
 import { useThroughHelper } from '../hooks/useThroughHelper'
 import { REMOTE_ACCOUNT_NOT_SHOWN_LABEL, REMOTE_ACCOUNT_NOT_SHOWN_TITLE } from '../lib/remoteHelperAccountText'
-import { headerLampStyle, headerLineStyle, linkSay, useTabLinkStore } from '../stores/tabLinkStore'
+import { dotOf, headerLampStyle, headerLineStyle, linkSay, useTabLinkStore } from '../stores/tabLinkStore'
 import { Cap, CapAction, CapLogo, CapPart, CapSkeleton, type CapState } from './ui/Cap'
 import { CardGlyph, HarnessGlyph } from './sidebar/Badges'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
@@ -296,7 +296,11 @@ function SshAuthPending({ sessionId, watchdog }: { sessionId: string; watchdog: 
  * claude runs a hop deeper inside a container, the link and SSH in green when
  * the session is tmux-wrapped or kept by the session helper until it is ended
  * (the hover says which), SSH alone otherwise. The machine's dot is its
- * tab's link: grey while it re-attaches or restarts, red when it is off.
+ * tab's link: grey while it re-attaches or restarts, red when it is off, and
+ * never green after a start that main refused before it connected (dotOf: a
+ * ring). A start that failed at its hold is not reported yet: red for a
+ * machine that was not reached and a ring for one that refused there, once
+ * something reports them.
  */
 function SshGroup({ session }: { session: Session }) {
   const ssh = session.sshConfig
@@ -307,6 +311,7 @@ function SshGroup({ session }: { session: Session }) {
     return m ? machineLabel(m) : undefined
   })
   const link = useTabLinkStore((s) => s.links[session.id])
+  const nothing = useTabLinkStore((s) => s.nothing[session.id])
   if (!ssh) return null
   const keptByHelper = session.remoteVia === 'helper'
   const kind = resolveTransportBadge({
@@ -333,7 +338,7 @@ function SshGroup({ session }: { session: Session }) {
       <CapLogo conn={kind === 'container' ? 'box' : persistent ? 'pssh' : 'ssh'} testId="ssh-connection-kind">
         {kind === 'container' ? <ContainerGlyph size={10} /> : <>{persistent && <CardGlyph name="link" />}<span>SSH</span></>}
       </CapLogo>
-      <CapPart name={machine} s={link === 'off' ? 'down' : link ? 'wait' : 'ok'} title={`${machine}, ${address}`} testId="ssh-machine" />
+      <CapPart name={machine} s={dotOf(link, nothing)} title={`${machine}, ${address}`} testId="ssh-machine" />
     </Cap>
   )
   // The persistent and container variants also answer to their legacy hooks
@@ -371,6 +376,7 @@ const LOCAL_TITLE = 'Local session on this computer; an app update or a crash en
 function LocalGroup({ session }: { session: Session }) {
   const kept = useHeldLinkStore((s) => !!s.tabs[session.id])
   const link = useTabLinkStore((s) => s.links[session.id])
+  const nothing = useTabLinkStore((s) => s.nothing[session.id])
   const name = useSettingsStore((s) => s.settings.localMachineName?.trim())
   return (
     <Cap label={kept ? 'Local-Persistent' : 'Local'} title={kept ? LOCAL_PERSISTENT_TITLE : LOCAL_TITLE} testId="local-connection-pill">
@@ -379,7 +385,7 @@ function LocalGroup({ session }: { session: Session }) {
         <CardGlyph name="here" />
         <span>Local</span>
       </CapLogo>
-      <CapPart name="This computer" s={link === 'off' ? 'down' : link ? 'wait' : 'ok'} title={name ? `This computer, ${name}` : 'This computer'} testId="local-machine" />
+      <CapPart name="This computer" s={dotOf(link, nothing)} title={name ? `This computer, ${name}` : 'This computer'} testId="local-machine" />
     </Cap>
   )
 }

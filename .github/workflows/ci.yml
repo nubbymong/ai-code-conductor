@@ -21,7 +21,8 @@ on:
   # snap_e2e, remote_helper_e2e; snap_e2e_paste adds the Snap spec's clipboard
   # paste part to snap-e2e), paste-e2e when paste_e2e names its part,
   # remote-host-facts and remote-host-facts-linux when remote_host_facts is
-  # set (plan 2.1.3-beta.30, step L7.1), the claude-conformance job when
+  # set (plan 2.1.3-beta.30, step L7.1), and remote-host-facts-macos with them
+  # (2.1.3-beta.41, lane REACH41, PR 1), the claude-conformance job when
   # claude_rc_version is set, the Windows test parts and the Windows build and
   # native tests when windows_tests is set, the macOS and Linux Test jobs when
   # posix_tests is set, the release/* test installer with
@@ -102,7 +103,7 @@ on:
         required: false
         default: false
       remote_host_facts:
-        description: 'Measure the first-hour Windows host facts of plan 2.1.3-beta.30 (remote-host-facts, section 6, step L7.1): on windows-2025 and windows-11-arm a localhost sshd and throwaway accounts set up on the runner, then each fact read over ssh under each outer shell, and F21 (Electron''s storage and a secret service) on ubuntu-latest; each leg uploads its journal and sums it up in its job summary'
+        description: 'Measure the first-hour Windows host facts of plan 2.1.3-beta.30 (remote-host-facts, section 6, step L7.1): on windows-2025 and windows-11-arm a localhost sshd and throwaway accounts set up on the runner, then each fact read over ssh under each outer shell, and F21 (Electron''s storage and a secret service) on ubuntu-latest; each leg uploads its journal and sums it up in its job summary. 2.1.3-beta.41 (lane REACH41, PR 1): on those three and one macOS runner too, what ssh and the app''s own ping say for each way a machine is out of reach (facts F23 and F24), each made on the runner itself and taken away at its end'
         type: boolean
         required: false
         default: false
@@ -3730,6 +3731,86 @@ jobs:
           tail -n 5 "$FACTS_OUT/f12-x64-node-npm.log"
           F12_INSTALLED="$installed" F12_REPORT="$FACTS_OUT/f12-x64-node-vitest.json" node tests/live/remote-host-facts.mjs f12-node
 
+      # 2.1.3-beta.41 (lane REACH41, PR 1): facts F23 and F24, what ssh and the
+      # app's own ping say when a machine is out of reach. Each scenario is a
+      # step of its own with its own time limit, makes its condition on this
+      # runner (a listener of its own, a firewall rule or route of its own, its
+      # own sshd), prints one AICC-REACH line, and takes what it made away.
+      # Nothing here reaches a machine that is not this runner or an address
+      # reserved for documentation (192.0.2.0/24).
+      - name: Name the readings folder and the hosts file for the reach steps
+        if: '!cancelled()'
+        shell: pwsh
+        run: |
+          "FACTS_OUT=$env:RUNNER_TEMP\remote-host-facts" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "REACH_HOSTS=$env:RUNNER_TEMP\remote-host-facts\windows-hosts.json" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: 'F23 name: a name that cannot exist'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach name
+
+      - name: 'F23 closed: a port nothing listens on'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach closed
+
+      - name: 'F23 silent: an address nobody answers (a documentation address)'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach silent
+
+      - name: 'F23 accept-close: a listener that accepts and closes'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach accept-close
+
+      - name: 'F23 accept-reset: a listener that accepts and resets'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach accept-reset
+
+      - name: 'F23 accept-silent: a listener that accepts and says nothing'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach accept-silent
+
+      - name: 'F23 firewall-block: an outbound Windows Firewall block'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach firewall-block
+
+      - name: 'F23 wrong-key: a key the sshd on this runner does not know'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach wrong-key
+
+      - name: 'F23 jump-closed: a jump through the sshd on this runner to a closed port'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach jump-closed
+
+      - name: 'F23 cut-close: the link cut after the sign-in (its sshd processes stopped)'
+        if: '!cancelled()'
+        timeout-minutes: 4
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach cut-close
+
+      - name: 'F24: the app''s own ping on this system'
+        if: '!cancelled()'
+        timeout-minutes: 6
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs ping
+
       - name: Keep the sshd log beside the journal
         if: always()
         shell: pwsh
@@ -3812,6 +3893,133 @@ jobs:
           echo "with the GNOME keyring: $with"
           F21_WITHOUT="$without" F21_WITH="$with" node tests/live/remote-host-facts.mjs f21
 
+      # 2.1.3-beta.41 (lane REACH41, PR 1): facts F23 and F24, what ssh and the
+      # app's own ping say when a machine is out of reach. Each scenario is a
+      # step of its own with its own time limit, makes its condition on this
+      # runner (a listener of its own, a firewall rule or route of its own, its
+      # own sshd), prints one AICC-REACH line, and takes what it made away.
+      # Nothing here reaches a machine that is not this runner or an address
+      # reserved for documentation (192.0.2.0/24).
+      - name: Provision an sshd on this runner, and its hosts file
+        if: '!cancelled()'
+        shell: bash
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+          SSHD_DIR: ${{ runner.temp }}/reach-sshd
+        run: |
+          set -uo pipefail
+          mkdir -p "$FACTS_OUT" "$SSHD_DIR"
+          echo "FACTS_OUT=$FACTS_OUT" >> "$GITHUB_ENV"
+          sudo apt-get install -y -q openssh-server netcat-openbsd iptables iproute2 lsof || true
+          me=$(whoami)
+          # sshd with UsePAM no refuses the password-locked runner account: give it a
+          # made-up password, masked first and never used (password sign-in stays off).
+          pw=$(od -An -tx1 -N24 /dev/urandom | tr -d ' \n')
+          echo "::add-mask::$pw"
+          printf '%s:%s\n' "$me" "$pw" | sudo chpasswd
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          [ -e ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519 -q
+          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          ssh-keygen -t ed25519 -N '' -f "$SSHD_DIR/hostkey" -q
+          printf '%s\n' "Port 2222" "ListenAddress 127.0.0.1" "HostKey $SSHD_DIR/hostkey" "PidFile $SSHD_DIR/sshd.pid" "AuthorizedKeysFile $HOME/.ssh/authorized_keys" "PasswordAuthentication no" "PubkeyAuthentication yes" "AllowTcpForwarding yes" "UsePAM no" "StrictModes no" "LogLevel VERBOSE" > "$SSHD_DIR/sshd_config"
+          sudo mkdir -p /run/sshd
+          sudo "$(command -v sshd)" -t -f "$SSHD_DIR/sshd_config" && sudo "$(command -v sshd)" -f "$SSHD_DIR/sshd_config" -E "$SSHD_DIR/sshd.log"
+          for i in $(seq 1 20); do nc -z 127.0.0.1 2222 && break; sleep 0.5; done
+          ssh-keyscan -t ed25519 -p 2222 127.0.0.1 >> ~/.ssh/known_hosts 2>/dev/null
+          if [ "$(ssh -o BatchMode=yes -o ConnectTimeout=10 -p 2222 "$me@127.0.0.1" 'echo SSHD_UP' 2>/dev/null | tail -n 1)" = SSHD_UP ]; then
+            printf '{ "host": "127.0.0.1", "port": 2222, "ssh": "ssh", "sshdPid": "%s", "accounts": [ { "role": "standard", "user": "%s", "key": "%s" } ] }\n' "$SSHD_DIR/sshd.pid" "$me" "$HOME/.ssh/id_ed25519" > "$FACTS_OUT/reach-hosts.json"
+            echo "REACH_HOSTS=$FACTS_OUT/reach-hosts.json" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no sshd of this runner's own answered, so the scenarios that sign in are recorded as not made"
+            sudo cat "$SSHD_DIR/sshd.log" 2>/dev/null | tail -n 20 || true
+          fi
+
+      - name: 'F23 name: a name that cannot exist'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach name
+
+      - name: 'F23 closed: a port nothing listens on'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach closed
+
+      - name: 'F23 silent: an address nobody answers (a documentation address)'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach silent
+
+      - name: 'F23 accept-close: a listener that accepts and closes'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach accept-close
+
+      - name: 'F23 accept-reset: a listener that accepts and resets'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach accept-reset
+
+      - name: 'F23 accept-silent: a listener that accepts and says nothing'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach accept-silent
+
+      - name: 'F23 route-unreachable: a route marked unreachable'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach route-unreachable
+
+      - name: 'F23 route-prohibit: a route marked prohibit'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach route-prohibit
+
+      - name: 'F23 firewall-drop: an outbound rule that drops'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach firewall-drop
+
+      - name: 'F23 firewall-reject: an outbound rule that rejects'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach firewall-reject
+
+      - name: 'F23 no-network: a network namespace with no network'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach no-network
+
+      - name: 'F23 unused-address: an unused address on a network the runner made'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach unused-address
+
+      - name: 'F23 wrong-key: a key the sshd on this runner does not know'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach wrong-key
+
+      - name: 'F23 jump-closed: a jump through the sshd on this runner to a closed port'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach jump-closed
+
+      - name: 'F23 cut-close: the link cut after the sign-in (its sshd process killed)'
+        if: '!cancelled()'
+        timeout-minutes: 4
+        run: node tests/live/remote-host-facts.mjs reach cut-close
+
+      - name: 'F23 cut-silent: the sshd port dropped after the sign-in'
+        if: '!cancelled()'
+        timeout-minutes: 4
+        run: node tests/live/remote-host-facts.mjs reach cut-silent
+
+      - name: 'F24: the app''s own ping on this system'
+        if: '!cancelled()'
+        timeout-minutes: 6
+        run: node tests/live/remote-host-facts.mjs ping
+
       - name: Sum up the facts journal in the job summary
         if: always()
         env:
@@ -3824,6 +4032,148 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: remote-host-facts-linux-x64
+          path: ${{ runner.temp }}/remote-host-facts
+          if-no-files-found: warn
+          retention-days: 14
+
+  # 2.1.3-beta.41 (lane REACH41, PR 1): the same reach facts (F23, F24) on the
+  # one macOS runner the helper table has an entry for, macos-15. Nothing here
+  # is a gate: it only reads, on the runner itself, what ssh and the app's own
+  # ping say for each way a machine is out of reach, and the macOS texts differ
+  # from Linux's (BSD ssh build, BSD route and ping). Every route, network
+  # device, listener and sshd it makes is the runner's own and is gone at its
+  # end; it reaches no machine that is not this runner or an address reserved
+  # for documentation (192.0.2.0/24).
+  remote-host-facts-macos:
+    if: github.event_name == 'workflow_dispatch' && inputs.remote_host_facts == true
+    name: Remote host facts (macos-arm64)
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      FACTS_LEG: macos-arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Provision an sshd on this runner, and its hosts file
+        shell: bash
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+          SSHD_DIR: ${{ runner.temp }}/reach-sshd
+        run: |
+          set -uo pipefail
+          me=$(whoami)
+          mkdir -p ~/.ssh "$FACTS_OUT" "$SSHD_DIR" && chmod 700 ~/.ssh
+          [ -e ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519 -q
+          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          ssh-keygen -t ed25519 -N '' -f "$SSHD_DIR/hostkey" -q
+          up=no
+          for pam in yes no; do
+            printf '%s\n' "Port 2222" "ListenAddress 127.0.0.1" "HostKey $SSHD_DIR/hostkey" "PidFile $SSHD_DIR/sshd.pid" "AuthorizedKeysFile $HOME/.ssh/authorized_keys" "PasswordAuthentication no" "KbdInteractiveAuthentication no" "PubkeyAuthentication yes" "AllowTcpForwarding yes" "UsePAM $pam" "StrictModes no" "LogLevel VERBOSE" > "$SSHD_DIR/sshd_config"
+            sudo /usr/sbin/sshd -t -f "$SSHD_DIR/sshd_config" || continue
+            sudo /usr/sbin/sshd -f "$SSHD_DIR/sshd_config" -E "$SSHD_DIR/sshd-$pam.log" || continue
+            for i in $(seq 1 20); do nc -z 127.0.0.1 2222 && break; sleep 0.5; done
+            ssh-keyscan -t ed25519 -p 2222 127.0.0.1 >> ~/.ssh/known_hosts 2>/dev/null
+            if [ "$(ssh -o BatchMode=yes -o ConnectTimeout=10 -p 2222 "$me@127.0.0.1" 'echo SSHD_UP' 2>/dev/null | tail -n 1)" = SSHD_UP ]; then up=yes; break; fi
+            sudo kill "$(cat "$SSHD_DIR/sshd.pid" 2>/dev/null)" 2>/dev/null || true
+            sleep 1
+          done
+          { echo "FACTS_OUT=$FACTS_OUT"; } >> "$GITHUB_ENV"
+          if [ "$up" = yes ]; then
+            printf '{ "host": "127.0.0.1", "port": 2222, "ssh": "ssh", "sshdPid": "%s", "accounts": [ { "role": "standard", "user": "%s", "key": "%s" } ] }\n' "$SSHD_DIR/sshd.pid" "$me" "$HOME/.ssh/id_ed25519" > "$FACTS_OUT/reach-hosts.json"
+            echo "REACH_HOSTS=$FACTS_OUT/reach-hosts.json" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no sshd of this runner's own answered, so the scenarios that sign in are recorded as not made"
+          fi
+
+      - name: 'F23 name: a name that cannot exist'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach name
+
+      - name: 'F23 closed: a port nothing listens on'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach closed
+
+      - name: 'F23 silent: an address nobody answers (a documentation address)'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach silent
+
+      - name: 'F23 accept-close: a listener that accepts and closes'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach accept-close
+
+      - name: 'F23 accept-reset: a listener that accepts and resets'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach accept-reset
+
+      - name: 'F23 accept-silent: a listener that accepts and says nothing'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach accept-silent
+
+      - name: 'F23 route-reject: a route that rejects'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach route-reject
+
+      - name: 'F23 route-blackhole: a route that drops'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach route-blackhole
+
+      - name: 'F23 unused-address: an unused address on a network the runner made'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach unused-address
+
+      - name: 'F23 wrong-key: a key the sshd on this runner does not know'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach wrong-key
+
+      - name: 'F23 jump-closed: a jump through the sshd on this runner to a closed port'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach jump-closed
+
+      - name: 'F23 cut-close: the link cut after the sign-in (its sshd process killed)'
+        if: '!cancelled()'
+        timeout-minutes: 4
+        run: node tests/live/remote-host-facts.mjs reach cut-close
+
+      - name: 'F24: the app''s own ping on this system'
+        if: '!cancelled()'
+        timeout-minutes: 6
+        run: node tests/live/remote-host-facts.mjs ping
+
+      - name: Sum up the facts journal in the job summary
+        if: always()
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+        run: node tests/live/remote-host-facts.mjs summary
+
+      - name: Upload the facts journal and the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: remote-host-facts-macos-arm64
           path: ${{ runner.temp }}/remote-host-facts
           if-no-files-found: warn
           retention-days: 14

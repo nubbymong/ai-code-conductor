@@ -1550,8 +1550,9 @@ describe('a machine where neither CLI is found', () => {
     const v = m.views(() => SHA)[0]
     expect(v).toMatchObject({ checked: false, reachable: false })
     expect(v.noCliNote).toBeUndefined()
-    // 2.1.3-beta.38 (the remote cutover): the usual path until then; nothing starts now.
-    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'nothing' })
+    // 2.1.3-beta.38 (the remote cutover): the usual path until then; nothing started.
+    // 2.1.3-beta.41 (lane REACH41, PR 1): a Check that only did not reach the machine says nothing of it, so the tab goes through the helper and the start's own connection looks.
+    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'helper' })
   })
 
   // Review of L4 (round 2, NIT): an app build with no file for the machine's row (a record

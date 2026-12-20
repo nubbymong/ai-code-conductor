@@ -14,6 +14,8 @@
  *   node tests/live/remote-host-facts.mjs summary   the journal as a table in the job summary
  *   node tests/live/remote-host-facts.mjs f12-node  F12 under x64 Node: one unit file (F12_INSTALLED, F12_REPORT)
  *   node tests/live/remote-host-facts.mjs f21       F21 from the job's two Electron readings (F21_WITHOUT, F21_WITH)
+ *   node tests/live/remote-host-facts.mjs reach <scenario>   F23.<scenario> (2.1.3-beta.41, REACH41 PR 1): what ssh says for one way a machine is out of reach
+ *   node tests/live/remote-host-facts.mjs ping      F24 (REACH41 PR 1): the app's own ping on this system, through tests/live/remote-ping-facts.live.ts
  *
  * From the environment (no secret: passwords are read from the files the
  * set-up names, by the askpass stand-in only, and never printed):
@@ -23,6 +25,9 @@
  *   FACTS_HELPER  measure: the session helper built on this runner (fact F6)
  *   FACTS_BIN     measure: a folder every account can read, for the stand-ins
  *   FACTS_EXPECT  summary: the fact ids this leg must answer, comma separated
+ *   REACH_HOSTS   reach: the hosts file of a runner's own sshd (the Windows set-up's windows-hosts.json, or the POSIX step's: host, port,
+ *                 ssh, sshdPid, accounts with a `standard` one holding user and key); only the scenarios that sign in need it
+ *   FACTS_PING_FILE  ping: where tests/live/remote-ping-facts.live.ts writes its readings
  *
  * A fact is answered with what was seen, never with a pass: each journal line
  * says what came back and the detail it rests on, and one `FACT <id>` line per
@@ -39,6 +44,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { machine } from 'node:os'
 import { join } from 'node:path'
 import { askpassEnv, encode, exitLine, field, linesOf, psq, script, shown, unhex, wrapper, writeAskpass } from './windows-c1.mjs'
@@ -962,6 +968,234 @@ async function measure() {
   await each('F7', 'f7', (v) => `${v.outer}: the longest command ${v.longest ?? 'none'} characters${v.firstRefused ? ` (refused at ${v.firstRefused} by ${v.refusedBy})` : ''}, a script of ${v.scriptText ?? '?'} characters`)
 }
 
+// ---------------------------------------------------------------- F23 and F24: how far ssh got (2.1.3-beta.41, lane REACH41, PR 1)
+
+/*
+ * Each scenario makes ONE way a machine is out of reach on the runner itself, runs ssh as the app runs it (the
+ * options of src/main/remote-helper/ssh-exec.ts FIXED, for the version this ssh is), and records ssh's exact
+ * standard error, exit status and time as one journal line and one `AICC-REACH <json>` line. What the runner
+ * cannot make is recorded as `not made` with its reason, and the app reads such a row as lost.
+ *
+ * Nothing here reaches a machine that is not the runner: every address is the runner's own (127.0.0.1, its sshd),
+ * or one reserved for documentation (RFC 5737 TEST-NET-1, 192.0.2.0/24, which nobody owns). Every route, firewall
+ * rule, network device and listener a scenario makes is the runner's own and is taken away at its end.
+ */
+
+const SYSTEM = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux'
+const DOC = (n) => `192.0.2.${n}`
+
+/** A command that changes the runner's own routes, firewall or network devices: sudo on POSIX, the runner's administrator on Windows. */
+function made(cmd) {
+  const r = SYSTEM === 'windows'
+    ? spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8', timeout: 60_000, windowsHide: true })
+    : spawnSync('bash', ['-c', cmd], { encoding: 'utf8', timeout: 60_000 })
+  return { ok: r.status === 0, text: `${r.stdout ?? ''} ${r.stderr ?? ''}`.replace(/\s+/g, ' ').trim().slice(0, 400) }
+}
+
+/** Makes something, runs `body`, takes it away; one that could not be made is `not made`, never an answer. */
+async function withMade(make, undo, body) {
+  const m = made(make)
+  if (!m.ok) return { notMade: `${make.slice(0, 80)} failed: ${m.text}` }
+  try { return await body() } finally { made(undo) }
+}
+
+const versionOf = (text) => { const m = /OpenSSH_(\d+)\.(\d+)/.exec(text); return m ? [Number(m[1]), Number(m[2])] : null }
+const atLeastVersion = (v, major, minor) => v !== null && (v[0] > major || (v[0] === major && v[1] >= minor))
+
+/** The options src/main/remote-helper/ssh-exec.ts FIXED gives one exec, for this ssh's version. */
+function appOptions(v) {
+  const o = ['BatchMode=yes', 'ForwardAgent=no', 'ForwardX11=no', 'ForwardX11Trusted=no', 'GSSAPIDelegateCredentials=no', 'ClearAllForwardings=yes', 'Tunnel=no', 'PermitLocalCommand=no', 'ControlMaster=no', 'ControlPath=none', 'RemoteCommand=none', 'UpdateHostKeys=no', 'ConnectTimeout=8', 'ServerAliveInterval=15', 'ServerAliveCountMax=3']
+  if (atLeastVersion(v, 7, 8)) o.push('SetEnv=AICC_NONE=1')
+  if (atLeastVersion(v, 8, 7)) o.push('StdinNull=no', 'SessionType=default', 'ForkAfterAuthentication=no')
+  if (atLeastVersion(v, 9, 2)) o.push('EnableEscapeCommandline=no')
+  return ['-a', '-x', '-T', '-e', 'none', ...o.flatMap((x) => ['-o', x])]
+}
+
+let sshText = null
+/** The ssh on this runner: its `ssh -V` line, once. */
+function sshVersionText() {
+  if (sshText === null) {
+    const r = spawnSync(SSH, ['-V'], { encoding: 'utf8', timeout: 20_000, windowsHide: true })
+    sshText = `${r.stderr ?? ''}${r.stdout ?? ''}`.trim().slice(0, 200)
+  }
+  return sshText
+}
+
+/** The app's ssh on `args`, to its end or `ms`; `prefix` runs it inside another command (a network namespace). `during` runs once ssh has started. */
+function appSsh(args, o = {}) {
+  return new Promise((resolve, reject) => {
+    const t0 = Date.now()
+    const argv = [...appOptions(versionOf(sshVersionText())), ...args]
+    const [file, ...front] = o.prefix ? [...o.prefix, SSH] : [SSH]
+    const child = spawn(file, [...front, ...argv], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const out = []
+    const err = []
+    let timedOut = false
+    child.stdout.on('data', (d) => out.push(d))
+    child.stderr.on('data', (d) => err.push(d))
+    const timer = setTimeout(() => { timedOut = true; child.kill() }, o.ms ?? 100_000)
+    child.on('error', (e) => { clearTimeout(timer); reject(e) })
+    child.on('close', (code, signal) => {
+      clearTimeout(timer)
+      resolve({ code, signal, timedOut, ms: Date.now() - t0, stderr: Buffer.concat(err).toString('utf8').slice(0, 2000), stdout: Buffer.concat(out).toString('utf8').slice(0, 400) })
+    })
+    if (o.during) void Promise.resolve(o.during(child)).catch(() => {})
+  })
+}
+
+/** A port nothing listens on: bound and let go. */
+const closedPort = () => new Promise((resolve, reject) => {
+  const s = createServer()
+  s.on('error', reject)
+  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)) })
+})
+
+/** A listener of the runner's own on 127.0.0.1: what it does with each connection is `behave`'s. */
+async function withListener(behave, body) {
+  const sockets = new Set()
+  const server = createServer((s) => { sockets.add(s); s.on('error', () => {}); behave(s) })
+  await new Promise((resolve, reject) => { server.on('error', reject); server.listen(0, '127.0.0.1', resolve) })
+  try { return await body(server.address().port) } finally { for (const s of sockets) s.destroy(); server.close() }
+}
+
+let reachHosts = null
+/** The runner's own sshd, from REACH_HOSTS (or FACTS_HOSTS); null where no file is given. */
+function sshdOf() {
+  if (reachHosts) return reachHosts
+  const f = env.REACH_HOSTS ?? env.FACTS_HOSTS
+  if (!f || !existsSync(f)) return null
+  reachHosts = JSON.parse(readFileSync(f, 'utf8'))
+  hosts = reachHosts
+  if (reachHosts.ssh) SSH = reachHosts.ssh
+  return reachHosts
+}
+
+const SAY = 'AICC-REACH-OK'
+const toHost = (user, host, port, key) => ['-i', key, '-o', 'IdentitiesOnly=yes', '-p', String(port), '-l', user, '--', host, `echo ${SAY}`]
+
+/** The scenarios. Each answers an ssh result, or `{ notMade }`. */
+const REACH = {
+  name: () => appSsh(['-l', 'facts', '--', 'nosuch.invalid', 'echo', SAY]),
+  closed: async () => appSsh(['-p', String(await closedPort()), '-l', 'facts', '--', '127.0.0.1', 'echo', SAY]),
+  silent: () => appSsh(['-l', 'facts', '--', DOC(1), 'echo', SAY]),
+  'accept-close': () => withListener((s) => s.end(), (port) => appSsh(['-p', String(port), '-l', 'facts', '--', '127.0.0.1', 'echo', SAY])),
+  'accept-reset': () => withListener((s) => s.resetAndDestroy(), (port) => appSsh(['-p', String(port), '-l', 'facts', '--', '127.0.0.1', 'echo', SAY])),
+  'accept-silent': () => withListener(() => {}, (port) => appSsh(['-p', String(port), '-l', 'facts', '--', '127.0.0.1', 'echo', SAY])),
+  'route-unreachable': () => SYSTEM !== 'linux' ? { notMade: 'a route marked unreachable is made with ip route (Linux)' }
+    : withMade(`sudo -n ip route add unreachable ${DOC(40)}/32`, `sudo -n ip route del unreachable ${DOC(40)}/32`, () => appSsh(['-l', 'facts', '--', DOC(40), 'echo', SAY])),
+  'route-prohibit': () => SYSTEM !== 'linux' ? { notMade: 'a route marked prohibit is made with ip route (Linux)' }
+    : withMade(`sudo -n ip route add prohibit ${DOC(41)}/32`, `sudo -n ip route del prohibit ${DOC(41)}/32`, () => appSsh(['-l', 'facts', '--', DOC(41), 'echo', SAY])),
+  'route-reject': () => SYSTEM !== 'macos' ? { notMade: 'a reject route is made with route -reject (macOS)' }
+    : withMade(`sudo -n route -n add -host ${DOC(40)} 127.0.0.1 -reject`, `sudo -n route -n delete -host ${DOC(40)}`, () => appSsh(['-l', 'facts', '--', DOC(40), 'echo', SAY])),
+  'route-blackhole': () => SYSTEM !== 'macos' ? { notMade: 'a blackhole route is made with route -blackhole (macOS)' }
+    : withMade(`sudo -n route -n add -host ${DOC(41)} 127.0.0.1 -blackhole`, `sudo -n route -n delete -host ${DOC(41)}`, () => appSsh(['-l', 'facts', '--', DOC(41), 'echo', SAY])),
+  'firewall-block': () => SYSTEM !== 'windows' ? { notMade: 'the outbound block is a Windows Firewall rule' }
+    : withMade(`New-NetFirewallRule -DisplayName 'aicc-facts-block' -Direction Outbound -Action Block -Protocol TCP -RemoteAddress ${DOC(42)} -RemotePort 22 | Out-Null`, "Remove-NetFirewallRule -DisplayName 'aicc-facts-block'", () => appSsh(['-l', 'facts', '--', DOC(42), 'echo', SAY])),
+  'firewall-drop': () => SYSTEM !== 'linux' ? { notMade: 'an iptables DROP rule is made on Linux' }
+    : withMade(`sudo -n iptables -I OUTPUT 1 -d ${DOC(42)} -p tcp --dport 22 -j DROP`, `sudo -n iptables -D OUTPUT -d ${DOC(42)} -p tcp --dport 22 -j DROP`, () => appSsh(['-l', 'facts', '--', DOC(42), 'echo', SAY])),
+  'firewall-reject': () => SYSTEM !== 'linux' ? { notMade: 'an iptables REJECT rule is made on Linux' }
+    : withMade(`sudo -n iptables -I OUTPUT 1 -d ${DOC(43)} -p tcp --dport 22 -j REJECT --reject-with icmp-admin-prohibited`, `sudo -n iptables -D OUTPUT -d ${DOC(43)} -p tcp --dport 22 -j REJECT --reject-with icmp-admin-prohibited`, () => appSsh(['-l', 'facts', '--', DOC(43), 'echo', SAY])),
+  'no-network': () => SYSTEM !== 'linux' ? { notMade: 'a network namespace with no network is made on Linux' }
+    : withMade('sudo -n ip netns add aicc-facts-none', 'sudo -n ip netns del aicc-facts-none', () => appSsh(['-l', 'facts', '--', DOC(1), 'echo', SAY], { prefix: ['sudo', '-n', 'ip', 'netns', 'exec', 'aicc-facts-none'] })),
+  'unused-address': async () => {
+    const make = SYSTEM === 'linux'
+      ? 'sudo -n ip link add aicc-f0 type veth peer name aicc-f1 && sudo -n ip addr add 192.0.2.1/24 dev aicc-f0 && sudo -n ip link set aicc-f0 up && sudo -n ip link set aicc-f1 up'
+      : SYSTEM === 'macos' ? 'sudo -n ifconfig feth0 create && sudo -n ifconfig feth0 inet 192.0.2.1/24 up' : null
+    if (!make) return { notMade: 'no network device of the runner\'s own can be made on Windows here' }
+    const undo = SYSTEM === 'linux' ? 'sudo -n ip link del aicc-f0' : 'sudo -n ifconfig feth0 destroy'
+    return withMade(make, undo, async () => { await sleep(3000); return appSsh(['-l', 'facts', '--', DOC(77), 'echo', SAY]) })
+  },
+  'wrong-key': async () => {
+    const h = sshdOf()
+    if (!h) return { notMade: 'no sshd of the runner\'s own was given (REACH_HOSTS)' }
+    const a = acct('standard')
+    const key = join(need('FACTS_OUT'), 'reach-wrong-key')
+    const gen = spawnSync(join(dirnameOf(SSH), process.platform === 'win32' ? 'ssh-keygen.exe' : 'ssh-keygen'), ['-q', '-t', 'ed25519', '-N', '', '-f', key], { encoding: 'utf8', timeout: 30_000, windowsHide: true })
+    if (gen.status !== 0) return { notMade: `ssh-keygen failed: ${String(gen.stderr ?? gen.error).slice(0, 200)}` }
+    return appSsh(toHost(a.user, h.host, h.port, key))
+  },
+  'jump-closed': async () => {
+    const h = sshdOf()
+    if (!h) return { notMade: 'no sshd of the runner\'s own was given (REACH_HOSTS)' }
+    const a = acct('standard')
+    const port = await closedPort()
+    const key = a.key.replace(/\\/g, '/')
+    const cfg = join(need('FACTS_OUT'), 'reach-jump-config')
+    const block = (name, host, p, more = []) => [`Host ${name}`, `  HostName ${host}`, `  Port ${p}`, `  User ${a.user}`, `  IdentityFile ${key}`, '  IdentitiesOnly yes', '  BatchMode yes', ...more].join('\n')
+    writeFileSync(cfg, `${block('facts-jump', h.host, h.port)}\n${block('facts-behind', '127.0.0.1', port, ['  ProxyJump facts-jump'])}\n`)
+    return appSsh(['-F', cfg, '--', 'facts-behind', `echo ${SAY}`])
+  },
+  // The link of a running ssh cut after its sign-in: the sshd's own end of it (POSIX: its connection process killed; Windows: the service restarted).
+  'cut-close': async () => {
+    const h = sshdOf()
+    if (!h) return { notMade: 'no sshd of the runner\'s own was given (REACH_HOSTS)' }
+    const a = acct('standard')
+    // The processes sshd made for this sign-in (`sshd: user [priv]` and `sshd: user@notty`); the one listening is left up.
+    const cut = () => (SYSTEM === 'windows'
+      ? made('Stop-Process -Name sshd -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2; Start-Service -Name sshd')
+      : made(`sudo -n pkill -9 -f '[s]shd(-session)?: ${a.user}'`))
+    const command = SYSTEM === 'windows' ? 'ping -n 41 127.0.0.1 > nul' : 'sleep 40'
+    let note = ''
+    const r = await appSsh([...toHost(a.user, h.host, h.port, a.key).slice(0, -1), command], { ms: 100_000, during: async () => { await sleep(5000); const c = cut(); note = c.ok ? 'the sshd end of the link was cut 5 s after ssh started' : `the cut failed: ${c.text}` } })
+    return { ...r, note }
+  },
+  // The same cut, in silence: the sshd's port dropped, so ssh finds out by its own keep-alive (ServerAliveInterval 15 x 3).
+  'cut-silent': async () => {
+    const h = sshdOf()
+    if (!h) return { notMade: 'no sshd of the runner\'s own was given (REACH_HOSTS)' }
+    if (SYSTEM !== 'linux') return { notMade: 'a dropped port is made with iptables (Linux)' }
+    const a = acct('standard')
+    const rule = `-p tcp --dport ${h.port} -j DROP`
+    let note = ''
+    try {
+      const r = await appSsh([...toHost(a.user, h.host, h.port, a.key).slice(0, -1), 'sleep 120'], { ms: 110_000, during: async () => { await sleep(5000); const c = made(`sudo -n iptables -I INPUT 1 ${rule}`); note = c.ok ? 'the sshd port was dropped 5 s after ssh started' : `the drop failed: ${c.text}` } })
+      return { ...r, note }
+    } finally {
+      made(`sudo -n iptables -D INPUT ${rule}`)
+    }
+  },
+}
+const dirnameOf = (p) => (p.includes('/') || p.includes('\\') ? p.replace(/[\\/][^\\/]*$/, '') : '')
+
+async function reach(scenario) {
+  const run = REACH[scenario]
+  if (!run) throw new Error(`no scenario ${scenario} (${Object.keys(REACH).join(', ')})`)
+  mkdirSync(need('FACTS_OUT'), { recursive: true })
+  sshdOf()
+  await fact(`F23.${scenario}`, async () => {
+    const r = await run()
+    const where = { system: SYSTEM, leg: need('FACTS_LEG'), ssh: sshVersionText() }
+    if (r.notMade) {
+      console.log(`AICC-REACH ${JSON.stringify({ scenario, ...where, notMade: r.notMade })}`)
+      return { answer: `not made: ${r.notMade}`, detail: where }
+    }
+    const first = (r.stderr.split(/\r?\n/).find((l) => l.trim() !== '') ?? '').trim()
+    const detail = { ...where, code: r.code, signal: r.signal ?? null, timedOut: r.timedOut, ms: r.ms, stderr: r.stderr, stdout: r.stdout, ...(r.note ? { note: r.note } : {}) }
+    console.log(`AICC-REACH ${JSON.stringify({ scenario, ...detail })}`)
+    return { answer: `exit ${r.code ?? r.signal} in ${r.ms} ms${r.timedOut ? ' (ended by the driver at its limit)' : ''}: ${first || r.stdout.trim() || 'no standard error'}`, detail }
+  })
+}
+
+/** F24: the app's own ping, by tests/live/remote-ping-facts.live.ts under vitest; one journal line for each reading. */
+function ping() {
+  const out = need('FACTS_OUT')
+  mkdirSync(out, { recursive: true })
+  const file = join(out, 'ping-facts.json')
+  const r = spawnSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--config', 'vitest.live.config.ts', 'tests/live/remote-ping-facts.live.ts', '--retry=0'], { env: { ...env, FACTS_PING_FILE: file }, encoding: 'utf8', timeout: 300_000, windowsHide: true })
+  let list = []
+  try { list = JSON.parse(readFileSync(file, 'utf8')) } catch { list = [] }
+  if (list.length === 0) {
+    record('F24', 'not measured', { status: r.status, tail: `${r.stdout ?? ''}${r.stderr ?? ''}`.slice(-1500) })
+    return
+  }
+  for (const x of list) {
+    const first = `${x.stdout}\n${x.stderr}`.split(/\n/).map((l) => l.trim()).find((l) => l !== '') ?? 'no output'
+    const answer = x.exit === 'not made' ? `not made: ${x.stderr}` : `exit ${x.exit} in ${x.ms} ms: ${first}`
+    console.log(`AICC-REACH ${JSON.stringify({ system: SYSTEM, ...x })}`)
+    record(`F24.${x.scenario}`, answer, { system: SYSTEM, ...x })
+  }
+}
+
 // ---------------------------------------------------------------- facts a job step reads
 
 /** F12's fourth part: under x64 Node on Windows on Arm, after the packages were installed with it, one unit file of the app's remote-helper code. */
@@ -1034,7 +1268,9 @@ else if (command === 'note') note()
 else if (command === 'summary') summary()
 else if (command === 'f12-node') f12Node()
 else if (command === 'f21') f21()
+else if (command === 'reach') await reach(process.argv[3])
+else if (command === 'ping') ping()
 else {
-  console.error('usage: node tests/live/remote-host-facts.mjs <measure | note | summary | f12-node | f21>')
+  console.error('usage: node tests/live/remote-host-facts.mjs <measure | note | summary | f12-node | f21 | reach <scenario> | ping>')
   process.exitCode = 2
 }

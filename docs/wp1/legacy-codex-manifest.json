@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-19T22:49:35.790Z",
-  "head": "b83bb0a29da73a57e7cb87c54a465cb912b8f99c",
-  "tree": "a7a6b48f48de1dbac8e104b32e978bb3c5cf4f64",
+  "generatedAt": "2026-12-20T02:55:34.702Z",
+  "head": "9cfd165173fa3a85ae6a35f5cc6944c170c1e2c2",
+  "tree": "d0629b098f11a2db6bb05d9f9cdc8170dbb914e8",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5800,
-  "excludedFileCount": 1074,
-  "scannedFileCount": 4726,
+  "trackedFileCount": 5807,
+  "excludedFileCount": 1075,
+  "scannedFileCount": 4732,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1272,
-  "pathDigest": "cc827af80fca4311e3e38164de07df974b61deecab9ef9ddb8e8cc3cc5491638",
+  "matchedPathCount": 1273,
+  "pathDigest": "5a1c4e4576a34eb8d17f6f4ec65deef9745b885fddf958d137a4952011109dad",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -8172,6 +8172,14 @@
         "P13"
       ],
       "lineCount": 27
+    },
+    {
+      "path": "tests/unit/remote-helper/route-unreachable-check.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "lineCount": 5
     },
     {
       "path": "tests/unit/renderer/SessionRow.effort.test.tsx",
