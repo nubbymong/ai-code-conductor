@@ -32,6 +32,12 @@ import type { SavedSession } from '../../../shared/types'
 export const NOT_READ = Object.freeze({ notRead: true as const })
 
 /**
+ * What a door that answers `{ ok, error }` says for a session that runs elsewhere. The
+ * panel's buttons draw `error` as it comes, so it is the approved words and not a code.
+ */
+export const NOT_READ_REFUSED = Object.freeze({ ok: false as const, error: 'Not read' as const, notRead: true as const })
+
+/**
  * True when main's records say the session runs on another machine: its tab was
  * started through the helper, or the session is saved as one on a machine.
  * `sessions` is the saved list a door has loaded already (a door that has not

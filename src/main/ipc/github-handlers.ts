@@ -26,7 +26,7 @@ import { detectRepoFromCwd, defaultGitRun } from '../github/session/repo-detecto
 import { branchOf } from '../github/session/branch-from-head'
 import { lookAtLocalGit } from '../github/session/local-git-look'
 import { isGitNotAnswered } from '../github/session/git-not-answered'
-import { runsElsewhere, NOT_READ } from '../github/session/runs-elsewhere'
+import { runsElsewhere, NOT_READ, NOT_READ_REFUSED } from '../github/session/runs-elsewhere'
 import { validateSlug } from '../github/security/slug-validator'
 import { CacheStore } from '../github/cache/cache-store'
 import { EtagCache } from '../github/client/etag-cache'
@@ -1066,7 +1066,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     // works rather than silently no-op'ing.
     const sessions = await deps.loadSessions()
     // Nothing is read or registered for a session that runs on another machine.
-    if (elsewhereIn(sessions, sessionId)) return { ok: false, error: 'not-read', ...NOT_READ }
+    if (elsewhereIn(sessions, sessionId)) return { ...NOT_READ_REFUSED }
     const session = sessions.find((s) => s.id === sessionId)
     const integration = session?.githubIntegration
     if (integration?.enabled && integration.repoSlug) {
@@ -1097,7 +1097,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     // isn't tracked yet. Without this, the Settings > Sync button would
     // silently no-op when the focused session hadn't been sync-ed yet.
     const sessions = await deps.loadSessions()
-    if (elsewhereIn(sessions, id)) return { ok: false, error: 'not-read', ...NOT_READ }
+    if (elsewhereIn(sessions, id)) return { ...NOT_READ_REFUSED }
     const session = sessions.find((s) => s.id === id)
     const integration = session?.githubIntegration
     if (!integration?.enabled || !integration.repoSlug) {
@@ -1259,7 +1259,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       if (!id) return { ok: false, error: 'no-focused-session' }
       // A button of the panel acts with the focused session's token: for a session
       // that runs on another machine no request is sent from here.
-      if (await elsewhere(id)) return { ok: false, error: 'not-read', ...NOT_READ }
+      if (await elsewhere(id)) return { ...NOT_READ_REFUSED }
       try {
         // rerun-failed-jobs re-runs only the failed jobs from the run, which
         // is the action users click 'Re-run' for 99% of the time. Use /rerun
@@ -1297,7 +1297,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       if (!id) return { ok: false, error: 'no-focused-session' }
       // A button of the panel acts with the focused session's token: for a session
       // that runs on another machine no request is sent from here.
-      if (await elsewhere(id)) return { ok: false, error: 'not-read', ...NOT_READ }
+      if (await elsewhere(id)) return { ...NOT_READ_REFUSED }
       try {
         const r = await githubFetch(`/repos/${slug}/pulls/${prNumber}/merge`, {
           tokenFn: tokenFnForSession(id),
@@ -1336,7 +1336,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       if (!id) return { ok: false, error: 'no-focused-session' }
       // A button of the panel acts with the focused session's token: for a session
       // that runs on another machine no request is sent from here.
-      if (await elsewhere(id)) return { ok: false, error: 'not-read', ...NOT_READ }
+      if (await elsewhere(id)) return { ...NOT_READ_REFUSED }
       try {
         // Draft→ready canonically lives behind the GraphQL mutation
         // markPullRequestReadyForReview. First resolve the PR's GraphQL
@@ -1380,7 +1380,7 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
       if (!id) return { ok: false, error: 'no-focused-session' }
       // A button of the panel acts with the focused session's token: for a session
       // that runs on another machine no request is sent from here.
-      if (await elsewhere(id)) return { ok: false, error: 'not-read', ...NOT_READ }
+      if (await elsewhere(id)) return { ...NOT_READ_REFUSED }
       // threadId here is the root-comment id of the review thread (the shape
       // populated by PR 3c when fetchPRReviewComments is wired in). The
       // /comments/{id}/replies endpoint posts under the same thread.

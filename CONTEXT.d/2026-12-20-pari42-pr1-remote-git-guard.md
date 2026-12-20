@@ -20,8 +20,10 @@ A session enabled here and then started on a machine also kept its sync timer.
   nothing: `GITHUB_REPO_DETECT`, `GITHUB_LOCALGIT_GET`, `GITHUB_SESSION_CONFIG_UPDATE` (the repository a user typed in stays
   saved, and is not synced), `GITHUB_SYNC_NOW`, `GITHUB_SYNC_FOCUSED_NOW`, `GITHUB_SESSION_CONTEXT_GET`, and the four
   buttons that act with the focused session's token (re-run, merge, ready, reply). The registration at the start of the
-  app skips such a session. The doors that load the saved sessions ask with their own list, so a poll reads the file no more
-  often than before.
+  app skips such a session. The helper's record is asked first at every question. A door that has loaded the saved sessions asks with
+  its own list; the Local Git read and the repository detection do not, and a session's saved type is read from disk once
+  and remembered (at most 512; one that is not saved yet is looked up again at its next question), so a 15 second poll does
+  not parse the saved file each time. A refusal that a button draws says the approved words, `Not read`, and not a code.
 - `GITHUB_REPO_DETECT` and `GITHUB_LOCALGIT_GET` take the session's id beside the folder (`preload`, `electron.d.ts`); a call
   without one is refused with the channel's refused answer. Both callers pass it: `AutoDetectBanner` and the repository
   field of the session's GitHub settings (`SessionGitHubConfig`).
