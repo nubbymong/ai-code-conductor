@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): a part that slid out for news and was pressed
- * stays out while the overlay it opened is open, and goes back when that overlay has closed. Opening Services marks its
- * raised causes seen, and opening Sentinel marks its findings seen, so the news that brought the part out is gone the
+ * stays out while the overlay it opened is open, and goes back when that overlay has closed. Services open in Advanced, with its
+ * raised cause's row drawn, marks it seen (#827: opening it in Simple does not), and opening Sentinel marks its findings seen, so the news that brought the part out is gone the
  * moment the overlay opens; the part must not shut from under its own overlay (it is the button that closes it, and the
  * one the overlay stands under). The first CI run of the built app showed it: a second press on the Sentinel part found it
  * shut, and waited for it.
@@ -22,7 +22,18 @@ import type { MachineStatus } from '../../../src/shared/machines'
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(() => Promise.resolve()) }))
 vi.mock('../../../src/renderer/components/ThemeToggle', () => ({ default: () => createElement('div') }))
 vi.mock('../../../src/renderer/components/sentinel/SentinelPanel', () => ({ default: () => createElement('div', { 'data-testid': 'sentinel-panel' }) }))
-vi.mock('../../../src/renderer/components/ConductorServicesPanel', () => ({ default: () => createElement('div', { 'data-testid': 'services-panel' }) }))
+// The panel as it is open in Advanced with This week drawn: it tells the title bar's store the rows it draws, which is what marks a raised
+// cause seen (the real panel does it in components/ConductorServicesPanel.tsx).
+vi.mock('../../../src/renderer/components/ConductorServicesPanel', async () => {
+  const { createElement: h, useEffect } = await import('react')
+  const { setWeekDrawn } = await import('../../../src/renderer/stores/titleStatusStore')
+  return {
+    default: ({ open = true }: { open?: boolean }) => {
+      useEffect(() => { setWeekDrawn(open ? ['existsSync of settings.json from silenceWindowMs'] : []); return () => setWeekDrawn([]) }, [open])
+      return h('div', { 'data-testid': 'services-panel' })
+    },
+  }
+})
 
 const { default: TitleBar } = await import('../../../src/renderer/components/TitleBar')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')

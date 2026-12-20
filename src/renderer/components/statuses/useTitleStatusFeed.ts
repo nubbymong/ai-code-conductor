@@ -3,7 +3,7 @@ import { SERVICE_ID } from '../../../shared/service-health'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
 import { useHelperCards } from '../services/useHelperCards'
 import { sayLastHang } from '../../lib/hang-notice'
-import { SLOW_WORD, nextSeen, seenOf } from '../../lib/week-raise'
+import { SLOW_WORD, nextSeen, raiseOnShow, seenOf, unseenRaise } from '../../lib/week-raise'
 import { slowReason } from '../../lib/services-slow'
 import { WRONG_HOLD_MS, holdWrong, isWrongRow, worstService } from '../../lib/services-reading'
 import { listenForLinkRetry } from '../../lib/linkRetry'
@@ -31,7 +31,7 @@ import { sentinelCheckFailed, sentinelNewsKeys, sentinelSeenOf } from '../../lib
  *  - the diagnostics snapshot (get, then pushes);
  *  - the last run's hang, said once in the active tab's toast (hang-notice.ts);
  *  - the helper cards, as Services reads them, kept as the latest (the machine part and Ask Conductor read them);
- *  - the raised causes Services has been opened on (servicesWeekSeen);
+ *  - the raised causes whose row of This week has been drawn (servicesWeekSeen);
  *  - T2, the wrong-hold timeout: a service that is down, degraded or on fallback is news only after 10 s of it;
  *  - T3, the one timeout of Slow now;
  *  - the machine part's words from main (listenForLinkRetry), and which machines they make news (T1);
@@ -86,21 +86,24 @@ export function useTitleStatusFeed(servicesOpen: boolean): void {
   // 2.1.3-beta.40: Slow, one word with two reasons (lib/services-slow.ts), never a toast.
   //  - Slow now (STAT40; every build): a freeze of 20 s, or three of 5 s within 10 min. It holds for 10 min after the
   //    last of them, and the one timeout below judges it again at that time.
-  //  - A cause that keeps coming back (FRZ40 PR 4; the snapshot's `raise`, betas only), said until Services is
-  //    opened, once per cause.
-  // Slow now wins. A state of its own that is worse (Down, Degraded, Fallback) decides first. Opening Services (and a
-  // snapshot that comes in while it is open) marks every raised cause seen, in the settings (servicesWeekSeen), so a
-  // restart does not say it again; a cause that has left the raise is dropped from the list, so a return is said
-  // again. Nothing is said before the settings are loaded.
+  //  - A cause that keeps coming back (FRZ40 PR 4; the snapshot's `raise`, betas only; only the running build's
+  //    freezes raise, #827), said until its row of This week has been drawn, once per cause.
+  // Slow now wins. A state of its own that is worse (Down, Degraded, Fallback) decides first. A raised cause is seen
+  // when Services is open in Advanced with its row drawn (the panel tells the store which rows: weekDrawn); opening
+  // Services in Simple, where This week is not drawn, sees nothing and the part goes on saying Slow. What is seen is
+  // kept in the settings (servicesWeekSeen), so a restart does not say it again; a cause that has left the raise is
+  // dropped from the list, so a return is said again, and after an update the list clears itself of what the new
+  // build no longer raises. Nothing is said before the settings are loaded.
   const settingsLoaded = useSettingsStore((s) => s.isLoaded)
   const savedSeen = useSettingsStore((s) => s.settings.servicesWeekSeen)
   const updateSettings = useSettingsStore((s) => s.updateSettings)
   const seen = useMemo(() => seenOf(savedSeen), [savedSeen])
+  const drawn = useTitleStatusStore((s) => s.weekDrawn)
   useEffect(() => {
     if (!settingsLoaded) return
-    const next = nextSeen(seen, snap, servicesOpen)
+    const next = nextSeen(seen, snap, drawn)
     if (next) void updateSettings({ servicesWeekSeen: next })
-  }, [settingsLoaded, seen, snap, servicesOpen, updateSettings])
+  }, [settingsLoaded, seen, snap, drawn, updateSettings])
   const reason = slowReason(snap, settingsLoaded ? new Set(seen) : null, clock)
 
   // T2: a service that is down, degraded or on fallback is said only after 10 s of it, with one timeout armed on
@@ -114,9 +117,9 @@ export function useTitleStatusFeed(servicesOpen: boolean): void {
     return () => clearTimeout(t)
   }, [wrong])
 
-  // Slow now is a state and is said while Services is open too; a raised cause is news that opening Services marks
-  // as seen, so it is not said then.
-  const says = reason !== null && (reason.why === 'now' || !servicesOpen)
+  // Slow now is a state and is said while Services is open too; a raised cause is news that showing its row marks as
+  // seen, so it is not said while its row is on show. Open in Simple it is not on show, and the part says it.
+  const says = reason !== null && (reason.why === 'now' || !raiseOnShow(unseenRaise(snap, new Set(seen)), drawn))
   const reading = worstService(wrong && !wrongLong ? holdWrong(services) : services, says)
   const slow = says && reading.word === SLOW_WORD
   const why: ServicesNow['why'] = reason ? reason.why : null

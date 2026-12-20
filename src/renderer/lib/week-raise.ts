@@ -6,7 +6,9 @@
  * process over 5 % of a core for six hours. The Services part of the title bar
  * (ConductorHealthPill) says Slow, in amber, for one it has not shown, and a
  * press opens Services in Advanced at This week. It is said once per cause
- * until Services is opened; never a toast. What was shown is kept in the
+ * until its row of This week has been drawn (2.1.3-beta.42, #827: Services open
+ * in Advanced, the rows on show; opening it in Simple, where This week is not
+ * drawn, shows nothing); never a toast. What was shown is kept in the
  * settings (servicesWeekSeen, through the same updateSettings the view switch
  * uses: no channel), because the week is read from the files at every start and
  * a cause that was seen would else be said again after every restart. A cause
@@ -35,13 +37,15 @@ export function seenOf(v: unknown): string[] {
 }
 
 /** The list to keep after this snapshot, or null when it stays as it is. Once main has read the whole
- *  week, a saved cause that is no longer raised is dropped (a return is said again); while Services
- *  is open, every raised cause is seen. The oldest go when the bound is passed. */
-export function nextSeen(saved: readonly string[], snap: DiagnosticsSnapshot | null | undefined, open: boolean): string[] | null {
+ *  week, a saved cause that is no longer raised is dropped (a return is said again; after an update this
+ *  is what clears a cause the new build no longer raises, with no migration); a raised cause whose row of
+ *  This week is among `drawn` (the causes of the rows the open panel draws, in Advanced) is seen. The
+ *  oldest go when the bound is passed. */
+export function nextSeen(saved: readonly string[], snap: DiagnosticsSnapshot | null | undefined, drawn: readonly string[]): string[] | null {
   if (!snap) return null
   const raise = Array.isArray(snap.raise) ? snap.raise.filter((c): c is string => typeof c === 'string') : []
   let next = snap.weekRead === true ? saved.filter((c) => raise.includes(c)) : [...saved]
-  if (open) for (const c of raise) if (!next.includes(c) && c !== '' && c.length <= SEEN_TEXT_MAX) next.push(c)
+  for (const c of raise) if (drawn.includes(c) && !next.includes(c) && c !== '' && c.length <= SEEN_TEXT_MAX) next.push(c)
   if (next.length > SEEN_MAX) next = next.slice(next.length - SEEN_MAX)
   return next.length === saved.length && next.every((c, i) => c === saved[i]) ? null : next
 }
@@ -50,6 +54,13 @@ export function nextSeen(saved: readonly string[], snap: DiagnosticsSnapshot | n
 export function unseenRaise(snap: DiagnosticsSnapshot | null | undefined, seen: ReadonlySet<string>): string[] {
   const raise = snap?.raise
   return Array.isArray(raise) ? raise.filter((c) => typeof c === 'string' && !seen.has(c)) : []
+}
+
+/** Whether every cause the part would say Slow for is on show right now (its row is among the rows This week draws):
+ *  then the part does not say it, as it did not while Services was open, and it is about to be marked seen. False
+ *  with Services open in Simple, or with this cause's row not drawn: the part goes on saying Slow. */
+export function raiseOnShow(unseen: readonly string[], drawn: readonly string[]): boolean {
+  return unseen.length > 0 && unseen.every((c) => drawn.includes(c))
 }
 
 let weekFocus = false

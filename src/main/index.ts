@@ -1442,6 +1442,11 @@ if (!gotTheLock) {
     // drives of the folders below, keeps the heartbeat beside app-run.json
     // and hands back the last run's (the next start's notice); on a beta it
     // also captures the main thread's stack once the loop has been held 2 s.
+    //
+    // The build that is running, read once: the watchdog writes it as `app` of each hourly line, the freeze
+    // record as `app` of each record, and the week (2.1.3-beta.42) raises only for the records and hours that
+    // name it, so the three are given this one value.
+    const runningVersion = app.getVersion()
     try {
       const heartbeatPath = (() => {
         try { return instanceRecordPath(HEARTBEAT_FILE, { isPackaged: app.isPackaged, userData: () => app.getPath('userData') }) } catch { return null }
@@ -1453,7 +1458,7 @@ if (!gotTheLock) {
       // process ends right after it).
       const quitLog = (m: string): void => { try { appendFileSync(join(getLogDir(), 'app.log'), `[${new Date().toISOString()}] [INFO] ${m}\n`) } catch { /* the line never stops the end */ } }
       startFreezeWatchdog({
-        version: app.getVersion(),
+        version: runningVersion,
         logDir: getLogDir(),
         heartbeatPath,
         // Under the e2e gate alone, CCC_E2E_WATCH_ALSO names one more folder
@@ -1518,11 +1523,12 @@ if (!gotTheLock) {
       // thread (betas); the panel is told when they are in.
       void startFreezeWeek({
         logDir: () => getLogDir(),
-        showFreezes: isPrereleaseVersion(app.getVersion()),
+        version: runningVersion,
+        showFreezes: isPrereleaseVersion(runningVersion),
         changed: () => { try { pushDiagnostics() } catch { /* the next push carries it */ } },
       })
       void startFreezeRecord({
-        version: app.getVersion(),
+        version: runningVersion,
         logDir: () => getLogDir(),
         takeStack: takeStackCapture,
         watchdogState,

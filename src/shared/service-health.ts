@@ -189,7 +189,8 @@ export interface DiagnosticsSnapshot {
   /** The week's causes, longest first, at most 8 (2.1.3-beta.40): betas only. */
   week?: WeekRow[]
   /** The causes in `week` that repeat (3 times or 60 s in it) or a background process over 5 % of a
-   *  core for 6 hours: the Services part of the title bar says Slow for one it has not shown. */
+   *  core for 6 hours, counted from the running build's own freezes and hours alone (2.1.3-beta.42; `week`
+   *  lists every build's): the Services part of the title bar says Slow for one whose row it has not shown. */
   raise?: string[]
   /** Set once main has read the week's files at its start: `week` and `raise` are then whole, so a
    *  cause that is not in `raise` has left it (until then they hold only what came in live). */

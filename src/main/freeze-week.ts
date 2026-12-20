@@ -18,6 +18,13 @@
 // file' (or 'a file'); a name with no dot reads 'a folder' for a file call, and
 // 'a program' for a start or a run of one that is not on the list of programs the app starts.
 //
+// Only the running build raises (2.1.3-beta.42): each record of freezes.jsonl and each hourly line of
+// freeze-counts.jsonl carries the build that wrote it (app). A row counts the week's freezes of every
+// build, so the table still lists what an older build did; the raise counts the running build's alone
+// (its 3 freezes or 60 s, its six hot hours in a row), because a cause an update has fixed would else
+// keep the Services part saying Slow until the week had run out. A record with no app is an older one:
+// its row, never the raise. A freeze or an hour that arrives after the start is the running build's.
+//
 // Never raised: a window freeze (Window), a freeze whose cause is the PC being
 // busy (PC busy), and the window's, the GPU's and the main process's CPU (they
 // are the user's work: listed when hot, never raised). A cause the freeze
@@ -63,6 +70,10 @@ const NEVER_RAISED_PROCESS = new Set(['Browser', 'GPU', 'Tab'])
 const KEEP_RECORDS = 2_000
 const KEEP_HOURS = 24 * 15
 const CAUSE_MAX = 100
+/** An hourly line keeps the first this many characters of a build's name (sync-call-counts.ts), and so does a freeze record
+ *  shrunk to its last step (freeze-record.ts boundRecord); any other record names the whole version. So the week compares the
+ *  first this many characters of both sides (appOf). */
+const APP_MAX = 40
 
 // ── The cause ───────────────────────────────────────────────────────────────
 
@@ -204,19 +215,25 @@ export function causeOf(rec: FreezeRecord): string {
 
 // ── The week ────────────────────────────────────────────────────────────────
 
-/** What is kept of one freeze. */
-export interface WeekFreeze { atMs: number; ms: number; cause: string }
-/** What is kept of one hourly line's process rows: [label, CPU seconds in the span, working set MB]. */
-export interface HourlyProcs { atMs: number; fromMs: number; rows: Array<[string, number, number]> }
+/** What is kept of one freeze: `app` is the build that wrote it, absent for a record that names none. */
+export interface WeekFreeze { atMs: number; ms: number; cause: string; app?: string }
+/** What is kept of one hourly line's process rows: [label, CPU seconds in the span, working set MB]; `app` as above. */
+export interface HourlyProcs { atMs: number; fromMs: number; rows: Array<[string, number, number]>; app?: string }
+
+/** The build a record names as its writer, as the files keep it (at most APP_MAX characters); undefined when it names none. */
+function appOf(v: unknown): string | undefined {
+  return typeof v === 'string' && v !== '' ? v.slice(0, APP_MAX) : undefined
+}
 
 export function lightOf(rec: FreezeRecord): WeekFreeze {
-  return { atMs: rec.atMs, ms: rec.ms, cause: causeOf(rec) }
+  const app = appOf(rec.app)
+  return { atMs: rec.atMs, ms: rec.ms, cause: causeOf(rec), ...(app ? { app } : {}) }
 }
 
 interface Hot { times: number; ms: number }
 
 /** Each label's runs of hot hours that last HOT_RUN_MS: its hours in them. */
-function hotProcesses(hours: HourlyProcs[]): Map<string, Hot> {
+function hotProcesses(hours: readonly HourlyProcs[]): Map<string, Hot> {
   const sorted = [...hours].sort((a, b) => a.atMs - b.atMs)
   const labels = new Set<string>()
   for (const h of sorted) for (const r of h.rows) labels.add(r[0])
@@ -250,18 +267,21 @@ function hotProcesses(hours: HourlyProcs[]): Map<string, Hot> {
 
 export interface WeekReading { rows: WeekRow[]; raise: string[] }
 
-/** The week's rows and the causes raised in it, at `now`. */
-export function weekOf(freezes: readonly WeekFreeze[], hours: readonly HourlyProcs[], now: number): WeekReading {
-  const recent = new Map<string, { times: number; ms: number }>()
+/** The week's rows and the causes raised in it, at `now`. A row counts every build's freezes and hours; a cause is
+ *  raised by `running`'s own alone (a record or an hour that names another build, or none, is for the row only). */
+export function weekOf(freezes: readonly WeekFreeze[], hours: readonly HourlyProcs[], now: number, running: string): WeekReading {
+  const mine = appOf(running)
+  const recent = new Map<string, { times: number; ms: number; ownTimes: number; ownMs: number }>()
   const before = new Set<string>()
   let baseline = false
   for (const f of freezes) {
     if (f.atMs > now + 3_600_000) continue
     const age = now - f.atMs
     if (age <= WEEK_MS) {
-      const g = recent.get(f.cause) ?? { times: 0, ms: 0 }
+      const g = recent.get(f.cause) ?? { times: 0, ms: 0, ownTimes: 0, ownMs: 0 }
       g.times++
       g.ms += f.ms
+      if (mine !== undefined && f.app === mine) { g.ownTimes++; g.ownMs += f.ms }
       recent.set(f.cause, g)
     } else if (age <= 2 * WEEK_MS) {
       baseline = true
@@ -271,13 +291,15 @@ export function weekOf(freezes: readonly WeekFreeze[], hours: readonly HourlyPro
   const freezeRows: Array<WeekRow & { raised: boolean }> = [...recent].map(([cause, g]) => ({
     cause, times: g.times, ms: g.ms,
     ...(baseline && !before.has(cause) ? { isNew: true as const } : {}),
-    raised: !NEVER_RAISED.has(cause) && (g.times >= RAISE_TIMES || g.ms >= RAISE_MS),
+    raised: !NEVER_RAISED.has(cause) && (g.ownTimes >= RAISE_TIMES || g.ownMs >= RAISE_MS),
   }))
   freezeRows.sort((a, b) => b.ms - a.ms)
   const week = hours.filter((h) => now - h.atMs <= WEEK_MS && h.atMs <= now + 3_600_000)
+  // The row has every hour; the raise has the running build's hours alone, so the six it needs are its own.
+  const ownHot = hotProcesses(mine === undefined ? [] : week.filter((h) => h.app === mine))
   const processRows: Array<WeekRow & { raised: boolean }> = [...hotProcesses(week)].map(([label, h]) => ({
     cause: `${label} CPU`.slice(0, CAUSE_MAX), times: h.times, ms: h.ms,
-    raised: !NEVER_RAISED_PROCESS.has(label.split(' ')[0]),
+    raised: !NEVER_RAISED_PROCESS.has(label.split(' ')[0]) && ownHot.has(label),
   }))
   processRows.sort((a, b) => b.ms - a.ms)
   const all = [...freezeRows, ...processRows]
@@ -295,6 +317,9 @@ export function weekOf(freezes: readonly WeekFreeze[], hours: readonly HourlyPro
 export interface FreezeWeekDeps {
   /** The folder app.log is in. */
   logDir: () => string
+  /** The running build's version, from the one place the freeze record's own `app` field comes from (index.ts): a record
+   *  or an hour that names it can raise; every other is listed and never raises. */
+  version: string
   /** Whether the app is a beta (as Freezes today): else nothing is read and nothing sent. */
   showFreezes: boolean
   wallNow?: () => number
@@ -341,7 +366,8 @@ function hourlyOf(line: string, at: number): HourlyProcs | null {
   for (const row of o.procs.rows) {
     if (Array.isArray(row) && typeof row[0] === 'string' && typeof row[1] === 'number' && Number.isFinite(row[1]) && row[1] >= 0) rows.push([row[0].slice(0, 40), row[1], typeof row[2] === 'number' && Number.isFinite(row[2]) ? row[2] : 0])
   }
-  return rows.length > 0 && Number.isFinite(o.procs.fromMs) ? { atMs: at, fromMs: o.procs.fromMs, rows } : null
+  const app = appOf((o as { app?: unknown }).app)
+  return rows.length > 0 && Number.isFinite(o.procs.fromMs) ? { atMs: at, fromMs: o.procs.fromMs, rows, ...(app ? { app } : {}) } : null
 }
 
 let deps: FreezeWeekDeps | null = null
@@ -355,6 +381,8 @@ let weekRead = false
 let cached: { v: number; minute: number; value: WeekReading } | null = null
 
 const wall = (): number => deps?.wallNow?.() ?? Date.now()
+/** `{ app }` of the running build, as a record keeps it, to spread into what arrives live; nothing when none was given. */
+const runningApp = (): { app?: string } => { const app = appOf(deps?.version); return app ? { app } : {} }
 
 function addFreeze(f: WeekFreeze): void {
   const k = `${f.atMs}|${f.cause}`
@@ -438,7 +466,8 @@ export async function startFreezeWeek(d: FreezeWeekDeps): Promise<void> {
 /** A freeze recorded now (betas). */
 export function noteFreezeForWeek(rec: FreezeRecord): void {
   if (!deps?.showFreezes) return
-  try { addFreeze(lightOf(rec)) } catch { /* never stops the record */ }
+  // A freeze that comes in now was made by this run: it is the running build's whatever its record says.
+  try { addFreeze({ ...lightOf(rec), ...runningApp() }) } catch { /* never stops the record */ }
 }
 
 /** An hour's processes, as the hourly line carries them (betas): may complete a run of hot hours. */
@@ -447,7 +476,7 @@ export function noteHourlyProcs(p: { atMs: number; fromMs: number; rows: Readonl
   try {
     const rows = p.rows.filter((r) => typeof r[0] === 'string' && Number.isFinite(r[1])).map((r): [string, number, number] => [String(r[0]).slice(0, 40), r[1], Number.isFinite(r[2]) ? r[2] : 0])
     if (rows.length === 0) return
-    addHour({ atMs: p.atMs, fromMs: p.fromMs, rows })
+    addHour({ atMs: p.atMs, fromMs: p.fromMs, rows, ...runningApp() })
     deps.changed?.()
   } catch { /* never stops the hour */ }
 }
@@ -457,7 +486,7 @@ export function freezeWeekNow(): { week: WeekRow[]; raise: string[]; read: boole
   if (!deps?.showFreezes) return null
   const now = wall()
   const minute = Math.floor(now / 60_000)
-  if (!cached || cached.v !== version || cached.minute !== minute) cached = { v: version, minute, value: weekOf(freezes, hours, now) }
+  if (!cached || cached.v !== version || cached.minute !== minute) cached = { v: version, minute, value: weekOf(freezes, hours, now, deps.version) }
   return { week: cached.value.rows.map((r) => ({ ...r })), raise: [...cached.value.raise], read: weekRead }
 }
 

@@ -3,7 +3,7 @@
 //   - slow NOW: a freeze of 20 s alone, or three of 5 s or more within 10 min of each
 //     other (today's list; every build). It holds for 10 min after the last freeze
 //     that made it so; the part sets one timeout for that time and no other.
-//   - a raised cause of the week (FRZ40, betas only), said once until Services is opened.
+//   - a raised cause of the week (FRZ40, betas only), said until its row of This week has been drawn (#827).
 // Slow now wins when both hold. Among the part's own states Slow ranks below
 // Down, Degraded and Fallback and above Starting and Restarting.
 import { describe, it, expect } from 'vitest'
