@@ -341,6 +341,29 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     expect(holder.endsAsked).toBe(0)
   })
 
+  it('a machine removed while it waits ends the wait with a line of its own that says that and nothing else', async () => {
+    const id = 'reach-removed'
+    const w = world([id])
+    const clock = new FakeClock()
+    const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m) })
+    const t = tab(w, id, reach)
+    const holder = w.holders.get(id)!
+    await until('attached', () => holder.attached !== null)
+    w.state.up = false
+    holder.attached!.close()
+    await tick(clock, 0)
+    await tick(clock, 120 * S, 1 * S)
+    expect(reach.snapshot().waiters).toBe(1)
+    reach.forget(MACHINE.did)
+    await until('the tab ended', () => t.seen.exit !== null)
+    expect(t.seen.shown).toContain('[pi.lan was removed while this tab waited for it.]')
+    // None of what is true of the other ends: it is not "no longer attached", there is no Reconnect and no Machines page to list it.
+    expect(t.seen.shown).not.toContain('no longer attached')
+    expect(t.seen.shown).not.toContain('Reconnect')
+    expect(t.seen.shown).not.toContain('Machines page')
+    expect(reach.snapshot()).toMatchObject({ waiters: 0, timers: 0, flights: 0 })
+  })
+
   it('an End while it waits ends the wait at once, does not hang on a silent machine, and leaves nothing armed', async () => {
     const id = 'reach-end'
     const w = world([id])
