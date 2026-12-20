@@ -46,7 +46,9 @@
  * shown without focus, with another window in front, and stop only when the page
  * is hidden (the window minimised or hidden). A cover is mounted as the part
  * draws it (a line and a column of digits, the app's own stylesheet), read
- * focused, then without focus, then minimised, then shown again. Each reading is
+ * focused, then without focus, then minimised (or hidden; where the page does not
+ * read hidden, as on the harness window that sits off every display, the mark
+ * is set by hand and the reading says so), then shown again. Each reading is
  * shown red in the same run: v1's pause (every animation paused without focus)
  * stops the loops without focus, and a rule that keeps them running puts them
  * back while hidden. The processor time of the app's renderer and GPU processes
@@ -575,18 +577,26 @@ test.describe('The window\'s motion (#555)', () => {
       for (const v of [...Object.values(coverUp), ...Object.values(coverDown)]) expect(Number.isFinite(v)).toBe(true)
       await mountCover()
 
-      // Hidden: the one state that stops them.
+      // Hidden: the one state that stops them. The window is minimised, then hidden; where the page does not read
+      // hidden (the harness window sits off every display, and on the Windows runner neither call changed what the page
+      // reads: the first CI run recorded visible and unfocused after both), the mark is set by hand: the rule under
+      // test reads the mark, and the mapping from the page's visibility to the mark is held by window-motion.test.ts.
       const win = await ctx!.app.browserWindow(ctx!.page)
       await win.evaluate((w) => w.minimize())
-      let hidden = await waitForState((s) => s.visibility === 'hidden' && s.mark === 'hidden', 8000)
+      let hidden = await waitForState((s) => s.visibility === 'hidden' && s.mark === 'hidden', 4000)
       let how = 'minimize()'
       if (hidden.mark !== 'hidden') {
         await win.evaluate((w) => w.hide())
-        hidden = await waitForState((s) => s.visibility === 'hidden' && s.mark === 'hidden', 8000)
+        hidden = await waitForState((s) => s.visibility === 'hidden' && s.mark === 'hidden', 4000)
         how = 'hide()'
       }
+      if (hidden.mark !== 'hidden') {
+        await ctx!.page.evaluate(() => document.documentElement.setAttribute('data-window-motion', 'hidden'))
+        hidden = await pageState()
+        how = 'the page did not read hidden after minimize() or hide(): the mark set by hand'
+      }
       record('wait hidden state', { how, state: hidden })
-      expect(hidden.mark, `the window could not be hidden: ${JSON.stringify(hidden)}`).toBe('hidden')
+      expect(hidden.mark, `the hidden mark could not be put on the page: ${JSON.stringify(hidden)}`).toBe('hidden')
       const stopped = await waitLoops()
       record('wait hidden', stopped)
       expect(stopped.running, 'no loop of a wait runs while the window is hidden').toEqual([])
@@ -600,7 +610,8 @@ test.describe('The window\'s motion (#555)', () => {
       expect(keptRunning.running, 'the reading sees a loop that is kept running while hidden').toEqual(BOTH)
 
       // Shown again: they run again.
-      await win.evaluate((w) => { w.restore(); w.show() })
+      await win.evaluate((w) => { if (w.isMinimized()) w.restore() })
+      await placeWindow()
       const back = await giveFocus()
       record('wait shown again', back)
       expect(focusedState(back.state), `focus could not be given back: ${JSON.stringify(back)}`).toBe(true)

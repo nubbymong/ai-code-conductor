@@ -49,7 +49,13 @@ waiting-places.test.tsx` names 54 places (4 rendered there, 15 named by another 
 net alone) and holds that each file still mounts the form with its test id and word; a place that is only in the
 registry is the honest gap, and it is said there. The window-motion spec gained a part 3 (another window in front: the
 loops run; hidden: none does; each reading red in the same run; processor time with a cover up and with none is recorded).
-It runs only in the dispatched Snap e2e job on Windows, so it has not been run on a development machine.
+It runs only in the dispatched Snap e2e job on Windows, so it has not been run on a development machine. On that runner
+neither minimize() nor hide() made the harness window's page read hidden (it sits off every display), so the part
+puts the hidden mark on the page by hand when that happens and says so in its reading: it holds the stylesheet's rule
+under the mark, and the step from the page's visibility to the mark stays with window-motion.test.ts. The first run of
+the spec on the Windows runner read, over 5 s with the cover up and not, the renderer at 0.124 s and 0.078 s of
+processor time, the GPU process at 0.537 s and 0.598 s, the main process at 0.053 s and 0.052 s (eight working tabs, the
+window shown without focus).
 
 **Ten mutants, all red:** the part taken out of one place; a second still "Loading..." in `GlobalLogsView`; the closing
 cover put back as plain text; a new component returning "Loading..."; a new full-window `DialogOverlay` with only text; a
