@@ -25,10 +25,12 @@ when its row is among them, saved once. While Services is open in Simple the par
 while its row is on show" (`raiseOnShow`) holds only while the row is on show. The feed adds no timer and no read
 (`title-bar-statuses-idle.test.tsx` still counts the same).
 
-**C. The row can be found.** The row of a cause in the snapshot's `raise` carries `data-raised` and a dot beside the
-cause in the amber of the status warning colour; the dot is a span with role img and the name Slow. Opened from the mark
-(`requestWeekFocus`), the panel still opens in Advanced at This week and now scrolls to the first raised row, else to the
-section's head as before. Nothing is added to the snapshot or the preload.
+**C. The row can be found.** The row of a cause in the snapshot's `raise` carries `data-raised` (holding the cause) and a
+dot beside the cause in the amber of the status warning colour; the dot is a span with role img and the name Slow. Opened
+from the mark (`requestWeekFocus`), the panel still opens in Advanced at This week and now scrolls to the raised row Slow
+was said for: the first raised cause not yet in the saved list of seen ones (read at the moment of the scroll, before the
+rows drawn make it seen), else the first raised row, else the section's head as before. Nothing is added to the snapshot
+or the preload.
 
 **D. After an update the saved list heals itself.** `nextSeen` drops a saved cause that is no longer raised once
 `weekRead` is true. Proved with the list beta.41 saved (three causes, two no longer raised): one save, the one still
