@@ -4,8 +4,8 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ROOT } from '../unit/architecture/renderer-scan'
-import { codexRemoteStartNames } from './remote-parity-drivers'
+import { ROOT, parseSource } from '../unit/architecture/renderer-scan'
+import { START_DRIVERS, codexRemoteStartNames, localAccountNames, variablesSetBy } from './remote-parity-drivers'
 
 const drivers = readFileSync(join(ROOT, 'tests/wp1/remote-parity-drivers.ts'), 'utf8')
 
@@ -42,5 +42,39 @@ describe('a local -c key names a remote one only on a boundary', () => {
     const flags = codexRemoteStartNames(launchOf(['-c', 'mcp_servers.alpha.url=x', '-c', 'mcp_servers_other.url=y']), ['mcp_servers.']).flags
     expect(flags).toContain('-c mcp_servers.')
     expect(flags, 'a different name that shares the letters before the dot').toContain('-c mcp_servers_other.url')
+  })
+})
+
+describe('the variables that keep an account apart on a local start are read from the functions that set them', () => {
+  /** The four functions of the account's launch, made up, with one more line wherever a test puts it. */
+  const accountSource = (inRealmSet = ''): ReturnType<typeof parseSource> => parseSource(`
+    function withProfileHome(env, home) { const next = { ...env, USERPROFILE: home }; if (linux) next.HOME = home; return realmEnvForProvider('x', next, { set: realmSet }) }
+    function profileHomeLaunchBase(env, home) { const next = { ...env, ...sharedConfigPins(home) }; next[pathKey] = 'p'; return next }
+    function profileRealmSet(home) { const realmSet = { USERPROFILE: home }; realmSet.ANTHROPIC_CONFIG_DIR = 'a'; ${inRealmSet} return realmSet }
+    function sharedConfigPins(home) { const pins = {}; pins.GIT_CONFIG_GLOBAL = 'g'; pins.npm_config_userconfig = 'n'; pins[\`GIT_CONFIG_KEY_\${count}\`] = 'k'; pins['GIT_CONFIG_COUNT'] = '1'; return pins }
+  `, 'made-up.ts')
+
+  it('reads a key, a member, a name in quotes, a family built in a template and a lower-case name; not a camel-case key or a name held in a variable', () => {
+    expect(localAccountNames(accountSource())).toEqual(['ANTHROPIC_CONFIG_DIR', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_*', 'HOME', 'USERPROFILE', 'npm_config_userconfig'])
+  })
+
+  it('mutant 17 on made-up source: a variable added to the realm set is found', () => {
+    expect(localAccountNames(accountSource(`realmSet.CCC_NEW_ACCOUNT_VARIABLE = home;`))).toContain('CCC_NEW_ACCOUNT_VARIABLE')
+  })
+
+  it('a function of the launch that is gone ends the scan, named', () => {
+    expect(() => localAccountNames(parseSource('function withProfileHome() {}', 'made-up.ts'))).toThrow(/profileHomeLaunchBase was not found/)
+  })
+
+  it('variablesSetBy ignores what is not named like a variable', () => {
+    const fn = parseSource("function f(x) { x.set = 1; x.pinnedCli = 2; x.ID = 3; return { launchId: 1, set: x, A_B: 2 } }", 'made-up.ts')
+    expect(variablesSetBy(fn)).toEqual([])
+  })
+
+  it('the account folder of Claude Code is not exempted as one both sides have: its two sides keep an account apart in different ways (N2)', () => {
+    expect(START_DRIVERS.claude.inherited).not.toContain('CLAUDE_CONFIG_DIR')
+    expect(START_DRIVERS.claude.local().env).toEqual(expect.arrayContaining(['USERPROFILE', 'ANTHROPIC_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR']))
+    expect(START_DRIVERS.claude.remote().env).toContain('CLAUDE_CONFIG_DIR')
+    expect(START_DRIVERS.claude.local().env).not.toContain('CLAUDE_CONFIG_DIR')
   })
 })

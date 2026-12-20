@@ -22,14 +22,18 @@
 //     owner's folder with the permissions hardened and types into a terminal, which a unit test must not do. Claude Code's compares
 //     both ways round. The second assistant's local start names few flags itself (the rest come from builders both launches call), so
 //     it compares its flags one way (what the local start's own code gives and the remote one does not), and its variables both
-//     ways; the variables and settings that the start of EVERY provider is finished with in pty-manager are read for each.
+//     ways. The variables pty-manager finishes a local start with are read from its source and counted on each provider's local
+//     side; for Claude Code so are the variables its account's launch sets (account-profiles.ts: the home it runs in, the stores
+//     moved with it, the git and npm pins), because its two sides keep an account apart in different ways, which one entry says (N2).
 //  C  tools: every row of the remote tool list (the Conductor server's own and the review tools') whose servedToRemote is false.
 //  D  places: remote-places.ts, the finder of every question about where a session runs, by file, function, text and number.
 // WHAT THE TEST CANNOT SEE: a difference that asks nothing and has no field of its own (a feature built for a local session only,
 // with no question about where it is: the places miss it, and only a person reading the comparison finds it); a question asked
 // through a name the finder does not know; a flag the second assistant's start gets from a builder both launches call, which neither
 // side names itself; a field put on the local status by another way than a named assignment (Object.assign,
-// a spread); what a program does once started, and what a machine answers; what is drawn; whether
+// a spread); what a start takes away (an account's start strips the ambient variables its package names, an inherited
+// CLAUDE_CONFIG_DIR among them) and the values it gives: scan B compares the names a start sets; a variable whose name is held
+// in another variable (the PATH of the account's launch); what a program does once started, and what a machine answers; what is drawn; whether
 // a reason is right (it holds that one exists, is unique and is not a stub). Each of these is for the live checks and the review
 // of the pull request that adds the line.
 // MUTANTS (each applied by hand, seen red with the message given, taken back; every one was red when it was written):
@@ -72,6 +76,10 @@
 //      after the config folder's): "scan B (start) found a difference the list does not name: ..." with
 //      'B:<id>:env:CCC_NEW_PTY_VARIABLE' for each registered provider. Before the finish was read, the four variables it sets
 //      (CCC_CONFIG_DIR, GIT_CEILING_DIRECTORIES, CCC_GATED_DIRS, CCC_SESSION_WORKTREE) were not on the list.
+//  17  a variable added to the realm set of an account's local launch (`realmSet.CCC_NEW_ACCOUNT_VARIABLE = home` in profileRealmSet,
+//      src/main/account-profiles.ts, after the secure storage's): "scan B (start) found a difference the list does not name: ..."
+//      with 'B:claude:env:CCC_NEW_ACCOUNT_VARIABLE'. Before the account's launch was read this was green, and so would a variable
+//      added to withProfileHome, to the base it starts from or to the git and npm pins have been.
 //  16  a `-c` key that is only the start of a longer remote one, added to the SECOND assistant's local start (`flags.push('-c', 'hooks.Pre=x')`
 //      beside its other `-c` keys, where the remote launch has `hooks.PreToolUse`): "scan B (start) found a difference the list does
 //      not name: ..." with 'B:<its id>:flag:-c hooks.Pre'. A remote key is taken for a local one only when it is the same key or sits
@@ -287,8 +295,9 @@ describe('scan A: the fields of a status', () => {
 })
 
 describe('scan B: what a start is given', () => {
-  /** Variables both sides have, whichever function sets them: the host account's own on a machine, the app's environment's here.
-   *  Each driver names its own besides (the account's own folder, which the profile's launch environment sets locally). */
+  /** Variables both sides have, whichever function sets them: the shell's and the terminal's. A driver names its own besides only where
+   *  both sides really set it (the second assistant's account folder: its realm patch here, its launch there). Claude Code's account
+   *  folder is not one: its two sides keep an account apart in different ways, and the list holds that (N2). */
   const INHERITED = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'PATH', 'LANG', 'TERM', 'COLORTERM']
   const found = new Set<string>()
   const counts: Array<[string, StartNames, StartNames]> = []

@@ -899,6 +899,24 @@
    ]
   },
   {
+   "id": "N2",
+   "what": "How a start keeps its account apart: this computer’s account home, a machine’s account folder",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: this computer and a machine each keep an account apart with what they own. Here (src/main/account-profiles.ts, withProfileHome): the launch removes any CLAUDE_CONFIG_DIR it inherited, makes the account’s profile home the CLI’s home (USERPROFILE, and HOME on Linux), moves the Anthropic config store and the secure storage into it (ANTHROPIC_CONFIG_DIR, CLAUDE_SECURESTORAGE_CONFIG_DIR; macOS redirects no home and sets neither), and, because that home would hide the user’s own git and npm settings, points them back at the real files (GIT_CONFIG_GLOBAL, or GIT_CONFIG_COUNT with its KEY and VALUE pair, and npm_config_userconfig, each only for the layout that needs it). On a machine (src/main/providers/claude/remote-launch.ts): the home is the machine’s own and is not redirected, and an account signed in there has its own folder, which CLAUDE_CONFIG_DIR names; none of the variables above is set and nothing is hidden. Scan B finds these nine for Claude Code. The second assistant’s account folder (CODEX_HOME) is set on both sides, by its realm patch here and by its remote launch there, so it is not listed.",
+   "scans": [
+    "B:claude:env:ANTHROPIC_CONFIG_DIR",
+    "B:claude:env:CLAUDE_CONFIG_DIR",
+    "B:claude:env:CLAUDE_SECURESTORAGE_CONFIG_DIR",
+    "B:claude:env:GIT_CONFIG_COUNT",
+    "B:claude:env:GIT_CONFIG_GLOBAL",
+    "B:claude:env:GIT_CONFIG_KEY_*",
+    "B:claude:env:GIT_CONFIG_VALUE_*",
+    "B:claude:env:USERPROFILE",
+    "B:claude:env:npm_config_userconfig"
+   ]
+  },
+  {
    "id": "S1",
    "what": "Model name, context figures, auto-compact level, and Claude cost, duration and lines",
    "state": "same",
@@ -1032,9 +1050,10 @@
     "D51",
     "D65",
     "D67",
-    "D77"
+    "D77",
+    "N2"
    ],
-   "why": "Which account a session runs on is known from this computer’s records for a local session and from the machine’s for a remote one, so the account, its name and its sign-in state are held together; the natural differences here are the machine’s own sign-in."
+   "why": "Which account a session runs on is known from this computer’s records for a local session and from the machine’s for a remote one, so the account, its name and its sign-in state are held together; the natural differences here are the machine’s own sign-in and the way a start keeps its account apart (N2)."
   },
   {
    "id": "K4",

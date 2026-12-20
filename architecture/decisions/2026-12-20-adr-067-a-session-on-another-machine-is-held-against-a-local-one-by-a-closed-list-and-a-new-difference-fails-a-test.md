@@ -48,10 +48,14 @@ the first new field.
      the shared gather included, not a slice of it.
    - B: what a start is given, for each assistant (a driver by provider id; an assistant with no driver fails the test):
      the remote start is the real launch on a fixture machine with every option set, the local start is read from the
-     source of the functions that build it and of the code that finishes every local start's environment
-     (`pty-manager.ts`), compared by the settings file's top-level keys, its allowed permissions, the environment's names
-     and the flags' names. The second assistant's flags are compared one way, because most of them come from builders
-     both launches call.
+     source of the functions that build it, of the code that finishes a local start's environment (`pty-manager.ts`)
+     and, for Claude Code, of the functions that set the variables of its account's launch (`account-profiles.ts`:
+     the home it runs in, the stores moved with it, the git and npm pins), compared by the settings file's top-level
+     keys, its allowed permissions, the environment's names and the flags' names. The second assistant's flags are
+     compared one way, because most of them come from builders both launches call. The two sides keep an account apart
+     in different ways (this computer: a profile home with its stores and pins; a machine: its own folder, named by
+     `CLAUDE_CONFIG_DIR`), and that is one natural entry (N2) under the account kind, with the true reason read from
+     both launches; the second assistant's account folder is set the same way on both sides, so it is not a difference.
    - C: the tools the server offers each side, from the remote tool list and the review tools' rows.
    - D: the places (`remote-places.ts`): every comparison of a session's place with `ssh`, `ssh-tmux`, `local` or
      `remote`, every read of `isSsh`, `isRemote`, `sshConfig`, `mainRunsOn`, `partnerRunsOn` or `runsOn` that is asked, a
@@ -88,6 +92,9 @@ than it is.
   never asked about, so nothing finds it. The scans over the fields of a status, a start and the tool list are there for
   this: they compare what each side is given and need no question. A field of a payload that is copied by a spread is
   seen only through the keys of the recorded status the scan builds.
+- **What a start takes away.** An account's start strips the ambient variables its package names (an inherited
+  `CLAUDE_CONFIG_DIR` among them) and gives values; scan B compares the names a start sets. A variable whose name
+  is held in another variable (the PATH the account's launch extends) is not named either.
 - **What a program does.** The assistant's own program, the helper on the other machine and the machine itself are not
   run. The scans build the same inputs for both sides and compare what the app produces; whether the machine then
   answers is for the live checks.

@@ -264,14 +264,50 @@ export interface StartNames {
   readonly flags: string[]
 }
 
-/** The upper-case variables the app's main process puts on EVERY local start, whichever provider builds its line: pty-manager finishes
- *  the environment the provider's builder returned (the config folder for the resume list, the project gate's folders, the worktree
- *  the session designates, the git ceiling of an Ask session). A remote start is finished by the session helper's launch instead,
- *  so each of these is a name only the local side has unless the launch there sets it. */
+/** The upper-case variables pty-manager finishes a local start with: it finishes the environment the provider's builder returned
+ *  (the config folder for the resume list, the project gate's folders, the worktree the session designates, the git ceiling of an
+ *  Ask session). Scan B counts them on each provider's local side. A remote start is finished by the session helper's launch
+ *  instead, so each of these is a name only the local side has unless the launch there sets it. */
 export function localLaunchFinishNames(): string[] {
   const names = envMembersSet(functionNamed(programOf('src/main/pty-manager.ts'), 'spawnPtyResolved'))
   if (names.length < 2) throw new Error('the local launch\'s finishing of the environment was not found in pty-manager.ts')
   return names
+}
+
+/** The names of the variables a function sets, however it spells them: `x.NAME = ...`, a key `{ NAME: ... }`, and a family built in a
+ *  template (`x[\`NAME_\${n}\`] = ...`, named by its text before the first hole and a star). A name is the upper-case kind of four
+ *  characters or more, or a lower-case one with an underscore (`npm_config_userconfig`). A variable whose name is held in another
+ *  variable (`x[key] = ...`) is not named: the one such place in the account's launch is the PATH, which both sides have. */
+export function variablesSetBy(fn: N): string[] {
+  const names = new Set<string>()
+  const variable = (s: string): boolean => /^(?:[A-Z][A-Z0-9_]{3,}|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$/.test(s)
+  walk(fn, (n) => {
+    if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression') {
+      const p = n.left.property as N | undefined
+      if (!n.left.computed && p?.type === 'Identifier' && variable(p.name)) names.add(p.name as string)
+      else if (n.left.computed && p?.type === 'StringLiteral' && variable(p.value)) names.add(p.value as string)
+      else if (n.left.computed && p?.type === 'TemplateLiteral' && p.expressions.length > 0 && /^[A-Za-z][A-Za-z0-9_]*_$/.test(p.quasis[0].value.cooked ?? '')) names.add(`${p.quasis[0].value.cooked}*`)
+    }
+    if (n.type === 'ObjectProperty' && !n.computed) {
+      const name = keyName(n.key)
+      if (name !== undefined && variable(name)) names.add(name)
+    }
+  })
+  return [...names]
+}
+
+/** The functions of account-profiles.ts that make up the local launch of an account: withProfileHome composes it through the
+ *  other three (the home and the stores it moves, the base it starts from, the git and npm files it points back at). */
+const ACCOUNT_LAUNCH_FUNCTIONS = ['withProfileHome', 'profileHomeLaunchBase', 'profileRealmSet', 'sharedConfigPins']
+
+/** The variables a local start of Claude Code is given to keep its account apart from the others: the home the CLI runs in, the
+ *  stores moved with it, and the git and npm files pointed back at the real home. Read from the functions that set them, the way
+ *  the finish of the launch is read, since the launch cannot be run here (it needs the account's folders and checks them). A
+ *  machine keeps an account apart another way (its own folder, named by CLAUDE_CONFIG_DIR, in a home that is not redirected). */
+export function localAccountNames(program: N = programOf('src/main/account-profiles.ts')): string[] {
+  const names = new Set<string>()
+  for (const fn of ACCOUNT_LAUNCH_FUNCTIONS) for (const v of variablesSetBy(functionNamed(program, fn))) names.add(v)
+  return [...names].sort()
 }
 
 /** The local start of Claude Code, as its source names it. */
@@ -288,6 +324,7 @@ export function claudeLocalStartNames(): StartNames {
   const spawn = programOf('src/main/providers/claude/spawn.ts')
   const env = new Set<string>(upperNamesSet(functionNamed(spawn, 'buildClaudeLocalSpawn')))
   for (const n of localLaunchFinishNames()) env.add(n)
+  for (const n of localAccountNames()) env.add(n)
   for (const n of Object.keys(claudeProtectiveEnv({ classicTerminalCopyPaste: true, clickableQuestions: false, disableBackgroundTasks: true }))) env.add(n)
   const flags = new Set<string>()
   for (const file of ['src/main/spawn-claude-command.ts', 'src/main/providers/claude/local-launch.ts']) for (const f of flagsInLiterals(literalsIn(programOf(file)))) flags.add(f)
@@ -447,7 +484,10 @@ export interface StartDriver {
   readonly local: () => StartNames
   /** What the remote start names, from the real launch on a fixture machine. */
   readonly remote: () => StartNames
-  /** Variables both starts have though no function of the start names them (the account's own folder). */
+  /** Variables both starts have though no function of the start names them: here the second assistant's account folder, which
+   *  the realm patch of its package sets locally (the patch sets the home and nothing else) and its remote launch sets from the
+   *  account's folder on the machine. Claude Code's account folder is NOT here: its two sides keep an account apart in different
+   *  ways, and the list says so (N2). */
   readonly inherited: readonly string[]
   /** The kinds of name compared one way only: what the local start gives that the remote one does not. What the remote start adds
    *  there is its own shape, built by code both starts do not share (the helper's relay, its hook mode), and is not listed. */
@@ -461,7 +501,7 @@ export const START_DRIVERS: Readonly<Record<string, StartDriver>> = {
   claude: {
     local: () => claudeLocalStartNames(),
     remote: () => claudeRemoteStartNames(),
-    inherited: ['CLAUDE_CONFIG_DIR'],
+    inherited: [],
     localOnly: [],
     control: { localSettings: ['statusLine'], localEnv: ['USERPROFILE', 'ANTHROPIC_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_*', 'npm_config_userconfig'], remoteSettings: ['statusLine'], remoteFlags: ['--settings', '--mcp-config', '--effort', '--model', '--permission-mode', '--name', '--resume'] },
   },

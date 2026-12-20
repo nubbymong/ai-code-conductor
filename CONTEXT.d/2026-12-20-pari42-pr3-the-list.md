@@ -7,10 +7,12 @@ a package claims, and the session contract's lock (ADR-050) holds a tab's stores
 question.
 
 **What was built (tests and a list only; no product code changed).**
-- `tests/wp1/remote-parity.json`: 115 entries and 258 places. Entries: the 85 differences (24 different with their closing
+- `tests/wp1/remote-parity.json`: 116 entries and 258 places. Entries: the 85 differences (24 different with their closing
   pull request, 39 missing with their issue, 21 natural with their reason, and D53, which is the same since the broadcast lane),
   14 sames, the twelve kinds of the issue and three more (connection and machine, what a start is given, configs and pages),
-  and N1, which the scans found and the comparison had not: agent templates reach a local start only (`--agents`). Places: every
+  N1 and N2, which the scans found and the comparison had not: agent templates reach a local start only (`--agents`), and how
+  a start keeps its account apart (this computer's profile home, its stores and its git and npm pins; a machine's own folder, named
+  by `CLAUDE_CONFIG_DIR`; natural, under the account kind). Places: every
   place the finder finds (`remote-places.ts`) in `src/main` and `src/renderer` that asks whether a session is remote, with the
   reason it asks, each read in its context; a question asked through an alias or a name the finder does not know is not found.
 - `tests/unit/architecture/remote-places.ts` (and its own tests on made-up source): the finder of those places.
@@ -18,16 +20,17 @@ question.
   live, as the legacy-assistant gate leaves that folder out): the form of the list, then scan A (status fields, each provider's
   local mapping against the keep list and the remote mapping, on one recorded status; Claude Code's local names come from the
   whole deployed script, the shared gather included), scan B (what a start is given, for each provider by its id, a provider with
-  no driver failing: the real remote launch on a fixture machine against the local launch's source and the variables pty-manager
-  finishes every local start with), scan C (tools: every row of the remote tool list not
+  no driver failing: the real remote launch on a fixture machine against the local launch's source, the variables pty-manager
+  finishes a local start with and, for Claude Code, the variables its account's launch sets), scan C (tools: every row of the remote tool list not
   served), scan D (the places), and the tie to the harness contract's helper-there gaps. Each both ways round, each with a
   control. Run time about 6 seconds.
 - ADR-067 (the rule, the three states, why it extends ADR-045 and ADR-050, what the test cannot see) and a line in CONTRIBUTING.
 
-**What the scans found at this base (42 findings, each on an entry).** A (9): effort level, fast mode, the account's email, extra
-usage and the model buckets (Claude Code); cost, credits, the model buckets and their age (the second assistant). B (32): for Claude
+**What the scans found at this base (51 findings, each on an entry).** A (9): effort level, fast mode, the account's email, extra
+usage and the model buckets (Claude Code); cost, credits, the model buckets and their age (the second assistant). B (41): for Claude
 Code the setting that turns workflows off, the canvas tools' permissions, the session id and the worktree, the Ask and secret
-variables, the plugin folder, agent templates and the variables pty-manager finishes a start with; for the second assistant 15
+variables, the plugin folder, agent templates, the variables pty-manager finishes a start with and the nine that keep an account
+apart (N2); for the second assistant 15
 variables and flags of its own start (the resume list's program, the hook forwarder's file, the tool server's token, Ask's limits)
 and the same finishing variables. C (1): the Ask tool alone is not served.
 
@@ -52,7 +55,15 @@ so the account's email, extra usage and the model buckets were invisible; they a
 registered assistant by its id (a driver each, a missing one fails), reads the variables pty-manager finishes every local start
 with (CCC_SESSION_WORKTREE is on D46 for both assistants), and compares the second assistant's start. An entry that says `same`
 may carry no scan name and no harness gap, or a difference still in the code would look listed. The finder reads the hook that
-the remote git guard asks with (`useRunsOnAMachine`). Each kind has a reason of its own. 115 entries and 258 places, as before.
+the remote git guard asks with (`useRunsOnAMachine`). Each kind has a reason of its own.
+
+**What the second review round changed.** Scan B reads how an account is kept apart on a local start of Claude Code: the
+functions of `account-profiles.ts` that set the home it runs in, the stores moved with it and the git and npm pins, the way the
+finish of the launch is read. `CLAUDE_CONFIG_DIR` is no longer exempted as a variable both sides have (no local start sets it; an
+account's start removes it, and only the machine's launch sets it), so the nine names are on one natural entry, N2, with the
+reason read from both launches: 116 entries, and 51 scan findings (A 9, B 41, C 1). The drivers read syntax trees with the one
+walker the architecture tests have (`renderer-scan.ts`), and a remote `-c` key is taken for a local one only when it is the same key
+or sits under it after a dot.
 
 **ADR-009 note.** PR 3 touches no ADR-009 path (no IPC, preload, MCP server, PTY argv, credential, updater or webPreferences
 code; it reads sources and writes tests and a list). What an attacker should try: a scan that passes on nothing (each has a
