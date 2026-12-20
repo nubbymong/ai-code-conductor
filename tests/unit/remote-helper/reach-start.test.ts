@@ -67,10 +67,10 @@ function linuxRecord(h: FakeHolder, child?: 'waiting'): Record<string, unknown> 
   return { ...h.record(), endpoint: `/tmp/aicc-1000/${h.sid}-0123456789abcdef.sock`, away: null, lifetime: 'until-ended', ...(child ? { child } : {}) }
 }
 
-/** One machine and the tabs it keeps. `up`: whether anything on it answers; `gone`: sessions it no longer holds; `stray`: holders made by a hold whose link was lost, with nothing launched in them. */
+/** One machine and the tabs it keeps. `up`: whether anything on it answers; `bridgeDown`: its execs answer but a link to a holder does not get through; `gone`: sessions it no longer holds; `stray`: holders made by a hold whose link was lost, with nothing launched in them. */
 function world(ids: string[]) {
   const holders = new Map(ids.map((id) => [id, holderFor(id)]))
-  const state = { up: true, stderr: TIMED_OUT, gone: new Set<string>(), stray: new Set<string>(), holdsAnswered: 0, holdsLost: 0 }
+  const state = { up: true, bridgeDown: false, stderr: TIMED_OUT, gone: new Set<string>(), stray: new Set<string>(), holdsAnswered: 0, holdsLost: 0 }
   const down = () => ({ code: 255, stderr: state.stderr })
   const ssh = new FakeSsh({
     answer: (c) => {
@@ -93,7 +93,7 @@ function world(ids: string[]) {
       const entry = [...holders.entries()].find(([, x]) => call.values.includes(x.sid))
       return entry && !entry[1].ended && !state.gone.has(entry[0]) ? entry[1].connect() : null
     },
-    bridgeCut: () => (state.up ? undefined : { code: 255, stderr: state.stderr }),
+    bridgeCut: () => (state.up && !state.bridgeDown ? undefined : { code: 255, stderr: state.stderr }),
   })
   return { holders, state, ssh }
 }
@@ -237,6 +237,32 @@ describe('a start that does not reach its machine waits, and only attaches', () 
     await until('started', () => holder.attached !== null)
     expect(launches(holder)).toBe(1)
     again.pty.kill()
+  })
+})
+
+describe('a start that adopts a session its machine keeps waits when its first attach does not get through', () => {
+  it('a restored tab whose hold finds its session kept, and whose first attach times out, waits (no exit, no note) and attaches to the SAME holder when it can: nothing is launched', async () => {
+    const id = 'start-adopt'
+    const w = world([id])
+    const clock = new FakeClock()
+    const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m) })
+    const holder = w.holders.get(id)!
+    await ranAndLetGo(w, [id], reach)
+    expect(launches(holder)).toBe(1)
+    const holdsBefore = count(w, 'hold')
+    w.state.bridgeDown = true
+    const t = tab(w, id, reach, { restored: true })
+    await until('waits', () => last(t) === 'waiting' || t.seen.exit !== null)
+    expect(t.seen.exit).toBeNull()
+    expect(last(t)).toBe('waiting')
+    expect(t.seen.shown).not.toContain('could not start')
+    w.state.bridgeDown = false
+    for (let i = 0; i < 40 && holder.attached === null; i++) await tickOwner(clock, 5 * S)
+    await until('attached', () => holder.attached !== null)
+    expect(t.seen.exit).toBeNull()
+    expect(launches(holder)).toBe(1)
+    expect(count(w, 'hold') - holdsBefore).toBeLessThanOrEqual(1)
+    t.pty.kill()
   })
 })
 
