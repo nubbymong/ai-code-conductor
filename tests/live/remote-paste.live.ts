@@ -88,7 +88,7 @@ import { PASTE_NOTES, PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE } from '../../src/
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
 import { openCodexScreen, feedCodexScreen, closeCodexScreen, submitCodexClipboard } from '../../src/main/providers/codex/session-screen'
 import { CODEX_HOOK_EVENTS } from '../../src/main/providers/codex/hooks'
-import { readCodexScreen, codexFooterModels, codexTitleStanding } from '../../src/shared/codex-screen'
+import { readCodexScreen, codexFooterModels, codexTitleBusy, createCodexTitleWatch } from '../../src/shared/codex-screen'
 import { codexImagePlaceholderShown } from '../../src/shared/codex-image-screen'
 import type { RunScreenTyping } from '../../src/main/providers/types'
 import { liveFirstScreen, selectedRow, type FirstScreen } from '../e2e/helpers/codex-first-screens'
@@ -318,6 +318,10 @@ interface Tab {
   screen(): Promise<string>
   /** What the tab's reader saw when it was not ready (the Codex tab's: its screen's kind, its window title, and the titles its stream set). */
   reading?(): Promise<unknown>
+  /** Each wait of the tab for its prompt (the Codex tab's), kept on every run: how long it took, and whether a spinner window title was set aside as stale during it. */
+  waits?: Array<{ what: string; secs: number; setAside: boolean }>
+  /** Whether a spinner title was set aside since the last call (the flag is cleared). */
+  titleSetAside?(): boolean
   close(): void
 }
 const tabs: Tab[] = []
@@ -412,34 +416,45 @@ async function startCodex(): Promise<Tab> {
   const models = () => codexFooterModels([CODEX_MODEL], { unlisted: false })
   const polls: Array<{ secs: number; kind: string; title: string }> = []
   const began = Date.now()
-  let lastDataAt = began
+  // The title clock of the app's own (createCodexTitleWatch): a spinner left standing is a turn running only while the session keeps setting its title.
+  const titleClock = createCodexTitleWatch()
+  let setAside = false
+  const waits: Array<{ what: string; secs: number; setAside: boolean }> = []
+  /** The title the app's reader is given for the title the holder's screen carries; a spinner it sets aside as stale is noted. */
+  const standing = (raw: string | null): string | null => {
+    const title = titleClock.read(raw)
+    if (codexTitleBusy(raw) && title === null) setAside = true
+    return title
+  }
   const tab: Tab = {
     name: 'codex', id, assistant: 'codex', api: '/v1/responses', pty, exited: false, out: '', typed: [], clipboard: PIC_A,
     shown: { keyWritten: false, placeholder: false },
     ready: async () => {
       try {
         const rows = await pty.screenRead!()
-        // The title the app's reader is given (a spinner frame left standing after the turn is no busy sign once the session has been quiet: codexTitleStanding).
-        const standing = codexTitleStanding(rows.title, Date.now() - lastDataAt)
-        const kind = readCodexScreen(rows.lines as never, models(), { title: standing }).screen
+        // The title the app's reader is given (a spinner frame left standing after the turn is no busy sign once nothing has set a title for 15 s).
+        const given = standing(rows.title)
+        const kind = readCodexScreen(rows.lines as never, models(), { title: given }).screen
         // Each change of what the reader says, with the title it was given: when the tab sits at its prompt and still is not ready, this is the whole story.
-        const title = visibleTitle(standing)
+        const title = visibleTitle(given)
         const last = polls[polls.length - 1]
         if (!last || last.kind !== kind || last.title !== title) { polls.push({ secs: Math.round((Date.now() - began) / 1000), kind, title }); if (polls.length > 60) polls.shift() }
-        return kind === 'ready' && codexImagePlaceholderShown(rows.lines as never, models(), standing) === null
+        return kind === 'ready' && codexImagePlaceholderShown(rows.lines as never, models(), given) === null
       } catch { return false }
     },
     reading: async () => {
       const rows = await pty.screenRead!()
-      const quietMs = Date.now() - lastDataAt
-      return { kind: readCodexScreen(rows.lines as never, models(), { title: codexTitleStanding(rows.title, quietMs) }).screen, title: visibleTitle(rows.title), standing: visibleTitle(codexTitleStanding(rows.title, quietMs)), quietMs, polls, stream: streamTitles(tab.out) }
+      const given = standing(rows.title)
+      return { kind: readCodexScreen(rows.lines as never, models(), { title: given }).screen, title: visibleTitle(rows.title), standing: visibleTitle(given), sinceTitleSetMs: titleClock.sinceSetMs(), polls, stream: streamTitles(tab.out) }
     },
+    waits,
+    titleSetAside: () => { const was = setAside; setAside = false; return was },
     screen: async () => { try { return (await pty.screenRead!()).lines.map((l) => l.text).join('\n') } catch (err) { return `(no screen read: ${(err as Error).message})` } },
     close: () => closeCodexScreen(id),
     route: undefined as unknown as RemotePasteRoute,
   }
-  // Each chunk goes to the run's screen too, as the app's output path does (session-output.ts), so the run knows how long the session has been quiet.
-  pty.onData((d) => { tab.out += d; lastDataAt = Date.now(); feedCodexScreen(id, d) })
+  // Each chunk goes to the clock and to the run's screen, as the app's output path feeds the run (session-output.ts), so both know when a title was last set.
+  pty.onData((d) => { tab.out += d; titleClock.feed(d); feedCodexScreen(id, d) })
   pty.onExit((e) => { tab.exited = true; note(`${id}-exit`, e) })
   // Codex's run screen, opened as the remote helper opens it: the holder's screen, the tab's model. The claim's
   // reading: each look after the key sees whether Codex's composer holds its image placeholder.
@@ -454,7 +469,7 @@ async function startCodex(): Promise<Tab> {
         const read = pty.screenRead
         if (!read) throw new Error('the tab reads no screen now')
         const rows = await read()
-        if (tab.shown.keyWritten && codexImagePlaceholderShown(rows.lines as never, models(), rows.title) !== null) tab.shown.placeholder = true
+        if (tab.shown.keyWritten && codexImagePlaceholderShown(rows.lines as never, models(), standing(rows.title)) !== null) tab.shown.placeholder = true
         return rows
       },
       models,
@@ -473,6 +488,7 @@ async function startCodex(): Promise<Tab> {
   // shows a user then (CODEX_FIRST_SCREENS). The app types nothing into any (each reads as blocked). The check answers each once,
   // as the user does, then waits for Codex's composer.
   const firstScreens: Array<{ kind: string; screen: string; read: string; keys: string[] }> = []
+  const startedAt = Date.now()
   try {
     await until('the Codex tab to read its holder\'s screen', () => !!pty.screenRead, 60_000)
     await until('Codex\'s ready composer on the holder\'s screen', async () => {
@@ -480,7 +496,7 @@ async function startCodex(): Promise<Tab> {
       if (!read) return false
       let rows: Awaited<ReturnType<NonNullable<typeof pty.screenRead>>>
       try { rows = await read() } catch { return false }
-      const seen = readCodexScreen(rows.lines as never, models(), { title: rows.title }).screen
+      const seen = readCodexScreen(rows.lines as never, models(), { title: standing(rows.title) }).screen
       if (seen === 'ready') return true
       const text = rows.lines.map((l) => l.text)
       const answered = (label: string) => firstScreens.some((f) => f.kind === label && f.keys.includes('\r'))
@@ -509,6 +525,11 @@ async function startCodex(): Promise<Tab> {
     note(`${id}-start-screen`, await tab.screen())
     note(`${id}-start-output-tail`, tab.out.slice(-4000))
     throw err
+  } finally {
+    // The start-up wait too is noted on every run: how long it took, and whether a stale spinner title was set aside.
+    waits.push({ what: 'start-up', secs: Math.round((Date.now() - startedAt) / 100) / 10, setAside })
+    setAside = false
+    note(`${id}-waits`, waits)
   }
   note(`${id}-first-screens`, firstScreens)
   // The account's first session showed the review of the app's hooks, read as blocked, so the app typed nothing into it; each
@@ -533,12 +554,20 @@ interface Paste { result: unknown; ms: number; typed: string[]; placeholder: boo
 
 /** The tab at its prompt again, with no picture in it. */
 async function atPrompt(tab: Tab): Promise<void> {
+  const began = Date.now()
+  tab.titleSetAside?.()
   try {
     await until(`${tab.id} at its prompt, no picture in it`, tab.ready, 180_000)
   } catch (err) {
     note(`${tab.id}-wait-screen`, await tab.screen())
     if (tab.reading) { try { note(`${tab.id}-wait-reading`, await tab.reading()) } catch (e) { note(`${tab.id}-wait-reading`, `(not read: ${(e as Error).message})`) } }
     throw err
+  } finally {
+    // On every run, not only a red one: how long the wait took and whether a stale spinner title was set aside during it (the Codex tab's).
+    if (tab.waits && tab.titleSetAside) {
+      tab.waits.push({ what: `at its prompt, no picture in it (${tab.waits.length})`, secs: Math.round((Date.now() - began) / 100) / 10, setAside: tab.titleSetAside() })
+      note(`${tab.id}-waits`, tab.waits)
+    }
   }
 }
 
