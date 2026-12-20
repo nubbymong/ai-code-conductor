@@ -236,7 +236,8 @@ type Form = 'column' | 'edge' | 'cover'
 interface Shown {
   form: Form
   dataS: 'work' | 'late' | 'stuck' | 'done'
-  word: string
+  /** What the live region holds: the word, empty in the commit that draws the part. */
+  read: string
   number: string | null
   f: number
   clock: Clock
@@ -263,10 +264,16 @@ function useWait(form: Form, p: WaitProps): Shown {
   // Late only while there is no number to show: a count that arrives after the late point ends it
   // (the word, the seconds and the count never stand together).
   const isLate = !known && (state === 'late' || (clock.late && number === null))
+  const word = isLate ? (p.late ?? lateWordOf(p.word)) : p.word
+  // A live region that is created holding its word is no change of anything, and a reader that announces only what changes in a
+  // region that already exists would never say the first word: the region is drawn empty and the word put in on the next commit.
+  const [said, setSaid] = useState(false)
+  const drawn = known || clock.shown
+  useEffect(() => { if (drawn) setSaid(true) }, [drawn])
   return {
     form,
     dataS: state === 'not-answering' ? 'stuck' : state === 'done' ? 'done' : isLate ? 'late' : 'work',
-    word: isLate ? (p.late ?? lateWordOf(p.word)) : p.word,
+    read: said ? word : '',
     number,
     f: fillOf(p.done, p.total, state),
     clock,
@@ -299,7 +306,7 @@ export function WaitColumn(props: WaitProps): ReactNode {
         <>
           <Line f={s.f} />
           <span className="wt-text">
-            <output className="wt-w">{s.word}</output>
+            <output className="wt-w">{s.read}</output>
             {s.secondsOn && <Seconds key={s.clock.epoch} since={s.clock.since} over={s.clock.over} />}
             {s.number !== null && <span className="wt-n" data-wait-number="">{s.number}</span>}
             {props.action && <Action action={props.action} />}
@@ -317,7 +324,7 @@ export function WaitEdge(props: WaitEdgeProps): ReactNode {
     <span {...rootProps(s, props, 'edge')}>
       {s.shown && (
         <>
-          {props.lineOnly !== true && <output className={props.showWord === false ? 'sr-only' : 'wt-w wt-w--quiet'}>{s.word}</output>}
+          {props.lineOnly !== true && <output className={props.showWord === false ? 'sr-only' : 'wt-w wt-w--quiet'}>{s.read}</output>}
           {s.secondsOn && props.showWord !== false && props.lineOnly !== true && <Seconds key={s.clock.epoch} since={s.clock.since} over={s.clock.over} />}
           <Line edge f={s.f} />
         </>
@@ -340,7 +347,7 @@ export function WaitCover(props: WaitCoverProps): ReactNode {
           <BrandMark themed className="wt-mark wt-mark--themed" />
           <Line f={s.f} />
           <span className="wt-text">
-            <output className="wt-w">{s.word}</output>
+            <output className="wt-w">{s.read}</output>
             {props.version && <span className="wt-ver">{props.version}</span>}
             {!sub && seconds}
             {props.action && <Action action={props.action} />}
