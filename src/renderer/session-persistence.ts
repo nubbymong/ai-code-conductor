@@ -558,8 +558,8 @@ async function liveTabsAtStart(offer: SessionState): Promise<{ kept: Set<string>
  * registry would record it as a tmux session, and the app knows of none
  * there. An entry already there for the same session is replaced, not
  * doubled. The caller hydrates the saved registry first, then calls this,
- * then counts and saves. Nothing here ends, starts or attaches a session.
- * Never throws.
+ * then counts and saves. Nothing here ends, starts or attaches a remote
+ * session (a local tab's session main kept ends, as above). Never throws.
  */
 export function closeDeclinedTabs(declined: SessionState | null | undefined, now: number = Date.now()): void {
   const sessions = declined?.sessions
