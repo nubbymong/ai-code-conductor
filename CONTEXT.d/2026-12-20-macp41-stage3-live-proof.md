@@ -31,17 +31,18 @@ added machine": the live proof. No change to what a tab does; the product code c
 
 A hosted runner cannot reach another, so an app and a machine can only be paired on one runner, over ssh to itself. "The app"
 in the live check is the app's paste route under plain Node (its own door, its own copy of the waits), not the built app; the
-built app's paste is E20, with a stand-in assistant. Runs below are on 578b64802 (run 50571232574) unless said.
+built app's paste is E20, with a stand-in assistant. Runs below are run 50578556604, on 270e26bdb (the live file as it ends;
+the commits after it change a unit test and nothing a leg runs), unless said.
 
 | App's system | Machine | Whole paste with real Claude Code and Codex | Built app (E20) |
 |---|---|---|---|
-| Linux x64 | Linux x64 | shown: 8 of 8, run 50571232574 | shown, same run |
+| Linux x64 | Linux x64 | shown: 8 of 8, run 50578556604 | shown, same run |
 | Linux arm64 | Linux arm64 | shown: 8 of 8, same run | not run (no app job on arm64 Linux) |
 | macOS 26 arm64 | same Mac | shown: 9 of 9 with the no-desktop account, same run | shown, same run |
-| macOS 15 Intel | same Mac | helper tests only (that leg installs no real assistant) | not run |
-| Windows x64 | same machine | shown: 8 of 8, same run | shown, same run |
-| Windows arm64 | same machine | shown: 8 of 8, same run | not run |
-| Windows (Node) | Linux in WSL 1 | shown: 8 of 8 in runs 50570087422 (0b4d33b2b) and 50571232574; two earlier runs lost the distribution's ssh server, see below | no |
+| macOS 15 Intel | same Mac | not tried with real assistants (that leg installs none); helper tests only | not run |
+| Windows x64 | same machine | shown: 8 of 8, same run; and 9 of 9 with twelve more Codex turns, run 50581320129 | shown, same run |
+| Windows arm64 | same machine | shown: 8 of 8 in six of eight runs (the last on 50578556604); in the other two the Codex tab's wait for its prompt timed out, see below | not run |
+| Windows (Node) | Linux in WSL 1 | shown: 8 of 8, run 50578556604, and in 50570087422 and 50571232574; two earlier runs lost the distribution's ssh server, see below | no |
 | Mac app, Linux app | Windows machine | no job can: it needs a Windows computer on another system's runner | no |
 | Windows app, Linux app | Mac | no job can: it needs a Mac on another system's runner | no |
 | Mac app | Linux machine | not tried (the arm64 Mac runners cannot run a virtual machine; the Intel one would need a Linux image from outside) | no |
@@ -64,7 +65,7 @@ prevents; nothing here shows it. No Linux "Connect" instruction was drawn for WS
 
 ### What the runs found
 
-The live jobs found no fault in the product's picture path. Four faults in the checks and jobs, each read from a run and mended
+The live jobs found no fault in the product's picture path. One reading is open, on Windows Arm (below). Four faults in the checks and jobs, each read from a run and mended
 in new code: (1) Mac, the second account did not answer over ssh (50564673092); the job's sshd reads the runner's own authorized keys by
 an absolute path, which the account could not read, and with the runner's key folder opened to read it answered (50566763434);
 the cause is inferred, no log of the first refusal was kept; (2) Mac, Codex's npm launcher found no `node` in an ssh exec, so its version and sign-in are now read as the
@@ -73,6 +74,32 @@ tab, whose launch carries no picture request by design, so it never reached the 
 (50569425019); (4) the WSL job's env named the runner's temp folder, which a job env cannot (the dispatch was refused), and its
 stop step failed on an empty list of distributions.
 
+### One reading left open: Windows Arm, the Codex tab idle yet not ready
+
+On the Windows Arm leg the check's wait for the Codex tab to be back at its composer, with no picture in it, timed out (180 s) in
+two of eight runs: 50569425019 (on 9556599c1, test 8, after test 7 had passed whole) and 50574675586 (on 5b59f6004, tests 7 and 8,
+at the first wait after the first turn). It passed in the six others (50564673092, 50566763434, 50571232574, 50573681565,
+50578556604, 50581320129), and this wait timed out on no other leg (Windows x64 ran it in the same eight runs). In both red runs the paste itself had
+worked (the model got the picture, pixel for pixel, in the first turn of 50574675586) and the screen the check dumped at the
+timeout is Codex idle at an empty composer, its answer "ok" above it. Replaying that screen's text through the app's reader
+(`readCodexScreen`) reads it ready, with no title or the folder's name as the title, and busy only with a spinner title (a
+braille character and a space first). So the title is the one input the dump did not carry, and it is the likeliest cause; no
+run has shown it. 270e26bdb makes the next red keep it: the reader's kind, the window title as code points, the time since the
+last output, and the last thirty titles the stream set. Run 50581320129 then ran twelve more turns on one Codex tab on each
+Windows leg (a commit taken out again after): 9 of 9 on both, and the stream's titles on Arm ran from a spinner (also in a
+doubled form, such as two spinner glyphs, a bar and the folder's name) to the bare folder's name, three times, at the end of each
+turn. So more turns on one tab did not find it; the failed waits were the first minutes of a session. Not isolated. What it would
+mean if it is the title: a Codex tab on Windows Arm that reads busy while it rests, so the app would type nothing into it. That
+would be a fault of the title reading (2.1.3-beta.13, B2) on that system's console, not of the picture path.
+
+### A unit test that passed only sometimes (not this lane's)
+
+Run 50578556604, Test on macOS: `machines-page.test.tsx`, "the toast fades out", read opacity 0 where it expected 1 at
+TOAST_MS - 1. `PageToast` keeps the rest of a toast's time by `Date.now()` while the test faked only the timers, so one real
+millisecond between the effect's two reads of the date set the fade timer to 3999 fake milliseconds. Shown red with a clock that
+steps one millisecond per read (the same assertion), and the test now fakes the date too (ef23575db). It had passed in every run
+before and after, which is why it was not seen sooner.
+
 ### Which run showed what (the stage 2 record, corrected)
 
 Only jobs that ran and passed are counted; a skipped job is never a green one. Run 50551294447 on 4f7081ea8: 32 jobs ran and
@@ -80,7 +107,13 @@ passed, 22 were skipped. Run 50556486612 on d51726520: 34 jobs passed, 20 skippe
 (Windows) ran and passed; Test on Ubuntu was red, a reading "from today" that fails in the first minutes after midnight,
 mended in 3352a4edf. Run 50559534656 on 3352a4edf: 32 passed, 22 skipped (Paste e2e and Snap e2e among them), none red.
 Run 50571232574 on 578b64802: 21 passed (the Linux, Mac and Windows remote helper legs, the probe, Helper on every system,
-Codex CLI pinned and minimum, askpass, changelog), 25 skipped, none red.
+Codex CLI pinned and minimum, askpass, changelog), 25 skipped, none red. Run 50573681565 on 550223f3a: 30 passed, 21 skipped, 4
+red (Test on Ubuntu and macOS, Test part 4 on both Windows systems: the WP1 legacy Codex manifest drifted, mended in 5b59f6004).
+Run 50574675586 on 5b59f6004: 33 passed, 21 skipped, 1 red (Remote helper e2e on Windows Arm, the open reading above). Run
+50578556604 on 270e26bdb: 33 passed, 21 skipped, 1 red (Test on macOS, the toast test above); every remote helper leg and the
+probe passed. Run 50581320129 on 3abdadcdb asked for the remote helper legs only: 11 passed, 29 skipped, 3 red (Linux x64, Linux
+arm64 and macOS arm64: the twelve-turn check was skipped there, and the job's own rule counts a skipped test as not passed; the
+Windows legs, which ran it, passed).
 
 ### For the ADR-009 pass (the author does not attack it)
 
@@ -93,6 +126,7 @@ answers) are unchanged.
 
 ### Open
 
+- The Windows Arm reading above stays open until a red carries the kind and the titles.
 - The threat model's rows for the app side are not updated yet (stage 2 left it). The helper crate says 0.4.0 where the docs
   say 0.5.0.
 - Stages 4 to 7 (Windows and Linux behind `picture`, the setup guidance #814) are not started.
