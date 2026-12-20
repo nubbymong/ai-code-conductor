@@ -2,7 +2,7 @@
  * 2.1.3-beta.42 (lane REACH41, PR 3): THE DOT. How a start that started nothing reads in the tab's header dot, reported by the
  * start itself (RemoteSessionOptions.onNothing; index.ts sends it to the window with the flow state): RED where the machine was not
  * reached (no answer, no name, a link lost, this computer's own ssh), a RING where it answered and refused (a refused sign-in,
- * a changed host key, a connection refused, a launcher that refused, no session of the tab held there). Never green. A tab that
+ * a changed host key, a launcher that refused, no session of the tab held there). Never green. A tab that
  * waits for its machine reads by how its first try ended, and the reading goes when the tab attaches.
  *
  * - shared/machine-reach.ts startedNothingAs: the kind of each state of how far a try got;
@@ -10,7 +10,8 @@
  *   and Launch not made;
  * - a restored tab that waits and then attaches: unreached, then cleared;
  * - a start the machine refused in its own words (a refused sign-in; a launcher that exits with a refusal): refused;
- * - a connection refused (something answered, no listener): refused while the tab waits.
+ * - a connection refused (a port with no listener) while the tab WAITS reads unreached (red): nothing of the machine answered and the
+ *   app is still trying; the ring is for a start that ended on the machine's own answer.
  *
  * Mutants this must catch: a refused sign-in read as not reached (red); a timed-out start read as a refusal (a ring); a reading left
  * after the tab attached; no reading at all (green).
@@ -192,7 +193,7 @@ describe('the reading a start reports', () => {
     expect(t.readings).toEqual(['refused'])
   })
 
-  it('a connection refused (something answered, no listener) reads refused while the tab waits for it', async () => {
+  it('a connection refused (a port with no listener) reads unreached (red) while the tab waits for it: it is still trying, and nothing of the machine answered', async () => {
     const id = 'dot-conn-refused'
     const w = world([id])
     const clock = new FakeClock()
@@ -200,10 +201,26 @@ describe('the reading a start reports', () => {
     w.state.stderr = 'ssh: connect to host pi.lan port 22: Connection refused\r\n'
     w.state.up = false
     const t = tab(w, id, reach)
-    await until('refused', () => t.readings.at(-1) === 'refused')
-    expect(t.readings).toEqual(['refused'])
+    await until('unreached', () => t.readings.at(-1) === 'unreached')
+    for (let i = 0; i < 6; i++) await tickOwner(clock, 5 * S)
+    expect(t.readings).toEqual(['unreached'])
     expect(t.seen.exit).toBeNull()
     t.pty.kill()
+  })
+
+  it('a tab that waited on a refused port, whose machine then refuses its sign-in, reads refused (a ring) and ends: that is the machine\'s own answer', async () => {
+    const id = 'dot-refused-then-signin'
+    const w = world([id])
+    const clock = new FakeClock()
+    const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock, log: (m) => logs.push(m) })
+    w.state.stderr = 'ssh: connect to host pi.lan port 22: Connection refused\r\n'
+    w.state.up = false
+    const t = tab(w, id, reach)
+    await until('unreached', () => t.readings.at(-1) === 'unreached')
+    w.state.stderr = 'dev@pi.lan: Permission denied (publickey).\r\n'
+    for (let i = 0; i < 40 && t.seen.exit === null; i++) await tickOwner(clock, 5 * S)
+    await until('ended', () => t.seen.exit !== null)
+    expect(t.readings.at(-1)).toBe('refused')
   })
 
   it('a launcher that answered and refused (an exit of its own, not ssh\'s) reads refused, and the tab ends', async () => {
