@@ -378,13 +378,12 @@ describe('Announce reaches every open agent session, whichever harness', () => {
     render()
     await click('command-announce')
     expect(byTest('announce-box')!.textContent).not.toMatch(/claude|codex/i)
-    await click('announce-send')
+    // 2.1.3-beta.42 (#819): the box carries the switch and its counts; Choose sessions opens the list.
+    expect(byTest('announce-side')!.textContent).toBe('All 3Local 2Remote 1')
+    expect(byTest('announce-side-all')!.title).not.toMatch(/claude|codex/i)
+    await click('announce-choose')
     expect(byTest('broadcast-chooser-title')!.textContent).toBe('Send announcement to')
     expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (3)')
-    // Only the switch is in its body: no sentence, no list yet.
-    expect(byTest('broadcast-chooser-body')!.textContent).toBe('All 3Local 2Remote 1')
-    expect(byTest('broadcast-side-all')!.title).not.toMatch(/claude|codex/i)
-    await click('broadcast-chooser-choose')
     expect(listed()).toEqual(['s-1', 's-2', 's-3'])
     // Each line: the tab, its host badge, then its agent, last.
     const ssh = rows().find((r) => r.dataset.sessionId === 's-2')!
@@ -403,6 +402,17 @@ describe('Announce reaches every open agent session, whichever harness', () => {
     expect(ptyWrite).not.toHaveBeenCalled()
     expect(note()).toBe('Sent to 3 sessions')
     expect(ANNOUNCE_DRAFT).toBe('')
+  })
+
+  it('Send in the box goes to every one of them at once, with no chooser', async () => {
+    ANNOUNCE_DRAFT = 'Stand-up in five minutes.'
+    render()
+    await click('command-announce')
+    await click('announce-send')
+    await act(async () => { await settle(); await settle() })
+    expect(chooser()).toBeNull()
+    expect(sentTo().map((c) => c.sessionId)).toEqual(['s-1', 's-2', 's-3'])
+    expect(note()).toBe('Sent to 3 sessions')
   })
 })
 

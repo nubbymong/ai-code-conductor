@@ -1,8 +1,10 @@
 import React from 'react'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
+import { useSessionStore } from '../../stores/sessionStore'
 import { isContextMenuGesture } from '../../lib/pointer'
-import { ON_BRAND } from '../ui/Dialog'
-import { ANNOUNCE_MAX_CODE_POINTS, announcementText, capAnnouncement } from '../../lib/commandBroadcast'
+import { DialogButton, ON_BRAND } from '../ui/Dialog'
+import { ANNOUNCE_MAX_CODE_POINTS, announcementText, broadcastCounts, capAnnouncement, type BroadcastSide } from '../../lib/commandBroadcast'
+import { BroadcastSideSwitch } from './BroadcastChooser'
 
 /** 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32, finding
  *  13; the owner's no-sentence rule): the box's words. Under
@@ -14,6 +16,8 @@ export const ANNOUNCE_WORDS = Object.freeze({
   send: 'Send',
   type: 'Type',
   newLine: 'New line',
+  /** The quiet third button (2.1.3-beta.42, #819): the chooser's list, for the side chosen. */
+  choose: 'Choose sessions',
   /** The field took a paste cut at the cap. */
   cut: (max: string) => `Cut to ${max} characters`,
   /** The field is at the cap. */
@@ -46,6 +50,15 @@ function KeyCap({ cap, does }: { cap: string; does: string }) {
  * and Send ("Type" under "Type it only"). Enter sends; Shift+Enter is a new
  * line; Send is off while the text is empty or only white space.
  *
+ * 2.1.3-beta.42 (lane ASKS41, #819): the box says where the announcement goes.
+ * Above Cancel and Send stands the switch, All, Local, Remote, each with the
+ * number of sessions it covers now (read live from the session list; a side
+ * with none is off, and one asked for that has none stays lit with Send off:
+ * it is never widened to All). Send (Type) sends to that side at once, so the
+ * chooser no longer follows it; Choose sessions, a quiet third button, opens
+ * the chooser's list for the side chosen. With no open agent session at all
+ * every side is off and Send says so on the tab, as before.
+ *
  * The draft is the app's one draft (commandBarStore's announceDraft), so
  * closing the box unsent, or switching tabs, keeps it. The field takes at
  * most ANNOUNCE_MAX_CODE_POINTS code points: a paste past it is cut there,
@@ -57,16 +70,22 @@ function KeyCap({ cap, does }: { cap: string; does: string }) {
  * a page tab the bar stays mounted unseen: the box then hears no Escape
  * (TabOnScreen).
  */
-export function AnnounceBox({ rect, draft, typeOnly, onDraft, onSend, onClose }: {
+export function AnnounceBox({ rect, draft, typeOnly, side, onSide, onDraft, onSend, onChoose, onClose }: {
   /** The Announce button's rect: the box opens above it. */
   rect: DOMRect
   draft: string
   /** Prompt buttons are set to "Type it only". */
   typeOnly: boolean
+  /** The side the switch is on, and its change (the app's, commandBarStore's). */
+  side: BroadcastSide
+  onSide: (side: BroadcastSide) => void
   onDraft: (text: string) => void
   /** Send was pressed (or Enter) with this text: the draft less its trailing
-   *  white space, never empty. */
+   *  white space, never empty. It goes to the side the switch is on, at once. */
   onSend: (text: string) => void
+  /** Choose sessions was pressed with this text: the chooser's list opens for
+   *  the side the switch is on. */
+  onChoose: (text: string) => void
   /** Cancel, Escape or a press outside: the draft stays. */
   onClose: () => void
 }) {
@@ -76,6 +95,11 @@ export function AnnounceBox({ rect, draft, typeOnly, onDraft, onSend, onClose }:
   const [pos, setPos] = React.useState<{ left: number; top?: number; bottom?: number }>({ left: 0 })
   const [cut, setCut] = React.useState(false)
   const text = announcementText(draft)
+  const sessions = useSessionStore((s) => s.sessions)
+  const counts = React.useMemo(() => broadcastCounts(sessions ?? []), [sessions])
+  // The side chosen has no session while another has: Send is off (never
+  // widened). With none anywhere it stays on, so the press says so on the tab.
+  const sideEmpty = counts.all > 0 && counts[side] === 0
   const atCap = [...draft].length >= ANNOUNCE_MAX_CODE_POINTS
   const max = ANNOUNCE_MAX_CODE_POINTS.toLocaleString('en-US')
 
@@ -109,7 +133,8 @@ export function AnnounceBox({ rect, draft, typeOnly, onDraft, onSend, onClose }:
     return () => window.removeEventListener('keydown', onKey, true)
   }, [onClose, onScreen])
 
-  const send = () => { if (text !== null) onSend(text) }
+  const send = () => { if (text !== null && !sideEmpty) onSend(text) }
+  const choose = () => { if (text !== null && counts[side] > 0) onChoose(text) }
 
   return (
     <div className="fixed inset-0 z-50" onMouseDown={(e) => { if (!isContextMenuGesture(e)) onClose() }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onClose() }} data-testid="announce-backdrop">
@@ -153,12 +178,14 @@ export function AnnounceBox({ rect, draft, typeOnly, onDraft, onSend, onClose }:
             {cut ? ANNOUNCE_WORDS.cut(max) : ANNOUNCE_WORDS.atCap(max)}
           </div>
         )}
+        <BroadcastSideSwitch className="mt-2" counts={counts} value={side} onPick={onSide} testId="announce-side" />
         <div className="mt-2 flex justify-end gap-1.5">
+          <DialogButton variant="ghost" className="mr-auto" onClick={choose} disabled={text === null || counts[side] === 0} testId="announce-choose">{ANNOUNCE_WORDS.choose}</DialogButton>
           <button type="button" onClick={onClose} className="h-7 px-3 rounded-md text-xs" style={{ background: 'var(--surface-raised)', color: 'var(--text-secondary)' }} data-testid="announce-cancel">Cancel</button>
           <button
             type="button"
             onClick={send}
-            disabled={text === null}
+            disabled={text === null || sideEmpty}
             className="h-7 px-3 rounded-md text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed"
             style={{ background: 'var(--brand)', color: ON_BRAND }}
             data-testid="announce-send"

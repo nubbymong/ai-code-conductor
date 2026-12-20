@@ -17,6 +17,22 @@ describe('useCommandBarStore', () => {
     vi.mocked(saveConfigDebounced).mockClear()
   })
 
+  it('2.1.3-beta.42 (#819): Announce\'s side starts on All, changes in memory, and never reaches the disk', () => {
+    expect(useCommandBarStore.getState().announceSide).toBe('all')
+    vi.mocked(saveConfigNow).mockClear()
+    useCommandBarStore.getState().setAnnounceSide('remote')
+    expect(useCommandBarStore.getState().announceSide).toBe('remote')
+    useCommandBarStore.getState().setAnnounceSide('local')
+    expect(useCommandBarStore.getState().announceSide).toBe('local')
+    expect(saveConfigDebounced).not.toHaveBeenCalled()
+    expect(saveConfigNow).not.toHaveBeenCalled()
+    // Not a part of what is hydrated or written: a load leaves it where it was.
+    useCommandBarStore.getState().hydrate({ collapsedSectionIds: [], announceSide: 'remote' } as never)
+    expect(useCommandBarStore.getState().announceSide).toBe('local')
+    expect('announceSide' in useCommandBarStore.getState().state).toBe(false)
+    useCommandBarStore.getState().setAnnounceSide('all')
+  })
+
   it('hydrate seeds collapsedSectionIds from disk and sets isLoaded', () => {
     useCommandBarStore.getState().hydrate({ collapsedSectionIds: ['a', 'b'] })
     expect(useCommandBarStore.getState().state.collapsedSectionIds).toEqual(['a', 'b'])

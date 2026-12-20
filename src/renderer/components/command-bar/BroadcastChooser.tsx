@@ -31,6 +31,33 @@ const SIDE_HOVER: Readonly<Record<BroadcastSide, string>> = {
   remote: CHOOSER_WORDS.remoteHover,
 }
 
+/**
+ * The switch of a broadcast, All, Local, Remote, each with the number of
+ * sessions it covers now; a side with none is off (2.1.3-beta.42, #819). The
+ * chooser's and Announce's box's, the one part: its ring is the inset
+ * full-strength one (styles.css .bc-side). The lit side stays lit when it
+ * has none, so a side asked for is never widened to All.
+ */
+export function BroadcastSideSwitch({ counts, value, onPick, testId, className = '' }: { counts: Readonly<Record<BroadcastSide, number>>; value: BroadcastSide; onPick: (side: BroadcastSide) => void; testId: string; className?: string }) {
+  return (
+    <KindSwitch
+      className={`bc-side ${className}`.trim()}
+      label={CHOOSER_WORDS.switchName}
+      value={value}
+      onPick={(key) => onPick(key as BroadcastSide)}
+      testId={testId}
+      items={BROADCAST_SIDES.map((s) => ({
+        key: s,
+        word: `${BROADCAST_SIDE_WORDS[s]} ${counts[s]}`,
+        glyph: null,
+        disabled: counts[s] === 0,
+        title: SIDE_HOVER[s],
+        testId: `${testId}-${s}`,
+      }))}
+    />
+  )
+}
+
 /** What a chooser answers: the sessions to send to, and the side they were
  *  chosen on (read again, with the ids, at the press: liveBroadcastPick). */
 export interface BroadcastAnswer {
@@ -188,21 +215,8 @@ export default function BroadcastChooser({ label, title, listed, pressedId, side
   const body = nothingOpen
     ? <>{CHOOSER_WORDS.none}</>
     : (
-      <div className="bc-side flex flex-col gap-2">
-        <KindSwitch
-          label={CHOOSER_WORDS.switchName}
-          value={side}
-          onPick={(key) => setSide(key as BroadcastSide)}
-          testId="broadcast-side"
-          items={BROADCAST_SIDES.map((s) => ({
-            key: s,
-            word: `${BROADCAST_SIDE_WORDS[s]} ${counts[s]}`,
-            glyph: null,
-            disabled: counts[s] === 0,
-            title: SIDE_HOVER[s],
-            testId: `broadcast-side-${s}`,
-          }))}
-        />
+      <div className="flex flex-col gap-2">
+        <BroadcastSideSwitch counts={counts} value={side} onPick={setSide} testId="broadcast-side" />
         {none ? <span data-testid="broadcast-chooser-none">{CHOOSER_WORDS.noneOn[side]}</span> : list}
       </div>
     )

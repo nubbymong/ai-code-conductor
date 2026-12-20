@@ -135,7 +135,7 @@ export interface KindItem {
  *  is on. `compact` (2.1.3-beta.42, the button dialog's Broadcast row): the
  *  switch of a row, 22 px high and a fixed width, beside the row's name; its
  *  focus ring is the full-strength inset one (styles.css .cb-kind--row). */
-export function KindSwitch({ label, items, value, onPick, testId, uxId, compact }: { label: string; items: readonly KindItem[]; value: string; onPick: (key: string) => void; testId?: string; uxId?: string; compact?: boolean }) {
+export function KindSwitch({ label, items, value, onPick, testId, uxId, compact, className }: { label: string; items: readonly KindItem[]; value: string; onPick: (key: string) => void; testId?: string; uxId?: string; compact?: boolean; className?: string }) {
   const stop = (items.find((i) => i.key === value && !i.disabled) ?? items.find((i) => !i.disabled))?.key
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
@@ -148,7 +148,7 @@ export function KindSwitch({ label, items, value, onPick, testId, uxId, compact 
     e.currentTarget.querySelector<HTMLElement>(`[data-kind="${next.key}"]`)?.focus()
   }
   return (
-    <div className={compact ? 'cb-kind cb-kind--row' : 'cb-kind'} role="radiogroup" aria-label={label} data-kind={value} data-at={Math.max(0, items.findIndex((i) => i.key === value))} onKeyDown={onKey} data-testid={testId} data-ux-id={uxId}>
+    <div className={`${compact ? 'cb-kind cb-kind--row' : 'cb-kind'}${className ? ` ${className}` : ''}`} role="radiogroup" aria-label={label} data-kind={value} data-at={Math.max(0, items.findIndex((i) => i.key === value))} onKeyDown={onKey} data-testid={testId} data-ux-id={uxId}>
       {items.map((i) => (
         <button
           key={i.key}

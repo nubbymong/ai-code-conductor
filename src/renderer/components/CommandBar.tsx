@@ -52,7 +52,7 @@ import { writeSessionInput, dropTmuxCopyModeBelief } from './terminal/tmuxWheelS
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
-import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, savedBroadcastSide, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, type BroadcastSide, type BroadcastTally } from '../lib/commandBroadcast'
+import { BROADCAST_SIDES, broadcastTargets, broadcastTargetsOn, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, savedBroadcastSide, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, type BroadcastSide, type BroadcastTally } from '../lib/commandBroadcast'
 import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentTo, sentWithout } from '../lib/tab-toast-words'
 import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
@@ -242,7 +242,7 @@ type ConfirmState =
   | { kind: 'broadcast'; commandId: string; listed: string[]; press: number; side: BroadcastSide }
   /** Announce's chooser, "Send announcement to". The text
    *  is the app's one draft (commandBarStore), read again at the answer. */
-  | { kind: 'announce'; listed: string[]; press: number }
+  | { kind: 'announce'; listed: string[]; press: number; side: BroadcastSide }
 
 export default function CommandBar({ sessionId, configId, sessionType = 'local', partnerEnabled, isPartnerActive, onTogglePartner, partnerSessionId, partnerInView, openPartners, onShowPartner, parentSessionId, mainPaneIsShell = false, configCount }: Props) {
   const webviewKey = parentSessionId ?? sessionId
@@ -295,6 +295,11 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // empty draft.
   const announceDraft = useCommandBarStore((s) => s.announceDraft) ?? ''
   const setAnnounceDraft = useCommandBarStore((s) => s.setAnnounceDraft)
+  // 2.1.3-beta.42 (#819): the side Announce's switch is on. A store mocked
+  // without it reads as All; anything but a side we know reads as All too.
+  const announceSideStored = useCommandBarStore((s) => s.announceSide)
+  const announceSide: BroadcastSide = BROADCAST_SIDES.includes(announceSideStored as BroadcastSide) ? announceSideStored : 'all'
+  const setAnnounceSide = useCommandBarStore((s) => s.setAnnounceSide)
   const [announceAt, setAnnounceAt] = useState<DOMRect | null>(null)
   // "Type it only" (Settings > Custom Commands > Prompt buttons): main reads
   // it at each send, so Announce types without sending too, and says so.
@@ -922,10 +927,25 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    * 2.1.3-beta.31, changes 3 and 4: Announce's Send. The
    * gate is "is there an open agent session" (broadcastTargets), not "is this
    * tab an agent", so a terminal-only tab can announce too. With none, the tab
-   * says so, nothing asks and the draft stays; else the chooser asks, All or
-   * the sessions picked, titled "Send announcement to".
+   * says so, nothing asks and the draft stays.
+   *
+   * 2.1.3-beta.42 (#819): the box says where it goes (its switch: All, Local
+   * or Remote), so Send sends at once to the sessions of that side, read at
+   * the press (broadcastTargetsOn); the chooser no longer follows it. A side
+   * with none open sends nothing and never widens to All: the tab says so and
+   * the draft stays. Choose sessions (askAnnounce) opens the chooser's list
+   * for that side, titled "Send announcement to".
    */
   const announcePresses = useRef(0)
+  const sendAnnounce = (text: string) => {
+    setAnnounceAt(null)
+    const targets = broadcastTargetsOn(useSessionStore.getState().sessions, announceSide)
+    if (targets.length === 0) {
+      sayBroadcast(tallyBroadcast([]), '', true)
+      return
+    }
+    deliverAnnouncement(text, targets)
+  }
   const askAnnounce = () => {
     const listed = broadcastTargets(useSessionStore.getState().sessions)
     setAnnounceAt(null)
@@ -934,7 +954,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       return
     }
     announcePresses.current += 1
-    setConfirm({ kind: 'announce', listed, press: announcePresses.current })
+    setConfirm({ kind: 'announce', listed, press: announcePresses.current, side: announceSide })
   }
   /** The chooser's answer. Cancel (or Escape) goes back to the compose box,
    *  the text kept. A pick sends the draft to each session it still reaches,
@@ -957,6 +977,13 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       sayBroadcast(tallyBroadcast([]), '', true)
       return
     }
+    deliverAnnouncement(text, targets)
+  }
+  /** One announcement to these sessions (already read at the press), by the
+   *  one path Send and the chooser share: the draft goes, the usage is counted,
+   *  each session takes it through its own prompt path, the tab says how many,
+   *  and the keyboard goes back to the pane this tab shows. */
+  const deliverAnnouncement = (text: string, targets: string[]) => {
     setAnnounceDraft?.('')
     // The broadcast feature's own id: an announcement is a send to many
     // sessions (a dedicated id needs its tips-store entry first).
@@ -1232,7 +1259,14 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             <AnnounceButton
               open={announceAt !== null}
               typeOnly={typeOnly}
-              onPress={(rect) => { announceAnchor.current = rect; setAnnounceAt((at) => (at ? null : rect)) }}
+              onPress={(rect) => {
+                announceAnchor.current = rect
+                // 2.1.3-beta.42 (#819): a box that opens with nothing written
+                // starts on All; one that opens on a draft kept stays where it
+                // was left.
+                if (announceAt === null && announcementText(announceDraft) === null) setAnnounceSide?.('all')
+                setAnnounceAt((at) => (at ? null : rect))
+              }}
               onKeyDown={announceKeyDown}
               compact={compact}
             />
@@ -1725,8 +1759,11 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           rect={announceAt}
           draft={announceDraft}
           typeOnly={typeOnly}
+          side={announceSide}
+          onSide={(side) => setAnnounceSide?.(side)}
           onDraft={(text) => setAnnounceDraft?.(text)}
-          onSend={askAnnounce}
+          onSend={sendAnnounce}
+          onChoose={askAnnounce}
           onClose={() => setAnnounceAt(null)}
         />
       )}
@@ -1819,6 +1856,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           title="Send announcement to"
           listed={confirm.listed}
           pressedId={sessionId}
+          side={confirm.side}
+          startChoosing
           onAnswer={answerAnnounce}
         />
       )}
