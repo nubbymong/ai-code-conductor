@@ -49,6 +49,14 @@ export interface SyncOrchestratorDeps {
    * on transient git failure).
    */
   getBranch?: (sessionId: string) => Promise<string | null>
+  /**
+   * Optional: whether the session runs on another machine NOW. A session is
+   * registered while it runs here, and its tab may be started on a machine
+   * afterwards. Asked at the start of each sync: when it does, the session is
+   * dropped there and then, and nothing is read, fetched or emitted for it again.
+   * An answer that raises is read as "still here".
+   */
+  isElsewhere?: (sessionId: string) => boolean | Promise<boolean>
 }
 
 export interface RegisterSessionInput {
@@ -222,6 +230,22 @@ export class SyncOrchestrator {
   private async doSync(sessionId: string): Promise<void> {
     const s = this.sessions.get(sessionId)
     if (!s) return
+
+    // A session whose tab has been started on another machine since it was
+    // registered keeps no tick: its branch is read where it runs, or not at all.
+    if (this.deps.isElsewhere) {
+      let away = false
+      try {
+        away = await this.deps.isElsewhere(sessionId)
+      } catch {
+        /* the host's record cannot be read: the session is read as before */
+      }
+      if (this.sessions.get(sessionId) !== s) return
+      if (away) {
+        this.unregisterSession(sessionId)
+        return
+      }
+    }
 
     this.deps.emitSyncState({ slug: s.slug, state: 'syncing', at: Date.now() })
 

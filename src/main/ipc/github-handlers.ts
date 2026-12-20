@@ -161,11 +161,21 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
   // not at all.
   // A door that has loaded the saved sessions already asks with its own list
   // (elsewhereIn); the others ask here, which reads the saved file only when the
-  // helper's record does not already say the tab runs on a machine.
-  const elsewhereIn = (sessions: ReadonlyArray<SavedSession>, sessionId: string): boolean =>
-    runsElsewhere(sessionId, sessions, deps.isRemoteTab)
-  const elsewhere = async (sessionId: string): Promise<boolean> =>
-    deps.isRemoteTab(sessionId) || elsewhereIn(await deps.loadSessions(), sessionId)
+  // helper's record does not already say the tab runs on a machine. Asking is the
+  // guard: a session that runs elsewhere is dropped from the orchestrator at once, so
+  // a session enabled here and then started on a machine keeps no tick.
+  const elsewhereIn = (sessions: ReadonlyArray<SavedSession>, sessionId: string): boolean => {
+    const away = runsElsewhere(sessionId, sessions, deps.isRemoteTab)
+    if (away) dropSession(sessionId)
+    return away
+  }
+  const elsewhere = async (sessionId: string): Promise<boolean> => {
+    if (deps.isRemoteTab(sessionId)) {
+      dropSession(sessionId)
+      return true
+    }
+    return elsewhereIn(await deps.loadSessions(), sessionId)
+  }
 
   // Every change to github-config.json goes through this store's lock: the
   // account edits, the settings patch (GITHUB_CONFIG_UPDATE) and the start-up
@@ -389,7 +399,17 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
     getConfig: getCachedConfig,
     emitData: (p) => { send(IPC.GITHUB_DATA_UPDATE, p) },
     emitSyncState: (p: SyncStateEvent) => { send(IPC.GITHUB_SYNC_STATE_UPDATE, p) },
+    // The tick asks the helper's own record (in memory) whether the tab has been started
+    // on a machine since the session was registered. A session saved as one on a machine
+    // is never registered (the doors and the start of the app), so that record is enough.
+    isElsewhere: (sessionId) => {
+      const away = deps.isRemoteTab(sessionId)
+      if (away) forgetSession(sessionId)
+      return away
+    },
     getBranch: async (sessionId) => {
+      // Never a git start in a folder here for a session that runs on another machine.
+      if (deps.isRemoteTab(sessionId)) return null
       const cwd = cwdBySession.get(sessionId)
       if (!cwd) return null
       try {
@@ -419,6 +439,18 @@ export function registerGitHubHandlers(deps: RegisterDeps): GitHubHandlersHandle
         }),
     },
   })
+
+  /** What the handlers keep for a session besides the orchestrator's own record. */
+  function forgetSession(sessionId: string): void {
+    profileIdBySession.delete(sessionId)
+    cwdBySession.delete(sessionId)
+  }
+  /** A session that runs on another machine keeps nothing here: no timer, no token
+   *  profile, no folder. The orchestrator drops its own record and clears its timer. */
+  function dropSession(sessionId: string): void {
+    forgetSession(sessionId)
+    orchestrator.unregisterSession(sessionId)
+  }
 
   // --- AI-credits (Copilot) usage meter -------------------------------------
   // Best-effort, default-off. The scheduler refreshes the billed-usage report
