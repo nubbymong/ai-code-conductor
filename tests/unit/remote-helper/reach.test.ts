@@ -821,6 +821,25 @@ describe('an attach that fails on the tab\'s own account says nothing of the mac
     expect(r.clock.armed).toBe(0)
   })
 
+  it('the three in a row are counted while the machine answers: an outage between two of them starts the count again', async () => {
+    const m = silent()
+    const r = rig({ m })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', script: [machineLost, own, own, own, own] })
+    const ta = track(r.reach.wait(a))
+    await settle()
+    for (let i = 0; i < 3; i++) {
+      // The machine is out for two hours; then it answers until the tab's attach has failed, and is out again.
+      await r.clock.advance(2 * HOUR)
+      const before = a.attempts.length
+      m.answer = () => listedWith([holder('rmA')])
+      for (let n = 0; n < 4000 && a.attempts.length === before && ta.state === 'pending'; n++) await r.clock.advance(1 * S)
+      m.answer = () => notReached('silent')
+    }
+    // Three failures of its own, but never three in a row while the machine answered: it waits.
+    expect(a.attempts.length).toBe(4)
+    expect(ta.state).toBe('pending')
+  })
+
   it('a tab that is not kept and cannot attach beside a kept tab whose session runs: the kept one attaches, the other ends at its own 95 s, and the machine is never stopped', async () => {
     const m = silent()
     const r = rig({ m })
