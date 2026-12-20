@@ -6,10 +6,11 @@
  * A Restart marks the session's account as already chosen
  * (markPredetermined), so its new view spawns without the dialog. For a tab
  * answered Not now that would start it silently on the account it was saved
- * with: the opposite of what the owner chose. So a plain Restart (and a
- * Recover) of such a tab takes the Not now mark off and leaves the account
- * for the dialog to ask; a Restart that names an account itself (a Switch
- * account) has chosen it, and does not ask. The real session store, gate
+ * with: the opposite of what the owner chose. So a plain Restart of such a
+ * tab takes the Not now mark off and leaves the account for the dialog to
+ * ask; a Restart that names an account itself (a Switch account) has chosen
+ * it, and does not ask; a Recover takes the mark off and carries on with the
+ * account the tab has, as a Recover always does, with no question. The real session store, gate
  * store and Restart; the terminal's own views are not drawn.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
