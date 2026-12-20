@@ -25,7 +25,7 @@ const kill = vi.fn()
 
 const { restartSessionNow, useRestartSession } = await import('../../../src/renderer/hooks/useRestartSession')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
-const { useAccountGateStore } = await import('../../../src/renderer/stores/accountGateStore')
+const { useAccountGateStore, GATE_NOT_NOW } = await import('../../../src/renderer/stores/accountGateStore')
 const { clearSpawned } = await import('../../../src/renderer/ptyTracker')
 
 const tab = (over: Record<string, unknown> = {}) => ({
@@ -114,6 +114,36 @@ describe('a Restart of a tab answered Not now', () => {
     useAccountGateStore.setState({ notNowIds: ['s-1', 's-2'] })
     restartSessionNow(live())
     expect(gate().notNowIds).toEqual(['s-2'])
+  })
+
+  // Review finding (NIT), the other order of finding 7: a Restart while the
+  // dialog is still up (the tab was not answered yet) marks the account as
+  // chosen, and the view it mounts returns at isPending before it reads that
+  // mark. Answered Not now afterwards, nothing chose the account: the stale
+  // mark must go, or the next Restart starts the session on its saved account
+  // without asking. Red on 49a379ceb.
+  it('a Restart while the dialog is up, then Not now: the next Restart still asks, and the stale mark is gone', async () => {
+    useAccountGateStore.setState({ notNowIds: [], queue: [] })
+    const answer = gate().requestChoice('s-1', 'api-server', 'p2')
+    expect(gate().isPending('s-1')).toBe(true)
+    expect(restartSessionNow(live())).toBe(true)
+    expect(gate().predetermined).toEqual(['s-1'])
+    gate().notNow()
+    await expect(answer).resolves.toBe(GATE_NOT_NOW)
+    expect(gate().isNotNow('s-1')).toBe(true)
+    expect(gate().predetermined).toEqual([])
+    expect(restartSessionNow(live())).toBe(true)
+    expect(gate().predetermined).toEqual([])
+    expect(gate().isAskAgain('s-1')).toBe(true)
+    // What TerminalView reads at its decision: no account chosen.
+    expect(gate().consumePredetermined('s-1')).toBe(false)
+  })
+
+  it('Not now leaves another session\'s predetermined mark alone', () => {
+    useAccountGateStore.setState({ notNowIds: [], queue: [], predetermined: ['s-2'] })
+    void gate().requestChoice('s-1', 'api-server', 'p2')
+    gate().notNow()
+    expect(gate().predetermined).toEqual(['s-2'])
   })
 })
 
