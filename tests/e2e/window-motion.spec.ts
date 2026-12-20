@@ -537,7 +537,7 @@ test.describe('The window\'s motion (#555)', () => {
   })
 
   test('part 3: a wait moves with another window in front and stops only when the window is hidden', async () => {
-    test.setTimeout(240_000)
+    test.setTimeout(120_000)
     await placeWindow()
     await mountCover()
     const BOTH = ['wt-run', 'wt-step']
