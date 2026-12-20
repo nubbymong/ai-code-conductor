@@ -34,7 +34,7 @@ export const REMOTE_TAB_USAGE_MAX_AGE_MS = 60_000
 /** What a helper tab's strip shows of its account's usage: the bars and the
  *  extra usage block (switched off when the account has none), or why not. */
 export type RemoteTabUsage =
-  | { shown: true; buckets: UsageBucket[]; extra: RateLimitExtra }
+  | { shown: true; buckets: UsageBucket[]; extra: RateLimitExtra; extraAt?: number }
   | { shown: false; why: RemoteUsageNotShown }
 
 /** Extra usage the strip does not draw: the account has none switched on. */
@@ -84,7 +84,8 @@ export function usageViewOf(u: AccountUsage | null | undefined, staleShown = fal
   const c = u.creditsFetchedAt === undefined ? u.credits : undefined
   if (!c || c.enabled !== true || typeof c.used !== 'number' || !Number.isFinite(c.used)) return { shown: true, buckets, extra: EXTRA_USAGE_OFF }
   const limit = typeof c.limit === 'number' && Number.isFinite(c.limit) && c.limit > 0 ? c.limit : 0
-  return { shown: true, buckets, extra: { enabled: true, utilization: limit > 0 ? Math.round((c.used / limit) * 100) : 0, usedUsd: c.used, limitUsd: limit } }
+  // Extra usage follows the same rule as a window: the time of its own reading, the figure's.
+  return { shown: true, buckets, extra: { enabled: true, utilization: limit > 0 ? Math.round((c.used / limit) * 100) : 0, usedUsd: c.used, limitUsd: limit }, ...(at !== undefined ? { extraAt: at } : {}) }
 }
 
 /** The status line fields a helper tab's frame carries for its account's

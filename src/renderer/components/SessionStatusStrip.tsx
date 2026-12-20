@@ -6,7 +6,7 @@ import { RateLimitBarPending, RateLimitNotReported, WindowMeter } from './termin
 import { tryGetRendererProvider } from '../providers/core'
 import { useRenderAtNextReset } from '../hooks/useRenderAtNextReset'
 import { useRenderEvery } from '../hooks/useRenderEvery'
-import { limitAgeTick, ownWindow, timedWindow } from '../lib/limitWindows'
+import { extraAge, extraWindow, limitAgeTick, ownWindow, timedWindow } from '../lib/limitWindows'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { formatTokens, formatDuration } from '../utils/terminalFormatting'
 import { canSwitchAccountForSession } from '../utils/sessionLaunch'
@@ -65,6 +65,12 @@ interface SessionStatusStripProps {
  *  `.usedUsd.toFixed()` etc., so guard the numeric fields at the point of use
  *  too -- a partial object (a hostile SSH host's `{enabled:true}`) must never
  *  reach `.toFixed` and blank the window via the ErrorBoundary (ADR-009 R1). */
+/** The age of the extra usage beside its amount ("3h old"), by the rule a window's is told by. */
+function extraAgeText(session: Session, now: number): React.ReactNode {
+  const age = extraAge(session, now)
+  return age ? <> <span data-testid="extra-usage-age">{age}</span></> : null
+}
+
 function validExtraUsage(e: Session['rateLimitExtra']): e is NonNullable<Session['rateLimitExtra']> {
   return !!e && e.enabled === true
     && typeof e.utilization === 'number' && typeof e.usedUsd === 'number' && typeof e.limitUsd === 'number'
@@ -322,11 +328,14 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // and starts no timer when it shows none.
   const limitsShown = useMemo(() => {
     if (!session || !sl.showRateLimits) return []
-    if (session.usageBuckets && session.usageBuckets.length > 0) return session.usageBuckets.filter((b) => !hiddenBuckets.includes(b.label)).map((b) => timedWindow(b, session))
+    // The extra usage's age moves too.
+    const extra = extraWindow(session)
+    const rest = extra ? [extra] : []
+    if (session.usageBuckets && session.usageBuckets.length > 0) return [...session.usageBuckets.filter((b) => !hiddenBuckets.includes(b.label)).map((b) => timedWindow(b, session)), ...rest]
     return [
       hiddenBuckets.includes('5h') ? null : ownWindow(session, 'current'),
       hiddenBuckets.includes('Weekly') ? null : ownWindow(session, 'weekly'),
-    ].filter((w): w is NonNullable<typeof w> => w !== null)
+    ].filter((w): w is NonNullable<typeof w> => w !== null).concat(rest)
   }, [session, sl.showRateLimits, hiddenBuckets])
   const drawnAt = Date.now()
   useRenderEvery(limitAgeTick(limitsShown, drawnAt))
@@ -716,7 +725,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
                   <WindowMeter key={b.key} label={b.label} bucket={timedWindow(b, session)} now={drawnAt} showReset={sl.showResetTime} />
                 ))}
                 {validExtraUsage(session.rateLimitExtra) && (
-                  <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}</span>
+                  <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}{extraAgeText(session, drawnAt)}</span>
                 )}
                 {creditsSpan}
               </span>
@@ -768,7 +777,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
                 <WindowMeter label="Weekly" bucket={ownWindow(session, 'weekly')} now={drawnAt} showReset={sl.showResetTime} />
               )}
               {session.rateLimitExtra?.enabled && (
-                <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}</span>
+                <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}{extraAgeText(session, drawnAt)}</span>
               )}
               {creditsSpan}
             </span>

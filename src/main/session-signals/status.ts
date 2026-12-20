@@ -11,9 +11,9 @@ import { tryGetProvider } from '../providers'
 import { sentinelObserve } from '../sentinel/index'
 import { isBackgroundContext } from '../background-context'
 import { logWarn } from '../debug-logger'
-import { helperFrameBuckets } from '../usage/remote-tab-usage'
-import { windowsDrawn } from '../usage/reset-agreement'
-import type { StatuslineData } from '../../shared/types'
+import { EXTRA_USAGE_OFF, helperFrameBuckets } from '../usage/remote-tab-usage'
+import { windowsAgainstHeld, windowsDrawn } from '../usage/reset-agreement'
+import type { RateLimitExtra, StatuslineData } from '../../shared/types'
 import type { UsageBucket } from '../../shared/usage-types'
 
 /**
@@ -42,8 +42,9 @@ export function statuslineUsageOf(data: StatuslineData): UsageBucket[] {
 }
 
 /** What the status line script last read for one local session: the windows it
- *  read and the time the status that carried them came (PARI42 D24). */
-interface LocalRead { at: number; buckets: UsageBucket[] }
+ *  read, its extra usage with them, and the time the status that carried them
+ *  came (PARI42 D24). */
+interface LocalRead { at: number; buckets: UsageBucket[]; extra?: RateLimitExtra }
 
 /** How many sessions' last reads are kept: a read is a few windows, and a
  *  session that ends leaves its entry to be pushed out by newer ones. */
@@ -65,7 +66,7 @@ function withKeptRead(data: StatuslineData, now: number): StatuslineData {
   if (Array.isArray(data.usageBuckets)) {
     localReads.delete(id)
     if (data.usageBuckets.length > 0) {
-      localReads.set(id, { at: now, buckets: data.usageBuckets as UsageBucket[] })
+      localReads.set(id, { at: now, buckets: data.usageBuckets as UsageBucket[], ...(data.rateLimitExtra ? { extra: data.rateLimitExtra } : {}) })
       if (localReads.size > LOCAL_READS_MAX) localReads.delete(localReads.keys().next().value as string)
     }
     return data
@@ -73,7 +74,9 @@ function withKeptRead(data: StatuslineData, now: number): StatuslineData {
   const kept = localReads.get(id)
   if (!kept || helperFrameBuckets(data).length === 0) return data
   const timed = kept.buckets.map((b) => (typeof b.readingAt === 'number' || b.timeUnknown === true ? b : { ...b, readingAt: kept.at }))
-  return { ...data, usageBuckets: timed as StatuslineData['usageBuckets'] }
+  // Its extra usage comes back with it and the time of that read, unless this status has its own.
+  const extra = data.rateLimitExtra === undefined && kept.extra ? { rateLimitExtra: kept.extra, rateLimitExtraAt: kept.at } : {}
+  return { ...data, usageBuckets: timed as StatuslineData['usageBuckets'], ...extra }
 }
 
 /**
@@ -85,6 +88,8 @@ function withKeptRead(data: StatuslineData, now: number): StatuslineData {
  * (the higher percent of one window; a read the live windows contradict is
  * another account's, so the live two stand alone); a live figure with no reset
  * of its own takes the read window's, as the filing does (statuslineUsageOf).
+ * A read the live windows contradict has its extra usage switched off with the
+ * rest of it.
  * Windows with no key in common are left as they came: a provider whose limits
  * have other keys than these two is untouched, by key and not by name. Once one
  * key is shared, a live figure the read has no window for is drawn as well. The list
@@ -111,11 +116,15 @@ export function withLocalWindowsDrawn(data: StatuslineData, now: number): Status
     const { readingAt: _at, timeUnknown: _unknown, ...rest } = was
     return { ...rest, percent: o.percent, resetsAt }
   })
+  const another = windowsAgainstHeld(live, read, now) === 'contradicts'
   const kept = windowsDrawn(live, [read], now)
   const at = (b: UsageBucket) => read.findIndex((r) => r && r.key === b.key)
   const out = [...kept].sort((a, b) => at(a) - at(b))
-  const same = out.length === read.length && out.every((b, i) => b === read[i])
-  return same ? data : { ...data, usageBuckets: out as StatuslineData['usageBuckets'] }
+  const same = !another && out.length === read.length && out.every((b, i) => b === read[i])
+  if (same) return data
+  // Another account's read: its extra usage is not this session's.
+  const extra = another ? { rateLimitExtra: { ...EXTRA_USAGE_OFF }, rateLimitExtraAt: undefined } : {}
+  return { ...data, usageBuckets: out as StatuslineData['usageBuckets'], ...extra }
 }
 
 /** The two steps before the sinks, whose throw is logged once per run, not

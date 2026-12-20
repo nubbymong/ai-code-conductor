@@ -44,7 +44,7 @@ export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<str
   const win = getStatusWindow()
   if (!win) return
   const {
-    transcriptPath: _path, usageBuckets: _buckets, rateLimitExtra: _extra, accountEmail: _account,
+    transcriptPath: _path, usageBuckets: _buckets, rateLimitExtra: _extra, rateLimitExtraAt: _extraAt, accountEmail: _account,
     remoteAccountNotShown: _accountWhy, remoteUsageNotShown: _usageWhy, ...shown
   } = line
   const data = sanitiseStatusPayload({ ...shown, sessionId: appPtyId })
@@ -302,6 +302,7 @@ function helperAccountFields(appPtyId: string): Partial<StatuslineData> {
       // the last extra usage it was given, so leaving it out would leave an
       // earlier reading's block showing.
       out.rateLimitExtra = extra ?? { ...EXTRA_USAGE_OFF }
+      if (extra?.enabled === true && view.extraAt !== undefined) out.rateLimitExtraAt = view.extraAt
     } else if (view) {
       why = view.why
     }

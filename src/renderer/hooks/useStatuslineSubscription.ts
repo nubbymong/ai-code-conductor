@@ -52,7 +52,11 @@ export function useStatuslineSubscription(sessionId: string) {
       if (data.rateLimitCurrentResets) updates.rateLimitCurrentResets = data.rateLimitCurrentResets
       if (data.rateLimitWeekly != null) updates.rateLimitWeekly = data.rateLimitWeekly
       if (data.rateLimitWeeklyResets) updates.rateLimitWeeklyResets = data.rateLimitWeeklyResets
-      if (data.rateLimitExtra) updates.rateLimitExtra = data.rateLimitExtra
+      // Its time too (PARI42 PR 2): the time main says it was read, else the time this status came.
+      if (data.rateLimitExtra) {
+        updates.rateLimitExtra = data.rateLimitExtra
+        updates.rateLimitExtraAt = typeof data.rateLimitExtraAt === 'number' && Number.isFinite(data.rateLimitExtraAt) ? data.rateLimitExtraAt : Date.now()
+      }
       // Dynamic usage buckets (limits[] discovery). Copy even when empty so a
       // bucket that disappeared upstream clears from the strip.
       if (data.usageBuckets) updates.usageBuckets = data.usageBuckets

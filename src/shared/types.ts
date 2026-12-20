@@ -514,6 +514,12 @@ export interface StatuslineData {
    *  helper-status.ts). Main's own: dropped from every payload a host or a
    *  file sends (status-post.ts). */
   windowsTimeUnknown?: boolean
+  /** When the extra usage in `rateLimitExtra` was read (epoch ms, this
+   *  computer's clock), where it is not as current as the status that carries
+   *  it: the time of the reading a tab through the session helper takes it
+   *  from, or of the status a local tab's last read came with. Main's own:
+   *  dropped from every payload a host or a file sends (status-post.ts). */
+  rateLimitExtraAt?: number
   /** When the allowance in `usageBuckets` was reported, epoch ms: the time of
    *  the event that carried it (Codex: the rollout's token_count), so a figure
    *  from an idle session can be told apart from a fresh one. */

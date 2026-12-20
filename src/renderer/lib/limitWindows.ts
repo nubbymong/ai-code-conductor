@@ -34,6 +34,21 @@ export function ownWindow(s: (SessionWindowTime & { rateLimitCurrent?: number; r
   return timedWindow({ percent, resetsAt }, s)
 }
 
+/** The extra usage of a session as a window of its own time (the figure is not
+ *  one: windowShown reads its time alone), so its age is told by the rule a
+ *  window's is and its age keeps the redraw going; null with no extra usage on
+ *  or no time of its reading (PARI42 PR 2). */
+export function extraWindow(s: { rateLimitExtra?: { enabled?: boolean }; rateLimitExtraAt?: number } | null | undefined): MeterWindow | null {
+  if (!s || s.rateLimitExtra?.enabled !== true || typeof s.rateLimitExtraAt !== 'number') return null
+  return { percent: 0, resetsAt: '', readingAt: s.rateLimitExtraAt }
+}
+
+/** How old a session's extra usage is, as the strip says it ("3h old"); undefined when it is read lately or its time is not known. */
+export function extraAge(s: Parameters<typeof extraWindow>[0], now: number): string | undefined {
+  const shown = windowShown(extraWindow(s), now)
+  return shown.kind === 'aged' ? shown.age : undefined
+}
+
 /** The tick a strip or footer needs for the windows it shows at `now`: once a
  *  minute while any of them has a time that moves (a figure with its age, or
  *  one still read recently), else none: a window past its reset, one whose

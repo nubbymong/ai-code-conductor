@@ -134,6 +134,10 @@ export interface Session {
     usedUsd: number
     limitUsd: number
   }
+  /** When the extra usage above was read (epoch ms, this computer's clock):
+   *  the strip says how old it is by the rule a window is told by
+   *  (usage-labels.ts windowShown). Set with it; a Restart clears it. */
+  rateLimitExtraAt?: number
   /** Dynamic usage buckets from the statusline bridge (limits[] discovery). */
   usageBuckets?: import('../../shared/usage-types').UsageBucket[]
   /** When the last status that carried this session's own windows came
@@ -643,6 +647,7 @@ export const NEW_RUN_CLEARED = {
   rateLimitWeekly: undefined,
   rateLimitWeeklyResets: undefined,
   rateLimitExtra: undefined,
+  rateLimitExtraAt: undefined,
   // Per-model usage buckets (statusline limits[], incl. the weekly Fable
   // bucket) are live indicators too -- omitting them left the previous
   // account's hit limit painted on the card after a mid-session switch
