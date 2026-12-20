@@ -108,7 +108,7 @@ describe('ssh on a start\'s options', () => {
 
 describe('a call of a name that asks', () => {
   it('each of the names, called or the callee of a call', () => {
-    for (const name of ['isRemoteHelperTab', 'runsThroughRemoteHelper', 'useHelperTabHost', 'restartTabKind', 'isFarKind', 'runsElsewhere', 'cliSignInOf']) {
+    for (const name of ['isRemoteHelperTab', 'runsThroughRemoteHelper', 'useHelperTabHost', 'restartTabKind', 'isFarKind', 'runsElsewhere', 'cliSignInOf', 'useRunsOnAMachine']) {
       expect(asks(`function f(id) { return ${name}(id) }`), name).toEqual([`${name}(id)`])
       expect(asks(`function f(id, m) { return m.${name}(id) }`), name).toEqual([`m.${name}(id)`])
     }
