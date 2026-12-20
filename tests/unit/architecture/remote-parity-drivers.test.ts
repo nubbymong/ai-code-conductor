@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT, parseSource } from './renderer-scan'
-import { START_DRIVERS, secondRemoteStartNames, localAccountNames, variablesSetBy } from '../../wp1/remote-parity-drivers'
+import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, variablesSetBy } from '../../wp1/remote-parity-drivers'
 
 const drivers = readFileSync(join(ROOT, 'tests/wp1/remote-parity-drivers.ts'), 'utf8')
 
@@ -77,5 +77,18 @@ describe('the variables that keep an account apart on a local start are read fro
     expect(START_DRIVERS.claude.local().env).toEqual(expect.arrayContaining(['USERPROFILE', 'ANTHROPIC_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR']))
     expect(START_DRIVERS.claude.remote().env).toContain('CLAUDE_CONFIG_DIR')
     expect(START_DRIVERS.claude.local().env).not.toContain('CLAUDE_CONFIG_DIR')
+  })
+})
+
+describe('the variables pty-manager finishes a start with are those of one start, not of every start', () => {
+  // pty-manager finishes the environment of the start that is its own branch (the finish sets CCC_CONFIG_DIR, GIT_CEILING_DIRECTORIES,
+  // CCC_GATED_DIRS and CCC_SESSION_WORKTREE). A start that leaves through its package's local launch (the second assistant's) does not
+  // pass through it: that launch sets what it sets itself, so the finish is not read for it.
+  it('the start that pty-manager finishes carries all four finishing variables on its local side', () => {
+    expect(START_DRIVERS.claude.local().env).toEqual(expect.arrayContaining(localLaunchFinishNames()))
+  })
+
+  it('a start that leaves through its package\'s own launch is not given a variable only the finish sets (CCC_GATED_DIRS, set for the gated start alone)', () => {
+    expect(secondLocalStartNames().env, 'the finish of pty-manager was counted for a start that does not pass through it').not.toContain('CCC_GATED_DIRS')
   })
 })
