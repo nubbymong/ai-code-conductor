@@ -167,24 +167,16 @@ describe('the list is well formed', () => {
   it('control: an entry that says same while a scan still finds its difference, or the contract still names its gap, is refused', () => {
     // The closing pull request of a difference moves its entry to same, and a scan name or a gap left on the entry would then be
     // read as listed (the scans compare against every entry whatever its state), so the list could part from the code silently.
-    const asSame = (id: string): Entry => {
-      const e = JSON.parse(JSON.stringify(byId.get(id))) as Entry
-      e.state = 'same'
-      delete e.issues
-      delete e.closes
-      delete e.natural
-      return e
-    }
-    const withScan = asSame('D14')
-    expect(withScan.scans, 'the control needs an entry that carries a scan name').toEqual(['A:claude:effortLevel'])
-    expect(sameProblems(withScan).join(' | '), 'a same entry that a scan still finds').toMatch(/D14.*scan/)
-    const withGap = asSame('D57')
-    expect(withGap.gaps?.length, 'the control needs an entry that carries a harness gap').toBeGreaterThan(0)
-    expect(sameProblems(withGap).join(' | '), 'a same entry whose gap is still open').toMatch(/D57.*gap/)
-    // And the entry as the list has it, with nothing left on it, is clean.
-    const clean = asSame('D14')
-    delete clean.scans
-    expect(sameProblems(clean)).toEqual([])
+    // The control is made up (an entry no pull request will close), so no later change to the live list can turn it red.
+    const madeUp = (over: Partial<Entry>): Entry => ({ id: 'D999', what: 'a made-up difference', state: 'same', why: 'a made-up reason that is long enough to count as one', ...over })
+    expect(sameProblems(madeUp({ scans: ['A:made:up'] })).join(' | '), 'a same entry that a scan still finds').toMatch(/D999.*scan.*A:made:up/)
+    expect(sameProblems(madeUp({ gaps: ['made|up|helperThere|gap'] })).join(' | '), 'a same entry whose gap is still open').toMatch(/D999.*gap.*made\|up/)
+    expect(sameProblems(madeUp({ issues: [1] })).join(' | '), 'a same entry that names an issue').toMatch(/D999.*issue/)
+    expect(sameProblems(madeUp({ closes: 'later' })).join(' | '), 'a same entry that names a closer').toMatch(/D999.*closer/)
+    expect(sameProblems(madeUp({ natural: true })).join(' | '), 'a same entry that is natural').toMatch(/D999.*natural/)
+    // The entry as the list has it once its difference is gone, with nothing left on it, is clean; and a difference is not judged.
+    expect(sameProblems(madeUp({}))).toEqual([])
+    expect(sameProblems(madeUp({ state: 'different', scans: ['A:made:up'], issues: [1], closes: 'later' }))).toEqual([])
   })
 
   it('a kind is the same only when everything under it is, and covers only what is on the list', () => {
