@@ -682,7 +682,11 @@ export function createReach(deps: ReachDeps): Reach {
    */
   function missed(e: Entry, how: ReachState, why: string, scheduled: boolean, countNotKept = true): void {
     enterOut(e, how)
-    if (countNotKept) countTry(e, why)
+    if (countNotKept) {
+      // The machine was not reached: a tab's failures of its own in a row are counted while the machine answers only, so they start again.
+      for (const wt of e.waiters.values()) wt.own = 0
+      countTry(e, why)
+    }
     // Every wait that was out ended with its own tries spent (tabs that are not kept): nothing waits, so nothing is tried.
     if (e.waiters.size === 0) { quiet(e); return }
     if (scheduled || e.nextAt === null || e.nextAt <= e.lastTryEnd) advance(e)
