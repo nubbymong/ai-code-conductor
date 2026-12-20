@@ -11,9 +11,9 @@ import { reportSpawnEnd } from '../utils/spawnEndNotice'
 import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
 import { forgetFreshConversation, markFreshConversation } from '../utils/freshConversation'
-import { partnerPtyIdOf, PARTNER_PLACES, type PartnerPlace } from '../../shared/multi-spawn-rule'
+import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 
-// Shared restart/recover logic for SessionHeader and the v2 bottom bar.
+// Shared restart logic for SessionHeader and the v2 bottom bar. 2.1.3-beta.42 (REACH41 PR 3): the Recover this file also had (a second way to start a tab, with no caller) is gone: a tab's own Restart is the one way a program is started again.
 // Behaviour is identical to the inline functions that previously lived in
 // SessionHeader -- extracted so both can share the EXACT same mechanism.
 
@@ -181,7 +181,7 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
 export function useRestartSession(
   session: Session | null | undefined,
   partnerInView: boolean | null = false,
-): { restart: (overrides?: Partial<Session>, options?: RestartOptions) => boolean; recover: () => void } {
+): { restart: (overrides?: Partial<Session>, options?: RestartOptions) => boolean } {
   const forceRemount = useCallback(
     (status: 'idle' | 'working', overrides?: Partial<Session>) => {
       if (!session) return
@@ -198,28 +198,5 @@ export function useRestartSession(
     return restartPartnerNow(session, overrides)
   }, [session, partnerInView])
 
-  const recover = useCallback(() => {
-    if (!session) return
-    if (refuseRestart(session.id)) return
-    // A Recover carries on as it always has.
-    forgetFreshConversation(session.id)
-    // Kill main and both partner PTYs (ignore errors -- process may already be
-    // dead), as a Restart's kills (P3.16a round 2, Q5).
-    window.electronAPI.pty.kill(session.id, 'restart')
-    clearSpawned(session.id)
-    for (const place of PARTNER_PLACES) {
-      const partnerPtyId = partnerPtyIdOf(session.id, place)
-      window.electronAPI.pty.kill(partnerPtyId, 'restart')
-      clearSpawned(partnerPtyId)
-    }
-    // Show resume picker for Claude sessions
-    if (session.sessionType === 'local' && !session.shellOnly) {
-      markSessionForResumePicker(session.id)
-    }
-    // Recover preserves the current account -- skip the pre-spawn gate.
-    useAccountGateStore.getState().markPredetermined(session.id)
-    forceRemount('idle')
-  }, [session, forceRemount])
-
-  return { restart, recover }
+  return { restart }
 }

@@ -12,8 +12,17 @@
 //      things the owner's code calls on a machine are the look (deps.look), a waiter's own attempt (w.attempt) and its
 //      classify/final/gone/spent/slowed/discard words: nothing in reach.ts names a hold, a launch, a start or a send.
 //
+// PR 3 (what STARTS a program, the proofs (a) and (c); (b) is above):
+//   3. (a) THE HOLD. The exec that holds a session (holdExec, which can make a holder and so a launch) has one caller, startHolder; startHolder has
+//      one caller; and the first statement of startHolder is the guard that turns a start that only attaches (attachOnly) into an attach.
+//      No driver under src/main/remote-helper sets restartsWhenLost: nothing here makes a tab start again by itself on this computer's rule.
+//   4. (c) THE WINDOW'S WAYS. Every file that calls restartSessionNow, restartPartnerNow or remountSession, or uses useRestartSession,
+//      is in a list with ONE of three reasons: the user's press; it carries on the start the user made before any try failed; this
+//      computer only. A file that is not listed fails, and so does a listed file that no longer does it.
+//
 // WHAT FAILS: a timer in a file that is not in the list, or whose count differs (a new one needs a line and a reason; a removed
-// one needs the number lowered); a callback of a timer in another file that names a try; reach.ts naming something that can start.
+// one needs the number lowered); a callback of a timer in another file that names a try; reach.ts naming something that can start;
+// a second caller of holdExec or startHolder; the guard moved off the first line; a file that restarts a tab for no listed reason.
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
@@ -39,12 +48,12 @@ const MAKES_A_TRY = ['listKept', 'connectOnce', 'startHolder', 'holdExec', 'reco
 /** What reach.ts must never name: it attaches and looks, and nothing in it can hold, launch, start or send a program. */
 const OWNER_NEVER_NAMES = ['holdExec', 'startHolder', 'term.launch', 'launchProgram', 'runScript', 'openScriptStream', 'restartSessionNow', 'startThroughHelper', 'remoteHelperPty', 'hold(']
 
-function filesUnder(dir: string): string[] {
+function filesUnder(dir: string, withTsx = false): string[] {
   const out: string[] = []
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name)
-    if (e.isDirectory()) out.push(...filesUnder(p))
-    else if (e.name.endsWith('.ts')) out.push(p)
+    if (e.isDirectory()) out.push(...filesUnder(p, withTsx))
+    else if (e.name.endsWith('.ts') || (withTsx && e.name.endsWith('.tsx'))) out.push(p)
   }
   return out
 }
@@ -113,5 +122,108 @@ describe('what can try a machine again, and what can start there', () => {
     // Its imports: no start path.
     const imports = [...reach.src.matchAll(/^import [^;]*? from '([^']+)'/gm)].map((m) => m[1]).sort()
     expect(imports, 'reach.ts imports the shared reach words, the helper protocol types and list mode\'s types only').toEqual(imports.filter((i) => /^(node:|os$|\.\/kept$|\.\.\/\.\.\/shared\/|\.\/ssh-exec$|\.\.\/session-helper\/protocol$)/.test(i)))
+  })
+})
+
+// ── PR 3 (a): the hold ─────────────────────────────────────────────────────
+
+/** The text of the body of the method or function whose header starts at `header`: from its opening brace to the matching one. */
+function bodyOf(src: string, header: string): string {
+  const at = src.indexOf(header)
+  expect(at, `${header} is in the file`).toBeGreaterThanOrEqual(0)
+  const open = src.indexOf('{', src.indexOf(')', at) + 1)
+  let depth = 0
+  let quote: string | null = null
+  for (let i = open; i < src.length; i++) {
+    const c = src[i]
+    if (quote) { if (c === '\\') i++; else if (c === quote) quote = null; continue }
+    if (c === "'" || c === '"' || c === '`') { quote = c; continue }
+    if (c === '{') depth++
+    else if (c === '}') { depth--; if (depth === 0) return src.slice(open + 1, i) }
+  }
+  throw new Error(`no end to ${header}`)
+}
+
+describe('what starts a program there (REACH41 PR 3, proof a)', () => {
+  const session = code(readFileSync(join(DIR, 'session.ts'), 'utf8'))
+
+  it('holdExec has one caller, startHolder, and startHolder has one caller', () => {
+    expect(session.match(/\bthis\.holdExec\(/g), 'one call of holdExec').toHaveLength(1)
+    expect(bodyOf(session, 'private async startHolder(')).toMatch(/\bthis\.holdExec\(/)
+    expect(session.match(/\bthis\.startHolder\(/g), 'one call of startHolder').toHaveLength(1)
+    // Nothing else under src/main/remote-helper names either: not the owner of the tries, not a window-facing door.
+    for (const f of filesUnder(DIR)) {
+      if (f.endsWith(`${sep}session.ts`)) continue
+      expect(code(readFileSync(f, 'utf8')), relative(ROOT, f)).not.toMatch(/\b(holdExec|startHolder)\b/)
+    }
+  })
+
+  it('the first statement of startHolder is the guard: a start that only attaches never holds, launches or ends anything', () => {
+    const body = bodyOf(session, 'private async startHolder(').trimStart()
+    expect(body.startsWith('if (this.attachOnly) return this.attachKept(sid)'), 'the guard is the first statement').toBe(true)
+    // What it calls instead: a list and an attach.
+    const attach = bodyOf(session, 'private async attachKept(')
+    expect(attach).toMatch(/\bthis\.heldBy\(/)
+    // (A call, not a word: its log line says nothing is launched.)
+    for (const name of ['holdExec', 'launch', 'startHolder', 'endHolder', 'end', 'send', 'runScript']) expect(attach, `attachKept calls ${name}`).not.toMatch(new RegExp(`\\b${name}\\(`))
+    // And a tab it applies to holds nothing of an account folder behind the user's back.
+    expect(session).toMatch(/if \(this\.attachOnly\)[^\n]*refreshAccountFolder|!this\.attachOnly[^\n]*refreshAccountFolder|attachOnly[^\n]*\n[^\n]*refreshAccountFolder/)
+  })
+
+  it('no driver under src/main/remote-helper makes a tab start again by itself (restartsWhenLost is this computer\'s held tabs\' alone)', () => {
+    for (const f of filesUnder(DIR)) expect(code(readFileSync(f, 'utf8')), relative(ROOT, f)).not.toMatch(/\brestartsWhenLost\b/)
+  })
+
+  it('the push of the window\'s view uses the owner\'s clock and no timer of its own', () => {
+    const push = code(readFileSync(join(DIR, 'reach-push.ts'), 'utf8'))
+    expect(timerCalls(push)).toEqual([])
+    expect(push).toMatch(/deps\.clock\.setTimer\(/)
+    // Calls, not words (a state is called reconnecting): it asks nothing of a machine and starts nothing.
+    for (const name of [...MAKES_A_TRY, ...OWNER_NEVER_NAMES].map((n) => n.replace(/\($/, ''))) expect(push, `reach-push.ts calls ${name}`).not.toMatch(new RegExp(`(^|[^\\w])${name.replace('.', '\\.')}\\(`))
+  })
+})
+
+// ── PR 3 (c): the window's ways to start a tab again ───────────────────────
+
+type WhyRestarts = 'press' | 'carries on the start the user made before any try failed' | 'this computer only'
+
+/** Every file under src that calls a restart of a tab (or mounts it again), and why it may. */
+const RESTARTS: Readonly<Record<string, WhyRestarts>> = {
+  'src/renderer/components/HostSignInNotice.tsx': 'press',
+  'src/renderer/components/ReattachGoneToast.tsx': 'press',
+  'src/renderer/components/SessionHeader.tsx': 'press',
+  'src/renderer/components/SwitchAccountChoice.tsx': 'press',
+  'src/renderer/components/TerminalView.tsx': 'press',
+  'src/renderer/components/switch-account/SwitchAccountDialog.tsx': 'press',
+  'src/renderer/hooks/useSandboxNotice.ts': 'press',
+  'src/renderer/hooks/useSwitchAccount.ts': 'press',
+  'src/renderer/lib/conversationNotFoundToast.ts': 'press',
+  'src/renderer/lib/remoteProgramRestart.ts': 'press',
+  'src/renderer/lib/restartRun.ts': 'press',
+  'src/renderer/lib/routeStateToast.ts': 'press',
+  'src/renderer/utils/keptLink.ts': 'press',
+  'src/renderer/utils/reachToast.ts': 'press',
+  'src/renderer/utils/startedWithoutAppTools.ts': 'press',
+  'src/renderer/utils/helperUpdate.ts': 'carries on the start the user made before any try failed',
+  'src/renderer/utils/heldTerminalLost.ts': 'this computer only',
+}
+
+describe('what in the window starts a tab again (REACH41 PR 3, proof c)', () => {
+  const NAMES = /\b(restartSessionNow|restartPartnerNow|remountSession|useRestartSession)\b/
+  const found: string[] = []
+  for (const f of filesUnder(join(ROOT, 'src'), true)) {
+    const rel = relative(ROOT, f).split(sep).join('/')
+    if (rel === 'src/renderer/hooks/useRestartSession.ts') continue
+    if (NAMES.test(code(readFileSync(f, 'utf8')))) found.push(rel)
+  }
+
+  it('every file that restarts a tab is listed with its reason, and every listed file still does', () => {
+    expect(found.sort(), 'a new way to start a tab again needs a line here and one of the three reasons').toEqual(Object.keys(RESTARTS).sort())
+    for (const [file, why] of Object.entries(RESTARTS)) expect(['press', 'carries on the start the user made before any try failed', 'this computer only'], file).toContain(why)
+  })
+
+  it('nothing in the main process asks the window to start a tab again by itself, but the two words that carry on a start', () => {
+    // The only words main sends to make the window run a tab's own Restart are the helper update's 'again' (it carries on the start the user made) and the tmux step's.
+    for (const rel of found) expect(rel.startsWith('src/renderer/'), rel).toBe(true)
   })
 })

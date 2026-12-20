@@ -415,11 +415,11 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     // The link drops on the holder's side.
     holder.attached!.close()
     await until('given up', () => exit !== null)
-    // The tab says, before its exit, that its session runs on and how to reach it.
-    // Reconnect is the re-attach (Restart session v2: Restart ends the CLI on the machine), so the line names it, never Restart (issue 805).
-    // The words are true of every end this tab can have: another tab took it, or ssh stopped it (this case: this computer's ssh settings;
-    // also a refused sign-in or a changed host key), or the session helper there did not run.
-    expect(shownAtExit).toContain('[This tab is no longer attached to its session on pi.lan (another tab took it, or ssh stopped it: a refused sign-in, a changed host key or this computer\'s ssh settings, or its session helper there did not run). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]')
+    // 2.1.3-beta.42 (REACH41 PR 3): the tab writes no sentence of its own at this exit any more (the words of a tab let go of with its
+    // session running on are the toast's and the status line's: Disconnected with Reconnect, and Needs Check): ssh stopped it here (this
+    // computer's ssh settings; also a refused sign-in or a changed host key), another tab took it, or the session helper there did not run.
+    expect(shownAtExit).not.toContain('is no longer attached')
+    expect(shownAtExit).not.toContain('another tab took it')
     expect(shownAtExit).not.toContain('Restart attaches')
     // Time for any end it might send over the link that is back.
     await new Promise((r) => setTimeout(r, 150))
@@ -459,8 +459,9 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
       holder.attached!.close()
       await until('given up', () => exit !== null)
       expect(events.filter((e) => e === 'word:gaveup')).toHaveLength(1)
-      expect(events.indexOf('word:gaveup')).toBeLessThan(events.indexOf('note'))
-      expect(events.indexOf('note')).toBeLessThan(events.findIndex((e) => e.startsWith('exit:')))
+      // The word comes first, then the exit; no sentence of the tab's own between them (REACH41 PR 3).
+      expect(events).not.toContain('note')
+      expect(events.indexOf('word:gaveup')).toBeLessThan(events.findIndex((e) => e.startsWith('exit:')))
       expect(events.filter((e) => e.startsWith('exit:'))).toHaveLength(1)
     } finally {
       setLinkRetryNotice(undefined)

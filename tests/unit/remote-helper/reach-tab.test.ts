@@ -402,7 +402,9 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     holder.attached!.sendJson({ t: 'error', code: 'replaced', text: 'a newer connection attached to this terminal' })
     holder.attached!.close()
     await until('the tab ended', () => t.seen.exit !== null)
-    expect(t.seen.shown).toContain('no longer attached')
+    // 2.1.3-beta.42 (PR 3): the sentence of its own at this exit is gone; the tab stands as taken (the toast and the door say so), and the machine is asked nothing.
+    expect(t.seen.shown).not.toContain('no longer attached')
+    expect(t.standing.at(-1)).toBe('taken')
     expect(reach.snapshot()).toMatchObject({ waiters: 0, timers: 0, flights: 0 })
     await tick(clock, 10 * MIN, 1 * MIN)
     expect(count(w, 'list')).toBe(lists)

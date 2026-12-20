@@ -4001,11 +4001,15 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
         // 2.1.3-beta.42: where a kept tab that was let go of stands for the window: its session over there, or another connection's.
         if (this.untilEnded && !this.driver.endAsked) this.driver.stand(this.driver.keptGone ? 'ended' : inner.tookOver ? 'taken' : null)
         if (this.untilEnded && !this.driver.endAsked) {
-          this.data.fire(this.driver.machineRemoved
+          // 2.1.3-beta.42 (REACH41 PR 3): a tab let go of with its session running on (another connection took it, or ssh stopped on its own
+          // account) writes no sentence of its own at its exit any more: its words are the toast's and the status line's (Disconnected,
+          // Needs Check), which main's view and the door say once and in one place.
+          const text = this.driver.machineRemoved
             ? `\r\n[${this.o.machine.host} was removed while this tab waited for it.]\r\n`
             : this.driver.keptGone
             ? `\r\n[This tab's session on ${this.o.machine.host} is over: no session helper holds it there any more (it ended there, or the machine restarted). Restart starts a new session and resumes the conversation.]\r\n`
-            : `\r\n[This tab is no longer attached to its session on ${this.o.machine.host} (another tab took it, or ssh stopped it: a refused sign-in, a changed host key or this computer's ssh settings, or its session helper there did not run). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]\r\n`)
+            : null
+          if (text !== null) this.data.fire(text)
         }
       }
       this.exited = true

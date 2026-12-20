@@ -25,7 +25,7 @@ import type { Session } from '../../../src/renderer/stores/sessionStore'
 
 const restartSpy = vi.fn((_overrides?: Partial<Session>) => true)
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
-  useRestartSession: () => ({ restart: restartSpy, recover: vi.fn() }),
+  useRestartSession: () => ({ restart: restartSpy }),
 }))
 vi.mock('../../../src/renderer/session-persistence', async () => {
   const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
