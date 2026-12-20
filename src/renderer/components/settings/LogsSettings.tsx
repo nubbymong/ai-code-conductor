@@ -179,7 +179,7 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
   const sizeBad = storage === 'failed'
   return (
     <>
-      <Section ref={sectionRef} title="Transcripts" testId="settings-logs" icon={<path d="M2 3h12M2 6h10M2 9h12M2 12h8" stroke="currentColor" strokeWidth="1.2" fill="none" strokeLinecap="round" />}>
+      <Section ref={sectionRef} title="Transcripts" hover="Logs before 2.1.3" testId="settings-logs" icon={<path d="M2 3h12M2 6h10M2 9h12M2 12h8" stroke="currentColor" strokeWidth="1.2" fill="none" strokeLinecap="round" />}>
         <Field label="Indexing" testId="settings-logs-row-logging">
           <Toggle
             on={loggingOn}
