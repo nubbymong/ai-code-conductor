@@ -160,11 +160,16 @@ channel, field or preload surface is added, and it only ever draws a ring.
 
 ### Known gap, and what is left for the later parts of the lane
 
-- A start that fails in main at the hold because the machine did not answer reaches the window only as a note in
-  the tab and an exit 1, so its dot is as it was (green), not red: red needs main's own report of how far it got
-  (PR 3: it comes from session.ts's `failWith`, a file the lane beside this one is changing, so PR 1 does not
-  touch it). The lane's PR 2 and PR 3 go out in the same beta, so it is whole by the release. In this PR the
-  store and the dot are built and tested for red; a refusal main or the route says reads as a ring, a kept
-  tab's included (its flow state, read from the push).
+- A start that fails in main at the hold reaches the window only as a note in the tab and an exit 1: the spawn
+  has already answered as started and a started flow state was pushed, so its dot is as it was (green). That
+  holds for BOTH kinds of failure there, and neither is built here: a machine that was not reached (it did not
+  answer: the dot should be red), and one that answered and refused at the hold (a helper file that fails its
+  hash check, a launcher that refused, a refused sign-in, an account folder that cannot be used, a holder that
+  did not start: the dot should be a ring). Both need main's own report of how the start ended (PR 3: it comes
+  from session.ts's `failWith`, a file the lane beside this one is changing, so PR 1 does not touch it). PR 3
+  delivers the dot for both kinds, in the same beta as PR 2, so it is whole by the release. In this PR the store
+  and the dot are built and tested for red and for the ring; what has a producer is a refusal that main or the
+  route says before it connects (`started: false`, a route note, the flow state pushed with `nothing: true`, a
+  kept tab's included), which reads as a ring.
 - Not in this PR: the one owner of the tries and the third-in-a-row `helper` (PR 2), main's report (PR 3), the
   words on screen (PR 7), ping as a second look (PR 6).

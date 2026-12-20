@@ -12,10 +12,15 @@
  * draws as a ring. A note about a tab that DID start (attached to its session
  * under tmux) and a start that began are no refusal; the next start clears it.
  *
- * NOT covered here: a start that fails while it connects (the machine did not
- * answer at its hold) reaches the window only as a note and an exit, with no
- * word of how far it got, so this reading does not see it: its dot is as it
- * was (green), not red. The lane's third part makes main report it.
+ * NOT covered here: a start that fails at its hold, whatever the kind. It
+ * reaches the window only as a note and an exit, with no word of how it ended
+ * (the spawn has already answered as started), so this reading does not see
+ * it and its dot is as it was (green). That is two kinds, and neither is built
+ * in this PR: a machine that was not reached (it did not answer: the dot
+ * should be red), and one that answered and refused at the hold (a helper file
+ * that fails its hash check, a launcher that refused, a refused sign-in, an
+ * account folder that cannot be used, a holder that did not start: the dot
+ * should be a ring). The lane's third part makes main report both.
  *
  * The harness is terminalview-extra-args-left-out.test.tsx's: a mock
  * terminal, the stores and the spawn tracker mocked, main's IPC a stub whose

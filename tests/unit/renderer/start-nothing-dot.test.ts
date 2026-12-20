@@ -6,10 +6,12 @@
  * A start that main refused is never green. The header's dot is a ring
  * (hollow) for a refusal: a provider that is off, a refusal of the route,
  * another start in the way. It is red when the machine was not reached, but
- * nothing reports that yet (TerminalView says `refused` only: a start that
- * failed at its connection reaches the window as a note and an exit; the
- * lane's third part reports it), so the store and the dot are tested for it
- * here and no start produces it. The next start clears the reading, so a tab
+ * nothing reports that yet (TerminalView says `refused` only, and only for a
+ * refusal said before the start connects: a start that failed at its hold, the
+ * machine not reached or reached and refusing there, reaches the window as a
+ * note and an exit; the lane's third part reports both kinds, red and a
+ * ring), so the store and the dot are tested for it here and no start
+ * produces it. The next start clears the reading, so a tab
  * that is tried again is not drawn from the last try; the tab's link keeps its
  * own priority (off is red, attaching or restarting is grey: a start in
  * flight).

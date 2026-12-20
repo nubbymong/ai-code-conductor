@@ -48,7 +48,7 @@ export const changelog: ChangelogEntry[] = [
     changes: [
       { type: 'fix', description: 'A tab on a machine you added is no longer stopped at Press Check because the last Check could not reach the machine. That Check never got to the machine, so it says nothing of it: the tab starts, and its own connection is the look at the machine. A Check that did reach the machine and failed (a refused sign-in, a changed host key, a helper that did not pass its test) still stops the tab, and Press Check is still what mends it.' },
       { type: 'fix', description: 'When this computer\'s own firewall, or a route it forbids, stops the connection to a machine (SSH says Permission denied while it connects), the app now treats it as the machine not answering and tries again, as it does for any machine out of reach. It used to read as a refused sign-in and stop trying until you pressed Check.' },
-      { type: 'improvement', description: 'The dot in a tab\'s header, the machine\'s on a tab on another machine and the part\'s on a local tab, is no longer green when the app refused the tab\'s start and nothing started (a machine that needs a Check, a provider that is off): it shows as a ring until the tab is started again.' },
+      { type: 'improvement', description: 'The dot in a tab\'s header, the machine\'s on a tab on another machine and the part\'s on a local tab, is no longer green when the app refused to start the tab before it connected (a machine whose last Check failed, a provider that is off): it shows as a ring until the tab is started again.' },
     ],
   },
   {

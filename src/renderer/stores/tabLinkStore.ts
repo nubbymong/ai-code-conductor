@@ -24,10 +24,13 @@
  * that started nothing ended (`nothing`): any refusal main reports (`refused`:
  * the route's, a provider that is off, a start that was in the way), or the
  * machine not being reached (`unreached`). The header's dot reads both
- * (dotOf). Only `refused` has a producer in this PR (TerminalView): a start
- * that fails at its connection reaches the window as a note and an exit, with
- * no word of how far it got, so nothing says `unreached` yet (the lane's third
- * part reports it from main). The tab's next start clears the reading.
+ * (dotOf). Only `refused` has a producer in this PR (TerminalView), and only
+ * for a refusal said before the start connects. A start that fails at its hold
+ * reaches the window as a note and an exit, with no word of how it ended, so
+ * nothing says `unreached` (the machine did not answer) yet, nor `refused` for
+ * a machine that answered and refused there (a hash check that failed, a
+ * launcher that refused, a refused sign-in); the lane's third part reports
+ * both from main. The tab's next start clears the reading.
  */
 import type { CSSProperties } from 'react'
 import { create } from 'zustand'
@@ -159,7 +162,8 @@ export function linkAtStart(prev: TabLinkState | undefined, reattaches: boolean)
  * Local groups) from its link and how its last start that started nothing
  * ended. A link that is off is red, as it was. A start that main refused is
  * never green: a ring (hollow). Red is for a machine that was not reached,
- * once something reports it (see the module's comment). A start in flight
+ * once something reports it, and a start that failed at its hold is not
+ * reported yet, whatever the kind (see the module's comment). A start in flight
  * (attaching, restarting) is grey. Else green.
  */
 export function dotOf(link: TabLinkState | undefined, nothing: NothingStarted | undefined): 'ok' | 'wait' | 'down' | 'off' {
