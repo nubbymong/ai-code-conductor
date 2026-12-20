@@ -117,7 +117,7 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     expect(THE_EIGHT_THAT_STAY).toHaveLength(8)
   })
 
-  it('the part is mounted by at least the places that were converted (a part taken out of one place is seen)', () => {
+  it('the part is mounted in exactly the places that were converted: 58 mounts in 36 files (one taken out, or one added, is seen)', () => {
     const mounts = new Map<string, number>()
     for (const full of sourceFiles(RENDERER)) {
       if (!full.endsWith('.tsx')) continue
@@ -126,9 +126,9 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
       const n = (readFileSync(full, 'utf8').match(/<Wait(?:Cover|Column|Edge)\b/g) ?? []).length
       if (n > 0) mounts.set(file, n)
     }
-    expect(mounts.size).toBeGreaterThanOrEqual(35)
+    expect(mounts.size).toBe(36)
     const total = [...mounts.values()].reduce((a, b) => a + b, 0)
-    expect(total).toBeGreaterThanOrEqual(55)
+    expect(total).toBe(58)
   })
 })
 
