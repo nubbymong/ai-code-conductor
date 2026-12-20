@@ -3,8 +3,9 @@
  * Plan 2.1.3-beta.32, lane L9.1 (D50): TerminalView sets the
  * app's own linkHandler on every terminal's options, so a link a program
  * marks itself (OSC 8: Claude Code's sign-in address, fact F11) opens
- * through the same door as a link the app finds: https only, never when its
- * text shows another web address, no confirm question; and its hover feeds
+ * through the same door as a link the app finds: http and https only (MACU42
+ * pull request 1), never when its text shows another web address, no confirm
+ * question, and a link that did not open says so in the tab's toast; and its hover feeds
  * the record "Copy link address" reads, so the menu copies the real target.
  * A sign-in tab's links go to its account's own door (L9.3).
  *
@@ -148,8 +149,10 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
     gpuRenderingEnabled: () => false,
   }
 })
+// The tab's toast: what it was told, by tab.
+const toasts: Array<{ tab: string; text: string }> = []
 vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
-  const st = { show: () => {} }
+  const st = { show: () => {}, notify: (tab: string, n: { text: string }) => { toasts.push({ tab, text: n.text }) } }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
 vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
@@ -162,6 +165,7 @@ vi.mock('../../../src/renderer/hooks/useActiveTabEffect', () => ({ useActiveTabE
 vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCursorLayerVisibility: () => {} }))
 
 const openExternal = vi.fn(async () => {})
+const openTerminalLink = vi.fn(async (_url: string, _sessionId: string) => ({ opened: true }))
 const openSignInLink = vi.fn(async () => ({ ok: true, via: 'account' }))
 const windowOpen = vi.fn()
 const confirmAsk = vi.fn(() => true)
@@ -179,7 +183,7 @@ const confirmAsk = vi.fn(() => true)
   inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
-  shell: { openExternal },
+  shell: { openExternal, openTerminalLink },
   accountWeb: { openSignInLink },
 }
 ;(window as any).open = windowOpen
@@ -237,6 +241,8 @@ beforeEach(() => {
   H.MockTerminal.last = null
   H.rows.lines = []
   openExternal.mockClear()
+  openTerminalLink.mockClear()
+  toasts.length = 0
   openSignInLink.mockClear()
   windowOpen.mockClear()
   confirmAsk.mockClear()
@@ -260,12 +266,14 @@ describe('TerminalView: the app\'s own handler for marked links (D50)', () => {
     expect(h.allowNonHttpProtocols).toBe(false)
   })
 
-  it('a marked link opens through the same door as a found link: once, in the system browser, no confirm question, no window.open', async () => {
+  it('a marked link opens through the same door as a found link: once, on main\'s terminal-link channel with the tab\'s id, no confirm question, no window.open', async () => {
     const term = await mount({})
     shows(SIGN_IN)
     term.options.linkHandler.activate(LEFT, SIGN_IN, ROW)
     await settle()
-    expect(openExternal).toHaveBeenCalledExactlyOnceWith(SIGN_IN)
+    expect(openTerminalLink).toHaveBeenCalledExactlyOnceWith(SIGN_IN, 's-1')
+    expect(openExternal).not.toHaveBeenCalled()
+    expect(toasts).toEqual([])
     expect(confirmAsk).not.toHaveBeenCalled()
     expect(windowOpen).not.toHaveBeenCalled()
     // The found-link door is the same one.
@@ -273,7 +281,23 @@ describe('TerminalView: the app\'s own handler for marked links (D50)', () => {
     term.providers[0].provideLinks(1, (links: any[]) => { found = links })
     found[0].activate(LEFT, 'https://docs.example.org/a')
     await settle()
-    expect(openExternal).toHaveBeenLastCalledWith('https://docs.example.org/a')
+    expect(openTerminalLink).toHaveBeenLastCalledWith('https://docs.example.org/a', 's-1')
+  })
+
+  it('an http link, found or marked, opens the same way (a dev server\'s address)', async () => {
+    const term = await mount({})
+    shows('http://localhost:3000')
+    term.options.linkHandler.activate(LEFT, 'http://localhost:3000/', { start: { x: 1, y: 1 }, end: { x: 21, y: 1 } })
+    await settle()
+    expect(openTerminalLink).toHaveBeenLastCalledWith('http://localhost:3000/', 's-1')
+    let found: any[] = []
+    term.providers[0].provideLinks(1, (links: any[]) => { found = links })
+    found[0].activate(LEFT, 'http://localhost:5173')
+    await settle()
+    expect(openTerminalLink).toHaveBeenLastCalledWith('http://localhost:5173/', 's-1')
+    expect(openTerminalLink).toHaveBeenCalledTimes(2)
+    expect(openExternal).not.toHaveBeenCalled()
+    expect(toasts).toEqual([])
   })
 
   it('a marked link whose text shows another web address is not opened', async () => {
@@ -282,21 +306,27 @@ describe('TerminalView: the app\'s own handler for marked links (D50)', () => {
     term.options.linkHandler.activate(LEFT, 'https://example.org/steal', { start: { x: 1, y: 1 }, end: { x: 23, y: 1 } })
     await settle()
     expect(openExternal).not.toHaveBeenCalled()
+    expect(openTerminalLink).not.toHaveBeenCalled()
     expect(windowOpen).not.toHaveBeenCalled()
+    // Not in silence: the tab's toast says so.
+    expect(toasts).toEqual([{ tab: 's-1', text: 'Not opened' }])
   })
 
-  it('a non-https marked or found link is not opened', async () => {
+  it('a link that is neither http nor https, found or marked, is not opened, and the tab says Not opened', async () => {
     const term = await mount({})
-    for (const uri of ['http://claude.ai/x', 'file:///C:/Windows/system32/calc.exe', 'javascript:alert(1)']) {
+    for (const uri of ['file:///C:/Windows/system32/calc.exe', 'javascript:alert(1)', 'http://user:pass@docs.example.org/a']) {
       shows(uri)
       term.options.linkHandler.activate(LEFT, uri, { start: { x: 1, y: 1 }, end: { x: uri.length, y: 1 } })
     }
     let found: any[] = []
     term.providers[0].provideLinks(1, (links: any[]) => { found = links })
-    found[0].activate(LEFT, 'http://docs.example.org/a')
+    found[0].activate(LEFT, 'file:///C:/x')
     await settle()
     expect(openExternal).not.toHaveBeenCalled()
+    expect(openTerminalLink).not.toHaveBeenCalled()
     expect(windowOpen).not.toHaveBeenCalled()
+    expect(toasts).toHaveLength(4)
+    expect(new Set(toasts.map((t) => t.text))).toEqual(new Set(['Not opened']))
   })
 
   it('Copy link address takes the marked link\'s real target, not its text', async () => {

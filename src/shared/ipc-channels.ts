@@ -10,6 +10,14 @@ export const IPC = {
   // of this computer's partner terminal. No argument; the app's window only.
   APP_HOME_DIR: 'app:homeDir',
 
+  // A link clicked in a terminal (2.1.3-beta.42, MACU42 pull request 1): the
+  // address and the terminal's id, nothing else. Main parses the address
+  // itself (http and https only; shared/terminal-link.ts), opens nothing for an
+  // address of this computer printed on another machine, and answers
+  // { opened } or { opened: false, why }. The shared 'shell:openExternal'
+  // stays https only for every other caller. The app's window only.
+  SHELL_OPEN_TERMINAL_LINK: 'shell:openTerminalLink',
+
   // The Agent tools page (2.1.3-beta.38): for each of its rows (vision,
   // canvas, review), the ids of the sessions using it now. No argument; the
   // app's window only.

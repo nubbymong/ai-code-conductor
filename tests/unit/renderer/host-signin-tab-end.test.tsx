@@ -9,7 +9,9 @@
 //    and the close never drops it.
 //  - L9.3: a link a sign-in tab shows goes to main's account door
 //    (accountWeb.openSignInLink, on that account's own partition); every
-//    other tab's link to the system browser.
+//    other tab's link to main's terminal-link channel (MACU42 pull request 1:
+//    http and https, and an address of this computer printed on another
+//    machine opens nothing), the tab's toast saying a link that did not open.
 //
 // PURE: the real stores, notice host and helpers; a fake window.electronAPI;
 // the waiting tab's Restart is a spy, so nothing spawns.
@@ -68,6 +70,7 @@ const read = (p1: string, p2: string): HostMachineAccounts => ({
 let notify: ((n: HostAccountNotice) => void) | null = null
 let kill: ReturnType<typeof vi.fn>
 let openExternal: ReturnType<typeof vi.fn>
+let openTerminalLink: ReturnType<typeof vi.fn>
 let openSignInLink: ReturnType<typeof vi.fn>
 let openRegistrySignInLink: ReturnType<typeof vi.fn>
 let openLocalSignInLink: ReturnType<typeof vi.fn>
@@ -114,6 +117,8 @@ beforeEach(() => {
   notify = null
   kill = vi.fn()
   openExternal = vi.fn(async () => {})
+  openTerminalLink = vi.fn(async () => ({ opened: true }))
+  usePasteHintStore.setState({ notices: {}, held: {}, queued: {}, hints: {} })
   openSignInLink = vi.fn(async () => ({ ok: true, via: 'account' }))
   openRegistrySignInLink = vi.fn(async () => ({ ok: true, via: 'private' }))
   openLocalSignInLink = vi.fn(async () => ({ ok: true, via: 'private' }))
@@ -126,7 +131,7 @@ beforeEach(() => {
       endTab: vi.fn(async () => ({ ok: true, message: 'Ended.' })),
     } },
     pty: { kill },
-    shell: { openExternal },
+    shell: { openExternal, openTerminalLink },
     accountWeb: { openSignInLink, openRegistrySignInLink, openLocalSignInLink },
   }
   useAccountProfilesStore.setState({ profiles: [
@@ -348,22 +353,25 @@ describe('L9.3: where a tab\'s link opens', () => {
     expect(openExternal).not.toHaveBeenCalled()
   })
 
-  it('another tab\'s link opens in the system browser', async () => {
+  it('another tab\'s link goes to main\'s terminal-link channel, with the tab\'s id, never the shared https-only one', async () => {
     useSessionStore.setState({ sessions: [tab({ profileId: 'profile-abc1' }), signInTab({ profileId: 'profile-abc1' })] })
     openHostTabLink('tab-1', SIGN_IN_HREF)
     await settle()
-    expect(openExternal).toHaveBeenCalledExactlyOnceWith(SIGN_IN_HREF)
+    expect(openTerminalLink).toHaveBeenCalledExactlyOnceWith(SIGN_IN_HREF, 'tab-1')
+    expect(openExternal).not.toHaveBeenCalled()
     expect(openSignInLink).not.toHaveBeenCalled()
+    expect(usePasteHintStore.getState().notices['tab-1']).toBeUndefined()
   })
 
-  it('a registry account\'s sign-in tab, or one with no account id that reads as one, opens in the system browser', async () => {
+  it('a registry account\'s sign-in tab, or one with no account id that reads as one, goes to the terminal-link channel', async () => {
     const provider = registryHostProviders()[0]
     useSessionStore.setState({ sessions: [signInTab({ id: 'reg', provider, profileId: 'profile-abc1' }), signInTab({ id: 'odd', profileId: '../profile-abc1' })] })
     openHostTabLink('reg', SIGN_IN_HREF)
     openHostTabLink('odd', SIGN_IN_HREF)
     await settle()
     expect(openSignInLink).not.toHaveBeenCalled()
-    expect(openExternal).toHaveBeenCalledTimes(2)
+    expect(openTerminalLink).toHaveBeenCalledTimes(2)
+    expect(openExternal).not.toHaveBeenCalled()
   })
 
   it('a door that fails falls back to the system browser', async () => {
@@ -437,14 +445,15 @@ describe('the sign-in guard: more sign-in tabs reach main\'s door', () => {
     expect(openExternal).not.toHaveBeenCalled()
   })
 
-  it('the same tab once its account is detected (a plain shell again), or a plain local tab: the system browser', async () => {
+  it('the same tab once its account is detected (a plain shell again), or a plain local tab: the terminal-link channel', async () => {
     useSessionStore.setState({ sessions: [localSignInTab({ needsLogin: false }), localSignInTab({ id: 'plain', shellOnly: false, needsLogin: undefined })] })
     openHostTabLink('local-1', SIGN_IN_HREF)
     openHostTabLink('plain', SIGN_IN_HREF)
     await settle()
     expect(openSignInLink).not.toHaveBeenCalled()
     expect(openLocalSignInLink).not.toHaveBeenCalled()
-    expect(openExternal).toHaveBeenCalledTimes(2)
+    expect(openTerminalLink).toHaveBeenCalledTimes(2)
+    expect(openExternal).not.toHaveBeenCalled()
   })
 
   it('a registry door that fails still opens the system browser', async () => {
@@ -466,5 +475,96 @@ describe('the sign-in guard: more sign-in tabs reach main\'s door', () => {
     expect(n?.title).toBe('Safari has no private window switch')
     // Main opened it already: the renderer does not open it a second time.
     expect(openExternal).not.toHaveBeenCalled()
+  })
+})
+
+// MACU42 pull request 1 (2.1.3-beta.42, #788): a link of a terminal that did
+// not open says so in the tab's own toast, in a state's words and never in
+// silence. A sign-in tab's account door stays https only (main checks), so an
+// http address there is said before any door is asked.
+describe('a link of a terminal that did not open says so in the tab\'s toast', () => {
+  const noticeOf = (id: string) => usePasteHintStore.getState().notices[id]
+
+  it('main answers that the address is the other machine\'s own: "On the other machine", and nothing else opened', async () => {
+    openTerminalLink.mockResolvedValueOnce({ opened: false, why: 'other-machine' })
+    useSessionStore.setState({ sessions: [tab({})] })
+    openHostTabLink('tab-1', 'http://localhost:3000/')
+    await settle()
+    expect(openTerminalLink).toHaveBeenCalledExactlyOnceWith('http://localhost:3000/', 'tab-1')
+    expect(noticeOf('tab-1')).toMatchObject({ text: 'On the other machine', tone: 'info' })
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+
+  it('main refuses it for any other reason: "Not opened"', async () => {
+    openTerminalLink.mockResolvedValueOnce({ opened: false, why: 'refused' })
+    useSessionStore.setState({ sessions: [tab({})] })
+    openHostTabLink('tab-1', 'http://example.org/')
+    await settle()
+    expect(noticeOf('tab-1')).toMatchObject({ text: 'Not opened', tone: 'info' })
+  })
+
+  it('the channel fails, or is not there, or answers nothing: "Not opened", never silence', async () => {
+    openTerminalLink.mockRejectedValueOnce(new Error('gone'))
+    useSessionStore.setState({ sessions: [tab({})] })
+    openHostTabLink('tab-1', 'http://example.org/')
+    await settle()
+    expect(noticeOf('tab-1')).toMatchObject({ text: 'Not opened' })
+    usePasteHintStore.getState().dismiss('tab-1')
+    openTerminalLink.mockResolvedValueOnce(undefined)
+    openHostTabLink('tab-1', 'http://example.org/')
+    await settle()
+    expect(noticeOf('tab-1')).toMatchObject({ text: 'Not opened' })
+    usePasteHintStore.getState().dismiss('tab-1')
+    delete (window as any).electronAPI.shell.openTerminalLink
+    openHostTabLink('tab-1', 'http://example.org/')
+    await settle()
+    expect(noticeOf('tab-1')).toMatchObject({ text: 'Not opened' })
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+
+  it('a link that opened says nothing', async () => {
+    useSessionStore.setState({ sessions: [tab({})] })
+    openHostTabLink('tab-1', 'http://example.org/')
+    await settle()
+    expect(openTerminalLink).toHaveBeenCalledTimes(1)
+    expect(noticeOf('tab-1')).toBeUndefined()
+  })
+
+  it('a partner terminal\'s link: its id goes to main (which reads where it runs), its toast is the tab\'s', async () => {
+    openTerminalLink.mockResolvedValueOnce({ opened: false, why: 'other-machine' })
+    useSessionStore.setState({ sessions: [tab({})] })
+    openHostTabLink('tab-1-partner', 'http://localhost:3000/')
+    await settle()
+    expect(openTerminalLink).toHaveBeenCalledExactlyOnceWith('http://localhost:3000/', 'tab-1-partner')
+    expect(noticeOf('tab-1')).toMatchObject({ text: 'On the other machine' })
+    expect(noticeOf('tab-1-partner')).toBeUndefined()
+  })
+
+  it('a sign-in tab\'s http link: no door is asked (they stay https only) and nothing opens, and it says Not opened', async () => {
+    const provider = registryHostProviders()[0]
+    const local = (id: string): Session => ({ ...signInTab({ id, profileId: 'profile-loc1', sessionType: 'local' }), needsLogin: true, ptyExited: undefined })
+    useSessionStore.setState({ sessions: [
+      signInTab({ profileId: 'profile-abc1' }),
+      signInTab({ id: 'reg', provider, providerAccountId: 'acct-0123456789abcdef', profileId: undefined }),
+      local('loc'),
+    ] })
+    for (const id of ['signin-1', 'reg', 'loc']) {
+      openHostTabLink(id, 'http://localhost:3000/')
+      await settle()
+      expect(noticeOf(id), id).toMatchObject({ text: 'Not opened' })
+    }
+    expect(openSignInLink).not.toHaveBeenCalled()
+    expect(openRegistrySignInLink).not.toHaveBeenCalled()
+    expect(openLocalSignInLink).not.toHaveBeenCalled()
+    expect(openTerminalLink).not.toHaveBeenCalled()
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+
+  it('a sign-in tab\'s https link still goes to its door, and says nothing', async () => {
+    useSessionStore.setState({ sessions: [signInTab({ profileId: 'profile-abc1' })] })
+    openHostTabLink('signin-1', SIGN_IN_HREF)
+    await settle()
+    expect(openSignInLink).toHaveBeenCalledExactlyOnceWith('profile-abc1', SIGN_IN_HREF)
+    expect(noticeOf('signin-1')).toBeUndefined()
   })
 })

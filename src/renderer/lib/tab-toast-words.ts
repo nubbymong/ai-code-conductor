@@ -61,6 +61,13 @@ export const TOAST_WORDS = {
    *  computer after all): a Restart starts it on the next sandbox. */
   sandboxUnavailable: 'Sandbox unavailable',
   restart: 'Restart',
+  /** 2.1.3-beta.42 (MACU42 pull request 1, #788): a link clicked in a terminal
+   *  that did not open, for any reason (main's refusal, a scheme that is neither
+   *  http nor https, a marked link whose text shows another address). */
+  linkNotOpened: 'Not opened',
+  /** The same, for an address of this computer (localhost, 127.0.0.1) printed in
+   *  a session on another machine: it is that machine's, so it opens nothing. */
+  linkOtherMachine: 'On the other machine',
 } as const
 
 /** How long a sandbox setup has run, as its toast's hint: "0 min", "36 min". */

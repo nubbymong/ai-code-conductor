@@ -4,7 +4,8 @@
  * Proves the user-visible behaviour of the fix (the flicker itself — a rapid
  * WebGL repaint — is not directly assertable, but the link wiring that the same
  * change adds is):
- *   1. Clicking an https link routes to shell.openExternal with the URL.
+ *   1. Clicking an https link, and an http one (MACU42 pull request 1, #788: a
+ *      dev server's address), routes to main's terminal-link channel with the URL.
  *   2. Right-clicking a link offers "Copy link address", which puts the URL on
  *      the OS clipboard (exercises link detection → hover tracking → the context
  *      menu → the copy handler).
@@ -23,6 +24,7 @@ let ctx: IsolatedApp
 let page: IsolatedApp['page']
 
 const URL = 'https://example.com/ccce2e-21'
+const HTTP_URL = 'http://localhost:3000/ccce2e-788'
 
 test.beforeAll(async () => {
   ctx = await launchIsolatedApp()
@@ -42,8 +44,8 @@ async function ptyWrite(text: string) {
 }
 
 /** Clear the screen and print the URL at row 0, then return a point on it. */
-async function printUrlAndPoint(): Promise<{ x: number; y: number }> {
-  await ptyWrite(`Clear-Host; Write-Host '${URL}'\r`)
+async function printUrlAndPoint(url = URL): Promise<{ x: number; y: number }> {
+  await ptyWrite(`Clear-Host; Write-Host '${url}'\r`)
   await page.waitForTimeout(1200)
   const screen = page.locator('[data-terminal-active] .xterm-screen').first()
   await expect(screen).toBeVisible()
@@ -63,16 +65,18 @@ async function hoverLink(p: { x: number; y: number }) {
 
 /**
  * electronAPI is a frozen contextBridge object, so intercept in MAIN: swap the
- * shell:openExternal IPC handler for a recorder (and empty the record). Safe to
- * call again: each call replaces the handler and starts a fresh record.
+ * terminal-link IPC handler (shell:openTerminalLink, the channel a terminal's
+ * link goes through since MACU42 pull request 1) for a recorder (and empty the
+ * record). Safe to call again: each call replaces the handler and starts a
+ * fresh record.
  */
-async function recordOpenExternal() {
+async function recordTerminalLinkOpens() {
   await ctx.app.evaluate(({ ipcMain }) => {
     ;(globalThis as unknown as { __ext: string[] }).__ext = []
-    ipcMain.removeHandler('shell:openExternal')
-    ipcMain.handle('shell:openExternal', (_e, u: string) => {
+    ipcMain.removeHandler('shell:openTerminalLink')
+    ipcMain.handle('shell:openTerminalLink', (_e, u: string) => {
       ;(globalThis as unknown as { __ext: string[] }).__ext.push(u)
-      return true
+      return { opened: true }
     })
   })
 }
@@ -93,24 +97,35 @@ test.describe('#21 terminal link handling (real app, real xterm)', () => {
     await page.waitForTimeout(3000) // shell reaches its prompt
   })
 
-  test('clicking an https link routes to shell.openExternal with the URL', async () => {
+  test('clicking an https link routes to main\'s terminal-link channel with the URL', async () => {
     test.setTimeout(120000)
     // The recorder proves the click routed the URL through the real
-    // renderer→IPC path (safe-url validation is unit-tested separately).
-    await recordOpenExternal()
+    // renderer→IPC path (the rule is unit-tested separately).
+    await recordTerminalLinkOpens()
     const p = await printUrlAndPoint()
     await hoverLink(p)
     await page.mouse.click(p.x, p.y)
     await page.waitForTimeout(400)
     const opened = await openedUrls()
     await page.screenshot({ path: 'test-results/21-link-click.png' }).catch(() => {})
-    expect(opened, `expected shell.openExternal to be called with ${URL}`).toContain(URL)
+    expect(opened, `expected the terminal-link channel to be called with ${URL}`).toContain(URL)
+  })
+
+  test('clicking an http link (a dev server\'s address) routes the same way', async () => {
+    test.setTimeout(120000)
+    await recordTerminalLinkOpens()
+    const p = await printUrlAndPoint(HTTP_URL)
+    await hoverLink(p)
+    await page.mouse.click(p.x, p.y)
+    await page.waitForTimeout(400)
+    const opened = await openedUrls()
+    expect(opened, `expected the terminal-link channel to be called with ${HTTP_URL}`).toContain(HTTP_URL)
   })
 
   test('right-click a link → "Copy link address" copies the URL to the clipboard', async () => {
     test.setTimeout(120000)
     await ctx.app.evaluate(({ clipboard }) => clipboard.writeText(''))
-    await recordOpenExternal()
+    await recordTerminalLinkOpens()
     const p = await printUrlAndPoint()
     await hoverLink(p)
     await page.mouse.click(p.x, p.y, { button: 'right' })

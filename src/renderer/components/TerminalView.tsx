@@ -5,7 +5,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { decorateTerminalLinks, createLinkHoverControl, createMarkedLinkHandler, markedLinkShownText, openTerminalLink, type LinkHoverControl } from './terminal/terminalLinks'
-import { openHostTabLink } from '../utils/hostSignIn'
+import { openHostTabLink, sayLinkNotOpened } from '../utils/hostSignIn'
 import { installWebglWithRecovery, createAtlasResync, type WebglHandle } from './terminal/terminalWebgl'
 import { onFontsReady, terminalFontReady, terminalFontSpecs, waitForTerminalFont, type CancelFontWait } from './terminal/terminalFont'
 import { FONT_APPLY_SETTLE_MS, setTerminalFontOptions, terminalFontKey, terminalLiveFontOptions } from './terminal/liveTerminalFont'
@@ -1028,13 +1028,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       const linkHover = createLinkHoverControl(() => term?.element ?? null)
       linkHoverRef.current = linkHover
       // Plan 2.1.3-beta.32 (D50): ONE door for every link this terminal shows,
-      // found or marked: https only (terminalLinks.ts openTerminalLink), then
+      // found or marked: http and https only (terminalLinks.ts openTerminalLink), then
       // the tab's own way (utils/hostSignIn.ts openHostTabLink: the sign-in
       // address of a Claude account's sign-in tab on another machine opens in
       // that account's own window; every other link of a sign-in tab, one on
-      // this computer included, in the default browser's private window; every
-      // other tab's link in the system browser; main checks https again).
-      const openLink = (uri: string) => { openTerminalLink(uri, (href) => openHostTabLink(sessionId, href)) }
+      // this computer included, in the default browser's private window, both
+      // https only; every other tab's link through main's terminal-link channel,
+      // which checks the address again). A link that did not open is said in the
+      // tab's toast (sayLinkNotOpened), never in silence.
+      const openLink = (uri: string) => { openTerminalLink(uri, (href) => openHostTabLink(sessionId, href), () => sayLinkNotOpened(sessionId)) }
       // Links a program marks itself (OSC 8, as Claude Code's sign-in address
       // is: fact F11) come to xterm's linkHandler option, for every tab kind.
       // With none set, xterm asked its own confirm question and opened a
@@ -1043,6 +1045,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       const linkTerm = term
       term.options.linkHandler = createMarkedLinkHandler({
         open: openLink,
+        refused: () => sayLinkNotOpened(sessionId),
         onHover: (uri) => linkHover.hover(uri),
         onLeave: () => linkHover.leave(),
         shownText: (range) => markedLinkShownText(linkTerm.buffer.active, range, linkTerm.cols),

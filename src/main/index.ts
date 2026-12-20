@@ -74,6 +74,7 @@ import { registerScreenshotHandlers } from './ipc/screenshot-handlers'
 import { startPicturesSweep } from './pictures-sweep'
 import { registerDiagnosticsHandlers } from './ipc/diagnostics-handlers'
 import { registerWebviewHandlers } from './ipc/webview-handlers'
+import { registerTerminalLinkHandlers } from './ipc/terminal-link-handlers'
 import { closeAllWebviews } from './webview-manager'
 import { closeAllAccountPanes, closeAccountPanesForProfile } from './account-web/account-pane'
 import { onPartitionRevoked } from './account-web/partition-revocation'
@@ -1090,6 +1091,7 @@ if (!gotTheLock) {
     startPicturesSweep() // #554: the pictures folder's sweep, at start, 10 minutes after, and every hour (D21, D22)
     registerDiagnosticsHandlers(getWindow)
     registerWebviewHandlers(getWindow)
+    registerTerminalLinkHandlers(getWindow)
     registerInsightsHandlers(getWindow)
     registerNotesHandlers()
     registerVisionHandlers(getWindow)
