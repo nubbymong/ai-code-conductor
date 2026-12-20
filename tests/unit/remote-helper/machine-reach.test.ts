@@ -396,13 +396,13 @@ describe('an ssh that did not fail has no state', () => {
   it('another exit, a clean one, a time-out of the app\'s own', () => {
     for (const code of [0, 1, 3, 127, 254, null]) expect(reachOf({ code, stderr: 'Permission denied', timedOut: false }), String(code)).toBeNull()
     expect(sshFailure({ code: 3, stderr: '', timedOut: false })).toBeNull()
-    // The app's own time-out with nothing from the machine is silence.
+    // The app's own time-out with no standard output from the machine is silence.
     expect(reachOf({ code: null, stderr: '', timedOut: true })).toBe('silent')
     expect(sshFailure({ code: null, stderr: '', timedOut: true })).toBe('the machine did not answer in time')
   })
 })
 
-describe('the app\'s own time-out reads silence only when nothing came from the machine', () => {
+describe('the app\'s own time-out reads silence only when no standard output came from the machine', () => {
   afterEach(() => { vi.useRealTimers() })
   // An exec's end as runScript gives it: what the machine printed before the app ended ssh is in stdout.
   const timedOut = (stdout: string) => ({ code: null, stdout, stderr: '', timedOut: true })
@@ -413,6 +413,10 @@ describe('the app\'s own time-out reads silence only when nothing came from the 
       expect(reachOf(timedOut(said)), said).toBe('lost')
       expect(sshFailure(timedOut(said)), said).toBe('the machine did not answer in time')
     }
+  })
+
+  it('only standard output counts: a login banner arrives on standard error, so a machine that showed its banner and then hung still reads silent', () => {
+    expect(reachOf({ code: null, stdout: '', stderr: 'Welcome to build.lan\r\n', timedOut: true })).toBe('silent')
   })
 
   // A stalled bridge: ssh started, and the host's side prints `heard` (or nothing) and never the launcher's hash line.

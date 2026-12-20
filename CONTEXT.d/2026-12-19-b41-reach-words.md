@@ -17,9 +17,10 @@ wrong. No word is put on screen yet (the mockup decides the words; they wait for
   connection that closed with no peer address (port 65535: a ProxyCommand's pipe), except for what ssh itself
   says in it: a program that is ssh (a jump host, ssh -W) is read from its own connect and name lines, and a
   refused sign-in in ssh's own form (`user@host: Permission denied (methods)`) stays final. A proxy program's
-  own Permission denied (nc, sh) is lost. The app's own time-out is
-  `silent` only when nothing came from the machine (runScript's stdout empty, no byte on the bridge's stream);
-  after the machine said something it is `lost`, in the same words. `sshFailure` and `isFinalSshFailure` read off
+  own Permission denied (nc, sh) is lost. The app's own time-out is `silent` only when no standard output came
+  from the machine (runScript's stdout empty, no byte on the bridge's stream); after the machine printed
+  something there it is `lost`, in the same words. A login banner arrives on standard error and is not read, so
+  a machine that showed its banner and then hung still reads `silent`. `sshFailure` and `isFinalSshFailure` read off
   it and say the same sentences as before, but for the lines listed under "The sentences that change". The two
   regexes they each kept are gone. `openScriptStream`'s failure carries the state beside its words (`reach`),
   and `listKept`'s failure carries it as `how`.

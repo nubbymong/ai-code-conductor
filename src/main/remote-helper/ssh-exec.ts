@@ -581,9 +581,12 @@ export function reachOf(r: SshEnd): ReachState | null {
 
 function readSshEnd(r: SshEnd): SshReading | null {
   if (r.notStarted) return { state: 'this-pc', why: SSH_NOT_STARTED }
-  // The app's own time-out is silence only when nothing came from the machine:
-  // what it had printed (the launcher's hash line, an rc file's text) says it
-  // answered, and then the link was lost, not silent. The words are the same.
+  // The app's own time-out is silence only when no standard output came from
+  // the machine: what it had printed there (the launcher's hash line, an rc
+  // file's text) says it answered, and then the link was lost, not silent. The
+  // words are the same. Only standard output is read: a login banner arrives on
+  // standard error, so a machine that showed its banner and then hung still
+  // reads silent.
   if (r.timedOut) return { state: r.stdout ? 'lost' : 'silent', why: 'the machine did not answer in time' }
   if (r.signInCancelled) return { state: 'sign-in', why: r.signInNote ?? KEY_SIGN_IN_REFUSED }
   if (r.code !== 255) return null
