@@ -57,6 +57,25 @@ describe('accountGateStore: the third answer, not now (#820)', () => {
     expect(useAccountGateStore.getState().isNotNow('s1')).toBe(false)
   })
 
+  // Review finding 2: the old #446 rule (a cancelled RESUME keeps the session)
+  // lived as a branch in TerminalView that nothing reached once the dialog
+  // gained Not now. It is kept where it cannot be missed: a cancel of a
+  // restored session is Not now, so GATE_CANCELLED means one thing, close the
+  // new tab, and no caller can close or start a session the user chose to
+  // restore. Red on e00b4b826, where it answered GATE_CANCELLED.
+  it('a cancel of a RESTORED session is answered Not now and marked, never GATE_CANCELLED; a new tab next to it still closes', async () => {
+    useAccountGateStore.setState({ restored: ['s1'] })
+    const resumed = useAccountGateStore.getState().requestChoice('s1', 'Resumed', 'profile-a')
+    const fresh = useAccountGateStore.getState().requestChoice('s2', 'New tab', undefined)
+    useAccountGateStore.getState().cancelChoice()
+    await expect(resumed).resolves.toBe(GATE_NOT_NOW)
+    expect(useAccountGateStore.getState().isNotNow('s1')).toBe(true)
+    expect(useAccountGateStore.getState().queue.map((q) => q.sessionId)).toEqual(['s2'])
+    useAccountGateStore.getState().cancelChoice()
+    await expect(fresh).resolves.toBe(GATE_CANCELLED)
+    expect(useAccountGateStore.getState().isNotNow('s2')).toBe(false)
+  })
+
   it('notNow marks the session in the same step as it answers, so a view that was torn down reads it at its remount', async () => {
     const p = useAccountGateStore.getState().requestChoice('s1', 'Session 1', undefined)
     expect(useAccountGateStore.getState().isNotNow('s1')).toBe(false)

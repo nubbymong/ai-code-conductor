@@ -1748,6 +1748,27 @@ describe('the account picker for a Claude session (O9)', () => {
       expect(useAccountGateStore.getState().isNotNow('s-1')).toBe(false)
     })
 
+    // Review finding 2: nothing in the dialog cancels a resumed session any
+    // more, but the one answer that closes a tab must never close or start a
+    // session the user chose to restore, whoever sends it. Red on e00b4b826,
+    // where a cancelled restored session was started on its saved account.
+    it('a RESTORED session whose gate is cancelled, by any caller, starts nothing and is never closed: it ends as Not now does', async () => {
+      const removeSession = vi.fn()
+      H.sessionState.removeSession = removeSession
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await act(async () => { useAccountGateStore.getState().cancelChoice() })
+      await settle()
+      startedNothing()
+      expect(removeSession).not.toHaveBeenCalled()
+      expect(useAccountGateStore.getState().isNotNow('s-1')).toBe(true)
+      expect(patchesOf('neverStarted').some((u) => u.patch.neverStarted === true)).toBe(true)
+      expect(termLines()).toContain(NOT_NOW_LINE)
+      expect(useAccountGateStore.getState().queue).toHaveLength(0)
+      delete H.sessionState.removeSession
+    })
+
     it('a new session answered Cancel is not marked Not now (its tab is closed, as before)', async () => {
       mount(claudeSession({ profileId: 'p2' }))
       await settle()
