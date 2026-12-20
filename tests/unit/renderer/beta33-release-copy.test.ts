@@ -210,10 +210,10 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
     expect(section('github')).toContain('Configure GitHub for this session')
   })
 
-  it('has the known issues with their workarounds: a Mac not tried whole yet (it took no picture in beta.33), the canvas and a remote file path, a machine not read yet', () => {
+  it('has the known issues with their workarounds: a Mac tried whole on one kind of Mac only (it took no picture in beta.33), the canvas and a remote file path, a machine not read yet', () => {
     const k = section('known-issues')
-    // Lane MACP41 (2.1.3-beta.41): a Mac takes pictures now; the issue is that a whole paste there has not been tried.
-    expect(k).toContain('Image paste into a tab on a Mac you added has not been tried whole yet.')
+    // Lane MACP41 (2.1.3-beta.41): a Mac takes pictures now; the issue is how far a whole paste there was tried (one kind of Mac, in CI).
+    expect(k).toContain('Image paste into a tab on a Mac you added was tried whole on one kind of Mac, not on yours.')
     expect(k).not.toContain('Image paste into a tab on a Mac you added is not available yet.')
     expect(k).toContain('Workaround: restart the tab; if a paste still does not work, copy the picture to that Mac another way (a shared folder, AirDrop or scp), then type its path in the prompt')
     expect(k).not.toContain('For a Mac there is no workaround yet')

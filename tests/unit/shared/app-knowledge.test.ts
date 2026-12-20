@@ -3267,8 +3267,13 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // 2.1.3-beta.25 plan phase 5: a Codex session there takes pictures now.
     // 2.1.3-beta.30 (plan section 7, L9): from the app on every system, and to a Windows machine through its clipboard; a Mac took none then, and takes pictures from 2.1.3-beta.41 (lane MACP41).
     expect(k).toContain('Alt+V and Snap into a Claude Code tab through the session helper, and into a Codex session there, work from the app on Windows, macOS or Linux to a Linux machine, and to a Windows machine, where the session helper puts the picture on that machine\'s clipboard.')
-    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper goes the same way from 2.1.3-beta.41, with the session helper putting the picture on that Mac\'s clipboard; a whole paste into Claude Code or Codex on a Mac has not been tried yet (see Image paste into a tab on a Mac you added).')
-    expect(k).toContain('but a whole paste from the app over SSH to a Windows machine has not been tried yet. A paste from the app on a Mac or a Linux computer, to any machine, has not been tried yet either.')
+    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper goes the same way from 2.1.3-beta.41, with the session helper putting the picture on that Mac\'s clipboard; a whole paste into Claude Code and Codex was run on an Apple silicon Mac (see Image paste into a tab on a Mac you added).')
+    // Lane MACP41 stage 3: the live paste checks ran on each system, and say how far.
+    expect(k).toContain('was run in the app\'s tests on a Linux x86-64 machine and on a Linux arm64 machine, a Windows x64 machine and a Windows arm64 machine, and an Apple silicon Mac, each one reached over SSH from the same type of computer')
+    expect(k).toContain('A paste from a Windows computer into a Linux machine ran too, on a Linux in WSL version 1 on one Windows computer.')
+    expect(k).toContain('so the real delays of a network were not part of it, and Snap\'s own screen capture ran on Windows only.')
+    expect(k).toContain('A paste from any other kind of computer to another kind, such as a Mac to a Linux machine, or any computer to a Windows machine or a Mac of another type, has not been tried.')
+    expect(k).not.toContain('a whole paste from the app over SSH to a Windows machine has not been tried yet')
     expect(k).not.toContain('from the Windows app to a Linux machine only')
     expect(k).not.toContain('takes no picture yet')
     const codex = issue('Image paste (preview): in a Codex session on a Linux machine, a paste says Codex did not show the picture within 10 seconds')!
@@ -3284,7 +3289,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(body('remote-sessions')).toContain("Its 5-hour and weekly bars are Codex's own figures from that machine. On one of your Codex accounts, while this computer has a current reading of that account (for example, while a Codex session on this computer uses it), they show that reading instead, with the account's limits by model, never read on the machine; otherwise a note beside them says Model limits: not available.")
     expect(body('remote-sessions')).not.toContain('as this computer last read them')
     // Fix round 1 (review NIT 5): only what was tried is said to be tried.
-    expect(k).toContain("Paste into a Claude Code tab there was tried on a Linux x86-64 machine. For a Codex session there, only the session helper's part (the socket Codex reads the picture from) was tried on such a machine; a whole paste from the app into Codex there has not been tried yet.")
+    // Lane MACP41 stage 3: a whole paste into Codex there ran in CI, so the sentence that it had not is gone.
+    expect(k).toContain('A whole paste, Alt+V and Snap, into a Claude Code tab and into a Codex session, with Claude Code 2.1.332 and Codex 0.157.1')
+    expect(k).not.toContain('a whole paste from the app into Codex there has not been tried yet')
     expect(k).not.toContain('It was tried on a Linux x86-64 machine')
     for (const text of [codex, m, body('remote-sessions')]) {
       expect(text).not.toMatch(/—/)
@@ -4449,9 +4456,9 @@ describe('image paste and the Accounts entry after the lanes merged after L11', 
   it('an arm64 machine: tried by hand with a Claude Code tab, not by the app\'s tests; nothing else in the entry changes', () => {
     const k = issue('Image paste (preview): Alt+V and Snap into a Claude Code tab through the session helper')
     expect(k).not.toContain('An arm64 machine, such as a Raspberry Pi, has not been tried yet.')
-    expect(k).toContain('On an arm64 machine, a paste into a Claude Code tab through the session helper was tried by hand on a Raspberry Pi 5 with 2.1.3-beta.30, not by the app\'s tests;')
-    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper goes the same way from 2.1.3-beta.41, with the session helper putting the picture on that Mac\'s clipboard; a whole paste into Claude Code or Codex on a Mac has not been tried yet (see Image paste into a tab on a Mac you added).')
-    expect(k).toContain('but a whole paste from the app over SSH to a Windows machine has not been tried yet.')
+    expect(k).toContain('On an arm64 machine, a paste into a Claude Code tab through the session helper was tried by hand on a Raspberry Pi 5 with 2.1.3-beta.30, and from 2.1.3-beta.41 in the app\'s tests on a Linux arm64 test machine for Claude Code and Codex; a Codex session on a Raspberry Pi has not been tried.')
+    expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper goes the same way from 2.1.3-beta.41, with the session helper putting the picture on that Mac\'s clipboard; a whole paste into Claude Code and Codex was run on an Apple silicon Mac (see Image paste into a tab on a Mac you added).')
+    expect(k).not.toContain('a whole paste from the app over SSH to a Windows machine has not been tried yet')
   })
 
   it('the hint for a picture that may already be at the prompt or sent, its two narrow cases, and its workaround', () => {

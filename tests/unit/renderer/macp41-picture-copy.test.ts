@@ -6,7 +6,8 @@
 //   - the tip, the user guide and the README line about what is kept on disk;
 //   - the running log's fragment, with the ADR-009 surfaces for the pass.
 // A Mac is claimed to work only as far as a run showed: the helper's part was run on Macs (CI), the app's part against a
-// stand-in helper, and a whole paste into Claude Code or Codex on a Mac is stage 3's live job, so nothing here says it was.
+// stand-in helper in stage 2; stage 3's live job ran a whole paste into Claude Code and Codex on an Apple silicon Mac, and the
+// copy says that and nothing wider (not an Intel Mac, not another macOS).
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -29,10 +30,11 @@ describe('the 2.1.3-beta.41 changelog entry for a picture into a tab on another 
     expect(changelog[1].version).toBe('2.1.3-beta.40')
   })
 
-  it('warns that a Mac takes pictures now but a whole paste there was not tried, what an old holder says, and the workaround', () => {
+  it('warns that a Mac takes pictures now and how far a whole paste there was tried, what an old holder says, and the workaround', () => {
     const w = warnings.find((x) => x.startsWith('Image paste and Snap into a tab through the session helper on a Mac you added now take pictures'))!
     expect(w).toBeTruthy()
-    expect(w).toMatch(/on a real Mac has not been tried yet/)
+    expect(w).toMatch(/A whole paste into Claude Code and Codex was run in the app's tests on an Apple silicon Mac; it has not been run on an Intel Mac/)
+    expect(w).not.toMatch(/has not been tried yet/)
     expect(w).toMatch(/Image paste not available here, with restart tab under it/)
     expect(w).toMatch(/AirDrop or scp/)
     expect(w).toMatch(/type its path in the prompt/)
@@ -77,9 +79,11 @@ describe('the known issues, the guide, the tip, the README and the log say the s
 
   it('a Mac takes pictures; how far it was tried; an old holder; the workaround; what stays on that Mac', () => {
     const k = known.split('\n\n').join(' ')
-    expect(k).toMatch(/Image paste into a tab on a Mac you added has not been tried whole yet\./)
+    expect(k).toMatch(/Image paste into a tab on a Mac you added was tried whole on one kind of Mac, not on yours\./)
     expect(k).toMatch(/from 2\.1\.3-beta\.41/)
-    expect(k).toMatch(/The session helper's part was tried on Macs, and the app's part against a stand-in for it/)
+    expect(k).toMatch(/A whole paste, Alt\+V and Snap, into Claude Code 2\.1\.332 and Codex 0\.157\.1 was run in the app's tests on an Apple silicon Mac with macOS 26/)
+    expect(k).toMatch(/It was not run on an Intel Mac, on another version of macOS, or with someone using the desktop/)
+    expect(k).not.toMatch(/has not been tried whole yet/)
     expect(k).toMatch(/Image paste not available here, with restart tab under it/)
     expect(k).toMatch(/Workaround: restart the tab; if a paste still does not work, copy the picture to that Mac another way/)
     expect(k).toMatch(/stays on that Mac's clipboard until something else is copied there/)
