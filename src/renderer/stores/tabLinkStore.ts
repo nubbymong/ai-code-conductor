@@ -19,12 +19,21 @@
  * CardStatePill) is the grey dots, each fading up to the solid lamp on
  * attach; the status line's Restart (components/RestartWord.tsx) reads
  * Restarting while the tab restarts.
+ *
+ * 2.1.3-beta.41 (lane REACH41, PR 1): beside the link, how a tab's last start
+ * that started nothing ended (`nothing`): the machine was not reached
+ * (`unreached`), or any other refusal (`refused`: a provider that is off, a
+ * refusal of the route, a start that was in the way). The header's dot reads
+ * both (dotOf): such a tab is never green. The tab's next start clears it.
  */
 import type { CSSProperties } from 'react'
 import { create } from 'zustand'
 import { LINK_WORDS } from '../lib/tab-toast-words'
 
 export type TabLinkState = 'attaching' | 'restarting' | 'off'
+
+/** How a tab's last start that started nothing ended: the machine was not reached, or another refusal. */
+export type NothingStarted = 'unreached' | 'refused'
 
 /** How long after a Restarting tab's start came back, output that arrived
  *  before it (which may be the ended run's last bytes: TerminalView) settles
@@ -35,11 +44,16 @@ export const EARLY_OUTPUT_GRACE_MS = 1500
 
 interface TabLinkStore {
   links: Record<string, TabLinkState>
+  /** By tab: how its last start that started nothing ended; cleared by the tab's next start (noteStartIssued). */
+  nothing: Record<string, NothingStarted>
   set: (tabId: string, state: TabLinkState | null) => void
+  /** The tab's start started nothing, for `how`. A reading that the machine was not reached stands: a refusal said after it does not soften it. */
+  noteNothing: (tabId: string, how: NothingStarted) => void
 }
 
 export const useTabLinkStore = create<TabLinkStore>((set) => ({
   links: {},
+  nothing: {},
   set: (tabId, state) => {
     // Live again: nothing is held back, so a start still on its way, and a
     // grace running for it, no longer matter to the link.
@@ -50,6 +64,13 @@ export const useTabLinkStore = create<TabLinkStore>((set) => ({
       if (state) links[tabId] = state
       else delete links[tabId]
       return { links }
+    })
+  },
+  noteNothing: (tabId, how) => {
+    set((s) => {
+      const was = s.nothing[tabId]
+      if (was === how || was === 'unreached') return s
+      return { nothing: { ...s.nothing, [tabId]: how } }
     })
   },
 }))
@@ -80,6 +101,14 @@ function forgetStart(tabId: string): void {
 export function noteStartIssued(tabId: string, token: number): void {
   cancelGrace(tabId)
   awaitedStarts.set(tabId, { token, early: false })
+  // A new start is under way: the last one's end is not this one's.
+  if (useTabLinkStore.getState().nothing[tabId] !== undefined) {
+    useTabLinkStore.setState((s) => {
+      const nothing = { ...s.nothing }
+      delete nothing[tabId]
+      return { nothing }
+    })
+  }
 }
 
 /** Whether the start the tab last issued has not come back yet: output
@@ -120,6 +149,19 @@ export function noteStartAnswered(tabId: string, token: number, started: boolean
 export function linkAtStart(prev: TabLinkState | undefined, reattaches: boolean): TabLinkState | null {
   if (prev === 'attaching' || prev === 'restarting') return prev
   return reattaches ? 'attaching' : null
+}
+
+/**
+ * The dot of a tab's machine part in the header (SessionHeader's SSH and
+ * Local groups) from its link and how its last start that started nothing
+ * ended. A link that is off is red, as it was. A start that started nothing is
+ * never green: red when the machine was not reached, a ring (hollow) for any
+ * other refusal. A start in flight (attaching, restarting) is grey. Else green.
+ */
+export function dotOf(link: TabLinkState | undefined, nothing: NothingStarted | undefined): 'ok' | 'wait' | 'down' | 'off' {
+  if (link === 'off' || nothing === 'unreached') return 'down'
+  if (link) return 'wait'
+  return nothing === 'refused' ? 'off' : 'ok'
 }
 
 /** The mockup's held-back screen: its pane at .34 and nearly grey while a
