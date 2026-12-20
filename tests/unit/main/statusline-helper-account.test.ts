@@ -1168,6 +1168,25 @@ describe('D9: windows held back until they are known to be new', () => {
     }
   })
 
+  it('windows held back do not stop the account\'s reading being read again once it is due: a working attach whose two percents stand still keeps up with this computer\'s newer reading', async () => {
+    answer = async () => usageOk({ buckets: [{ key: 'session:', label: '5h', group: 'session', percent: 12, resetsAt: RESET, severity: 'normal' }] })
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(40))
+    await settle()
+    const before = reads.length
+    // Ten minutes on, the same two percents repeat: still held, and the reading is due.
+    now += 10 * 60_000
+    sent = []
+    dispatchHelperStatus('tab-remote', frame(40))
+    await settle()
+    expect(sent[0].windowsTimeUnknown).toBe(true)
+    expect(reads.length).toBeGreaterThan(before)
+    // Nothing of it is filed: reading this computer's own figure files nothing.
+    expect(filed()).toEqual([])
+  })
+
   it('main\'s mark is main\'s alone: a host line that carries it has it dropped', async () => {
     setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
     noteHelperStart('tab-remote', 'launch', DID)
