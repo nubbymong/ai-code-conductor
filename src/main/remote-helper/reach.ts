@@ -660,17 +660,21 @@ export function createReach(deps: ReachDeps): Reach {
     // The machine answered and its helper did not run.
     e.helperRun += 1
     if (e.helperRun >= REACH_HELPER_TRIES) { finalAnswer(e, 'helper', new Error(l.why)); return }
-    missed(e, 'helper', l.why, scheduled)
+    missed(e, 'helper', l.why, scheduled, false)
     // For a tab that is not kept a look says one thing: the machine answers.
     await settleRound(e, null, startedAt, gen, true)
     if (e.waiters.size === 0 && e.mode === 'out') recover(e)
     else rearm()
   }
 
-  /** A try that did not reach, or reached a helper that did not run. */
-  function missed(e: Entry, how: ReachState, why: string, scheduled: boolean): void {
+  /**
+   * A try that did not reach, or reached a helper that did not run. `countNotKept`: the try is one of the quick tries of each tab
+   * that is not kept; false when the machine answered (a helper that did not run), so those tabs make their own attach first and
+   * count it only if that fails.
+   */
+  function missed(e: Entry, how: ReachState, why: string, scheduled: boolean, countNotKept = true): void {
     enterOut(e, how)
-    countTry(e, why)
+    if (countNotKept) countTry(e, why)
     // Every wait that was out ended with its own tries spent (tabs that are not kept): nothing waits, so nothing is tried.
     if (e.waiters.size === 0) { quiet(e); return }
     if (scheduled || e.nextAt === null || e.nextAt <= e.lastTryEnd) advance(e)
