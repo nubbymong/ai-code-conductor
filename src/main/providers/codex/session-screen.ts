@@ -545,6 +545,12 @@ export function submitCodexText(sessionId: string, text: string, opts: ComposerS
   })
 }
 
+/** The door's word for a placeholder not seen where the picture may be at the prompt all the same (the prompt could not be
+ *  read at the end of the wait): shared/clipboard-paste.ts PASTE_MAY_BE_SENT_WHY, which the hint reads (notSeenNote). Spelled
+ *  here because this package imports no shared module that reaches the other provider's package (clipboard-paste.ts does);
+ *  tests/unit/main/codex-clipboard-paste.test.ts holds the two equal. */
+const MAY_BE_SENT_WHY = 'may-be-sent'
+
 /** C6: how long the sentence waits for the composer that holds only the
  *  placeholder, read ready on two reads, before nothing more is typed. */
 export const IMAGE_SENTENCE_READY_WAIT_MS = 2_000
@@ -574,7 +580,9 @@ function draftPlaceholders(draft: string | null): number {
  *    reads the clipboard itself;
  * 3. polls for Codex's image placeholder alone in the ready composer within
  *    `placeholderWaitMs` (`no-placeholder` when it does not show: nothing
- *    more typed, nothing taken back);
+ *    more typed, nothing taken back; with the word MAY_BE_SENT_WHY when the
+ *    prompt could not be read at the end of the wait, so the hint says the
+ *    picture may already be there and does not send the user to paste it twice);
  * 4. the sentence, after a space, through the submit primitive past the
  *    placeholder (codexScreenPastPlaceholder): Enter only once the screen
  *    shows the placeholder and the whole sentence. Not confirmed: nothing
@@ -660,7 +668,12 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
       try { draft = codexComposerDraft(shot.lines, models) } catch { draft = null }
       if (draftPlaceholders(draft) > before) return { outcome: 'placeholder' }
     }
-    if (deps.now() >= keyAt + Math.max(0, opts.placeholderWaitMs)) return { outcome: 'no-placeholder' }
+    if (deps.now() >= keyAt + Math.max(0, opts.placeholderWaitMs)) {
+      // The prompt was not read to the end of the wait when the last look gave no rows or, with a sentence, no ready composer
+      // (a turn running over it, text in it): the placeholder may be there all the same, so the hint must not say it was not shown.
+      const unread = shot.lines === null || (sentence !== null && state(shot) !== 'ready')
+      return unread ? { outcome: 'no-placeholder', why: MAY_BE_SENT_WHY } : { outcome: 'no-placeholder' }
+    }
   }
 
   // 4. The sentence, through the primitive, past the placeholder.

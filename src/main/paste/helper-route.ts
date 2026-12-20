@@ -71,7 +71,7 @@
 // so the remote-helper-e2e job runs it under plain Node against a real host
 // (tests/live/remote-paste.live.ts).
 import type { NativeImage } from 'electron'
-import { notPasted, notSeenNote, PASTE_NOTES, PASTE_SENTENCE, type PasteKeyPress, type PasteKeyResult, type PasteNotPastedReason } from '../../shared/clipboard-paste'
+import { notPasted, notSeenNote, PASTE_MAY_BE_SENT_WHY, PASTE_NOTES, PASTE_SENTENCE, type PasteKeyPress, type PasteKeyResult, type PasteNotPastedReason } from '../../shared/clipboard-paste'
 import type { ClipboardPasteDoorResult } from '../session-input'
 import type { PasteKey } from '../providers/types'
 import { PASTE_PICTURE_MAX, PICTURE_NO_READER_WHYS, type PictureNoReaderWhy } from '../session-helper/protocol'
@@ -191,7 +191,11 @@ function fromHelperDoor(result: ClipboardPasteDoorResult, dataControl: boolean):
     // 2.1.3-beta.31 (plan S28): with why the holder's screen showed no prompt;
     // lane L7f: a prompt that may have been sent, or that could not be read,
     // says the picture may already be there (notSeenNote).
-    case 'no-placeholder': return noteOf('no-placeholder', dataControl ? HELPER_CODEX_NO_PLACEHOLDER_NOTE : notSeenNote(HELPER_NO_PLACEHOLDER_NOTE, HELPER_MAY_BE_SENT_NOTE, result.outcome === 'no-placeholder' ? result.why : undefined))
+    case 'no-placeholder': {
+      const why = result.outcome === 'no-placeholder' ? result.why : undefined
+      // A prompt the door could not read at the end of the wait: the picture may be there, whichever the tab's route (its own line asks for another Alt+V).
+      return noteOf('no-placeholder', dataControl && why !== PASTE_MAY_BE_SENT_WHY ? HELPER_CODEX_NO_PLACEHOLDER_NOTE : notSeenNote(HELPER_NO_PLACEHOLDER_NOTE, HELPER_MAY_BE_SENT_NOTE, why))
+    }
     case 'no-key': return noteOf('no-key', HELPER_NO_KEY_NOTE)
     case 'busy': return noteOf('busy', HELPER_BUSY_NOTE)
     default: return r

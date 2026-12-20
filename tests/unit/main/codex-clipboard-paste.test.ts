@@ -351,6 +351,10 @@ describe('the key through a press (a tab on another machine)', () => {
 // (shared/clipboard-paste.ts PASTE_MAY_BE_SENT_WHY). Nothing else changes: the key only, no sentence, no take-back.
 describe('the key was pressed and no placeholder was seen: what the answer says about the picture', () => {
   const MAY_BE_SENT = 'may-be-sent'
+
+  it('the door\'s word is the one the hint reads (the Codex package spells it itself: it imports no module that reaches Claude Code\'s)', async () => {
+    expect((await import('../../../src/shared/clipboard-paste')).PASTE_MAY_BE_SENT_WHY).toBe(MAY_BE_SENT)
+  })
   /** The simulated composer, read normally until the key is written, and then through `after`. */
   function readAfterKey(s: ReturnType<typeof sim>, after: (read: () => Line[]) => Line[]): Deps {
     return { ...s.deps, readScreen: () => (s.writes.length === 0 ? s.deps.readScreen() : after(() => s.deps.readScreen())) }
