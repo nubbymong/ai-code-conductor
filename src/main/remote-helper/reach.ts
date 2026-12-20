@@ -265,7 +265,6 @@ interface Entry {
   waiters: Map<string, Waiter<unknown>>
   mode: 'up' | 'out' | 'needs-check'
   how: ReachState | null
-  since: number
   /** The index of the wait the next scheduled try is counted from (0 to 6 quick, then the minute ones, then the slow). */
   step: number
   stepLen: number
@@ -357,7 +356,7 @@ export function createReach(deps: ReachDeps): Reach {
     if (!e) {
       sweep()
       e = {
-        did, waiters: new Map(), mode: 'up', how: null, since: 0, step: 0, stepLen: 0, nextAt: null, extraAt: null, flight: null,
+        did, waiters: new Map(), mode: 'up', how: null, step: 0, stepLen: 0, nextAt: null, extraAt: null, flight: null,
         attaching: false, answer: null, lastTryEnd: -Infinity, helperRun: 0, lastUpAt: null, upStep: 0, repeats: 0,
         quickSaid: false, minuteSaid: false, givenUpSaid: false, loggedHow: null,
       }
@@ -419,7 +418,6 @@ export function createReach(deps: ReachDeps): Reach {
       // The quick part starts afresh only when the last link there had held for a minute; one that comes and goes goes on where it was.
       const recent = e.lastUpAt !== null && t - e.lastUpAt < REACH_LINK_HELD_MS
       e.mode = 'out'
-      e.since = t
       e.step = recent ? e.upStep : 0
       e.quickSaid = e.step >= sched.quickMs.length
       e.minuteSaid = e.step >= sched.quickMs.length + sched.minuteTries
@@ -607,8 +605,8 @@ export function createReach(deps: ReachDeps): Reach {
 
   // ── one try: a look, then the attaches it allows ───────────────────────────
 
+  /** One look and what follows. A caller makes sure none is in flight first (the timer by busy(), ask by its own check). */
   function runTry(e: Entry, askers = 0): Promise<void> {
-    if (e.flight) { e.flight.askers += askers; return e.flight.done }
     const startedAt = now()
     const scheduled = e.nextAt !== null && startedAt >= e.nextAt
     if (e.extraAt !== null && e.extraAt <= startedAt) e.extraAt = null
