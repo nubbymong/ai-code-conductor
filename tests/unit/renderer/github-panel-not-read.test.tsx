@@ -61,6 +61,7 @@ const HERE = { branch: 'feature-x', staged: [], unstaged: [], untracked: [], rec
 
 beforeEach(() => {
   sessionState.sessions = [baseSession]
+  githubState.syncStatus = {}
   vi.useFakeTimers()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -188,5 +189,46 @@ describe('a fresh tab on a machine, not yet known to main (its session file is w
     await advance(10 * 60_000)
     expect(getLocalGit).not.toHaveBeenCalled()
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+/**
+ * The panel's data is kept by repository, not by session: a session on this computer that
+ * syncs the same repository fills the pull request, the checks, the reviews, the issues and
+ * the sync state of that repository. A session that is not read must not draw them as its
+ * own: they are another session's, for another branch.
+ */
+describe('a session that is not read draws nothing of what another session synced for the same repository', () => {
+  const SECTIONS = [['activePR', 's-pr'], ['ci', 's-ci'], ['reviews', 's-reviews'], ['issues', 's-issues']] as const
+  const sectionText = (id: string): string => container.querySelector(`section[data-section-id="${id}"]`)?.textContent ?? ''
+
+  describe.each([
+    ['its own type says it runs on a machine (a fresh tab)', () => { sessionState.sessions = [{ ...baseSession, sessionType: 'ssh' }] }],
+    ['main answered notRead for it (the helper holds its tab)', () => { getLocalGit.mockResolvedValue({ ok: true, state: null, notRead: true }) }],
+  ] as const)('%s', (_label, setUp) => {
+    beforeEach(() => {
+      setUp()
+      githubState.syncStatus = { 'o/r': { state: 'synced', at: Date.now() - 5 * 60_000 } }
+    })
+
+    it.each(SECTIONS)('the %s section says Not read, and the section that draws the repository is not mounted', async (id, testid) => {
+      await mountPanel()
+      expect(container.querySelector(`[data-testid="${testid}"]`), `${testid} is not mounted`).toBeNull()
+      expect(sectionText(id)).toContain('Not read')
+    })
+
+    it('the header shows no sync of the repository, which is another session\'s', async () => {
+      await mountPanel()
+      expect(container.textContent).not.toMatch(/synced/)
+      expect(container.textContent).toContain('idle')
+    })
+  })
+
+  it('a session that is read draws its sections and its sync as before (a control)', async () => {
+    getLocalGit.mockResolvedValue({ ok: true, state: HERE })
+    githubState.syncStatus = { 'o/r': { state: 'synced', at: Date.now() - 5 * 60_000 } }
+    await mountPanel()
+    for (const [, testid] of SECTIONS) expect(container.querySelector(`[data-testid="${testid}"]`)).not.toBeNull()
+    expect(container.textContent).toMatch(/synced/)
   })
 })
