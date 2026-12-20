@@ -1,45 +1,31 @@
-import { useEffect, useState } from 'react'
 import SectionFrame from '../SectionFrame'
-import type { LocalGitState } from '../../../../shared/github-types'
+import type { LocalGitRead } from '../../../hooks/useLocalGitRead'
 import { relativeTime } from '../../../utils/relativeTime'
 
 interface Props {
   sessionId: string
   cwd?: string
+  /** The panel's one read of the session's local git (hooks/useLocalGitRead.ts). */
+  read: LocalGitRead
 }
 
-export default function LocalGitSection({ sessionId, cwd }: Props) {
-  const [state, setState] = useState<LocalGitState | null>(null)
-
-  useEffect(() => {
-    // Reset to loading state on cwd change so the section doesn't briefly
-    // render the previous repo's branch/status while the first new poll
-    // is in flight.
-    setState(null)
-    if (!cwd) return
-    let alive = true
-    const poll = async () => {
-      try {
-        const r = await window.electronAPI.github.getLocalGit(cwd, sessionId)
-        if (alive && r.ok && !r.notRead) setState(r.state as LocalGitState)
-      } catch {
-        // Keep the previous state; a transient IPC failure shouldn't
-        // flip the section to empty, and swallowing here prevents an
-        // unhandled rejection every poll tick.
-      }
-    }
-    void poll()
-    const t = setInterval(poll, 15_000)
-    return () => {
-      alive = false
-      clearInterval(t)
-    }
-  }, [cwd, sessionId])
+export default function LocalGitSection({ sessionId, cwd, read }: Props) {
+  const { state, notRead } = read
 
   if (!cwd) {
     return (
       <SectionFrame sessionId={sessionId} id="localGit" title="Local Git" emptyIndicator>
         <div className="text-xs text-overlay0">No working directory</div>
+      </SectionFrame>
+    )
+  }
+
+  // A session that runs on another machine is not read here: its git is read where it
+  // runs, or not at all.
+  if (notRead) {
+    return (
+      <SectionFrame sessionId={sessionId} id="localGit" title="Local Git" summary="Not read" emptyIndicator>
+        <div className="text-xs text-overlay0">Not read</div>
       </SectionFrame>
     )
   }

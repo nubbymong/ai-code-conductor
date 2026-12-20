@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { useGitHubStore } from '../../stores/githubStore'
+import { useLocalGitRead } from '../../hooks/useLocalGitRead'
 import { useSessionStore } from '../../stores/sessionStore'
 import { trackUsage } from '../../stores/tipsStore'
 import PanelHeader from './PanelHeader'
@@ -22,6 +23,66 @@ interface Props {
   ahead?: number
   behind?: number
   dirty?: number
+}
+
+type SyncState = Parameters<typeof PanelHeader>[0]['syncState']
+
+interface BodyProps {
+  sessionId: string
+  cwd?: string
+  repoSlug?: string
+  branch?: string
+  ahead?: number
+  behind?: number
+  dirty?: number
+  syncState: SyncState
+  syncedAt?: number
+  nextResetAt?: number
+  onCollapse: () => void
+}
+
+/**
+ * What the panel draws once it is connected and shown. It holds the panel's ONE read of
+ * the session's local git (useLocalGitRead), which its header and its Local Git section
+ * both draw from, so the read runs only while the panel is on screen and asks main at
+ * one place. For a session that runs on another machine main answers notRead: the header
+ * says Not read in place of the branch, the section says Not read, and nothing is asked
+ * again.
+ */
+function PanelBody({
+  sessionId, cwd, repoSlug, branch, ahead, behind, dirty, syncState, syncedAt, nextResetAt, onCollapse,
+}: BodyProps) {
+  const git = useLocalGitRead(sessionId, cwd)
+  return (
+    <>
+      <PanelHeader
+        branch={branch}
+        notRead={git.notRead}
+        ahead={ahead}
+        behind={behind}
+        dirty={dirty}
+        syncState={syncState}
+        syncedAt={syncedAt}
+        nextResetAt={nextResetAt}
+        onRefresh={() => void window.electronAPI.github.syncNow(sessionId)}
+        onCollapse={onCollapse}
+        // branch / ahead / behind / dirty still come from props; PR 3b wires
+        // them to a local-git poller so the header reflects live state.
+      />
+      {syncState === 'rate-limited' && nextResetAt && (
+        <RateLimitBanner resetAt={nextResetAt} />
+      )}
+      <div className="flex-1 overflow-y-auto" aria-live="polite">
+        <SessionContextSection sessionId={sessionId} />
+        <ActivePRSection sessionId={sessionId} slug={repoSlug} />
+        <CISection sessionId={sessionId} slug={repoSlug} />
+        <ReviewsSection sessionId={sessionId} slug={repoSlug} />
+        <IssuesSection sessionId={sessionId} slug={repoSlug} />
+        <LocalGitSection sessionId={sessionId} cwd={cwd} read={git} />
+        <NotificationsSection sessionId={sessionId} />
+      </div>
+    </>
+  )
 }
 
 export default function GitHubPanel({
@@ -126,7 +187,10 @@ export default function GitHubPanel({
         className="absolute left-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-surface1"
         aria-hidden="true"
       />
-      <PanelHeader
+      <PanelBody
+        sessionId={sessionId}
+        cwd={session?.workingDirectory}
+        repoSlug={repoSlug}
         branch={branch}
         ahead={ahead}
         behind={behind}
@@ -134,26 +198,11 @@ export default function GitHubPanel({
         syncState={sync?.state ?? 'idle'}
         syncedAt={sync?.at}
         nextResetAt={sync?.nextResetAt}
-        onRefresh={() => void window.electronAPI.github.syncNow(sessionId)}
         onCollapse={() => {
           togglePanel()
           trackUsage('github.panel-toggled')
         }}
-        // branch / ahead / behind / dirty still come from props; PR 3b wires
-        // them to a local-git poller so the header reflects live state.
       />
-      {sync?.state === 'rate-limited' && sync.nextResetAt && (
-        <RateLimitBanner resetAt={sync.nextResetAt} />
-      )}
-      <div className="flex-1 overflow-y-auto" aria-live="polite">
-        <SessionContextSection sessionId={sessionId} />
-        <ActivePRSection sessionId={sessionId} slug={repoSlug} />
-        <CISection sessionId={sessionId} slug={repoSlug} />
-        <ReviewsSection sessionId={sessionId} slug={repoSlug} />
-        <IssuesSection sessionId={sessionId} slug={repoSlug} />
-        <LocalGitSection sessionId={sessionId} cwd={session?.workingDirectory} />
-        <NotificationsSection sessionId={sessionId} />
-      </div>
     </aside>
   )
 }
