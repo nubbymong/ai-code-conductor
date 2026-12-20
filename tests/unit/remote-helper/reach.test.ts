@@ -744,6 +744,44 @@ describe('leaving', () => {
   })
 })
 
+describe('the tab whose own attach is the machine\'s first try leaves while it is open', () => {
+  // The tabs that dropped meanwhile wait for that attach's result. It is never given, so they are owed a look.
+  for (const back of [false, true]) {
+    it(`the tab that waited for its result is still attached (the first attach then ${back ? 'succeeds' : 'fails'})`, async () => {
+      const m = silent()
+      const r = rig({ m })
+      const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', attemptMs: 8 * S, script: back ? [] : [machineLost] })
+      const b = fakeWaiter(r.clock, { id: 'b', did: 'm', sid: 'rmB' })
+      track(r.reach.wait(a))
+      const tb = track(r.reach.wait(b))
+      await r.clock.advance(3 * S)
+      r.reach.leave('a')
+      m.answer = () => listedWith([holder('rmA'), holder('rmB')])
+      await r.clock.advance(10 * MIN)
+      expect(tb.state).toBe('resolved')
+      expect(b.attempts.length).toBe(1)
+      expect(r.clock.armed).toBe(0)
+      expect(r.reach.snapshot()).toMatchObject({ waiters: 0, flights: 0 })
+    })
+  }
+
+  it('the machine is still out when it leaves: the tab that waited goes on by the schedule, not for ever', async () => {
+    const m = silent()
+    const r = rig({ m })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', sid: 'rmA', attemptMs: 8 * S, script: [machineLost] })
+    const b = fakeWaiter(r.clock, { id: 'b', did: 'm', sid: 'rmB' })
+    track(r.reach.wait(a))
+    const tb = track(r.reach.wait(b))
+    await r.clock.advance(3 * S)
+    r.reach.leave('a')
+    await r.clock.advance(30 * S)
+    expect(r.counter.starts.length).toBeGreaterThan(0)
+    m.answer = () => listedWith([holder('rmB')])
+    await r.clock.advance(10 * MIN)
+    expect(tb.state).toBe('resolved')
+  })
+})
+
 describe('tabs that are not kept', () => {
   const quickLength = REACH_SCHEDULE.quickMs.length
 
