@@ -453,7 +453,7 @@ export interface StartDriver {
    *  there is its own shape, built by code both starts do not share (the helper's relay, its hook mode), and is not listed. */
   readonly localOnly: ReadonlyArray<keyof StartNames>
   /** What the scan must find on each side for this provider, or it has stopped working (the control of scan B). */
-  readonly control: { readonly localSettings: readonly string[]; readonly remoteSettings: readonly string[]; readonly remoteFlags: readonly string[] }
+  readonly control: { readonly localSettings: readonly string[]; readonly localEnv: readonly string[]; readonly remoteSettings: readonly string[]; readonly remoteFlags: readonly string[] }
 }
 
 /** The drivers by provider id. A registered provider with no driver is a failure of scan B, named. */
@@ -463,13 +463,13 @@ export const START_DRIVERS: Readonly<Record<string, StartDriver>> = {
     remote: () => claudeRemoteStartNames(),
     inherited: ['CLAUDE_CONFIG_DIR'],
     localOnly: [],
-    control: { localSettings: ['statusLine'], remoteSettings: ['statusLine'], remoteFlags: ['--settings', '--mcp-config', '--effort', '--model', '--permission-mode', '--name', '--resume'] },
+    control: { localSettings: ['statusLine'], localEnv: ['USERPROFILE', 'ANTHROPIC_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_*', 'npm_config_userconfig'], remoteSettings: ['statusLine'], remoteFlags: ['--settings', '--mcp-config', '--effort', '--model', '--permission-mode', '--name', '--resume'] },
   },
   codex: {
     local: () => codexLocalStartNames(),
     remote: () => codexRemoteStartNames(undefined, codexLocalStartNames().flags.filter((f) => f.startsWith('-c ')).map((f) => f.slice(3))),
     inherited: ['CODEX_HOME'],
     localOnly: ['flags'],
-    control: { localSettings: [], remoteSettings: [], remoteFlags: ['--sandbox', '--ask-for-approval', '-c model_reasoning_effort', '-c features.daemon_auto_start'] },
+    control: { localSettings: [], localEnv: [], remoteSettings: [], remoteFlags: ['--sandbox', '--ask-for-approval', '-c model_reasoning_effort', '-c features.daemon_auto_start'] },
   },
 }

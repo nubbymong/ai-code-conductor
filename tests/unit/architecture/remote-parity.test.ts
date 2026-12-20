@@ -319,6 +319,7 @@ describe('scan B: what a start is given', () => {
       expect(remote.env.length, `scan B ${id}: the remote launch gave no variable`).toBeGreaterThanOrEqual(4)
       const { control } = START_DRIVERS[id]
       expect(local.settings, `scan B ${id}: the local settings lack what the scan must read`).toEqual(expect.arrayContaining([...control.localSettings]))
+      expect(local.env, `scan B ${id}: the local launch lacks the variables that keep its account apart, which the scan must read`).toEqual(expect.arrayContaining([...control.localEnv]))
       expect(remote.settings, `scan B ${id}: the remote settings lack what the scan must read`).toEqual(expect.arrayContaining([...control.remoteSettings]))
       expect(remote.flags, `scan B ${id}: the remote launch lacks flags the scan must read`).toEqual(expect.arrayContaining([...control.remoteFlags]))
     }
