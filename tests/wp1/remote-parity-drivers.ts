@@ -300,6 +300,16 @@ export interface StartNames {
   readonly flags: string[]
 }
 
+/** The upper-case variables the app's main process puts on EVERY local start, whichever provider builds its line: pty-manager finishes
+ *  the environment the provider's builder returned (the config folder for the resume list, the project gate's folders, the worktree
+ *  the session designates, the git ceiling of an Ask session). A remote start is finished by the session helper's launch instead,
+ *  so each of these is a name only the local side has unless the launch there sets it. */
+export function localLaunchFinishNames(): string[] {
+  const names = envMembersSet(functionNamed(programOf('src/main/pty-manager.ts'), 'spawnPtyResolved'))
+  if (names.length < 2) throw new Error('the local launch\'s finishing of the environment was not found in pty-manager.ts')
+  return names
+}
+
 /** The local start of Claude Code, as its source names it. */
 export function claudeLocalStartNames(): StartNames {
   const settingsProgram = programOf('src/main/hooks/per-session-settings.ts')
@@ -321,6 +331,7 @@ export function claudeLocalStartNames(): StartNames {
   const allow = [...stringArrayConst(settingsProgram, 'CANVAS_TOOL_PERMISSIONS'), ...stringArrayConst(settingsProgram, 'ASK_TOOL_PERMISSIONS')]
   const spawn = programOf('src/main/providers/claude/spawn.ts')
   const env = new Set<string>(upperNamesSet(functionNamed(spawn, 'buildClaudeLocalSpawn')))
+  for (const n of localLaunchFinishNames()) env.add(n)
   for (const n of Object.keys(claudeProtectiveEnv({ classicTerminalCopyPaste: true, clickableQuestions: false, disableBackgroundTasks: true }))) env.add(n)
   const flags = new Set<string>()
   for (const file of ['src/main/spawn-claude-command.ts', 'src/main/providers/claude/local-launch.ts']) for (const f of flagsInLiterals(literalsIn(programOf(file)))) flags.add(f)
@@ -454,7 +465,7 @@ export function codexLocalStartNames(): StartNames {
   const program = programOf(file)
   const fns = ['buildCodexSpawn', 'buildCodexSpawnCommand'].map((n) => functionNamed(program, n))
   const constants = stringConstants([file, 'src/main/providers/codex/hooks.ts'])
-  const env = new Set<string>()
+  const env = new Set<string>(localLaunchFinishNames())
   const flags = new Set<string>()
   for (const fn of fns) {
     for (const n of setOwnedNames(fn, constants)) env.add(n)
