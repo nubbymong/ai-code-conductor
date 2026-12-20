@@ -598,7 +598,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Links in the terminal are clickable',
         title: 'Terminal Links',
-        body: 'Any URL printed in a session is a real link. **Click an https link** to open it in your default browser -- Claude pastes a PR, a preview, a docs page, and one click gets you there.\n\n**Right-click any link** (http or https) for **Copy link address** -- handy when the URL wraps across lines and selecting it by hand is fiddly.\n\nA link a program marks in its output, such as Claude Code\'s sign-in address, opens the same way. A Claude sign-in link for an account this computer holds opens in that account\'s own window in the app.\n\nWorks in local and SSH sessions alike. Opening is https-only by design; http links are still copyable.',
+        body: 'Any URL printed in a session is a real link. **Click an http or https link** to open it in your default browser -- Claude pastes a PR, a preview, a docs page, a dev server\'s http://localhost address, and one click gets you there.\n\n**Right-click any link** (http or https) for **Copy link address** -- handy when the URL wraps across lines and selecting it by hand is fiddly.\n\nA link a program marks in its output, such as Claude Code\'s sign-in address, opens the same way. A Claude sign-in link for an account this computer holds opens in that account\'s own window in the app.\n\nWorks in local sessions and in sessions on another machine alike. A localhost link printed on another machine is that machine\'s own, so it opens nothing (the tab says **On the other machine**); forward its port to this computer to open it here. Only http and https addresses open.',
       },
     },
   },
