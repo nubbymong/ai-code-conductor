@@ -221,7 +221,7 @@ export interface WeekFreeze { atMs: number; ms: number; cause: string; app?: str
 export interface HourlyProcs { atMs: number; fromMs: number; rows: Array<[string, number, number]>; app?: string }
 
 /** The build a record names as its writer, as the files keep it (at most APP_MAX characters); undefined when it names none. */
-export function appOf(v: unknown): string | undefined {
+function appOf(v: unknown): string | undefined {
   return typeof v === 'string' && v !== '' ? v.slice(0, APP_MAX) : undefined
 }
 

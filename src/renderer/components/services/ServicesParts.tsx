@@ -253,11 +253,12 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
  *  clipboard and nothing else. A cause that raised the title bar is in the hot
  *  colour the table already has; no colour of its own and no sentence.
  *
- *  2.1.3-beta.42 (#827): the row of a raised cause is marked as the title bar's part is: a dot in the same amber
- *  (data-raised-mark, named Slow to assistive technology for whoever cannot tell the colour; no title, which would be
- *  a hover site the feature map counts) beside the cause, and data-raised on the row, holding the cause,
- *  which the panel scrolls to when it is opened from the part (the row Slow was said for first). The mark stays for as long as the cause is in the
- *  snapshot's raise, seen or not: it is the one list, `raise`, compared by cause. */
+ *  2.1.3-beta.42 (#827): the row of a raised cause is marked as the title bar's part is: a dot in the amber of the part's
+ *  word and tint (--status-warning; data-raised-mark, named Slow to assistive technology for whoever cannot tell the
+ *  colour; no title, which would be a hover site the feature map counts) beside the cause, and data-raised on the row,
+ *  holding the cause, which the panel scrolls to when it is opened from the part (the row Slow was said for first). The
+ *  mark stays for as long as the cause is in the snapshot's raise, seen or not: it is the one list, `raise`, compared by
+ *  cause. */
 export function AdvancedColumn({ snap, lines, scope, sessionName, onCopyText }: { snap: DiagnosticsSnapshot | null; lines: LogLine[]; scope: { key: string; name: string } | null; sessionName: (id: string) => string; onCopyText?: (text: string) => void }) {
   const pty = snap?.pty
   const dog = snap?.watchdog
