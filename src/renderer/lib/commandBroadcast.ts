@@ -50,6 +50,18 @@
  * stays with Send again, to the sessions it can help, until it is answered
  * (`broadcastNote`, `resendIdsOf`).
  *
+ * 2.1.3-beta.42 (lane ASKS41, #819): a broadcast goes to all, local or remote
+ * sessions. A session is REMOTE when its agent runs on another machine
+ * (`sessionCapabilities(s).mainRunsOn`, the reading the chooser's machine badge
+ * already uses), LOCAL otherwise: `sessionSide` is the one place that says it,
+ * and every other rule below asks it. The side only picks which sessions get a
+ * broadcast: what a session receives, and how, is the same for both (the
+ * owner, 2026-12-20: a remote session does exactly what a local one does).
+ * A saved button names its side in `broadcastTo` (`savedBroadcastSide`); the
+ * answer is filtered again at the press by the sessions picked AND the side
+ * chosen (`liveBroadcastPick`), so a session that changed side or ended in
+ * between gets nothing, and a side is never widened to all.
+ *
  * No React and no store here, so the rules are testable on their own.
  */
 import type { Session } from '../stores/sessionStore'
@@ -63,6 +75,9 @@ import {
 } from './tab-toast-words'
 import { PROVIDER_NAMES } from '../provider-names'
 import { SHOWS_IN_WORDS } from './shows-in-words'
+import { tabMachine, type WhereTab } from '../utils/tabWhere'
+import type { HostMachineRef } from '../utils/hostAccounts'
+import { stripSpoofableText } from '../../shared/safe-text'
 
 /** The option's name in the button's edit dialog. */
 export const BROADCAST_OPTION_LABEL = 'Send to every open session'
@@ -99,6 +114,53 @@ export function broadcastTargets(sessions: readonly BroadcastSession[]): string[
   return ids
 }
 
+/** Which sessions a broadcast covers: every one, the ones whose agent runs on
+ *  this computer, or the ones whose agent runs on another machine. */
+export type BroadcastSide = 'all' | 'local' | 'remote'
+
+/** The sides, in the order the switch draws them. */
+export const BROADCAST_SIDES: readonly BroadcastSide[] = Object.freeze(['all', 'local', 'remote'] as const)
+
+/** The two halves a session is on. */
+export type SessionSide = Exclude<BroadcastSide, 'all'>
+
+/** The side words, as the switch and the button dialog say them. */
+export const BROADCAST_SIDE_WORDS: Readonly<Record<BroadcastSide, string>> = Object.freeze({ all: 'All', local: 'Local', remote: 'Remote' })
+
+/** The side a session is on: where its agent runs. THE one place that says it:
+ *  nothing else decides local or remote for a broadcast. */
+export function sessionSide(session: Pick<BroadcastSession, 'provider' | 'sessionType' | 'shellOnly' | 'configId' | 'sshConfig' | 'kind'>): SessionSide {
+  return sessionCapabilities(session).mainRunsOn
+}
+
+/** Whether `side` covers a session on `on`. */
+function covers(side: BroadcastSide, on: SessionSide): boolean {
+  return side === 'all' || side === on
+}
+
+/** The sessions one broadcast press goes to on `side`, by id, in tab order,
+ *  each once: `broadcastTargets` kept to the side. */
+export function broadcastTargetsOn(sessions: readonly BroadcastSession[], side: BroadcastSide): string[] {
+  const byId = new Map<string, BroadcastSession>()
+  for (const s of sessions) if (s && typeof s.id === 'string' && !byId.has(s.id)) byId.set(s.id, s)
+  return broadcastTargets(sessions).filter((id) => covers(side, sessionSide(byId.get(id)!)))
+}
+
+/** How many sessions each side covers now. `listed`: only those the chooser
+ *  listed when it opened, so a tab opened since is not counted. */
+export function broadcastCounts(sessions: readonly BroadcastSession[], listed?: readonly string[]): Record<BroadcastSide, number> {
+  const wanted = listed ? new Set(listed) : null
+  const byId = new Map<string, BroadcastSession>()
+  for (const s of sessions) if (s && typeof s.id === 'string' && !byId.has(s.id)) byId.set(s.id, s)
+  const counts: Record<BroadcastSide, number> = { all: 0, local: 0, remote: 0 }
+  for (const id of broadcastTargets(sessions)) {
+    if (wanted && !wanted.has(id)) continue
+    counts.all += 1
+    counts[sessionSide(byId.get(id)!)] += 1
+  }
+  return counts
+}
+
 /** #413: one line of the broadcast chooser's list. */
 export interface BroadcastChoice {
   id: string
@@ -106,12 +168,15 @@ export interface BroadcastChoice {
   name: string
   /** What the session's agent is called on screen (provider-names.ts). */
   agent: string
-  /** The host an SSH session runs on, or null for a session on this computer. */
+  /** The machine an SSH session runs on, by the name the user gave it (else
+   *  its address), or null for a session on this computer. */
   machine: string | null
+  /** Which side the session is on (`sessionSide`). */
+  side: SessionSide
 }
 
 /** The fields of a session the chooser shows. */
-export type BroadcastChoiceSession = BroadcastSession & Partial<Pick<Session, 'label' | 'customName'>>
+export type BroadcastChoiceSession = BroadcastSession & Partial<Pick<Session, 'label' | 'customName' | 'remoteDid'>>
 
 /**
  * #413: the chooser's list. Of the sessions it listed when it opened
@@ -119,8 +184,11 @@ export type BroadcastChoiceSession = BroadcastSession & Partial<Pick<Session, 'l
  * session that ends while the chooser is up drops out of it; one opened since
  * is not added, so All answers what the chooser showed. A terminal-only tab,
  * Ask Conductor and an ended tab are never listed (`isBroadcastTarget`).
+ * #819: a session on another machine is named by the machine's own name, the
+ * name the user gave it, as the Memory page and the Logs button name it
+ * (`tabMachine`); the address only for a machine not added.
  */
-export function broadcastChoices(sessions: readonly BroadcastChoiceSession[], listed: readonly string[]): BroadcastChoice[] {
+export function broadcastChoices(sessions: readonly BroadcastChoiceSession[], listed: readonly string[], machines: readonly HostMachineRef[] = []): BroadcastChoice[] {
   const wanted = new Set(listed)
   const byId = new Map<string, BroadcastChoiceSession>()
   for (const s of sessions) if (s && typeof s.id === 'string' && !byId.has(s.id)) byId.set(s.id, s)
@@ -133,10 +201,16 @@ export function broadcastChoices(sessions: readonly BroadcastChoiceSession[], li
       id,
       name: s.customName?.trim() || s.label || id,
       agent: caps.agent ? PROVIDER_NAMES[caps.agent] : '',
-      machine: caps.mainRunsOn === 'remote' ? (caps.remoteHost || 'SSH') : null,
+      machine: caps.mainRunsOn === 'remote' ? (stripSpoofableText(tabMachine(s as unknown as WhereTab, machines), 120) || 'SSH') : null,
+      side: caps.mainRunsOn,
     })
   }
   return choices
+}
+
+/** The rows of the chooser's list that `side` covers, in the order given. */
+export function choicesOnSide(choices: readonly BroadcastChoice[], side: BroadcastSide): BroadcastChoice[] {
+  return choices.filter((c) => covers(side, c.side))
 }
 
 /**
@@ -154,11 +228,13 @@ export function chooserStartPick(listed: readonly string[]): string[] {
  * #413: the sessions a chooser's answer goes to, read at the press: of the
  * ids picked, those a broadcast still reaches now, in tab order, each once.
  * A session that ended, or stopped being an agent tab, while the chooser was
- * up gets nothing.
+ * up gets nothing. #819: nor does one that is no longer on the side chosen
+ * (`side`, All when none is given): the side is read again here, never taken
+ * from the answer alone.
  */
-export function liveBroadcastPick(sessions: readonly BroadcastSession[], picked: readonly string[]): string[] {
+export function liveBroadcastPick(sessions: readonly BroadcastSession[], picked: readonly string[], side: BroadcastSide = 'all'): string[] {
   const wanted = new Set(picked)
-  return broadcastTargets(sessions).filter((id) => wanted.has(id))
+  return broadcastTargetsOn(sessions, side).filter((id) => wanted.has(id))
 }
 
 /** The fields of a button that decide whether it can go to every session. */
@@ -225,6 +301,16 @@ export function oneOffBroadcastBlocker(cmd: BroadcastFields): BroadcastBlocked |
   if (!isAgentPrompt(cmd)) return NOT_A_PROMPT
   if (hasArguments(cmd)) return HAS_ARGUMENTS
   return null
+}
+
+/** #819: the side a saved button sends to, read off the record as it is on
+ *  disk (`broadcastTo`): Local or Remote when the button names it, else All,
+ *  for any other value, for a button saved before, and for a button that does
+ *  not broadcast (a record with the option off, or that is no longer a simple
+ *  prompt, is not read). A press never writes it back. */
+export function savedBroadcastSide(cmd: BroadcastFields & Pick<CustomCommand, 'broadcast'> & { broadcastTo?: unknown }): BroadcastSide {
+  if (!isBroadcastButton(cmd)) return 'all'
+  return cmd.broadcastTo === 'local' || cmd.broadcastTo === 'remote' ? cmd.broadcastTo : 'all'
 }
 
 /** Whether a plain press of this button is a broadcast press (it asks, All or
