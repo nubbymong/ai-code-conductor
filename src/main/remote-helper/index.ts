@@ -265,12 +265,15 @@ function setStanding(sessionId: string, s: TabStanding | null): void {
   try { reachPush?.changed() } catch { /* the window's own */ }
 }
 
-function tabsStanding(): Pick<ReachView, 'waiting' | 'taken' | 'ended' | 'notMade'> {
-  const out = { waiting: [] as string[], taken: [] as string[], ended: [] as string[], notMade: [] as string[] }
+function tabsStanding(): Pick<ReachView, 'waiting' | 'taken' | 'ended' | 'notMade' | 'check'> {
+  const out = { waiting: [] as string[], taken: [] as string[], ended: [] as string[], notMade: [] as string[], check: [] as string[] }
+  // A tab that waits and that the owner parked alone (its own attach failed three times in a row while its machine answered).
+  const parked = new Set(reach?.parked() ?? [])
   for (const [id, part] of transportParts()) {
     const s = (part as TransportPart).standing
     if (s === null) continue
     ;(s === 'waiting' ? out.waiting : s === 'taken' ? out.taken : s === 'ended' ? out.ended : out.notMade).push(id)
+    if (s === 'waiting' && parked.has(id)) out.check.push(id)
   }
   return out
 }

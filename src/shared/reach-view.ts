@@ -1,8 +1,9 @@
 /**
  * 2.1.3-beta.42 (lane REACH41, PR 3): what main tells the app's window of the tabs that wait for a machine and of the machines
  * they wait for (channel remote:reach, and one read for a window that reloaded). One list of machines (how each stands) and four
- * lists of tab ids (waiting for their machine, taken by another connection, ended there, launch not made). Only ids and words
- * cross: nothing from a terminal, no address, no name. A tab that is not kept is never in these lists.
+ * lists of tab ids (waiting for their machine, taken by another connection, ended there, launch not made), and of the tabs that
+ * wait, those that need a Check alone (`check`). Only ids and words cross: nothing from a terminal, no address, no name. A tab
+ * that is not kept is never in these lists.
  *
  * `reconnecting`: the quick tries of a machine that stopped answering are running; `checking`: a try is open now (main holds
  * it for at least a second, so it can be seen); `unreachable`: the quick tries are over and it keeps trying; `needs-check`: ssh
@@ -36,6 +37,11 @@ export interface ReachView {
   ended: string[]
   /** Tabs that never ran a session there: their launch was not made. */
   notMade: string[]
+  /**
+   * Of the tabs that wait, those whose own attach failed three times in a row while their machine answered (it lists their session):
+   * nothing is tried for them by itself, and each reads Needs Check alone; its machine is not marked. Absent: none.
+   */
+  check?: string[]
 }
 
 /** A tab's standing as the app's window reads it; a tab that stands in none of them is in no list. */
@@ -84,7 +90,10 @@ export function readReachView(raw: unknown): ReachView | null {
   const ended = idList(v.ended)
   const notMade = idList(v.notMade)
   if (!waiting || !taken || !ended || !notMade) return null
-  return { machines, waiting, taken, ended, notMade }
+  if (v.check === undefined) return { machines, waiting, taken, ended, notMade }
+  const check = idList(v.check)
+  if (!check) return null
+  return { machines, waiting, taken, ended, notMade, check }
 }
 
 /** The view as main keeps it: tab ids sorted, so a change is a change of who stands where and nothing else. */

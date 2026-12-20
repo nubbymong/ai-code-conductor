@@ -17,8 +17,8 @@ export interface ReachPushDeps {
   clock: ReachClock
   /** The machines with a wait on them or that are not up (Reach.machines). */
   machines(): ReachMachineView[]
-  /** Where each tab stands (waiting, taken, ended, launch not made): tab ids only. */
-  tabs(): Pick<ReachView, 'waiting' | 'taken' | 'ended' | 'notMade'>
+  /** Where each tab stands (waiting, taken, ended, launch not made, and of those waiting, the ones that need a Check alone): tab ids only. */
+  tabs(): Pick<ReachView, 'waiting' | 'taken' | 'ended' | 'notMade' | 'check'>
   /** Said to the app's window when the view changed. */
   send(view: ReachView): void
 }
@@ -75,7 +75,7 @@ export function createReachPush(deps: ReachPushDeps): ReachPush {
     for (const did of [...stood.keys()]) if (!seen.has(did)) stood.delete(did)
     machines.sort((a, b) => (a.did < b.did ? -1 : a.did > b.did ? 1 : 0))
     const t = deps.tabs()
-    return { machines, waiting: [...t.waiting].sort(), taken: [...t.taken].sort(), ended: [...t.ended].sort(), notMade: [...t.notMade].sort() }
+    return { machines, waiting: [...t.waiting].sort(), taken: [...t.taken].sort(), ended: [...t.ended].sort(), notMade: [...t.notMade].sort(), ...(t.check && t.check.length > 0 ? { check: [...t.check].sort() } : {}) }
   }
 
   function arm(view: ReachView): void {
