@@ -31,6 +31,12 @@ export class FakeClock implements ReachClock {
   sleep(ms: number): Promise<void> {
     return new Promise((resolve) => { this.queue.set(++this.seq, { at: this.t + Math.max(0, ms), fn: resolve, owner: false }) })
   }
+  /** When the owner's timer is next due, or null when none is armed. */
+  nextOwnerAt(): number | null {
+    let at: number | null = null
+    for (const x of this.queue.values()) if (x.owner && (at === null || x.at < at)) at = x.at
+    return at
+  }
   /** The owner's timers now armed. */
   get armed(): number { return [...this.queue.values()].filter((x) => x.owner).length }
   /** Time passes, and every timer due in it fires, in order, with the owner's async steps flushed between them. */
@@ -155,4 +161,31 @@ export function fakeWaiter(clock: FakeClock, o: { id: string; did: string; kept?
     discard(c: string) { this.discarded.push(c) },
   }
   return w
+}
+
+// ── an owner over a fake ssh, for the tests of the tabs that wait on it ──────────────────────────────────────────────
+
+import { listKept } from '../../../src/main/remote-helper/kept'
+import { createReach, systemReachClock, type Reach, type ReachSchedule } from '../../../src/main/remote-helper/reach'
+import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
+import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+
+/** The real schedule's shape at a scale a real clock can wait out: 2 quick tries 10 ms apart, 2 at 20 ms, then 40 ms. */
+export const TEST_SCHEDULE: ReachSchedule = { quickMs: [10, 10], minuteTries: 2, minuteMs: 20, slowMs: 40, slowLostMaxMs: 80 }
+
+/**
+ * An owner that looks at `machine` with the helper's list mode over `runner` (a FakeSsh), as the app's own does. On the
+ * system clock and the scaled TEST_SCHEDULE unless the test gives its own clock (a FakeClock) and the real schedule.
+ */
+export function testReach(o: { runner: SshRunner; machine: RemoteMachineRecord; installId: string; log?: (m: string) => void; clock?: ReachClock; schedule?: ReachSchedule; givenUp?: (did: string) => void; addresses?: () => string; front?: () => string | null }): Reach {
+  return createReach({
+    clock: o.clock ?? systemReachClock(),
+    schedule: o.schedule ?? (o.clock ? undefined : TEST_SCHEDULE),
+    look: async (_did, signal) => ({ listing: await listKept({ runner: o.runner, installId: o.installId, log: o.log ?? (() => {}) }, o.machine, signal) }),
+    addresses: o.addresses ?? (() => 'a'),
+    ...(o.front ? { front: o.front } : {}),
+    label: () => o.machine.host,
+    givenUp: o.givenUp ?? (() => {}),
+    log: o.log ?? (() => {}),
+  })
 }

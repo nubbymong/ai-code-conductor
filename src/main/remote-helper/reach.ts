@@ -38,6 +38,7 @@
  * This file imports nothing of Electron and no timer of its own: the clock, the
  * look, the address reader and the machine's record are passed in.
  */
+import * as os from 'os'
 import { isFinalReach, REACH_WORDS, type ReachState } from '../../shared/machine-reach'
 import type { HolderRecord } from '../session-helper/protocol'
 import type { KeptListing } from './kept'
@@ -60,6 +61,20 @@ export interface ReachSchedule {
   slowMs: number
   /** A reading that stays `lost` doubles `slowMs` each time, up to this. */
   slowLostMaxMs: number
+}
+
+/** The clock of the app itself: Date.now and a timer that never keeps the process alive. */
+export function systemReachClock(): ReachClock {
+  return {
+    now: () => Date.now(),
+    setTimer: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t },
+    clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+  }
+}
+
+/** This computer's addresses as the owner compares them (addressSignature over os.networkInterfaces: no process, nothing sent). */
+export function systemAddresses(): string {
+  return addressSignature(os.networkInterfaces())
 }
 
 export const REACH_SCHEDULE: ReachSchedule = {
@@ -460,7 +475,7 @@ export function createReach(deps: ReachDeps): Reach {
     e.nextAt = null
     e.extraAt = null
     log(`[remote-helper] ${deps.label(e.did)}: stopped trying (${how === 'helper' ? 'its session helper did not run' : 'a final answer'}); it needs a Check`)
-    for (const wt of [...e.waiters.values()]) rejectWait(e, wt, wt.w.final(how, wt.lastError ?? cause))
+    for (const wt of [...e.waiters.values()]) rejectWait(e, wt, wt.w.final(how, cause ?? wt.lastError))
     rearm()
   }
 
@@ -589,13 +604,13 @@ export function createReach(deps: ReachDeps): Reach {
       return
     }
     if (l.how !== undefined) {
-      if (isFinalReach(l.how)) { finalAnswer(e, l.how); return }
+      if (isFinalReach(l.how)) { finalAnswer(e, l.how, new Error(l.why)); return }
       missed(e, l.how, l.why, scheduled)
       return
     }
     // The machine answered and its helper did not run.
     e.helperRun += 1
-    if (e.helperRun >= REACH_HELPER_TRIES) { finalAnswer(e, 'helper'); return }
+    if (e.helperRun >= REACH_HELPER_TRIES) { finalAnswer(e, 'helper', new Error(l.why)); return }
     missed(e, 'helper', l.why, scheduled)
     // For a tab that is not kept a look says one thing: the machine answers.
     await settleRound(e, null, startedAt, gen, true)

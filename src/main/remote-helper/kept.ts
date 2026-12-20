@@ -66,14 +66,14 @@ export type KeptListing = { ok: true; sessions: HolderRecord[] } | { ok: false; 
  *  removes no session folder and no helper copy there (list mode drops only
  *  the store's records of holders that have ended, with their socket files,
  *  and the store's old temporary files). */
-export async function listKept(d: KeptDeps, m: RemoteMachineRecord): Promise<KeptListing> {
+export async function listKept(d: KeptDeps, m: RemoteMachineRecord, signal?: AbortSignal): Promise<KeptListing> {
   const target = { host: m.host, port: m.port, user: m.user }
   const nonce = newNonce()
   let r
   try {
     // 2.1.3-beta.30 (L5's hand-off 1): the machine's own table and the hash
     // its launchers check (machines.ts launchHash).
-    r = await runScript(d.runner, target, 'list', [nonce, m.did, d.installId, m.helper.folder, launchHash(m)], { host: scriptHostOf(m) })
+    r = await runScript(d.runner, target, 'list', [nonce, m.did, d.installId, m.helper.folder, launchHash(m)], { host: scriptHostOf(m), ...(signal ? { signal } : {}) })
   } catch (err) {
     return { ok: false, why: (err as Error).message }
   }
