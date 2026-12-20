@@ -35,7 +35,7 @@ wrong. No word is put on screen yet (the mockup decides the words; they wait for
   (every start through the helper that main refuses pushes it, a kept tab's included, which has no route note).
   A tab that waits for its machine's helper update carries that flow state too; its link is attaching, so it
   stays grey, and its next start clears the reading. Red (the machine was not reached) is built in the store and
-  the dot and has no producer yet: see the known gap.
+  the dot; PR 3 gave it its producer (see the known gap, now closed).
 - The probe (`tests/live/remote-host-facts.mjs` `reach <scenario>` and `ping`, steps F23 and F24 in the three
   host-facts jobs of `ci.yml`, and a new macOS job). It runs only on GitHub's own runners. Every address it
   uses is the runner's own or one reserved for documentation (192.0.2.x, nosuch.invalid, 2001:db8::), and
@@ -167,11 +167,11 @@ stops a tab, as before. A proxy program's own Permission denied (nc, sh) is `los
 refused sign-in that stops the tries. The window now also reads the existing flow-state push (`nothing: true`) for the header dot: no
 channel, field or preload surface is added, and it only ever draws a ring.
 
-### Known gap, and what is left for the later parts of the lane
+### Known gap (closed by PR 3, same beta), and what is left for the later parts of the lane
 
-- A start that fails in main at the hold reaches the window only as a note in the tab and an exit 1: the spawn
-  has already answered as started and a started flow state was pushed, so its dot is as it was (green). That
-  holds for BOTH kinds of failure there, and neither is built here: a machine that was not reached (it did not
+- A start that fails in main at the hold reached the window only as a note in the tab and an exit 1: the spawn
+  had already answered as started and a started flow state was pushed, so its dot was as it was (green). That
+  held for BOTH kinds of failure there, and neither was built in PR 1: a machine that was not reached (it did not
   answer: the dot should be red), and one that answered and refused at the hold (a helper file that fails its
   hash check, a launcher that refused, a refused sign-in, an account folder that cannot be used, a holder that
   did not start: the dot should be a ring). Both need main's own report of how the start ended (PR 3: it comes
