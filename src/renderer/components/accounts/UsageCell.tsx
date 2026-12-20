@@ -398,7 +398,9 @@ interface UsageParts {
   /** The windows the Usage section draws from. */
   buckets: readonly UsageBucket[]
   credits: { value: string; muted: boolean; testId: string } | null
-  /** Where the figure is from, said on the details bar's rows only. */
+  /** Where the figure is from: said in the Usage heading's hover (usageAside's
+   *  title), at the heading's time (headingAtOf). The details bar's rows
+   *  (usageMoreRows) never draw it. */
   source: string | null
   /** What the Sign-in cell's reason does not say (a duplicate's account),
    *  in a word or two, the note itself its tooltip. */
@@ -530,9 +532,10 @@ export function UsageCell(props: UsageCellProps) {
  *  "Usage read" row merged into the heading): "Live · 2 min ago" for a
  *  reading from a session open on the account now, else "Last reading 4 min
  *  ago", of the newest window's time (headingAtOf). Its title keeps the
- *  rest, never drawn as a sentence: where the figure is from and the note that
- *  changes what it means, with the same time. The age of a window older than the heading is on its
- *  own line (windowOldAge). Null with no reading. */
+ *  rest, never drawn as a sentence: where the figure is from and the note
+ *  that changes what it means, with the same time. The age of a window
+ *  older than the heading is on its own line (windowOldAge). Null with no
+ *  reading. */
 export function usageAside(props: UsageCellProps): { text: string; title: string; live: boolean } | null {
   if (props.item.source !== 'profile' && !usageKindKnown(props.item.view)) return null
   const at = headingAtOf(props.item)
