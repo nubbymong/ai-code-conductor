@@ -440,7 +440,7 @@ describe('logs2 IPC handlers', () => {
     })
 
     it('a closed Reclaim space still rejects (there is nothing to compact), and touches no file', async () => {
-      await expect(invoke(IPC.LOGS2_RECLAIM)).rejects.toThrow(/not running/)
+      await expect(invoke(IPC.LOGS2_RECLAIM)).rejects.toThrow(/^transcripts service not running$/)
       expect(closedIndex.deleteClosedIndex).not.toHaveBeenCalled()
       expect(closedIndex.closedIndexBytes).not.toHaveBeenCalled()
     })
@@ -464,8 +464,8 @@ describe('logs2 IPC handlers', () => {
   it('with no log service and no closed index (a start that failed) both reject as before and touch no file', async () => {
     supervisorPresent = false
     closedPath = null
-    await expect(invoke(IPC.LOGS2_STORAGE)).rejects.toThrow(/not running/)
-    await expect(invoke(IPC.LOGS2_CLEAR_ALL)).rejects.toThrow(/not running/)
+    await expect(invoke(IPC.LOGS2_STORAGE)).rejects.toThrow(/^transcripts service not running$/)
+    await expect(invoke(IPC.LOGS2_CLEAR_ALL)).rejects.toThrow(/^transcripts service not running$/)
     expect(closedIndex.closedIndexBytes).not.toHaveBeenCalled()
     expect(closedIndex.deleteClosedIndex).not.toHaveBeenCalled()
   })
@@ -476,9 +476,9 @@ describe('logs2 IPC handlers', () => {
     expect(querySpy).not.toHaveBeenCalled()
   })
 
-  it('rejects when the logging supervisor is not running', async () => {
+  it('rejects when the transcripts supervisor is not running', async () => {
     supervisorPresent = false
-    await expect(invoke(IPC.LOGS2_CONVERSATION_GROUPS, { by: 'recent' })).rejects.toThrow(/not running/)
+    await expect(invoke(IPC.LOGS2_CONVERSATION_GROUPS, { by: 'recent' })).rejects.toThrow(/^transcripts service not running$/)
   })
 
   it('rethrows when the underlying query rejects (worker down)', async () => {
