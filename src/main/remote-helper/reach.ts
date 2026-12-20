@@ -675,7 +675,8 @@ export function createReach(deps: ReachDeps): Reach {
         if (r === 'stop') return e.gen === gen && !stopped ? 'failed' : 'aborted'
       }
     } finally {
-      e.settling = false
+      // Only the round of this generation clears the flag: a newer wait of the entry may have a round of its own by now.
+      if (e.gen === gen) e.settling = false
     }
     if (lookAgain && e.waiters.size > 0 && e.gen === gen) {
       // The owner looks again at once.
@@ -689,14 +690,18 @@ export function createReach(deps: ReachDeps): Reach {
     return r.lifetime === 'until-ended' && r.child !== 'waiting'
   }
 
-  /** One waiter's own attempt. 'ok' and 'gone' go on with the round; 'stop' ends it (the machine was lost again, a final answer, or the wait was left). */
-  async function attemptFor(e: Entry, wt: Waiter<unknown>, gen: number): Promise<'ok' | 'gone' | 'stop'> {
+  /**
+   * One waiter's own attempt. 'ok', 'gone' and 'left' go on with the round; 'stop' ends it (the machine was lost again, a final
+   * answer, or the entry's waits are all over). 'left': the wait was left while its attempt was open, and the entry has other
+   * waits: what the attempt answered settles nobody, and the others are owed a look.
+   */
+  async function attemptFor(e: Entry, wt: Waiter<unknown>, gen: number): Promise<'ok' | 'gone' | 'left' | 'stop'> {
     let c: unknown
     try {
       c = await wt.w.attempt()
     } catch (err) {
       // A late failure of a wait that was left, or of a machine forgotten, settles nobody.
-      if (wt.settled || e.gen !== gen || stopped) return 'stop'
+      if (wt.settled || e.gen !== gen || stopped) return wt.settled && e.gen === gen && !stopped ? 'left' : 'stop'
       wt.lastError = err
       const f = wt.w.classify(err)
       e.lastTryEnd = now()
@@ -725,7 +730,7 @@ export function createReach(deps: ReachDeps): Reach {
     }
     if (wt.settled || e.gen !== gen || stopped) {
       try { wt.w.discard?.(c as never) } catch { /* closed */ }
-      return 'stop'
+      return wt.settled && e.gen === gen && !stopped ? 'left' : 'stop'
     }
     e.helperRun = 0
     e.attachFails = 0
@@ -745,11 +750,12 @@ export function createReach(deps: ReachDeps): Reach {
         if (e.gen !== gen || stopped) return
         // The machine was lost (the entry is out and the waiters counted it a try), a final answer, or the tab left: nothing more to do here.
         if (r === 'stop') return
-        // The machine answered: the tabs that waited for this result attach in their turn (or, after a refusal that says nothing of the machine, look).
-        if (r === 'gone') { if (e.waiters.size > 0) e.extraAt = now() } else await settleRound(e, null, now(), gen)
+        // The machine answered: the tabs that waited for this result attach in their turn. After a refusal that says nothing of the
+        // machine, or when the tab left while its attach was open (so there is no result), they are owed a look.
+        if (r === 'gone' || r === 'left') { if (e.waiters.size > 0) e.extraAt = now() } else await settleRound(e, null, now(), gen)
         if (e.mode === 'up' && e.waiters.size === 0) rearm()
       } finally {
-        e.firstTry = false
+        if (e.gen === gen) e.firstTry = false
         rearm()
       }
     })()
