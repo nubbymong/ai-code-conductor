@@ -20,6 +20,7 @@ import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
 import { useThroughHelper } from '../hooks/useThroughHelper'
 import { REMOTE_ACCOUNT_NOT_SHOWN_LABEL, REMOTE_ACCOUNT_NOT_SHOWN_TITLE } from '../lib/remoteHelperAccountText'
 import { dotOf, headerLampStyle, headerLineStyle, linkSay, useTabLinkStore } from '../stores/tabLinkStore'
+import { machineIn, standingIn, useReachStore } from '../stores/reachStore'
 import { Cap, CapAction, CapLogo, CapPart, CapSkeleton, type CapState } from './ui/Cap'
 import { CardGlyph, HarnessGlyph } from './sidebar/Badges'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
@@ -298,9 +299,10 @@ function SshAuthPending({ sessionId, watchdog }: { sessionId: string; watchdog: 
  * (the hover says which), SSH alone otherwise. The machine's dot is its
  * tab's link: grey while it re-attaches or restarts, red when it is off, and
  * never green after a start that main refused before it connected (dotOf: a
- * ring). A start that failed at its hold is not reported yet: red for a
- * machine that was not reached and a ring for one that refused there, once
- * something reports them.
+ * ring). A start that failed at its hold is red for a machine that was not
+ * reached and a ring for one that answered and refused. A tab that waits for
+ * its machine reads by main's view of it (reachDot): Reconnecting and Checking
+ * amber, Unreachable red, Needs Check amber, Disconnected red, Ended a ring.
  */
 function SshGroup({ session }: { session: Session }) {
   const ssh = session.sshConfig
@@ -310,8 +312,11 @@ function SshGroup({ session }: { session: Session }) {
     const m = ssh ? sessionMachine(session, s.machines) : undefined
     return m ? machineLabel(m) : undefined
   })
+  const machineDid = useHostAccountsStore((s) => (ssh ? sessionMachine(session, s.machines)?.did : undefined))
   const link = useTabLinkStore((s) => s.links[session.id])
   const nothing = useTabLinkStore((s) => s.nothing[session.id])
+  const standing = useReachStore((s) => standingIn(s.view, session.id))
+  const machineState = useReachStore((s) => machineIn(s.view, machineDid)?.state)
   if (!ssh) return null
   const keptByHelper = session.remoteVia === 'helper'
   const kind = resolveTransportBadge({
@@ -338,7 +343,7 @@ function SshGroup({ session }: { session: Session }) {
       <CapLogo conn={kind === 'container' ? 'box' : persistent ? 'pssh' : 'ssh'} testId="ssh-connection-kind">
         {kind === 'container' ? <ContainerGlyph size={10} /> : <>{persistent && <CardGlyph name="link" />}<span>SSH</span></>}
       </CapLogo>
-      <CapPart name={machine} s={dotOf(link, nothing)} title={`${machine}, ${address}`} testId="ssh-machine" />
+      <CapPart name={machine} s={dotOf(link, nothing, { standing, machine: machineState })} title={`${machine}, ${address}`} testId="ssh-machine" />
     </Cap>
   )
   // The persistent and container variants also answer to their legacy hooks
@@ -916,7 +921,11 @@ export default function SessionHeader({ session }: Props) {
   // re-attaching): while the tab is not live (re-attaching, restarting, or its
   // link off: stores/tabLinkStore.ts) its lamp here is a ring and the line in
   // its colour is held back, each fading up on attach; nothing is said.
-  const link = useTabLinkStore((s) => s.links[session.id])
+  const ownLink = useTabLinkStore((s) => s.links[session.id])
+  // A tab of another machine that main stands in one of its lists (waiting for its machine, taken, ended there, launch not made) is not
+  // live either: its lamp and its line are held back as a link that is off holds them.
+  const stands = useReachStore((s) => standingIn(s.view, session.id) !== null)
+  const link = ownLink ?? (stands ? 'off' : undefined)
   const reducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   return (
     <div
