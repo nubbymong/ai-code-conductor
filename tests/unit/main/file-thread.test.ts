@@ -21,9 +21,10 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (
 const SRC = resolve(__dirname, '..', '..', '..', 'src', 'main')
 const req = createRequire(join(SRC, 'x.js'))
 type Answer = Record<string, any>
-const W = req('./file-thread-worker.cjs') as { runJob: (job: unknown, fs: unknown, path: unknown) => Answer; MAX_SPAN_BYTES: number }
+const W = req('./file-thread-worker.cjs') as { runJob: (job: unknown, fs: unknown, path: unknown, cp?: unknown) => Answer; MAX_SPAN_BYTES: number }
 const FT = await import('../../../src/main/file-thread')
 const D = await import('../../../src/main/freeze-watchdog')
+const MTO = await import('../../../src/main/main-thread-ops')
 const { inProcessFileThreads, runFileJob } = await import('../../helpers/in-process-file-threads')
 
 const run = (job: Record<string, unknown>, fs: unknown = realFs): Answer => W.runJob(job, fs, nodePath)
@@ -469,6 +470,190 @@ describe('the worker\'s run job: which programs it starts, and how (FRZ40 pull r
   })
 })
 
+describe('the worker\'s git job: which program it starts, and how (GITS42 pull request 1; no process is made here)', () => {
+  // git is started on this thread, so the start (which holds the thread that makes it for as long as Windows
+  // takes: 14.1 and 22.5 s in one start each on beta.41) is never made on the main thread (#826). The job
+  // answers the exit code TOGETHER with the error text, and a failure that is not an exit (git or the
+  // folder not there, the time limit, the output limit) by its errno name. Only git, by an absolute path.
+  // Every refusal below is made before a start, and what a start does is answered by a stand-in for
+  // child_process, so no process is made in this file. tests/unit/main/file-thread-git-real.test.ts makes
+  // one, and runs in CI only.
+  const GIT = process.platform === 'win32' ? 'git.exe' : 'git'
+  const NOT_GIT = process.platform === 'win32' ? 'git' : 'git.exe'
+  const gitAt = (dir: string): string => join(dir, GIT)
+  const job = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+    kind: 'git', file: folder(), program: gitAt(folder()), args: ['status', '--porcelain'], timeoutMs: 30_000, maxBytes: 1 << 20, env: { PATH: 'x' }, notAfter: Date.now() + 60_000, endBy: null, ...over,
+  })
+  type Spawned = { program: string; args: string[]; opts: Record<string, any> }
+  /** A stand-in for node:child_process whose spawnSync records the start and answers `reply`. */
+  function standIn(reply: (s: Spawned) => unknown = () => ({ status: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) })) {
+    const calls: Spawned[] = []
+    return { calls, spawnSync: (program: string, args: string[], opts: Record<string, any>) => { const s = { program, args, opts }; calls.push(s); return reply(s) } }
+  }
+  const ran = (over: Record<string, unknown>, cp = standIn()): { answer: Answer; calls: Spawned[] } => ({ answer: W.runJob(job(over), realFs, nodePath, cp), calls: cp.calls })
+  const einval = { kind: 'error', name: 'EINVAL' }
+
+  it('refuses a program that is not git (icacls and whoami included), a name with no folder, and a relative path: nothing is started', () => {
+    const d = folder()
+    const cp = standIn()
+    for (const program of [join(d, 'icacls.exe'), join(d, 'whoami.exe'), join(d, 'cmd.exe'), join(d, 'sh'), join(d, `${GIT}.bat`), join(d, NOT_GIT), join(d, 'xgit'), 'git', 'git.exe', GIT, join('rel', GIT), '', 42, null]) {
+      expect(W.runJob(job({ program }), realFs, nodePath, cp), String(program)).toEqual(einval)
+    }
+    expect(W.runJob(job({ program: `${gitAt(d)}\0x` }), realFs, nodePath, cp)).toEqual(einval)
+    expect(cp.calls).toHaveLength(0)
+  })
+
+  it('Windows: a rooted path with no drive and a device path are no path to git either', () => {
+    if (process.platform !== 'win32') return
+    const cp = standIn()
+    for (const program of ['\\git.exe', '/git.exe', '\\\\?\\C:\\Git\\git.exe', '\\\\.\\C:\\git.exe']) {
+      expect(W.runJob(job({ program }), realFs, nodePath, cp), program).toEqual(einval)
+    }
+    expect(cp.calls).toHaveLength(0)
+  })
+
+  it('the run job does not start git, and the git job does not start the programs the run job does (two allow-lists)', () => {
+    const d = folder()
+    const cp = standIn()
+    expect(W.runJob({ kind: 'run', file: d, program: gitAt(d), args: [], timeoutMs: 1000, capture: null, env: {}, notAfter: Date.now() + 60_000 }, realFs, nodePath, cp)).toEqual(einval)
+    expect(W.runJob(job({ program: join(d, 'icacls.exe') }), realFs, nodePath, cp)).toEqual(einval)
+    expect(cp.calls).toHaveLength(0)
+  })
+
+  it('its file (the working folder) must be an absolute path like any job\'s: the lane is the drive it names', () => {
+    expect(ran({ file: 'relative' }).answer).toEqual(einval)
+    expect(ran({ file: '' }).answer).toEqual(einval)
+  })
+
+  it('refuses arguments that are not a short list of short text without a NUL', () => {
+    for (const args of ['status', null, [1], ['a\0b'], Array.from({ length: 1025 }, () => 'x'), ['x'.repeat(8193)]]) {
+      const r = ran({ args })
+      expect(r.answer, JSON.stringify(args)?.slice(0, 30)).toEqual(einval)
+      expect(r.calls).toHaveLength(0)
+    }
+    expect(ran({ args: [] }).calls).toHaveLength(1)
+    expect(ran({ args: Array.from({ length: 1024 }, () => 'x') }).calls).toHaveLength(1)
+  })
+
+  it('refuses a time limit outside one second to two minutes, an output bound outside 1 KiB to 16 MiB, and an environment that is not text', () => {
+    for (const timeoutMs of [0, -1, 999, 120_001, Number.NaN, '30000', null, undefined]) expect(ran({ timeoutMs }).answer, String(timeoutMs)).toEqual(einval)
+    for (const maxBytes of [0, 1023, 16 * 1024 * 1024 + 1, Number.NaN, '1024', null, undefined, 1500.5]) expect(ran({ maxBytes }).answer, String(maxBytes)).toEqual(einval)
+    expect(ran({ env: 'PATH=x' }).answer).toEqual(einval)
+    expect(ran({ env: ['a'] }).answer).toEqual(einval)
+    expect(ran({ env: { A: 1 } }).answer).toEqual(einval)
+    expect(ran({ env: { 'A\0': 'x' } }).answer).toEqual(einval)
+    expect(ran({ env: Object.fromEntries(Array.from({ length: 513 }, (_, i) => [`K${i}`, 'v'])) }).answer).toEqual(einval)
+    expect(ran({ timeoutMs: 1000, maxBytes: 1024 }).calls).toHaveLength(1)
+    expect(ran({ timeoutMs: 120_000, maxBytes: 16 * 1024 * 1024 }).calls).toHaveLength(1)
+  })
+
+  it('carries the latest time it may START and the time it must have ENDED by: neither is a time, refused; a null end is no end', () => {
+    for (const notAfter of [undefined, null, '1', Number.NaN, Number.POSITIVE_INFINITY, 0, -5]) expect(ran({ notAfter }).answer, String(notAfter)).toEqual(einval)
+    for (const endBy of ['1', Number.NaN, Number.POSITIVE_INFINITY, 0, -5]) expect(ran({ endBy }).answer, String(endBy)).toEqual(einval)
+    expect(ran({ endBy: null }).calls).toHaveLength(1)
+  })
+
+  it('a run whose time has passed is NOT started (its caller gave it up while it waited behind another git): ELATE', () => {
+    const r = ran({ notAfter: Date.now() - 1 })
+    expect(r.answer).toEqual({ kind: 'error', name: 'ELATE' })
+    expect(r.calls).toHaveLength(0)
+    const sent = Date.now()
+    const waitedFor = vi.spyOn(Date, 'now').mockReturnValue(sent + 61_000)
+    try {
+      expect(ran({ notAfter: sent + 60_000 }).answer).toEqual({ kind: 'error', name: 'ELATE' })
+    } finally { waitedFor.mockRestore() }
+  })
+
+  it('the end time cuts the time limit to what is left of it, and a run with next to nothing left is not started', () => {
+    const now = 5_000_000
+    const at = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      expect(ran({ timeoutMs: 5000, endBy: now + 3200, notAfter: now + 3200 }).calls[0].opts.timeout).toBe(3200)
+      expect(ran({ timeoutMs: 5000, endBy: now + 60_000, notAfter: now + 60_000 }).calls[0].opts.timeout).toBe(5000)
+      expect(ran({ timeoutMs: 5000, endBy: null }).calls[0].opts.timeout).toBe(5000)
+      for (const left of [0, 50, 99]) {
+        const r = ran({ timeoutMs: 5000, endBy: now + left, notAfter: now + 60_000 })
+        expect(r.answer, String(left)).toEqual({ kind: 'error', name: 'ELATE' })
+        expect(r.calls).toHaveLength(0)
+      }
+    } finally { at.mockRestore() }
+  })
+
+  it('starts git by the absolute path it was given, in the working folder, with the arguments as a list, no shell, no window, no input, and the output bounded', () => {
+    const file = folder()
+    const program = gitAt(folder())
+    const { calls } = ran({ file, program, args: ['--no-pager', 'log', '-5'], timeoutMs: 30_000, maxBytes: 4096, env: { Path: 'C:\\Git', Odd: 'x y' } })
+    expect(calls).toHaveLength(1)
+    expect(calls[0].program).toBe(program)
+    expect(calls[0].args).toEqual(['--no-pager', 'log', '-5'])
+    expect(calls[0].opts.cwd).toBe(file)
+    expect(calls[0].opts.shell).toBeUndefined()
+    expect(calls[0].opts.windowsHide).toBe(true)
+    expect(calls[0].opts.stdio).toEqual(['ignore', 'pipe', 'pipe'])
+    expect(calls[0].opts.timeout).toBe(30_000)
+    expect(calls[0].opts.maxBuffer).toBe(4096)
+    expect(calls[0].opts.encoding).toBe('buffer')
+    expect(calls[0].opts.env.Path).toBe('C:\\Git')
+    expect(calls[0].opts.env.Odd).toBe('x y')
+  })
+
+  it('on Windows the program lookup never includes the working folder, whatever environment the caller sent', () => {
+    if (process.platform !== 'win32') return
+    const odd = ran({ env: { Path: 'C:\\Git', NODEFAULTCURRENTDIRECTORYINEXEPATH: '', nodefaultcurrentdirectoryinexepath: '0' } }).calls[0].opts.env
+    expect(odd.NoDefaultCurrentDirectoryInExePath).toBe('1')
+    expect(Object.keys(odd).filter((k) => k.toUpperCase() === 'NODEFAULTCURRENTDIRECTORYINEXEPATH')).toEqual(['NoDefaultCurrentDirectoryInExePath'])
+    expect(odd.Path).toBe('C:\\Git')
+    expect(ran({ env: {} }).calls[0].opts.env.NoDefaultCurrentDirectoryInExePath).toBe('1')
+  })
+
+  it('answers the exit code TOGETHER with the output and the error text: a git that ended on its own says its code, whatever it is', () => {
+    const out = Buffer.from('main\n')
+    const ok = ran({}, standIn(() => ({ status: 0, stdout: out, stderr: Buffer.from('warning: x\n') }))).answer
+    expect(ok).toEqual({ kind: 'git', code: 0, bytes: out, text: 'warning: x\n', error: null })
+    expect(Buffer.isBuffer(ok.bytes)).toBe(true)
+    const failed = ran({}, standIn(() => ({ status: 128, stdout: Buffer.alloc(0), stderr: Buffer.from('fatal: not a git repository\n') }))).answer
+    expect(failed).toEqual({ kind: 'git', code: 128, bytes: Buffer.alloc(0), text: 'fatal: not a git repository\n', error: null })
+  })
+
+  it('the output is the bytes git wrote, whole, and the error text is decoded once: a character that spans the middle of it is not split', () => {
+    const text = `${'a'.repeat(4095)}\u00e9\u65e5\u672c\n`
+    const bytes = Buffer.from(text, 'utf8')
+    const answer = ran({}, standIn(() => ({ status: 0, stdout: bytes, stderr: bytes }))).answer
+    expect(answer.bytes.equals(bytes)).toBe(true)
+    expect(answer.text).toBe(text)
+  })
+
+  it('a program that is not there says ENOENT (and not an exit code), with the error text it had', () => {
+    const answer = ran({}, standIn(() => ({ error: Object.assign(new Error('spawnSync git ENOENT'), { code: 'ENOENT' }), status: null, stdout: null, stderr: null }))).answer
+    expect(answer).toEqual({ kind: 'git', code: null, bytes: Buffer.alloc(0), text: '', error: 'ENOENT' })
+  })
+
+  it('a git that is not there, for real, says ENOENT too (no process is made for a path that is no file)', () => {
+    const d = folder()
+    expect(W.runJob(job({ file: d, program: gitAt(d) }), realFs, nodePath)).toEqual({ kind: 'git', code: null, bytes: Buffer.alloc(0), text: '', error: 'ENOENT' })
+  })
+
+  it('the time limit is told apart: ETIMEDOUT, no exit code and none of the output', () => {
+    const answer = ran({}, standIn(() => ({ error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }), status: null, signal: 'SIGTERM', stdout: Buffer.from('half'), stderr: Buffer.from('prompt: ') }))).answer
+    expect(answer).toMatchObject({ kind: 'git', code: null, error: 'ETIMEDOUT' })
+    expect(answer.bytes.length).toBe(0)
+  })
+
+  it('output past the bound is told apart: ENOBUFS, and never cut (none of it is sent)', () => {
+    const answer = ran({}, standIn(() => ({ error: Object.assign(new Error('spawnSync git ENOBUFS'), { code: 'ENOBUFS' }), status: null, signal: 'SIGTERM', stdout: Buffer.alloc(2048, 97), stderr: Buffer.alloc(0) }))).answer
+    expect(answer).toMatchObject({ kind: 'git', code: null, error: 'ENOBUFS' })
+    expect(answer.bytes.length).toBe(0)
+  })
+
+  it('a git that was killed by a signal, or that has no code, and a start that throws, are not an exit either', () => {
+    expect(ran({}, standIn(() => ({ status: null, signal: 'SIGKILL', stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }))).answer).toMatchObject({ kind: 'git', code: null, error: 'ESIGNAL' })
+    expect(ran({}, standIn(() => ({ status: null, signal: null, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) }))).answer).toMatchObject({ kind: 'git', code: null, error: 'EKILLED' })
+    const thrown = ran({}, standIn(() => { throw Object.assign(new Error('bad'), { code: 'ERR_INVALID_ARG_VALUE' }) })).answer
+    expect(thrown).toMatchObject({ kind: 'git', code: null, error: 'ERR_INVALID_ARG_VALUE' })
+    expect(thrown.bytes.length).toBe(0)
+  })
+})
+
 describe('the worker block the app runs (its message loop, from its text)', () => {
   // The app runs FILE_THREAD_WORKER_SOURCE as a worker; the tests above call runJob as a module, so
   // the part that is not exported (the parentPort branch and its { id, answer } envelope) is run
@@ -681,6 +866,109 @@ describe('a program start has its own thread on the drive', () => {
     expect(made.map((w) => w.drive)).toEqual(['run:F:', 'F:', 'run:C:'])
     made[1].answerAll()
     expect(got).toEqual(['peek'])
+    t.shutdown()
+  })
+})
+
+describe('git has a thread of its own on the drive of its working folder (GITS42)', () => {
+  const git = (file: string) => ({ kind: 'git' as const, file, program: `${file}/git`, args: ['status'], timeoutMs: 30_000, maxBytes: 1 << 20, env: {}, notAfter: 2_000_000, endBy: null })
+  const start = (file: string) => ({ kind: 'run' as const, file, program: file, args: [], timeoutMs: 5000, capture: null, env: {}, notAfter: 2_000_000 })
+
+  it('a git of a drive goes to the lane "git:<drive>", apart from the reads of that drive and from the program starts of icacls and whoami', () => {
+    const t = threads()
+    expect(t.submit(peek('F:/a/one'), () => {})).toBe(true)
+    expect(t.submit(git('F:/repo'), () => {})).toBe(true)
+    expect(t.submit(start('F:/Windows/System32/icacls.exe'), () => {})).toBe(true)
+    expect(t.submit(git('F:/other'), () => {})).toBe(true)
+    expect(made.map((w) => w.drive)).toEqual(['F:', 'git:F:', 'run:F:'])
+    expect(made[1].posted.map((m) => m.job.kind)).toEqual(['git', 'git'])
+    expect(made[0].posted.map((m) => m.job.kind)).toEqual(['peek'])
+    expect(made[2].posted.map((m) => m.job.kind)).toEqual(['run'])
+    t.shutdown()
+  })
+
+  it('a git that never ends holds only the git lane of its drive: a program start and a read answer meanwhile (the lane key is not shared with "run:")', () => {
+    const t = threads()
+    const got: string[] = []
+    t.submit(git('F:/held'), () => got.push('git'))
+    t.submit(start('F:/x/icacls.exe'), (a) => got.push(`run:${a.kind}`))
+    t.submit(peek('F:/a'), (a) => got.push(`peek:${a.kind}`))
+    made.find((w) => w.drive === 'run:F:')!.answerAll({ kind: 'ran', code: 0, text: '' })
+    made.find((w) => w.drive === 'F:')!.answerAll()
+    expect(got).toEqual(['run:ran', 'peek:peek'])
+    // and the program start goes on being taken while the git is held
+    t.submit(start('F:/x/icacls.exe'), (a) => got.push(`run2:${a.kind}`))
+    made.find((w) => w.drive === 'run:F:')!.answer(1, { kind: 'ran', code: 0, text: '' })
+    expect(got).toEqual(['run:ran', 'peek:peek', 'run2:ran'])
+    t.shutdown()
+  })
+
+  it('and a program start that never ends holds no git', () => {
+    const t = threads()
+    const got: string[] = []
+    t.submit(start('F:/x/icacls.exe'), () => got.push('run'))
+    t.submit(git('F:/repo'), (a) => got.push(`git:${a.kind}`))
+    made.find((w) => w.drive === 'git:F:')!.answerAll({ kind: 'git', code: 0, bytes: Buffer.alloc(0), text: '', error: null })
+    expect(got).toEqual(['git:git'])
+    t.shutdown()
+  })
+
+  it('two drives have two git threads, and a network share has its own: a dead share holds no other folder\'s git', () => {
+    const t = threads({ driveOf: (p: string) => (p.startsWith('//') ? p.split('/').slice(0, 4).join('/') : p.split('/')[0]) })
+    t.submit(git('F:/repo'), () => {})
+    t.submit(git('//server/share/repo'), () => {})
+    t.submit(git('F:/repo2'), () => {})
+    expect(made.map((w) => w.drive)).toEqual(['git:F:', 'git://server/share'])
+    expect(made[0].posted).toHaveLength(2)
+    expect(made[1].posted).toHaveLength(1)
+    t.shutdown()
+  })
+
+  it('a UNC working folder is a drive of its own by the real drive rule, with a thread of its own', () => {
+    const t = threads({ driveOf: (p: string) => MTO.driveOf(p, 'win32') })
+    t.submit(git('\\\\srv\\share\\repo'), () => {})
+    t.submit(git('C:\\repo'), () => {})
+    expect(made.map((w) => w.drive)).toEqual(['git:\\\\srv\\share', 'git:C:'])
+    t.shutdown()
+  })
+
+  it('at most 64 wait on the git lane of a drive: the next is refused, and the other lanes of the drive take jobs', () => {
+    const t = threads()
+    for (let i = 0; i < FT.MAX_WAITING_JOBS; i++) expect(t.submit(git('F:/repo'), () => {})).toBe(true)
+    expect(t.submit(git('F:/repo'), () => { throw new Error('never told') })).toBe(false)
+    expect(t.submit(peek('F:/a'), () => {})).toBe(true)
+    expect(t.submit(start('F:/x/icacls.exe'), () => {})).toBe(true)
+    expect(t.submit(git('C:/repo'), () => {})).toBe(true)
+    t.shutdown()
+  })
+
+  it('a git thread that fails answers the git it held as EWORKER, and a git is not sent to another lane for it', () => {
+    const t = threads()
+    const got: Answer[] = []
+    t.submit(git('F:/repo'), (a) => got.push(a))
+    made[0].emit('exit', 1)
+    expect(got).toEqual([{ kind: 'error', name: 'EWORKER' }])
+    expect(made.map((w) => w.drive)).toEqual(['git:F:'])
+    t.shutdown()
+  })
+
+  it('the quit ends the git thread without waiting for the git, and counts a git that was out as held', () => {
+    const t = threads()
+    t.submit(git('F:/held'), () => { throw new Error('never told') })
+    vi.setSystemTime(1_000_000 + FT.HELD_AT_QUIT_MS)
+    t.shutdown()
+    expect(made[0].terminated).toBe(1)
+    expect(t.heldAtQuit()).toBe(1)
+    expect(t.submit(git('F:/after'), () => {})).toBe(false)
+  })
+
+  it('bytes of a git answer that came across as a Uint8Array reach the caller as a Buffer', () => {
+    const t = threads()
+    let got: Answer | null = null
+    t.submit(git('F:/repo'), (a) => { got = a })
+    made[0].answer(0, { kind: 'git', code: 0, bytes: new Uint8Array([109, 97, 105, 110]), text: '', error: null })
+    expect(Buffer.isBuffer((got as Answer | null)?.bytes)).toBe(true)
+    expect((got as Answer | null)?.bytes.toString()).toBe('main')
     t.shutdown()
   })
 })
@@ -1052,6 +1340,14 @@ describe('the in-process reader (the same job function, called directly)', () =>
     const t = inProcessFileThreads()
     let told = 0
     expect(t.submit({ kind: 'run', file: join(folder(), 'whoami.exe'), program: join(folder(), 'whoami.exe'), args: [], timeoutMs: 1000, capture: null, env: {} }, () => { told++ })).toBe(false)
+    expect(told).toBe(0)
+  })
+
+  it('refuses a git start too: a unit test never makes a process through it, and the caller answers as for a git that said nothing', () => {
+    const t = inProcessFileThreads()
+    let told = 0
+    const d = folder()
+    expect(t.submit({ kind: 'git', file: d, program: join(d, 'git'), args: [], timeoutMs: 1000, maxBytes: 1024, env: {}, notAfter: Date.now() + 60_000, endBy: null }, () => { told++ })).toBe(false)
     expect(told).toBe(0)
   })
 
