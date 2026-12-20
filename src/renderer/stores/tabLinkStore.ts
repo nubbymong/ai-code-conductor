@@ -190,7 +190,8 @@ export function reachDot(standing: TabStanding | null, machine: ReachViewState |
  * (hollow). A start in flight (attaching, restarting) is grey. Else green.
  */
 export function dotOf(link: TabLinkState | undefined, nothing: NothingStarted | undefined, reach?: { standing: TabStanding | null; machine?: ReachViewState }): 'ok' | 'wait' | 'down' | 'off' | 'warn' {
-  if (nothing === 'unreached') return 'down'
+  // A tab that waits for a machine that then needs a Check has been answered (a refused sign-in, a changed host key): main's word is the later one.
+  if (nothing === 'unreached') return reach?.standing === 'waiting' && reach.machine === 'needs-check' ? 'warn' : 'down'
   const r = reach ? reachDot(reach.standing, reach.machine) : null
   if (r) return r
   if (link === 'off') return 'down'

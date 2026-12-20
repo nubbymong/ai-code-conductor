@@ -115,4 +115,13 @@ describe('the header dot of a tab of another machine, by what main says of it an
     act(() => { applyReachView(view({ machines: [machineOf('reconnecting')], waiting: ['s1'] })) })
     expect(dotOf()).toBe('down')
   })
+
+  it('a tab that never started and waited, whose machine then needs a Check (it answered and refused): amber, as main says; unreachable stays red', () => {
+    show()
+    act(() => { useTabLinkStore.getState().noteNothing('s1', 'unreached') })
+    act(() => { applyReachView(view({ machines: [machineOf('needs-check')], waiting: ['s1'] })) })
+    expect(dotOf()).toBe('warn')
+    act(() => { applyReachView(view({ machines: [machineOf('unreachable')], waiting: ['s1'] })) })
+    expect(dotOf()).toBe('down')
+  })
 })

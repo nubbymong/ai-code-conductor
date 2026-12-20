@@ -3881,7 +3881,9 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     if (how === undefined || isFinalReach(how) || !driver.waitsOnOwner || abandoned() || driver.closed) throw first
     this.o.log(`[remote-helper] ${this.o.appPtyId}: ${this.o.machine.host} was not reached at its start; the tab waits for it and only attaches to its session`)
     driver.stand('waiting')
-    this.reading(startedNothingAs(how))
+    // Red while it waits, whatever the try's word (a port with no listener included): nothing of the machine has answered and the
+    // app is still trying. The ring is for a start that ENDS on the machine's own answer (startFailed).
+    this.reading('unreached')
     try {
       const held = await driver.waitToAttach(this.sid, this.o.appPtyId, abandoned)
       driver.stand(null)

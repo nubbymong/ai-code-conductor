@@ -208,7 +208,7 @@ describe('the reading a start reports', () => {
     t.pty.kill()
   })
 
-  it('a tab that waited on a refused port, whose machine then refuses its sign-in, reads refused (a ring) and ends: that is the machine\'s own answer', async () => {
+  it('a tab that waited on a refused port, whose machine then refuses its sign-in, stays (Needs Check): nothing new is read, and the window reads Needs Check from main\'s view', async () => {
     const id = 'dot-refused-then-signin'
     const w = world([id])
     const clock = new FakeClock()
@@ -218,9 +218,12 @@ describe('the reading a start reports', () => {
     const t = tab(w, id, reach)
     await until('unreached', () => t.readings.at(-1) === 'unreached')
     w.state.stderr = 'dev@pi.lan: Permission denied (publickey).\r\n'
-    for (let i = 0; i < 40 && t.seen.exit === null; i++) await tickOwner(clock, 5 * S)
-    await until('ended', () => t.seen.exit !== null)
-    expect(t.readings.at(-1)).toBe('refused')
+    for (let i = 0; i < 40 && !logs.some((l) => l.includes('stopped trying (a final answer)')); i++) await tickOwner(clock, 5 * S)
+    expect(logs.some((l) => l.includes('stopped trying (a final answer)'))).toBe(true)
+    // A start that waited stays at a final answer: its terminal is not ended, its reading is the one it had.
+    expect(t.seen.exit).toBeNull()
+    expect(t.readings).toEqual(['unreached'])
+    t.pty.kill()
   })
 
   it('a launcher that answered and refused (an exit of its own, not ssh\'s) reads refused, and the tab ends', async () => {
