@@ -31,18 +31,18 @@ added machine": the live proof. No change to what a tab does; the product code c
 
 A hosted runner cannot reach another, so an app and a machine can only be paired on one runner, over ssh to itself. "The app"
 in the live check is the app's paste route under plain Node (its own door, its own copy of the waits), not the built app; the
-built app's paste is E20, with a stand-in assistant. Runs below are run 50578556604, on 270e26bdb (the live file as it ends;
-the commits after it change a unit test and nothing a leg runs), unless said.
+built app's paste is E20, with a stand-in assistant. Runs below are run 50583841726, on 44edb22af (the last commit of code, tests and
+workflow; the one after it changes this record only: 34 jobs passed, 21 skipped, none red), unless said.
 
 | App's system | Machine | Whole paste with real Claude Code and Codex | Built app (E20) |
 |---|---|---|---|
-| Linux x64 | Linux x64 | shown: 8 of 8, run 50578556604 | shown, same run |
+| Linux x64 | Linux x64 | shown: 8 of 8, run 50583841726 | shown, same run |
 | Linux arm64 | Linux arm64 | shown: 8 of 8, same run | not run (no app job on arm64 Linux) |
 | macOS 26 arm64 | same Mac | shown: 9 of 9 with the no-desktop account, same run | shown, same run |
 | macOS 15 Intel | same Mac | not tried with real assistants (that leg installs none); helper tests only | not run |
 | Windows x64 | same machine | shown: 8 of 8, same run; and 9 of 9 with twelve more Codex turns, run 50581320129 | shown, same run |
-| Windows arm64 | same machine | shown: 8 of 8 in six of eight runs (the last on 50578556604); in the other two the Codex tab's wait for its prompt timed out, see below | not run |
-| Windows (Node) | Linux in WSL 1 | shown: 8 of 8, run 50578556604, and in 50570087422 and 50571232574; two earlier runs lost the distribution's ssh server, see below | no |
+| Windows arm64 | same machine | shown: 8 of 8 in seven of nine runs (the last on 50583841726); in the other two the Codex tab's wait for its prompt timed out, see below | not run |
+| Windows (Node) | Linux in WSL 1 | shown: 8 of 8, run 50583841726, and in 50570087422, 50571232574 and 50578556604; two earlier runs lost the distribution's ssh server, see below | no |
 | Mac app, Linux app | Windows machine | no job can: it needs a Windows computer on another system's runner | no |
 | Windows app, Linux app | Mac | no job can: it needs a Mac on another system's runner | no |
 | Mac app | Linux machine | not tried (the arm64 Mac runners cannot run a virtual machine; the Intel one would need a Linux image from outside) | no |
@@ -77,9 +77,9 @@ stop step failed on an empty list of distributions.
 ### One reading left open: Windows Arm, the Codex tab idle yet not ready
 
 On the Windows Arm leg the check's wait for the Codex tab to be back at its composer, with no picture in it, timed out (180 s) in
-two of eight runs: 50569425019 (on 9556599c1, test 8, after test 7 had passed whole) and 50574675586 (on 5b59f6004, tests 7 and 8,
-at the first wait after the first turn). It passed in the six others (50564673092, 50566763434, 50571232574, 50573681565,
-50578556604, 50581320129), and this wait timed out on no other leg (Windows x64 ran it in the same eight runs). In both red runs the paste itself had
+two of nine runs: 50569425019 (on 9556599c1, test 8, after test 7 had passed whole) and 50574675586 (on 5b59f6004, tests 7 and 8,
+at the first wait after the first turn). It passed in the seven others (50564673092, 50566763434, 50571232574, 50573681565,
+50578556604, 50581320129, 50583841726), and this wait timed out on no other leg (Windows x64 ran it in the same nine runs). In both red runs the paste itself had
 worked (the model got the picture, pixel for pixel, in the first turn of 50574675586) and the screen the check dumped at the
 timeout is Codex idle at an empty composer, its answer "ok" above it. Replaying that screen's text through the app's reader
 (`readCodexScreen`) reads it ready, with no title or the folder's name as the title, and busy only with a spinner title (a
@@ -113,7 +113,9 @@ Run 50574675586 on 5b59f6004: 33 passed, 21 skipped, 1 red (Remote helper e2e on
 50578556604 on 270e26bdb: 33 passed, 21 skipped, 1 red (Test on macOS, the toast test above); every remote helper leg and the
 probe passed. Run 50581320129 on 3abdadcdb asked for the remote helper legs only: 11 passed, 29 skipped, 3 red (Linux x64, Linux
 arm64 and macOS arm64: the twelve-turn check was skipped there, and the job's own rule counts a skipped test as not passed; the
-Windows legs, which ran it, passed).
+Windows legs, which ran it, passed). Run 50583841726 on 44edb22af, the last commit of code: 34 passed, 21 skipped, none red; the paste check
+8 of 8 on Linux x64, Linux arm64, Windows x64, Windows arm64 and in WSL, 9 of 9 on macOS arm64 (no real assistant on the Intel leg,
+so no check file there); E20 passed on Linux x64, macOS arm64 and Windows x64.
 
 ### For the ADR-009 pass (the author does not attack it)
 
