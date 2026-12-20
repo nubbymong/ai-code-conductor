@@ -59,7 +59,9 @@ was filed as this account's reading and drawn as current.
   and it is held whatever its windows are, a launch on another account whose first windows have not come included (a
   kept status with a seq already seen is dropped, nothing is held). Windows
   held back still let the account's reading be read again once it is due. The earlier account's windows replayed at a
-  start on another account stay neither drawn nor filed, and a launch does not let go of them.
+  start on another account stay neither drawn nor filed, and a launch does not let go of them; when that replay is the
+  frame a link's return was told for, the link's mark goes with it, so the new account's first status is judged by its
+  start's kind again (a launch's own is drawn and filed).
 - The feature map's count of `RateLimitBar.tsx` went from 7 to 6 (the two `--%` spans left, one text span stayed).
 
 **What was not run here.** The one end-to-end spec that builds the meters' markup by hand
