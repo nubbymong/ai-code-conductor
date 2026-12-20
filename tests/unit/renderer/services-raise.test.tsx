@@ -641,7 +641,8 @@ describe('Services opened from a raise', () => {
     requestWeekFocus()
     await mountPanel(snap({ week: WEEK, raise: [WEEK[0].cause, WEEK[1].cause], weekRead: true }))
     expect(scroll).toHaveBeenCalledTimes(1)
-    expect((scroll.mock.contexts[0] as Element).textContent).toContain(WEEK[0].cause)
+    // The row itself, not the section that holds it: the whole of This week contains the cause's text too.
+    expect((scroll.mock.contexts[0] as Element).getAttribute('data-raised')).toBe(WEEK[0].cause)
     await act(async () => { root!.unmount() })
     root = null
     container!.remove()
@@ -650,7 +651,8 @@ describe('Services opened from a raise', () => {
     requestWeekFocus()
     await mountPanel(snap({ week: WEEK, raise: [WEEK[1].cause, WEEK[0].cause], weekRead: true }))
     expect(scroll).toHaveBeenCalledTimes(1)
-    expect((scroll.mock.contexts[0] as Element).textContent).toContain(WEEK[0].cause)
+    // The row itself, not the section that holds it: the whole of This week contains the cause's text too.
+    expect((scroll.mock.contexts[0] as Element).getAttribute('data-raised')).toBe(WEEK[0].cause)
   })
 
   it('the row stays marked for as long as the cause is raised, seen or not, and the mark goes when the cause leaves the raise', async () => {
