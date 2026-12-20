@@ -103,9 +103,13 @@ export function withLocalWindowsDrawn(data: StatuslineData, now: number): Status
   const live: UsageBucket[] = own.map((o) => {
     const was = wasOf(o.key)
     if (!was) return o
+    const resetsAt = o.resetsAt || was.resetsAt
+    const timed = typeof was.readingAt === 'number' || was.timeUnknown === true
+    // The same window at the same figure, the read with no time of its own: the read's own object, so a tie changes nothing.
+    if (!timed && o.percent === was.percent && resetsAt === was.resetsAt) return was
     // The live figure is as current as the status: it takes nothing of the time of the read it stands in for.
     const { readingAt: _at, timeUnknown: _unknown, ...rest } = was
-    return { ...rest, percent: o.percent, resetsAt: o.resetsAt || was.resetsAt }
+    return { ...rest, percent: o.percent, resetsAt }
   })
   const kept = windowsDrawn(live, [read], now)
   const at = (b: UsageBucket) => read.findIndex((r) => r && r.key === b.key)
