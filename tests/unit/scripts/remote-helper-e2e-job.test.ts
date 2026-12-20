@@ -4188,3 +4188,109 @@ describe('ci.yml: each Remote helper e2e job uploads the stall readings from the
     expect(read('playwright.config.ts')).not.toMatch(/\boutputDir\b/)
   })
 })
+
+// Lane MACP41, stage 3 (issue 813): the Windows to Linux probe, a job of its own.
+describe('ci.yml: the Windows to Linux probe (remote-helper-e2e-wsl, lane MACP41 stage 3)', () => {
+  const wsl = ci.jobs['remote-helper-e2e-wsl']
+  const wslStep = (start: string): Step => {
+    const s = wsl.steps.find((x) => String(x.name ?? '').startsWith(start))
+    if (!s) throw new Error(`no step starting "${start}" in the probe job`)
+    return s
+  }
+
+  it('is a job of its own on its own dispatch input: no other job needs it, it needs no other job, and the legs above do not name it', () => {
+    expect(wsl).toBeDefined()
+    expect(String(wsl.if)).toBe("github.event_name == 'workflow_dispatch' && inputs.remote_helper_wsl == true")
+    const input = ci.on.workflow_dispatch.inputs.remote_helper_wsl as { type?: string; default?: unknown; description?: string }
+    expect(input.type).toBe('boolean')
+    expect(input.default).toBe(false)
+    expect(wsl.needs).toBeUndefined()
+    expect(Object.entries(ci.jobs).filter(([id, j]) => id !== 'remote-helper-e2e-wsl' && ([] as unknown[]).concat(j.needs ?? []).includes('remote-helper-e2e-wsl'))).toEqual([])
+    // The other legs' input does not start it, and it does not start with theirs.
+    for (const id of ['remote-helper-e2e', 'remote-helper-e2e-macos', 'remote-helper-e2e-windows']) expect(String(ci.jobs[id].if), id).not.toContain('remote_helper_wsl')
+    expect(wsl['continue-on-error']).toBeUndefined()
+    // Not a required check, and not in the release gate.
+    expect(read('.github/workflows/release.yml')).not.toContain('remote-helper-e2e-wsl')
+  })
+
+  it('has a short job limit that no step raises, read permissions only, no secret, and a hosted Windows runner', () => {
+    expect(wsl['runs-on']).toBe('windows-2025')
+    // Short on purpose: WSL version 2's set-up can freeze a job (actions/runner-images #14938), and only a job limit ends one.
+    expect(wsl['timeout-minutes']).toBe(30)
+    for (const s of wsl.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name ?? s.uses)).toBeUndefined()
+    expect(wsl.permissions).toEqual({ contents: 'read' })
+    expect(JSON.stringify(wsl)).not.toMatch(/secrets\.|GITHUB_TOKEN|github\.token/)
+    const checkout = wsl.steps.find((s) => String(s.uses ?? '').startsWith('actions/checkout@'))
+    expect(checkout?.with).toEqual({ 'persist-credentials': false })
+    for (const s of wsl.steps.filter((x) => x.uses)) expect(String(s.uses), String(s.uses)).toMatch(/^actions\/[a-z-]+@[0-9a-f]{40}$/)
+    for (const s of wsl.steps) expect(String(s.run ?? ''), String(s.name)).not.toContain('${{')
+  })
+
+  it('takes the leg of a Linux x86-64 machine, though the app is on Windows', () => {
+    expect(wsl.env).toMatchObject({ REMOTE_HELPER_ROW: 'linux-x64', REMOTE_HELPER_ARCH: 'x86_64', REMOTE_HELPER_TARGET: 'x86_64-unknown-linux-musl', REMOTE_HELPER_RC_FILE: '~/.bashrc' })
+  })
+
+  it('downloads only what it pins, each with its checksum checked before use: the distribution (SHA-256) and the two npm tarballs (SHA-512 integrity)', () => {
+    const fetchStep = wslStep('Fetch the pinned distribution')
+    expect(fetchStep.env).toEqual({
+      DISTRO_URL: 'https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz',
+      DISTRO_SHA256: '8251e27ffff381a4af5f41dcb94d867de3e0d9774a9241908ab34555d99315ea',
+    })
+    expect(String(fetchStep.run)).toContain('if ($got -ne $env:DISTRO_SHA256) { throw')
+    // A dated folder, never the moving `current`.
+    expect(String(fetchStep.env?.DISTRO_URL)).not.toContain('/current/')
+    // Checked before the import.
+    expect(String(fetchStep.run).indexOf('DISTRO_SHA256')).toBeLessThan(String(fetchStep.run).indexOf('--import'))
+    const pkgs = String(wslStep('Fetch the pinned Claude Code and Codex tarballs').run)
+    expect(pkgs).toContain('claude-code-linux-x64/-/claude-code-linux-x64-2.1.332.tgz')
+    expect(pkgs).toContain('sha512-f4JWhzwYutJIHScC7/dYOPX6s28tt7ZADhsOi8zwOHq5fFPEuUeChh2NMfinSg0GrUckYxaeebC4h0DqiKzLcw==')
+    expect(pkgs).toContain('codex-0.157.1-linux-x64.tgz')
+    expect(pkgs).toContain('sha512-Eac8XlC0nCXSeUjDU9l8yLJ6P9evv1mO+AnvILoNwlegBC7B3AVXqJ05QcMhQX7RcJ3Lk2618ykCb2X2ui8VAQ==')
+    expect(pkgs).toContain('if ($got -ne $p.integrity) { throw')
+    // No other download in the job: every address it fetches by is one of these three.
+    const urls = [...JSON.stringify(wsl).matchAll(/https?:\/\/[^\s'"\\]+/g)].map((m) => m[0]).filter((u) => !/^https?:\/\/(127\.0\.0\.1|localhost)/.test(u))
+    expect(urls.map((u) => u.replace(/[,;)]+$/, ''))).toEqual([
+      'https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz',
+      'https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.332.tgz',
+      'https://registry.npmjs.org/@openai/codex/-/codex-0.157.1-linux-x64.tgz',
+    ].filter((u) => urls.some((x) => x.startsWith(u))).map((u) => urls.find((x) => x.startsWith(u))!.replace(/[,;)]+$/, '')))
+  })
+
+  it('tries WSL version 1 first, reads the version back, and stops (not falls back unseen) when it is not 1', () => {
+    const run = String(wslStep('Fetch the pinned distribution').run)
+    expect(run).toContain('--set-default-version 1')
+    expect(run).toContain('--version 1')
+    expect(run).toContain('if ($version -ne \'1\') { throw')
+    // Version 2 is not taken by this job as written: its freeze (runner-images #14938) is named where it would be.
+    expect(JSON.stringify(wsl)).not.toMatch(/--set-version|--set-default-version 2/)
+    expect(read('.github/workflows/ci.yml')).toContain('actions/runner-images #14938')
+  })
+
+  it('builds the static Linux helper on Windows with the toolchain\'s own linker, and writes its manifest, before the machine is set up', () => {
+    const build = wslStep('Build the static Linux helper on Windows')
+    expect(build['working-directory']).toBe('helper')
+    expect(build.env).toEqual({ CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: 'rust-lld' })
+    expect(String(build.run)).toContain('cargo build --locked --release --target x86_64-unknown-linux-musl --bin aicc-helper')
+    expect(String(wslStep('Write the helper\'s manifest').run)).toContain('node scripts/write-helper-manifest.mjs --only-present')
+    expect(wsl.steps.indexOf(build)).toBeLessThan(wsl.steps.indexOf(wslStep('Set the distribution up')))
+  })
+
+  it('runs the one paste live file the other jobs run, on the Linux row, with its own verdict after it', () => {
+    const run = wslStep('Run the clipboard paste check on the machine')
+    expect(run.env).toEqual({
+      REMOTE_HELPER_HOSTS: '${{ runner.temp }}/remote-helper-e2e/hosts.json',
+      REMOTE_HELPER_BIN: 'helper/target/helper-linux-musl/aicc-helper',
+      REMOTE_HELPER_MANIFEST: 'helper/target/helper-manifest/manifest.json',
+    })
+    expect(String(run.run)).toContain('npx vitest run --config vitest.live.config.ts tests/live/remote-paste.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-paste.json"')
+    const verdict = wsl.steps[wsl.steps.indexOf(run) + 1]
+    expect(verdict.name).toBe('Fail the paste check when no test ran, or one did not pass')
+    expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs $env:REPORT')
+    // Always: the distribution goes, and the readings are kept.
+    expect(wslStep('Stop the distribution').if).toBe('always()')
+    expect(wslStep('Upload the readings').if).toBe('always()')
+    // The set-up inside the distribution is a file of the repo, written for sh, with line feeds.
+    expect(read('helper/probes/b41-wsl-setup.sh')).not.toContain('\r')
+    expect(String(wslStep('Set the distribution up').run)).toContain('helper/probes/b41-wsl-setup.sh')
+  })
+})

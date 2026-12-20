@@ -101,6 +101,11 @@ on:
         type: boolean
         required: false
         default: false
+      remote_helper_wsl:
+        description: 'Run the Windows to Linux probe (remote-helper-e2e-wsl, lane MACP41, issue 813) on windows-2025: the app on Windows, a Linux machine in the Windows Subsystem for Linux (WSL version 1 first) on the same runner, and the paste check of tests/live/remote-paste.live.ts from one to the other; it needs no other job, no other job needs it'
+        type: boolean
+        required: false
+        default: false
       remote_host_facts:
         description: 'Measure the first-hour Windows host facts of plan 2.1.3-beta.30 (remote-host-facts, section 6, step L7.1): on windows-2025 and windows-11-arm a localhost sshd and throwaway accounts set up on the runner, then each fact read over ssh under each outer shell, and F21 (Electron''s storage and a secret service) on ubuntu-latest; each leg uploads its journal and sums it up in its job summary'
         type: boolean
@@ -7475,6 +7480,278 @@ jobs:
           name: helper-darwin-x64
           path: helper/target/helper-darwin-x64
           if-no-files-found: error
+          retention-days: 14
+
+  # Lane MACP41, stage 3 (issue 813): the Windows to Linux probe. A job of its
+  # own, started by its own dispatch input only, that no other job needs and
+  # that needs no other job, so it never holds the legs above: the app on
+  # Windows (this runner, windows-2025) and a Linux machine in the Windows
+  # Subsystem for Linux on the same runner, which the app reaches over ssh as
+  # it reaches any machine. Why on one runner: a hosted runner cannot reach
+  # another one, and WSL version 1 shares this PC's own network address, which
+  # the paste check's model stand-in (it listens on this computer's loopback)
+  # needs. It answers one question: do paste and Snap into a Claude Code tab and
+  # a Codex tab (tests/live/remote-paste.live.ts, the same file the three
+  # jobs above run) work from a Windows app to the Linux of WSL?
+  #   - WSL version 1 is tried first (no virtual machine). Version 2 would be
+  #     taken only if 1 cannot run the helper, and every reading of it would
+  #     name the known fault beside it: GitHub confirms that setting WSL 2 up
+  #     freezes about 1 to 2 of 100 jobs, and only a JOB time limit ends one
+  #     (actions/runner-images #14938, open). This job's limit is 30 minutes
+  #     for that reason. The readings say which version ran.
+  #   - What it downloads is pinned, each with its checksum, checked before
+  #     it is used: Ubuntu 24.04's WSL image of 23 April 2024 (SHA-256), and
+  #     the tarballs of Claude Code 2.1.332's Linux package and Codex 0.157.1's
+  #     launcher and Linux package, by their npm integrity (SHA-512). The ssh
+  #     server comes from the distribution's own package archive, through its
+  #     own signed index (the image has the client only).
+  #   - It builds the static Linux helper here, on Windows, with the toolchain's
+  #     own rust-lld as its linker (no cross compiler is downloaded), as
+  #     helper/.cargo/config.toml does for its 32-bit ARM target.
+  #   - Hosted runner only, read permissions, no secret, no real account: the
+  #     assistants talk to P11's model stand-in. The runner is a throwaway.
+  # The job is a probe: it records, in its summary and its readings, how far
+  # each stage got, and a red job is a reading, not a break of anything else.
+  remote-helper-e2e-wsl:
+    if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_wsl == true
+    name: Windows app to a Linux machine in WSL (probe)
+    runs-on: windows-2025
+    # Short on purpose: WSL 2's set-up can freeze a job, and only this limit ends one.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      # The machine's leg, for the live file (tests/live/host-tools.ts): a
+      # Linux x86-64 one, though the app runs on Windows.
+      REMOTE_HELPER_ROW: linux-x64
+      REMOTE_HELPER_ARCH: x86_64
+      REMOTE_HELPER_TARGET: x86_64-unknown-linux-musl
+      REMOTE_HELPER_RC_FILE: '~/.bashrc'
+      REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+      # WSL's own tool writes UTF-16 unless told: this makes it write UTF-8.
+      WSL_UTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install the pinned Rust toolchain and the musl target
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add x86_64-unknown-linux-musl
+          rustc --version
+
+      # The static Linux helper, built on Windows: musl, so it runs on any Linux
+      # of the architecture, linked by the toolchain's own rust-lld. The helper
+      # goes where a dev run of the app reads it (target/helper-linux-musl), and
+      # the manifest lists what is there (--only-present), as the Linux job's does.
+      - name: Build the static Linux helper on Windows
+        shell: bash
+        working-directory: helper
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target x86_64-unknown-linux-musl --bin aicc-helper
+          mkdir -p target/helper-linux-musl
+          cp target/x86_64-unknown-linux-musl/release/aicc-helper target/helper-linux-musl/
+          ls -l target/helper-linux-musl/aicc-helper
+
+      - name: Write the helper's manifest as for the installer
+        shell: bash
+        run: node scripts/write-helper-manifest.mjs --only-present
+
+      # The runner's own ssh key (the app's ssh takes it by default); the public
+      # half goes to the distribution's account in the next step.
+      - name: Make the runner's ssh key
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          [ -e ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519 -q
+          test -s ~/.ssh/id_ed25519.pub
+
+      # The pinned distribution and WSL version 1. The version the distribution
+      # really has is read back from `wsl -l -v` and kept in the readings.
+      - name: Fetch the pinned distribution, check its SHA-256, import it as WSL version 1
+        shell: pwsh
+        env:
+          DISTRO_URL: https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz
+          DISTRO_SHA256: 8251e27ffff381a4af5f41dcb94d867de3e0d9774a9241908ab34555d99315ea
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          New-Item -ItemType Directory -Force -Path $env:REMOTE_HELPER_OUT | Out-Null
+          $log = Join-Path $env:REMOTE_HELPER_OUT 'wsl-probe.txt'
+          function Say([string]$t) { $t | Tee-Object -FilePath $log -Append }
+          Say '## WSL on this runner'
+          Say ((& wsl.exe --version 2>&1 | Out-String).Trim())
+          Say ((& wsl.exe --status 2>&1 | Out-String).Trim())
+          $file = Join-Path $env:RUNNER_TEMP 'distro.rootfs.tar.gz'
+          Invoke-WebRequest -UseBasicParsing -Uri $env:DISTRO_URL -OutFile $file
+          $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+          Say "distribution sha256: $got"
+          if ($got -ne $env:DISTRO_SHA256) { throw "the distribution's SHA-256 is $got, not the pinned $($env:DISTRO_SHA256)" }
+          & wsl.exe --set-default-version 1 2>&1 | ForEach-Object { Say "$_" }
+          New-Item -ItemType Directory -Force -Path 'C:\wsl\probe' | Out-Null
+          & wsl.exe --import probe 'C:\wsl\probe' $file --version 1 2>&1 | ForEach-Object { Say "$_" }
+          if ($LASTEXITCODE -ne 0) {
+            Say 'import with --version 1 was refused; importing with the default version (set to 1 above)'
+            & wsl.exe --import probe 'C:\wsl\probe' $file 2>&1 | ForEach-Object { Say "$_" }
+            if ($LASTEXITCODE -ne 0) { throw 'wsl --import failed' }
+          }
+          $list = (& wsl.exe -l -v 2>&1 | Out-String)
+          Say $list
+          $version = ([regex]::Match($list, '(?m)^\s*\*?\s*probe\s+\w+\s+(\d)\s*$')).Groups[1].Value
+          Say "WSL version of the distribution: $version"
+          if ($version -ne '1') { throw "the distribution is WSL version $version, not 1 (WSL 2 is the fallback, and is not taken until WSL 1 says no)" }
+          Remove-Item -LiteralPath $file -Force
+
+      # The pinned assistants: npm's own tarballs, fetched from the registry by
+      # their address and checked against the integrity the registry published
+      # for each version (SHA-512, base64). The Linux packages hold the native
+      # programs; nothing of Anthropic's or OpenAI's runs at install time.
+      - name: Fetch the pinned Claude Code and Codex tarballs and check their integrity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $dir = Join-Path $env:RUNNER_TEMP 'probe-pkgs'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $log = Join-Path $env:REMOTE_HELPER_OUT 'wsl-probe.txt'
+          $pins = @(
+            @{ name = 'claude.tgz'; url = 'https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.332.tgz'; integrity = 'sha512-f4JWhzwYutJIHScC7/dYOPX6s28tt7ZADhsOi8zwOHq5fFPEuUeChh2NMfinSg0GrUckYxaeebC4h0DqiKzLcw==' },
+            @{ name = 'codex.tgz'; url = 'https://registry.npmjs.org/@openai/codex/-/codex-0.157.1-linux-x64.tgz'; integrity = 'sha512-Eac8XlC0nCXSeUjDU9l8yLJ6P9evv1mO+AnvILoNwlegBC7B3AVXqJ05QcMhQX7RcJ3Lk2618ykCb2X2ui8VAQ==' }
+          )
+          foreach ($p in $pins) {
+            $file = Join-Path $dir $p.name
+            Invoke-WebRequest -UseBasicParsing -Uri $p.url -OutFile $file
+            $bytes = [IO.File]::ReadAllBytes($file)
+            $got = 'sha512-' + [Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData($bytes))
+            "$($p.name): $got" | Tee-Object -FilePath $log -Append
+            if ($got -ne $p.integrity) { throw "$($p.name) has integrity $got, not the pinned $($p.integrity)" }
+          }
+
+      - name: Set the distribution up as a machine (ssh server, account, assistants)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = Join-Path $env:REMOTE_HELPER_OUT 'wsl-probe.txt'
+          function Say([string]$t) { $t | Tee-Object -FilePath $log -Append }
+          # A Windows path as WSL 1 sees it: the drive under /mnt.
+          function ToWsl([string]$p) { $p = (Resolve-Path -LiteralPath $p).Path; '/mnt/' + $p.Substring(0, 1).ToLowerInvariant() + ($p.Substring(2) -replace '\\', '/') }
+          $script = ToWsl (Join-Path $env:GITHUB_WORKSPACE 'helper/probes/b41-wsl-setup.sh')
+          $key = ToWsl (Join-Path $env:USERPROFILE '.ssh/id_ed25519.pub')
+          $claude = ToWsl (Join-Path $env:RUNNER_TEMP 'probe-pkgs/claude.tgz')
+          $codex = ToWsl (Join-Path $env:RUNNER_TEMP 'probe-pkgs/codex.tgz')
+          $out = & wsl.exe -d probe -u root -- sh $script $key probe 2223 $claude $codex 2>&1 | Out-String
+          Say $out.Trim()
+          if ($LASTEXITCODE -ne 0) { throw "the set-up inside the distribution failed (exit $LASTEXITCODE)" }
+          $claudeBin = (& wsl.exe -d probe -u root -- cat /opt/probe/claude.path | Out-String).Trim()
+          $codexBin = (& wsl.exe -d probe -u root -- cat /opt/probe/codex.path | Out-String).Trim()
+          "CLAUDE_BIN=$claudeBin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CODEX_BIN=$codexBin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      # The distribution's ssh server, held in the foreground by its own wsl.exe
+      # (WSL 1 ends an instance's background processes when its last session
+      # ends), on the loopback; then one ssh sign-in by the runner's key, and the
+      # two assistants' own versions read through it.
+      - name: Start its ssh server and sign in by key
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = Join-Path $env:REMOTE_HELPER_OUT 'wsl-probe.txt'
+          function Say([string]$t) { $t | Tee-Object -FilePath $log -Append }
+          $sshdOut = Join-Path $env:REMOTE_HELPER_OUT 'wsl-sshd.log'
+          $proc = Start-Process -FilePath 'wsl.exe' -ArgumentList @('-d', 'probe', '-u', 'root', '--', '/usr/sbin/sshd', '-D', '-e', '-f', '/etc/ssh/sshd_config.probe') -RedirectStandardError $sshdOut -RedirectStandardOutput (Join-Path $env:REMOTE_HELPER_OUT 'wsl-sshd.out') -PassThru -WindowStyle Hidden
+          "SSHD_WSL_PID=$($proc.Id)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $up = $false
+          foreach ($i in 1..60) {
+            $c = [Net.Sockets.TcpClient]::new()
+            try { $c.Connect('127.0.0.1', 2223); $up = $true } catch { } finally { $c.Dispose() }
+            if ($up) { break }
+            if ($proc.HasExited) { break }
+            Start-Sleep -Milliseconds 500
+          }
+          if (-not $up) { Say (Get-Content -Raw -LiteralPath $sshdOut -ErrorAction SilentlyContinue); throw 'the distribution''s ssh server did not answer on 127.0.0.1:2223' }
+          $said = & ssh -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new -p 2223 probe@127.0.0.1 'echo SSHD_UP; uname -srm; id -un' 2>&1 | Out-String
+          Say $said.Trim()
+          if ($said -notmatch 'SSHD_UP') { Say (Get-Content -Raw -LiteralPath $sshdOut -ErrorAction SilentlyContinue); throw 'the runner''s key does not sign in to the distribution' }
+          foreach ($p in @($env:CLAUDE_BIN, $env:CODEX_BIN)) {
+            $v = & ssh -o BatchMode=yes -p 2223 probe@127.0.0.1 "'$p' --version" 2>&1 | Out-String
+            Say "$p --version: $($v.Trim())"
+          }
+          Say ('the ssh program the app will take: ' + (Get-Command ssh).Source)
+          $hosts = @{ host = '127.0.0.1'; user = 'probe'; port = 2223 } | ConvertTo-Json -Compress
+          Set-Content -LiteralPath (Join-Path $env:REMOTE_HELPER_OUT 'hosts.json') -Value $hosts -Encoding utf8
+
+      # The same live file as the three jobs above: paste and Snap into a Claude
+      # Code tab and a Codex tab, a link cut between two pastes, two tabs at once.
+      # Here the app is Node on Windows and the machine is the Linux of WSL.
+      - name: Run the clipboard paste check on the machine (real Claude Code 2.1.332 and real Codex 0.157.1, from a Windows app to WSL)
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+        run: |
+          # The assistants' paths inside the distribution, read by the set-up step.
+          $env:REMOTE_PASTE_CLAUDE = $env:CLAUDE_BIN
+          $env:REMOTE_PASTE_CODEX = $env:CODEX_BIN
+          npx vitest run --config vitest.live.config.ts tests/live/remote-paste.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-paste.json"
+
+      - name: Fail the paste check when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-paste.json
+        run: node scripts/ci/vitest-ran.mjs $env:REPORT
+
+      - name: Put the probe's readings in the job's summary
+        if: always()
+        shell: pwsh
+        run: |
+          $lines = @('### Windows app to a Linux machine in WSL: the probe', '')
+          $log = Join-Path $env:REMOTE_HELPER_OUT 'wsl-probe.txt'
+          if (Test-Path -LiteralPath $log) { $lines += '```'; $lines += (Get-Content -LiteralPath $log | Select-Object -Last 80); $lines += '```' } else { $lines += '- no readings: the job stopped before its first stage' }
+          $paste = Join-Path $env:REMOTE_HELPER_OUT 'vitest-paste.json'
+          if (Test-Path -LiteralPath $paste) {
+            $r = Get-Content -Raw -LiteralPath $paste | ConvertFrom-Json
+            $lines += "- paste check: $($r.numPassedTests) passed of $($r.numTotalTests) tests"
+            foreach ($f in $r.testResults) { foreach ($t in $f.assertionResults) { $lines += "  - $($t.status): $($t.title)" } }
+          } else { $lines += '- paste check: no report (it did not run, or ended before its report was written)' }
+          $lines -join "`n" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      # Always: end the ssh server's wsl.exe and take the distribution away.
+      - name: Stop the distribution
+        if: always()
+        shell: pwsh
+        run: |
+          if ($env:SSHD_WSL_PID) { Stop-Process -Id ([int]$env:SSHD_WSL_PID) -Force -ErrorAction SilentlyContinue }
+          & wsl.exe --terminate probe 2>&1 | Out-Null
+          & wsl.exe --unregister probe 2>&1 | Out-Null
+          & wsl.exe -l -v 2>&1 | Out-String | Write-Output
+
+      - name: Upload the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: remote-helper-e2e-wsl
+          path: |
+            ${{ runner.temp }}/remote-helper-e2e
+          if-no-files-found: warn
           retention-days: 14
 
   # 2.1.3-beta.39 (lane LEG39, PR 5): the older askpass rule, probed on a real
