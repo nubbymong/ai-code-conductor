@@ -792,6 +792,23 @@ describe('a picture into a Claude Code tab, a Codex tab and two tabs at once, th
     await expectTook(codexTab, 'with-claude', b, PIC_A, PASTE_SENTENCE, from, [PIC_J])
   }, 600_000)
 
+  // INVESTIGATION ONLY, taken out again: the Codex tab left idle yet not ready on Windows Arm in two of seven runs. Turn after
+  // turn on one tab gives that wait many chances in one run; a wait that fails keeps the reader's kind and the titles (atPrompt).
+  const SOAK = ['windows-arm64', 'windows-x64'].includes(LEG.row.id) ? 12 : 0
+  it.runIf(SOAK > 0)(`soak. the Codex tab takes ${SOAK} more pictures in turn, each waited for at its prompt`, async () => {
+    for (let i = 0; i < SOAK; i++) {
+      await atPrompt(codexTab)
+      const from = events.length
+      const how = i % 2 === 0 ? 'press' : 'snap'
+      const pic = PICTURES[i % PICTURES.length]
+      const sentence = how === 'press' ? PASTE_SENTENCE : SNAP_RECTANGLE_SENTENCE
+      const done = await fire(codexTab, how, pic, sentence)
+      await expectTook(codexTab, `soak-${i}`, done, pic, sentence, from)
+    }
+    await atPrompt(codexTab)
+    note('paste-codex-tab-soak', await codexTab.reading!())
+  }, 1_500_000)
+
   if (NO_DESKTOP) {
     it(`9. a Mac account nobody signs in to at the desktop: "Nobody signed in there" and nothing typed`, async () => {
       const second: SshTarget = { host: target.host, user: NO_DESKTOP, port: target.port }
