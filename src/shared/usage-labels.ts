@@ -117,6 +117,57 @@ export function usedNow(bucket: Pick<UsageBucket, 'percent' | 'resetsAt'>, now: 
   return Math.round(Math.min(100, Math.max(0, bucket.percent)))
 }
 
+/** How long a figure is "the figure alone": read less than this ago it says
+ *  nothing of its age. Ten minutes, twice the five the local status line's
+ *  own reader keeps an answer for (PARI42, scope section 4). */
+export const WINDOW_FRESH_MS = 10 * 60_000
+
+/** What one limit window shows, decided here and nowhere else (PARI42 PR 2):
+ *  the strip, the footer and the Accounts page draw it.
+ *  - `current`: the figure alone (read under WINDOW_FRESH_MS ago; a time in
+ *    the future, another computer's clock, counts as now);
+ *  - `aged`: the figure and its age, "3h old", its reset still ahead;
+ *  - `time-unknown`: the figure, muted, with no age (its time is not known);
+ *  - `not-read`: past its reset with no reading since: no bar, no percent;
+ *    `readAt` is when it was last read, null when not known;
+ *  - `waiting`: no reading yet (the waiting look, no text). */
+export type WindowShown =
+  | { kind: 'current'; percent: number }
+  | { kind: 'aged'; percent: number; age: string; readAt: number }
+  | { kind: 'time-unknown'; percent: number }
+  | { kind: 'not-read'; readAt: number | null; resetsAt: string }
+  | { kind: 'waiting' }
+
+/** How old a reading is, in the strip's words and one whole unit rounded
+ *  down so it never looks newer than it is: "10m old", "3h old", "2d old". */
+export function ageOld(ms: number): string {
+  const minutes = Math.floor(Math.max(0, ms) / 60_000)
+  if (minutes < 60) return `${minutes}m old`
+  const hours = Math.floor(minutes / 60)
+  return hours < 24 ? `${hours}h old` : `${Math.floor(hours / 24)}d old`
+}
+
+/**
+ * What a window shows at `now` (scope section 4). The window's time is its
+ * own `readingAt`, which the caller fills with the time of the reading the
+ * window came from when it carries none of its own (a window with none and
+ * no `timeUnknown` flag is not known either, never fresh). Past its reset
+ * decides first: a figure of the window before is not this window's. Pure:
+ * no clock but `now`.
+ */
+export function windowShown(
+  window: Pick<UsageBucket, 'percent' | 'resetsAt' | 'readingAt' | 'timeUnknown'> | null | undefined,
+  now: number,
+): WindowShown {
+  if (!window || typeof window.percent !== 'number' || !Number.isFinite(window.percent)) return { kind: 'waiting' }
+  const readAt = typeof window.readingAt === 'number' && Number.isFinite(window.readingAt) && window.timeUnknown !== true ? window.readingAt : null
+  if (bucketPastReset(window, now)) return { kind: 'not-read', readAt, resetsAt: window.resetsAt }
+  const percent = Math.round(Math.min(100, Math.max(0, window.percent)))
+  if (readAt === null) return { kind: 'time-unknown', percent }
+  const age = now - readAt
+  return age < WINDOW_FRESH_MS ? { kind: 'current', percent } : { kind: 'aged', percent, age: ageOld(age), readAt }
+}
+
 /** The state "No reading since reset": the window an account is judged by
  *  is past its reset, with no newer reading. False with no window. */
 export function noReadingSinceReset(judged: Pick<UsageBucket, 'resetsAt'> | null | undefined, now: number): boolean {

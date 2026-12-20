@@ -22,6 +22,12 @@ export interface UsageBucket {
    *  The Account usage card shows it beside
    *  the window ("as of 3 h ago"). */
   readingAt?: number
+  /** True when the time of this window's figure is not known: the status a
+   *  machine kept and sent again after an attach or a link that came back
+   *  (session-signals/helper-status.ts), which may be hours old. Drawn muted
+   *  with no age (usage-labels.ts windowShown); never filed. One optional
+   *  flag, kept by the bucket checkers as any other boolean. */
+  timeUnknown?: boolean
 }
 
 export interface CreditsInfo {
