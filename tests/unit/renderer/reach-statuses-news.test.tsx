@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 3, review round): what makes the title bar's Statuses slide out for a machine that tabs wait for, and what its
+ * live region says. The plan's words (section 5): Reconnecting is said in Statuses after 10 s (LINK_WAIT_MS, as before), Unreachable and
+ * Needs Check at once, and a Checking never makes it slide out. A try is an event of the machine's owner, not an incident: the part and its
+ * announcement hold through the tries of one outage (Reconnecting and Checking change places at every try), and say it once.
+ *
+ * - a tab that waits reads nothing in Statuses for 10 s, whatever the tries say (Reconnecting or Checking); then it reads what main says;
+ * - Unreachable and Needs Check are on the bar at once, and stay on it through the Checking of the try that follows;
+ * - a tab that leaves the waiting list before 10 s, and comes back, counts its 10 s afresh;
+ * - the announcement of a machine is one key for its Reconnecting and its Checking, another for Unreachable, another for Needs Check.
+ *
+ * Mutants this must catch: a part at once for a tab that has waited a second (Reconnecting or Checking); the 10 s counted from the machine's
+ * `since` (which every try renews); the key that follows the word (a line said at every try); Unreachable held behind the 10 s; Checking
+ * the part's own news after Unreachable (it leaves the bar for the try).
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import type { RemoteMachineView } from '../../../src/shared/remote-machines'
+import { EMPTY_REACH_VIEW, type ReachView, type ReachViewState } from '../../../src/shared/reach-view'
+
+const { applyReachView, _resetReachForTest } = await import('../../../src/renderer/stores/reachStore')
+const { machinePartsOf, listenForLinkRetry, _resetLinkRetryForTest, useLinkRetryStore, LINK_WAIT_MS } = await import('../../../src/renderer/lib/linkRetry')
+const { announcementsOf, machineStatusPart } = await import('../../../src/renderer/lib/titleStatus')
+
+const DID = 'did-build'
+const BOX = { did: DID, name: 'dev@build-box:22', target: 'dev@build-box:22', label: 'build-box', kind: 'ubuntu', reachable: true, checked: true } as unknown as RemoteMachineView
+const tab = (id: string): any => ({
+  id, label: `tab ${id}`, workingDirectory: '~/w', model: '', color: '#fff', status: 'idle', createdAt: 1,
+  sessionType: 'ssh', provider: 'claude', remoteVia: 'helper', remoteDid: DID, sshConfig: { host: 'build-box', port: 22, username: 'dev', remotePath: '~/w' },
+})
+const view = (over: Partial<ReachView> = {}): ReachView => ({ ...EMPTY_REACH_VIEW, ...over })
+const machine = (state: ReachViewState, since = 1): ReachView['machines'][number] => ({ did: DID, state, since })
+
+/** The parts the bar would be drawn from now: the store's own words with the view main last sent. */
+function partsNow(reach: ReachView, tabs: string[] = ['t1']) {
+  return machinePartsOf({
+    reach, incidents: {}, waited: useLinkRetryStore.getState().waited, sessions: tabs.map(tab), machines: [BOX], heldLinks: {}, cards: null, platform: 'win32',
+  })
+}
+
+let stop: () => void
+beforeEach(() => {
+  vi.useFakeTimers()
+  _resetLinkRetryForTest()
+  _resetReachForTest()
+  stop = listenForLinkRetry({ onLinkRetry: () => () => {} })
+})
+afterEach(() => {
+  stop()
+  vi.useRealTimers()
+})
+
+describe('what slides Statuses out for a machine tabs wait for', () => {
+  it.each(['reconnecting', 'checking'] as const)('a tab that waits on a machine that is %s: nothing for 10 s, then the machine\'s word', (state) => {
+    const v = view({ machines: [machine(state)], waiting: ['t1'] })
+    applyReachView(v)
+    expect(partsNow(v)).toEqual([])
+    vi.advanceTimersByTime(LINK_WAIT_MS - 1)
+    expect(partsNow(v)).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(partsNow(v)).toMatchObject([{ key: DID, state }])
+  })
+
+  it('the 10 s are the tab\'s own wait, not a try\'s: Reconnecting and Checking change places at every try and the count goes on', () => {
+    applyReachView(view({ machines: [machine('checking', 100)], waiting: ['t1'] }))
+    vi.advanceTimersByTime(4000)
+    applyReachView(view({ machines: [machine('reconnecting', 4100)], waiting: ['t1'] }))
+    vi.advanceTimersByTime(4000)
+    applyReachView(view({ machines: [machine('checking', 8100)], waiting: ['t1'] }))
+    vi.advanceTimersByTime(2000)
+    expect(partsNow(view({ machines: [machine('checking', 8100)], waiting: ['t1'] }))).toMatchObject([{ state: 'checking' }])
+  })
+
+  it('a tab that is back before 10 s, and waits again, counts its 10 s afresh', () => {
+    applyReachView(view({ machines: [machine('reconnecting')], waiting: ['t1'] }))
+    vi.advanceTimersByTime(9000)
+    applyReachView(view({}))
+    vi.advanceTimersByTime(5000)
+    const again = view({ machines: [machine('reconnecting')], waiting: ['t1'] })
+    applyReachView(again)
+    vi.advanceTimersByTime(9000)
+    expect(partsNow(again)).toEqual([])
+    vi.advanceTimersByTime(1000)
+    expect(partsNow(again)).toMatchObject([{ state: 'reconnecting' }])
+  })
+
+  it.each(['unreachable', 'needs-check'] as const)('%s is on the bar at once, and the Checking of the try that follows keeps it there', (state) => {
+    const out = view({ machines: [machine(state)], waiting: ['t1'] })
+    applyReachView(out)
+    expect(partsNow(out)).toMatchObject([{ state }])
+    const trying = view({ machines: [machine('checking', 2)], waiting: ['t1'] })
+    applyReachView(trying)
+    expect(partsNow(trying)).toMatchObject([{ state: 'checking' }])
+  })
+
+  it('a tab that left the waiting list is let go: no timer is left to put it on the bar', () => {
+    applyReachView(view({ machines: [machine('reconnecting')], waiting: ['t1'] }))
+    applyReachView(view({}))
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(LINK_WAIT_MS * 2)
+    expect(useLinkRetryStore.getState().waited).toEqual({})
+  })
+})
+
+describe('what the live region says of a machine', () => {
+  const saysOf = (state: string) => announcementsOf([{ id: 'aicc', label: 'AI Code Conductor', on: true, parts: [machineStatusPart({ key: DID, name: 'build-box', word: state, state })] }])
+
+  it('one key for a machine\'s Reconnecting and Checking: a try says nothing again', () => {
+    expect(saysOf('reconnecting')[0].key).toBe(saysOf('checking')[0].key)
+  })
+
+  it('Unreachable and Needs Check are each their own line', () => {
+    const keys = ['reconnecting', 'unreachable', 'needs-check'].map((s) => saysOf(s)[0].key)
+    expect(new Set(keys).size).toBe(3)
+  })
+})
