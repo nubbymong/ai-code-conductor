@@ -4,7 +4,8 @@ PR 2 made a kept tab wait for its machine and attach by itself. PR 3 makes the r
 start: a tab that cannot reach its machine at its start waits instead of ending, the press on a waiting tab only attaches, the
 tab says where it waits in one place that changes in place, a start that failed before it connected is never a green dot, and the
 header of a tab that is already running says how its machine stands. ADR-066 has the decision (items 3 and 4 amended).
-A review round followed the build: its fifteen findings are closed in the commits after the first nine (the list is in the PR).
+A review round followed the build: its fifteen findings are closed in the commits after the first nine (the list is in the PR). A
+recheck and a second fix round followed: each of its findings is closed by a red test and its fix, in commits of their own.
 
 ### What was built (commits on feat/b41-reach-press, after PR 2's tip)
 
@@ -16,16 +17,27 @@ A review round followed the build: its fifteen findings are closed in the commit
   answers and the session is gone it says Ended (a tab that ran) or Launch not made (one that never ran). `noSession()` decides which.
   Leaving during a wait finishes in the same turn with no ssh started. A start that waited STAYS at a final answer (a refused sign-in,
   a changed host key): the tab reads Needs Check and a press goes on from there; a tab that was never waiting ends as it always did.
+  A start that waited, or one that took over a session the machine kept, whose first attach fails for any reason but "the session is
+  gone" goes back to the owner and waits (`connect`); a take-over attach that got no answer (its link fell before the holder spoke)
+  does the same (helper-pty.ts), instead of ending the tab.
 - A restored tab's FIRST start (never a later Restart) asks the owner for ONE look before its own try (`RemoteDriver.firstLook`,
   joined with the looks of the machine's other restored tabs, so ten make one). No memory of it outlives the look; there is no contact
-  gate. A machine that does not answer: the tab waits as a kept tab. A machine that answers and lists the session: the tab goes on
-  through the hold exec as today (the helper answers code 3 and the tab attaches); this is a departure from the plan, which wanted the
-  attach without that exec (one more ssh for each such tab, never a launch). A machine that answers and lists none: the tab starts
-  its program as it did before (the user opened the app with that tab saved).
+  gate. A machine that does not answer: the tab waits as a kept tab. A machine that answers and lists the session (kept until it is
+  ended, its program launched): the tab attaches to it from that look's own record, with no hold exec (`RemoteDriver.listed`, taken
+  once by `startHolder` after its attach-only guard; never after a Restart of its CLI), so ten such tabs make one list and ten
+  attaches. A machine that answers and lists none: the tab starts its program as it did before (the user opened the app with that tab
+  saved).
 - The owner's third refusal: a tab the machine's helper turns away three times in a row stops there (per-tab counter in reach.ts);
-  a list that succeeded lets go of a machine that needed a Check (`releaseCheck`); `extraAt` is cleared with the last wait. A wait that
-  `stays` (a kept tab, or a start that waited) is parked at a final answer, with no tries; a press, a passed Check, a link or a list
-  that answered goes on. A program that exited under a kept tab is Ended.
+  a list that succeeded lets go of a machine that needed a Check (`releaseCheck`); `extraAt` is cleared with the last wait that is not
+  parked. A wait that `stays` (a kept tab, or a start that waited) is never ended by the owner while its session may be kept: at a
+  final answer of the machine it is parked with the machine (Needs Check), and a press, a passed Check, a link or a list that answered
+  goes on; at its own third failure in a row (the machine answers and lists it) it is parked ALONE: no more tries for it, its
+  standing stays waiting, the machine is not marked, and the window reads Needs Check for that tab only (the view's `check` list);
+  only a press, a passed Check or a link that came up goes on (a list that answered does not). The owner's cap on the machines it
+  keeps an entry for makes room only from machines nothing waits on.
+- A program that exits by itself under a linked kept tab shows as on this computer: the tab shows the exit, the window is told
+  nothing more of it (no Ended notice, no ring: the standing `exited` is main's alone), and the press answers ended. A session that
+  ended while its tab was not linked is Ended, with Restart.
 - The window hears it (new channel `remote:reach`, main to the app's window only, on change only, plus `remote:reachRead` for a window that
   reloads): src/shared/reach-view.ts (`ReachView`, a strict reader, `sameReachView`), src/main/remote-helper/reach-push.ts (a state
   `Checking` is held back at least 1 s so it can be read; it uses the owner's own clock and no timer of its own),
@@ -34,7 +46,8 @@ A review round followed the build: its fifteen findings are closed in the commit
   that waits on the owner.
 - The press (`pty:reconnectHeld`, `pressRemoteTab` in index.ts): the local manager answers first, then the owner. Answers: started (the
   owner is trying now; or the attached tab's connection is closed and made again to the SAME holder; or a session another connection took
-  is taken back in place), linked (an attached tab whose connection cannot be made again), ended, restart (nothing is held to attach to
+  is taken back in place), linked (an attached tab whose connection cannot be made again), ended (also for a program that exited while
+  its tab was linked), restart (nothing is held to attach to
   and the start started nothing: the window runs the tab's own Restart, the user's own start), gone. A tab another connection took keeps
   its terminal, its link off; the press attaches the same holder again, or ends the tab as Ended when the holder is gone.
 - The window's side: keptLink.ts and RemoteRestartControl call the door and nothing else; reconnectPart (the status line) keeps its Check
@@ -47,7 +60,9 @@ A review round followed the build: its fifteen findings are closed in the commit
   there (the plan's own line); Unreachable and Needs Check are the same on the card as everywhere.
 - Statuses (lib/linkRetry.ts, lib/titleStatus.ts): a tab main lists as waiting is on the machine part after 10 s (`waited`, one timeout for
   each tab, gone with its wait), Unreachable and Needs Check at once (and they keep the tab on the part through the Checking of the try that
-  follows), never for a single try; Reconnecting and Checking share one live-region key so a try is not said again; Needs Check is drawn amber.
+  follows), never for a single try; Reconnecting, Checking and Unreachable share one live-region key, so the outage is said once and no try
+  says it again; Needs Check (and a new outage) is a line of its own, drawn amber. A tab main parked alone reads Needs Check in its notice,
+  part and header while its machine is not marked. The tab's machine is found as the part finds it (`tabMachineKey`), never by remoteDid alone.
 - The dot, two parts. (1) A start: `startedNothingAs` reads how it ENDED: red where the machine was not reached (name, silent, ping, lost,
   this computer), a ring where it answered and refused (refused, sign-in, host key, helper); never green. A tab that WAITS reads red for as
   long as it waits whatever word the last try had (a port with no listener too: nothing answered and the app is still trying). (2) A tab
@@ -73,21 +88,28 @@ A review round followed the build: its fifteen findings are closed in the commit
 ### Every path that ends in a CLI start, and the press or the app opening that caused it (ADR-009 note)
 
 A CLI is started by a hold (`startHolder` -> `holdExec`, the one caller, with the guard `attachOnly` as its first statement) or by a
-Restart that ends the program first. Under `attachOnly` neither can happen. `attachOnly` is set for good when a start's first try did not
-reach its machine, and for the press on a session another connection took. The paths, each started by the user's own act:
+Restart that ends the program first. Under `attachOnly` neither can happen. `attachOnly` is set for good in one place, `waitToAttach`,
+when a start's first try did not reach its machine; the press on a session another connection took makes no start at all: it takes
+the session back in place, on the same terminal and holder (`retake`). The paths, each started by the user's own act:
 1. A new tab opened by the user (a config, the sidebar): the first start of the tab (`startHolder` with no attachOnly). If its machine does
    not answer it waits and only attaches; when the machine is back with no session of it, it says Launch not made.
 2. Opening the app with tabs restored: the first start of each restored tab asks the machine for one shared look. Where the machine answers
-   and keeps the session, the tab attaches (through the hold exec, which the helper refuses with code 3). Where it answers and keeps NONE, the
+   and keeps the session, the tab attaches from that look's record, with no hold exec. Where it answers and keeps NONE, the
    tab starts its program, as every earlier build did (the saved tab is the user's own, and the app was opened by the user). Where it does not
    answer, the tab waits and only attaches: when the machine is back it attaches or says Ended or Launch not made, and starts nothing.
 3. The user's Restart (the status line, the toast's Restart on Ended or Launch not made, the Restart control, a sign-in notice's retry, a
    switch of account, a helper update's own Restart, the sandbox notice): `restartSessionNow`, listed in remote-starts.test.ts with its reason.
    With `replaceKept` it ends the kept session first and then starts; an attach-only start ignores it.
-4. The press (Reconnect) on a tab, only when the door answers `restart`: nothing is held to attach to and the start started nothing (a start the
-   machine refused at its first step, or a launch that was not made). The window then runs the tab's own Restart, so the user's own press is what
-   starts it. A press on a waiting tab (including one parked at Needs Check after a refused sign-in or a third refusal), an attached tab, a tab
-   another connection took, or a tab whose program exited answers started, linked or ended and starts nothing.
+4. The press (Reconnect) on a tab, only when the door answers `restart` (pressRemoteTab): the tab stands as Launch not made (the machine
+   answered and lists no session of a tab that never ran), or its start ended with nothing started and the tab stands in no list. The
+   second comes only from a start that had not waited and met a final answer (a refused sign-in, a changed host key, a setting of ssh
+   here: the tab ends as it always did), or from a machine the user removed while the tab waited (the machine is no longer the app's). A
+   wait that `stays` is never ended by the owner otherwise: a final answer parks it with the machine, its own third failure in a row
+   parks it alone, the cap on the owner's entries never lets go of it, a lost link or an unanswered take-over attach sends it back to
+   the owner, and a session gone from a machine that answers is Ended (never `restart` for a tab that ran). So no press answers
+   `restart` while the machine lists the tab's session. The window then runs the tab's own Restart, so the user's own press is what
+   starts it. A press on a waiting tab (parked or not), an attached tab, a tab another connection took, or a tab whose program
+   exited answers started, linked or ended and starts nothing.
 5. The helper update's `updated` / `again` words (carries on the start the user made before any try failed). Main's one sender of that notice
    is held to two files by the architecture test.
 6. This computer's held terminal that was lost (heldTerminalLost.ts: this computer only; no driver under src/main/remote-helper sets
@@ -95,7 +117,8 @@ reach its machine, and for the press on a session another connection took. The p
 Never: the owner's timer, a try, a look, a press on a waiting, parked, attached, taken or ended tab, a powerMonitor hook.
 
 What it touches (IPC and preload: one push `remote:reach`, one read `remote:reachRead`, the door `pty:reconnectHeld` widened to five
-answers with a strict reader; the remote helper's start path; the window's flow state gained `nothing`/`unreached`/`clear`).
+answers with a strict reader; the push's view carries an optional `check` list of tab ids, read strictly (a bad list drops the push);
+the remote helper's start path; the window's flow state gained `nothing`/`unreached`/`clear`).
 What an attacker should try:
 - A tab id the window sends to `pty:reconnectHeld` that is not a tab of this window, or one in the state of another (the answer is read from main's own lists).
 - A press that makes a start: a waiting, parked, taken, attached, ended or notMade tab pressed over and over, and in the middle of an End,
@@ -109,6 +132,9 @@ What an attacker should try:
 - The flow state carrying a machine name, an address or ssh output to the window (it carries only words and a boolean).
 - A start that waited and then meets a final answer (a refused sign-in, a changed host key) ending the tab, starting a program, or being
   tried again by itself.
+- A kept tab whose own attach keeps failing while its machine lists its session (a bridge that exits, an attach that is never answered,
+  a link cut mid-attach): it must stay waiting and parked alone, never end, and its press must never answer `restart`.
+- A restored tab's look record that is stale by the time it attaches (the session ended between the look and the attach).
 
 ### User-facing surface sweep
 

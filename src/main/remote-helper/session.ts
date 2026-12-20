@@ -3900,7 +3900,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     } catch (err) {
       first = err
     }
-    // A start that only attaches (a press on a tab another connection took) and finds no session of the tab held: the machine's own answer.
+    // A start on a driver that only attaches (attachOnly, set by waitToAttach alone) and finds no session of the tab held: the machine's own answer.
     if (first instanceof GoneError && driver.attachOnly) throw this.noSession()
     const how = first instanceof StartFailure ? first.reach : undefined
     if (how === undefined || isFinalReach(how) || !driver.waitsOnOwner || abandoned() || driver.closed) throw first
