@@ -1,0 +1,166 @@
+// @vitest-environment jsdom
+/**
+ * The GitHub panel for a session that runs on another machine says Not read (PARI42
+ * pull request 1, #828 and #829).
+ *
+ * Main answers notRead, and reads nothing, for such a session (github-remote-guard.test.ts).
+ * The panel then shows Not read in place of the branch in its header, and in the Local
+ * Git section, and asks no more: the section arms no poll. A session that runs here is
+ * drawn and polled as before.
+ *
+ * The header and the section share ONE read of main (the panel's, one entry point), so
+ * a later reading on the machine itself goes behind the same place.
+ */
+import React from 'react'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+const githubState: any = {
+  panelVisible: true,
+  sessionStates: {},
+  syncStatus: {},
+  repoData: {},
+  togglePanel: vi.fn(),
+  setPanelWidth: vi.fn(),
+  setSectionCollapsed: vi.fn(),
+}
+const sessionState = { sessions: [{ id: 'sess-1', workingDirectory: 'F:/repo', githubIntegration: { enabled: true, repoSlug: 'o/r' } }] }
+
+vi.mock('../../../src/renderer/stores/githubStore', () => {
+  const useGitHubStore: any = (selector: (s: typeof githubState) => unknown) => selector(githubState)
+  useGitHubStore.getState = () => githubState
+  return { useGitHubStore }
+})
+vi.mock('../../../src/renderer/stores/sessionStore', () => {
+  const useSessionStore: any = (selector: (s: typeof sessionState) => unknown) => selector(sessionState)
+  useSessionStore.getState = () => sessionState
+  return { useSessionStore }
+})
+vi.mock('../../../src/renderer/stores/tipsStore', () => ({ trackUsage: vi.fn() }))
+
+const stubSection = (testid: string) => ({ default: () => React.createElement('div', { 'data-testid': testid }) })
+vi.mock('../../../src/renderer/components/github/sections/SessionContextSection', () => stubSection('s-context'))
+vi.mock('../../../src/renderer/components/github/sections/ActivePRSection', () => stubSection('s-pr'))
+vi.mock('../../../src/renderer/components/github/sections/CISection', () => stubSection('s-ci'))
+vi.mock('../../../src/renderer/components/github/sections/ReviewsSection', () => stubSection('s-reviews'))
+vi.mock('../../../src/renderer/components/github/sections/IssuesSection', () => stubSection('s-issues'))
+vi.mock('../../../src/renderer/components/github/sections/NotificationsSection', () => stubSection('s-notifications'))
+
+const { default: GitHubPanel } = await import('../../../src/renderer/components/github/GitHubPanel')
+const { default: PanelHeader } = await import('../../../src/renderer/components/github/PanelHeader')
+
+let container: HTMLDivElement
+let root: Root
+let getLocalGit: ReturnType<typeof vi.fn>
+
+const HERE = { branch: 'feature-x', staged: [], unstaged: [], untracked: [], recentCommits: [], ahead: 0, behind: 0, stashCount: 0 }
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  getLocalGit = vi.fn()
+  ;(globalThis as any).window.electronAPI = { github: { getLocalGit, syncNow: vi.fn() } }
+  ;(globalThis as any).window.electronPlatform = 'win32'
+})
+
+afterEach(() => {
+  act(() => { root.unmount() })
+  container.remove()
+  vi.useRealTimers()
+})
+
+async function mountPanel(): Promise<void> {
+  await act(async () => {
+    root.render(<GitHubPanel sessionId="sess-1" />)
+    await vi.advanceTimersByTimeAsync(0)
+  })
+}
+const advance = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+const notReadInHeader = (): HTMLElement | null => container.querySelector('[data-testid="gh-header-not-read"]')
+const localGitSection = (): HTMLElement | null => container.querySelector('section[data-section-id="localGit"]')
+
+describe('the header: Not read in place of the branch', () => {
+  const props = { syncState: 'idle' as const, onRefresh: () => {} }
+  const mount = (p: object) => act(() => { root.render(<PanelHeader {...props} {...p} />) })
+
+  it('says Not read when main did not read the session', () => {
+    mount({ notRead: true })
+    expect(notReadInHeader()?.textContent).toBe('Not read')
+  })
+
+  it('shows the branch, and no Not read, for a session that is read', () => {
+    mount({ branch: 'feature-x' })
+    expect(container.textContent).toContain('feature-x')
+    expect(notReadInHeader()).toBeNull()
+  })
+
+  it('shows neither when there is no branch and nothing was refused', () => {
+    mount({})
+    expect(notReadInHeader()).toBeNull()
+  })
+
+  it('never shows a branch beside Not read: the branch of a session that was not read is not drawn', () => {
+    mount({ notRead: true, branch: 'main' })
+    expect(notReadInHeader()).not.toBeNull()
+    expect(container.textContent).not.toContain('main')
+  })
+})
+
+describe('the panel for a session that runs on another machine', () => {
+  it('says Not read in the header and in the Local Git section', async () => {
+    getLocalGit.mockResolvedValue({ ok: true, state: null, notRead: true })
+    await mountPanel()
+    expect(getLocalGit).toHaveBeenCalledWith('F:/repo', 'sess-1')
+    expect(notReadInHeader()?.textContent).toBe('Not read')
+    expect(localGitSection()?.textContent).toContain('Not read')
+  })
+
+  it('arms no poll: main is asked once, and not again however long the panel stays open', async () => {
+    getLocalGit.mockResolvedValue({ ok: true, state: null, notRead: true })
+    await mountPanel()
+    await advance(10 * 60_000)
+    expect(getLocalGit).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount(), 'no timer of the section is left').toBe(0)
+  })
+
+  it('stops asking when a later answer says the session now runs elsewhere', async () => {
+    getLocalGit.mockResolvedValueOnce({ ok: true, state: HERE })
+    getLocalGit.mockResolvedValue({ ok: true, state: null, notRead: true })
+    await mountPanel()
+    expect(notReadInHeader()).toBeNull()
+    await advance(15_000)
+    expect(notReadInHeader()?.textContent).toBe('Not read')
+    await advance(10 * 60_000)
+    expect(getLocalGit).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the panel for a session that runs here (a control)', () => {
+  it('draws its local changes, with no Not read, and polls every 15 seconds as before', async () => {
+    getLocalGit.mockResolvedValue({ ok: true, state: HERE })
+    await mountPanel()
+    expect(notReadInHeader()).toBeNull()
+    expect(localGitSection()?.textContent).toContain('feature-x')
+    expect(localGitSection()?.textContent).not.toContain('Not read')
+    await advance(15_000)
+    await advance(15_000)
+    expect(getLocalGit.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(getLocalGit).toHaveBeenLastCalledWith('F:/repo', 'sess-1')
+  })
+
+  it('a poll that fails keeps the state it had and goes on polling', async () => {
+    getLocalGit.mockResolvedValueOnce({ ok: true, state: HERE })
+    getLocalGit.mockRejectedValueOnce(new Error('transient'))
+    getLocalGit.mockResolvedValue({ ok: true, state: HERE })
+    await mountPanel()
+    await advance(15_000)
+    expect(localGitSection()?.textContent).toContain('feature-x')
+    await advance(15_000)
+    expect(getLocalGit.mock.calls.length).toBeGreaterThanOrEqual(3)
+  })
+})
