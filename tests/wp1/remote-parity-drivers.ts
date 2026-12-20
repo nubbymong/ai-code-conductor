@@ -10,8 +10,7 @@
 //    the functions that build it and the remote side from the real launch on a fixture machine (scan B).
 // Nothing here starts a process, reads a file or opens a connection: the local mapping of Claude Code is the text of its
 // status line script, taken from the source as the template writes it and read by its syntax tree.
-import { parseSource } from '../unit/architecture/renderer-scan'
-import { ROOT } from '../unit/architecture/renderer-scan'
+import { ROOT, keyName, parseSource, walk, type N } from '../unit/architecture/renderer-scan'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CLAUDE_STATUS_KEEP, claudeRemoteStatusLine } from '../../src/main/providers/claude/remote-launch'
@@ -78,27 +77,18 @@ function claudeBridgeSource(): string {
   const file = 'src/main/providers/claude/statusline.ts'
   const program = parseSource(readFileSync(join(ROOT, file), 'utf8'), file)
   const embedded: Record<string, string> = { SHIM_GATHER_JS, SHIM_STATUS_URL_JS }
-  let text: string | null = null
-  const visit = (n: any): void => {
-    if (text !== null || !n || typeof n !== 'object') return
-    if (n.type === 'TemplateLiteral' && n.quasis[0]?.value.cooked?.startsWith('#!/usr/bin/env node')) {
-      text = n.quasis
-        .map((q: any, i: number) => {
-          const piece = n.expressions[i]
-          if (piece === undefined) return q.value.cooked as string
-          if (piece.type !== 'Identifier' || !(piece.name in embedded)) throw new Error('the deployed status line script embeds a piece this scan does not read: ' + (piece.name ?? piece.type))
-          return (q.value.cooked as string) + embedded[piece.name as string]
-        })
-        .join('')
-      return
-    }
-    for (const k of Object.keys(n)) {
-      const v = n[k]
-      if (Array.isArray(v)) v.forEach(visit)
-      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
-    }
-  }
-  visit(program)
+  let text = null as string | null
+  walk(program, (n) => {
+    if (text !== null || n.type !== 'TemplateLiteral' || !n.quasis[0]?.value.cooked?.startsWith('#!/usr/bin/env node')) return
+    text = n.quasis
+      .map((q: any, i: number) => {
+        const piece = n.expressions[i]
+        if (piece === undefined) return q.value.cooked as string
+        if (piece.type !== 'Identifier' || !(piece.name in embedded)) throw new Error('the deployed status line script embeds a piece this scan does not read: ' + (piece.name ?? piece.type))
+        return (q.value.cooked as string) + embedded[piece.name as string]
+      })
+      .join('')
+  })
   if (text === null) throw new Error('the deployed status line script was not found in statusline.ts')
   return text
 }
@@ -112,24 +102,17 @@ function claudeBridgeSource(): string {
 export function claudeLocalStatusNames(source: string = claudeBridgeSource()): string[] {
   const program = parseSource(source, 'claude-multi-statusline.js')
   const names = new Set<string>()
-  const keyName = (k: any, computed: boolean): string | null => (k?.type === 'Identifier' && !computed ? (k.name as string) : k?.type === 'StringLiteral' ? (k.value as string) : null)
-  const visit = (n: any): void => {
-    if (!n || typeof n !== 'object') return
+  // A name written out: an identifier that is not computed, or a string (computed or not).
+  const written = (k: N | undefined, computed: boolean): string | undefined => (k === undefined || (computed && k.type === 'Identifier') ? undefined : keyName(k))
+  walk(program, (n) => {
     if (n.type === 'VariableDeclarator' && n.id?.name === 's' && n.init?.type === 'ObjectExpression') {
-      for (const p of n.init.properties) if (p.type === 'ObjectProperty') { const name = keyName(p.key, p.computed === true); if (name !== null) names.add(name) }
+      for (const p of n.init.properties) if (p.type === 'ObjectProperty') { const name = written(p.key, p.computed === true); if (name !== undefined) names.add(name) }
     }
     if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression' && n.left.object?.type === 'Identifier' && n.left.object.name === 's') {
-      const name = keyName(n.left.property, n.left.computed === true)
-      if (name !== null) names.add(name)
+      const name = written(n.left.property, n.left.computed === true)
+      if (name !== undefined) names.add(name)
     }
-    for (const k of Object.keys(n)) {
-      if (k === 'loc' || k === 'extra') continue
-      const v = n[k]
-      if (Array.isArray(v)) v.forEach(visit)
-      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
-    }
-  }
-  visit(program)
+  })
   return [...names].sort()
 }
 
@@ -223,55 +206,33 @@ export const RECORDED_STATUSES: Readonly<Record<string, Obj>> = { claude: CLAUDE
 // ---------------------------------------------------------------------------------------------------------------------------
 
 /** The text of every string and template piece in a node, comments left out (the syntax tree has none). */
-function literalsIn(node: any, out: string[] = []): string[] {
-  if (!node || typeof node !== 'object') return out
-  if (node.type === 'StringLiteral') out.push(node.value as string)
-  else if (node.type === 'TemplateElement') out.push((node.value.cooked ?? '') as string)
-  for (const k of Object.keys(node)) {
-    if (k === 'loc' || k === 'extra' || k === 'leadingComments' || k === 'trailingComments' || k === 'innerComments') continue
-    const v = node[k]
-    if (Array.isArray(v)) for (const c of v) literalsIn(c, out)
-    else if (v && typeof v === 'object' && typeof v.type === 'string') literalsIn(v, out)
-  }
+function literalsIn(node: N): string[] {
+  const out: string[] = []
+  walk(node, (n) => {
+    if (n.type === 'StringLiteral') out.push(n.value as string)
+    else if (n.type === 'TemplateElement') out.push((n.value.cooked ?? '') as string)
+  })
   return out
 }
 
-const programOf = (file: string): any => parseSource(readFileSync(join(ROOT, file), 'utf8'), file)
+const programOf = (file: string): N => parseSource(readFileSync(join(ROOT, file), 'utf8'), file)
 
 /** A function (declaration or `export function`) of a file by name, as a node. */
-function functionNamed(program: any, name: string): any {
-  let found: any = null
-  const visit = (n: any): void => {
-    if (found || !n || typeof n !== 'object') return
-    if (n.type === 'FunctionDeclaration' && n.id?.name === name) { found = n; return }
-    for (const k of Object.keys(n)) {
-      if (k === 'loc' || k === 'extra') continue
-      const v = n[k]
-      if (Array.isArray(v)) v.forEach(visit)
-      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
-    }
-  }
-  visit(program)
-  if (!found) throw new Error(`the function ${name} was not found`)
+function functionNamed(program: N, name: string): N {
+  let found = null as N | null
+  walk(program, (n) => { if (found === null && n.type === 'FunctionDeclaration' && n.id?.name === name) found = n })
+  if (found === null) throw new Error(`the function ${name} was not found`)
   return found
 }
 
 /** The upper-case names a function sets: `x.NAME = ...` and `{ NAME: ... }` of at least five characters. */
-function upperNamesSet(fn: any): string[] {
+function upperNamesSet(fn: N): string[] {
   const names = new Set<string>()
   const ok = (s: string): boolean => /^[A-Z][A-Z0-9_]{4,}$/.test(s)
-  const visit = (n: any): void => {
-    if (!n || typeof n !== 'object') return
+  walk(fn, (n) => {
     if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression' && !n.left.computed && n.left.property?.type === 'Identifier' && ok(n.left.property.name)) names.add(n.left.property.name as string)
     if (n.type === 'ObjectProperty' && !n.computed && n.key?.type === 'Identifier' && ok(n.key.name)) names.add(n.key.name as string)
-    for (const k of Object.keys(n)) {
-      if (k === 'loc' || k === 'extra') continue
-      const v = n[k]
-      if (Array.isArray(v)) v.forEach(visit)
-      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
-    }
-  }
-  visit(fn)
+  })
   return [...names]
 }
 
@@ -318,17 +279,9 @@ export function claudeLocalStartNames(): StartNames {
   const settingsProgram = programOf('src/main/hooks/per-session-settings.ts')
   const writer = functionNamed(settingsProgram, 'writeLocalSessionSettings')
   const keys = new Set<string>()
-  const visit = (n: any): void => {
-    if (!n || typeof n !== 'object') return
+  walk(writer, (n) => {
     if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression' && n.left.object?.name === 'sesCfg' && !n.left.computed) keys.add(n.left.property.name as string)
-    for (const k of Object.keys(n)) {
-      if (k === 'loc' || k === 'extra') continue
-      const v = n[k]
-      if (Array.isArray(v)) v.forEach(visit)
-      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
-    }
-  }
-  visit(writer)
+  })
   // The hooks block is overlaid on this same file by the hook writer (session-hooks-writer.ts injectHooks) for every local session.
   keys.add('hooks')
   const allow = [...stringArrayConst(settingsProgram, 'CANVAS_TOOL_PERMISSIONS'), ...stringArrayConst(settingsProgram, 'ASK_TOOL_PERMISSIONS')]
@@ -398,29 +351,21 @@ function stringConstants(files: readonly string[]): Record<string, string> {
 }
 
 /** The names a function sets on an environment with `setOwned(env, NAME, ...)`: NAME a string, or a constant of `constants`. */
-function setOwnedNames(fn: any, constants: Readonly<Record<string, string>>): string[] {
+function setOwnedNames(fn: N, constants: Readonly<Record<string, string>>): string[] {
   const names = new Set<string>()
-  const visit = (n: any): void => {
-    if (!n || typeof n !== 'object') return
+  walk(fn, (n) => {
     if (n.type === 'CallExpression' && n.callee?.type === 'Identifier' && n.callee.name === 'setOwned') {
       const arg = n.arguments[1]
       if (arg?.type === 'StringLiteral') names.add(arg.value as string)
       else if (arg?.type === 'Identifier' && arg.name in constants) names.add(constants[arg.name as string])
       else throw new Error('setOwned names a variable this scan cannot read in ' + (fn.id?.name ?? 'a function'))
     }
-    for (const k of Object.keys(n)) {
-      if (k === 'loc' || k === 'extra') continue
-      const v = n[k]
-      if (Array.isArray(v)) v.forEach(visit)
-      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
-    }
-  }
-  visit(fn)
+  })
   return [...names]
 }
 
 /** The `-c key` of every `'-c', 'key=value'` pair a function writes into a list or a call (the value a string or a template). */
-function dashCKeysIn(fn: any): string[] {
+function dashCKeysIn(fn: N): string[] {
   const keys = new Set<string>()
   const pieceOf = (n: any): string | null => (n?.type === 'StringLiteral' ? (n.value as string) : n?.type === 'TemplateLiteral' ? ((n.quasis[0]?.value.cooked ?? '') as string) : null)
   const pairs = (list: any[]): void => {
@@ -430,35 +375,19 @@ function dashCKeysIn(fn: any): string[] {
       if (m) keys.add(m[1])
     }
   }
-  const visit = (n: any): void => {
-    if (!n || typeof n !== 'object') return
+  walk(fn, (n) => {
     if (n.type === 'ArrayExpression') pairs(n.elements)
     if (n.type === 'CallExpression') pairs(n.arguments)
-    for (const k of Object.keys(n)) {
-      if (k === 'loc' || k === 'extra') continue
-      const v = n[k]
-      if (Array.isArray(v)) v.forEach(visit)
-      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
-    }
-  }
-  visit(fn)
+  })
   return [...keys]
 }
 
 /** The upper-case names a function sets on an object whose name ends in Env (`finalSpawnEnv.CCC_X = ...`). */
-function envMembersSet(fn: any): string[] {
+function envMembersSet(fn: N): string[] {
   const names = new Set<string>()
-  const visit = (n: any): void => {
-    if (!n || typeof n !== 'object') return
+  walk(fn, (n) => {
     if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression' && !n.left.computed && n.left.object?.type === 'Identifier' && /Env$/.test(n.left.object.name as string) && /^[A-Z][A-Z0-9_]{4,}$/.test(n.left.property?.name ?? '')) names.add(n.left.property.name as string)
-    for (const k of Object.keys(n)) {
-      if (k === 'loc' || k === 'extra') continue
-      const v = n[k]
-      if (Array.isArray(v)) v.forEach(visit)
-      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v)
-    }
-  }
-  visit(fn)
+  })
   return [...names]
 }
 
