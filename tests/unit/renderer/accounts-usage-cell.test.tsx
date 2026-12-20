@@ -42,6 +42,7 @@ import { AccountCard } from '../../../src/renderer/components/accounts/AccountCa
 import { FormRow, MUTED, NO_READING_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsText } from '../../../src/renderer/components/accounts/usage-parts'
 import { titleWhenCut } from '../../../src/renderer/components/rows/RowParts'
 import { DAY, HOUR, MIN, NOW, DEC, on, model, ownerSeed, troubleSeed, pid, rid, weekly, type Seed } from './fixtures/accounts-page-seeds'
+import { mergeRolloutRateLimits, readingToBuckets } from '../../../src/main/providers/codex/rate-limits'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -511,6 +512,39 @@ describe('the Credits row (P3.14, carried over)', () => {
   describe('a Codex account\'s row', () => {
     const build = (change: (s: Seed) => void) => { const s = ownerSeed(); change(s); return itemOf(s, 'Build') }
     const view = (s: Seed) => s.registry.usage[rid(1)]!
+
+    // PARI42 PR 2, the age of a limit (the main session's ruling): the Accounts page maps the same readings as the
+    // strip (readingToBuckets), so a window says the time of ITS limit's reading. The heading is the reading's own
+    // time, as old as its oldest limit (mergeAllowanceReadings), which it always was.
+    describe('two limits read at different times', () => {
+      /** A Codex account's reading of two limits, merged as the session's token_count events are (oldest first). */
+      const readTwo = (defaultAt: number, otherAt: number) => {
+        const snapshot = (limitId: string, name: string | null, used: number) => ({
+          limit_id: limitId, ...(name ? { limit_name: name } : {}),
+          secondary: { used_percent: used, window_minutes: 10080, resets_at: Math.floor((NOW + 90 * HOUR) / 1000) },
+        })
+        const held = mergeRolloutRateLimits(null, snapshot('codex', null, 55), defaultAt, NOW)
+        return mergeRolloutRateLimits(held, snapshot('codex_other', 'Other', 12), otherAt, NOW)!
+      }
+      const seeded = (reading: ReturnType<typeof readTwo>) => build((s) => { s.registry.usage[rid(1)] = { ...view(s), source: 'last-seen', buckets: readingToBuckets(reading), readingAt: reading.readingAt ?? undefined } })
+      const ageOf = (label: string) => all('accounts-window').find((l) => l.querySelector('[data-testid="accounts-window-label"]')?.textContent === label)?.querySelector('[data-testid="accounts-window-old"]')?.textContent ?? null
+
+      it('the first 20 hours old and the second just read: "20h old" on the first, none on the second; the heading says the reading\'s own time, the oldest limit\'s', () => {
+        const reading = readTwo(NOW - 20 * HOUR, NOW - 1_000)
+        const p = props(seeded(reading))
+        draw(p)
+        expect(labels()).toEqual(['Weekly', 'Other Weekly'])
+        expect(ageOf('Weekly')).toBe('20h old')
+        expect(ageOf('Other Weekly')).toBeNull()
+        expect(usageAside(p)!.text).toBe('Last reading 20 h ago')
+      })
+
+      it('the second three hours old: its own "3h old" under the first\'s "20h old"', () => {
+        draw(props(seeded(readTwo(NOW - 20 * HOUR, NOW - 3 * HOUR))))
+        expect(ageOf('Weekly')).toBe('20h old')
+        expect(ageOf('Other Weekly')).toBe('3h old')
+      })
+    })
 
     it('a balance is the count alone beside its "Credits" label; unlimited reads "Unlimited"', () => {
       draw(props(build(() => {})))
