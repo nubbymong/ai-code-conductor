@@ -244,4 +244,5 @@ An independent review found one thing in the words and one in the rule. Each is 
 - The threat model's rows for the app side are not updated yet (stage 2 left it). The helper crate says 0.4.0 where the docs
   say 0.5.0.
 - Stages 4 to 7 (Windows and Linux behind `picture`, the setup guidance #814) are not started.
-- The WP1 legacy Codex ledger and manifest got two rows (`helper/probes/b41-wsl-setup.sh`, `tests/e2e/remote-app-machine.spec.ts`).
+- The WP1 legacy Codex ledger and manifest got four rows (`helper/probes/b41-wsl-setup.sh`, `tests/e2e/remote-app-machine.spec.ts`,
+  `tests/unit/shared/codex-screen-title-stale.test.ts`, `tests/unit/shared/codex-title-watch.test.ts`).
