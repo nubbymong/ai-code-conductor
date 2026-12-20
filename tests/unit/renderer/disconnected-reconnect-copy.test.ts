@@ -54,7 +54,7 @@ describe('the known issues that ship with a workaround', () => {
     expect(known).toMatch(/Image paste into a tab on a Mac you added was tried whole on one kind of Mac, not on yours\./)
     expect(known).not.toMatch(/Not on Macs yet/)
     expect(known).toMatch(/Image paste not available here, with restart tab under it/)
-    expect(known).toMatch(/A whole paste, Alt\+V and Snap, into Claude Code 2\.1\.332 and Codex 0\.157\.1 was run in the app's tests on an Apple silicon Mac/)
+    expect(known).toMatch(/was run in the app's tests on an Apple silicon Mac with macOS 26/)
     expect(known).toMatch(/copy the picture to that Mac another way/)
   })
 })

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-20T02:35:32.529Z",
-  "head": "0b4d33b2b0dc41a83ae0716e657c8e686f1e65c2",
-  "tree": "e33c69468089980ad017acfcee96f790042f3100",
+  "generatedAt": "2026-12-20T03:15:22.772Z",
+  "head": "550223f3a1cc893dedf681200e9f5ec0f2228e36",
+  "tree": "6441f14203ab3daecf39fd6309eaa7f6b2ee6d6a",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5796,
-  "excludedFileCount": 1074,
+  "trackedFileCount": 5797,
+  "excludedFileCount": 1075,
   "scannedFileCount": 4722,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -8951,7 +8951,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 4
     },
     {
       "path": "tests/unit/renderer/memory-account-memories.test.tsx",
@@ -9946,7 +9946,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 757,
+      "lineCount": 760,
       "truncated": true
     },
     {
