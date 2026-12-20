@@ -102,12 +102,12 @@ that undid itself at the first key the app pressed: the placeholder Codex draws 
 again for 15 s, longer than the picture's 10 s wait for its placeholder and the text's 5 s wait to be confirmed (a picture answered
 no-placeholder with the key sent, a text typed and taken back). The mend now (fix round 2): the clock is the last time a window title was SET
 (`createCodexTitleWatch`, src/shared/codex-screen.ts): a chunk of output stamps it only when it ends an OSC 0 or 2 title (BEL or ST), also
-when split over chunks at any byte, and a title read from the holder that differs from the one read last stamps it too; a spinner title
+when split over chunks at any byte, and a title read from the holder that differs from the one read last stamps it only while ONE flag is down
+(the output raises the flag when it stamps, each read lowers it; fix round 3 below); a spinner title
 stands as a turn running only for CODEX_TITLE_STALE_MS (15 s) after that. A turn that runs sets its title every few hundred milliseconds
 (also when its titles are the only output, and when the same glyph is set twice running), so it keeps it. Main's door reads its title through
-that clock (a paste, a Snap, a message into a Codex session, on this computer or another); the live check's Codex tab uses the same clock in
-its ready wait, its readings, its start-up wait and its look for the placeholder, and notes each wait on every run (`<tab>-waits`: how long it
-took, and whether a spinner title was set aside as stale).
+that clock (a paste, a Snap, a message into a Codex session, on this computer or another); the live check's Codex tab waits through the run's own
+reading and clock (fix round 3), and notes each wait on every run (`<tab>-waits`: how long it took, and whether a spinner title was set aside as stale).
 NOT changed: the renderer's own readings of the raw title: the close and Restart warnings, and for a Codex session on this computer the status
 strip's Compact button, the command bar's model pill and Plan mode at launch (src/renderer/lib/codexComposer.ts readRun) would still say
 "working" for such a session. They are on the main session's follow-up list. Left to the beta: a turn that is silent for more than 15 s while
@@ -181,10 +181,38 @@ smaller things. Each is its own commit, a red test first where code changed.
   opening stamp at 0 (the old test fed a first chunk that stamped it). Two nits: each Codex wait is noted on every run; a job test's title said six
   claims for four.
 
+### The recheck of fix round 2 (fix round 3, same branch)
+
+The recheck found the clock still wrong for a tab the app had already typed into: a read stamped a title that differed from the one read last even
+when the output had shown that title being set. After a first paste the last title read was the one from that moment; the turn then ran and ended
+on one spinner frame; a minute later the next paste read a different title, counted it as set just now, and held the tab busy for 15 s, where the door
+waits 5 s (a second picture answered busy, a second message busy-timeout; on a held run, a run on another machine and main's own pane). Each is its
+own commit, a red test first where code changed.
+- The rule, in one sentence: the clock holds the moment the title was SET. The output knows that moment; a read only helps where the output never showed
+  the change. One flag keeps it (`createCodexTitleWatch`): feed() raises it when it stamps; read() stamps on a title that differs from the one read last
+  only while it is down, and lowers it. Nothing else stamps, and the 15 s stays. The one difference no flag can avoid: a title the output never showed,
+  set after one it did within the same stretch between two reads, is timed from the earlier one (which came last is not known).
+- The red tests are a fake Codex that runs a turn after Enter and ends it on a spinner frame: a second picture and a second message a minute of moved
+  clock later, on a held run, on a run on another machine and on main's own pane.
+- The class, not the case: a property test in the pure file (tests/unit/shared/codex-title-watch.test.ts) plays 10,000 random steps (100 sequences, a fixed
+  seed): a title set in the output (spinner frame, plain title, the same title again; BEL or ST; OSC 0 or 2), a title the output never showed, other
+  output, a chunk cut in two with time between the pieces, time passing, a read and a read that failed. The reference knows each true moment and allows
+  only what cannot be avoided; it also checks the time since the title was set after every step. Last round's rule, a clock every read stamps and the
+  first mend's all fail it, and so do four mutants of this flag.
+- The live check's Codex tab no longer reads a clock of its own: its ready wait, readings and start-up wait go through the run's own reading
+  (readCodexScreenOnce: the run's holder read and the run's clock), so they pass only where the door would. A second clock stays, fed the same output and
+  never read, only asked how long since a title was set, for the claim's reading of the placeholder and for the notes. No live step was added: the
+  check's test 7 already pastes a second picture (Snap) into the same Codex tab after the first one's turn has ended (the model stand-in answers it, no
+  model is called) and test 8 a third; what changed is that the wait between them now goes through the run's clock. A paste also notes whether a stale
+  title was set aside during it.
+- The known issue's sentence is true of the code: 15 seconds from the title was set, from the first time the app read it for a title it did not see set.
+- Two nits: a press in the terminal whose last look found no composer to read (Codex's transcript view open) now says the picture may already be
+  there; the guard beside the title read says the readers return before they ask.
+
 ### Open
 
 - The Windows title reading is mended in code and unit tests (the recorded titles replayed, a fake Codex whose echo is fed through
-  the run, a running turn for six minutes of moved clock). NO RUN has met a stale title since the mend: a green run proves only that the
+  the run and that runs a turn and ends on a spinner frame, a running turn for six minutes of moved clock, a random-sequence property). NO RUN has met a stale title since the mend: a green run proves only that the
   mend broke nothing. The run of the branch's tip notes each Codex wait (`codex-tab-waits`) with whether a stale title was set aside, so a
   run that meets it shows it. A hint for a session that still reads busy (press the paste key) is the product's own and was not tried on
   a Windows leg.
