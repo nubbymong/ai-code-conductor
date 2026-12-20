@@ -29,6 +29,7 @@
 // number and the seconds sit outside it and are never read out.
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { onWindowShown } from '../../lib/windowMotion'
+import { useOnChange } from '../../stores/paneOcclusionStore'
 import { BrandMark } from '../BrandMark'
 
 /** A wait shorter than this draws nothing (a cover and a known state excepted). */
@@ -269,7 +270,7 @@ function useWait(form: Form, p: WaitProps): Shown {
   // region that already exists would never say the first word: the region is drawn empty and the word put in on the next commit.
   const [said, setSaid] = useState(false)
   const drawn = known || clock.shown
-  useEffect(() => { if (drawn) setSaid(true) }, [drawn])
+  useOnChange(() => { if (drawn) setSaid(true) }, [drawn])
   return {
     form,
     dataS: state === 'not-answering' ? 'stuck' : state === 'done' ? 'done' : isLate ? 'late' : 'work',
