@@ -1209,6 +1209,15 @@ export class HelperPty implements IPty {
       const why = (err as Error).message
       if (this.exited || this.released) return
       if (this.ending) { if (!this.endStarted) void this.endHolder(null); return }
+      // 2.1.3-beta.42 (REACH41 PR 3): a tab whose machine keeps its session (waitsOnOwner) whose take-over attach got no answer
+      // (its connection dropped, or no reply came) is not told anything is over and its session is not ended: the connection is let
+      // go of and the attach goes back to the machine's owner of the tries (reconnect), to the same holder record.
+      if (mode === 'adopt' && this.driver.waitsOnOwner === true && !attachRefused(err)) {
+        this.conn = undefined
+        conn.close()
+        void this.reconnect(`the held terminal could not be attached: ${why}`)
+        return
+      }
       // The holder's refusal of the take-over's attach (its session ended, a code of its own) is an answer: no lost link
       // (attachRefused); a dropped connection or no reply is not one, so a retry still open for the tab says gaveup.
       if (mode === 'adopt') { this.fallBack(`the held terminal could not be attached: ${why}`, undefined, conn, false, err, attachRefused(err)); return }

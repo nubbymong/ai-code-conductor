@@ -325,13 +325,16 @@ describe('a kept tab whose own attach fails three times in a row while its machi
     const attachesBefore = holder.requests.filter((r) => r.t === 'term.attach').length
     host([holder])
     await pressWait(() => holder.requests.filter((r) => r.t === 'term.attach').length > attachesBefore, id)
+    // The link drops under the attach, and the machine is out again.
+    silent()
     holder.dropAll()
-    await pause(800)
+    await until('it waits again, or ends', () => exit !== null || remoteReachView().waiting.includes(id)).catch(() => { /* the asserts say what it did */ })
     expect(exit).toBeNull()
     expect(remoteReachView().waiting).toContain(id)
     expect(holder.endsAsked).toBe(0)
     expect(pressRemoteTab(id)).toBe('started')
     holder.answerAttach = true
+    host([holder])
     await pressWait(() => holder.attached !== null, id)
     expect(exit).toBeNull()
     expect(holder.endsAsked).toBe(0)
