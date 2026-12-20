@@ -144,8 +144,11 @@ export interface TranscriptsWorkerFs {
 const CONTINUE_COMPARE_MAX_BYTES = 64 * 1024 * 1024
 
 /** P3.12 round 2 (W4): the divider where a conversation's indexing resumes
- *  after a stretch it was not indexed; that stretch is never indexed. */
-export const NOT_INDEXED_DIVIDER = 'Not indexed while logging was off'
+ *  after a stretch it was not indexed; that stretch is never indexed. The words are
+ *  drawn in an open conversation, so they name the switch as Settings does (Indexing,
+ *  #824). Rows stored before 2.1.3-beta.42 keep the old words: the page draws a row's
+ *  own text and nothing compares it. */
+export const NOT_INDEXED_DIVIDER = 'Not indexed while Indexing was off'
 
 
 

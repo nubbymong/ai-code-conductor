@@ -372,7 +372,7 @@ describe('the transcripts worker and a Codex rollout (P3.12, row 31)', () => {
   const at = (ms: number) => new Date(ms).toISOString()
   const metaAt = (ms: number) => JSON.stringify({ timestamp: at(ms), type: 'session_meta', payload: { id: '019dd000-0001-7000-8000-00000000000f', cwd: '/w' } }) + '\n'
   const shown = () => fake.msgs.map((m) => m.kind === 'clear' ? (m.content ? `-- ${m.content} --` : '--') : m.content)
-  const GAP = 'Not indexed while logging was off'
+  const GAP = 'Not indexed while Indexing was off'
 
   it('W5: another file at a path an earlier run indexed is read from its start', () => {
     const { w, send } = boot()

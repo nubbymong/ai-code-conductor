@@ -182,6 +182,19 @@ describe('the lines of Plain', () => {
     ])
   })
 
+  it('a stretch that was not indexed is drawn with the row\'s own words: one stored before 2.1.3-beta.42 and one stored now both read as a note', () => {
+    const out = lines([
+      row({ ts: at(13, 9, 25), role: 'user', content: 'q' }),
+      row({ ts: at(13, 9, 53), kind: 'clear', role: 'system', content: 'Not indexed while logging was off' }),
+      row({ ts: at(13, 9, 54), role: 'user', content: 'r' }),
+      row({ ts: at(13, 9, 55), kind: 'clear', role: 'system', content: 'Not indexed while Indexing was off' }),
+    ])
+    expect(out.filter((l) => l.boundary === 'note').map((l) => l.text)).toEqual([
+      'Not indexed while logging was off 09:53',
+      'Not indexed while Indexing was off 09:55',
+    ])
+  })
+
   it('the picked match is marked on its line, and only that one', () => {
     const a = row({ ts: at(13, 9, 25), role: 'user', content: 'a' })
     const b = row({ ts: at(13, 9, 26), content: 'b' })
