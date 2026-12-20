@@ -1319,6 +1319,19 @@ describe('an asker is never left to look for itself', () => {
     expect(r.counter.starts.length).toBe(1)
     expect(r.counter.aborted).toBe(0)
   })
+
+  it('a look cut as the PC goes to sleep answers the askers that joined it "not reached": null is only a machine that is not known', async () => {
+    const r = rig({ m: silent(8 * S) })
+    const asked = r.reach.ask('m')
+    await r.clock.advance(2 * S)
+    r.reach.suspend()
+    const answer = await asked
+    expect(answer).not.toBeNull()
+    expect(answer?.listing).toMatchObject({ ok: false, how: 'lost' })
+    expect(r.counter.aborted).toBe(1)
+    // A machine this app does not know is the one answer that is null.
+    expect(await r.reach.ask('nobody')).toBeNull()
+  })
 })
 
 describe('a link that came up is proof the machine answers', () => {

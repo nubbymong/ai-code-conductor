@@ -18,7 +18,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { endRemoteSession, forgetMachineReach, forgetRemoteHelperTab, listRemoteSessions, noteMachineChecked, noteRestoredRemoteTabs, remoteHelperLiveness, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { endRemoteSession, forgetMachineReach, forgetRemoteHelperTab, listRemoteSessions, noteMachineChecked, noteRestoredRemoteTabs, remoteHelperLiveness, remoteHelperPty, setRemoteHelperDeps, suspendMachineReach } from '../../../src/main/remote-helper'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import type { Reach } from '../../../src/main/remote-helper/reach'
@@ -127,6 +127,47 @@ describe('the other askers join the one owner of the looks', () => {
   it('before the app\'s machines are plugged in nothing is asked and the answer is empty', async () => {
     expect(await listRemoteSessions()).toEqual([])
     expect(await remoteHelperLiveness({ host: 'pi.lan', port: 22, username: 'dev' }, ['x'])).toEqual({ outcome: 'unverified', liveSessionIds: [] })
+  })
+})
+
+describe('a list cut as the PC goes to sleep', () => {
+  /** The first list exec is held open (the fake's own hang hook), as it is when the PC sleeps under it. */
+  const holdFirstList = (): void => {
+    let n = 0
+    ssh.host = { answer: ssh.host.answer, hang: (c: ExecCall) => c.script === 'list' && ++n === 1 }
+  }
+  const until = async (ok: () => boolean, ms = 3000): Promise<void> => {
+    const start = Date.now()
+    while (!ok()) {
+      if (Date.now() - start > ms) throw new Error('timed out')
+      await new Promise((r) => setTimeout(r, 5))
+    }
+  }
+
+  it('the Machines page\'s list says it was not listed, and makes no list exec of its own', async () => {
+    plugIn()
+    listing([])
+    holdFirstList()
+    const asked = listRemoteSessions()
+    await until(() => lists() === 1)
+    suspendMachineReach()
+    const answer = await Promise.race([asked, new Promise<string>((r) => setTimeout(() => r('no answer'), 3000))])
+    expect(answer).not.toBe('no answer')
+    expect((answer as Array<{ ok: boolean }>)[0].ok).toBe(false)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(lists()).toBe(1)
+  })
+
+  it('the update notice\'s question is unverified, and makes no list exec of its own', async () => {
+    plugIn()
+    listing([])
+    holdFirstList()
+    const asked = remoteHelperLiveness({ host: 'pi.lan', port: 22, username: 'dev' }, ['x'])
+    await until(() => lists() === 1)
+    suspendMachineReach()
+    expect(await Promise.race([asked, new Promise((r) => setTimeout(() => r('no answer'), 3000))])).toEqual({ outcome: 'unverified', liveSessionIds: [] })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(lists()).toBe(1)
   })
 })
 
