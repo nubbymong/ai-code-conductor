@@ -655,6 +655,25 @@ describe('"not listed" settles a wait only from a look that began after it', () 
     expect(r.counter.starts.length).toBe(1)
   })
 
+  it('"not listed" from a look that began before the wait is not used either, however long before it the session was launched: a look made after it decides', async () => {
+    const sessions: ReturnType<typeof holder>[] = []
+    const m: FakeMachine = { answer: () => listedWith([...sessions]), lookMs: 10 * S }
+    const r = rig({ m })
+    // The page asks at 0 s and the look reads no session; the tab's session runs from a minute before, and its link is lost at 2 s.
+    const asked = r.reach.ask('m')
+    await r.clock.advance(2 * S)
+    sessions.push(holder('rmS1'))
+    const w = fakeWaiter(r.clock, { id: 'tab-1', did: 'm', sid: 'rmS1', script: [machineLost], launchedAt: r.clock.t - 60 * S })
+    const t = track(r.reach.wait(w))
+    await r.clock.advance(9 * S)
+    await asked
+    // The look ended at 10 s and began before the wait: it says nothing of it, and a second one is under way.
+    expect(t.state).toBe('pending')
+    await r.clock.advance(30 * S)
+    expect(t.state).toBe('resolved')
+    expect(r.counter.starts.length).toBe(2)
+  })
+
   it('"not listed" from a look that began after the wait and after the launch ends the wait: its session is gone', async () => {
     const m = silent()
     const r = rig({ m })
@@ -763,6 +782,41 @@ describe('what stops the tries', () => {
     expect(r.reach.stateOf('m')).toMatchObject({ mode: 'needs-check', how: 'helper' })
     await r.clock.advance(12 * HOUR)
     expect(r.counter.starts.length).toBe(3)
+  })
+
+  it('a helper that fails a tab\'s own attach is one of the three in a row, with the looks that find it not running', async () => {
+    const r = rig({ m: { answer: () => helperDidNotRun(), lookMs: 0 } })
+    const w = fakeWaiter(r.clock, { id: 'tab-1', did: 'm', script: [{ kind: 'helper' }] })
+    const t = track(r.reach.wait(w))
+    await settle()
+    // Its own attach is the first, the look at 1 s the second: not final yet.
+    await r.clock.advance(1 * S)
+    expect(t.state).toBe('pending')
+    // The look at 3 s is the third: final, with two looks and not three.
+    await r.clock.advance(2 * S)
+    expect(t.state).toBe('rejected')
+    expect(r.reach.stateOf('m')).toMatchObject({ mode: 'needs-check', how: 'helper' })
+    expect(r.counter.starts.length).toBe(2)
+    await r.clock.advance(12 * HOUR)
+    expect(r.counter.starts.length).toBe(2)
+  })
+
+  it('a machine let go of by a link that came up starts the count of its helper afresh: one that does not run once more is the first, not a fourth', async () => {
+    const r = rig({ m: { answer: () => helperDidNotRun(), lookMs: 0 } })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', script: [machineLost] })
+    const ta = track(r.reach.wait(a))
+    await settle()
+    await r.clock.advance(7 * S)
+    expect(ta.state).toBe('rejected')
+    expect(r.reach.stateOf('m')).toMatchObject({ mode: 'needs-check', how: 'helper' })
+    r.reach.linked('m')
+    expect(r.reach.stateOf('m')?.mode).toBe('up')
+    // Another tab drops: its own attach finds the helper not running once. The machine is out, and that tab waits.
+    const b = fakeWaiter(r.clock, { id: 'b', did: 'm', script: [{ kind: 'helper' }] })
+    const tb = track(r.reach.wait(b))
+    await settle()
+    expect(tb.state).toBe('pending')
+    expect(r.reach.stateOf('m')).toMatchObject({ mode: 'out', how: 'helper' })
   })
 
   it('an answer of the helper between two that did not run resets the count', async () => {
@@ -1147,6 +1201,37 @@ describe('tabs that are not kept', () => {
     expect(tn.state).toBe('pending')
     await r.clock.advance(3 * S)
     expect(tn.state).toBe('rejected')
+  })
+
+  it('a press starts its own quick times afresh: it lasts 95 s from the press, not from its drop', async () => {
+    const r = rig({ m: silent() })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', kept: false, script: [machineLost] })
+    const t = track(r.reach.wait(a))
+    await settle()
+    // Its attach and the looks at 1, 3, 7, 15 and 31 s are six of its eight.
+    await r.clock.advance(40 * S)
+    expect(t.state).toBe('pending')
+    r.reach.press('m')
+    await r.clock.advance(60 * S)
+    expect(t.state).toBe('pending')
+    await r.clock.advance(40 * S)
+    expect(t.state).toBe('rejected')
+  })
+
+  it('a wake starts its own quick times afresh too: it lasts 95 s from the wake, not from its drop', async () => {
+    const r = rig({ m: silent() })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', kept: false, script: [machineLost] })
+    const t = track(r.reach.wait(a))
+    await settle()
+    await r.clock.advance(40 * S)
+    expect(t.state).toBe('pending')
+    r.reach.suspend()
+    r.clock.jump(8 * HOUR)
+    r.reach.resume()
+    await r.clock.advance(60 * S)
+    expect(t.state).toBe('pending')
+    await r.clock.advance(40 * S)
+    expect(t.state).toBe('rejected')
   })
 
   it('one that drops 10 minutes into an outage still gets its own quick tries', async () => {
