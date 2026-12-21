@@ -11,7 +11,7 @@ import React from 'react'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { act } from 'react'
 import { EMPTY_REACH_VIEW, type ReachView } from '../../../src/shared/reach-view'
-import { $, $$, install, machine, mount, remoteState, textNodes, unmount, visible } from './machines-harness'
+import { $, $$, click, install, machine, mount, remoteState, textNodes, unmount, visible } from './machines-harness'
 
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
 const { applyReachView, _resetReachForTest } = await import('../../../src/renderer/stores/reachStore')
@@ -159,5 +159,55 @@ describe('the owner decides the page\'s state while it tries a machine', () => {
     // A try that runs now keeps it where it is settled (a Check that runs does not move a card out of its context either).
     await say([out(did('a'), { state: 'checking' })])
     expect(visible($('machines-context-down-count'))).toBe('2')
+  })
+})
+
+// REVIEW ROUND 2: the owner tells the window Checking for any machine with a wait on it while a look runs, a machine that answers
+// included (a new card, the focus refresh, a card press, start-up, and the one-second hold). That word moves the card's word to
+// Checking and nothing else: a machine whose record says Reachable stays in the Reachable context with its count, and the bar's Check
+// stays open, because the user's own Check is the only thing that closes it. Only an owner's reading that says the machine is out
+// (it carries how: the last try's word) settles a Checking as out.
+describe('a try of the owner that runs on a machine that answers', () => {
+  const asks = (d: string): ReachView['machines'][number] => ({ did: d, state: 'checking', since: 1 }) as ReachView['machines'][number]
+  const stateOf = (name: string): string | null => card(name).getAttribute('data-state')
+  const checkOpen = (): boolean => ($('machines-bar-check') as HTMLButtonElement).disabled === false
+
+  it('a Reachable record plus the owner Checking with no how reads Checking, stays in the Reachable context with unchanged counts, and keeps Check open', async () => {
+    install({ remote: remoteState(MACHINES) })
+    await mount(page())
+    expect(visible($('machines-context-reachable-count'))).toBe('1')
+    expect(visible($('machines-context-down-count'))).toBe('1')
+    await say([asks(did('a'))])
+    expect(stateOf('build-box')).toBe('checking')
+    expect(visible($('machines-context-reachable-count'))).toBe('1')
+    expect(visible($('machines-context-down-count'))).toBe('1')
+    await click($('machines-context-reachable'))
+    expect($$('remote-machine').map((c) => c.querySelector('[data-testid="remote-machine-name"]')?.textContent)).toEqual(['build-box'])
+    await click(card('build-box'))
+    expect(checkOpen()).toBe(true)
+    // The look is over: the page reads what the record says again.
+    await say([])
+    expect(stateOf('build-box')).toBe('reachable')
+    expect(visible($('machines-context-reachable-count'))).toBe('1')
+  })
+
+  it('the owner try on a machine that is out keeps its place under Not reachable and keeps Check open too', async () => {
+    install({ remote: remoteState(MACHINES) })
+    await mount(page())
+    await say([out(did('a'), { state: 'checking' })])
+    expect(stateOf('build-box')).toBe('checking')
+    expect($('machines-context-reachable-count')).toBeNull()
+    expect(visible($('machines-context-down-count'))).toBe('2')
+    await click(card('build-box'))
+    expect(checkOpen()).toBe(true)
+  })
+
+  it('a machine whose record says Not reachable and that the owner only holds as Checking stays under Not reachable', async () => {
+    install({ remote: remoteState(MACHINES) })
+    await mount(page())
+    await say([asks(did('b'))])
+    expect(stateOf('garage-pi')).toBe('checking')
+    expect(visible($('machines-context-reachable-count'))).toBe('1')
+    expect(visible($('machines-context-down-count'))).toBe('1')
   })
 })
