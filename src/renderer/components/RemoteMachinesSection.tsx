@@ -20,6 +20,7 @@ import { DotsButton, ItemMenu } from './ui/ItemMenu'
 import { otherMachinesMenu } from './machines/machineMenus'
 import { openGuideCard } from '../utils/openGuide'
 import type { ConnectionRow, HarnessRow, Reason } from './machines/Bars'
+import type { SetupModel } from '../../shared/machine-setup-rows'
 import { MACHINE_CONTEXTS, type MachineContext, type OwnerReading, type RemoteState, type RunningRow, contextCounts, inContext } from './machines/model'
 import { MOTION, ReasonLine } from './machines/parts'
 import { MACHINES_PAGE_WORDS as W } from './machines/words'
@@ -68,6 +69,8 @@ export interface OtherMachine {
   owner?: OwnerReading
   rows: RunningRow[]
   accounts: number
+  /** What its last Check found missing (MACP41 stage 8): its card says how many; null where nothing is. */
+  setup?: SetupModel | null
 }
 
 /** The Feature Guide card How it works opens: the Machines card, which says
@@ -116,7 +119,7 @@ function Head({ adding, canAdd, onAdd, addRef }: { adding: boolean; canAdd: bool
   )
 }
 
-export function OtherMachines({ state, readFailed, machines, context, onContext, oneColumn, current, lit = false, adding, now, onOpen, onOpenAccounts, onCheck, onRename, onAdd, addRef, onRefresh }: {
+export function OtherMachines({ state, readFailed, machines, context, onContext, oneColumn, current, lit = false, adding, now, onOpen, onOpenAccounts, onOpenSetup, onCheck, onRename, onAdd, addRef, onRefresh }: {
   state: RemoteMachinesState | null
   readFailed: boolean
   machines: readonly OtherMachine[]
@@ -132,6 +135,8 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
   now: number
   onOpen: (did: string) => void
   onOpenAccounts: (did: string) => void
+  /** A card's count of what it needs: opens its bar on Setup. */
+  onOpenSetup: (did: string) => void
   onCheck: (did: string) => void
   /** Renames it; false when main refused (the card puts the name back). */
   onRename: (did: string, name: string) => Promise<boolean>
@@ -222,10 +227,12 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
                   stepBack={lit && current !== x.m.did && x.state !== 'check' && x.state !== 'down'}
                   rows={x.rows}
                   accounts={x.accounts}
+                  setupCount={x.setup?.count ?? 0}
                   oneColumn={oneColumn}
                   now={now}
                   onOpen={() => onOpen(x.m.did)}
                   onOpenAccounts={() => onOpenAccounts(x.m.did)}
+                  onOpenSetup={() => onOpenSetup(x.m.did)}
                   onCheck={() => onCheck(x.m.did)}
                   onRename={(n) => onRename(x.m.did, n)}
                 />

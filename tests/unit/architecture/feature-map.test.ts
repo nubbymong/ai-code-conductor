@@ -51,7 +51,7 @@ const CEILINGS = {
   usageIds: 29,
   guideCards: 25,
   tourSteps: 7,
-  knowledgeSections: 21,
+  knowledgeSections: 20,
   tips: 137,
 } satisfies Record<ListName, number>
 

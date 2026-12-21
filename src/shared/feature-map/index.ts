@@ -4,6 +4,7 @@
 // judges it; docs/agent-conventions.md ("Feature map") says how to add to it;
 // ADR-065 says why it is shaped so.
 import { LAYERS } from './layers'
+import { MACHINES_FEATURES } from './machines'
 import { SETTINGS_FEATURES } from './settings'
 import { TAB_STRIP_FEATURES } from './tab-strip'
 import { WAITING_FEATURES } from './waiting'
@@ -13,6 +14,7 @@ export const FEATURE_MAP: readonly MapLayer[] = [
   { ...LAYERS[0], features: TAB_STRIP_FEATURES },
   { ...LAYERS[1], features: SETTINGS_FEATURES },
   { ...LAYERS[2], features: WAITING_FEATURES },
+  { ...LAYERS[3], features: MACHINES_FEATURES },
 ]
 
 /** What is not on the map yet. Every other list (menus, settings, pages,

@@ -84,6 +84,7 @@ import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { isIpAddressText, sameAddress } from '../../shared/machine-reach'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
 import { readSetup, setupLogText, setupReadingsOf, type MachineSetup } from '../../shared/machine-setup'
+import { setupViewOf } from '../../shared/machine-setup-rows'
 import { REMOTE_SETUP_TIMEOUT_MS, setupFromAnswer } from './setup-reads'
 import type { MachineToolsReading } from '../../shared/machine-tools'
 import { REMOTE_MEMORY_TIMEOUT_MS, readMemoryLine } from '../memory-remote'
@@ -1821,6 +1822,7 @@ export class RemoteMachines {
       // 2.1.3-beta.23: its mark, its system by name and
       // version, its board, and when it last answered, as its record keeps them.
       const board = m.release?.board ? boardName(m.release.board) : ''
+      const setupView = setupViewOf(m.os, m.setup)
       return {
         did: m.did, label: m.label, name: machineName(m), target: `${m.user}@${m.host}:${m.port}`, checked: lastCheck.ok, lastCheck, ...checkReason,
         // 2.1.3-beta.32 (plan D39, D43): its own name, and whether the user named it.
@@ -1857,6 +1859,9 @@ export class RemoteMachines {
         // 2.1.3-beta.30: a Check that passed with no Claude
         // Code found says so, as its tabs then do not go through the helper.
         ...(want !== null && lastCheck.ok && !noCliRow(m) && !m.claudePath ? { noClaudeNote: m.flavour === 'windows' ? REMOTE_NO_CLAUDE_NOTE_WINDOWS : REMOTE_NO_CLAUDE_NOTE } : {}),
+        // 2.1.3-beta.42 (lane MACP41, stage 8): what its last Check read of what the machine needs (its own system's readings and a
+        // sleep's time), for the Setup section of its bar and the count on its card. Never anything the machine printed.
+        ...(setupView ? { setup: setupView } : {}),
       }
     })
   }

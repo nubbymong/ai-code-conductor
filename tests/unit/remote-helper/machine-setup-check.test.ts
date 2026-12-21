@@ -119,14 +119,14 @@ describe('a Mac\'s Check keeps its desktop sign-in and its sleep', () => {
     expect(machines(new FakeSsh(host(MAC, undefined)), store).list()[0].setup).toEqual({ desktop: 'fine', sleep: 'missing', sleepSeconds: 600 })
   })
 
-  it('the number is never in the log line, and never on a view', async () => {
+  it('the number is never in the log line; the view carries it beside the missing sleep, for the page\'s "Sleeps after 10 min"', async () => {
     const { record, m } = await added(MAC, says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep                10') }))
     // The machine's own 8-character id is in every line and may hold any digits (here it starts 600): it is taken out first, and the number is
     // looked for as plain digits (a leak such as '600s' is no word of its own).
     const text = logs.join('\n').replace(/\b[0-9a-f]{8}\b/g, '<id>')
     expect(text).toContain('<id>')
     expect(text).not.toMatch(/600|sleepSeconds/)
-    expect(JSON.stringify(m.views(() => SHA))).not.toMatch(/sleepSeconds|\b600\b/)
+    expect(m.views(() => SHA)[0].setup).toEqual({ system: 'mac', desktop: 'fine', sleep: 'missing', sleepSeconds: 600 })
     expect(record.setup?.sleepSeconds).toBe(600)
   })
 
@@ -314,17 +314,30 @@ describe('an old record has no field and reads as not read', () => {
   })
 })
 
-describe('nothing is on screen: the view of a machine holds no word of the readings', () => {
-  it('the view has no setup, desktop, sleep or ssh start, in any shape', async () => {
-    const { m } = await added(MAC, says({ 'setup-desktop': '125', 'setup-pmset': hex(' sleep 3') }))
-    const text = JSON.stringify(m.views(() => SHA))
-    expect(text).not.toMatch(/setup|desktop|sshStart|ssh start|"sleep"|not-read/i)
-    expect(Object.keys(m.views(() => SHA)[0])).not.toContain('setup')
+describe('the view of a machine holds the readings of its own system (stage 8 draws them)', () => {
+  it('a Mac\'s view names its system and holds its two readings and the time beside a missing sleep, and nothing the machine printed', async () => {
+    const { m } = await added(MAC, says({ 'setup-desktop': '125', 'setup-pmset': hex(' sleep 3 (sleep prevented by powerd)') }))
+    const v = m.views(() => SHA)[0]
+    expect(v.setup).toEqual({ system: 'mac', desktop: 'missing', sleep: 'missing', sleepSeconds: 180 })
+    expect(JSON.stringify(v)).not.toMatch(/powerd|launchctl|pmset/)
+  })
+
+  it('a Linux machine\'s view holds its one reading, and a reading that was not read stays not read', async () => {
+    const { m } = await added(LINUX, says({ 'setup-idle': hex('IdleAction=lock\nIdleActionUSec=30min\n') }))
+    expect(m.views(() => SHA)[0].setup).toEqual({ system: 'linux', sleep: 'not-read' })
+    expect((await added(LINUX, says(LINUX_SAYS('suspend')))).m.views(() => SHA)[0].setup).toEqual({ system: 'linux', sleep: 'missing', sleepSeconds: 1800 })
+  })
+
+  it('a machine whose record has no field has no setup in its view (a record from before this build)', async () => {
+    const { store } = await added(LINUX, says(LINUX_SAYS('ignore')))
+    const file = store.value as { machines: Array<Record<string, unknown>> }
+    delete file.machines[0].setup
+    expect(machines(new FakeSsh(host(LINUX, undefined)), store).views(() => SHA)[0]).not.toHaveProperty('setup')
   })
 
   it('a machine that read fine and one that read missing have views of the same keys', async () => {
-    const a = await added(LINUX, says({ 'setup-idle': hex('ignore') }))
-    const b = await added(LINUX, says({ 'setup-idle': hex('suspend') }))
+    const a = await added(LINUX, says(LINUX_SAYS('ignore')))
+    const b = await added(LINUX, says(LINUX_SAYS('suspend')))
     expect(Object.keys(a.m.views(() => SHA)[0]).sort()).toEqual(Object.keys(b.m.views(() => SHA)[0]).sort())
   })
 })

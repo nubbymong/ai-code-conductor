@@ -9,6 +9,7 @@ import React, { useState } from 'react'
 import { useOnChange } from '../../stores/paneOcclusionStore'
 import type { MachineReasonCode } from '../../../shared/machine-reason-words'
 import { MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, accountsSignedInLine, checkedLine, lastCheckLine } from '../../../shared/machine-reason-words'
+import type { SetupModel } from '../../../shared/machine-setup-rows'
 import type { MachineToolStamp, MachineToolsReading } from '../../../shared/machine-tools'
 import type { SelfTestResult } from '../../../shared/machines'
 import type { ProviderId } from '../../../shared/providers'
@@ -16,6 +17,7 @@ import { REMOTE_MACHINE_NAME_MAX } from '../../../shared/remote-machines'
 import { LineButton } from '../rows/RowParts'
 import { RightBarSection } from '../RightBar'
 import { AccountsSection, Question, RunningSection, type BarSession } from './BarParts'
+import { SetupSection } from './SetupParts'
 import type { AccountRow, DotTone } from './model'
 import { Dot, FormRow, HarnessMark, ReasonLine, ToolRows } from './parts'
 import { MACHINES_PAGE_WORDS as W, selfTestAtText } from './words'
@@ -117,11 +119,17 @@ export interface HarnessRow { provider: ProviderId; version?: string; code?: Mac
 /** One row of a machine's Connection section: a code's "<row>: <line>". */
 export interface ConnectionRow { code: MachineReasonCode; title?: string; warn?: boolean }
 
-export function RemoteBar({ name, address, needsCheck, rows, tools, toolsAge, busy, checking, accounts, onSignOut, connection, helperVersion, harnesses, lastSeen, tone, stateWord, onCheck, onRename, removing, signedIn, onRemoveConfirm, onRemoveKeep }: {
+export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, onCopy, rows, tools, toolsAge, busy, checking, accounts, onSignOut, connection, helperVersion, harnesses, lastSeen, tone, stateWord, onCheck, onRename, removing, signedIn, onRemoveConfirm, onRemoveKeep }: {
   name: string
   address: string
   /** Why it needs a Check, or did not answer: its reason. */
   needsCheck: Reason | null
+  /** What its last Check found missing (MACP41 stage 8); null where nothing is, and then the bar has no Setup section. */
+  setup: SetupModel | null
+  /** Its Setup heading: the card's count puts the focus here. */
+  setupHeadingRef: React.Ref<HTMLHeadingElement>
+  /** Copy command's text, as the table gives it. */
+  onCopy: (text: string) => void
   rows: readonly BarSession[]
   /** Its VMs and containers as of its last Check; undefined when that Check
    *  read none (a helper without the tools mode, or a mode that failed). */
@@ -185,6 +193,7 @@ export function RemoteBar({ name, address, needsCheck, rows, tools, toolsAge, bu
           </div>
         </RightBarSection>
       )}
+      {setup && <SetupSection model={setup} name={name} busy={busy} checking={checking} onCheck={onCheck} onCopy={onCopy} headingRef={setupHeadingRef} />}
       <RightBarSection testId="machines-bar-identity">
         <FormRow label={W.name} htmlFor="machines-bar-name" input>
           <input

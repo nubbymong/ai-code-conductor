@@ -15,6 +15,7 @@ import {
   MACHINE_REASON_CODES,
   MACHINE_REASON_DATA_MAX,
   MACHINE_REASON_WORDS,
+  MACHINE_SETUP_WORDS,
   MACHINE_STATE_WORDS,
   MACHINE_WORDS,
   accountsSignedInLine,
@@ -27,6 +28,7 @@ import {
   removeQuestion,
   seenLine,
   signOutQuestion,
+  sleepTimeText,
   type MachineReasonCode,
 } from '../../../src/shared/machine-reason-words'
 
@@ -101,6 +103,8 @@ const PLAN: Record<MachineReasonCode, { text: string; state?: string; action?: s
   // path, or a password typed there, that Connect does not take.
   'key-file-refused': { text: 'Key file not taken' },
   'password-refused': { text: 'Password not taken' },
+  // 2.1.3-beta.42 (MACP41 stage 8, review NIT 7): the Machines page's Copy command, where the clipboard refuses.
+  'not-copied': { text: 'Not copied' },
 }
 
 /** Which code fills each slot the contract opened, so no slot is left with
@@ -217,6 +221,41 @@ describe('the owner\'s UI text rule', () => {
       if (w.state !== undefined) expect(lineProblem(w.state), c).toBeNull()
       if (w.row !== undefined) expect(lineProblem(w.row), c).toBeNull()
     }
+  })
+
+  // 2.1.3-beta.42 (lane MACP41, stage 8): the Setup section's words, one entry for each need.
+  it('every setup word: a name and a state of at most four words, a lead, a step and a command of at most 60 characters, none with a full stop', () => {
+    expect(Object.keys(MACHINE_SETUP_WORDS).length).toBe(14)
+    for (const [id, w] of Object.entries(MACHINE_SETUP_WORDS)) {
+      for (const t of [w.name, w.worksName, w.state, w.stateTimed?.replace('{time}', '10 min')]) {
+        if (t === undefined) continue
+        expect(lineProblem(t), id + ': ' + t).toBeNull()
+        expect(words(t), id + ': ' + t).toBeLessThanOrEqual(4)
+      }
+      if (w.hover) expect(w.hover.endsWith('.'), id + ' hover').toBe(false)
+      for (const p of w.places ?? []) {
+        for (const t of [p.lead, ...(p.path ?? []), p.command]) if (t !== undefined) expect(lineProblem(t), id + ': ' + t).toBeNull()
+        expect(!!p.path !== (p.command !== undefined), id + ': a place is a path or a command').toBe(true)
+      }
+      // A need that has a row says its state and its place; one that is only named in Works has neither.
+      expect(w.state !== undefined, id).toBe((w.places?.length ?? 0) > 0)
+    }
+    expect(Object.isFrozen(MACHINE_SETUP_WORDS)).toBe(true)
+    for (const w of Object.values(MACHINE_SETUP_WORDS)) expect(Object.isFrozen(w), w.name).toBe(true)
+  })
+
+  it('a sleep says its time as the Check kept it, in whole minutes or hours, and no state names what happens to a session', () => {
+    expect(sleepTimeText(600)).toBe('10 min')
+    expect(sleepTimeText(7200)).toBe('2 h')
+    expect(sleepTimeText(45)).toBe('45 s')
+    const states = Object.values(MACHINE_SETUP_WORDS).flatMap((w) => [w.state, w.stateTimed]).filter((t): t is string => t !== undefined).join(' | ')
+    expect(states).not.toMatch(/session|\bstops\b|\bends\b|\blose|\blost\b/i)
+    expect(MACHINE_SETUP_WORDS['windows.stay-awake'].stateTimed).toBe('Sleeps after {time}')
+    // A Mac's sleep timer is not when it sleeps (review of stage 8, MINOR 1): its row carries no time.
+    expect(MACHINE_SETUP_WORDS['mac.stay-awake'].stateTimed).toBeUndefined()
+    // A Linux row names logind's own term and no verb: the Check reads suspend and power off as one state (review of stage 8, MINOR 2).
+    expect(MACHINE_SETUP_WORDS['linux.stay-awake'].state).toBe('Idle action on')
+    expect(MACHINE_SETUP_WORDS['linux.stay-awake'].stateTimed).toBe('Idle action: {time}')
   })
 
   it('every action is one to three words', () => {

@@ -6596,6 +6596,16 @@
       "note": "created by WP2 PR 3 P3.12 (fixes); a constant"
     },
     {
+      "path": "src/shared/machine-setup-rows.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 8 (#814): a new shared module that holds the lane's setup table (what each system needs, by its page kind) and builds the rows, the Works line and the count the Machines page draws for a machine from the readings stage 7 keeps; the two sign-in rows of the table name the second assistant and are never drawn (WP1.34); tests/unit/shared/machine-setup-rows.test.ts; tests/unit/renderer/machines-setup.test.tsx",
+      "note": "P14: the table's two Sign in: Codex rows, which are page kind none and draw nothing; created by MACP41 stage 8, presentation only"
+    },
+    {
       "path": "src/shared/model-registry.ts",
       "predicates": [
         "P05",
@@ -15214,6 +15224,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.7 (row 68) test: the stored Codex report rule: versions, card kinds, limits and plain text (WP1.33); tests/unit/shared/insights-codex-report.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/shared/machine-setup-rows.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane MACP41 stage 8 test (tests/unit/shared/machine-setup-rows.test.ts; #814): the page kinds of the setup table, one test each, NOT READ drawing nothing, the count, the sleep time, the copy text, and the table's 33 rows by system, ability and page (WP1.34); the two Sign in: Codex rows are held never drawn",
+      "note": "P13: lines name the Sign in: Codex abilities of the table, a page kind that is never drawn; created by MACP41 stage 8"
     },
     {
       "path": "tests/unit/shared/remote-logind-surfaces.test.ts",
