@@ -5,9 +5,10 @@
  * lets the window ask for it from the first step: a press on a left-running card, a Re-attach, and the start that follows a helper
  * update the app's own try ran send the spawn flag `attachOnly` (pty:spawn's schema: tests/unit/main/spawn-attach-only.test.ts), which
  * reaches the driver through index.ts (RemoteSpawnOptions) and RemoteSessionOptions. This file is the proof that the flag holds where a
- * start can go (proof (d) of the plan's scope 3.6): the machine's helper is this build's, an older one, one that was replaced since the
- * record was made, or gone, and its session of the tab runs, ended, or was never launched in: in none of the twelve does a start with the
- * flag send a hold exec or a term.launch, or end a holder; and the same tab without the flag does (the control).
+ * start can go (proof (d) of the plan's scope 3.6): the machine's helper is this build's, an older one (the machine's record names it),
+ * one updated meanwhile (the record names this build's helper and the tab's session still runs under the older one it started with), one
+ * that was replaced since the record was made, or gone, and its session of the tab runs, ended, or was never launched in: in none of the
+ * fifteen does a start with the flag send a hold exec or a term.launch, or end a holder; and the same tab without the flag does (the control).
  *
  * Against a fake ssh and a fake holder. Nothing waits for real: the owner's time is a fake clock.
  */
@@ -56,9 +57,10 @@ function signals() {
   return deps
 }
 
-function holderFor(id: string): FakeHolder {
+function holderFor(id: string, helperVersion?: string): FakeHolder {
   const h = new FakeHolder(remoteSessionId(id), id, store)
   h.caps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status']
+  if (helperVersion) h.helperVersion = helperVersion
   return h
 }
 
@@ -73,9 +75,9 @@ function linuxRecord(h: FakeHolder, child?: 'waiting'): Record<string, unknown> 
  */
 type HelperFile = 'ok' | 'mismatch' | 'missing'
 
-/** One machine with one tab's holder. `stray`: a holder made for the tab and never launched in; `gone`: the session it held is not there now. */
-function world(id: string, sha: string) {
-  let holder = holderFor(id)
+/** One machine with one tab's holder (its helper's version: `holderHelper`, the older one a session started under before an update). `stray`: a holder made for the tab and never launched in; `gone`: the session it held is not there now. */
+function world(id: string, sha: string, holderHelper?: string) {
+  let holder = holderFor(id, holderHelper)
   const state = { helper: 'ok' as HelperFile, gone: false, stray: false }
   const hashLine = (n: string): string => (state.helper === 'ok' ? `AICC-HASH ${n} ok ${sha}\n` : state.helper === 'missing' ? `AICC-HASH ${n} missing\n` : `AICC-HASH ${n} mismatch ${'d'.repeat(64)}\n`)
   const ssh = new FakeSsh({
@@ -83,7 +85,7 @@ function world(id: string, sha: string) {
       const n = c.values[0]
       if (c.script === 'hold') {
         if (state.helper !== 'ok') return { stdout: hashLine(n), code: 3 }
-        if (holder.ended) holder = holderFor(id)
+        if (holder.ended) holder = holderFor(id, holderHelper)
         // A hold on a tab whose session it holds answers code 3, as the helper does.
         if (holder.launch && !state.gone) return { stdout: hashLine(n), code: 3 }
         return { stdout: `${hashLine(n)}${JSON.stringify(linuxRecord(holder))}\n` }
@@ -131,9 +133,11 @@ const last = (t: Tab) => t.standing.at(-1) ?? null
 
 type Session = 'runs' | 'ended' | 'never launched'
 
-const HELPERS: Array<{ name: string; machine: RemoteMachineRecord; file: HelperFile }> = [
+const HELPERS: Array<{ name: string; machine: RemoteMachineRecord; file: HelperFile; holderHelper?: string }> = [
   { name: 'this build\'s', machine: MACHINE, file: 'ok' },
   { name: 'an older one', machine: OLDER_MACHINE, file: 'ok' },
+  // The machine was updated to this build's helper while the tab's session ran: its holder is the older helper's, and is attached to by its own record.
+  { name: 'updated meanwhile (the session runs on an older one)', machine: MACHINE, file: 'ok', holderHelper: '0.0.8' },
   { name: 'one replaced since', machine: MACHINE, file: 'mismatch' },
   { name: 'none (gone)', machine: MACHINE, file: 'missing' },
 ]
@@ -144,7 +148,7 @@ describe('proof (d): a start that only attaches never holds, launches or ends an
     for (const session of SESSIONS) {
       it(`helper: ${h.name}; session: ${session}`, async () => {
         const id = `ao-${HELPERS.indexOf(h)}-${SESSIONS.indexOf(session)}`
-        const w = world(id, h.machine.helper.sha256)
+        const w = world(id, h.machine.helper.sha256, h.holderHelper)
         const reach = testReach({ runner: w.ssh, machine: h.machine, installId: INSTALL, clock: new FakeClock(), log: (m) => logs.push(m) })
         if (session !== 'never launched') {
           // A session that ran on the machine and was let go of (a quit): its holder and its launch stay there.

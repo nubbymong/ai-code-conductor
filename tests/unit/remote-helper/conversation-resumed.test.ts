@@ -2,10 +2,12 @@
  * 2.1.3-beta.42 (lane REACH41, PR 4): "Conversation resumed".
  *
  * A tab its machine keeps whose start LAUNCHED its program on the tab's conversation (its kept session was over, so the start made a new
- * session that carries on the conversation: the tab's own start, a Restart, a restored tab, a Re-attach) says so, in one flow-state push of
- * its own: `resumed: true`, once, at its first attach. It is a push and never the catch-up answer (remoteHelperFlowState), which a window
- * that reloads asks for: that would say it again. It is never said for a start that attached to the session the machine kept (nothing was
- * launched), for a tab that is new (no conversation to carry on), for a start that begins a new conversation, or for a tab that is not kept.
+ * session that carries on the conversation: a restored tab, a Re-attach, a Restart pressed once the tab reads Ended) says so, in one flow-state
+ * push of its own: `resumed: true`, once, at its first attach. It is a push and never the catch-up answer (remoteHelperFlowState), which a
+ * window that reloads asks for: that would say it again. It is never said for a start that attached to the session the machine kept (nothing
+ * was launched), for a tab that is new (no conversation to carry on), for a start that begins a new conversation, for the start after the
+ * status line's Restart of the program (the user asked for it and watched it start; a local tab's Restart says nothing), or for a tab that
+ * is not kept.
  *
  * Against remoteHelperPty with a fake ssh and a fake holder, as remote-watchdog.test.ts.
  */
@@ -184,6 +186,24 @@ describe('and says nothing where nothing was resumed', () => {
     await until('the attach', () => holder.attached !== null)
     await new Promise((r) => setTimeout(r, 100))
     expect(launches(holder)).toBe(1)
+    expect(resumedOf(id)).toEqual([])
+    pty.kill()
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a start that begins a new conversation (a Switch Account\'s Start a new conversation) carries none on, so it says nothing, though its session was over', async () => {
+    const id = 'res-fresh'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    await startedThenLeft(id, holder)
+    holder.vanish()
+    const fresh = new FakeHolder(remoteSessionId(id), id, store)
+    machineOf(fresh)
+    noteRestoredRemoteTabs([{ id }])
+    const pty = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper', freshConversation: true }, 100, 30)!
+    await until('the attach', () => fresh.attached !== null)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(launches(fresh)).toBe(1)
     expect(resumedOf(id)).toEqual([])
     pty.kill()
     await endRemoteTab(id)
