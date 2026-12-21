@@ -60,6 +60,14 @@
 // new installer are the same file, the new build over itself stands in for a
 // later build (none exists when this one is made), and the line says so. A
 // session kept across the update is not held by this job; its reading says so.
+// With --updater (2.1.3-beta.42, WAIT42 PR 5, #823) the new build is started as the app's own updater starts it: silent, with the one flag the
+// updater passes (--ccc-update; src/main/installer-arguments.ts, held equal by a test) and no kind of install, over an old install made for
+// this user or, with --scope per-machine, for every user. Before the app is started it proves the update (1) landed in the folder of the install
+// it replaced, (2) left one uninstall record, (3) left a data and a resources folder recorded under the app's registry key as they were (two
+// values this job plants before the update, and the folders they name), and (4) left each Start menu and desktop shortcut that was there before.
+// A silent Setup draws no wizard: that its Welcome page and the pages already answered are skipped, and that it opens on Installing and starts
+// the app by itself at the end, is read only in build/installer.nsh's guard test, and by the owner on the first real update after
+// 2.1.3-beta.42; the job's line says so (wizard: NOT DRAWN).
 // With --seed <folder> (2.1.3-beta.38, the upgrade migration), the old app is
 // started once on a data folder seeded from that folder, then the updated app
 // on the SAME folder (not a fresh one): its counts line of the old configs is
@@ -99,7 +107,7 @@ export const ENV_KEEP = Object.freeze(['SystemRoot', 'SystemDrive', 'windir', 'C
 const USAGE = [
   'usage: node scripts/ci/windows-install-check.mjs files --dist <dist> --out <json>',
   '       node scripts/ci/windows-install-check.mjs install --installer <exe> --arch x64|arm64 --scope per-user|per-machine --files <json>',
-  '       node scripts/ci/windows-install-check.mjs update --from <old.exe> --from-sha256 <hex> --to <new.exe> --before x64|arm64 --arch x64|arm64 --files <json> [--seed <folder>]',
+  '       node scripts/ci/windows-install-check.mjs update --from <old.exe> --from-sha256 <hex> --to <new.exe> --before x64|arm64 --arch x64|arm64 --files <json> [--seed <folder>] [--scope per-user|per-machine] [--updater]',
 ].join('\n')
 
 /** The arguments of one command; `{ problem }` for any it does not take. */
@@ -108,7 +116,7 @@ export function parseArgs(argv) {
   const takes = {
     files: { values: ['dist', 'out'], flags: [] },
     install: { values: ['installer', 'arch', 'scope', 'files'], flags: [] },
-    update: { values: ['from', 'from-sha256', 'to', 'before', 'arch', 'files'], flags: [], optional: ['seed'] },
+    update: { values: ['from', 'from-sha256', 'to', 'before', 'arch', 'files'], flags: ['updater'], optional: ['seed', 'scope'] },
   }[command]
   if (!takes) return { problem: `the command is files, install or update, not ${JSON.stringify(command ?? null)}` }
   const out = { command }
@@ -444,10 +452,25 @@ if ($r) { $r | ConvertTo-Json -Compress } else { 'null' }`
   return { ...record, folder: record.InstallLocation || folderOfUninstallString(record.UninstallString) }
 }
 
+/**
+ * What the app's updater passes to Setup on Windows (src/main/installer-arguments.ts UPDATE_ARGUMENT; tests/unit/scripts/windows-install-check.test.ts
+ * holds the two equal): one flag of its own, no kind of install, and never --updated (which makes Setup keep the shortcuts it finds).
+ */
+export const UPDATER_ARGUMENTS = Object.freeze(['--ccc-update'])
+
+/**
+ * The arguments of one silent run of Setup. `updater`: as the app's own updater starts it (silent, plus its flag, and no kind whatever the old
+ * install's: Setup reads which kinds are recorded). Otherwise a silent Setup for this user, or for every user (/allusers).
+ */
+export function installerArguments(scope, updater = false) {
+  if (updater) return ['/S', ...UPDATER_ARGUMENTS]
+  return scope === 'per-machine' ? ['/S', '/allusers'] : ['/S']
+}
+
 /** Run an installer silently, for this user or (per-machine) for every user, and return its exit status. */
-function runInstaller(file, log, scope = 'per-user') {
+function runInstaller(file, log, scope = 'per-user', updater = false) {
   const t = Date.now()
-  const args = scope === 'per-machine' ? ['/S', '/allusers'] : ['/S']
+  const args = installerArguments(scope, updater)
   const r = spawnSync(file, args, { stdio: 'inherit', timeout: 15 * 60_000, windowsHide: true, env: cleanEnv(process.env) })
   log(`installer ${basename(file)} ${args.join(' ')} exited ${r.status}${r.error ? ` (${r.error.message})` : ''} after ${Math.round((Date.now() - t) / 1000)} s`)
   return r.status
@@ -695,16 +718,111 @@ export function settingsLine(file, same, exists, seeded) {
   return `settings: ${file} ${same ? `is still there, unchanged by the update (${start}, so whether it reads this file is not shown)` : exists ? 'was CHANGED by the update' : 'is GONE after the update'}`
 }
 
-/** One install over the one before: the record, the package's files, the architecture of every file, the settings, the start. */
-async function updateOnto(file, arch, listed, planted, log, seeded = null) {
+/** The two values under the app's own registry key that the installer's data and resources folder pages read (build/installer.nsh ReadUserPath). */
+export const FOLDER_VALUES = Object.freeze(['DataDirectory', 'ResourcesDirectory'])
+const BRAND_KEY_PS = 'HKCU:\\Software\\AI Code Conductor'
+
+/**
+ * What an update started as the app starts it must leave as it was (WAIT42 PR 5). `f`: the folder of the install before and after (`before`,
+ * `after`), how many uninstall records of the product there are after (`records`), the two folder values before and after
+ * (`valuesBefore`, `valuesAfter`) and whether each folder is still there (`foldersAfter`), and each shortcut's existence before and after
+ * (`shortcutsBefore`, `shortcutsAfter`, by path). A shortcut that was not there before is not asked for.
+ */
+export function updaterLegProblems(f) {
+  const problems = []
+  const norm = (p) => (typeof p === 'string' && p !== '' ? win32.normalize(p).toLowerCase().replace(/\\+$/, '') : '')
+  if (norm(f.before?.folder) === '' || norm(f.before?.folder) !== norm(f.after?.folder)) {
+    problems.push(`the update started as the app starts it landed in ${f.after?.folder ?? 'no folder'}, not in the folder of the install it replaced, ${f.before?.folder ?? 'no folder'}`)
+  }
+  if (f.records !== 1) problems.push(`${f.records} uninstall records of ${PRODUCT} stand after the update, not one`)
+  for (const key of FOLDER_VALUES) {
+    const was = f.valuesBefore?.[key] ?? null
+    const now = f.valuesAfter?.[key] ?? null
+    if (was !== now) problems.push(`the ${key} registry value was changed by the update: it was ${JSON.stringify(was)}, it is ${JSON.stringify(now)}`)
+    if (was && f.foldersAfter?.[key] !== true) problems.push(`the ${key} folder ${was} is gone after the update`)
+  }
+  for (const [path, existed] of Object.entries(f.shortcutsBefore ?? {})) {
+    if (existed && f.shortcutsAfter?.[path] !== true) problems.push(`the shortcut ${path} was there before the update and is gone after it`)
+  }
+  return problems
+}
+
+/** How many uninstall records of the product stand, in HKCU and in both views of HKLM. */
+function countInstallRecords() {
+  const ps = `$keys = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')
+@(Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '${PRODUCT}*' }).Count`
+  return Number.parseInt(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', timeout: 60_000, windowsHide: true }).trim(), 10)
+}
+
+/** The folders a shortcut of this scope is made in (this user's, or every user's): Desktop and the Start menu's Programs. */
+function shortcutPaths(scope) {
+  const kinds = scope === 'per-machine' ? ['CommonDesktopDirectory', 'CommonPrograms'] : ['Desktop', 'Programs']
+  const ps = `@(${kinds.map((k) => `[Environment]::GetFolderPath('${k}')`).join(', ')}) | ConvertTo-Json -Compress`
+  const folders = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', timeout: 60_000, windowsHide: true }).trim() || '[]')
+  return (Array.isArray(folders) ? folders : [folders]).filter((d) => typeof d === 'string' && d !== '').map((d) => win32.join(d, `${PRODUCT}.lnk`))
+}
+
+/** Plant the two folder values (and the two folders they name) the pages of Setup skip on, unless the key already holds them; the values as they stand. */
+function plantFolderValues(log) {
+  const dirs = {}
+  const ps = (cmd) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8', timeout: 60_000, windowsHide: true }).trim()
+  // Never New-Item -Force on a key that is there: it can clear what the key holds.
+  ps(`if (-not (Test-Path -Path '${BRAND_KEY_PS}')) { New-Item -Path '${BRAND_KEY_PS}' | Out-Null }`)
+  const planted = []
+  for (const key of FOLDER_VALUES) {
+    const there = ps(`(Get-ItemProperty -Path '${BRAND_KEY_PS}' -Name '${key}' -ErrorAction SilentlyContinue).'${key}'`)
+    if (there) { dirs[key] = there; continue }
+    const dir = mkdtempSync(join(tmpdir(), `aicc-update-${key.toLowerCase()}-`))
+    ps(`Set-ItemProperty -Path '${BRAND_KEY_PS}' -Name '${key}' -Value '${dir.replace(/'/g, "''")}'`)
+    dirs[key] = dir
+    planted.push({ key, dir })
+  }
+  log(`folder values: ${FOLDER_VALUES.map((k) => `${k} = ${dirs[k]}`).join('; ')} (${planted.length} planted by this job, the rest already there)`)
+  return { values: dirs, planted }
+}
+
+/** The folder values as the registry holds them now, each null when not set, and whether each folder exists. */
+function readFolderValues() {
+  const values = {}
+  const folders = {}
+  for (const key of FOLDER_VALUES) {
+    const v = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-ItemProperty -Path '${BRAND_KEY_PS}' -Name '${key}' -ErrorAction SilentlyContinue).'${key}'`], { encoding: 'utf8', timeout: 60_000, windowsHide: true }).trim()
+    values[key] = v || null
+    folders[key] = v ? existsSync(v) : false
+  }
+  return { values, folders }
+}
+
+/** Take back what plantFolderValues planted: the two values, and their folders. The key itself stays when it held anything of its own. */
+function unplantFolderValues(planted) {
+  for (const { key, dir } of planted) {
+    try { execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Remove-ItemProperty -Path '${BRAND_KEY_PS}' -Name '${key}' -ErrorAction SilentlyContinue`], { timeout: 60_000, windowsHide: true }) } catch { /* the runner is thrown away */ }
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 500 }) } catch { /* ditto */ }
+  }
+}
+
+/**
+ * One install over the one before: the record, the package's files, the architecture of every file, the settings, the start. `mode`:
+ * `scope` of the install it replaces and `updater` (started as the app's own updater starts it, with the facts of that leg in `leg`).
+ */
+async function updateOnto(file, arch, listed, planted, log, seeded = null, mode = { scope: 'per-user', updater: false, leg: null }) {
   const version = versionOfInstaller(file)
-  const status = runInstaller(file, log)
+  const status = runInstaller(file, log, mode.scope, mode.updater)
   if (status !== 0) return [`the installer ${basename(file)} exited ${status}`]
   const record = readInstallRecord()
   log(`record: ${JSON.stringify(record)}`)
   const problems = recordProblems(record, version)
   if (!record?.folder) return problems
-  problems.push(...scopeProblems(record, 'per-user', process.env))
+  problems.push(...scopeProblems(record, mode.scope, process.env))
+  if (mode.updater && mode.leg) {
+    // Read before the app is started: nothing the app does can have changed these.
+    const now = readFolderValues()
+    const shortcutsAfter = Object.fromEntries(Object.keys(mode.leg.shortcutsBefore).map((p) => [p, existsSync(p)]))
+    const facts = { before: mode.leg.before, after: record, records: countInstallRecords(), valuesBefore: mode.leg.valuesBefore, valuesAfter: now.values, foldersAfter: now.folders, shortcutsBefore: mode.leg.shortcutsBefore, shortcutsAfter }
+    log(`as the app starts it: setup was started with ${installerArguments(mode.scope, true).join(' ')}; folder ${record.folder} (before: ${mode.leg.before.folder}); ${facts.records} uninstall record(s); ${FOLDER_VALUES.map((k) => `${k} ${now.values[k] === mode.leg.valuesBefore[k] ? 'unchanged' : 'CHANGED'}`).join(', ')}; shortcuts there before: ${Object.entries(mode.leg.shortcutsBefore).map(([p, e]) => `${p} ${e ? 'yes' : 'no'}`).join(', ')}, after: ${Object.values(shortcutsAfter).map((e) => (e ? 'yes' : 'no')).join(', ')}`)
+    log('wizard: NOT DRAWN. A silent Setup shows no page, so that it opens on Installing, skips its Welcome page and the pages already answered, and starts the app by itself at the end, is held by the guard test of build/installer.nsh and is for the owner to see on the first real update after 2.1.3-beta.42.')
+    problems.push(...updaterLegProblems(facts))
+  }
   problems.push(...checkComplete(record.folder, arch, listed, log))
   problems.push(...checkFiles(record.folder, arch, log))
   // Only that the update did not delete or change it: no installer writes
@@ -729,11 +847,15 @@ async function update(args, log) {
   const sum = sha256Of(from)
   log(`from: ${basename(from)}, ${statSync(from).size} bytes, SHA-256 ${sum}`)
   if (sum !== args['from-sha256']) return [`${basename(from)}'s SHA-256 is ${sum}, not ${args['from-sha256']}: refused, nothing installed`]
-  const status = runInstaller(from, log)
+  const scope = args.scope ?? 'per-user'
+  const updater = args.updater === true
+  const status = runInstaller(from, log, scope)
   if (status !== 0) return [`the installer ${basename(from)} exited ${status}`]
   const before = readInstallRecord()
   log(`record before: ${JSON.stringify(before)}`)
   const problems = recordProblems(before, versionOfInstaller(from))
+  // A per-user install is the older paths' as they were; the all-users one is held to the scope it was asked for.
+  if (scope === 'per-machine') problems.push(...scopeProblems(before, scope, process.env))
   if (problems.length > 0) return problems
   const m = machineOfFile(join(before.folder, APP_EXE))
   log(`before: ${APP_EXE} is ${m === null ? 'not a Windows program' : machineName(m)}`)
@@ -759,7 +881,21 @@ async function update(args, log) {
     seeded = { data, before: inventoryOf(data), counts: null }
     log(`inventory before the update: ${JSON.stringify(sizesOf(seeded.before))}`)
   }
-  problems.push(...(await updateOnto(args.to, args.arch, read.lists[args.arch], planted, log, seeded)))
+  let leg = null
+  let folderPlants = { planted: [] }
+  if (updater) {
+    // What the update must leave as it was, read now: the two folder values (planted here: a silent install of the old build asks no page), the
+    // shortcuts there are, and the folder of the old install.
+    folderPlants = plantFolderValues(log)
+    const shortcutsBefore = Object.fromEntries(shortcutPaths(scope).map((p) => [p, existsSync(p)]))
+    log(`shortcuts before the update: ${Object.entries(shortcutsBefore).map(([p, e]) => `${p} ${e ? 'yes' : 'no'}`).join(', ')}`)
+    leg = { before, valuesBefore: readFolderValues().values, shortcutsBefore }
+  }
+  try {
+    problems.push(...(await updateOnto(args.to, args.arch, read.lists[args.arch], planted, log, seeded, { scope, updater, leg })))
+  } finally {
+    unplantFolderValues(folderPlants.planted)
+  }
   if (seeded) {
     log(MACHINES_PAGE_NOT_SHOWN)
     const after = inventoryOf(seeded.data)
