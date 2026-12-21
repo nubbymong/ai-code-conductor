@@ -398,6 +398,26 @@ describe('a card joins the owner\'s one look (no second look inside the 10 secon
     expect(r.counter.starts).toHaveLength(2)
   })
 
+  it('an answer under 10 s old that lists a card\'s holder with nothing launched in it, or with an away clock, does not make it Ready: it is owed the look, and the look says Ended', async () => {
+    const r = rig({ [A]: { answer: () => listedWith([holder('sid-c1', { child: 'waiting' }), holder('sid-c2', { untilEnded: false })]), lookMs: 0 } })
+    await r.reach.ask(A)
+    expect(r.counter.starts).toHaveLength(1)
+    await r.clock.advance(2 * S)
+    r.cards.set(refsOf('c1', 'c2'))
+    await r.clock.advance(0)
+    // The answer names both holders, but neither is a session to come back to: not Ready from it, and (an old answer never ends a card) not Ended yet.
+    expect(r.cards.view()).toEqual({ ready: [], ended: [] })
+    expect(r.counter.starts).toHaveLength(1)
+    // The look the cards are owed comes 10 s after the last one, and it is the look that ends them.
+    await r.clock.advance(7 * S)
+    expect(r.counter.starts).toHaveLength(1)
+    await r.clock.advance(1 * S)
+    expect(r.counter.starts).toHaveLength(2)
+    expect(r.cards.view()).toEqual({ ready: [], ended: ['c1', 'c2'] })
+    await r.clock.advance(HOUR)
+    expect(r.counter.starts).toHaveLength(2)
+  })
+
   it('a save loop that takes a card away and puts it back, a hundred times in 10 s, makes at most two looks of the machine, never two at once', async () => {
     const r = rig({ [A]: { answer: () => listedWith([holder('sid-c1')]), lookMs: 500 } })
     for (let i = 0; i < 100; i++) {
