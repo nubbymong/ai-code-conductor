@@ -40,6 +40,9 @@ Pictures, Linux paste and the other stages are not touched. The helper's version
       and gave no answer. Not there: the targets cannot be masked, so a suspend is missing, as before. No answer (no words, one word, a cut
       word, an error, out of time, no exit line): the read failed, so a suspend or hibernate is NOT READ, never missing. The script prints
       the exit of that read as digits (`setup-maskexit`); its words are read as masked, open (two known unit states) or unknown.
+    - Text a host printed (the sessions list, the types, the pmset block) goes on through `pt` (`printf "%s"` and a bare echo for the line end),
+      never through `echo`: an echo that reads backslash escapes (dash's, macOS's sh) would read a user name such as `DOMAIN\carol` as an
+      escape and cut the list there, so ids after it were never asked about. The script text may hold no backslash, hence the bare echo.
   - Windows, ssh start: the `Start` value of the sshd service in the registry, counted only when a process named sshd is running (the
     value is the service's whichever ssh server answered: review round). 2 (automatic, delayed included) is fine, 3 (manual) and 4
     (disabled) are missing, anything else, or no sshd process, is not read.
