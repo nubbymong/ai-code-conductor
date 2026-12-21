@@ -15274,6 +15274,26 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP12 (owner decisions 2026-09-26, Q1.4 and Q1.5; the approved canvas \"Tokenomics with two providers\", option A) test (tests/unit/tokenomicsStore-mp12.test.ts): the store's provider and account filters, the accounts the usage has, and the account-sorting progress (WP1.2)",
       "note": "created by WP2 usage track MP12"
+    },
+    {
+      "path": "tests/unit/main/mcp-test-port.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new #831 (2.1.3-beta.42, after the WP1 baseline, WP1.68) test helper: one port range per MCP server test file, stepped on a restart, a refused port passed over; its range table names conductor-mcp-codex-browser as a file name only; tests/unit/meta/mcp-test-ports.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/meta/mcp-test-ports.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new #831 (2.1.3-beta.42, after the WP1 baseline, WP1.68) meta test: every MCP server test file that chooses its port starts through its own range; it names conductor-mcp-codex-browser and conductor-mcp-codex-heal as file names only; tests/unit/meta/mcp-test-ports.test.ts",
+      "note": ""
     }
   ]
 }

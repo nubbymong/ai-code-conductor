@@ -6,6 +6,7 @@
 // own SSE client -- the way a Claude CLI connects.
 
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { mcpTestPorts, startOnNextPort } from './mcp-test-port'
 import * as http from 'http'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
@@ -51,15 +52,16 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
 const server = await import('../../../src/main/conductor-mcp-server')
 const { CODEX_CONDUCTOR_TOOLS, CANVAS_TOOL_NAMES, VISION_TOOL_NAMES } = await import('../../../src/main/providers/codex/conductor-tools')
 
+const nextPort = mcpTestPorts('conductor-mcp-provider-binding')
+
 /** The browser the vision tools reach: none, except in the cases that drive a
  *  tool call (a fake that answers when the case says). */
 let heldVision: unknown = null
 
 let port = 0
 beforeAll(async () => {
-  // Its own range, below 32768 where Linux's outgoing ports start: no other MCP test or outgoing socket takes it.
-  port = 30000 + Math.floor(Math.random() * 1000)
-  await server.startMcpServer(port, () => heldVision as never)
+  // Its own range, stepped on a restart (tests/unit/main/mcp-test-port.ts, #831).
+  port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => heldVision as never))
 })
 afterAll(() => {
   server.stopMcpServer()

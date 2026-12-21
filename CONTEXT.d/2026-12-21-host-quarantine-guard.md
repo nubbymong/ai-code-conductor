@@ -1,4 +1,4 @@
-# 2026-12-21: the suite itself keeps HOST QUARANTINE files off a workstation (#830)
+## 2026-12-21 -- The suite itself keeps HOST QUARANTINE files off a workstation (#830)
 
 **What happened.** A build agent ran a plain `vitest run` on a developer workstation without naming files. That run includes every test file headed HOST QUARANTINE: suites that plant junctions, write a probe registry key, start real processes, and build and run real NSIS installers. The stand-in installer from `tests/unit/main/installer-nsis-behaviour.test.ts` opened its setup window on the desktop. Antivirus flagged the test-built installers as a potentially unwanted download manager, here and on earlier whole-suite runs on 18, 19 and 20 Dec. Nothing was downloaded: `makensis` builds those installers in a temp folder. The header said "never run on the owner's machine", but only the comment and the agent briefs said so, and a brief rule failed at least four times.
 

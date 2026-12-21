@@ -8,7 +8,10 @@
 // session issued again after the hand-over. The real server on a loopback
 // port, driven over raw HTTP; the log lines are captured from debug-logger.
 import { describe, it, expect, vi, afterAll, beforeEach } from 'vitest'
+import { mcpTestPorts, startOnNextPort } from './mcp-test-port'
 import * as http from 'http'
+
+const nextPort = mcpTestPorts('conductor-mcp-update-refusal-log')
 
 const SECRET = 'b1'.repeat(32)
 const h = vi.hoisted(() => ({ warn: [] as string[], info: [] as string[] }))
@@ -52,9 +55,8 @@ beforeEach(async () => {
   server?.stopMcpServer()
   vi.resetModules()
   server = await import('../../../src/main/conductor-mcp-server')
-  // Its own range, below 32768 where Linux's outgoing ports start: no other MCP test or outgoing socket takes it.
-  port = 28000 + Math.floor(Math.random() * 1000)
-  await server.startMcpServer(port, () => null)
+  // Its own range, stepped on a restart (tests/unit/main/mcp-test-port.ts, #831).
+  port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => null))
   h.warn.length = 0
   h.info.length = 0
 })

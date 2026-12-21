@@ -8,10 +8,13 @@
 // deleted form (the HMAC of the session id alone) can be computed here and
 // presented; an app restart is a fresh load of the server module.
 import { describe, it, expect, vi, afterAll } from 'vitest'
+import { mcpTestPorts, startOnNextPort } from './mcp-test-port'
 import * as crypto from 'crypto'
 import * as fs from 'fs'
 import * as http from 'http'
 import * as path from 'path'
+
+const nextPort = mcpTestPorts('conductor-mcp-token-epoch')
 
 const SECRET = 'e5'.repeat(32)
 
@@ -48,9 +51,8 @@ async function startRun(): Promise<void> {
   server?.stopMcpServer()
   vi.resetModules()
   server = await import('../../../src/main/conductor-mcp-server')
-  // Its own range, below 32768 where Linux's outgoing ports start: no other MCP test or outgoing socket takes it.
-  port = 26000 + Math.floor(Math.random() * 1000)
-  await server.startMcpServer(port, () => null)
+  // Its own range, stepped on a restart (tests/unit/main/mcp-test-port.ts, #831).
+  port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => null))
 }
 afterAll(() => { server?.stopMcpServer() })
 

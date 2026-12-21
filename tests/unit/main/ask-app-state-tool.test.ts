@@ -7,9 +7,10 @@
 //  - It answers what the window last handed main, rebuilt by the allowlist:
 //    a field the window did not mean to send (a token, a path, an address)
 //    never reaches the session.
-// A real listen on an ephemeral port, driven by the MCP SDK's own SSE client,
+// A real listen on a loopback port of its own range (mcp-test-port.ts), driven by the MCP SDK's own SSE client,
 // as a Claude Code session connects.
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
+import { mcpTestPorts, startOnNextPort } from './mcp-test-port'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 
@@ -61,14 +62,15 @@ const server = await import('../../../src/main/conductor-mcp-server')
 const { _resetAskLaunchesForTest, markAskLaunch, forgetAskLaunch } = await import('../../../src/main/ask-conductor/ask-sessions')
 const { _resetAskAppStateForTest, noteAskAppState } = await import('../../../src/main/ask-conductor/app-state-store')
 
+const nextPort = mcpTestPorts('ask-app-state-tool')
+
 let port = 0
 beforeAll(async () => {
-  port = 33000 + Math.floor(Math.random() * 1000)
   // These sessions run on this computer (2.1.3-beta.38: the server reads a
   // session it is told nothing of as remote, and app_state is not served to
   // one; remote-tool-list.test.ts).
   server.setToolSessionWhere(() => 'local')
-  await server.startMcpServer(port, () => null)
+  port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => null))
 })
 afterAll(() => {
   server.stopMcpServer()

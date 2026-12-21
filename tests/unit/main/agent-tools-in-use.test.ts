@@ -19,6 +19,7 @@
  * through the provider list, as the teardown ledger names it.
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
+import { mcpTestPorts, startOnNextPort } from './mcp-test-port'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -83,6 +84,8 @@ const { registerAgentToolsHandlers } = await import('../../../src/main/ipc/agent
 const { markAskLaunch, _resetAskLaunchesForTest } = await import('../../../src/main/ask-conductor/ask-sessions')
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
 
+const nextPort = mcpTestPorts('agent-tools-in-use')
+
 /** The provider whose sessions are offered the other review (its sessions
  *  reach the server on the /mcp route). */
 const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
@@ -100,10 +103,9 @@ const FAR = new Set<string>()
 
 let port = 0
 beforeAll(async () => {
-  // Its own range, below 32768 where Linux's outgoing ports start.
-  port = 30000 + Math.floor(Math.random() * 1000)
+  // Its own range, stepped on a restart (tests/unit/main/mcp-test-port.ts, #831).
   server.setToolSessionWhere((sid) => (FAR.has(sid) ? 'helper' : 'local'))
-  await server.startMcpServer(port, () => null)
+  port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => null))
 })
 afterAll(() => {
   server.stopMcpServer()
