@@ -110,7 +110,7 @@ import { isCurrent, processEndOf, transportPartOf, dropTransportPart, transportP
 import { noteConfigLaunch } from '../config-accounts'
 import { createReachPush, type ReachPush } from './reach-push'
 import { createReachCards, type ReachCards } from './reach-cards'
-import { bindCards, cardsView } from './cards-note'
+import { bindCards, cardsView, pressCard } from './cards-note'
 import { EMPTY_REACH_VIEW, type ReachView, type TabStanding } from '../../shared/reach-view'
 import type { HeldReconnectAnswer } from '../../shared/held-link'
 
@@ -317,9 +317,15 @@ export function remoteReachView(): ReachView {
  * `restart` (a kept tab with no live terminal and no standing, so nothing the app can attach to: its start ended with nothing started,
  * or its machine was removed while it waited; the tab's own Restart, the user's own start, is the way on; a session another connection
  * took never answers it), `gone` (not a tab of another machine, or it is closing).
+ *
+ * 2.1.3-beta.42 (REACH41 PR 5): an id that is no tab may be a left-running card main read from its own saved state (cards-note.ts): it
+ * answers `started` (its machine is tried now, or looked at again), `ended` (its session is over there: the window's own start, on the
+ * card's conversation, is the way on) or `gone` (an id main did not read, or a card of a machine this app has not added). The press
+ * never starts anything for a card either; the machine is named by main's own record of the card, never by the window.
  */
 export function pressRemoteTab(sessionId: string): HeldReconnectAnswer {
   const part = transportOf(sessionId)
+  if (!part) return pressCard(sessionId)
   const stand = part?.standing ?? null
   if (stand === 'ended' || stand === 'exited') return 'ended'
   if (stand === 'notMade') return 'restart'

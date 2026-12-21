@@ -200,6 +200,12 @@ export interface LaunchSessionOptions {
    *  spawn attaches to it and never takes the usual SSH path. 2.1.3-beta.42
    *  (REACH41 PR 4): and it can only attach (utils/attachOnly.ts). */
   keptOn?: string
+  /**
+   * 2.1.3-beta.42 (REACH41 PR 5), with `keptOn`: the press may START the session's program again, on its conversation (Continue on a
+   * card that reads Ended: its session is over on the machine). Without it the start can only attach (utils/attachOnly.ts). Only the
+   * user's own press on an Ended card sets it.
+   */
+  mayLaunch?: true
   /** The Logs page (LOGS40): the conversation this tab carries on, by the id of its newest file and the folder
    *  it ran in. Read by TerminalView at the first spawn only, as a restored tab's target is. */
   resume?: { uuid: string; cwd: string }
@@ -324,7 +330,7 @@ export function useLaunchSessionAction(): (config: TerminalConfig, opts?: Launch
     // 2.1.3-beta.42 (lane REACH41, PR 4): a start that brings back a session its machine keeps (a Re-attach on the Machines page, a
     // press on a left-running card: the only two that pass `keptOn`) can only attach: the spawn that follows carries `attachOnly`
     // (utils/attachOnly.ts), so a machine that no longer holds the session says so and never starts a new one in its place.
-    if (opts?.keptOn && session.remoteVia === 'helper') markAttachOnly(session.id)
+    if (opts?.keptOn && session.remoteVia === 'helper' && opts.mayLaunch !== true) markAttachOnly(session.id)
     addSession(session)
     return session.id
   }, [addSession])

@@ -37,8 +37,10 @@ const U1 = '11111111-2222-3333-4444-555555555555'
 const endRemote = vi.fn()
 const endTab = vi.fn()
 const reconnectHeld = vi.fn<[string], Promise<string>>()
-const onRemoteReach = vi.fn(() => () => {})
-const readRemoteReach = vi.fn(() => Promise.resolve({ machines: [], waiting: [], taken: [], ended: [], notMade: [] }))
+const onRemoteReach = vi.fn((_cb: unknown) => () => {})
+/** What main says now: the one read for a window that reloaded gives it. */
+let said: unknown = { machines: [], waiting: [], taken: [], ended: [], notMade: [] }
+const readRemoteReach = vi.fn(() => Promise.resolve(said))
 const addSession = vi.fn()
 const persistSessionState = vi.fn()
 
@@ -108,11 +110,13 @@ type MachineState = 'reconnecting' | 'checking' | 'unreachable' | 'needs-check'
 const machine = (state: MachineState, how?: string) => ({ did: DID, state, since: 1, ...(how ? { how } : {}) }) as any
 /** What main says: the machine in this state (or none), the cards ready, the cards ended. */
 function say(o: { machine?: MachineState; ready?: string[]; ended?: string[] } = {}): void {
-  applyReachView({
+  const view = {
     ...EMPTY_REACH_VIEW,
     machines: o.machine ? [machine(o.machine)] : [],
     ...((o.ready?.length || o.ended?.length) ? { cards: { ready: o.ready ?? [], ended: o.ended ?? [] } } : {}),
-  } as any)
+  }
+  said = view
+  applyReachView(view as any)
 }
 
 let container: HTMLDivElement
@@ -139,7 +143,8 @@ const pills = () => qa('[data-testid^="rr-pill-"]').map((p) => p.dataset.testid)
 
 beforeEach(() => {
   for (const id of ['det-1', 'det-2']) forgetAttachOnly(id)
-  for (const m of [endRemote, endTab, reconnectHeld, addSession, persistSessionState]) m.mockReset()
+  for (const m of [endRemote, endTab, reconnectHeld, addSession, persistSessionState, onRemoteReach, readRemoteReach]) m.mockClear()
+  said = { machines: [], waiting: [], taken: [], ended: [], notMade: [] }
   reconnectHeld.mockResolvedValue('started')
   endRemote.mockResolvedValue(undefined)
   endTab.mockResolvedValue(undefined)
@@ -217,10 +222,10 @@ describe('the card by its state', () => {
     expect(pills()).toEqual(['rr-pill-resumable'])
   })
 
-  it('a card with no machine (a tmux card from a 2.1.2 file, or one with no mux) has NO state word and is never asked after', async () => {
-    const v212 = JSON.parse(JSON.stringify([tmux(), { sessionId: 'old-nomux', host: 'h', username: 'u', remotePath: '~', label: 'Old', detachedAt: 1 }]))
+  it('a card with no machine (a tmux or psmux card from a 2.1.2 file) has NO state word and is never asked after', async () => {
+    const v212 = JSON.parse(JSON.stringify([tmux(), tmux({ sessionId: 'det-3', mux: 'psmux' })]))
     useDetachedRemotesStore.getState().hydrate(v212)
-    say({ machine: 'unreachable', ended: ['det-2', 'old-nomux'] })
+    say({ machine: 'unreachable', ended: ['det-2', 'det-3'] })
     await mount()
     expect(cards()).toHaveLength(2)
     expect(pills()).toEqual([])
@@ -336,8 +341,10 @@ describe('the press', () => {
     expect(q('[data-testid="rr-missing-config-dialog"]')).toBeTruthy()
     expect(addSession).not.toHaveBeenCalled()
     await click(q('[data-testid="rr-missing-cancel"]'))
-    useConfigStore.setState({ configs: [cfg({ sshConfig: { host: 'other.box', port: 2222, username: 'dev', remotePath: '~/work' } })] })
-    useDetachedRemotesStore.setState({ entries: [helper({ port: 22, runtime: { type: 'host' } })] })
+    await act(async () => {
+      useConfigStore.setState({ configs: [cfg({ sshConfig: { host: 'other.box', port: 2222, username: 'dev', remotePath: '~/work' } })] })
+      useDetachedRemotesStore.setState({ entries: [helper({ port: 22, runtime: { type: 'host' } })] })
+    })
     await click(cards()[0])
     expect(q('[data-testid="rr-retargeted-dialog"]')).toBeTruthy()
     expect(addSession).not.toHaveBeenCalled()
