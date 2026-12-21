@@ -34,7 +34,8 @@ const win = { isDestroyed: () => false, webContents: { send: (ch: string, n: unk
 /** One machine: `up` says whether anything of it answers; its sessions are listed when it does. */
 function world(o: { sessions?: boolean } = {}) {
   const clock = new FakeClock()
-  const state = { up: false, helperRuns: true, answeredFailure: null as null | HelperUpdateResult, updates: 0, installs: 0 }
+  // `updates`: every call of the machine list's updateHelper; `reads`: the readShell each was asked with; `running` and `mostRunning`: how many were in flight at once.
+  const state = { up: false, helperRuns: true, answeredFailure: null as null | HelperUpdateResult, updates: 0, installs: 0, reads: [] as boolean[], running: 0, mostRunning: 0 }
   const fm: FakeMachine = {
     answer: () => (!state.up ? notReached('lost') : !state.helperRuns ? helperDidNotRun() : listedWith(o.sessions === false ? [] : [holder(SID)])),
     lookMs: 0,
@@ -44,14 +45,23 @@ function world(o: { sessions?: boolean } = {}) {
   clock.idle = () => reach.stateOf(DID)?.busy !== true
   const deps: HelperUpdateDeps = {
     machines: {
-      updateHelper: async () => {
+      updateHelper: async (_did: string, _want: unknown, readShell = false) => {
         state.updates += 1
-        if (!state.up) return { ok: false, unreachable: true }
-        if (state.answeredFailure) return state.answeredFailure
-        // As the real update: the first one installs, a later one finds the helper there already is this build's.
-        const installed = state.installs === 0
-        state.installs += installed ? 1 : 0
-        return { ok: true, installed }
+        state.reads.push(readShell)
+        state.running += 1
+        state.mostRunning = Math.max(state.mostRunning, state.running)
+        try {
+          // An update takes a moment (real time, a tick), so two at once would show in `mostRunning`.
+          await new Promise((r) => setTimeout(r, 0))
+          if (!state.up) return { ok: false, unreachable: true }
+          if (state.answeredFailure) return state.answeredFailure
+          // As the real update: the first one installs, a later one finds the helper there already is this build's.
+          const installed = state.installs === 0
+          state.installs += installed ? 1 : 0
+          return { ok: true, installed }
+        } finally {
+          state.running -= 1
+        }
       },
       sweepEarlier: async () => ({ swept: false, kept: 0 }),
       get: () => M,
@@ -97,14 +107,33 @@ describe('a kept tab whose update did not reach its machine waits on the owner',
     pty.kill()
   })
 
-  it('ten tabs on one machine that is out of reach make one try at a time, and one install when it answers: each says updated with attachOnly', async () => {
+  it('ten tabs on one machine that is out of reach share its tries and its first update, then update it one after another when it answers: each says updated with attachOnly', async () => {
+    // What ONE tab costs while the machine is out: the owner's looks in 30 s, and the update calls made.
+    const one = world()
+    const lone = waitForHelperUpdate(win, one.deps, 't0', M, { cols: 80, rows: 24, owner: ownerOf(one.reach, [], [], 's0') })
+    // The first round fails and the tab's first try with it, at no time (the tries of the schedule are counted from there).
+    await tickOwner(one.clock, 0)
+    await tickOwner(one.clock, 30 * S)
+    const looksOfOne = one.counter.byDid[DID]?.length ?? 0
+    expect(looksOfOne).toBeGreaterThan(1)
+    lone.kill()
+    sent = []
     const w = world()
     const ptys = Array.from({ length: 10 }, (_, i) => waitForHelperUpdate(win, w.deps, `t${i}`, M, { cols: 80, rows: 24, owner: ownerOf(w.reach, [], [], `s${i}`) }))
+    await tickOwner(w.clock, 0)
     await tickOwner(w.clock, 30 * S)
     expect(w.reach.snapshot()).toMatchObject({ waiters: 10, timers: 1 })
     expect(sent.filter((n) => n.state === 'waiting')).toHaveLength(10)
+    // Ten tabs make the owner's tries of one (the same looks as a lone tab, one at a time), and their ten first rounds are one update call (they
+    // share the one running) and the machine's first try by one tab's own update, the others waiting for its result: two calls, not twenty.
+    expect(w.counter.byDid[DID]?.length).toBe(looksOfOne)
+    expect(w.counter.maxInFlight).toBe(1)
+    expect(w.state.updates).toBe(1 + 1)
     w.state.up = true
     await tickOwner(w.clock, 120 * S)
+    // The machine answered: each tab's update runs in its turn, one at a time, and only the first has anything to install.
+    expect(w.state.updates).toBe(1 + 1 + 10)
+    expect(w.state.mostRunning).toBe(1)
     expect(w.state.installs).toBe(1)
     for (let i = 0; i < 10; i++) expect(sent.filter((n) => n.sessionId === `t${i}`).at(-1)).toEqual({ sessionId: `t${i}`, state: 'updated', attachOnly: true })
     expect(w.reach.snapshot()).toMatchObject({ waiters: 0, timers: 0 })
