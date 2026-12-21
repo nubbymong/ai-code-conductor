@@ -56,9 +56,9 @@ and the Copied word are in the existing tables); the page's own words (Setup, Wo
 - `failure-words`: named in Works while it works (Connect on a Mac while the machine answers; Connect with a key on a Windows PC that
   signs in by key and answers), otherwise only the built refusal words, which are stage 9's.
 - `wait` (Linux Connect), `never` and `none`: never drawn. NOT READ draws nothing at all: no row, no name, no count.
-- The sleep time: the row says only what was read. On a Windows PC and a Linux machine, where the Check kept the seconds (stage 7's
-  `sleepSeconds`, whole minutes or hours or seconds as `sleepTimeText` says them) it says "Sleeps after N min"; where not, "Sleeps
-  when idle", a Linux machine's "Idle action: 30 min" or "Idle action on". A Mac's row never says a time (review of stage 8, MINOR 1): pmset's `sleep` is the system's idle timer, which macOS keeps
+- The sleep time: the row says only what was read. On a Windows PC, where the Check kept the seconds (stage 7's `sleepSeconds`, whole
+  minutes or hours or seconds as `sleepTimeText` says them) it says "Sleeps after N min", else "Sleeps when idle". On a Linux machine
+  it says "Idle action: N min" or "Idle action on". On a Mac it always says "Sleeps when idle". A Mac's row never says a time (review of stage 8, MINOR 1): pmset's `sleep` is the system's idle timer, which macOS keeps
   at 1 minute while the display decides when the Mac sleeps, so its number is not when the Mac sleeps. This takes the time off the
   approved mockup's Mac row ("Sleeps after 10 min"): the owner's rule that a row says only what was read wins; the record still keeps
   the number (stage 7), so a later stage that reads the display's own timer too could show the larger of the two. It never says what

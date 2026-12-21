@@ -22,11 +22,11 @@ export const MACHINES_FEATURES = [
       },
       {
         id: 'machines.setup.path', name: 'Setup place', anchor: { testid: 'machines-bar-setup-path' }, kinds: ['hover'],
-        when: { place: ['machine'] }, hover: 'What limits that place, or the same setting on a laptop',
+        when: { place: ['machine'] }, hover: 'What limits that place, or the switch full name where the path stops before it',
       },
       {
         id: 'machines.setup.works-item', name: 'Works name', anchor: { testid: 'machines-bar-setup-works-item' }, kinds: ['hover'],
-        when: { place: ['machine'] }, hover: 'The ability the name stands for (Keep the session after a disconnect)',
+        when: { place: ['machine'] }, hover: 'The ability the name stands for (Keep the session after a disconnect), or which value was read (plugged in)',
       },
     ],
   },
