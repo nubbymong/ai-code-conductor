@@ -274,7 +274,7 @@ describe('C4 and C8: which system, and which row', () => {
     const m = machines(ssh, store)
     const { asked, done } = await addFrom(m, 'windows')
     expect(done).toEqual({ ok: true, did: m.list()[0].did, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
-    expect(ssh.scripts()).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
+    expect(ssh.scripts()).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest', 'w:setup'])
     expect(ssh.calls[0].values[3]).toBe(WINDOWS_PROBE_CLIS)
     expect(CLAUDE).toBe('claude')
     // Lane L8 part 2 (item G4): and git, by the same lookup.
@@ -461,7 +461,7 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
     // The question asked again: the Windows probe goes first now, and the machine is added.
     const second = await m.add(done.again!.token)
     expect(second.ok).toBe(true)
-    expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
+    expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest', 'w:setup'])
     // Its token is used once.
     expect((await m.add(done.again!.token)).ok).toBe(false)
   })
@@ -482,7 +482,7 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
       expect(m.list()).toEqual([])
       const second = await m.add(done.again!.token)
       expect(second, JSON.stringify(shStderr)).toEqual({ ok: true, did: expect.stringMatching(/^[0-9a-f]{32}$/), message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
-      expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
+      expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest', 'w:setup'])
       expect(m.list()[0]).toMatchObject({ flavour: 'windows', outerShell: 'cmd' })
     }
   })

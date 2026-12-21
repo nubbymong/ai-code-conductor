@@ -171,8 +171,9 @@ const SAMPLES: Record<string, string[]> = {
   cliread: [N, D, I, 'claude', '--version', 'CLAUDE_CONFIG_DIR'],
 }
 /** The scripts that are the machine's own, never run through a container's exec: the container's facts (run on the machine), and the
- *  account, sign-out, journal, review and run scripts, which read or change the machine's own folders. A new script is named in SAMPLES or here. */
-const MACHINE_ONLY = ['container', 'accounts', 'account', 'signout', 'journals', 'reviewread', 'run']
+ *  account, sign-out, journal, review and run scripts, which read or change the machine's own folders, and (MACP41 stage 7) the setup script, which asks
+ *  the machine's own system what it needs. A new script is named in SAMPLES or here. */
+const MACHINE_ONLY = ['container', 'accounts', 'account', 'signout', 'journals', 'reviewread', 'run', 'setup']
 const container = (outerShell?: WindowsOuterShell): ScriptContainer => ({ engine: 'docker', id: ID, sudo: 'plain', via: { ...(outerShell ? { outerShell } : {}) } })
 
 describe('a container exec run from a Windows machine', () => {

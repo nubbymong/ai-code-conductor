@@ -275,7 +275,8 @@ describe('the Check stays within its time: a read that never answers is cut at t
     while (!done && waited <= 120_000) { await vi.advanceTimersByTimeAsync(250); waited += 250; await new Promise((r) => setImmediate(r)) }
     expect(done?.ok, done?.message).toBe(true)
     expect(waited).toBeGreaterThanOrEqual(REMOTE_SETUP_TIMEOUT_MS - 250)
-    expect(waited).toBeLessThanOrEqual(REMOTE_SETUP_TIMEOUT_MS + 1_000)
+    // The exec is ended at the limit; ssh gets a moment to go (EXIT_AFTER_OUTPUT_MS) before the Check goes on.
+    expect(waited).toBeLessThanOrEqual(REMOTE_SETUP_TIMEOUT_MS + 3_000)
     expect(m.list()[0].check.ok).toBe(true)
     expect(m.list()[0].setup).toEqual({ desktop: 'not-read', sleep: 'not-read' })
   })
@@ -297,7 +298,7 @@ describe('the setup script\'s own text: read-only, five commands, and the helper
   })
 
   it('it changes nothing: no write, no setting, no kill of anything but its own timer', () => {
-    expect(text).not.toMatch(/ > ?[^/&]|>>|\btee\b|\brm\b|\bmv\b|\bcp\b|\bchmod\b|\bmkdir\b|\btouch\b|--set|\bsetenv\b|pmset -[a-fh-z]|pmset (?!-g)|launchctl (?!print)|loginctl (?!show-session)|systemctl|\bsudo\b|\beval\b/)
+    expect(text).not.toMatch(/ > ?[^/&]|>>|\btee\b|\brm\b|\bmv\b|\bcp\b|\bchmod\b|\bmkdir\b|\btouch\b|--set|\bsetenv\b|(?<![-\w])pmset -[a-fh-z]|(?<![-\w])pmset (?!-g)|launchctl (?!print)|loginctl (?!show-session)|systemctl|\bsudo\b|\beval\b/)
   })
 
   it('every host value is printed as hex or as an exit number, never as the text the machine printed', () => {

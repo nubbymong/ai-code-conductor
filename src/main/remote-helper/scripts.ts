@@ -574,6 +574,25 @@ export const LOGIND_READS: readonly string[] = [
   'r linger "$(loginctl show-user "$(id -un)" -p Linger --value </dev/null 2>/dev/null)"',
 ]
 
+/**
+ * 2.1.3-beta.42 (lane MACP41, stage 7): the setup script's reads, each only
+ * an ask (`launchctl print`, `pmset -g`, `loginctl show-session`): nothing is
+ * set, started, stopped or written. Each runs under `timeout 5` where there is
+ * a `timeout` (a Mac has none; the exec's own limit, REMOTE_SETUP_TIMEOUT_MS,
+ * ends a read that hangs there). A read that exits non-zero gives no value, so
+ * what it printed with that exit is not used. The host's words never reach the
+ * output as text: the desktop is its exit status (digits), the others are hex
+ * of one line, cut at 200 and 64 bytes. `u` is the user's id (CHECKS). A Linux
+ * laptop's lid setting is not read.
+ */
+export const SETUP_READS: readonly string[] = [
+  'W=command; command -v timeout >/dev/null 2>&1 && W="timeout 5"',
+  'os=$(uname -s)',
+  '[ "$os" = Darwin ] && { $W launchctl print "gui/$u" >/dev/null 2>&1 </dev/null; r setup-desktop $?; }',
+  '[ "$os" = Darwin ] && { p=$($W pmset -g 2>/dev/null </dev/null) || p=; r setup-pmset "$(printf "%s" "$p" | grep "^ *sleep " | head -n 1 | head -c 200 | hx)"; }',
+  '[ "$os" = Linux ] && { i=$($W loginctl show-session -p IdleAction --value 2>/dev/null </dev/null) || i=; r setup-idle "$(printf "%s" "$i" | head -n 1 | head -c 64 | hx)"; }',
+]
+
 /** `hx`: standard input as one run of lower-case hex (the probe's system
  *  reads below, and the review's git, REVIEW_GIT). */
 const HEX = 'hx() { od -A n -v -t x1 | tr -d "[:space:]"; }'
@@ -839,6 +858,26 @@ const SPECS = {
       // `$` alone, so the PATH and the lookup expand in the login shell, not here.
       'v="$"',
       'case "${S##*/}" in bash|zsh|sh|dash|ksh|mksh|ash|yash) "$S" -ilc "echo AICC-RESULT $N il-path ${v}PATH; ' + ilCliReads('claude') + '; ' + ilCliReads('codex') + '" </dev/null 2>/dev/null;; esac',
+      'r end ok',
+    ]),
+  },
+  /**
+   * 2.1.3-beta.42 (lane MACP41, stage 7): what the machine needs, read by a
+   * Check whose self-test passed (machines.ts readSetup; src/shared/machine-
+   * setup.ts says what each answer means): on a Mac, whether a desktop is
+   * signed in (the exit status of `launchctl print gui/<uid>`) and its sleep
+   * (the `sleep` line of `pmset -g`); on a Linux machine, logind's idle action.
+   * Read-only (SETUP_READS), as the probe's logind reads are, and its own exec
+   * so that a read that hangs ends this exec and not the probe. Only the
+   * Check's own user's reads, with the checks every script makes first.
+   */
+  setup: {
+    values: [],
+    text: join([
+      'N=$1; D=$2; I=$3',
+      ...CHECKS,
+      HEX,
+      ...SETUP_READS,
       'r end ok',
     ]),
   },

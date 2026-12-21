@@ -24,7 +24,7 @@ import { createHash } from 'crypto'
 import { RemoteMachines, MACHINE_TEXT, consentDetails, type BundledHelpers, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, hostHelperRow, type BundledHostHelper, type HostPair, type HostRowId } from '../../../src/main/remote-helper/manifest'
 import { HELPER_ONLY_STEP, routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
-import { LOGIND_READS, SCRIPT_NAMES, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
+import { LOGIND_READS, SCRIPT_NAMES, SETUP_READS, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 
@@ -119,7 +119,7 @@ describe('Add takes the helper of the machine\'s own architecture', () => {
     // Named as its card names it: the label, then user@host:port (2.1.3-beta.19 release smoke).
     // 2.1.3-beta.32: never its config's name; its probe here prints none of its own.
     expect(r).toEqual({ ok: true, did: m.list()[0].did, message: 'Added dev@arm.lan (dev@arm.lan:22). Its self-test passed.' })
-    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest'])
+    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'setup'])
     // Only the arm64 file is read and sent, exactly its bytes, with its size.
     expect(readFile.mock.calls.map((c) => c[0])).toEqual([ARM.file])
     const install = ssh.calls[1]
@@ -127,7 +127,7 @@ describe('Add takes the helper of the machine\'s own architecture', () => {
     expect(install.values[3]).toBe(String(ARM_BYTES.length))
     // It goes into the arm64 file's own folder, and the launcher checks it against the arm64 entry's hash.
     expect(ssh.calls[2].values[3]).toBe(ARM.folder)
-    for (const c of ssh.calls.slice(3)) expect(c.values.slice(3), c.script).toEqual([ARM.folder, ARM_SHA])
+    for (const c of ssh.calls.slice(3).filter((x) => x.script !== 'setup')) expect(c.values.slice(3), c.script).toEqual([ARM.folder, ARM_SHA])
     const [rec] = m.list()
     expect(rec).toMatchObject({ os: 'Linux', arch: 'aarch64', helper: { path: 'linux-arm64/aicc-helper', version: '0.1.0', sha256: ARM_SHA, folder: ARM.folder }, check: { ok: true } })
     // Its card reads this build's helper, and says the system it is.
@@ -217,14 +217,14 @@ describe('a row is both of the host\'s answers, and Add takes every row of the t
       const ssh = new FakeSsh(host(arch, { probe: probeAs(os, arch) }))
       const { m, readFile } = machines(ssh, all)
       expect((await addOn(m)).ok).toBe(true)
-      expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest'])
+      expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'setup'])
       // Only that row's file is read and sent, exactly its bytes, with its size.
       expect(readFile.mock.calls.map((c) => c[0])).toEqual([file.file])
       expect(ssh.calls[1].stdin.equals(bytes)).toBe(true)
       expect(ssh.calls[1].values[3]).toBe(String(bytes.length))
       // It goes into that file's own folder, and the launcher checks it against that file's hash, never another row's.
       expect(ssh.calls[2].values[3]).toBe(file.folder)
-      for (const c of ssh.calls.slice(3)) expect(c.values.slice(3), c.script).toEqual([file.folder, file.sha256])
+      for (const c of ssh.calls.slice(3).filter((x) => x.script !== 'setup')) expect(c.values.slice(3), c.script).toEqual([file.folder, file.sha256])
       // The record keeps the host's own two answers (never a normalised architecture) and names the row's file.
       expect(m.list()[0]).toMatchObject({ os, arch, helper: { path: file.path, sha256: file.sha256, folder: file.folder }, check: { ok: true } })
       // Its card and its tabs compare it with its own row's entry.
@@ -287,7 +287,8 @@ describe('a row is both of the host\'s answers, and Add takes every row of the t
     expect((await addOn(m)).ok).toBe(true)
     expect(readFile.mock.calls.map((c) => c[0])).toEqual([X64.file])
     expect(ssh.calls[1].stdin.equals(X64_BYTES)).toBe(true)
-    for (const c of ssh.calls.slice(3)) expect(c.values.slice(3), c.script).toEqual([X64.folder, X64_SHA])
+    // The setup exec takes the three values every script does, and no helper folder or hash: it does not start the helper.
+    for (const c of ssh.calls.slice(3).filter((x) => x.script !== 'setup')) expect(c.values.slice(3), c.script).toEqual([X64.folder, X64_SHA])
     expect(m.list()[0]).toMatchObject({ os: 'Linux', arch: 'x86_64', helper: { path: 'linux-x64/aicc-helper', sha256: X64_SHA, folder: X64.folder } })
   })
 
@@ -441,7 +442,7 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
     ssh.calls.length = 0
     readFile.mockClear()
     expect(await m.check(did)).toEqual({ ok: true, message: 'dev@arm.lan (dev@arm.lan:22) passed its check.' })
-    expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest', 'sweep'])
+    expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest', 'sweep', 'setup'])
     expect(readFile).not.toHaveBeenCalled()
     // After an update that changed the arm64 helper: Check installs this build's.
     const f = store.value as { machines: RemoteMachineRecord[] }
@@ -449,7 +450,7 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
     ssh.calls.length = 0
     // Its answer says this build's helper was put there (2.1.3-beta.19 text smoke #33).
     expect(await m.check(did)).toEqual({ ok: true, message: 'dev@arm.lan (dev@arm.lan:22): this build\'s session helper is installed there, and it passed its check.' })
-    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep'])
+    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep', 'setup'])
     expect(readFile.mock.calls.map((c) => c[0])).toEqual([ARM.file])
     expect(ssh.calls[1].stdin.equals(ARM_BYTES)).toBe(true)
     expect(m.list()[0].helper).toEqual({ path: 'linux-arm64/aicc-helper', version: '0.1.0', sha256: ARM_SHA, folder: ARM.folder })
@@ -474,7 +475,7 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
  * the helper's own (helper/src, section 1.1).
  */
 describe('the Pi\'s setup notes 3, 6, 7 and 8, as Add, Check and Remove run them', () => {
-  const USED: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'sweep']
+  const USED: ScriptName[] = ['probe', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'sweep', 'setup']
 
   it('they run exactly these fixed scripts, and the arm64 Add, Check and Remove run no other', async () => {
     const ssh = new FakeSsh(host('aarch64'))
@@ -517,6 +518,9 @@ describe('the Pi\'s setup notes 3, 6, 7 and 8, as Add, Check and Remove run them
   const withoutLogindReads = (name: ScriptName): string => {
     let text = scriptText(name)
     if (name === 'probe') for (const read of LOGIND_READS) text = text.split(`; ${read}`).join('')
+    // 2.1.3-beta.42 (lane MACP41, stage 7): and the setup script's own reads (SETUP_READS: launchctl print, pmset -g and one
+    // show-session, each only an ask), taken out of that script alone; its text is pinned in machine-setup-check.test.ts.
+    if (name === 'setup') for (const read of SETUP_READS) text = text.split(`; ${read}`).join('')
     return text
   }
 

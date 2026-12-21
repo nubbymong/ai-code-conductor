@@ -214,7 +214,7 @@ describe('a remote Check reads the tools as one more step (D34)', () => {
   it('after the self-test passed, its line is kept on the record and the card', async () => {
     const { ssh, m, r } = await added((n) => ({ stdout: `AICC-HASH ${n} ok ${SHA}\n${LINUX_LINE}\n` }))
     expect(r.ok).toBe(true)
-    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'tools'])
+    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'tools', 'setup'])
     expect(m.list()[0].tools?.tools.map((t) => t.tool)).toEqual(['docker', 'podman'])
     expect(m.views(() => SHA)[0].tools?.tools[0]).toMatchObject({ tool: 'docker', count: 3, runningCount: 1 })
   })

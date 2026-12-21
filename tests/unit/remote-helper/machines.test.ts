@@ -416,7 +416,7 @@ describe('remote machines: a key with a passphrase, asked once for what the user
         if (!q.ok) throw new Error(q.message)
         const added = await m.add(q.token)
         expect(added.ok, added.message).toBe(true)
-        expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest'])
+        expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'setup'])
         // The probe is the first connection; every later step is not, and each got the passphrase with no second dialog.
         expect(signedIn).toEqual(ssh.scripts())
         expect(asked).toEqual([{ kind: 'passphrase', machine: 'dev@rocky.lan:22', subject: KEY_FILE, firstConnection: true }])
@@ -648,7 +648,7 @@ describe('remote machines: Add', () => {
     if (!q.ok) throw new Error(q.message)
     const r = await m.add(q.token)
     expect(r.ok).toBe(true)
-    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest'])
+    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'setup'])
     // The first connection takes a host key it does not know yet; later ones do not.
     expect(ssh.calls[0].args).toContain('StrictHostKeyChecking=accept-new')
     expect(ssh.calls[3].args).toContain('StrictHostKeyChecking=yes')
@@ -822,7 +822,7 @@ describe('remote machines: Check', () => {
     const r = await m.check(m.list()[0].did)
     expect(r.ok).toBe(true)
     // 2.1.3-beta.18 (plan section 3.2): last, the session folders whose holder is gone.
-    expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest', 'sweep'])
+    expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest', 'sweep', 'setup'])
     expect(ssh.calls[3].values.slice(1)).toEqual([m.list()[0].did, m.installId(), HELPER.folder, SHA])
   })
 
@@ -950,7 +950,7 @@ describe('remote machines: Check', () => {
     expect(r.ok).toBe(true)
     // Then the sweep (2.1.3-beta.18 section 3.2), through the helper just put in place,
     // and (2.1.3-beta.32, plan D34) the tools mode of that 0.2.0 helper.
-    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep', 'tools'])
+    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep', 'tools', 'setup'])
     expect(ssh.calls[2].values.slice(3)).toEqual([NEW.folder, ssh.calls[1].values[0]])
     expect(ssh.calls[3].values.slice(3)).toEqual([NEW.folder, NEW_SHA])
     expect(ssh.calls[5].values.slice(3)).toEqual([NEW.folder, NEW_SHA])
@@ -1003,7 +1003,7 @@ describe('remote machines: Check', () => {
     expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22): this build\'s session helper is installed there, and it passed its check. Removed 1 earlier copy of the session helper there (2.0 MB). Kept 1 earlier copy that a session kept there may still use; a Check after that session ends removes it.' })
     // No exec of its own: the clean-up is the Check's own sweep, over the Check's connection
     // (then, 2.1.3-beta.32 plan D34, the 0.2.0 helper's tools mode).
-    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep', 'tools'])
+    expect(ssh.scripts()).toEqual(['probe', 'install', 'commit', 'version', 'selftest', 'sweep', 'tools', 'setup'])
     expect(tree.names('helper')).toEqual(['.new-0123abcd', HELPER.folder, NEW.folder, 'notes_1'])
     expect(tree.names(`sessions/${SID}`)).toEqual(['mcp.json', 'settings.json'])
     expect(logs.filter((l) => l.includes('helper folder'))).toEqual([
@@ -1015,7 +1015,7 @@ describe('remote machines: Check', () => {
     ssh.calls.length = 0
     logs = []
     expect(await m.check(did)).toEqual({ ok: true, message: `Rocky (dev@rocky.lan:22) passed its check. Removed 1 earlier copy of the session helper there (1.2 MB). Removed the files of an ended session there (${sizeText(Buffer.byteLength(files.settings) + Buffer.byteLength(files.mcp))}).` })
-    expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest', 'sweep', 'tools'])
+    expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest', 'sweep', 'tools', 'setup'])
     expect(ssh.calls[3].values.slice(3)).toEqual([NEW.folder, NEW_SHA])
     expect(tree.names('helper')).toEqual(['.new-0123abcd', NEW.folder, 'notes_1'])
     expect(tree.names('')).toEqual(['helper', 'owner', 'sessions', 'store'])
@@ -1314,7 +1314,7 @@ describe('remote machines: a Check names the ended sessions\' folders it removes
     // 3100 + 50000 bytes.
     expect(await m.check(did)).toEqual({ ok: true, message: 'Rocky (dev@rocky.lan:22) passed its check. Removed the files of 2 ended sessions there (52 KB).' })
     // No exec of its own: the Check's own sweep, over the Check's connection.
-    expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest', 'sweep'])
+    expect(ssh.scripts()).toEqual(['probe', 'version', 'selftest', 'sweep', 'setup'])
     expect(tree.names('sessions')).toEqual(['notes', HELD])
     expect(logs.filter((l) => l.includes('session folder'))).toEqual([
       `[remote-helper] rocky.lan: removed the session folder sessions/${GONE} (3100 bytes); its session has ended`,
