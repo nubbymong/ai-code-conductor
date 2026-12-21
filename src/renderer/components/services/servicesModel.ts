@@ -137,7 +137,11 @@ export function serviceState(s: ServiceHealth): ItemState {
     case 'stopped':
       if (s.onDemand === true) return { tone: 'off', word: 'asleep' }
       return { tone: 'off', word: isSwitchable(s) ? 'off' : 'stopped' }
-    default: return { tone: 'busy', word: String(s.state) }
+    default: {
+      // Every state has its case: a new one fails typecheck here. A row read from an older or newer main says its own word.
+      const unknown: never = s.state
+      return { tone: 'busy', word: String(unknown) }
+    }
   }
 }
 

@@ -109,15 +109,24 @@ export function worstService(services: ServiceHealth[], slow = false): Reading {
       return slow ? slowReading : { tone: 'amber', word: 'Starting', tip }
     case 'restarting':
       return slow ? slowReading : { tone: 'amber', word: 'Restarting', tip }
+    case 'degraded':
+      return degradedReading(s, tip)
     default: {
-      // degraded (and any state this part does not know). A hooks gateway
-      // that fell back into the app says so, and its hover in the same word.
-      const fallback = s.host === 'in-process-fallback'
-      return {
-        tone: 'amber',
-        word: fallback ? 'Fallback' : 'Degraded',
-        tip: fallback ? SERVICES_TIP.state('fallback') : tip,
-      }
+      // Every state has its case: a new one fails typecheck here. A row read from an older or newer main (a state this
+      // part does not know) reads as degraded, as it always has.
+      const unknown: never = s.state
+      void unknown
+      return degradedReading(s, tip)
     }
+  }
+}
+
+/** Degraded, or Fallback for a hooks gateway that fell back into the app (its hover in the same word). */
+function degradedReading(s: ServiceHealth, tip: string): Reading {
+  const fallback = s.host === 'in-process-fallback'
+  return {
+    tone: 'amber',
+    word: fallback ? 'Fallback' : 'Degraded',
+    tip: fallback ? SERVICES_TIP.state('fallback') : tip,
   }
 }
