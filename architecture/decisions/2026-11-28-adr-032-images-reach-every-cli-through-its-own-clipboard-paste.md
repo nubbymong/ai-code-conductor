@@ -519,3 +519,37 @@ in the app.
   function in `helper/src/picture.rs`, so looking again is cheap.
 - **The stand-in section** (the holder writes the scripts, not the app) is
   unchanged until its own stage.
+
+## Amendment, 2.1.3-beta.42: the Windows host row moves behind `picture` (stage 4, Windows)
+
+Lane MACP41 (issue #813), stage 4: Windows only; Linux keeps what it does until its stages. The app's Windows branch is
+deleted: a tab is served by what its holder offers.
+
+- **A Windows holder offers `picture`** (helper 0.5.0) at index 10 of the one list, where it offered `clipboard` from
+  2.1.3-beta.30 to beta.41, and offers `clipboard` no more. `file.stored` there means the picture is on the clipboard of
+  the holder's own window station (R1 and PR4 unchanged: each SSH connection has its own window station, so it is never
+  the console user's clipboard), as `CF_DIB` and, for a PNG, the registered `PNG` format. The row's "Formats written"
+  and "Writes the clipboard" columns are unchanged; the writer is the same hidden mode (`__clipboard <name>`,
+  `helper/src/hostclip.rs`), which still opens the file once, share-read, and decodes it with Windows' own GDI+.
+- **Decision 5** is unchanged on Windows: the picture stays on the clipboard until something else is copied there.
+- **The stored file is removed once its writer has ended.** What the holder keeps on the disk of a Windows host is
+  one thing and for a short time: the picture under its name in the session's `paste/` folder while the writer reads
+  it. Whatever the writer answered (put, failed, ended for taking over 8 s, ended because the holder is ending), the
+  holder waits for it to be gone (500 ms after ending it), removes the file (trying again for 500 ms while the system
+  still holds a file the writer has just closed), and only then answers; all of it within the 10 s of the last chunk.
+  This is what the claim of the existing tests becomes on Windows: "stored, and the folder is empty", as on a Mac. A
+  holder killed while the writer reads leaves the file until the session's folder is cleared (the next picture to
+  that session, or its end). The 100 MiB total and the name already there stay claims on Windows too (the upload is
+  stored under its name, so the folder is measured); the read-back by name and the modes stay Linux's claims, word for
+  word, and nothing on Linux is loosened.
+- **The answers are closed.** Bytes that do not begin as their type are `wrong-type`, as on a Mac and checked before
+  any writer starts (they were stored and put on no clipboard before). Any other failure is `io` with a fixed text
+  that names the clipboard and holds nothing of the picture or the machine, where it was text built from the
+  system's own words. The app reads the plain "could not be sent" line from `io`, whatever its text says.
+- **Older holders.** A Windows holder of helper 0.4.0 or before, kept by a session across the update, offers
+  `clipboard` and is served as it was (no `pictures` field in its launch, no `file.done`); the app takes its tab's
+  pictures from a holder that offers `picture`, `clipboard` or `wayland`. A holder that offers none, or a session
+  from before beta.30, says "start this tab again" where a Windows tab was told to press Check on the Machines page.
+- **For ADR-009.** The change adds to what a holder does on a Windows host: it writes a file in the session's own
+  folder and removes it itself, and it starts and ends its own hidden mode while a link and a connection may be going
+  away. The adversarial pass is owed and is not the author's (CONTEXT.d fragment of this stage lists what to attack).

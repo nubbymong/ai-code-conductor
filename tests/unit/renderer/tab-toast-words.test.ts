@@ -81,7 +81,6 @@ const HELPER_WORDS: Record<string, { text: string; hint?: string }> = {
   HELPER_MAY_BE_SENT_NOTE: { text: 'May already be sent', hint: 'Look for [Image #N], else Alt+V' },
   HELPER_NO_KEY_NOTE: { text: 'Image ready', hint: 'press paste key' },
   HELPER_BUSY_NOTE: { text: 'Not pasted: session busy', hint: 'press Alt+V' },
-  HELPER_NO_CLIPBOARD_NOTE: { text: 'Image not pasted', hint: 'try again' },
 }
 
 describe('every sentence the paste hint store is handed is a state and at most three words (review MAJOR, fix round 1)', () => {
@@ -127,13 +126,16 @@ describe('every sentence the paste hint store is handed is a state and at most t
   it('a remote tab\'s "not available in this tab", for each why its session gives (src/main/remote-helper/session.ts)', () => {
     const src = read('src', 'main', 'remote-helper', 'session.ts')
     expect(src).toContain('`Image paste is not available in this tab: ${why}.`')
-    const old = unquote(/HOST_CLIPBOARD_OLD_HELPER = '((?:[^'\\]|\\.)*)'/.exec(src)![1])
+    // Lane MACP41 (stage 4): the Windows branch's own old-helper reason is gone; a holder with no way to paste a picture
+    // says the one reason of every system, and the Linux socket sentences keep their own.
+    expect(src.includes('HOST_CLIPBOARD_OLD_HELPER'), 'HOST_CLIPBOARD_OLD_HELPER').toBe(false)
+    const old = unquote(/PICTURE_OLD_HOLDER = '((?:[^'\\]|\\.)*)'/.exec(src)![1])
     const whys = [old, ...Array.from(src.matchAll(/'((?:[^'\\\n]|\\.)*socket(?:[^'\\\n]|\\.)*)'/g), (m) => unquote(m[1]))]
     expect(whys.length).toBeGreaterThanOrEqual(8)
     for (const why of whys) {
       const note = `Image paste is not available in this tab: ${why}.`
       const w = wordsOfNote(note)
-      const hint = why === old ? 'update helper' : /start this tab again/.test(why) ? 'restart tab' : undefined
+      const hint = /Press Check on the Machines page/.test(why) ? 'update helper' : /start this tab again/.test(why) ? 'restart tab' : undefined
       expect(plain(w), why).toEqual({ text: 'Image paste not available here', hint })
       expect(w.title).toBe(note)
     }

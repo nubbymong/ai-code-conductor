@@ -4487,7 +4487,7 @@
         "status",
         "paste",
         "app",
-        "clipboard",
+        "picture",
         "sudo",
         "inbox",
         "health",
@@ -4512,7 +4512,8 @@
       ]
     },
     "offered_picture": [
-      "macos"
+      "macos",
+      "windows"
     ],
     "limits": {
       "turn_ms": 30000,

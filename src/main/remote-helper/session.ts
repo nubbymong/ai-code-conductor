@@ -242,31 +242,11 @@ export const CLIP_STAND_IN_WRAPPER = 'PATH="$1${PATH:+:$PATH}"; export PATH; shi
  *  script (a single quote and a backslash; scripts.ts CLIP_STAND_IN). */
 const STAND_IN_UNSAFE_RE = /[:'\\\u0000-\u001f\u007f]/
 
-/**
- * 2.1.3-beta.30 (lane L8 part 2, step L8.3; ADR-032 R1 and probe PR4): a
- * launch on machine `m` whose CLI reads its pictures from that machine's own
- * clipboard, through its holder: a Windows machine (its record's flavour),
- * where Claude Code and Codex each read a pasted picture from the clipboard
- * of the window station they run in, the holder's, and the launch reads
- * pictures (it asks for the stand-in, Claude Code's, or the data-control
- * socket, Codex's, which a Windows machine has neither of). The holder puts
- * each picture `file.put` stores there (helper/src/hostclip.rs), and offers
- * CLIPBOARD_CAP when it does, so the tab's paste is served only then
- * (RemoteDriver hostClipboardReady). Never a typed path.
- */
-export function hostClipboardPaste(m: Pick<RemoteMachineRecord, 'flavour'>, cli: Pick<RemoteLaunch, 'clipStandIn' | 'wayland'>): boolean {
-  return hostFlavour(m) === 'windows' && (cli.clipStandIn === true || cli.wayland === true)
-}
-
-/** Why a Windows tab's image paste is not available when its holder does not
- *  offer CLIPBOARD_CAP (one from before 2.1.3-beta.30), in the paste hint's
- *  words, after "Image paste is not available in this tab: ". */
-export const HOST_CLIPBOARD_OLD_HELPER = 'the session helper on that machine is from an earlier version of the app, which does not put a picture on that machine\'s clipboard. Press Check on the Machines page to update it, then Restart this tab'
-
 /** Lane MACP41 (stage 2, issue 813; the design's section 5): why a tab whose launch asks for pictures has none, when its
  *  holder offers none of `picture`, `clipboard` and `wayland`: a holder kept from before the update (a new launch always
  *  gets the current helper). In the paste hint's words, after "Image paste is not available in this tab: "; the toast
- *  reads "start this tab again" as "restart tab". It names no system and no mechanism: a new system needs no new words. */
+ *  reads "start this tab again" as "restart tab". It names no system and no mechanism: a new system needs no new words.
+ *  Stage 4: a Windows holder from before beta.30 is told the same; the words of its own branch are gone. */
 export const PICTURE_OLD_HOLDER = 'the session helper holding this tab is from an earlier version of the app: start this tab again to paste pictures into it'
 
 /**
@@ -2315,20 +2295,12 @@ export class RemoteDriver implements HelperPtyDriver {
    *  (after "Image paste is not available in this tab: "), when its launch
    *  asked for one; undefined otherwise. */
   waylandWhy: string | undefined
-  /** 2.1.3-beta.30 (lane L8 part 2, step L8.3): true exactly when the CLI
-   *  this start runs reads its pictures from its Windows machine's own
-   *  clipboard (hostClipboardPaste) and the holder its tab's own connection
-   *  reached offers CLIPBOARD_CAP, so it puts each picture `file.put` stores
-   *  on that clipboard; read at each such connection, launch or attach. The
-   *  app's paste route reads this as it reads clipStandInReady. */
-  hostClipboardReady = false
-  /** Why that clipboard does not serve this tab, in the paste hint's words,
-   *  when its launch reads pictures there; undefined otherwise. */
-  hostClipboardWhy: string | undefined
   /** Lane MACP41 (stage 2, issue 813): true exactly when this tab's launch names how its CLI reads a picture
    *  (`pictures`) and the holder its tab's own connection reached offers `picture`: `file.stored` then means the
-   *  picture is where the CLI reads it, whatever the system. Read at each such connection, launch or attach. The
-   *  app's paste route reads this as it reads clipStandInReady. */
+   *  picture is where the CLI reads it, whatever the system. Read at each such connection, launch or attach. Stage 4:
+   *  a holder kept from 2.1.3-beta.30 to beta.41 offers `clipboard` instead (it puts each stored picture on its
+   *  machine's clipboard), and the tab is served through it as it was. The app's paste route reads this as it reads
+   *  clipStandInReady. */
   pictureReady = false
   /** Why that holder serves this tab with none of `picture`, `clipboard` and `wayland` (a holder kept from before
    *  the update), in the paste hint's words; undefined otherwise. By capability alone, never by system. */
@@ -2812,34 +2784,13 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /**
-   * 2.1.3-beta.30 (lane L8 part 2, step L8.3): whether the holder the tab's
-   * own connection `conn` reached puts the pictures this tab sends on its
-   * Windows machine's clipboard (it offers CLIPBOARD_CAP), when the tab's
-   * CLI reads them there (hostClipboardPaste). One from before it stores
-   * the picture and puts it on no clipboard, so the CLI's own key would
-   * paste whatever that clipboard held: then image paste in the tab is not
-   * available, saying why, and the log says so once.
-   */
-  private hostClipboardFrom(conn: HolderConnection): void {
-    const plan = this.current.plan
-    if (!plan || !hostClipboardPaste(this.o.machine, plan.first)) return
-    if (conn.hello.caps.includes(CLIPBOARD_CAP)) {
-      this.hostClipboardReady = true
-      this.hostClipboardWhy = undefined
-      return
-    }
-    const said = this.hostClipboardWhy !== undefined
-    this.hostClipboardReady = false
-    this.hostClipboardWhy = HOST_CLIPBOARD_OLD_HELPER
-    if (!said) this.o.log(`[remote-helper] ${this.o.appPtyId}: its holder on ${this.o.machine.host} does not offer clipboard; image paste in this tab is not available`)
-  }
-
-  /**
    * Lane MACP41 (stage 2, issue 813): whether the holder the tab's own connection `conn` reached takes pictures
    * through the one request, when the tab's launch names how its CLI reads them (`pictures`). `picture` says so
    * (HelperPty then sends `pictures` in the launch); a holder from before it that offers neither `clipboard` nor
    * `wayland` has no way for this tab, and the tab says to start it again. Decided by what the holder offers, never
-   * by the system it runs on.
+   * by the system it runs on. Stage 4: `clipboard` is the offer of a Windows holder from 2.1.3-beta.30 to beta.41,
+   * which puts each stored picture on its machine's clipboard: it serves the tab as it did (no `pictures` is sent to
+   * it, and no `file.done`); helper 0.5.0 and later offer `picture` there instead.
    */
   private pictureFrom(conn: HolderConnection): void {
     const plan = this.current.plan
@@ -2848,8 +2799,9 @@ export class RemoteDriver implements HelperPtyDriver {
       this.pictureWhy = undefined
       return
     }
-    this.pictureReady = conn.picture
-    const older = conn.hello.caps.includes(CLIPBOARD_CAP) || conn.hello.caps.includes(WAYLAND_CAP)
+    const clipboard = conn.hello.caps.includes(CLIPBOARD_CAP)
+    this.pictureReady = conn.picture || clipboard
+    const older = clipboard || conn.hello.caps.includes(WAYLAND_CAP)
     const said = this.pictureWhy !== undefined
     this.pictureWhy = this.pictureReady || older ? undefined : PICTURE_OLD_HOLDER
     if (this.pictureWhy !== undefined && !said) this.o.log(`[remote-helper] ${this.o.appPtyId}: its holder on ${this.o.machine.host} offers no way to paste a picture; image paste in this tab is not available`)
@@ -3688,7 +3640,6 @@ export class RemoteDriver implements HelperPtyDriver {
       })
       if (endAgain) this.wrapRequests(conn, record)
       if (tabs) this.watchSudo(conn)
-      if (tabs) this.hostClipboardFrom(conn)
       if (tabs) this.pictureFrom(conn)
       if (asks) this.signals?.connected(conn)
       // 2.1.3-beta.31 fix round 1 (review BLOCKER 1): the tab's canvas
@@ -4136,7 +4087,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  the app's paste route takes it (clipStandInReady): written by this
    *  start's launch, or, for an attach to a kept session (2.1.3-beta.25),
    *  still there from that session's own launch. */
-  get pasteStandIn(): boolean { return this.driver.clipStandInReady || this.driver.waylandReady || this.driver.hostClipboardReady || this.driver.pictureReady }
+  get pasteStandIn(): boolean { return this.driver.clipStandInReady || this.driver.waylandReady || this.driver.pictureReady }
   /** 2.1.3-beta.25 plan phase 5: the tab's CLI reads its pictures from the
    *  session's data-control socket (Codex), which serves a PNG only. */
   get pasteByDataControl(): boolean { return this.driver.waylandReady }
@@ -4144,12 +4095,11 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  tab, when its launch asked for the data-control socket and got none
    *  (the paste hint's line); undefined otherwise. */
   get pasteNotAvailable(): string | undefined {
-    // 2.1.3-beta.30 (lane L8 part 2): or its Windows machine's clipboard.
-    // Lane MACP41: or a holder that offers `picture`; a tab none of them serve says why by what its holder
-    // offers (an old one: start the tab again), never by the system it runs on.
-    const why = this.driver.waylandReady || this.driver.hostClipboardReady || this.driver.pictureReady
+    // Lane MACP41: or a holder that offers `picture` (or, kept from before, `clipboard`); a tab none of them serve says
+    // why by what its holder offers (an old one: start the tab again), never by the system it runs on.
+    const why = this.driver.waylandReady || this.driver.pictureReady
       ? undefined
-      : this.driver.waylandWhy ?? this.driver.hostClipboardWhy ?? (!this.pasteStandIn ? this.driver.pictureWhy : undefined)
+      : this.driver.waylandWhy ?? (!this.pasteStandIn ? this.driver.pictureWhy : undefined)
     return why === undefined ? undefined : `Image paste is not available in this tab: ${why}.`
   }
   /** 2.1.3-beta.21 (ADR-032 row 14): the key for the CLI's image paste this

@@ -377,6 +377,32 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   An assistant that does not read its terminal for 15 to 30 s (the key may go
   up to 15 s after `file.stored`, and the turn ends 30 s after it), and then
   takes the key, may read another picture.
+- **The Windows writer and the file it reads** (ADR-032 amendment, helper
+  0.5.0, lane MACP41 stage 4; a Windows host only, capability `picture`). The
+  holder stores the picture under its name in the session's own `paste/`
+  folder (the session's folder, `sessions/` and `paste/` are refused when they
+  are a link, a junction or any other reparse point; their owner and access
+  rules come from the profile folder they are made in and are not read (there
+  is no mode check on Windows, as there is on Linux); a name that is a plain one, at
+  most one picture kept, 20 MiB per picture), then, only when its hash and its first bytes are right, starts its
+  own program once more as `__clipboard <name>` (the one hidden mode of that
+  name on Windows; a Mac has its own, above), in that folder, with none of its
+  handles and no console. The mode takes a name and nothing else (a build with
+  debug assertions takes a delay in milliseconds too; a release build refuses
+  it), opens the file once, not a link, and keeps it open share-read, so no
+  program can write to, delete or replace the file that GDI+ reads, and writes
+  the clipboard of its own window station (each SSH connection's own, never the
+  console user's). It reads nothing from the clipboard. The holder waits 8 s,
+  or until it is itself ending, ends a mode still running and waits for it to
+  be gone, then removes the file whatever the mode answered, so `paste/` is empty
+  after every picture and every end, and the answer is closed: `file.stored`,
+  `wrong-type`, or `io` with a fixed text that names the clipboard. What this
+  does not stop: a holder killed while the mode reads leaves the file in the
+  user's own session folder (inside their profile folder, with the access rules
+  it gives, never read by the app) until the session's folder is cleared; any program of the same account on that host can read the
+  clipboard of a window station it can open, as it could before; a clipboard
+  manager there may keep the picture; and a person or program copying something
+  in between replaces it.
 
 ### 3.4 Other users, shared homes and containers
 

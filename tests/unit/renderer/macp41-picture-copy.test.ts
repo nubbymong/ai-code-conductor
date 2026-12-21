@@ -109,11 +109,14 @@ describe('the known issues, the guide, the tip, the README and the log say the s
   it('the user guide and the README say what is kept on disk, true for all three systems', () => {
     const g = read('docs/USER_GUIDE.md')
     expect(g).toContain('Snap and image paste keep no copy of the picture on disk.')
-    expect(g).toContain('a Linux or Windows machine you added keeps the last picture in that session\'s private folder until the next one or the session\'s end')
+    // Stage 4 (Windows): a Windows machine's helper removes the stored file once it is on the clipboard.
+    expect(g).toContain('a Linux machine you added keeps the last picture in that session\'s private folder until the next one or the session\'s end')
+    expect(g).toContain('a Windows machine keeps it there only while its session helper puts it on that machine\'s clipboard, and removes it then')
     expect(g).toContain('a Mac keeps none on disk')
     const r = read('README.md')
     expect(r).toContain('capped at 1920px, with no copy kept on disk.')
-    expect(r).toContain('a Linux or Windows machine you added keeps the last picture in that session\'s private folder until the next one or the session\'s end')
+    expect(r).toContain('a Linux machine you added keeps the last picture in that session\'s private folder until the next one or the session\'s end')
+    expect(r).toContain('a Windows machine keeps it there only while its session helper puts it on that machine\'s clipboard')
     expect(r).toContain('a Mac keeps none on disk')
   })
 

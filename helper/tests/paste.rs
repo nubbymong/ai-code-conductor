@@ -9,11 +9,15 @@
 //! session's end each leave nothing behind.
 //!
 //! From helper 0.5.0 (lane MACP41) every picture sent here is a real PNG or
-//! JPEG (its type's own first bytes). On Windows and Linux the claims are as
-//! they were: stored, read back by name, the modes, the 100 MiB. On a Mac the
-//! picture is put on the pasteboard and never has a name: the claim is
-//! "stored, and the folder is empty", and the module `mac` below holds the
-//! rest of what a Mac does (the turn, the writer, `signed-out`).
+//! JPEG (its type's own first bytes). On Linux the claims are as they were:
+//! stored, read back by name, the modes, the 100 MiB. On a Mac the picture is
+//! put on the pasteboard and never has a name; on Windows (stage 4) it is
+//! stored under its name for the writer to read and removed once the writer
+//! has ended: on both the claim is "stored, and the folder is empty". The
+//! 100 MiB and the name already there stay claims on Windows too (the upload
+//! is stored under its name, so the folder is measured). The module `mac`
+//! below holds the rest of what a Mac does (the turn, the writer,
+//! `signed-out`), the module `host_clipboard` what Windows does.
 
 use aicc_helper::client::Client;
 use aicc_helper::frame::{self, Body, Direction, Frame};
@@ -35,6 +39,20 @@ const WAIT: Duration = Duration::from_secs(20);
 /// The least a connection acks to send a picture (a helper tab on a remote
 /// machine acks the rest it takes beside it).
 const TAB_CAPS: [&str; 3] = ["core", "local", "paste"];
+/// True where a stored picture keeps its name in the session's folder: Linux.
+/// A Mac never gives one a name, and Windows removes it once its writer has
+/// ended (helper 0.5.0, lane MACP41, stage 4): there the claim is "stored, and
+/// the folder is empty".
+const KEEPS_NAMES: bool = cfg!(not(any(target_os = "macos", windows)));
+
+/// What the session's picture folder holds after the picture `name` was stored.
+fn kept(name: &str) -> Vec<String> {
+    if KEEPS_NAMES {
+        vec![name.to_string()]
+    } else {
+        Vec::new()
+    }
+}
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
@@ -483,13 +501,12 @@ fn a_picture_round_trips_into_the_sessions_own_folder_and_replaces_the_one_befor
     let stored = app.answer_to(id, WAIT);
     // The hash only: no path, and nothing typed.
     assert_eq!(stored.to_json(), format!("{{\"t\":\"file.stored\",\"re\":{id},\"sha256\":\"{}\"}}", sha_of(&bytes)));
-    // A Mac keeps no name for it: stored, and the folder is empty.
-    #[cfg(target_os = "macos")]
-    assert_eq!(names(&dir), Vec::<String>::new());
-    #[cfg(not(target_os = "macos"))]
-    assert_eq!(names(&dir), vec!["paste-1.png"]);
-    #[cfg(not(target_os = "macos"))]
-    assert_eq!(fs::read(dir.join("paste-1.png")).expect("the picture"), bytes);
+    // A Mac keeps no name for it and Windows removes it once its writer has
+    // ended: stored, and the folder is empty. Linux keeps it, whole.
+    assert_eq!(names(&dir), kept("paste-1.png"));
+    if KEEPS_NAMES {
+        assert_eq!(fs::read(dir.join("paste-1.png")).expect("the picture"), bytes);
+    }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -508,10 +525,7 @@ fn a_picture_round_trips_into_the_sessions_own_folder_and_replaces_the_one_befor
     assert!(app.shows("echo: during", WAIT), "typed input waited behind the picture");
     app.chunks(&jpg[65536..]);
     assert_eq!(t_of(&app.answer_to(id, WAIT)), "file.stored");
-    #[cfg(target_os = "macos")]
-    assert_eq!(names(&dir), Vec::<String>::new());
-    #[cfg(not(target_os = "macos"))]
-    assert_eq!(names(&dir), vec!["paste-2.jpg"]);
+    assert_eq!(names(&dir), kept("paste-2.jpg"));
     assert!(app.pings());
 }
 
@@ -533,18 +547,30 @@ fn every_refusal_comes_before_a_byte_and_the_connection_goes_on() {
         let refusal = app.put(name, size, &sha).unwrap_err();
         assert_eq!(code_of(&refusal), code, "{name} {size}: {}", refusal.to_json());
     }
-    // A name there already: bad-field. (A Mac keeps no name, so none is there.)
+    // A name there already: bad-field. (A Mac keeps no name, so none is there;
+    // Windows removed it once its writer had ended, so one is put there by hand.)
     let id = app.put("paste-2.png", small.len() as u64, &sha).expect("taken");
     app.chunks(&small);
     assert_eq!(t_of(&app.answer_to(id, WAIT)), "file.stored");
+    #[cfg(windows)]
+    {
+        fs::write(dir.join("paste-2.png"), b"a picture of that name").expect("a name put there by hand");
+    }
     #[cfg(not(target_os = "macos"))]
     assert_eq!(code_of(&app.put("paste-2.png", 10, &sha).unwrap_err()), "bad-field");
+    #[cfg(windows)]
+    {
+        fs::remove_file(dir.join("paste-2.png")).expect("take the name away again");
+    }
     // The folder's 100 MiB with what it holds (a sparse file stands in): one
     // byte more is too large. (A Mac holds nothing, so has no sum to cap.)
     #[cfg(not(target_os = "macos"))]
     {
         let big = fs::File::create(dir.join("paste-9.png")).expect("a big file");
-        big.set_len(paste::MAX_HELD - 20).expect("its size");
+        // On Windows nothing else is kept in the folder (its writer's end removed the picture), so the
+        // sparse file alone leaves less room than the 11 bytes asked for.
+        let room: u64 = if cfg!(windows) { 5 } else { 20 };
+        big.set_len(paste::MAX_HELD - room).expect("its size");
         drop(big);
         assert_eq!(code_of(&app.put("paste-3.png", 11, &sha).unwrap_err()), "too-large");
         fs::remove_file(dir.join("paste-9.png")).expect("remove the big file");
@@ -559,11 +585,8 @@ fn every_refusal_comes_before_a_byte_and_the_connection_goes_on() {
     assert_eq!(code_of(&other.put("paste-6.png", 10, &sha).unwrap_err()), "not-connected");
     assert!(other.pings());
     // Every refusal came before a byte was taken: nothing but the stored
-    // picture, and the connection is still served.
-    #[cfg(target_os = "macos")]
-    assert_eq!(names(&dir), Vec::<String>::new());
-    #[cfg(not(target_os = "macos"))]
-    assert_eq!(names(&dir), vec!["paste-4.png"]);
+    // picture (on Linux), and the connection is still served.
+    assert_eq!(names(&dir), kept("paste-4.png"));
     assert!(app.pings());
     // A connection that did not ack paste: unknown-type, and it is closed.
     let mut plain = App::connect(&held.0, &["core", "local"]);
@@ -694,25 +717,29 @@ fn a_connection_that_lets_go_mid_picture_leaves_nothing_and_the_folder_goes_at_t
     let id = second.put_once_free("paste-3.png", 1000, &sha_of(&bytes)).expect("taken");
     second.chunks(&bytes);
     assert_eq!(t_of(&second.answer_to(id, WAIT)), "file.stored");
-    #[cfg(target_os = "macos")]
-    assert_eq!(names(&dir), Vec::<String>::new());
-    #[cfg(not(target_os = "macos"))]
-    assert_eq!(names(&dir), vec!["paste-3.png"]);
+    assert_eq!(names(&dir), kept("paste-3.png"));
     let id = second.id();
     assert_eq!(t_of(&second.call(msg("term.end", id, vec![]))), "term.ended");
     assert!(until(WAIT, || !pids::alive(held.0.pid)), "the holder did not end");
     assert!(!dir.exists(), "the session's picture folder is still there: {:?}", names(&dir));
 }
 
-/// On a Windows host a stored picture is also put on the host's clipboard
+/// On a Windows host a stored picture is put on the host's clipboard
 /// (2.1.3-beta.30, plan step L4.6; ADR-032 R1 and PR4), for the CLI's own
 /// clipboard paste there: CF_DIB, which Claude Code reads, and for a PNG the
 /// registered `PNG` format holding the picture's own bytes. The holder's
 /// window station is this test's (the holder is its descendant), so the
 /// test reads the clipboard the holder wrote.
+///
+/// From helper 0.5.0 (lane MACP41, stage 4) the holder offers `picture` there
+/// and no longer `clipboard`, and the stored file is removed once the writer
+/// has ended, whatever the writer answered: the session's picture folder is
+/// empty after a picture shown, refused, failed, cut off or left by a holder
+/// that was killed.
 #[cfg(windows)]
 mod host_clipboard {
     use super::*;
+    use aicc_helper::hostclip;
     use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW};
     use windows_sys::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 
@@ -863,6 +890,18 @@ mod host_clipboard {
     }
 
     #[test]
+    fn the_holder_offers_picture_in_the_systems_place_and_no_longer_clipboard() {
+        let _serial = one_at_a_time();
+        let folder = Folder::new("clip-caps");
+        let held = Held(hold(&folder, "paste-clip-caps-01"));
+        let app = App::connect(&held.0, &TAB_CAPS);
+        let caps = app.client.hello.caps.clone();
+        assert!(caps.iter().any(|c| c == "picture"), "the hello offers no picture: {caps:?}");
+        assert!(!caps.iter().any(|c| c == "clipboard"), "the hello still offers clipboard: {caps:?}");
+        assert_eq!(caps[10], "picture", "the system's own place of the one list: {caps:?}");
+    }
+
+    #[test]
     fn a_png_is_put_on_the_hosts_clipboard_as_a_bitmap_and_as_itself() {
         let _serial = one_at_a_time();
         empty_the_clipboard();
@@ -870,8 +909,10 @@ mod host_clipboard {
         // Red, green, blue on the top row; white, black, grey under them.
         let rgba = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255, 128, 128, 128, 255];
         let bytes = png(3, 2, &rgba);
-        let (answer, _) = store(&folder, "paste-clip-png-01", "paste-1.png", &bytes);
+        let (answer, left) = store(&folder, "paste-clip-png-01", "paste-1.png", &bytes);
         assert_eq!(t_of(&answer), "file.stored", "{}", answer.to_json());
+        // Shown, and the folder is empty: the file went once the writer had ended.
+        assert_eq!(left, Vec::<String>::new(), "a picture is left in the session's folder after it was put on the clipboard");
         let opened = Opened::new();
         let dib = opened.bytes(CF_DIB).expect("no CF_DIB on the clipboard");
         let png_bytes = opened.bytes(png_format()).expect("no PNG on the clipboard");
@@ -888,8 +929,9 @@ mod host_clipboard {
         let _serial = one_at_a_time();
         empty_the_clipboard();
         let folder = Folder::new("clip-jpg");
-        let (answer, _) = store(&folder, "paste-clip-jpg-01", "paste-1.jpg", &red_jpeg());
+        let (answer, left) = store(&folder, "paste-clip-jpg-01", "paste-1.jpg", &red_jpeg());
         assert_eq!(t_of(&answer), "file.stored", "{}", answer.to_json());
+        assert_eq!(left, Vec::<String>::new(), "a picture is left in the session's folder after it was put on the clipboard");
         let opened = Opened::new();
         let dib = opened.bytes(CF_DIB).expect("no CF_DIB on the clipboard");
         let png_bytes = opened.bytes(png_format());
@@ -906,26 +948,177 @@ mod host_clipboard {
     }
 
     #[test]
-    fn a_picture_windows_cannot_read_is_refused_and_bytes_of_no_picture_are_kept_alone() {
+    fn a_picture_windows_cannot_read_is_refused_and_bytes_of_no_picture_are_wrong_type_and_neither_is_kept() {
         let _serial = one_at_a_time();
         empty_the_clipboard();
         let folder = Folder::new("clip-bad");
         // A PNG's signature, then nothing a PNG holds.
         let mut broken = b"\x89PNG\r\n\x1a\n".to_vec();
         broken.extend(std::iter::repeat(0x5a).take(500));
-        let (answer, kept) = store(&folder, "paste-clip-bad-01", "paste-1.png", &broken);
+        let (answer, left) = store(&folder, "paste-clip-bad-01", "paste-1.png", &broken);
         assert_eq!(code_of(&answer), "io", "{}", answer.to_json());
         let text = answer.get("text").and_then(Value::as_str).unwrap_or("");
         assert!(text.contains("clipboard"), "{text}");
-        // The picture is kept: the refusal is the clipboard's, not the store's.
-        assert_eq!(kept, vec!["paste-1.png"]);
-        // Bytes that do not begin as their name's type says are stored and
-        // put on no clipboard, as the stand-in serves them to no CLI.
+        // Nothing is kept: the refusal is the clipboard's, and the writer has ended.
+        assert_eq!(left, Vec::<String>::new());
+        // Bytes that do not begin as their name's type says are refused, as a
+        // Mac refuses them (`wrong-type`), before any writer starts, and put on
+        // no clipboard: `file.stored` says the picture is where the assistant reads it.
         let folder = Folder::new("clip-none");
-        let (answer, _) = store(&folder, "paste-clip-none-01", "paste-1.png", &junk(1000));
-        assert_eq!(t_of(&answer), "file.stored", "{}", answer.to_json());
+        let (answer, left) = store(&folder, "paste-clip-none-01", "paste-1.png", &junk(1000));
+        assert_eq!(code_of(&answer), "wrong-type", "{}", answer.to_json());
+        assert_eq!(left, Vec::<String>::new());
         let opened = Opened::new();
         assert!(opened.bytes(CF_DIB).is_none(), "bytes of no picture were put on the clipboard");
+    }
+
+    #[test]
+    fn a_link_cut_after_the_picture_was_stored_leaves_the_folder_empty() {
+        let _serial = one_at_a_time();
+        empty_the_clipboard();
+        let folder = Folder::new("clip-cut");
+        let sid = "paste-clip-cut-01";
+        let held = Held(hold(&folder, sid));
+        let dir = folder.pictures(sid);
+        let bytes = picture(20_000);
+        let mut app = App::connect(&held.0, &TAB_CAPS);
+        launch_and_attach(&mut app, &folder.0);
+        let id = app.put("paste-1.png", bytes.len() as u64, &sha_of(&bytes)).expect("taken");
+        app.chunks(&bytes);
+        assert_eq!(t_of(&app.answer_to(id, WAIT)), "file.stored");
+        // The file went before `file.stored` was written (once the writer had
+        // ended), so a link cut after it has nothing of the picture to clean up.
+        assert_eq!(names(&dir), Vec::<String>::new(), "the picture was still in the folder when file.stored was written");
+        drop(app);
+        assert_eq!(names(&dir), Vec::<String>::new());
+        // The session goes on: another connection attaches and sends the next picture.
+        let mut again = App::connect(&held.0, &TAB_CAPS);
+        let id = again.id();
+        assert_eq!(t_of(&again.call(msg("term.attach", id, vec![("from", Value::uint(0))]))), "term.attached");
+        let next = jpeg(30_000);
+        let id = again.put_once_free("paste-2.jpg", next.len() as u64, &sha_of(&next)).expect("taken after the link was cut");
+        again.chunks(&next);
+        assert_eq!(t_of(&again.answer_to(id, WAIT)), "file.stored");
+        assert_eq!(names(&dir), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_holder_killed_after_its_writer_ended_leaves_the_folder_empty() {
+        let _serial = one_at_a_time();
+        empty_the_clipboard();
+        let folder = Folder::new("clip-killed");
+        let sid = "paste-clip-killed-01";
+        let held = Held(hold(&folder, sid));
+        let dir = folder.pictures(sid);
+        let bytes = picture(20_000);
+        let mut app = App::connect(&held.0, &TAB_CAPS);
+        launch_and_attach(&mut app, &folder.0);
+        let id = app.put("paste-1.png", bytes.len() as u64, &sha_of(&bytes)).expect("taken");
+        app.chunks(&bytes);
+        assert_eq!(t_of(&app.answer_to(id, WAIT)), "file.stored");
+        // The file went before `file.stored` was written, so a kill after it has nothing to leave.
+        assert_eq!(names(&dir), Vec::<String>::new(), "the picture was still in the folder when file.stored was written");
+        // The holder is ended from outside, with no chance to clean up.
+        let pid = held.0.pid;
+        let status = Command::new("taskkill").args(["/F", "/PID", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status().expect("run taskkill");
+        assert!(status.success(), "taskkill /F /PID {pid} failed");
+        assert!(until(WAIT, || !pids::alive(pid)), "the holder did not end");
+        assert_eq!(names(&dir), Vec::<String>::new(), "a picture was left by a holder that was killed after its writer ended");
+    }
+
+    #[test]
+    fn a_link_cut_while_the_writer_runs_leaves_the_folder_empty_and_the_session_goes_on() {
+        let _serial = one_at_a_time();
+        empty_the_clipboard();
+        let folder = Folder::new("clip-cut-run");
+        let sid = "paste-clip-cut-run-01";
+        // The writer holds the stored picture open for 2 s (the debug build's own knob).
+        let held = Held(hold_with(&folder, sid, &[("AICC_PICTURE_WRITER_DELAY_MS", "2000")]));
+        let dir = folder.pictures(sid);
+        let bytes = picture(20_000);
+        let mut app = App::connect(&held.0, &TAB_CAPS);
+        launch_and_attach(&mut app, &folder.0);
+        app.put("paste-1.png", bytes.len() as u64, &sha_of(&bytes)).expect("taken");
+        app.chunks(&bytes);
+        // The picture is in its folder with its writer running: the link goes now.
+        assert!(until(WAIT, || names(&dir) == vec!["paste-1.png".to_string()]), "the picture never reached its folder: {:?}", names(&dir));
+        drop(app);
+        // The writer ends by itself, and the file goes with it.
+        assert!(until(WAIT, || names(&dir).is_empty()), "the picture is left after its link was cut while its writer ran: {:?}", names(&dir));
+        // The session goes on: another connection attaches and sends the next picture.
+        let mut again = App::connect(&held.0, &TAB_CAPS);
+        let id = again.id();
+        assert_eq!(t_of(&again.call(msg("term.attach", id, vec![("from", Value::uint(0))]))), "term.attached");
+        let next = jpeg(30_000);
+        let id = again.put_once_free("paste-2.jpg", next.len() as u64, &sha_of(&next)).expect("taken after the link was cut");
+        again.chunks(&next);
+        assert_eq!(t_of(&again.answer_to(id, WAIT)), "file.stored");
+        assert_eq!(names(&dir), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_holder_that_ends_while_its_writer_runs_ends_the_writer_and_the_folder_is_empty() {
+        let _serial = one_at_a_time();
+        empty_the_clipboard();
+        let folder = Folder::new("clip-ending");
+        let sid = "paste-clip-ending-01";
+        // A writer held alive for a minute: far past the holder's own limit on it.
+        let held = Held(hold_with(&folder, sid, &[("AICC_PICTURE_WRITER_DELAY_MS", "60000")]));
+        let pid = held.0.pid;
+        let dir = folder.pictures(sid);
+        let bytes = picture(3_000);
+        let mut app = App::connect(&held.0, &TAB_CAPS);
+        launch_and_attach(&mut app, &folder.0);
+        let id = app.put("paste-1.png", bytes.len() as u64, &sha_of(&bytes)).expect("taken");
+        app.chunks(&bytes);
+        assert!(until(WAIT, || names(&dir) == vec!["paste-1.png".to_string()]), "the picture never reached its folder: {:?}", names(&dir));
+        // The session is ended from another connection while the writer runs.
+        let mut ender = App::connect(&held.0, &TAB_CAPS);
+        let end_id = ender.id();
+        let ended_at = Instant::now();
+        ender.client.send(msg("term.end", end_id, vec![])).expect("send term.end");
+        let gone = until(Duration::from_secs(6), || !pids::alive(pid));
+        let took = ended_at.elapsed();
+        assert!(gone, "the holder was still there {took:?} after its end was asked");
+        // Well before the 8 s the holder gives a writer: the writer was told to stop, not waited out.
+        assert!(took < Duration::from_secs(4), "the holder took {took:?} to end while its writer ran");
+        // The writer had the file open: it was ended and waited for, so the folder went with the session.
+        assert_eq!(names(&dir), Vec::<String>::new(), "a picture is left in the ended session's folder");
+        // names() is empty for a folder that is not there as well as for an empty one: the folder goes with the session.
+        assert!(!dir.exists(), "the session's picture folder is still there: {:?}", names(&dir));
+        // The picture's own answer, if one got out before the link closed, is `io`.
+        let until_at = Instant::now() + WAIT;
+        while let Some(m) = app.read(until_at) {
+            if num(&m, "re") == Some(id) {
+                assert_eq!(code_of(&m), "io", "{}", m.to_json());
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn a_writer_that_outlasts_the_holders_wait_is_ended_waited_for_and_the_folder_is_empty() {
+        let _serial = one_at_a_time();
+        empty_the_clipboard();
+        let folder = Folder::new("clip-slow");
+        let sid = "paste-clip-slow-01";
+        // A writer held alive for a minute by the debug build's own knob.
+        let held = Held(hold_with(&folder, sid, &[("AICC_PICTURE_WRITER_DELAY_MS", "60000")]));
+        let dir = folder.pictures(sid);
+        let bytes = picture(3_000);
+        let mut app = App::connect(&held.0, &TAB_CAPS);
+        launch_and_attach(&mut app, &folder.0);
+        let started = Instant::now();
+        let id = app.put("paste-1.png", bytes.len() as u64, &sha_of(&bytes)).expect("taken");
+        app.chunks(&bytes);
+        let answer = app.answer_to(id, hostclip::WAIT + WAIT);
+        assert_eq!(code_of(&answer), "io", "{}", answer.to_json());
+        assert!(started.elapsed() >= hostclip::WAIT - Duration::from_millis(300), "gave up after {:?}", started.elapsed());
+        // Within the 10 s in which the holder answers a picture.
+        assert!(started.elapsed() < paste::REPLY_WITHIN, "answered after {:?}", started.elapsed());
+        // The writer had the file open; it was ended and waited for, then the file went.
+        assert_eq!(names(&dir), Vec::<String>::new(), "the picture is left after its writer was ended");
+        assert!(app.pings());
     }
 }
 

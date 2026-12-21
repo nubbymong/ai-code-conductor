@@ -5,17 +5,30 @@
 //! assistant reads it". This file is the one place that knows what that means
 //! on each system, in four steps:
 //!
-//! | step      | Mac                                | Windows (today)                  | Linux (today)                  |
+//! | step      | Mac                                | Windows (stage 4)                | Linux (today)                  |
 //! |-----------|------------------------------------|----------------------------------|--------------------------------|
 //! | `prepare` | nothing                            | nothing                          | the app's scripts and socket   |
 //! | `ready`   | the pasteboard look-up             | yes                              | yes                            |
 //! | `turn`    | the lock on the run folder         | none needed                      | none needed                    |
-//! | `deliver` | the writer, from an unnamed file   | `hostclip` puts the stored file  | nothing: read from the store   |
+//! | `deliver` | the writer, from an unnamed file   | `hostclip` puts the stored file, then it is removed | nothing: read from the store   |
 //!
-//! Only the Mac part is offered from this stage (`OFFERED`); Windows and
-//! Linux keep what they do today behind the same four names and offer
-//! `picture` in later stages, and their holders already read the launch's
-//! `pictures` and the app's `file.done` (which they have no turn to end).
+//! A Mac and, from stage 4 of lane MACP41, Windows offer `picture`
+//! (`OFFERED`); Linux keeps what it does today behind the same four names and
+//! offers it in a later stage, and its holder already reads the launch's
+//! `pictures` and the app's `file.done` (which it has no turn to end).
+//!
+//! The Windows part. The picture is stored under its name in the session's
+//! folder (`Upload::begin`), and when the hash and the first bytes are right
+//! the holder starts itself as `__clipboard <name>` (`hostclip.rs`): the
+//! writer, which reads the file and puts it on the clipboard of the holder's
+//! own window station. The holder waits for it (`hostclip::WAIT`; a writer
+//! still running then, or when the holder is ending, is ended and waited for),
+//! and then removes the file whatever the writer answered
+//! (`Upload::finish_removed`): a Windows session's folder is empty after
+//! every picture. A holder killed while the writer reads leaves the file until
+//! the session's folder is cleared (the next picture or the session's end).
+//! Nothing here reads the picture; the holder starts the writer and counts it
+//! (`WriterGuard`) so that its own end stops it.
 //!
 //! The Mac part. Nobody signed in at the Mac's desktop has no clipboard, and
 //! the holder does not load the pasteboard service to make one (ADR-032, the
@@ -73,8 +86,13 @@ use std::time::{Duration, Instant};
 
 /// The capability a holder offers when its system's picture part is complete.
 pub const CAP: &str = "picture";
-/// True on a system whose holder offers `picture` in this build: the Mac.
-pub const OFFERED: bool = cfg!(target_os = "macos");
+/// True on a system whose holder offers `picture` in this build: a Mac and,
+/// from stage 4, Windows.
+pub const OFFERED: bool = cfg!(any(target_os = "macos", windows));
+/// True where the picture never has a name on the disk and the holder keeps
+/// the turn on a shared clipboard: a Mac. On Windows the picture is stored
+/// under its name for the writer and removed once the writer has ended.
+pub const UNNAMED: bool = cfg!(target_os = "macos");
 /// The hidden mode's name (`main.rs`; askpass.rs HELPER_COMMANDS).
 pub const COMMAND: &str = "__clipboard";
 /// `file.done`, from the app: the picture's turn may end.
@@ -266,23 +284,22 @@ pub fn delivery_for(code: Option<i32>, desktop_now: impl FnOnce() -> bool) -> Re
     Err(failed(text, desktop_now))
 }
 
-/// What a named upload does once its file is in place, for the system's own
-/// way: Windows puts the file on the clipboard of its window station through
-/// `hostclip` when its first bytes begin as its type; Linux does nothing,
-/// since its assistant reads the file from the store. An error is the text of
-/// the `io` answer.
-pub fn deliver_named(path: &std::path::Path, begins_as_its_type: bool) -> Result<(), String> {
+/// What Windows does with a stored file whose hash and first bytes are right
+/// (`Upload::finish_removed`): the writer (`hostclip`) reads it by its name
+/// and puts it on the clipboard of the holder's window station, and is over
+/// when this returns, ended and waited for if it was not. `guard` says that a
+/// writer is alive, so the holder's own end stops it. Not on any other
+/// system: a Mac's file is unnamed (`deliver`), and Linux's assistant reads
+/// the file from the store.
+pub fn deliver_stored(path: &std::path::Path, guard: &WriterGuard) -> Result<(), Delivery> {
     #[cfg(windows)]
     {
-        if begins_as_its_type {
-            return crate::hostclip::put(path);
-        }
-        Ok(())
+        crate::hostclip::put(path, guard).map_err(crate::hostclip::Failed::delivery)
     }
     #[cfg(not(windows))]
     {
-        let _ = (path, begins_as_its_type);
-        Ok(())
+        let _ = (path, guard);
+        Err(Delivery::Failed("this system has no writer for a stored picture"))
     }
 }
 
@@ -317,9 +334,10 @@ pub fn command(args: &[String]) -> ExitCode {
     }
 }
 
-/// The debug-build delay (milliseconds) the holder passes the writer, from
-/// its own environment, so a test can hold a writer alive. None in a release
-/// build, whatever the environment says.
+/// The debug-build delay (milliseconds) the holder passes the writer (a
+/// Mac's, and Windows's: `hostclip.rs`), from its own environment, so a test
+/// can hold a writer alive. None in a release build, whatever the
+/// environment says.
 pub fn debug_delay_ms() -> Option<u64> {
     if !cfg!(debug_assertions) {
         return None;

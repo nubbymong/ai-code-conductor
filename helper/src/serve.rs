@@ -283,33 +283,26 @@ pub const APP_CAP: &str = "app";
 /// and an ack of it changes nothing.
 #[cfg(target_os = "linux")]
 pub const WAYLAND_CAP: &str = crate::wayland::CAP;
-/// The capability that says the holder puts a picture `file.put` stored on
-/// its window station's clipboard, where its CLI reads it (from
-/// 2.1.3-beta.30, Windows only; plan step L4.6, ADR-032 R1 and PR4;
-/// `hostclip.rs`). An app reads it from the hello and takes a tab's image
-/// paste only from a holder that offers it; it need not ack it, and an ack
-/// of it changes nothing.
-#[cfg(windows)]
-pub const CLIPBOARD_CAP: &str = crate::hostclip::CAP;
 /// The capability that says the holder's system part of the session's
 /// picture is complete (from helper 0.5.0, lane MACP41; `picture.rs`):
 /// `file.stored` then means the picture is where the session's assistant
-/// reads it, and the holder keeps the turn on a shared clipboard. An app
-/// reads it from the hello and may drop its own choice by system; it need not
-/// ack it, and an ack of it changes nothing. Offered on a Mac in helper 0.5.0;
-/// Windows and Linux offer it when their part moves behind `picture.rs`.
+/// reads it (a Mac's holder keeps the turn on a shared clipboard; a Windows
+/// holder has put it on its window station's clipboard, and removed the
+/// file). An app reads it from the hello and may drop its own choice by
+/// system; it need not ack it, and an ack of it changes nothing. Offered on a
+/// Mac and, from stage 4, on Windows, where it took the place of
+/// `clipboard` (2.1.3-beta.30 to beta.41); Linux offers it when its part
+/// moves behind `picture.rs`.
 pub const PICTURE_CAP: &str = picture::CAP;
 /// The one capability each system offers for its own part of the picture,
 /// at the same place in `HOLDER_CAPS` on every system: Linux's `wayland`
-/// (the Codex socket), Windows' `clipboard`, and the Mac's `picture`. The
-/// helper is built for those three systems only, and `picture::OFFERED` is
-/// true on exactly the one whose capability this is `picture` (a build for
-/// any other system stops here, so it never claims what it cannot do).
+/// (the Codex socket), and `picture` on a Mac and on Windows. The helper is
+/// built for those three systems only, and `picture::OFFERED` is true on
+/// exactly those whose capability this is `picture` (a build for any other
+/// system stops here, so it never claims what it cannot do).
 #[cfg(target_os = "linux")]
 pub const SYSTEM_CAP: &str = WAYLAND_CAP;
-#[cfg(windows)]
-pub const SYSTEM_CAP: &str = CLIPBOARD_CAP;
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 pub const SYSTEM_CAP: &str = PICTURE_CAP;
 #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 compile_error!("the helper is built for Linux, macOS and Windows: another system has no part in picture.rs and no capability of its own in HOLDER_CAPS");
@@ -352,9 +345,9 @@ pub const USAGE_CAP: &str = usage::CAP;
 /// (`APP_CAP`). From 2.1.3-beta.25, on Linux only, it offers `wayland` last:
 /// it takes `wayland` in a launch (`WAYLAND_CAP`). From 2.1.3-beta.26 it
 /// offers `sudo` last, on every system: the session's sudo asks (`SUDO_CAP`).
-/// From 2.1.3-beta.30, on Windows only, it offers `clipboard` where Linux
-/// offers `wayland`, before `sudo`: it puts a stored picture on its window
-/// station's clipboard (`CLIPBOARD_CAP`). From 2.1.3-beta.31 it offers
+/// From 2.1.3-beta.30 to beta.41, on Windows only, it offered `clipboard`
+/// where Linux offers `wayland`, before `sudo`: it put a stored picture on its
+/// window station's clipboard. From 2.1.3-beta.31 it offers
 /// `inbox` last, on every system: the session's canvas decisions
 /// (`INBOX_CAP`); the hook mode acks it beside `hooks`
 /// (`hook::INBOX_ACK_CAPS`). From helper 0.3.0 (2.1.3-beta.32) it offers
@@ -363,7 +356,8 @@ pub const USAGE_CAP: &str = usage::CAP;
 /// `usage` last, on every system: the usage read (`USAGE_CAP`); no helper
 /// mode acks it. From helper 0.5.0 (lane MACP41) one list serves every
 /// system: the system's own capability (`SYSTEM_CAP`: Linux `wayland`,
-/// Windows `clipboard`, a Mac `picture`) is at index 10, before `sudo`.
+/// `picture` on a Mac and, from its stage 4, on Windows) is at index 10,
+/// before `sudo`.
 pub const HOLDER_CAPS: [&str; 15] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SYSTEM_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP];
 /// The least time between two rounds of `status` (10 a second for the
 /// session, protocol section 12); a status posted between two rounds waits
@@ -2446,27 +2440,31 @@ impl Serve {
         let dir = self.paste_dir.as_deref().ok_or_else(|| refused(frame::CODE_IO, "the session's picture folder cannot be named"))?;
         if picture::OFFERED {
             // The picture's own system part (`picture.rs`): ready (`no-reader`,
-            // `signed-out`), the session's slot, the turn on the account's
-            // clipboard (`busy`), then an upload that never has a name.
+            // `signed-out`), then the session's slot.
             let prepared = *lock(&self.picture_why);
             picture::ready(re, prepared)?;
-            let slot = self.paste_slot.take().ok_or_else(|| refused(request::CODE_BUSY, "a picture is being sent in this session already: one at a time"))?;
+        }
+        let slot = self.paste_slot.take().ok_or_else(|| refused(request::CODE_BUSY, "a picture is being sent in this session already: one at a time"))?;
+        if picture::UNNAMED {
+            // A Mac: the turn on the account's clipboard (`busy`), then an
+            // upload that never has a name.
             let ticket = self.turn.take(conn.id, put.id)?;
             return Upload::begin_unnamed(put, dir, slot, ticket);
         }
-        let slot = self.paste_slot.take().ok_or_else(|| refused(request::CODE_BUSY, "a picture is being sent in this session already: one at a time"))?;
         Upload::begin(put, dir, slot)
     }
 
-    /// The last byte of a picture is in: stored in its folder (Windows and
-    /// Linux today), or, where the holder keeps no name for it (a Mac), put
-    /// on the clipboard by the writer, which is waited for and counted so the
-    /// turn is not freed under it. The answer to the `file.put`, and with a
-    /// Mac's the turn's ticket, which the caller settles once the answer is
-    /// written (`picture_chunk`).
+    /// The last byte of a picture is in: stored in its folder (Linux today),
+    /// or, where the holder keeps no name for it (a Mac), put on the
+    /// clipboard by the writer, which is waited for and counted so the turn is
+    /// not freed under it, or (Windows) stored for its writer, which puts it
+    /// on the clipboard and is waited for and counted the same way, and then
+    /// removed. The answer to the `file.put`, and with a Mac's the turn's
+    /// ticket, which the caller settles once the answer is written
+    /// (`picture_chunk`).
     fn finish_upload(&self, u: Upload) -> Result<(Value, Option<picture::Ticket>), Refusal> {
         let id = u.id;
-        if picture::OFFERED {
+        if picture::UNNAMED {
             let turn = &self.turn;
             return u
                 .finish_unnamed(|file, kind| {
@@ -2474,6 +2472,12 @@ impl Serve {
                     picture::deliver(file, kind, &guard)
                 })
                 .map(|d| (paste::stored_message(id, &d.sha), d.ticket));
+        }
+        if picture::OFFERED {
+            // The guard lives until the file is removed: the holder's end
+            // stops the writer and waits for this to be over.
+            let guard = self.turn.writer();
+            return u.finish_removed(|path| picture::deliver_stored(path, &guard)).map(|sha| (paste::stored_message(id, &sha), None));
         }
         u.finish().map(|sha| (paste::stored_message(id, &sha), None))
     }
@@ -3531,14 +3535,15 @@ mod tests {
         assert_eq!(HOLDER_CAPS[..10].to_vec(), vec!["core", "local", "hooks", "mcp", "away", "screen", "title", "status", "paste", "app"]);
         // From 2.1.3-beta.25 a holder on Linux offers `wayland` after them,
         // from 2.1.3-beta.30 one on Windows `clipboard` there instead, from
-        // helper 0.5.0 one on a Mac `picture` there (one list, one place:
+        // helper 0.5.0 one on a Mac `picture` there and, from its stage 4, one
+        // on Windows `picture` there too (one list, one place:
         // `SYSTEM_CAP`), from 2.1.3-beta.26 one on every system `sudo` after
         // that, from 2.1.3-beta.31 `inbox` after it, from helper 0.3.0
         // `health` after that, and from helper 0.4.0 `usage` last.
         #[cfg(target_os = "linux")]
         assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["wayland", "sudo", "inbox", "health", "usage"]);
         #[cfg(windows)]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["clipboard", "sudo", "inbox", "health", "usage"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage"]);
         #[cfg(target_os = "macos")]
         assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage"]);
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
@@ -4007,51 +4012,42 @@ mod tests {
     }
 
     /// `clipboard` (2.1.3-beta.30; plan step L4.6, carried in lane L8 part 2)
-    /// is offered after `app`, on Windows only: a holder there puts a stored
-    /// picture on its window station's clipboard (`hostclip.rs`), and the app
-    /// takes a Windows tab's image paste only from a holder that offers it.
-    /// An ack of it is taken and allows nothing more; no helper mode acks it.
-    /// Elsewhere it is not offered, so an ack of it is refused.
+    /// was offered after `app`, on Windows only, by a holder that put a
+    /// stored picture on its window station's clipboard. From helper 0.5.0
+    /// (lane MACP41, stage 4) a Windows holder offers `picture` there instead,
+    /// and no system offers `clipboard` any more: an ack of it is refused. (An
+    /// app still takes a holder kept from before as it did: by its offer.)
     #[test]
-    fn clipboard_is_offered_on_windows_only_and_an_ack_of_it_changes_nothing() {
+    fn clipboard_is_offered_by_no_system_any_more_and_an_ack_of_it_is_refused() {
         let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"clipboard\"]}");
-        #[cfg(windows)]
-        {
-            let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
-            assert_eq!(HOLDER_CAPS[10], CLIPBOARD_CAP);
-            assert_eq!(HOLDER_CAPS.len(), 15);
-            assert_eq!(CLIPBOARD_CAP, "clipboard");
-            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false })));
-        }
-        #[cfg(not(windows))]
-        {
-            assert!(!HOLDER_CAPS.contains(&"clipboard"));
-            assert!(ack.is_err(), "an ack of a capability not offered was taken");
-        }
+        assert!(!HOLDER_CAPS.contains(&"clipboard"), "a holder still offers clipboard: {HOLDER_CAPS:?}");
+        assert!(ack.is_err(), "an ack of a capability not offered was taken");
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&"clipboard"));
         }
     }
 
     /// `picture` (helper 0.5.0, lane MACP41) is offered in the system's own
-    /// place of the one list (`SYSTEM_CAP`), on a Mac only in this build: its
-    /// holder keeps the turn on the account's clipboard and takes the picture
-    /// by `file.put` with no name. An ack of it is taken and allows nothing
-    /// more; no helper mode acks it. Elsewhere it is not offered, so an ack
-    /// of it is refused.
+    /// place of the one list (`SYSTEM_CAP`), on a Mac and on Windows (from its
+    /// stage 4) in this build: a Mac's holder keeps the turn on the account's
+    /// clipboard and takes the picture by `file.put` with no name, a Windows
+    /// holder stores it under its name for its writer and removes it once the
+    /// writer has ended. An ack of it is taken and allows nothing more; no
+    /// helper mode acks it. Elsewhere it is not offered, so an ack of it is
+    /// refused.
     #[test]
-    fn picture_is_offered_on_a_mac_only_in_the_systems_place_and_an_ack_of_it_changes_nothing() {
+    fn picture_is_offered_on_a_mac_and_on_windows_in_the_systems_place_and_an_ack_of_it_changes_nothing() {
         let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"picture\"]}");
         assert_eq!(PICTURE_CAP, "picture");
         assert_eq!(HOLDER_CAPS.len(), 15);
         assert_eq!(HOLDER_CAPS[10], SYSTEM_CAP);
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         {
             let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
             assert_eq!(HOLDER_CAPS[10], PICTURE_CAP);
             assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false })));
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         {
             assert!(!HOLDER_CAPS.contains(&"picture"));
             assert!(ack.is_err(), "an ack of a capability not offered was taken");

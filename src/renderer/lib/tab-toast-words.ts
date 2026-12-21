@@ -236,7 +236,7 @@ const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note:
   { test: (n) => /image paste key in the session/.test(n), words: () => ({ text: 'Image ready', hint: ['press paste key'] }) },
   { test: (n) => /reads the clipboard with xclip/.test(n), words: () => ({ text: 'Clipboard tool missing', hint: ['install ', { code: 'xclip' }, ' / ', { code: 'wl-clipboard' }] }) },
   { test: (n) => n.startsWith('This tab is not connected to its machine'), words: () => ({ text: 'Not pasted: not connected', hint: ['retry once back'] }) },
-  { test: (n) => /^The picture (could not be|was sent to the session's machine, but it could not be)/.test(n), words: () => ({ text: 'Image not pasted', hint: ['try again'] }) },
+  { test: (n) => /^The picture could not be/.test(n), words: () => ({ text: 'Image not pasted', hint: ['try again'] }) },
   { test: (n) => n.startsWith('This session is not running'), words: () => ({ text: 'Not pasted: session not running' }) },
   { test: (n) => n.startsWith('This terminal is not running'), words: () => ({ text: 'Terminal not running' }) },
   { test: (n) => n.startsWith('Snap could not capture: there is no desktop'), words: () => ({ text: 'Snap: no desktop' }) },

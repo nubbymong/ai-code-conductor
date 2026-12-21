@@ -494,21 +494,17 @@ export const APP_CAP = 'app'
  *  for it. A holder from before it refuses the field (`bad-field`), so the
  *  app sends it only to a holder that offers this. */
 export const WAYLAND_CAP = 'wayland'
-/** 2.1.3-beta.30 (lane L8 part 2, step L8.3; helper/src/serve.rs
- *  CLIPBOARD_CAP, plan step L4.6; docs/remote/helper-protocol.md section 15,
- *  `file.put` on a Windows host): the capability whose offer says a holder on
- *  Windows puts a picture `file.put` stored on its window station's
- *  clipboard, where its CLI reads it. Only offered; the app acks nothing for
- *  it, and takes a Windows tab's image paste only from a holder that offers
- *  it (remote-helper/session.ts). */
+/** 2.1.3-beta.30 (plan step L4.6): what a Windows holder offered until helper 0.5.0, which offers `picture` there
+ *  instead. Only read, from a holder kept from before: it puts each stored picture on its clipboard (remote-helper/session.ts). */
 export const CLIPBOARD_CAP = 'clipboard'
 /** Helper 0.5.0 (lane MACP41, issue #813; helper/src/picture.rs;
  *  docs/remote/helper-protocol.md section 15, "The session's picture"): the
  *  capability whose offer says the holder's system part of the picture is
  *  complete, so `file.stored` means the picture is where the session's
  *  assistant reads it, and the holder keeps the turn on a clipboard the
- *  account's sessions share. Offered by a Mac holder first; Windows and Linux
- *  offer it when their part moves behind it. Only offered: the app acks
+ *  account's sessions share (a Windows holder has put it on its clipboard, and
+ *  removed the file). Offered by a Mac holder first, then Windows (stage 4);
+ *  Linux offers it when its part moves behind it. Only offered: the app acks
  *  nothing for it. */
 export const PICTURE_CAP = 'picture'
 /** How a launch says its assistant reads a picture (`pictures`, helper

@@ -2239,7 +2239,8 @@ from 2.1.3-beta.24 (and on Linux from 2.1.3-beta.25,
 `["core","local","hooks","mcp","away","screen","title","status","paste","app","wayland"]`),
 and from 2.1.3-beta.26 the same with `sudo` last (sudo asks, below)
 (and on Windows from 2.1.3-beta.30 with `clipboard` where Linux has
-`wayland`, before `sudo`), and from 2.1.3-beta.31 the same with `inbox`
+`wayland`, before `sudo`, until helper 0.5.0, whose Windows holder offers
+`picture` there), and from 2.1.3-beta.31 the same with `inbox`
 after `sudo` (the session's inbox, below), and from helper 0.3.0
 (2.1.3-beta.32) the same with `health` after `inbox` (the holder's
 report, below), and from helper 0.4.0 (2.1.3-beta.36) the same with `usage`
@@ -2250,9 +2251,11 @@ launch and in an attach (below), and an ack of it allows nothing more.
 `wayland` is only offered too, by a holder on Linux: it says the holder takes
 `wayland` in a launch (below, and the data-control socket at the end of this
 section), and an ack of it allows nothing more. `clipboard` is only offered
-too, by a holder on Windows: it says the holder puts a picture `file.put`
-stored on its clipboard (section 15, `file.put`), and an ack of it allows
-nothing more. The app's first frame must be a `hello.ack` with exactly `t`,
+too, by a holder on Windows from helper 0.3.0 to 0.4.0 (2.1.3-beta.30 to
+beta.41): it says the holder puts a picture `file.put` stored on its
+clipboard (section 15, `file.put`), and an ack of it allows nothing more. A
+holder from helper 0.5.0 offers `picture` there instead (section 15, the
+session's picture), and no system offers `clipboard` any more. The app's first frame must be a `hello.ack` with exactly `t`,
 `proto` and `caps`: `proto` 1, `caps` holding `core` and nothing
 the holder did not offer; `local` allows the messages below, `hooks` the hook
 events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
@@ -3106,8 +3109,9 @@ sends `file.put`.
 - **Where it goes.** The holder makes `sessions/<sid>/paste/` in the session
   folder beside the store (`<store>/../sessions/<sid>`, section 1) when it is
   missing, 0700, and `sessions/` and the session folder above it the same
-  way; each of the three must then be a real folder of the user's own, not a
-  link, and on macOS and Linux open to nobody else, else `io`. It writes the
+  way; each of the three must then be a real folder, not a link, and on macOS
+  and Linux also the user's own and open to nobody else, else `io` (on Windows
+  the link check is the one made: owner and mode are not read). It writes the
   bytes to a new file `paste/.part-<n>` (0600; made new,
   never through a link and never over a file). After the last byte it checks
   the SHA-256: equal, it renames the file to `name`, removes the picture before
@@ -3126,7 +3130,9 @@ sends `file.put`.
   then ends with `timeout`. This is an exception to the rule above (a
   connection) that each limit is for the whole frame.
 - **On a Windows host (from 2.1.3-beta.30, plan step L4.6; ADR-032 R1 and
-  probe PR4).** A CLI there reads a pasted picture from that machine's own
+  probe PR4; from helper 0.5.0 it is the Windows part of `picture`, below, and
+  the picture is removed once it is on the clipboard).** A CLI there reads a
+  pasted picture from that machine's own
   clipboard, so after the rename the holder also puts the picture on the
   clipboard of its own window station, where its CLI runs as its descendant
   (each SSH connection is its own logon with its own window station, so this
@@ -3148,10 +3154,13 @@ sends `file.put`.
   `file.stored`, still within 10 s of the last chunk. When the clipboard
   write fails or runs out of time it is `io` with `re`, its text naming the
   clipboard and why, and the picture stays stored (a later `file.put`
-  replaces it as usual). A holder that does this offers `clipboard` in its
-  hello (from 2.1.3-beta.30, plan step L4.6 carried in lane L8 part 2); the
-  app takes a Windows tab's image paste only from one that offers it, and
-  for any other says why image paste is not available in that tab.
+  replaces it as usual). A holder that does this offered `clipboard` in its
+  hello (from 2.1.3-beta.30, plan step L4.6 carried in lane L8 part 2, to
+  beta.41); a holder from helper 0.5.0 offers `picture` instead, and the app
+  takes a Windows tab's image paste from a holder that offers `picture`, or,
+  as before, `clipboard`, and for any other says why image paste is not
+  available in that tab. This paragraph is what a holder of helper 0.4.0 and
+  before does; the next ones are what 0.5.0 does.
 - **What it is not.** The reply carries no path, and nothing is pasted or
   typed from it: the app then sends the CLI's own paste key as typed input on
   channel 1 (ADR-032 decision 3), and the CLI reads the picture through the
@@ -3745,9 +3754,10 @@ offers `picture`, `file.stored` means the picture is where the session's
 assistant reads it. Where it is, and what the holder does to put it there, is
 that system's own part (`helper/src/picture.rs`: `prepare`, `ready`, `turn`,
 `deliver`); the app chooses nothing by system. A holder offers `picture` only
-once its system's part is complete: a Mac from helper 0.5.0; Windows and Linux
-keep what they do (the `clipboard` and `wayland` capabilities, and the
-stand-in above) until their part moves behind it. The app acks nothing for it,
+once its system's part is complete: a Mac and Windows from helper 0.5.0; Linux
+keeps what it does (the `wayland` capability, and the stand-in above) until its
+part moves behind it. Windows' `clipboard` is no longer offered by any holder
+of helper 0.5.0. The app acks nothing for it,
 and an ack of it changes nothing, as for `wayland` and `clipboard`. From helper
 0.5.0 one list of capabilities serves every system, with the system's own at
 index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
@@ -3763,13 +3773,15 @@ index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
   itself puts `bin` first on the program's PATH; `"clipboard"`: it reads the
   system's clipboard itself (Codex). Any other value is `bad-field`. The Mac
   and Windows parts ignore the value; Linux uses it from the stage that moves
-  its part behind `picture`.
+  its part behind `picture`. An app sends `pictures` to a holder that offers
+  `picture` and never to one that offers `clipboard`, which is a Windows holder
+  of helper 0.4.0 and before, served as it was.
 - **`file.done`** `{t, put}`, from the app, no answer: `put` is the id of the
   `file.put` whose turn may end (an even whole number up to 2^53 - 1, else
   `bad-field`). It counts only from the connection that sent that picture, only
   after `file.stored`, and for that picture; from any other connection, or for
   any other id, it changes nothing. A holder with no turn to end (Windows and
-  Linux today) reads it and ignores it.
+  Linux) reads it and ignores it.
 - **The closed answers.** Each is an `error` with its `re`, a code from this
   list and fixed text for a log, never shown and never a path: `signed-out`
   (nobody is signed in at that machine's desktop, so there is no clipboard;
@@ -3805,6 +3817,32 @@ index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
   that has to be ended for taking too long, is read again: `signed-out` when
   the pasteboard service is gone by then (somebody signed out after the
   look-up), else `io`.
+- **The Windows part (from helper 0.5.0; lane MACP41 stage 4).** The picture is
+  stored under its name in the session's `paste/` folder, as for Linux (the
+  upload, the name, the hash and a single picture kept at a time are the ones
+  above), because the writer opens it by that name. When the hash is right and
+  the first bytes begin as the name's type does, the holder starts itself as
+  `__clipboard <name>` (the hidden mode of `helper/src/hostclip.rs`, described
+  in the bullet above), counts it so that its own end stops it, and waits for
+  it in steps of 50 ms. The writer reads the file with Windows' own GDI+ and
+  writes CF_DIB (and `PNG` for a PNG) to the clipboard of the holder's own
+  window station, which is that session's alone, so a Windows part has no turn
+  and no `busy` of its own. When the writer has ended, or has been ended and
+  waited for (at 8 s, or when the holder is ending), the holder removes the
+  file, trying again for 500 ms while the system still holds a file a writer
+  has just closed, whatever the writer answered, and then answers: `file.stored`
+  when the writer put the picture, `wrong-type` when the bytes did not begin as
+  their type (checked before any writer starts, as on a Mac), `io` for every
+  other failure with a fixed text that names the clipboard. All of it is within
+  the 10 s of the last chunk. After every picture, put or refused, `paste/` is
+  empty. A holder killed while the writer reads leaves the file, until the
+  session's folder is cleared (the next picture to that session, or its end);
+  a holder that is ending ends its writer and waits for it first. The file is
+  the one thing the Windows part keeps on the disk for any time at all, and it
+  is the user's own picture in the user's own session folder (the link check as
+  above; owner and mode are not read on Windows). The Windows part does not
+  look at the desktop: the clipboard it writes is its own window station's, as
+  the bullet above sets out.
 - **The turn.** A Mac's clipboard is shared by every session of the account, so
   the helper, not the app, keeps one picture at a time per account: an
   exclusive, non-waiting lock (`flock`) on the helper's own run folder
@@ -3842,4 +3880,5 @@ index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
 Code: `helper/src/picture.rs`, `helper/src/paste.rs`, `helper/src/serve.rs`,
 `helper/src/request.rs`; tests: the unit tests in `helper/src/picture.rs` and
 `helper/src/paste.rs`, the vectors in `helper/tests/fixtures.rs`, and
-`helper/tests/paste.rs` (module `mac`) on the hosted Mac runners.
+`helper/tests/paste.rs` (module `mac`) on the hosted Mac runners, and (module
+`host_clipboard`) on the hosted Windows runners.

@@ -40,7 +40,7 @@ import { registerProvider } from '../../../src/main/providers'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
 import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, _resetCodexScreensForTest } from '../../../src/main/providers/codex/session-screen'
 import { forgetRemoteHelperTab, remoteHelperPty, remoteTabPaste, setRemoteHelperDeps } from '../../../src/main/remote-helper'
-import { HOST_CLIPBOARD_OLD_HELPER, remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
+import { PICTURE_OLD_HOLDER, remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import { HELPER_CODEX_NO_PLACEHOLDER_NOTE, helperPasteRoute, type RoutePicture } from '../../../src/main/paste/helper-route'
 import { PASTE_SENTENCE } from '../../../src/shared/clipboard-paste'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -391,12 +391,14 @@ describe('an attach to a session kept for a Codex tab reads whether its socket i
 // 2.1.3-beta.30 (lane L8 part 2's fix round, review MINOR; step L8.3): on a
 // Windows machine Codex reads a pasted picture from that machine's own
 // clipboard, where its holder puts each picture file.put stores
-// (helper/src/hostclip.rs), so the tab's paste is served through that holder
-// only when it offers `clipboard` (session.ts hostClipboardPaste, the
-// launch's `wayland` ask read as the paste's), never through a socket and
-// never by a typed path. windows-paste-tab.test.ts covers a Claude Code tab
-// there; this is the second CLI's own launch, with its own paste fields
-// (`wayland`, its Windows key). Its launch is the app's own, unchanged:
+// (helper/src/hostclip.rs), never through a socket and never by a typed path.
+// From 2.1.3-beta.42 (lane MACP41, stage 4) the tab's paste is served through
+// that holder when it offers `picture` (the one request, as a Mac's), or
+// `clipboard` (a holder kept from beta.30 to beta.41, served as it was), and
+// says to start the tab again for a holder that offers neither.
+// windows-paste-tab.test.ts covers a Claude Code tab there; this is the
+// second CLI's own launch, with its own paste fields (its `pictures`, its
+// Windows key). Its launch is the app's own, unchanged:
 // since lane L7 part 2b's third fix round (plan step L6.3) its hook command
 // and its store variable take the Windows helper's drive paths
 // (codexRemoteHookCommand with the launcher hostHookLauncher picks,
@@ -413,9 +415,10 @@ describe('a Codex tab on a Windows machine reads its pictures from that machine\
     check: { at: 1, ok: true }, flavour: 'windows', outerShell: 'cmd', systemRoot: 'C:\\Windows', local: 'C:\\Users\\ops\\AppData\\Local', jobReading: 'left',
     codex: { path: 'C:\\Users\\ops\\.local\\bin\\codex.exe', version: '0.157.1' },
   }
-  /** What a Windows holder of this build offers; WIN_BEFORE is one from before `clipboard`. */
-  const WIN_OFFERS = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app', 'clipboard', 'sudo']
-  const WIN_BEFORE = WIN_OFFERS.filter((c) => c !== 'clipboard')
+  /** What a Windows holder of this build offers (`picture`); WIN_KEPT is one from beta.30 to beta.41 (`clipboard`); WIN_BEFORE one from before. */
+  const WIN_OFFERS = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app', 'picture', 'sudo']
+  const WIN_KEPT = WIN_OFFERS.map((c) => (c === 'picture' ? 'clipboard' : c))
+  const WIN_BEFORE = WIN_OFFERS.filter((c) => c !== 'picture')
   const WIN_TAB: SSHOptions = { host: 'win.lan', port: 22, username: 'ops', remotePath: '~', detachable: false }
   const ESC_V = String.fromCharCode(0x1b) + 'v'
   let winSsh: FakeWindowsSsh
@@ -467,7 +470,7 @@ describe('a Codex tab on a Windows machine reads its pictures from that machine\
     return { r, typed }
   }
 
-  it('a holder that offers clipboard: the paste is served, the PNG goes by file.put and only Alt+V is typed; no socket and no stand-in is asked for', async () => {
+  it('a holder that offers picture: the paste is served, the PNG goes by file.put and only Alt+V is typed; no socket and no stand-in is asked for', async () => {
     const id = 'codex-win-paste-ok'
     forgetRemoteHelperTab(id)
     const holder = holderFor(id, WIN_OFFERS)
@@ -476,6 +479,7 @@ describe('a Codex tab on a Windows machine reads its pictures from that machine\
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     expect(winSsh.windows.every((w) => w)).toBe(true)
     expect(launchOf(holder)).not.toHaveProperty('wayland')
+    expect(launchOf(holder)).toHaveProperty('pictures', 'clipboard')
     // The app's own launch, with the machine's drive paths: the CLI by its
     // record's path, the helper by its path in each hook entry, the store
     // as its hook mode's variable.
@@ -500,14 +504,36 @@ describe('a Codex tab on a Windows machine reads its pictures from that machine\
     await pty.ended
   })
 
-  it('a holder that does not offer clipboard (one from before it): the tab starts, and a paste says the helper there is from an earlier version, sending and typing nothing', async () => {
+  it('a holder kept from before (it offers clipboard, not picture): still served, with no pictures field', async () => {
+    const id = 'codex-win-paste-kept'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id, WIN_KEPT)
+    winHost(holder)
+    const pty = remoteHelperPty(win, id, { ssh: WIN_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(launchOf(holder)).not.toHaveProperty('pictures')
+    expect(launchOf(holder)).not.toHaveProperty('wayland')
+    const tab = remoteTabPaste(id)!
+    expect(tab).toMatchObject({ standIn: true, key: { bytes: ESC_V, chord: 'alt+v', from: 'default' } })
+    expect(tab.notAvailable).toBeUndefined()
+    const { r, typed } = winRoute(PNG)
+    expect(await r.paste(id, { press: { ...press.press, sessionId: id } })).toEqual({ outcome: 'sent' })
+    expect(holder.pictures.map((p) => p.bytes)).toEqual([PNG])
+    expect(typed).toEqual([{ key: ESC_V, sentence: PASTE_SENTENCE }])
+    expect(holder.pictureDone).toEqual([])
+    pty.kill()
+    await pty.ended
+  })
+
+  it('a holder that offers neither (one from before beta.30): the tab starts, and a paste says to start the tab again, sending and typing nothing', async () => {
     const id = 'codex-win-paste-old'
     forgetRemoteHelperTab(id)
     const holder = holderFor(id, WIN_BEFORE)
     winHost(holder)
     const pty = remoteHelperPty(win, id, { ssh: WIN_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
-    const notAvailable = `Image paste is not available in this tab: ${HOST_CLIPBOARD_OLD_HELPER}.`
+    expect(launchOf(holder)).not.toHaveProperty('pictures')
+    const notAvailable = `Image paste is not available in this tab: ${PICTURE_OLD_HOLDER}.`
     const tab = remoteTabPaste(id)!
     expect(tab.standIn).toBe(false)
     expect(tab.notAvailable).toBe(notAvailable)
