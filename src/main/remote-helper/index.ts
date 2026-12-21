@@ -292,10 +292,11 @@ export function remoteReachView(): ReachView {
 
 /**
  * 2.1.3-beta.42 (lane REACH41, PR 3): the press on a tab of another machine (the status line's Reconnect, the toast's Check). It
- * only attaches or says what the tab's own control is; it never starts a program. Answers: `started` (the tab waits for its machine:
- * the owner tries it now), `linked` (attached already), `ended` (its session is over there), `restart` (nothing is held to attach
- * to: the tab's own Restart is what starts it; for a session another connection took, that start only attaches), `gone` (not a tab
- * of another machine, or it is closing).
+ * only attaches or says what the tab's own control is; it never starts a program. Answers: `started` (a tab that waits for its
+ * machine: the owner tries it now; a session another connection took: taken back in place, on the same terminal and holder; an
+ * attached tab: its link made again to the same holder), `linked` (attached already), `ended` (its session is over there),
+ * `restart` (nothing is held to attach to and the tab's start ended with nothing started: the tab's own Restart, the user's own
+ * start, is the way on; a session another connection took never answers it), `gone` (not a tab of another machine, or it is closing).
  */
 export function pressRemoteTab(sessionId: string): HeldReconnectAnswer {
   const part = transportOf(sessionId)
