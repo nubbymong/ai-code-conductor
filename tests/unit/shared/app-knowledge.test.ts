@@ -2337,7 +2337,7 @@ it('the Under tmux known issue says a Restart can leave the old session on the m
 describe('the 2.1.3-beta.6 sweep', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
   const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.body
-  const card = (id: string) => trainingSteps.find((s) => s.id === id)!.highlights.join('\n')
+  const card = (id: string) => (trainingSteps.find((s) => s.id === id)!.highlights ?? []).join('\n')
   const entry = changelog.find((e) => e.version === '2.1.3-beta.6')!
 
   it('the known issues cover a terminal that starts the usual way, a Failed helper and the folder an uninstall leaves', () => {
@@ -2474,9 +2474,9 @@ describe('the 2.1.3-beta.7 sweep', () => {
   })
 
   it('the Settings and Machines cards name the new switch; Combined Mode points to it without naming a provider', () => {
-    expect(step('settings').highlights.join('\n')).toContain(`**${AGENT_SWITCH}**`)
+    expect((step('settings').highlights ?? []).join('\n')).toContain(`**${AGENT_SWITCH}**`)
     // Combined Mode reads the same for either assistant (feature-guide-provider-filter), so it says where the switch is, not its name.
-    expect(step('combined-mode').highlights.join('\n')).toContain("The assistant's own session has a switch of its own, just below it in Settings, General")
+    expect((step('combined-mode').highlights ?? []).join('\n')).toContain("The assistant's own session has a switch of its own, just below it in Settings, General")
     const machines = step('machines')
     expect(machines.summary).toContain(`**${AGENT_SWITCH}**`)
     expect(machines.howToTrigger!.map((h) => h.value)).toContain(`Settings -> General -> ${AGENT_SWITCH}`)
@@ -2605,7 +2605,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(t.variants.primary.body).toContain('**Close all** ends them instead')
     expect(`${t.variants.primary.title} ${t.variants.primary.body}`).not.toMatch(/—/)
-    const machines = step('machines').highlights.join('\n')
+    const machines = (step('machines').highlights ?? []).join('\n')
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(machines).toContain('On Windows, choose **Keep running** when you update the app and each held Terminal or Partner terminal keeps running')
     // Agent sessions the helper holds end after a crash (#713); since
@@ -2622,10 +2622,10 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect([machines, t.variants.primary.body].join(' ')).not.toMatch(/five minutes/)
     expect([machines, t.variants.primary.body].join(' ')).not.toMatch(/resume your sessions within/)
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(step('settings').highlights.join('\n')).toContain('or through an update when you choose **Keep running**')
+    expect((step('settings').highlights ?? []).join('\n')).toContain('or through an update when you choose **Keep running**')
     // Combined Mode reads the same for either assistant, so it names no provider.
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(step('combined-mode').highlights.join('\n')).toContain('On Windows it also keeps running through an app update when you choose **Keep running**')
+    expect((step('combined-mode').highlights ?? []).join('\n')).toContain('On Windows it also keeps running through an app update when you choose **Keep running**')
     const line = readme().split('\n').find((l) => l.startsWith('- **Machines and the session helper**'))!
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(line).toContain('On Windows they also keep running through an app update when you choose Keep running')
@@ -2755,7 +2755,7 @@ describe('the 2.1.3-beta.9 sweep', () => {
     const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
     expect(settingsPage).toContain('On by default. On Windows: kept 30 minutes after a crash or an update. Quitting ends them.')
     expect(settingsPage).not.toContain("Insights' Claude Code report runs this way too.")
-    expect(step('machines').highlights.join('\n')).toContain('an Insights report for a Claude Code account runs inside the helper too, and is listed as **Insights report** while it runs, with **End** only')
+    expect((step('machines').highlights ?? []).join('\n')).toContain('an Insights report for a Claude Code account runs inside the helper too, and is listed as **Insights report** while it runs, with **End** only')
   })
 
   it('the installer paragraph says the elevated install checks, why a copy was not ended, and what an uninstall left (#725)', () => {
@@ -2876,7 +2876,7 @@ describe('the 2.1.3-beta.10 sweep', () => {
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     expect(t.variants.primary.body).toContain('In **Settings > Custom Commands**, set **Prompt buttons** to **Type it only**.')
     expect(t.variants.primary.body).toContain('**Shell line** buttons always run.')
-    expect(step('settings').highlights.join('\n')).toContain('Custom Commands -- every command button across your configs, and what a prompt button does in every session: **Send the prompt** (the default) or **Type it only**')
+    expect((step('settings').highlights ?? []).join('\n')).toContain('Custom Commands -- every command button across your configs, and what a prompt button does in every session: **Send the prompt** (the default) or **Type it only**')
   })
 
   it('the providers section says a Codex that npm installed off PATH on Windows is offered Add it to PATH for me (#732)', () => {
@@ -4154,7 +4154,7 @@ describe('the Accounts page sweep', () => {
     const guide = flat('docs', 'USER_GUIDE.md')
     const readme = flat('README.md')
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.accounts-page-line')!.variants.primary.body
-    const highlights = trainingSteps.find((s) => s.id === 'provider-accounts')!.highlights.join('\n')
+    const highlights = (trainingSteps.find((s) => s.id === 'provider-accounts')!.highlights ?? []).join('\n')
     // Archive is in a Codex line's menu only once the account is inactive (canOfferArchive).
     // 2.1.3-beta.31: the details' menu says Sign out of Codex.
     expect(all).toContain('Make default, Make reviewer, Sign out of Codex and, once the account is inactive, Archive for a Codex account.')
