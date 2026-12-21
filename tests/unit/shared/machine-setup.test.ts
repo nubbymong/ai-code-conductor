@@ -408,3 +408,53 @@ describe('a Mac\'s sleep line as the script prints it: the line end `head -n 1` 
     for (const text of [' sleep                0\n\n', ' sleep                0\n sleep 5', '\n sleep                0', ' sleep \n 0', ' sleep                0\r\r\n']) expect(macSleepOf(text), JSON.stringify(text)).toBe('not-read')
   })
 })
+
+// Review of stage 7 recheck, NIT 5: logind takes its idle action only after IdleActionUSec has gone by, and returns at once when that is
+// 0 and never ends the wait when it is infinity. A machine set to suspend, hibernate or power off with either value does not sleep, so
+// "missing" would tell a person to change a machine that already stays up. It reads as the machine with no idle action does ("ignore"):
+// fine when no desktop session of its own sleeps it (or the targets are masked), else not read; never missing.
+describe('an idle action that logind never takes (IdleActionUSec 0 or infinity)', () => {
+  const OPEN = 'static\nstatic\n'
+  const MASKED = 'masked\nmasked\n'
+  const TTY = 'ok\nType=tty\n'
+  const DESK = 'ok\nType=tty\nType=wayland\n'
+  const every = ['suspend', 'hibernate', 'hybrid-sleep', 'suspend-then-hibernate', 'sleep', 'poweroff', 'halt', 'reboot', 'kexec']
+
+  for (const never of ['0', 'infinity']) {
+    it(`IdleActionUSec=${never}: every idle action reads fine on a machine with no desktop session, whatever the targets are`, () => {
+      for (const w of every) {
+        const idle = `IdleAction=${w}\nIdleActionUSec=${never}\n`
+        expect(linuxSleepOf(idle, OPEN, TTY), `${w} ${never}`).toBe('fine')
+        expect(linuxSleepOf(idle, MASKED, TTY), `${w} ${never}`).toBe('fine')
+      }
+    })
+
+    it(`IdleActionUSec=${never} with a desktop session: not read (its own automatic suspend is not seen), fine with the targets masked, never missing`, () => {
+      for (const w of every) {
+        const idle = `IdleAction=${w}\nIdleActionUSec=${never}\n`
+        expect(linuxSleepOf(idle, OPEN, DESK), `${w} ${never}`).toBe('not-read')
+        expect(linuxSleepOf(idle, OPEN, undefined), `${w} ${never}`).toBe('not-read')
+        expect(linuxSleepOf(idle, MASKED, DESK), `${w} ${never}`).toBe('fine')
+      }
+    })
+
+    it(`IdleActionUSec=${never} keeps no number: its seconds are none`, () => {
+      for (const w of every) expect(linuxSleepSecondsOf(`IdleAction=${w}\nIdleActionUSec=${never}\n`), w).toBeUndefined()
+    })
+  }
+
+  it('any other time still leaves the action as it was: 1s and 30min suspend or power off the machine, missing', () => {
+    for (const after of ['1s', '30min', '1h 30min']) {
+      expect(linuxSleepOf(`IdleAction=suspend\nIdleActionUSec=${after}\n`, OPEN, TTY), after).toBe('missing')
+      expect(linuxSleepOf(`IdleAction=poweroff\nIdleActionUSec=${after}\n`, MASKED, TTY), after).toBe('missing')
+    }
+  })
+
+  it('only the two exact words count: 0s, 00, 0min, Infinity, 0.0, an empty value or none at all are not "never"', () => {
+    for (const after of ['0s', '00', '0min', 'Infinity', 'infinity ', '0.0', '', '-1']) {
+      const state = linuxSleepOf(`IdleAction=suspend\nIdleActionUSec=${after}\n`, OPEN, TTY)
+      expect(state, JSON.stringify(after)).toBe('missing')
+    }
+    expect(linuxSleepOf('IdleAction=suspend\n', OPEN, TTY)).toBe('missing')
+  })
+})
