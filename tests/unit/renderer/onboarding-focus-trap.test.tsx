@@ -282,7 +282,8 @@ describe('the app behind is inert while a covering surface shows', () => {
     const APP = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
 
     it('appCovered is the onboarding pages (unless aside), the one-time Codex question, the Multi Spawn page, the one-time replace page (O5), or Hello Codex on screen', () => {
-      expect(APP).toContain("const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)")
+      // 2.1.3-beta.42 (#825): and the Restoring cover, which has no button: the app under it takes nothing while sessions come back.
+      expect(APP).toContain("const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)")
       expect(APP).toContain('onAsideChange={setOnboardingAside}')
       expect(APP).toContain('const helloCodexOpen = useHelloCodexStore((s) => s.open)')
     })

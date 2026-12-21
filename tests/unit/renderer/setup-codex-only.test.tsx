@@ -238,8 +238,8 @@ describe('App wiring (setup-handoff.ts)', () => {
   it('the hand-off opens the harness: the Codex page alone ahead of the sessions, even with the notes due (two runs); inside the full flow when that is due (#825)', () => {
     const run = (o: { fullFlowDue: boolean; whatsNewOnly: boolean; codexSetupHandOff: boolean; machinesPageDue?: boolean }) => harnessRun(o as Parameters<typeof harnessRun>[0])
     // The Codex sign-in page and the notes both due: two runs. The page first, ahead; the notes behind the sessions.
-    expect(run({ fullFlowDue: false, whatsNewOnly: true, codexSetupHandOff: true })).toEqual({ due: true, kind: 'codex', ahead: true, codexSetupOnly: true })
-    expect(run({ fullFlowDue: false, whatsNewOnly: false, codexSetupHandOff: true })).toEqual({ due: true, kind: 'codex', ahead: true, codexSetupOnly: true })
+    expect(run({ fullFlowDue: false, whatsNewOnly: true, codexSetupHandOff: true })).toEqual({ due: true, kind: 'handoff', ahead: true, codexSetupOnly: true })
+    expect(run({ fullFlowDue: false, whatsNewOnly: false, codexSetupHandOff: true })).toEqual({ due: true, kind: 'handoff', ahead: true, codexSetupOnly: true })
     // The full flow carries the page itself (a fresh install meets it after the assistants page).
     expect(run({ fullFlowDue: true, whatsNewOnly: false, codexSetupHandOff: true })).toEqual({ due: true, kind: 'full', ahead: true, codexSetupOnly: false })
     expect(run({ fullFlowDue: true, whatsNewOnly: true, codexSetupHandOff: false })).toEqual({ due: true, kind: 'full', ahead: true, codexSetupOnly: false })
@@ -310,7 +310,7 @@ describe('App wiring (setup-handoff.ts)', () => {
     const at = APP.indexOf('codexSetupOnly={harness.codexSetupOnly}')
     const handler = APP.slice(at, APP.indexOf('/>', at))
     expect(handler).toContain("harness.kind !== 'notes') setCodexSetupHandOff(false)")
-    expect(handler).toContain("harness.kind !== 'codex') setWhatsNewOnly(false)")
+    expect(handler).toContain("harness.kind !== 'handoff') setWhatsNewOnly(false)")
     expect(APP).toContain('const cliStep = await cliSetupAtStart({')
   })
 })

@@ -107,7 +107,11 @@ import { bootChain, appReadyWord } from './utils/bootGates'
 import { useSplashUp, shownGate, launchDialogsHeld } from './lib/splash-hold'
 import { AppReady } from './components/AppReady'
 import ResumeSessionsPrompt from './components/ResumeSessionsPrompt'
-import RestoreAfterUpdate from './components/RestoreAfterUpdate'
+import { RestoringCover } from './components/RestoringCover'
+import { restoreRunner, useRestoreView } from './lib/restore-run-app'
+import { coverHoldMs } from './lib/restore-run'
+import { setRestoreCoverUp } from './stores/restoreCoverStore'
+import { upgradeMoveDue } from './stores/upgradeMoveStore'
 import UpdateHandoverNotice from './components/UpdateHandoverNotice'
 import GitHubPanel from './components/github/GitHubPanel'
 import OnboardingModal from './components/github/onboarding/OnboardingModal'
@@ -115,7 +119,7 @@ import AutoDetectBanner from './components/github/AutoDetectBanner'
 import { handleAutoDetectAccept } from './utils/githubAutoDetectAccept'
 import type { SessionState } from './types/electron'
 import { buildSessionState, buildSessionStateWithResumeTargets, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restorePlanAtStart, splitRestoreOffer, dropUpdateMarkOnDisk, persistAfterDontOpen, closeDeclinedTabs } from './session-persistence'
-import { reportCrashRestore } from './lib/update-handover'
+import { reportCrashRestore, reportUpdateHandover } from './lib/update-handover'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
 import { useTellFrontShown } from './hooks/useTellFrontShown'
 import { listenGoToSession } from './lib/goToSession'
@@ -374,18 +378,24 @@ export default function App() {
   const [pendingRestore, setPendingRestore] = useState<SessionState | null>(null)
   // The saved set came from an app update the user chose
   // Save sessions for, and this is a newer version (restoreOfferAtStart). Set
-  // with pendingRestore at the startup load: at the prompt's turn it is
-  // restored with nothing asked (RestoreAfterUpdate), each tab on its own
-  // account.
+  // with pendingRestore at the startup load: at the restoring turn it is
+  // restored with nothing asked, each tab on its own account.
   const [restoreAtOnce, setRestoreAtOnce] = useState(false)
   // 2.1.3-beta.38 (crash recovery phase 3): after a run that did not quit,
   // the saved tabs whose session main kept live (restorePlanAtStart). Set
-  // with pendingRestore at the startup load: at the prompt's turn they are
-  // restored with nothing asked (RestoreAfterUpdate, resumeLive), each on its
+  // with pendingRestore at the startup load: at the restoring turn they are
+  // restored with nothing asked (resumeLive), each on its
   // own account, and the prompt then offers the rest alone.
   const [liveAtOnce, setLiveAtOnce] = useState<ReadonlySet<string> | null>(null)
   // The live tabs restored before the prompt's answer, for its tally.
   const liveBackRef = useRef<SessionState['sessions']>([])
+  // 2.1.3-beta.42 (#825): every session back behind one cover. From the moment a restore is decided (Resume, or the turn of one that asks nothing) until
+  // the cover has gone: the restoring turn stands, the app under it is inert, the launch dialogs wait, and app:ready says a restore is under way.
+  const [restoreRunOn, setRestoreRunOn] = useState(false)
+  const restoreView = useRestoreView()
+  const restoreStartedRef = useRef(false)
+  // The cover store follows the run (TerminalView reads it, and the front tab says it is shown when it goes).
+  useEffect(() => { setRestoreCoverUp(restoreRunOn) }, [restoreRunOn])
   // Fix round 1: the saved order of the offer a live restore split, so the
   // rest's restore keeps it; and the tabs the load found stopped (a session
   // ended before this start), which the restore notice names after Resume.
@@ -950,9 +960,11 @@ export default function App() {
     // Not on the tour: nothing opens it by itself, so waiting on an unseen
     // card would never arm this page and hold the boot chain (PR 4 VM final).
     if (shouldShowWhatsNew()) return
+    // 2.1.3-beta.42 (#825): not under the Restoring cover: a page armed meanwhile would take the turn from the run (it is a page a user opens, ahead of it).
+    if (restoreRunOn) return
     const t = setTimeout(() => setShowGitHubOnboarding(true), 120)
     return () => clearTimeout(t)
-  }, [githubConfig, logsWipeBytes, whatsNewOnly, showTraining, showTrainingAll, needsCliSetup])
+  }, [githubConfig, logsWipeBytes, whatsNewOnly, showTraining, showTrainingAll, needsCliSetup, restoreRunOn])
 
   // useCallback: passed to OnboardingModal as `onClose`, which forwards it
   // to useFocusTrap. Without stable identity, the focus-trap effect re-runs
@@ -1469,7 +1481,7 @@ export default function App() {
   // (`afterUpdate`) the restore after an app update the
   // user chose Save sessions for, which asks nothing and carries each tab on
   // on its own account.
-  const resumeSaved = (saved: SessionState, afterUpdate: boolean) => {
+  const resumeSaved = (saved: SessionState, afterUpdate: boolean, report: 'update' | 'crash' | 'none' = 'none') => {
     // Every saved session, as before: one whose provider cannot
     // launch reopens as Not started and keeps its conversation, so a
     // Restart once the provider is on carries on.
@@ -1481,19 +1493,51 @@ export default function App() {
     // ADR-009 (Lens C, R7): mark the restore in flight BEFORE clearing
     // the prompt, so a close before it lands keeps the saved file.
     restoreUnsettledRef.current = true
+    beginRestoreRun()
     setPendingRestore(null)
     // P3.5: answered -- the file no longer keeps the offer (at once,
     // before the restore's own write).
     setUnansweredRestore(null)
     // 2.1.3-beta.34 (lane UH): its promise says whether it landed, which
-    // RestoreAfterUpdate waits for before the restore notice asks main.
+    // the run (runRestored) waits for before it starts the tabs.
     // 2.1.3-beta.38 (fix round 1): in the saved order after a live restore;
     // and once it lands after a crash whose load found a session ended, the
     // restore notice says so (reportCrashRestore).
     const landed = restoreSavedSessions(saved, restoreUnsettledRef, { afterUpdate, ...(savedOrderRef.current ? { order: savedOrderRef.current } : {}) })
-    if (crashStoppedRef.current) void landed.then((ok) => { if (ok) return reportCrashRestore() })
+    runRestored(landed, saved.sessions.map((s) => s.id), crashStoppedRef.current ? 'crash' : report)
     return landed
   }
+
+  /** The restore is decided: the restoring turn stands from now (its cover is the run's), and the tabs the restore puts in the store are not yet there. */
+  const beginRestoreRun = () => {
+    setRestoreCoverUp(true)
+    setRestoreRunOn(true)
+  }
+
+  /** Once the restore has landed, bring its tabs back behind the cover: the run (lib/restore-run.ts) starts them, the front tab first, three at a time. What
+   *  ended is told to the notice after it (reportUpdateHandover), never before: the tabs have started by then. */
+  const runRestored = (landed: Promise<boolean>, ids: ReadonlyArray<string>, report: 'update' | 'crash' | 'none') => {
+    void landed.then(async (ok) => {
+      const saved = new Set(ids)
+      const store = useSessionStore.getState()
+      const tabs = ok ? store.sessions.filter((s) => saved.has(s.id)).map((s) => s.id) : []
+      if (tabs.length === 0) { setRestoreRunOn(false); return }
+      await restoreRunner.run({ ids: tabs, front: store.activeSessionId })
+      if (report === 'update') await reportUpdateHandover(useSessionStore.getState().sessions)
+      else if (report === 'crash') await reportCrashRestore()
+    }).catch(() => { setRestoreRunOn(false) })
+  }
+
+  // The cover stands a while after the run ends (0.5 s whole, 2 s with one kept; under the splash at least 0.8 s or until it is gone), then goes: the app is
+  // there, and the tab in front says it is shown (useTellFrontShown). A run that was never drawn leaves no cover to hold.
+  useEffect(() => {
+    if (!restoreRunOn || restoreView === null || restoreView.running) return
+    const hold = restoreView.drawn ? coverHoldMs({ kept: restoreView.kept, splashUp }) : 0
+    const timer = setTimeout(() => { restoreRunner.release(); setRestoreRunOn(false) }, hold)
+    return () => clearTimeout(timer)
+    // The hold is read once for the run's end; the splash going sooner shortens it (splashUp is a dependency, and the time already held is kept).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restoreRunOn, restoreView?.running, restoreView?.kept, restoreView?.drawn, splashUp])
 
   // 2.1.3-beta.38 (crash recovery phase 3): at the prompt's turn after a run
   // that did not quit, the live tabs are restored with nothing asked, each
@@ -1507,12 +1551,19 @@ export default function App() {
     const parts = splitRestoreOffer(offer, live)
     setLiveAtOnce(null)
     savedOrderRef.current = offer.sessions.map((s) => s.id)
-    if (!parts.rest) return resumeSaved(parts.live, true)
+    if (!parts.rest) return resumeSaved(parts.live, true, 'crash')
     liveBackRef.current = parts.live.sessions
     restoreUnsettledRef.current = true
+    beginRestoreRun()
     setPendingRestore(parts.rest)
-    return restoreSavedSessions(parts.live, restoreUnsettledRef, { afterUpdate: true, order: savedOrderRef.current })
+    const landed = restoreSavedSessions(parts.live, restoreUnsettledRef, { afterUpdate: true, order: savedOrderRef.current })
+    runRestored(landed, parts.live.sessions.map((s) => s.id), 'crash')
+    return landed
   }
+
+  // A restore that asks nothing (after an update the user chose Save sessions for, and the live tabs after a crash) is due from the startup load: it takes
+  // the restoring turn, and starts when that turn stands (below, after the chain is read).
+  const unaskedRestore = pendingRestore !== null && (restoreAtOnce || liveAtOnce !== null)
 
   // First-launch gates each have an independent trigger (wipe detection IPC,
   // version compare, settings flags, staggered boot timers); without a shared
@@ -1526,13 +1577,16 @@ export default function App() {
   // harnessRun: due for the full flow; or for the release notes (the harness
   // is also the notes surface), even though no step is outstanding; or for
   // this run's "Use Codex only", which hands the user to the Codex setup
-  // page: on its own (codexSetupOnly) only when neither of the others is
-  // due, otherwise the page joins that run.
-  const harness = harnessRun({ fullFlowDue: deriveOnboarding(onboardingMeta, {}).due, whatsNewOnly, codexSetupHandOff })
+  // page. 2.1.3-beta.42 (#825): the Codex page and the release notes are two
+  // runs (the page first, ahead of the sessions; the notes after them), and a
+  // notes run that carries an upgrade's machines page stays ahead whole.
+  const harness = harnessRun({ fullFlowDue: deriveOnboarding(onboardingMeta, {}).due, whatsNewOnly, codexSetupHandOff, machinesPageDue: upgradeMoveDue() })
   const onboardingDue = harness.due
   const bootGateState = {
     configLoaded,
     onboardingDue,
+    onboardingBehind: harness.kind === 'notes' && !harness.ahead,
+    restoring: unaskedRestore || restoreRunOn,
     logsWipeBytes,
     showTraining,
     showTrainingAll,
@@ -1541,7 +1595,7 @@ export default function App() {
     showGitHubOnboarding,
     loggingConsentSeen: !loggingConsentDueNow,
     codexReconfirmDue: codexReconfirmDue({ armed: codexReconfirmArmed, shown: codexReconfirmShown, answered: codexAnsweredNow }),
-    resumePending: pendingRestore !== null,
+    resumePending: pendingRestore !== null && !unaskedRestore,
     multiSpawnIntroDue,
     codexReplaceDue: codexReplaceArmed,
     helloCodexOpen: helloCodexTakeoverOpen,
@@ -1555,6 +1609,18 @@ export default function App() {
   // it; each comes at splash-gone. What runs on its own (a restore with nothing asked) keeps the turn that stands.
   const turnGate = boot.gate
   const bootGate = shownGate(turnGate, splashUp)
+  // The restoring turn stands: start the restore that asks nothing, once (it is behind every page that decides how a session starts).
+  useEffect(() => {
+    if (turnGate !== 'restoring' || restoreStartedRef.current || !pendingRestore) return
+    if (restoreAtOnce) {
+      restoreStartedRef.current = true
+      void resumeSaved(pendingRestore, true, 'update')
+    } else if (liveAtOnce) {
+      restoreStartedRef.current = true
+      void resumeLive(pendingRestore, liveAtOnce)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turnGate, pendingRestore, restoreAtOnce, liveAtOnce])
   // The onboarding pages (unless they stepped aside for a terminal they
   // opened), the Multi Spawn page and the introduction's takeover or replay
   // cover the whole window. Behind them the app is inert: no Tab stop, click
@@ -1563,14 +1629,15 @@ export default function App() {
   // controls), and the hidden title bar declares no drag regions over the
   // page's own bar and window buttons (styles.css). The
   // dialogs that open above them (the close dialogs) are outside it.
-  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)
+  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)
 
   return (
     <ErrorBoundary>
       <div className="flex flex-col h-screen bg-base text-text">
-        {/* What the splash is told (app:ready): a screen that needs the user is due, or nothing is restoring. The restoring turn that is
-            true here is PR 7's; until a turn restores, no run is under way. */}
-        <AppReady word={appReadyWord({ setupComplete, needsCliSetup, boot: bootGateState, restoring: false })} />
+        {/* What the splash is told (app:ready): a screen that needs the user is due, or nothing is restoring, or the run is under way (true while it is, false
+            from its end: the cover stands a little longer). A restore decided and not yet landed counts as under way. */}
+        <AppReady word={appReadyWord({ setupComplete, needsCliSetup, boot: bootGateState, restoring: restoreRunOn && (restoreView === null || restoreView.running) })} />
+        {bootGate === 'restoring' && restoreView !== null && <RestoringCover view={restoreView} />}
         {bootGate === 'logsWipe' && logsWipeBytes !== null && (
           <LogsWipeModal totalBytes={logsWipeBytes} onComplete={() => setLogsWipeBytes(0)} />
         )}
@@ -1586,8 +1653,11 @@ export default function App() {
               // full flow, nothing it writes is read back by deriveOnboarding,
               // so the gate would otherwise stay open on this state alone.
               // The Codex setup hand-off is cleared the same way: shown once.
-              setWhatsNewOnly(false)
-              setCodexSetupHandOff(false)
+              // 2.1.3-beta.42 (#825): a run clears only its own flag. The Codex page
+              // and the notes are two runs, the page ahead of the sessions and the
+              // notes after them: the page's end leaves the notes armed.
+              if (harness.kind !== 'notes') setCodexSetupHandOff(false)
+              if (harness.kind !== 'handoff') setWhatsNewOnly(false)
               // Launch the live-app tour if chosen.
               if (startTour) setTourActive(true)
               // Hello Codex's "Start a Codex session": New saved config with
@@ -1664,19 +1734,16 @@ export default function App() {
           <LoggingConsentPrompt />
         )}
 
-        {/* Now a proper gate (bootGates: 'resume', lowest priority) rather than
-            a surface that merely stepped around onboarding. It used to be
-            gated on `bootGate !== 'onboarding'` alone, so a launch that showed
-            release notes painted this prompt over them. And
-            after an app update the user chose Save sessions for, the same
-            turn restores with nothing asked (RestoreAfterUpdate), each tab on
-            its own account. */}
-        {turnGate === 'resume' && pendingRestore && (restoreAtOnce ? (
-          <RestoreAfterUpdate onRestore={() => resumeSaved(pendingRestore, true)} />
-        ) : liveAtOnce ? (
-          <RestoreAfterUpdate onRestore={() => resumeLive(pendingRestore, liveAtOnce)} onRestored={reportCrashRestore} />
-        ) : bootGate === 'resume' && (
-          <ResumeSessionsPrompt
+        {/* A proper gate (bootGates: 'resume') rather than a surface that merely
+            stepped around onboarding. It used to be gated on `bootGate !==
+            'onboarding'` alone, so a launch that showed release notes painted
+            this prompt over them. 2.1.3-beta.42 (#825): it comes before the
+            release notes, and what asks nothing (after an update the user chose
+            Save sessions for, the live tabs after a crash) is the restoring turn
+            instead: every session back behind one cover (RestoringCover), each
+            tab on its own account. */}
+        {turnGate === 'resume' && pendingRestore && (
+          bootGate === 'resume' && <ResumeSessionsPrompt
             sessions={pendingRestore.sessions}
             onResume={() => resumeSaved(pendingRestore, false)}
             onDontOpen={() => {
@@ -1724,7 +1791,7 @@ export default function App() {
               }
             }}
           />
-        ))}
+        )}
 
         {/* Last in the boot chain (bootGates): the second page of one upgrade
             story — release notes, then this — and its per-row copy counts read

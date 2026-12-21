@@ -195,12 +195,11 @@ describe('a session ended before this start is said on screen (2.1.3-beta.38 fix
     await reportCrashRestore()
     const report = useHandoverNoticeStore.getState().report!
     expect(report.afterCrash).toBe(true)
-    const n = handoverNotice(report.outcomes, useSessionStore.getState().sessions, report.started, report.afterCrash)!
+    const n = handoverNotice(report.outcomes, useSessionStore.getState().sessions, report.afterCrash)!
     expect(n.title).toBe('1 session stopped')
     expect(n.stopped.map((r) => [r.id, r.state])).toEqual([[B, HANDOVER_WORDS.resumes]])
-    expect(n.kept).toBe(1)
     // After an update the title is the update's, as before.
-    expect(handoverNotice(report.outcomes, useSessionStore.getState().sessions, report.started)!.title).toBe(HANDOVER_WORDS.stopped(1))
+    expect(handoverNotice(report.outcomes, useSessionStore.getState().sessions)!.title).toBe(HANDOVER_WORDS.stopped(1))
     expect(HANDOVER_WORDS.stoppedAfterCrash(2)).toBe('2 sessions stopped')
   })
 })

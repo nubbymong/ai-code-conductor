@@ -375,15 +375,15 @@ export function OnboardingHarness({
     const lastSeen = seen
     const { codexEnabled, claudeEnabled } = useSettingsStore.getState().settings
     // In a notes run, every page after the notes is there BECAUSE it is new in
-    // this build, and is badged so; the Codex setup hand-off (and the Codex
-    // introduction after it, when due) is there because of this run's "Use
-    // Codex only", so it joins the run unbadged.
+    // this build, and is badged so. The Codex setup hand-off (and the Codex
+    // introduction after it) is a run of its own now (codexSetupOnly, above):
+    // it decides how a session starts, so it comes before the sessions, and the
+    // notes' run after them does not show it again (2.1.3-beta.42, #825).
     const fresh = new Set(stepsNewSince(lastSeen, { codexEnabled, claudeEnabled }).map((s) => s.id))
-    const handOff = codexHandOff()
     return {
       // The machines page joins every notes run; its when() (main's due test) decides, so an
       // upgrade that quit on it is asked again even once its version was stamped.
-      pages: PAGES.filter((p) => p.id === 'whatsNewV2' || p.id === 'machinesMove' || fresh.has(p.id) || (handOff && (p.id === 'codexSetup' || p.id === 'helloCodex'))),
+      pages: PAGES.filter((p) => p.id === 'whatsNewV2' || p.id === 'machinesMove' || fresh.has(p.id)),
       newIds: fresh,
     }
   })

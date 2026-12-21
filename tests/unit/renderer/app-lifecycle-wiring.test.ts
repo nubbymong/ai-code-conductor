@@ -461,23 +461,26 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       liveBackRef: { current: [] },
       savedOrderRef,
       crashStoppedRef,
-      reportCrashRestore: async () => { order.push('report') },
+      // 2.1.3-beta.42 (#825): the restore is a run behind the Restoring cover. It begins with the restore (the cover is up from the answer), and once
+      // the restore has landed the run starts the tabs (runRestored), then tells the notice what ended: 'crash' when the load found a session ended,
+      // the way it was asked for otherwise.
+      beginRestoreRun: () => { order.push('begin') },
+      runRestored: (_landed: unknown, ids: string[], report: string) => { order.push(`run:${ids.join()}:${report}`) },
     })
     handler(saved, false)
     // P3.5 fix round 1 (item D): the offer is let go before the restore writes the file.
-    expect(order).toEqual(['tally', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:false'])
+    expect(order).toEqual(['tally', 'begin', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:false', 'run:a,x:none'])
     order.length = 0
-    handler(saved, true)
-    expect(order).toEqual(['tally', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:true'])
+    handler(saved, true, 'update')
+    expect(order).toEqual(['tally', 'begin', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:true', 'run:a,x:update'])
     // Fix round 1: after a live restore the rest keeps the saved order; after
     // a crash whose load found a session ended, the restore notice says so
-    // once the restore has landed.
+    // once the run has ended.
     order.length = 0
     savedOrderRef.current = ['x', 'a']
     crashStoppedRef.current = new Set(['x'])
     await handler(saved, false)
-    await Promise.resolve()
-    expect(order).toEqual(['tally', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:false', 'order:x,a', 'report'])
+    expect(order).toEqual(['tally', 'begin', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:false', 'order:x,a', 'run:a,x:crash'])
     savedOrderRef.current = null
     crashStoppedRef.current = null
     // Walk fix N5: tallied from the saved set itself, every session in it
@@ -500,31 +503,46 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       splitRestoreOffer,
       setLiveAtOnce: (v: unknown) => { order.push(`live:${v}`) },
       setPendingRestore: (v: { sessions: Array<{ id: string }> }) => { order.push(`pending:${v.sessions.map((s) => s.id).join()}`) },
-      resumeSaved: (s: { sessions: Array<{ id: string }> }, afterUpdate: boolean) => { order.push(`resumeSaved:${s.sessions.map((x) => x.id).join()}:${afterUpdate}`) },
+      resumeSaved: (s: { sessions: Array<{ id: string }> }, afterUpdate: boolean, report: string) => { order.push(`resumeSaved:${s.sessions.map((x) => x.id).join()}:${afterUpdate}:${report}`) },
       restoreSavedSessions: async (s: { sessions: Array<{ id: string }> }, _ref: unknown, deps: { afterUpdate?: boolean; order?: string[] }) => { order.push(`restore:${s.sessions.map((x) => x.id).join()}:${deps.afterUpdate}:${deps.order?.join('/')}`) },
+      beginRestoreRun: () => { order.push('begin') },
+      runRestored: (_landed: unknown, ids: string[], report: string) => { order.push(`run:${ids.join()}:${report}`) },
       restoreUnsettledRef, liveBackRef,
       savedOrderRef,
     })
     handler(offer, new Set(['a', 'c']))
-    // Fix round 1: the saved order kept for the rest's restore.
-    expect(order).toEqual(['live:null', 'pending:b', 'restore:a,c:true:a/b/c'])
+    // Fix round 1: the saved order kept for the rest's restore. 2.1.3-beta.42 (#825): the live tabs are a run behind the cover too, and the
+    // rest stays offered by the prompt, which comes after the run.
+    expect(order).toEqual(['live:null', 'begin', 'pending:b', 'restore:a,c:true:a/b/c', 'run:a,c:crash'])
     expect(savedOrderRef.current).toEqual(['a', 'b', 'c'])
     expect(liveBackRef.current).toEqual([{ id: 'a' }, { id: 'c' }])
     expect(restoreUnsettledRef.current).toBe(true)
     order.length = 0
     handler(offer, new Set(['a', 'b', 'c']))
-    expect(order).toEqual(['live:null', 'resumeSaved:a,b,c:true'])
+    expect(order).toEqual(['live:null', 'resumeSaved:a,b,c:true:crash'])
   })
 
-  it('at the resume prompt\'s turn, a set saved for an update is restored with nothing asked (RestoreAfterUpdate, afterUpdate true); any other set shows the prompt', () => {
+  it('a set saved for an update (afterUpdate true) and the live tabs after a crash are restored with nothing asked, at the restoring turn; any other set shows the prompt at the resume turn', () => {
     // 2.1.3-beta.38: after a crash the live tabs are restored the same way
     // (resumeLive), and the prompt offers the rest.
-    // 2.1.3-beta.42 (WAIT42 PR 6): the restore with nothing asked keeps the turn that STANDS (turnGate), so it starts under the splash; the prompt
+    // 2.1.3-beta.42 (WAIT42 PR 6): what asks nothing keeps the turn that STANDS (turnGate), so it starts under the splash; the prompt
     // is the turn that is DRAWN (bootGate, none while the splash is up), so nothing is asked behind it.
+    // 2.1.3-beta.42 (#825): that restore is the restoring turn (RestoreAfterUpdate is gone): an effect starts it once when that turn stands, the
+    // prompt's Resume answer makes the same turn, and the prompt itself stays at the resume turn, ahead of the release notes.
     const at = APP.indexOf("{turnGate === 'resume' && pendingRestore && (")
     expect(at, 'the resume gate').toBeGreaterThan(-1)
     const gate = APP.slice(at, APP.indexOf('<ResumeSessionsPrompt', at))
-    expect(gate.replace(/\s+/g, ' ')).toContain("{turnGate === 'resume' && pendingRestore && (restoreAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeSaved(pendingRestore, true)} /> ) : liveAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeLive(pendingRestore, liveAtOnce)} onRestored={reportCrashRestore} /> ) : bootGate === 'resume' && (")
+    expect(gate.replace(/\s+/g, ' ')).toContain("{turnGate === 'resume' && pendingRestore && ( bootGate === 'resume' && ")
+    expect(APP).not.toContain('RestoreAfterUpdate')
+    const effectAt = APP.indexOf("if (turnGate !== 'restoring' || restoreStartedRef.current || !pendingRestore) return")
+    expect(effectAt, 'the effect that starts the restore').toBeGreaterThan(-1)
+    const effect = APP.slice(effectAt, APP.indexOf('}, [turnGate', effectAt))
+    expect(effect).toContain("if (restoreAtOnce) {")
+    expect(effect).toContain("void resumeSaved(pendingRestore, true, 'update')")
+    expect(effect).toContain('void resumeLive(pendingRestore, liveAtOnce)')
+    expect(effect.match(/restoreStartedRef\.current = true/g)?.length, 'once').toBe(2)
+    // Under the turn the chain reads: the unasked restore, or a run under way.
+    expect(APP).toContain('restoring: unaskedRestore || restoreRunOn,')
     // Set only by the startup load, from restoreOfferAtStart.
     expect(APP.match(/setRestoreAtOnce\([^\n]*/g)).toEqual(['setRestoreAtOnce(atOnce)'])
     expect(APP).toContain('const [restoreAtOnce, setRestoreAtOnce] = useState(false)')
@@ -545,8 +563,10 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     const m = /\n {4}resumePending: ([^\n]+),\n/.exec(APP)
     expect(m, 'the resumePending entry').not.toBeNull()
     const codexOnly = { sessions: [{ id: 'x', provider: 'codex' }], activeSessionId: 'x', savedAt: 1 }
-    expect(run<boolean>(m![1], { pendingRestore: codexOnly })).toBe(true)
-    expect(run<boolean>(m![1], { pendingRestore: null })).toBe(false)
+    expect(run<boolean>(m![1], { pendingRestore: codexOnly, unaskedRestore: false })).toBe(true)
+    expect(run<boolean>(m![1], { pendingRestore: null, unaskedRestore: false })).toBe(false)
+    // 2.1.3-beta.42 (#825): a restore that asks nothing is the restoring turn's, not the prompt's.
+    expect(run<boolean>(m![1], { pendingRestore: codexOnly, unaskedRestore: true })).toBe(false)
     // (b) The one thing that sets a saved set is the startup load, which runs
     // once (hasRestoredRef); everything else clears it or is the Refresh below.
     const setters = APP.match(/setPendingRestore\((?!null\))[^\n]*/g) ?? []

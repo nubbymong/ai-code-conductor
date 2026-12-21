@@ -67,8 +67,8 @@ export const RESTORE_LIMITS = Object.freeze({
   /** Under a splash the cover stands at least this long after the run ends, so a hand-over already begun lands on a cover that is there. */
   splashHoldMs: 800,
   namesMax: 24,
-  /** The longest a timer of the run sleeps, so a wake is noticed soon. */
-  tickMs: 250,
+  /** The longest a timer of the run sleeps, so a wake is noticed soon and a reading no store announces (a start answered) is found soon. */
+  tickMs: 100,
   /** A timer that fires this much later than it was set for is a computer that slept. */
   wakeGapMs: 2_000,
 })
@@ -94,6 +94,8 @@ export interface Chip {
 export interface RestoreView {
   /** The run is under way; false once it has ended (the cover may stand a while longer, coverHoldMs). */
   running: boolean
+  /** When the run began (epoch ms; moved by what a sleep gave back), so the cover's seconds count from it. */
+  since: number
   /** The cover is drawn: the run was 300 ms old while under way. Stays true for the hold after an end. */
   drawn: boolean
   total: number
@@ -211,7 +213,7 @@ interface Hooks {
 }
 
 function sameView(a: RestoreView, b: RestoreView): boolean {
-  if (a.running !== b.running || a.drawn !== b.drawn || a.total !== b.total || a.back !== b.back || a.kept !== b.kept || a.late !== b.late || a.more !== b.more) return false
+  if (a.running !== b.running || a.since !== b.since || a.drawn !== b.drawn || a.total !== b.total || a.back !== b.back || a.kept !== b.kept || a.late !== b.late || a.more !== b.more) return false
   if (a.chips.length !== b.chips.length) return false
   for (let i = 0; i < a.chips.length; i++) {
     const x = a.chips[i]
@@ -375,6 +377,7 @@ class Active {
     const max = RESTORE_LIMITS.namesMax
     return {
       running,
+      since: this.t0,
       drawn: this.drawn,
       total: this.recs.length,
       back,

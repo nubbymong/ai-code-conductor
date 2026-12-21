@@ -288,6 +288,7 @@ describe('an upgrader who chose "Use Codex only" on the version-change setup scr
     // First run: the page alone (App's harnessRun gives it before the sessions come back), stamping nothing.
     await mount(false, true)
     expect(page()).toBe('codexSetup')
+    expect(newBadge()).toBeNull()
     await next()
     expect(onComplete).toHaveBeenCalledWith(false)
     expect(settle.settleWhatsNewOnly).not.toHaveBeenCalled()
@@ -299,7 +300,6 @@ describe('an upgrader who chose "Use Codex only" on the version-change setup scr
     expect(page()).toBe('whatsNewV2')
     await next()
     expect(page()).toBe('statuses')
-    expect(newBadge()).toBeNull()
     await next()
     expect(onComplete).toHaveBeenCalledWith(false)
     expect(settle.settleWhatsNewOnly).toHaveBeenCalledTimes(1)

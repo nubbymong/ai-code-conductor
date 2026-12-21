@@ -69,9 +69,9 @@ describe('the pane\'s top-right corner column', () => {
   const stack = () => q('pane-corner-stack')!
   const stackChildren = () => Array.from(stack().children) as HTMLElement[]
   const tabs = (tab: Session) => [tab, sshTab('s1', 'nightly-sync')]
+  // 2.1.3-beta.42 (#825): the notice says only what ended, so it takes a session that stopped.
   const showNotice = () => act(() => useHandoverNoticeStore.getState().show({
-    outcomes: [{ id: 'sess-1', outcome: 'kept' }, { id: 's1', outcome: 'sshWaits', reason: 'machineNotAdded' }],
-    started: new Set(),
+    outcomes: [{ id: 'sess-1', outcome: 'kept' }, { id: 's1', outcome: 'stopped' }],
   }))
   const draw = async () => {
     await act(async () => {
@@ -135,7 +135,8 @@ describe('the pane\'s top-right corner column', () => {
     expect(stackChildren()).toEqual([end, notice])
     expect(end.className.split(/\s+/)).not.toContain('absolute')
     for (const id of ['claude-account-prompt-end-dismiss', 'claude-account-prompt-start-new']) expect(end.contains(q(id))).toBe(true)
-    for (const id of ['update-handover-dismiss', 'update-handover-start-rest']) expect(notice.contains(q(id))).toBe(true)
+    for (const id of ['update-handover-dismiss', 'update-handover-go-s1']) expect(notice.contains(q(id))).toBe(true)
+    expect(q('update-handover-start-rest')).toBeNull()
   })
 
   it('Hide puts the note away and the notice stays, now at the corner; Dismiss puts the notice away and a note that comes later stands alone', async () => {

@@ -40,8 +40,14 @@
  *                          doesn't flash for the few hundred ms before a higher
  *                          gate's timer fires and then get swapped out from
  *                          under the user.
- *   9. resume            — "restore your sessions?". Every boot, so it sits
- *                          below the one-time surfaces above.
+ *   9. restoring / resume — 2.1.3-beta.42 (#825): the saved sessions come back BEFORE the release notes. `restoring` is the run that
+ *                          brings every session back behind one cover (an unasked one after an update or a crash, or one under way
+ *                          after the user pressed Resume), `resume` the prompt for the rest. They sit below the pages that decide how
+ *                          a session starts (the first-run set-up, the Codex sign-in page, a machines page an upgrade still has to
+ *                          ask, the Codex question, the indexing notice, the delete of old transcripts) and above the release notes,
+ *                          the GitHub page and the one-time pages below them: the `*Due` short-circuit moved under them.
+ *                          What the notes and the page arm is armed before a restore is offered at all (App arms them before it
+ *                          reads the saved sessions), so neither the run nor the prompt can be swapped out for a page that arms late.
  *  10. multiSpawnIntro   — the Allow Multi Spawn startup page (phase 5). LAST,
  *                          and both halves of that are deliberate. It must come
  *                          after the release notes, because it is the second
@@ -100,6 +106,7 @@ export type BootGate =
   | 'githubOnboarding'
   | 'codexReconfirm'
   | 'loggingConsent'
+  | 'restoring'
   | 'resume'
   | 'multiSpawnIntro'
   | 'codexReplace'
@@ -112,6 +119,12 @@ export interface BootGateState {
   /** The harness is due: deriveOnboarding(...).due, a forced re-onboard, OR a
    *  release-notes-only run. Optional: absent === false. */
   onboardingDue?: boolean
+  /** The harness run that is due only brings the release notes (harnessRun: kind 'notes', not ahead): it waits behind the restore. A full
+   *  flow, the Codex sign-in page and a notes run that carries the machines page are not behind. Optional: absent === false. */
+  onboardingBehind?: boolean
+  /** A restore run is due or under way, and its cover stands (App: an unasked restore waiting, or the run, its hold included). Optional:
+   *  absent === false. */
+  restoring?: boolean
   showTraining: boolean
   showTrainingAll: boolean
   /** The GuidedTour overlay is up. Optional: absent === false. */
@@ -146,7 +159,9 @@ export function pickBootGate(s: BootGateState): BootGate | null {
   if (!s.configLoaded) return null
   if (s.logsWipeBytes === null) return null
   if (s.logsWipeBytes > 0) return 'logsWipe'
-  if (s.onboardingDue) return 'onboarding'
+  // The harness runs that decide how a session starts: the full first-run flow, the Codex sign-in page, a notes run that carries the machines
+  // page. The run that only brings the release notes waits behind the restore (onboardingBehind, below).
+  if (s.onboardingDue && !s.onboardingBehind) return 'onboarding'
   if (s.showTraining || s.showTrainingAll) return 'training'
   // Above the *Due short-circuit below: both are opened by a user action that
   // has already happened, so they must never be starved by a pending timer.
@@ -159,10 +174,15 @@ export function pickBootGate(s: BootGateState): BootGate | null {
   // the onboarding page replaced its auto-open (2026-08-21), so waiting on an
   // unseen tour card held every gate below, the resume prompt included, for
   // good. The tour opens from the Feature Guide only, as the training gate.
-  if (s.whatsNewDue || s.githubOnboardingDue) return null
+  // Ahead of the sessions, as pages that decide how one starts (#825): the Codex question, then the indexing notice.
   if (s.codexReconfirmDue) return 'codexReconfirm'
   if (!s.loggingConsentSeen) return 'loggingConsent'
+  // The sessions come back before the release notes: the run first (its cover), then the prompt for the rest, then the notes' run.
+  if (s.restoring) return 'restoring'
   if (s.resumePending) return 'resume'
+  if (s.onboardingDue) return 'onboarding'
+  // The flash guard for the pages below: a surface that is due and not yet armed holds them.
+  if (s.whatsNewDue || s.githubOnboardingDue) return null
   if (s.multiSpawnIntroDue) return 'multiSpawnIntro'
   if (s.codexReplaceDue) return 'codexReplace'
   if (s.helloCodexOpen) return 'helloCodex'
@@ -206,7 +226,7 @@ export function launchDialogsSuppressed(gate: BootGate | null): boolean {
 
 /**
  * What App knows when it says app:ready (2.1.3-beta.42, WAIT42 PR 6, #825): the two answers it holds before any boot gate is read, the
- * boot gates' own state, and whether the restoring turn's run is under way (PR 7: never true until a turn restores).
+ * boot gates' own state, and whether the restoring turn's run is under way (PR 7: true from the run's start to its end, not for the hold).
  */
 export interface AppReadyState {
   /** null while the setup state loads. */
@@ -225,7 +245,8 @@ export interface AppReadyState {
  *          that is a timer away), or there is nothing to restore
  *   true   a restore is under way and nothing needs the user first
  * The first word says the window is ready; the splash hands over on the last word it has when its time is up, and a restore never outranks a
- * screen that needs the user (a plain fade then, not the glide to a cover that would not be there).
+ * screen that needs the user (a plain fade then, not the glide to a cover that would not be there). The restoring turn is the one gate that
+ * says what its run says: true while it is under way, false from its end (its cover may stand a little longer), whatever is due after it.
  */
 export function appReadyWord(s: AppReadyState): boolean | null {
   if (s.setupComplete === null) return null
@@ -233,7 +254,9 @@ export function appReadyWord(s: AppReadyState): boolean | null {
   if (s.setupComplete === false) return false
   if (!s.boot.configLoaded || s.boot.logsWipeBytes === null) return null
   if (s.needsCliSetup) return false
-  if (pickBootGate(s.boot) !== null) return false
+  const gate = pickBootGate(s.boot)
+  if (gate === 'restoring') return s.restoring
+  if (gate !== null) return false
   // A gate whose own timer has not fired yet (the release notes, the GitHub page) is still a screen that needs the user.
   if (s.boot.whatsNewDue || s.boot.githubOnboardingDue) return false
   return s.restoring

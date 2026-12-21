@@ -1876,6 +1876,19 @@ button.grp-tw:hover { color: var(--text-primary); }
 .wt-sub { display: flex; align-items: center; justify-content: center; min-height: 18px; margin-top: 5px; font-size: 12px; line-height: 18px; white-space: nowrap; color: var(--text-secondary); }
 .wt-sub > :not(:first-child)::before { content: '\00b7'; margin: 0 7px; color: var(--text-muted); }
 .wt-sub .wt-n { color: inherit; }
+/* The Restoring cover (#825): the mark, the line and the word in a row of 100 px in the middle, the sessions under it (the splash's own places, so its mark docks
+   onto the cover's). Its light starts at the clock's place in its 1.6 s (--wt-phase, set where the cover is drawn), as the splash's does. What could come back
+   is back and one is kept: the light stops and the line stays at its number. */
+.rs-cover { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 100px minmax(0, 1fr); justify-items: center; width: 100%; height: 100%; }
+.rs-cover > .wt { grid-row: 2; align-self: start; }
+.rs-cover .wt-light { animation-delay: var(--wt-phase, 0ms); }
+.rs-cover .wt.rs-rest .wt-light { animation: none; opacity: 0; }
+.rs-under { grid-row: 3; align-self: start; margin-top: 45px; display: flex; flex-direction: column; align-items: center; width: 100%; min-width: 0; }
+.rs-tray { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
+.rs-tray[data-cols="1"] { grid-template-columns: minmax(0, 1fr); }
+.rs-tray[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.rs-tray[data-cols="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rs-more { margin-top: 8px; font-size: 11px; line-height: 16px; color: var(--text-muted); }
 /* Reduced motion: the light stands still in the middle of the line, a lit line; the words, the numbers and the seconds still change. */
 @media (prefers-reduced-motion: reduce) {
   .wt-light { animation: none; transform: translateX(-50%); }

@@ -1,7 +1,6 @@
 import React from 'react'
 import { useSessionStore } from '../stores/sessionStore'
 import { DialogButton } from './ui/Dialog'
-import { useStartNowStore } from './terminal/coveredPane'
 import { HANDOVER_WORDS, handoverNotice, useHandoverNoticeStore, type HandoverNoticeModel, type HandoverRow } from '../lib/update-handover'
 
 /**
@@ -20,16 +19,16 @@ import { HANDOVER_WORDS, handoverNotice, useHandoverNoticeStore, type HandoverNo
  * 12 px on a 20 px line, one left edge for every line, 4 px under the title
  * and 8 px between parts and before the buttons. A tab's name is the app's
  * link and goes to its tab. Announced politely (role="status"); it never
- * takes the focus. Dismiss puts it away; Start the rest starts every tab it
- * says starts when opened, each in its own tab and without showing it
- * (terminal/coveredPane.ts useStartNowStore), and puts it away. Start the
- * rest is drawn only while some tab still waits to start: a notice that says
- * only that a session stopped has Dismiss alone. One at a time, in the tab
- * that is shown, so it stays through a Go to; a tab that starts, by Go to,
- * the tab bar or Start the rest, drops out of its lines at once.
+ * takes the focus. Dismiss puts it away.
+ *
+ * 2.1.3-beta.42 (#825): it says only what ENDED (a session the update kept that
+ * stopped, and why): every other tab comes back behind the Restoring cover, which
+ * says in its own words what did not, so the lines that said a tab waits for a
+ * click, and Start the rest, are gone. One at a time, in the tab that is shown,
+ * so it stays through a Go to.
  */
 
-const TONE = { info: 'var(--status-info)', warning: 'var(--status-warning)' } as const
+const WARNING = 'var(--status-warning)'
 
 function Rows({ rows, testId }: { rows: HandoverRow[]; testId: string }) {
   return (
@@ -53,38 +52,22 @@ function Rows({ rows, testId }: { rows: HandoverRow[]; testId: string }) {
   )
 }
 
-/** The notice's parts after its title, in the mockup's order. */
+/** The notice's parts after its title: why they stopped, then each stopped session. */
 function parts(n: HandoverNoticeModel): React.ReactNode[] {
-  const text = (key: string, words: string) => <p key={key} style={{ color: 'var(--text-secondary)' }} data-testid={`update-handover-${key}`}>{words}</p>
-  const out: React.ReactNode[] = []
-  if (n.reason) out.push(text('reason', n.reason))
-  if (n.stopped.length > 0) out.push(<Rows key="stopped" rows={n.stopped} testId="update-handover-stopped" />)
-  if (n.kept > 0) out.push(text('kept', HANDOVER_WORDS.kept(n.kept)))
-  if (n.ssh.length > 0) {
-    out.push(
-      <div key="ssh">
-        {text('ssh-line', HANDOVER_WORDS.ssh(n.ssh.length))}
-        <Rows rows={n.ssh} testId="update-handover-ssh" />
-      </div>,
-    )
-  }
-  if (n.terminals > 0) out.push(text('terminals', HANDOVER_WORDS.terminals(n.terminals)))
-  if (n.resume > 0) out.push(text('resume', HANDOVER_WORDS.resume(n.resume)))
-  return out
+  return [
+    <p key="reason" style={{ color: 'var(--text-secondary)' }} data-testid="update-handover-reason">{n.reason}</p>,
+    <Rows key="stopped" rows={n.stopped} testId="update-handover-stopped" />,
+  ]
 }
 
 export default function UpdateHandoverNotice() {
   const report = useHandoverNoticeStore((s) => s.report)
   const sessions = useSessionStore((s) => s.sessions)
   if (!report) return null
-  const n = handoverNotice(report.outcomes, sessions, report.started, report.afterCrash === true)
+  const n = handoverNotice(report.outcomes, sessions, report.afterCrash === true)
   if (!n) return null
-  const tone = TONE[n.tone]
+  const tone = WARNING
   const dismiss = () => useHandoverNoticeStore.getState().dismiss()
-  const startRest = () => {
-    useStartNowStore.getState().start(n.rest)
-    dismiss()
-  }
   return (
     <div
       role="status"
@@ -93,13 +76,10 @@ export default function UpdateHandoverNotice() {
       className="w-[320px] max-w-full rounded-lg shadow-xl backdrop-blur-sm px-3 py-2.5 text-xs leading-5"
       style={{ background: 'color-mix(in srgb, var(--surface-raised) 96%, transparent)', border: `1px solid color-mix(in srgb, ${tone} 40%, transparent)`, color: 'var(--text-primary)' }}
     >
-      <p className="mb-1 font-medium" style={{ color: n.tone === 'warning' ? tone : 'var(--text-primary)' }} data-testid="update-handover-title">{n.title}</p>
+      <p className="mb-1 font-medium" style={{ color: tone }} data-testid="update-handover-title">{n.title}</p>
       {parts(n).map((p, i) => (i === 0 ? p : <div key={`part-${i}`} className="mt-2">{p}</div>))}
       <div className="flex items-center justify-end gap-1.5 mt-2">
         <DialogButton variant="ghost" testId="update-handover-dismiss" onClick={dismiss}>{HANDOVER_WORDS.dismiss}</DialogButton>
-        {n.rest.length > 0 && (
-          <DialogButton variant="primary" testId="update-handover-start-rest" onClick={startRest}>{HANDOVER_WORDS.startRest}</DialogButton>
-        )}
       </div>
     </div>
   )

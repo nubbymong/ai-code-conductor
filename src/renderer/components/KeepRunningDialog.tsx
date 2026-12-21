@@ -174,7 +174,7 @@ function useRowWatch(tabs: ReadonlyArray<KeepRunningTab>, keptByBoth: ReadonlySe
  *  waits for main's answer to which sessions it keeps). Later than that the keyboard is the user's. */
 const OPEN_WINDOW_MS = 1500
 
-function TickMark(): React.ReactElement {
+export function TickMark(): React.ReactElement {
   return (
     <svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
       <path d="M3.2 8.6l3 3 6.4-7.2" />
@@ -293,11 +293,11 @@ const harnessKey = (h: ChipHarness): string => (h.kind === 'terminal' ? 'termina
 
 /** The session's own colour (its identity key, else its legacy colour), the
  *  light a kept chip is lit in. */
-function ownColour(t: KeepRunningTab, theme: 'dark' | 'light'): string {
+export function ownColour(t: KeepRunningTab, theme: 'dark' | 'light'): string {
   return resolveIdentityColor(t.identityColorKey ?? bucketLegacyColorToKey(t.color ?? ''), theme)
 }
 
-function readTheme(): 'dark' | 'light' {
+export function readTheme(): 'dark' | 'light' {
   try { return getResolvedTheme() } catch { return 'dark' }
 }
 
@@ -315,7 +315,7 @@ function LinkMark({ size = 9 }: { size?: number }): React.ReactElement {
 
 /** The flat dark harness pill with its logo in the harness's own colour
  *  (Services R1: no tile, no gradient); `n`: a count beside it. */
-function HarnessPill({ harness, n, quiet = false }: { harness: ChipHarness; n?: number; quiet?: boolean }): React.ReactElement {
+export function HarnessPill({ harness, n, quiet = false }: { harness: ChipHarness; n?: number; quiet?: boolean }): React.ReactElement {
   const name = harnessName(harness)
   const label = n === undefined ? name : `${name}, ${n}`
   const tall = n !== undefined

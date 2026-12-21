@@ -9,8 +9,9 @@
 //     who never sees the assistants page, gets it on its own or inside the
 //     run that is due. The hand-off is in memory only: a later start does not
 //     show the page again.
-//   - harnessRun: whether the onboarding harness is due, and whether it
-//     opens for the Codex setup page alone.
+//   - harnessRun: whether the onboarding harness is due, which run it is
+//     (the full flow, the Codex setup page alone, or the release notes),
+//     and whether that run stays ahead of the restored sessions.
 //   - cliSetupAtStart: whether a new version asks for the Claude CLI's
 //     folder trust; never with Claude Code off (there is no Claude CLI to set
 //     up), nor with a config already there, nor in a run whose setup screen
@@ -59,14 +60,34 @@ export interface HarnessRunInput {
   whatsNewOnly: boolean
   /** This run's "Use Codex only" (finishSetup). */
   codexSetupHandOff: boolean
+  /** An upgrade's machines page is due (upgradeMoveDue): it is a page of the notes' run, and its answers decide how a session starts. */
+  machinesPageDue?: boolean
 }
 
-export function harnessRun(s: HarnessRunInput): { due: boolean; codexSetupOnly: boolean } {
-  return {
-    due: s.fullFlowDue || s.whatsNewOnly || s.codexSetupHandOff,
-    // Alone only when nothing else is due; otherwise the page joins that run.
-    codexSetupOnly: s.codexSetupHandOff && !s.fullFlowDue && !s.whatsNewOnly,
-  }
+export type HarnessKind = 'full' | 'handoff' | 'notes'
+
+export interface HarnessRun {
+  due: boolean
+  /** Which run is due now: the full first-run flow (it carries the Codex page itself), the Codex setup page alone, or the release notes. */
+  kind: HarnessKind | null
+  /** The run stays ahead of the restored sessions: the full flow, the Codex page, and a notes run that carries the machines page. A notes
+   *  run without it comes after the sessions (2.1.3-beta.42, #825). */
+  ahead: boolean
+  /** The Codex setup page alone. */
+  codexSetupOnly: boolean
+}
+
+/**
+ * Which harness run is due. The Codex sign-in page and the release notes are two runs, not one: the page decides how a session starts, so it
+ * stays ahead of the restore, and the notes come after it (page, sessions, notes). The page's end leaves the notes armed, and the notes' run
+ * does not show the page again. The full flow carries the Codex page itself (a fresh install meets it after the assistants page). With an
+ * upgrade's machines page due, the notes' run stays ahead whole, notes and all (its answers decide how a session starts).
+ */
+export function harnessRun(s: HarnessRunInput): HarnessRun {
+  if (s.fullFlowDue) return { due: true, kind: 'full', ahead: true, codexSetupOnly: false }
+  if (s.codexSetupHandOff) return { due: true, kind: 'handoff', ahead: true, codexSetupOnly: true }
+  if (s.whatsNewOnly) return { due: true, kind: 'notes', ahead: s.machinesPageDue === true, codexSetupOnly: false }
+  return { due: false, kind: null, ahead: false, codexSetupOnly: false }
 }
 
 export async function cliSetupAtStart(s: {
