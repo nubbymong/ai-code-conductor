@@ -10,15 +10,17 @@ Unreachable where they said Not reachable, as a tab and the title bar already di
 
 - The card (renderer/components/sidebar/LeftRunningSection.tsx, a rename of RemoteResumableSection.tsx): `.session-card .lr-card` with the `.cd-*`
   rows, the config's colour down the left edge, its name, ONE status (a dot and a word: Ready, Checking, Unreachable, Needs Check, Ended), the
-  machine named as the Machines page names it (the record of that device id in `useHostAccountsStore.machines`, else the recorded host unless it is
-  an IP address; never a user name, never an address), the assistant's mark taken from the config's own package (`HarnessPill`, none for a shell-only
-  config, no test for a name), and a cap: Open on Ready, Continue on Ended, none on the others. The account dot and the age are gone (approved).
+  machine named as the Machines page names it (the record of that device id in `useHostAccountsStore.machines`, or no machine line until that list is
+  read or when the machine is no longer on it; only a tmux card, which has no device id, says its recorded host, unless it is an IP address; never a
+  user name, never an address), the assistant's mark from the harness table in Badges.tsx (`HarnessPill`, `harnessName(config.provider)`, read by
+  the config's provider; none for a shell-only config, no test for a name), and a cap: Open on Ready, Continue on Ended, none on the others. The account dot and the age are gone (approved).
   Order: newest `detachedAt` first; a status never reorders. The setting key `remoteResumableCollapsed` and the dialogs' `rr-*` ids keep their names.
 - The words are one table: `LEFT_RUNNING_WORDS` in shared/machine-reach.ts (Left running, Ready, Open, Continue, Try now, `nextTry(n)`); Checking,
   Unreachable and Needs Check are still the title bar's `MACHINE_STATE_WORDS`, Ended the tab's `TOAST_WORDS.ended`. `CardState` reads `'ready'` for
   what was `'resumable'`, and `RESUMABLE_WORD` is gone. REACH_WORDS' own words are unchanged.
 - The press by state: Ready (and a tmux card) opens the attach-only start; Ended continues the conversation; Unreachable and Needs Check try the
-  machine now (`reconnectHeld`); Checking does nothing, because a try is open already (before PR 7 it tried now). The menu (`leftRunningMenu`, opened
+  machine now (`reconnectHeld`); if main answers ended to that try the card starts nothing (its view says Ended next, and Continue is the user's own
+  press then); Checking does nothing, because a try is open already (before PR 7 it tried now). The menu (`leftRunningMenu`, opened
   by right-click, Shift+F10 and the Menu key): Checking has Remove only; Unreachable and Needs Check Try now and Remove; Ready and a tmux card Open and
   Remove; Ended Continue and Remove. A card of a deleted or retargeted config has no cap and keeps its dialogs; the menu's press is refused with the why.
 - Next try N min: whole minutes rounded up from main's `nextAt`, only on an Unreachable card with a time ahead. One redraw a minute
@@ -26,8 +28,8 @@ Unreachable where they said Not reachable, as a tab and the title bar already di
   and the clock tries nothing.
 - Checking's dot is the bottom bar's breathing dot (`.rr-host-check`, kept) and holds still under reduced motion; every other mark holds still.
 - Owed item 1: the title bar's Statuses counts a machine only left-running cards wait on (lib/linkRetry.ts `machinePartsOf` takes the cards): one
-  entry however many tabs and cards wait there, an Ended card makes none, and an entry of cards only is a label with Reconnect that presses each card
-  by its id through main's one door. The Machines page and Services read the same owner's view.
+  entry however many tabs and cards wait there, an Ended card makes none, and an entry of cards only has its session text switched off (the same button, aria-disabled, out of the tab
+  order, drawn as a label) with Reconnect, which presses each card by its id through main's one door. The Machines page and Services read the same owner's view.
 - Owed item 2: the Machines page reads Needs Check from the owner (`remoteState`, before the record's last Check), and the bar's reason is the owner's
   own word (`REACH_FINAL_WORDS`: Sign-in refused, Host key changed, SSH on this computer, Helper refused); a reading with no word leaves the record's.
 - Unreachable on the Machines page: its filter, its cards and its bar, the update notices (helper and program), the upgrade-move words,
@@ -42,9 +44,10 @@ Unreachable where they said Not reachable, as a tab and the title bar already di
 - The guard: tests/unit/architecture/left-running-words.test.ts fails on Remote Resumable (any case) and on Not reachable as a machine's word in
   what a user reads (strings, template text and JSX text; not comments) under src (every file but src/renderer/changelog.ts, whose older entries
   keep the words they were written in), in docs/USER_GUIDE.md and in README.md, and pins what each surface says now.
-- Counts: the feature map's NOT_YET count for LeftRunningSection.tsx goes 6 to 5 and for MachineOutPart.tsx 3 to 2 (the Statuses part now draws a
-  session's text as one element, `SessionName`, so the scanner no longer sees the second one; the part itself is unchanged to a user). Nothing was
-  added to tests/wp1/provider-name-ceilings.json.
+- Counts: the feature map's NOT_YET count for LeftRunningSection.tsx goes 6 to 5. MachineOutPart.tsx stays at 3: the session text is ONE intrinsic
+  button (`SessionName`) whether a tab or only cards wait, so the scanner counts what it always counted (a first version drew it with a dynamic tag the
+  scanner cannot read, which lowered the count for an element that was still there; the review caught it and it was put back). Nothing was added to
+  tests/wp1/provider-name-ceilings.json.
 
 ### What moved since the plan
 
@@ -61,3 +64,15 @@ Machines page; also no longer true (owed item 2). Owed items 3 and 4 were built 
 The pass of adversarial review is held for the release candidate; nothing here needs one. The Setup section of the Machines page and the tab's
 notice are MACP41's and WAIT42's. The setting key `remoteResumableCollapsed` and the tip id keep their old names on purpose (a user's saved file and
 the tips' seen-list hold them); a later change that renames them needs a reader of the old name first.
+
+### The review round (after the first run)
+
+An independent review of the tip found three minor and eight small things, each closed with a red test first where the code changed: the dynamic
+tag above; the Ask Conductor view now has a case that reads Unreachable, in red, for a machine that does not answer; a try-now press that main
+answers ended no longer starts the program; a helper card's machine line says the Machines page's name or none, never the ssh host; the config
+edit guard's sentence says N sessions left running, with no retired word; the machine sentence of the tip, the tour step and the README says
+unreachable (and the README has the cards' clause); the guard now reads the 2.1.3-beta.42 entry of the changelog, which found and fixed its two
+lines with the old words; `leftRunningOf` is the app's live filter and helper-card test. The snap job had no shot of the group, so the last describe of
+tests/e2e/sidebar-refresh.spec.ts is a second app of its own with five helper cards (Ready, Checking, Unreachable, Needs Check, Ended): main
+holds no machine there (the list is a stand-in for its answer to machines:remote:state, the states are pushed on remote:reach), and the shots
+(left-running-default, -light, -narrow, -compact and -window) are read against the mockup.
