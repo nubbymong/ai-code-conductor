@@ -374,11 +374,12 @@ describe('the table and the sh table', () => {
     const later = Object.keys(WINDOWS_LATER)
     expect([...WINDOWS_SCRIPT_NAMES, ...later].sort()).toEqual([...SCRIPT_NAMES].sort())
     for (const n of WINDOWS_SCRIPT_NAMES) expect(later, n).not.toContain(n)
-    // A plan step: lane L8 part 2 added the field read and the account scripts (L8.1); its L8.3 needs neither
-    // paste stand-in script (a Windows machine takes a picture through its clipboard), and the two say so.
+    // A plan step: lane L8 part 2 added the field read and the account scripts (L8.1). Lane MACP41 (stage 6, 2.1.3-beta.42) took the
+    // two paste stand-in scripts out of the sh table (the holder makes what a picture needs), so no script is left for later.
     // 2.1.3-beta.39 (containers under machines, PR 4): the container script has its Windows entry (Docker Desktop's engine).
-    expect(Object.keys(WINDOWS_LATER).sort()).toEqual(['standin', 'wlsock'])
-    for (const [n, why] of Object.entries(WINDOWS_LATER)) expect(why, n).toBe('none needed: a Windows machine takes a picture through its clipboard (L8.3)')
+    expect(Object.keys(WINDOWS_LATER)).toEqual([])
+    expect(SCRIPT_NAMES).not.toContain('standin')
+    expect(SCRIPT_NAMES).not.toContain('wlsock')
     expect(WINDOWS_SCRIPT_NAMES).toContain('container')
     for (const n of ['field', 'accounts', 'account', 'signout']) expect(WINDOWS_SCRIPT_NAMES, n).toContain(n)
     // Part 2 (L5.3, L5.5) has its entries.
@@ -398,6 +399,8 @@ describe('the dispatcher: the table by the machine\'s flavour', () => {
     for (const [n, why] of Object.entries(WINDOWS_LATER)) {
       expect(() => hostScriptCommand(n as never, [N, D, I], { flavour: 'windows' }), n).toThrow(`remote-helper script ${n} has no Windows script in this build (${why})`)
     }
+    // None is left for later since stage 6 of lane MACP41, so a name the sh table lacks is the case that is left.
+    expect(() => hostScriptCommand('standin' as never, [N, D, I], { flavour: 'windows' })).toThrow('remote-helper script standin has no Windows script in this build (unknown)')
   })
 
   it('a Windows machine gets the Windows command, and the status by its outer shell\'s carrier with the exec\'s nonce', () => {

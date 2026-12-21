@@ -136,7 +136,7 @@ function run(spec: LaunchSpec): Promise<Ended> {
 }
 
 const AWKWARD = ['--resume', 'a b', 'it\'s', '', 'say "hi"', '$HOME *', 'back\\slash', 'new\nline', '\'', 'trail\'']
-const cliOf = (clipStandIn = false) => ({ program, args: AWKWARD, env: {}, clipStandIn })
+const cliOf = (standIn = false) => ({ program, args: AWKWARD, env: {}, ...(standIn ? { pictures: 'programs' as const } : {}) })
 const TERMINAL = {}
 
 /** A CLI tab's launch: the session's folder `work`, the stand-in's folder under `stand-in` (the launch gives its bin/). */

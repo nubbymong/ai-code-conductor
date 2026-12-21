@@ -1735,13 +1735,10 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     const relays: Relay[] = []
     try {
       await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
-      // 2.1.3-beta.25: a Claude launch on a Linux host
-      // asks for the clipboard stand-in, and its `files` exec wrote it here.
-      // On a Mac host it asks for none (session.ts clipStandInFolder: Linux
-      // hosts only; 2.1.3-beta.29, plan step L5.8).
-      const standInLines = () => sessionLogs.filter((l) => l.includes('clipboard stand-in')).join('\n')
-      const standIn = LEG.os === 'Linux'
-      expect(first.clipStandInReady, standInLines()).toBe(standIn)
+      // 2.1.3-beta.42 (lane MACP41, stage 6): a Claude launch names `pictures` on every system, and the holder, which offers
+      // `picture` on a Linux host as on a Mac, writes the clipboard programs itself; the app's `files` exec writes none.
+      const pictureLines = () => sessionLogs.filter((l) => l.includes('offers no way to paste a picture')).join('\n')
+      expect(first.pasteStandIn, pictureLines()).toBe(true)
       first.write('before\r')
       await until('the echo', () => out.includes('echo: before'))
       // Let go, as Leave running and a quit do: no term.end.
@@ -1774,12 +1771,9 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       await until('the replay', () => again.includes('echo: before'))
       expect(second.attachedToKept).toBe(true)
       expect(sessionLogs).toContain(`[remote-helper] ${plan.helper.sid}: a session kept for this tab runs on ${target.host}; attaching to it, nothing is launched`)
-      // The attach wrote no files: its `standin` read, over this real sshd,
-      // found the stand-in the launch above wrote, so the tab takes pictures
-      // again (2.1.3-beta.25).
-      expect(second.clipStandInReady, standInLines()).toBe(standIn)
-      // A Mac has no stand-in, but its holder offers the picture request (2.1.3-beta.42), so its tab is ready for pictures too.
-      expect(second.pasteStandIn, standInLines()).toBe(standIn || LEG.os === 'Darwin')
+      // The attach wrote no files and reads nothing for pictures (stage 6: no `standin` or `wlsock` read): the holder
+      // kept from the launch above offers `picture`, so the tab takes pictures again on any system.
+      expect(second.pasteStandIn, pictureLines()).toBe(true)
       // 1.1's contract: the attach ran the host reads and the field read again
       // (section 3's readHostForStart), through this machine's real helper.
       note('kept-account-reads', accountsOf(id))
@@ -2309,20 +2303,20 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('PH1\'s session folder to go', `test -e "${own.folder}" && echo there || echo gone`, 'gone')
   })
 
-  // 2.1.3-beta.42 (lane MACP41 stage 5, issue #813): the Linux holder's part of the picture request, which it does not offer yet, so the app
-  // does not ask for it and a tab is as before. A launch of the test's own that names `pictures` is given the stand-in's two scripts in its
-  // session folder on this host, and they are byte for byte the ones the app's own `files` exec writes there for a tab (the same helper
-  // path, the same real tools found, the same modes); a picture put into that session is served through them by the helper's own `clip`
-  // mode. The real tools: where this host has no `xclip` or `wl-paste` and sudo runs with no password (always on the CI runner, as the
-  // project-file test above), the test puts a program of that name in /usr/local/bin first, which both the app's files exec and the
-  // holder's own search path find, and removes it when the test ends; so both writers name `--real` and the comparison covers it. On a
-  // host where sudo does not run it covers what the host has (the reading `holder-standin` says which). Linux legs only: the other
-  // systems' parts are behind `picture` and tested above and in the helper's own tests, so the test is not registered on the other legs,
-  // which then count what they ran (not a test that returned at once, and not a skipped one: the job's gate, scripts/ci/vitest-ran.mjs,
-  // fails a report in which a test did not pass, and a skipped one did not). What this does not show: a real Claude Code or Codex reading
-  // a picture through the holder's scripts (the app does not ask for them before stage 6).
+  // 2.1.3-beta.42 (lane MACP41 stages 5 and 6, issue #813): the Linux holder's part of the picture request, which it offers from stage 6, so
+  // the app asks for it and writes no script of its own. A Claude tab of the app's own is given the stand-in's two scripts in its session
+  // folder on this host by the holder (the app's `files` exec writes none), and a launch of the test's own that names `pictures` is given
+  // them the same way: the same bytes (a session id apart), the same real tools found, the same modes. A picture put into that session is
+  // served through them by the helper's own `clip` mode. The real tools: where this host has no `xclip` or `wl-paste` and sudo runs with
+  // no password (always on the CI runner, as the project-file test above), the test puts a program of that name in /usr/local/bin first,
+  // which the holder's own search path finds, and removes it when the test ends; so both launches name `--real` and the comparison covers
+  // it. On a host where sudo does not run it covers what the host has (the reading `holder-standin` says which). Linux legs only: the other
+  // systems' parts are tested above and in the helper's own tests, so the test is not registered on the other legs, which then count what
+  // they ran (not a test that returned at once, and not a skipped one: the job's gate, scripts/ci/vitest-ran.mjs, fails a report in which a
+  // test did not pass, and a skipped one did not). What this does not show: a real Claude Code or Codex reading a picture through the
+  // holder's scripts (the paste check, tests/live/remote-paste.live.ts, does).
   if (LEG.os !== 'Linux') note('holder-standin', 'not registered: not a Linux leg')
-  else it('the Linux holder writes the stand-in\'s scripts from a launch\'s pictures, the bytes the app\'s own files exec writes, and they serve a picture put by file.put (lane MACP41 stage 5)', async () => {
+  else it('the Linux holder writes the stand-in\'s scripts from a launch\'s pictures, for the app\'s own tab and a launch of the test\'s own alike, and they serve a picture put by file.put (lane MACP41 stage 6)', async () => {
     const d = remoteFakeDir
     expect(d).toMatch(/aicc-e2e\./)
     const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
@@ -2346,7 +2340,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     const real: Record<string, string> = {}
     for (const tool of TOOL_NAMES) real[tool] = sshRun(`command -v ${tool} || true`).out.trim()
     if (onRunner()) for (const tool of TOOL_NAMES) expect(real[tool], `a real ${tool} on the CI runner's search path`).toMatch(/^\/.*\/[^/]+$/)
-    // The app's: a Claude tab whose `files` exec writes the scripts, read while it is up.
+    // The app's: a Claude tab, whose scripts its holder wrote (the app's `files` exec writes none), read while it is up.
     const m: RemoteMachineRecord = { ...rec, claudePath: `${d}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
     const id = 'e2e-tab-standin'
     const appSid = remoteSessionId(id)
@@ -2388,8 +2382,8 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     const ph5: Record<string, unknown> = {}
     try {
       conn = await HolderConnection.open({ record: record!, os: 'unix', checkEndpointFolder: () => null, openStream: async () => opened.stream, helloTimeoutMs: 20_000, replyTimeoutMs: 60_000, paste: true })
-      // Not offered yet: the app's rule (a tab asks for what the holder offers) leaves the Linux tab as it was.
-      expect([conn.hello.caps.includes('picture'), conn.picture, conn.hello.caps.includes('wayland')]).toEqual([false, false, true])
+      // Offered from stage 6, in place of `wayland`: the app's rule (a tab asks for what the holder offers) gives the Linux tab the one request.
+      expect([conn.hello.caps.includes('picture'), conn.picture, conn.hello.caps.includes('wayland')]).toEqual([true, true, false])
       await conn.request({ t: 'term.launch', argv: [`${d}/aicc-fake-cli`], cwd: machine.home, env: { PATH: '/usr/bin:/bin', HOME: machine.home }, cols: 80, rows: 24, pictures: 'programs' })
       await conn.request({ t: 'term.attach', from: 0 })
       const bin = `${own.folder}/bin`
@@ -2399,7 +2393,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       const uid = modes[3]
       expect(modes.slice(0, 3), 'bin and each script: 0700, the user\'s own').toEqual([`700 ${uid}`, `700 ${uid}`, `700 ${uid}`])
       expect(modes.slice(4).sort(), 'nothing else in bin').toEqual(['wl-paste', 'xclip'])
-      expect(appModes, 'the app\'s own folder and scripts: the same modes and owner').toEqual(modes.slice(0, 4))
+      expect(appModes, 'the app\'s own tab\'s folder and scripts: the same modes and owner').toEqual(modes.slice(0, 4))
       // The same bytes, a session id apart, and the same real tool named, or none where the host has none.
       for (const tool of TOOL_NAMES) expect(holder[tool].split(sid).join('SID'), tool).toBe(app[tool].split(appSid).join('SID'))
       for (const tool of TOOL_NAMES) expect(holder[tool].includes(` --real '${real[tool]}' -- `), `${tool}: the holder's script and the real tool ${real[tool] || '(none)'}`).toBe(real[tool] !== '')
@@ -2414,7 +2408,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       const read = sshRun(`PATH="${bin}:$PATH" xclip -selection clipboard -o -t image/png | ${TOOLS.sha256} | cut -d' ' -f1; PATH="${bin}:$PATH" wl-paste --type image/png --no-newline | ${TOOLS.sha256} | cut -d' ' -f1`).out.trim().split('\n')
       expect(read).toEqual([sha(data), sha(data)])
       ph5.served = { types: types.trim().split('\n'), sha256: read[0] }
-      // The holder's end removes the pictures; `bin` goes with the session folder, as the app's own does (the `unsession` below).
+      // The holder's end removes the pictures; `bin` goes with the session folder, by the app's own `unsession` (below): one owner.
       await conn.request({ t: 'term.end' })
       await untilHost('PH5\'s picture folder to go', `test -e "${own.folder}/paste" && echo there || echo gone`, 'gone')
       ph5.removedAtEnd = true

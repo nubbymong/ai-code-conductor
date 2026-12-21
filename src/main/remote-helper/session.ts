@@ -18,22 +18,25 @@
  * section 2); this file names no flag or variable of a CLI.
  *
  * The clipboard stand-in (2.1.3-beta.21; ADR-032; docs/remote/helper-protocol.md
- * section 15): a launch on a Linux host that asks for it (its `clipStandIn`;
- * clipStandInFolder) has the session's `files` exec write the stand-in's two
- * scripts, `xclip` and `wl-paste`, into the session's `bin/` folder there,
- * and that folder goes first on the CLI's PATH: inside the `-c` wrapper,
+ * section 15): from 2.1.3-beta.42 (lane MACP41, stage 6) the session helper on
+ * the host writes it, not the app: a launch whose CLI runs clipboard programs
+ * (`pictures: 'programs'`) names that to the holder, which makes the two
+ * scripts, `xclip` and `wl-paste`, in the session's `bin/` folder there. The
+ * launch's own text puts that folder first on the CLI's PATH where it is there
+ * (`[ -d ] && [ ! -L ]`: a folder never made, or a link in its place, which
+ * the holder refuses too, changes nothing): inside the `-c` wrapper,
  * after the rc files, for a login shell of the sh family
- * (CLIP_STAND_IN_WRAPPER), else in front of the host account's PATH. The
- * CLI's own image paste then reads the picture the app sent the session;
- * nothing of this computer is named there. The app's paste route for the tab
- * (src/main/paste/helper-route.ts, through the remote helper's
- * remoteTabPaste) sends the picture by putPicture, then the key the launch
- * read from the host's own keybindings file (imagePasteKey); such a tab's
- * own connection also reads its holder's screen (screenRead), where the
- * Claude package reads the paste's placeholder. A start that attaches to a
- * session kept for its tab writes no files: it reads whether the stand-in
- * that session's own launch wrote is still there (2.1.3-beta.25,
- * the `standin` exec), and its image paste works when it is.
+ * (CLIP_STAND_IN_WRAPPER), else, where no shell text runs, the holder does it
+ * (`pictures: 'programs-path'`). The CLI's own image paste then reads the
+ * picture the app sent the session; nothing of this computer is named there.
+ * The app's paste route for the tab (src/main/paste/helper-route.ts, through
+ * the remote helper's remoteTabPaste) sends the picture by putPicture, then
+ * the key the launch read from the host's own keybindings file
+ * (imagePasteKey); such a tab's own connection also reads its holder's screen
+ * (screenRead), where the Claude package reads the paste's placeholder. A
+ * start that attaches to a session kept for its tab reads nothing more: the
+ * holder says in its hello whether it takes pictures (`picture`; one kept
+ * from before offers `wayland` or `clipboard`, and takes a PNG only).
  *
  * Its own files (2.1.3-beta.18 section 3.2): before the hold, one exec reads
  * the host files the provider names (its hostReads: for Claude Code, the
@@ -116,7 +119,7 @@ import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
 import type { PictureKey } from '../session-helper/picture-press'
 import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, sayRetryGaveUp, type ConnectHooks, type HelperPtyDriver } from '../session-helper/helper-pty'
-import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, holdReasonLine, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type PictureReader, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
+import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, checkLaunch, holdReasonLine, readListing, readRecord, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
 import { isFinalReach, startedNothingAs, type ReachState } from '../../shared/machine-reach'
@@ -214,15 +217,6 @@ function launchAccountEnv(m: RemoteMachineRecord): Record<string, string> {
   return hostFlavour(m) === 'windows' ? {} : { ...hostAccountEnv(m), LANG: hostLang(m) }
 }
 
-/** 2.1.3-beta.25 plan phase 5: why the holder made no data-control socket
- *  (its `term.launched` `wayland` answer), in the paste hint's words. */
-const WAYLAND_WHY: Readonly<Record<Exclude<WaylandAnswer, 'ok'>, string>> = {
-  'path-too-long': 'the session\'s folder on that machine has a path too long for the socket Codex reads pictures from',
-  'not-private': 'the session\'s folder on that machine, or its run folder, is a link or open to other users, so the socket Codex reads pictures from was not made there',
-  'in-the-way': 'something else is where the socket Codex reads pictures from goes on that machine',
-  io: 'the socket Codex reads pictures from could not be made on that machine',
-}
-
 /** The login shell's `-c` text that starts the CLI (ADR-030 D8): the program
  *  is `$0`, its arguments follow. */
 export const PLAIN_WRAPPER = 'exec "$0" "$@"'
@@ -231,17 +225,22 @@ export const PLAIN_WRAPPER = 'exec "$0" "$@"'
  * 2.1.3-beta.21 (ADR-032; docs/remote/helper-protocol.md section 15, the
  * clipboard stand-in): the `-c` text for a launch whose CLI reads a picture
  * through the stand-in. After the rc files it puts the session's bin/ folder
- * first on PATH, then starts the program as PLAIN_WRAPPER does. The folder is
- * the first argument after the program (`$1`, shifted off before the exec),
- * so no host path is in the text; an empty PATH gets the folder alone, never
- * a trailing colon, which would put the working folder on PATH.
+ * first on PATH, where that folder is (the holder makes it; 2.1.3-beta.42, lane
+ * MACP41 stage 6: a folder that was never made, or was taken away, or a link
+ * in its place, changes nothing, as a start with no stand-in), then starts the program as
+ * PLAIN_WRAPPER does. The folder is the first argument after the program (`$1`,
+ * shifted off before the exec), so no host path is in the text; an empty PATH
+ * gets the folder alone, never a trailing colon, which would put the working
+ * folder on PATH.
  */
-export const CLIP_STAND_IN_WRAPPER = 'PATH="$1${PATH:+:$PATH}"; export PATH; shift; exec "$0" "$@"'
+export const CLIP_STAND_IN_WRAPPER = 'if [ -d "$1" ] && [ ! -L "$1" ]; then PATH="$1${PATH:+:$PATH}"; export PATH; fi; shift; exec "$0" "$@"'
 
 /** What the stand-in's folder may not hold: PATH's separator, a control
- *  character, and the two characters the `files` script never writes into a
- *  script (a single quote and a backslash; scripts.ts CLIP_STAND_IN). */
-const STAND_IN_UNSAFE_RE = /[:'\\\u0000-\u001f\u007f]/
+ *  character, a single quote and a backslash (the holder's own scripts hold
+ *  none of them: helper/src/picture.rs prepare, which answers `io` for such a
+ *  folder, and the opened shell's text single-quotes the folder whole). A
+ *  folder like that still starts the session, with no picture. */
+const BIN_UNSAFE_RE = /[:'\\\u0000-\u001f\u007f]/
 
 /** Lane MACP41 (stage 2, issue 813; the design's section 5): why a tab whose launch asks for pictures has none, when its
  *  holder offers none of `picture`, `clipboard` and `wayland`: a holder kept from before the update (a new launch always
@@ -250,19 +249,35 @@ const STAND_IN_UNSAFE_RE = /[:'\\\u0000-\u001f\u007f]/
  *  Stage 4: a Windows holder from before beta.30 is told the same; the words of its own branch are gone. */
 export const PICTURE_OLD_HOLDER = 'the session helper holding this tab is from an earlier version of the app: start this tab again to paste pictures into it'
 
+/** The two variables a holder may set for a session whose CLI reads the clipboard itself (a Linux holder's data-control
+ *  socket's address): a launch whose environment names either, in any case, is refused `bad-field` by it, so such a
+ *  launch says no reader and starts. Asked of no system (lane MACP41, stage 6): the rule is the same on every one, and
+ *  no provider's launch names them. */
+const HOLDER_SET_ENV_RE = /^(wayland_display|dbus_session_bus_address)$/i
+
+/** Why a tab whose CLI reads the clipboard itself has no picture when its launch names a variable the holder sets (the
+ *  old plan phase 5 words, kept). */
+export const PICTURE_NO_ASK = 'its launch could not ask for it'
+
+/** True for a launch that would ask for the clipboard reader beside an environment naming a variable its holder sets. */
+function namesHolderVariable(pictures: string | undefined, env: Readonly<Record<string, string>>): boolean {
+  return pictures === 'clipboard' && Object.keys(env).some((k) => HOLDER_SET_ENV_RE.test(k))
+}
+
 /**
- * The clipboard stand-in's folder for a launch, `<session folder>/bin`, when
- * the launch asks for the stand-in, machine `m` is a Linux host (where Claude
- * Code reads a picture through `xclip` or `wl-paste`, ADR-032's table; on
- * macOS it reads the pasteboard, which the stand-in does not serve) and the
- * folder can go on PATH and into the stand-in's scripts; null otherwise: then
- * no bin/ is written and PATH is the host account's. `sessionFolder`: the
+ * The folder the holder makes the clipboard programs in for a launch,
+ * `<session folder>/bin`, when the launch's CLI runs clipboard programs
+ * (`pictures: 'programs'`) and the folder can go on PATH; null otherwise: then
+ * PATH is the host account's. It asks nothing of the machine's system (lane
+ * MACP41, stage 6): the holder decides what a system makes, and the text built
+ * on this folder uses it only where it is there (the launch's own POSIX forms
+ * only: a Windows machine's launch text has none). `sessionFolder`: the
  * session's own folder on the host (RemoteHelperCommands' `folder`).
  */
-export function clipStandInFolder(m: Pick<RemoteMachineRecord, 'os'>, cli: Pick<RemoteLaunch, 'clipStandIn'>, sessionFolder: string | undefined): string | null {
-  if (cli.clipStandIn !== true || m.os !== 'Linux' || typeof sessionFolder !== 'string') return null
+export function pictureBinFolder(cli: Pick<RemoteLaunch, 'pictures'>, sessionFolder: string | undefined): string | null {
+  if (cli.pictures !== 'programs' || typeof sessionFolder !== 'string') return null
   const folder = sessionFolder.replace(/\/+$/, '')
-  if (!folder.startsWith('/') || STAND_IN_UNSAFE_RE.test(folder)) return null
+  if (!folder.startsWith('/') || BIN_UNSAFE_RE.test(folder)) return null
   return `${folder}/bin`
 }
 
@@ -369,16 +384,16 @@ export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchP
  * 2.1.3-beta.30 (plan step L8.2): the `files` exec's values and standard
  * input for a launch's files on machine `m`, after its nonce, device id,
  * install id and session (`head`). On a POSIX machine the sh table's: the
- * layout, this build's helper folder and the stand-in word, and the bytes as
- * they are. On a Windows machine the Windows table's: the layout alone (that
- * table has no clipboard stand-in, step L8.3), and the bytes as the upload's
- * are, base64 lines (plan C1: never raw bytes through an outer shell).
- * Throws as sessionFilesInput does.
+ * layout and the bytes as they are (from 2.1.3-beta.42, lane MACP41 stage 6,
+ * no stand-in word and no helper folder: the holder makes the scripts). On a
+ * Windows machine the Windows table's: the layout alone, and the bytes as the
+ * upload's are, base64 lines (plan C1: never raw bytes through an outer
+ * shell). Throws as sessionFilesInput does.
  */
-export function sessionFilesExec(m: RemoteMachineRecord, head: readonly [string, string, string, string], files: RemoteLaunch['files'], standIn: boolean): { values: string[]; stdin: Buffer } {
+export function sessionFilesExec(m: RemoteMachineRecord, head: readonly [string, string, string, string], files: RemoteLaunch['files']): { values: string[]; stdin: Buffer } {
   const { layout, stdin } = sessionFilesInput(files)
   if (hostFlavour(m) === 'windows') return { values: [...head, layout], stdin: windowsUploadLines(stdin) }
-  return { values: [...head, layout, m.helper.folder, standIn ? 'clip' : 'none'], stdin }
+  return { values: [...head, layout], stdin }
 }
 
 /**
@@ -411,13 +426,16 @@ export class WindowsStartRefused extends Error {
  * light or dark scheme) last. Throws when `cli.env` names a variable this
  * sets itself: the provider's launch never replaces one.
  *
- * 2.1.3-beta.21: a launch that asks for the clipboard stand-in
- * (`cli.clipStandIn`, with `sessionFolder` the session's own folder on the
- * host), on a Linux host (clipStandInFolder), gets that folder's bin/ first
- * on PATH: inside the `-c` wrapper, after the rc files (CLIP_STAND_IN_WRAPPER,
- * the folder its first argument after the program), for a login shell of the
- * sh family; for one outside it, which runs no rc file here, in front of the
- * host account's PATH.
+ * 2.1.3-beta.21: a launch whose CLI runs clipboard programs (`cli.pictures`
+ * `programs`, with `sessionFolder` the session's own folder on the host)
+ * gets that folder's bin/ first on PATH where it is there (pictureBinFolder;
+ * 2.1.3-beta.42, lane MACP41 stage 6: the holder makes it, so the text
+ * guards it with `[ -d ] && [ ! -L ]`, a folder and no link, as the holder's own
+ * check of it): inside the `-c` wrapper, after the rc files
+ * (CLIP_STAND_IN_WRAPPER, the folder its first argument after the program),
+ * for a login shell of the sh family. A launch outside it, which runs no rc
+ * file here, is asked of the holder instead (`pictures: 'programs-path'`: the
+ * holder puts the folder first on the program's PATH when it made the scripts).
  *
  * 2.1.3-beta.26 (ADR-030 D8): with its config's post-connect
  * command (`preLaunch`), the launch is `<shell> -il -c
@@ -441,7 +459,7 @@ export class WindowsStartRefused extends Error {
  * and the app starts the tab again with no step (index.ts). Throws for a name
  * outside the gate and for a Windows machine (no tmux there).
  */
-export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'clipStandIn'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch, tmuxName?: string): LaunchSpec {
+export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'pictures'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch, tmuxName?: string): LaunchSpec {
   if (tmuxName !== undefined) {
     if (!TMUX_SID_RE.test(tmuxName)) throw new Error('the tmux session name is outside the gate (letters, digits, _ and -, at most 128)')
     if (hostFlavour(m) === 'windows') throw new Error(`${m.host} is a Windows machine: there is no tmux to attach to`)
@@ -449,7 +467,6 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   // The step and its argument, where a name is given: the machine's shell reads the name first.
   const step = tmuxName === undefined ? '' : `${TMUX_REATTACH_STEP}; `
   const sid = tmuxName === undefined ? [] : [tmuxName]
-  const bin = clipStandInFolder(m, cli, sessionFolder)
   // 2.1.3-beta.26 (ADR-030 D8): a post-connect command runs
   // first, in the home folder (POST_CONNECT_CLI_WRAPPER); none when it is
   // only spaces. The route sends one only to a login shell of the sh family.
@@ -488,6 +505,8 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
       : runsIn === 'powershell' || runsIn === 'pwsh'
         ? { argv: [windowsOuterShellProgram(m), '-NoExit', '-EncodedCommand', powershellEncoded(powershellCliScript(m, folder, name, cli.program, cli.args))] }
         : windowsProgramStart(m, cli.program, cli.args)
+  // Lane MACP41 (stage 6): the POSIX forms below put the session's bin/ on PATH where it is there; a Windows machine's launch text has none.
+  const bin = windows === undefined ? pictureBinFolder(cli, sessionFolder) : null
   const argv = windows
     ? windows.argv
     : opens?.kind === 'table'
@@ -505,8 +524,6 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
           ? [m.shell, '-il', '-c', step + CLIP_STAND_IN_WRAPPER, cli.program, ...sid, bin, ...cli.args]
           : [m.shell, '-il', '-c', step + PLAIN_WRAPPER, cli.program, ...sid, ...cli.args]
   const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
-  // (A wrapper of a post-connect command puts it there itself, after the command.)
-  if (bin && !m.shellIsSh && !wrapped) own.PATH = m.path ? `${bin}:${m.path}` : bin
   // 2.1.3-beta.26: the sudo answer's variables, only beside a
   // post-connect command (the wrapper takes them; SUDO_STEP). None for the
   // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
@@ -529,9 +546,12 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   // follows the step) is given no command; the sh family's wrapper follows the step as it always did, and keeps its.
   const carriesCommand = command !== undefined && fileStep === undefined && (wrapped || runsIn === 'sh')
   const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(carriesCommand ? { [POST_CONNECT_ENV]: opened ?? command, ...sudoEnv } : {}), ...loginEnv }
+  // Lane MACP41 (stage 6): where the program starts itself (a login shell outside the sh family, no wrapper of a command), no shell
+  // text can put the folder on PATH, so the holder does it where it made the scripts; every other form says what the provider said.
+  const pictures = bin !== null && !m.shellIsSh && !wrapped ? 'programs-path' : namesHolderVariable(cli.pictures, env) ? undefined : cli.pictures
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
-  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...windowsLaunchFields(m) }
+  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...(pictures !== undefined ? { pictures } : {}), ...windowsLaunchFields(m) }
 }
 
 /** 2.1.3-beta.30 (plan C11, step L6.2): cmd.exe on a Windows machine, from
@@ -1003,7 +1023,8 @@ function opensCliStart(folder: string, bin: string | null, program: string, args
     ...defaulted.map((k) => (k === 'TERM' ? `case \${TERM-} in ''|dumb) TERM=${bashLiteral(defaults[k])} ;; esac` : `[ -n "\${${k}-}" ] || ${k}=${bashLiteral(defaults[k])}`)),
     ...(defaulted.length > 0 ? [`export ${defaulted.join(' ')}`] : []),
     ...(names.length > 0 ? [`export ${names.map((k) => `${k}=${bashLiteral(vars[k])}`).join(' ')}`] : []),
-    ...(bin ? [`PATH=${bashLiteral(bin)}"\${PATH:+:$PATH}"`, 'export PATH'] : []),
+    // Where the folder is (the holder makes it: lane MACP41, stage 6), as the other forms put it.
+    ...(bin ? [`if [ -d ${bashLiteral(bin)} ] && [ ! -L ${bashLiteral(bin)} ]; then PATH=${bashLiteral(bin)}"\${PATH:+:$PATH}"; export PATH; fi`] : []),
     `exec ${[program, ...args].map(bashLiteral).join(' ')}`,
   ].join('; ')
 }
@@ -1037,7 +1058,7 @@ const CLI_PLAIN_FUNCTION = `aicc_plain() { printf '\\r\\n[%s, so %s was not star
 const CLI_AFTER_COMMAND: readonly string[] = [
   `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " ${HARMLESS_FAILURE_HINT}" ;; esac`,
   `cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"`,
-  `case $aicc_bin in '') ;; *) PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH ;; esac`,
+  `case $aicc_bin in '') ;; *) if [ -d "$aicc_bin" ] && [ ! -L "$aicc_bin" ]; then PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH; fi ;; esac`,
   'eval "set -- $aicc_exec"',
   `unset ${WRAPPER_VARIABLES}`,
   forgetOnBash('exit logout aicc_plain'),
@@ -1917,14 +1938,6 @@ export function waitBeforeNextStart(sid: string, until: Promise<void>): void {
  *  go of its holder. */
 export const OWED_WRITE_WAIT_MS = 3_000
 
-/** 2.1.3-beta.25: the longest an attach to a kept
- *  session waits for its `standin` read (readKeptStandIn), which runs before
- *  the terminal is shown. Just over ssh's own ConnectTimeout (8 s, ssh-exec.ts),
- *  so a slow connect still answers; a host that stalls past it holds the
- *  attach this long, not the 60 s of any other exec, and image paste in that
- *  tab is then not available. */
-export const STANDIN_READ_MS = 10_000
-
 /** An error that no new try will mend: no reconnect after it (section 11). That is all it says by itself. Whether the
  *  machine ANSWERED it is `answered`, which its CALLER decides and a tab's terminal (HelperPty fallBack, lost) reads, so
  *  that the title bar says the retry is over (back) where the machine answered and Unreachable (gaveup) where nothing did.
@@ -2283,44 +2296,24 @@ export class RemoteDriver implements HelperPtyDriver {
   /** The connection attached to the terminal last that acked `inbox`, and
    *  the port the app's record holds for it (attachInbox). */
   private inboxPort: { conn: HolderConnection; port: InboxHolderPort } | undefined
-  /** 2.1.3-beta.21 (ADR-032): true exactly when this driver's `files` exec
-   *  (one per driver, at its launch) answered `clip ok`, so the CLI it
-   *  launched has the session's bin/ first on PATH and its image paste reads
-   *  the picture the app sends. False when the launch did not ask, the host
-   *  is not Linux, or the scripts were not written. It stays as it is while
-   *  the tab re-attaches over its link (bin/ stays with the session's
-   *  folder). A start that attaches to a kept session runs no `files` exec:
-   *  from 2.1.3-beta.25 it reads that session's own
-   *  stand-in instead (readKeptStandIn, the `standin` exec), true when it
-   *  answers `clip ok` (the launch that wrote it put bin/ first on that
-   *  CLI's PATH). The app's paste route reads this (RemoteHelperPty
-   *  pasteStandIn, plan block 5.1): false is "image paste is not available
-   *  yet", so such a tab sends no picture and types no key, never a path. */
-  clipStandInReady = false
   /** 2.1.3-beta.21 (ADR-032 row 14): the key this start's launch gave for
    *  the CLI's image paste, from the host reads it made (the host's own
    *  keybindings file), set again at every start, launch or attach; none
    *  for a start that made no host read (an attach its account's read
    *  stopped from launching), never Ctrl+V unread. */
   imagePasteKey: PasteKey | undefined
-  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4): true exactly when the CLI this
-   *  start runs reads its pictures from the session's private data-control
-   *  socket on the machine (Codex): its launch asked for it and the holder
-   *  answered `ok` (waylandLaunched), or, for an attach to a kept session,
-   *  the `wlsock` read found that session's socket (readKeptWayland). The
-   *  app's paste route reads this as it reads clipStandInReady. */
-  waylandReady = false
-  /** Why that socket does not serve this tab, in the paste hint's words
-   *  (after "Image paste is not available in this tab: "), when its launch
-   *  asked for one; undefined otherwise. */
-  waylandWhy: string | undefined
   /** Lane MACP41 (stage 2, issue 813): true exactly when this tab's launch names how its CLI reads a picture
    *  (`pictures`) and the holder its tab's own connection reached offers `picture`: `file.stored` then means the
    *  picture is where the CLI reads it, whatever the system. Read at each such connection, launch or attach. Stage 4:
    *  a holder kept from 2.1.3-beta.30 to beta.41 offers `clipboard` instead (it puts each stored picture on its
-   *  machine's clipboard), and the tab is served through it as it was. The app's paste route reads this as it reads
-   *  clipStandInReady. */
+   *  machine's clipboard), and the tab is served through it as it was; a holder kept from 2.1.3-beta.25 to beta.41 on
+   *  Linux offers `wayland` and serves it through the scripts and the socket its own launch made (a PNG only: its
+   *  answer is the tab's `pngOnly`). The app's paste route reads this (RemoteHelperPty pasteStandIn): false is "image
+   *  paste is not available", so such a tab sends no picture and types no key, never a path. */
   pictureReady = false
+  /** Lane MACP41 (stage 6): the tab's launch reads the clipboard itself (Codex) and its holder does not offer `picture`
+   *  (a Linux holder kept from before): its socket serves a PNG only, so the paste route sends no JPEG there. */
+  pngOnly = false
   /** Why that holder serves this tab with none of `picture`, `clipboard` and `wayland` (a holder kept from before
    *  the update), in the paste hint's words; undefined otherwise. By capability alone, never by system. */
   pictureWhy: string | undefined
@@ -2727,10 +2720,6 @@ export class RemoteDriver implements HelperPtyDriver {
       this.imagePasteKey = launch.imagePasteKey
       if (held.attach) {
         this.filesSent = launch.files.length > 0
-        // 2.1.3-beta.25: the stand-in its own launch wrote.
-        await this.readKeptStandIn(sid, launch)
-        // Plan phase 5: the data-control socket its own launch was given.
-        await this.readKeptWayland(sid, launch)
       } else if (launch.files.length + own.length > 0) await this.writeFiles(sid, held.record, { ...launch, files: [...launch.files, ...own] })
     } else if (own.length > 0 && !held.attach) await this.writeFiles(sid, held.record, { files: own })
     return held
@@ -2828,21 +2817,21 @@ export class RemoteDriver implements HelperPtyDriver {
     const plan = this.current.plan
     if (!plan || plan.first.pictures === undefined) {
       this.pictureReady = false
+      this.pngOnly = false
       this.pictureWhy = undefined
       return
     }
     const clipboard = conn.hello.caps.includes(CLIPBOARD_CAP)
-    this.pictureReady = conn.picture || clipboard
-    const older = clipboard || conn.hello.caps.includes(WAYLAND_CAP)
+    const wayland = conn.hello.caps.includes(WAYLAND_CAP)
+    this.pictureReady = conn.picture || clipboard || wayland
+    // A Linux holder kept from before (it offers `wayland`) serves a Codex session through the socket its own launch made, a PNG only.
+    this.pngOnly = wayland && !conn.picture && !clipboard && plan.first.pictures === 'clipboard'
     const said = this.pictureWhy !== undefined
-    this.pictureWhy = this.pictureReady || older ? undefined : PICTURE_OLD_HOLDER
+    // A launch that could not ask for the reader (its environment names a variable the holder sets) starts, with no picture.
+    const noAsk = conn.picture && plan.first.pictures === 'clipboard' && namesHolderVariable('clipboard', plan.spec.env)
+    if (noAsk) this.pictureReady = false
+    this.pictureWhy = this.pictureReady ? undefined : noAsk ? PICTURE_NO_ASK : PICTURE_OLD_HOLDER
     if (this.pictureWhy !== undefined && !said) this.o.log(`[remote-helper] ${this.o.appPtyId}: its holder on ${this.o.machine.host} offers no way to paste a picture; image paste in this tab is not available`)
-  }
-
-  /** HelperPtyDriver launchPictures: how the CLI reads a picture, for a holder that offers `picture`. */
-  launchPictures(conn: HolderConnection): PictureReader | undefined {
-    const how = this.current.plan?.first.pictures
-    return how !== undefined && conn.picture ? how : undefined
   }
 
   /** What prepare() made, for HelperPty's hold to take. */
@@ -2893,9 +2882,8 @@ export class RemoteDriver implements HelperPtyDriver {
     }
     const same = launch.program === plan.first.program && JSON.stringify(launch.args) === JSON.stringify(plan.first.args) && JSON.stringify(launch.env) === JSON.stringify(plan.first.env)
     if (!same) this.failWith('its provider\'s launch changed its program, arguments or variables with what was read on the host', false, true)
-    // 2.1.3-beta.21: the spec's PATH was built with the first launch's stand-in.
-    if ((launch.clipStandIn === true) !== (plan.first.clipStandIn === true)) this.failWith('its provider\'s launch changed whether it reads pictures through the clipboard stand-in with what was read on the host', false, true)
-    if ((launch.wayland === true) !== (plan.first.wayland === true)) this.failWith('its provider\'s launch changed whether it reads pictures through the data-control socket with what was read on the host', false, true)
+    // 2.1.3-beta.21: the spec's PATH step was built with the first launch's way to read a picture.
+    if (launch.pictures !== plan.first.pictures) this.failWith('its provider\'s launch changed how its CLI reads a picture with what was read on the host', false, true)
     // 2.1.3-beta.25 phase 2: the holder takes the first launch's hook kinds (launchHooks).
     if (JSON.stringify(launch.hookKinds ?? null) !== JSON.stringify(plan.first.hookKinds ?? null)) this.failWith('its provider\'s launch changed the hook kinds of its CLI with what was read on the host', false, true)
     return { launch, files }
@@ -2919,90 +2907,6 @@ export class RemoteDriver implements HelperPtyDriver {
       return undefined
     }
     return { env: { ...env }, hookKinds: [...kinds] }
-  }
-
-  /** 2.1.3-beta.25 plan phase 5: a launch whose CLI reads pictures through
-   *  the data-control socket (RemoteLaunch.wayland), on a Linux host. */
-  private asksWayland(): boolean {
-    return this.current.plan?.first.wayland === true && this.o.machine.os === 'Linux'
-  }
-
-  /** Image paste in this tab is not available, and why (the paste hint's
-   *  words, `why`), with one log line naming `logged`. */
-  private waylandNotReady(sid: string, why: string, logged: string): void {
-    this.waylandReady = false
-    this.waylandWhy = why
-    this.o.log(`[remote-helper] ${sid}: no data-control socket for this tab on ${this.o.machine.host} (${logged}); image paste in this tab is not available`)
-  }
-
-  /**
-   * 2.1.3-beta.25 plan phase 5 (ADR-032 R4; HelperPtyDriver launchWayland):
-   * the launch on `conn` asks for the session's private data-control socket
-   * when its CLI reads pictures through it on a Linux host, the holder offers
-   * `wayland` (an older one would refuse the launch for the field), and the
-   * launch's `env` names neither variable the holder sets (it would refuse
-   * that too). Otherwise the launch goes as before, with no socket, and image
-   * paste in the tab is not available, saying why.
-   */
-  launchWayland(conn: HolderConnection, env: Readonly<Record<string, string>>): boolean {
-    if (!this.asksWayland()) return false
-    const sid = this.o.appPtyId
-    if (!conn.hello.caps.includes(WAYLAND_CAP)) {
-      this.waylandNotReady(sid, 'the session helper on that machine is from an earlier version of the app. Press Check on the Machines page to update it, then Restart this tab', 'its holder does not offer wayland')
-      return false
-    }
-    if (Object.keys(env).some((k) => WAYLAND_SET_ENV_RE.test(k))) {
-      this.waylandNotReady(sid, 'its launch could not ask for it', 'the launch names a variable the holder sets')
-      return false
-    }
-    return true
-  }
-
-  /** The holder's answer for the socket this start's launch asked for
-   *  (HelperPtyDriver waylandLaunched): `ok`, or why there is none, which the
-   *  paste hint then says. The program started either way. */
-  waylandLaunched(answer: unknown): void {
-    const sid = this.o.appPtyId
-    const word = readWaylandAnswer(answer)
-    if (word === 'ok') {
-      this.waylandReady = true
-      this.waylandWhy = undefined
-      return
-    }
-    this.waylandNotReady(sid, word === null ? 'the session helper on that machine did not say whether it made the socket Codex reads pictures from' : WAYLAND_WHY[word], word ?? 'no answer')
-  }
-
-  /** 2.1.3-beta.25 plan phase 5: an attach to a session kept for this tab
-   *  sends no launch, so it reads whether the data-control socket that
-   *  session's own launch was given is still there (the `wlsock` exec, which
-   *  writes nothing): the holder makes it only for a launch that asked, and
-   *  only when it then named it in that CLI's WAYLAND_DISPLAY. Asked only when
-   *  this start's launch asks for it on a Linux host, as that launch did. A
-   *  socket that is not there (a session kept since before 2.1.3-beta.25, or
-   *  one whose launch got none), or a host that does not answer, leaves image
-   *  paste not available, saying why. Never fails the attach; bounded as the
-   *  stand-in's read is (STANDIN_READ_MS). */
-  private async readKeptWayland(sid: string, launch: RemoteLaunch): Promise<void> {
-    if (launch.wayland !== true || this.o.machine.os !== 'Linux') return
-    let said: string | undefined
-    try {
-      const nonce = newNonce()
-      const r = await runScript(this.o.runner, this.target, 'wlsock', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS, host: this.scriptHost })
-      if (r.notStarted) this.o.log(notStartedLogLine(this.o.machine.host, r.stderr))
-      const result = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
-      said = result?.ok ? result.values.get('wl') : undefined
-    } catch {
-      said = undefined
-    }
-    if (said === 'ok') {
-      this.waylandReady = true
-      this.waylandWhy = undefined
-      return
-    }
-    const why = said !== undefined && /^[a-z-]{1,40}$/.test(said) ? said : 'no answer'
-    this.waylandNotReady(sid, why === 'no answer'
-      ? 'the session kept for this tab on that machine could not be read for the socket Codex reads pictures from'
-      : 'the session kept for this tab on that machine was started without the socket Codex reads pictures from. End it and start this tab again to paste pictures into it', `kept: ${why}`)
   }
 
   /**
@@ -3137,21 +3041,18 @@ export class RemoteDriver implements HelperPtyDriver {
 
   /** The session's own files into its folder on the host (the `files` exec).
    *  On any failure its holder is ended first, then the start fails saying why.
-   *  2.1.3-beta.21: the same exec writes the clipboard stand-in's two scripts
-   *  into the session's bin/ folder when the launch asks for them (`clip`,
-   *  with the helper's folder, which they name); a stand-in it could not write
-   *  fails nothing: the start goes on, and the log says why. */
-  private async writeFiles(sid: string, record: HolderRecord, launch: Pick<RemoteLaunch, 'files' | 'clipStandIn' | 'pluginFiles'>): Promise<void> {
+   *  (Until 2.1.3-beta.41 the same exec wrote the clipboard stand-in's two
+   *  scripts; from 2.1.3-beta.42 the holder makes them, at the launch.) */
+  private async writeFiles(sid: string, record: HolderRecord, launch: Pick<RemoteLaunch, 'files' | 'pluginFiles'>): Promise<void> {
     const host = this.o.machine.host
     let why: string | null = null
     // The machine's `files` script ANSWERED with a refusal (no route and no answer did not).
     let answered = false
     // How far ssh got, when it did not reach the machine or lost it while the files were written.
     let reach: ReachState | undefined
-    const standIn = clipStandInFolder(this.o.machine, launch, this.current.plan?.helper.folder) !== null
     try {
       const nonce = newNonce()
-      const { values, stdin } = sessionFilesExec(this.o.machine, [nonce, this.o.machine.did, this.o.installId, sid], launch.files, standIn)
+      const { values, stdin } = sessionFilesExec(this.o.machine, [nonce, this.o.machine.did, this.o.installId, sid], launch.files)
       this.filesSent = true
       const r = await runScript(this.o.runner, this.target, 'files', values, { stdin, host: this.scriptHost })
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
@@ -3160,7 +3061,6 @@ export class RemoteDriver implements HelperPtyDriver {
       if (failed) { why = `${host} could not be reached: ${failed}`; reach = reachOf(r) ?? undefined }
       else if (!result) why = `${host} did not answer the session helper's write of the session's files`
       else if (!result.ok) { why = `the session's files could not be written on ${host}: ${refusalText(result.refused)}`; answered = true }
-      else if (standIn) this.standInWritten(sid, result.values.get('clip'))
       // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's files, written flat above, go into the session folder's own plugin/ tree.
       if (why === null && launch.pluginFiles === true) {
         const pluginNonce = newNonce()
@@ -3178,44 +3078,6 @@ export class RemoteDriver implements HelperPtyDriver {
     if (why === null) return
     await this.endHolder(record)
     this.failWith(why, false, answered, reach)
-  }
-
-  /** What the `files` exec said of the clipboard stand-in (`clip ok`, or the
-   *  word for why it wrote none), or (`kept`) what the `standin` exec read of
-   *  a kept session's: one log line when it is not there. */
-  private standInWritten(sid: string, said: string | undefined, kept = false): void {
-    this.clipStandInReady = said === 'ok'
-    if (this.clipStandInReady) return
-    const why = said !== undefined && /^[a-z-]{1,40}$/.test(said) ? said : 'no answer'
-    const what = kept ? 'the clipboard stand-in of the session kept for this tab is not there' : 'the clipboard stand-in was not written'
-    this.o.log(`[remote-helper] ${sid}: ${what} on ${this.o.machine.host} (${why}); image paste in this tab is not available`)
-  }
-
-  /** 2.1.3-beta.25: an attach to a session kept for this
-   *  tab writes no files, so it reads the clipboard stand-in that session's
-   *  own launch wrote (the `standin` exec, which writes nothing): that launch
-   *  put the session's bin/ first on its CLI's PATH, so both scripts still
-   *  there serve its image paste. Asked only when this start's launch asks
-   *  for the stand-in on a Linux host (clipStandInFolder), as the launch that
-   *  wrote it did. A stand-in that is not there (a session kept since before
-   *  2.1.3-beta.21, or one its launch could not write), or a host that does
-   *  not answer, leaves image paste not available, and the log says why
-   *  once. Never fails the attach. It stays on the attach's way (one more
-   *  ssh connection before the terminal is shown), so the paste route reads
-   *  a settled answer from the start; STANDIN_READ_MS bounds it. */
-  private async readKeptStandIn(sid: string, launch: RemoteLaunch): Promise<void> {
-    if (clipStandInFolder(this.o.machine, launch, this.current.plan?.helper.folder) === null) return
-    let said: string | undefined
-    try {
-      const nonce = newNonce()
-      const r = await runScript(this.o.runner, this.target, 'standin', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS, host: this.scriptHost })
-      if (r.notStarted) this.o.log(notStartedLogLine(this.o.machine.host, r.stderr))
-      const result = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
-      said = result?.ok ? result.values.get('clip') : undefined
-    } catch {
-      said = undefined
-    }
-    this.standInWritten(sid, said, true)
   }
 
   /** A holder this start made and cannot use: ended over a link of its own. */
@@ -4127,25 +3989,17 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   retake(): boolean { return this.inner?.retakeByHand() === 'started' }
   /** The press on an attached tab: its connection is closed and made again to the same holder (true when it started). */
   linkAgain(): boolean { return this.inner?.linkAgain() === true }
-  /** 2.1.3-beta.21: this start wrote the clipboard stand-in (RemoteDriver clipStandInReady). */
-  get clipStandInReady(): boolean { return this.driver.clipStandInReady }
-  /** 2.1.3-beta.21 (plan block 5.1): the stand-in serves this tab's CLI, as
-   *  the app's paste route takes it (clipStandInReady): written by this
-   *  start's launch, or, for an attach to a kept session (2.1.3-beta.25),
-   *  still there from that session's own launch. */
-  get pasteStandIn(): boolean { return this.driver.clipStandInReady || this.driver.waylandReady || this.driver.pictureReady }
-  /** 2.1.3-beta.25 plan phase 5: the tab's CLI reads its pictures from the
-   *  session's data-control socket (Codex), which serves a PNG only. */
-  get pasteByDataControl(): boolean { return this.driver.waylandReady }
-  /** 2.1.3-beta.25 plan phase 5: why image paste is not available in this
-   *  tab, when its launch asked for the data-control socket and got none
-   *  (the paste hint's line); undefined otherwise. */
+  /** 2.1.3-beta.21 (plan block 5.1): the tab's holder takes its pictures, as the app's paste route takes it: it offers
+   *  `picture` (lane MACP41: the same on every system) or, kept from before, `clipboard` or `wayland`. */
+  get pasteStandIn(): boolean { return this.driver.pictureReady }
+  /** Lane MACP41 (stage 6): the tab's CLI reads the clipboard itself (Codex) through a socket its holder, kept from
+   *  before, made for it, which serves a PNG only; no JPEG is sent there. */
+  get pasteByPngOnly(): boolean { return this.driver.pngOnly }
+  /** Why image paste is not available in this tab (the paste hint's line), when its holder takes no picture; undefined
+   *  otherwise. */
   get pasteNotAvailable(): string | undefined {
-    // Lane MACP41: or a holder that offers `picture` (or, kept from before, `clipboard`); a tab none of them serve says
-    // why by what its holder offers (an old one: start the tab again), never by the system it runs on.
-    const why = this.driver.waylandReady || this.driver.pictureReady
-      ? undefined
-      : this.driver.waylandWhy ?? (!this.pasteStandIn ? this.driver.pictureWhy : undefined)
+    // Lane MACP41: by what the holder offers (an old one: start the tab again), never by the system it runs on.
+    const why = this.driver.pictureReady ? undefined : this.driver.pictureWhy
     return why === undefined ? undefined : `Image paste is not available in this tab: ${why}.`
   }
   /** 2.1.3-beta.21 (ADR-032 row 14): the key for the CLI's image paste this

@@ -27,6 +27,7 @@ import { claudeExtraArgsProblem, CLAUDE_ALLOWED } from '../../../src/shared/extr
 import { claudeExtraArgsMarks, claudeTabArgMarks, BYPASS_IN_CYCLE_WARNING } from '../../../src/shared/extra-args-marks'
 import { readClaudeScreenWhy } from '../../../src/shared/claude-screen'
 import { PASTE_MAY_BE_SENT_NOTE } from '../../../src/shared/clipboard-paste'
+import { HELPER_CODEX_NO_PLACEHOLDER_NOTE, HELPER_NO_PLACEHOLDER_NOTE } from '../../../src/main/paste/helper-route'
 import { PARTNER_NOT_TYPED } from '../../../src/renderer/lib/tab-toast-words'
 import { DEV_CHANNELS_WARNING } from './claude-screens'
 
@@ -3301,10 +3302,19 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).not.toContain('a whole paste from the app over SSH to a Windows machine has not been tried yet')
     expect(k).not.toContain('from the Windows app to a Linux machine only')
     expect(k).not.toContain('takes no picture yet')
-    const codex = issue('Image paste (preview): in a Codex session on a Linux machine, a paste says Codex did not show the picture within 10 seconds')!
+    // Lane MACP41, stage 6 fix (review MINOR): a holder of this build gives a Codex session the route's one line, not the Codex line about a command reading the clipboard; the entry says what the hint says, keeps the cause, and scopes the 10-second sentence to a session kept from beta.25 to beta.41.
+    const codex = issue('Image paste (preview): in a Codex session on a Linux machine, a paste says the session did not show the picture and to press Alt+V in the session')!
+    expect(HELPER_NO_PLACEHOLDER_NOTE).toContain('the session did not show it. Press Alt+V in the session')
+    expect(HELPER_CODEX_NO_PLACEHOLDER_NOTE).toContain('Codex did not show it within 10 seconds')
+    expect(HELPER_CODEX_NO_PLACEHOLDER_NOTE).toContain('ommand Codex is running may be reading its clipboard')
     expect(codex).toContain('the commands Codex runs can read the picture as Codex does, and the session\'s socket serves one reader at a time')
+    expect(codex).toContain('The hint does not name that cause')
+    expect(codex).toContain('its hint says Codex did not show the picture within 10 seconds and that a command Codex is running may be reading its clipboard')
+    expect(codex).toContain('makes a paste time out in the same way, with the same hint')
+    expect(codex).not.toContain('saying Codex did not show the picture within 10 seconds')
     expect(codex).toContain('Workaround: press Alt+V again once that command finishes.')
     expect(codex).toContain('a session the machine kept (SSH Persistent) needs End first')
+    expect(issue('Image paste (preview): in a Codex session on a Linux machine, a paste says Codex did not show the picture within 10 seconds')).toBeUndefined()
     const m = body('machines')
     expect(m).toContain("A Codex session on a Linux machine takes pictures the same way: its picture goes to the machine as above, then the app presses Ctrl+V, Codex's own paste key there, and types the sentence only once Codex shows [Image #1] on the screen that machine drew.")
     expect(m).toContain('There a picture goes as a PNG of up to 20 MB, never as a JPEG.')
@@ -3473,7 +3483,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(all).not.toContain('about its offer of a newer model')
     // The model check that stays: once Codex has reported the session's model after a turn.
     // CXF38: or a model the app's model list names (remote-helper tabModels).
-    expect(remote).toContain("once Codex has reported the session's model after a turn, that prompt must also name it, the model the config names, or a model the app's model list names (just after you pick, in Codex's picker, which Model and Effort open, a model the app's model list does not name, they wait for its next turn to report it, and a picture you paste with Alt+V or Ctrl+V in the terminal then still reaches Codex, but the app may say Codex did not show it: do not paste it again, or the picture is pasted twice)")
+    expect(remote).toContain("once Codex has reported the session's model after a turn, that prompt must also name it, the model the config names, or a model the app's model list names (just after you pick, in Codex's picker, which Model and Effort open, a model the app's model list does not name, they wait for its next turn to report it, and a picture you paste with Alt+V or Ctrl+V in the terminal then still reaches Codex, but the app may say the session did not show it: do not paste it again, or the picture is pasted twice)")
     // Ctrl+V with only a picture on the clipboard takes the same press as Alt+V (terminalKeybindings.ts),
     // so the warning names both and no longer tells the reader to press Alt+V alone again.
     expect(remote).not.toContain('do not press Alt+V again')

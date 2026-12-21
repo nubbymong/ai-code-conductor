@@ -170,7 +170,7 @@ describe('LEG39 PR 2: a CLI tab with a command (remoteLaunchSpec)', () => {
   })
 
   it('with the clipboard stand-in: its folder is a word of the hand-over (the tail puts it on PATH after the command), and PATH is not given it first', () => {
-    const spec = remoteLaunchSpec(FISH, { ...cli, clipStandIn: true }, env, '/srv/app', 100, 30, '/home/dev/.aicc/s/abc', preLaunch)
+    const spec = remoteLaunchSpec(FISH, { ...cli, pictures: 'programs' as const }, env, '/srv/app', 100, 30, '/home/dev/.aicc/s/abc', preLaunch)
     expect(spec.env[POST_CONNECT_HAND_ENV]).toBe(shWords([FISH.shell, '/srv/app', '/home/dev/.aicc/s/abc/bin', 'Claude Code', cli.program, ...cli.args]))
     expect(spec.env.PATH).toBe(FISH.path)
   })

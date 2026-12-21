@@ -1765,11 +1765,10 @@ export type WindowsScriptName = keyof typeof WINDOWS_SPECS & ScriptName
  *  starts. */
 export const WINDOWS_LATER: Readonly<Record<Exclude<ScriptName, WindowsScriptName>, string>> = Object.freeze({
   // Lane L8 part 2 added accounts, account and signout (step L8.1) and field
-  // (its open point G1, with the helper's step L4.11). Its step L8.3 needs
-  // neither paste stand-in script: a Windows machine's holder puts each
-  // picture on that machine's clipboard (hostclip.rs), where both CLIs read it.
-  standin: 'none needed: a Windows machine takes a picture through its clipboard (L8.3)',
-  wlsock: 'none needed: a Windows machine takes a picture through its clipboard (L8.3)',
+  // (its open point G1, with the helper's step L4.11). Lane MACP41 (stage 6,
+  // 2.1.3-beta.42) took the two paste stand-in scripts (`standin`, `wlsock`)
+  // out of the sh table: the holder makes what a picture needs, so every
+  // script of the sh table has its Windows script and none is left for later.
 })
 
 /** Every script the Windows table has, in its order. */

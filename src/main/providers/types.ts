@@ -472,15 +472,6 @@ export interface RemoteLaunch {
    *  connections report only events of them. Absent: the nine Claude Code's
    *  settings file injects (session-helper/protocol.ts HELPER_HOOK_KINDS). */
   readonly hookKinds?: readonly string[]
-  /** 2.1.3-beta.21 (ADR-032; docs/remote/helper-protocol.md section 15, the
-   *  clipboard stand-in): the CLI reads a picture by running `xclip` or
-   *  `wl-paste`, which it finds by PATH. Core then, on a Linux host only
-   *  (remote-helper/session.ts clipStandInFolder), has the session's `files`
-   *  exec write the stand-in's two scripts into the session's `bin/` folder
-   *  and puts that folder first on the CLI's PATH (remoteLaunchSpec). A
-   *  field, not a variable: a provider's `env` may not set PATH. Absent or
-   *  false: neither. */
-  readonly clipStandIn?: boolean
   /** 2.1.3-beta.42 (PARI42 PR 6, D45): the launch's `files` include the four files of a plugin under the four flat names
    *  canvas/canvas-plugin-text.ts gives them (PLUGIN_FLAT_NAMES), and its argument names the plugin's folder in the session's own:
    *  core then has the machine's `plugin` script move them there, after the files are written (remote-helper/session.ts
@@ -498,12 +489,14 @@ export interface RemoteLaunch {
   readonly readsScreen?: boolean
   /** Lane MACP41 (stage 2, issue 813; docs/remote/helper-protocol.md section 15, "The session's picture"):
    *  how the CLI reads a picture, said once for every system: `programs` (it runs clipboard programs: Claude
-   *  Code), `programs-path` (the same, and this launch runs no shell text, so the holder puts `bin` first on
-   *  PATH) or `clipboard` (it reads the system's clipboard itself: Codex). The launch sends it to a holder
-   *  that offers `picture` only (an older holder refuses the field), and a launch that names it asks for
-   *  `screen` and `title` too, as `readsScreen` does: the paste reads the CLI's placeholder on the holder's
-   *  screen. Absent: the CLI reads no picture this way. */
-  readonly pictures?: 'programs' | 'programs-path' | 'clipboard'
+   *  Code) or `clipboard` (it reads the system's clipboard itself: Codex). Core adds the third word the holder
+   *  knows, `programs-path`, to a launch that runs no shell text (remote-helper/session.ts remoteLaunchSpec),
+   *  where only the holder can put the session's `bin` first on PATH; where shell text runs, core's text does
+   *  that, and only where the folder is there. A provider says neither where it is not the holder's to make
+   *  scripts or a socket for it. The launch sends it to a holder that offers `picture` only (an older holder
+   *  refuses the field), and a launch that names it asks for `screen` and `title` too, as `readsScreen` does:
+   *  the paste reads the CLI's placeholder on the holder's screen. Absent: the CLI reads no picture this way. */
+  readonly pictures?: 'programs' | 'clipboard'
   /** 2.1.3-beta.21 (ADR-032, row 14; plan block 5.1): the key the app sends
    *  for the CLI's own image paste in this session, from the provider's
    *  table and what its host reads found (Claude Code: `chat:imagePaste` in
@@ -512,14 +505,6 @@ export interface RemoteLaunch {
    *  picks at most a chord from that table, never raw bytes). Absent: the
    *  session takes no image paste (a sign-in). */
   readonly imagePasteKey?: PasteKey
-  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4): the CLI
-   *  reads a picture from a Wayland compositor's data-control protocol
-   *  (Codex, through arboard), so the launch asks its holder, on a Linux host
-   *  whose holder offers `wayland`, for the session's private data-control
-   *  socket, which serves the picture the app sent by file.put (a PNG). The
-   *  holder then sets WAYLAND_DISPLAY and DBUS_SESSION_BUS_ADDRESS for the
-   *  program, so the launch's own `env` names neither. Absent: none asked. */
-  readonly wayland?: true
   /** 2.1.3-beta.25 plan phase 3: one of the CLI's own
    *  commands the app types at the CLI's first ready prompt after this
    *  launch, through the run screen of the tab's provider (a Codex Plan mode

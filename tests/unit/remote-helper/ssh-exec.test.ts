@@ -799,9 +799,9 @@ describe('ssh exec: a Windows exec\'s end status (C1)', () => {
 
   it('a Windows machine asked for a script its table does not have yet is refused before ssh starts', async () => {
     const r = windowsRunner('', { code: 0 })
-    // Part 2 (L5.3, L5.5) added remove and the rest; lane L8 part 2 the account scripts; its step L8.3 needs neither
-    // paste stand-in script (a Windows machine takes a picture through its clipboard), and the refusal says so.
-    await expect(runScript(r, T, 'wlsock', [N, D, I], { host: { flavour: 'windows' } })).rejects.toThrow('has no Windows script in this build (none needed: a Windows machine takes a picture through its clipboard (L8.3))')
+    // Part 2 (L5.3, L5.5) added remove and the rest; lane L8 part 2 the account scripts; lane MACP41 (stage 6) took the two paste
+    // stand-in scripts out of the sh table, so a name it lacks (`wlsock`, as an earlier build's launch may still ask) is refused as unknown.
+    await expect(runScript(r, T, 'wlsock' as never, [N, D, I], { host: { flavour: 'windows' } })).rejects.toThrow('has no Windows script in this build (unknown)')
     expect(r.args).toHaveLength(0)
   })
 

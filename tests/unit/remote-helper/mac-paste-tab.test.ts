@@ -67,7 +67,7 @@ let ssh: FakeSsh
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
 
 function provider(asks: boolean): SessionProvider {
-  const remoteLaunch = asks ? claudeRemoteLaunch : { ...claudeRemoteLaunch, launch: (...a: Parameters<typeof claudeRemoteLaunch.launch>) => ({ ...claudeRemoteLaunch.launch(...a), clipStandIn: false, pictures: undefined }) }
+  const remoteLaunch = asks ? claudeRemoteLaunch : { ...claudeRemoteLaunch, launch: (...a: Parameters<typeof claudeRemoteLaunch.launch>) => ({ ...claudeRemoteLaunch.launch(...a), pictures: undefined }) }
   return {
     id: DEFAULT_PROVIDER_ID, displayName: 'The default provider', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
     detectUiRunning: () => false, exitKeys: [], ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
@@ -245,11 +245,11 @@ describe('an old holder on a Mac (it offers neither picture, clipboard nor wayla
 })
 
 describe('what stays as it was', () => {
-  it('a Linux tab the stand-in serves: served, no reason', async () => {
+  it('a Linux tab whose holder offers picture (helper 0.5.0): served, no reason', async () => {
     plugIn(LINUX)
     const id = 'mac-paste-linux-served'
     forgetRemoteHelperTab(id)
-    const holder = holderFor(id)
+    const holder = holderFor(id, PICTURE_OFFERS)
     host(holder)
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
@@ -260,7 +260,7 @@ describe('what stays as it was', () => {
     await pty.ended
   })
 
-  it('a Linux tab whose launch asks for no stand-in: not served, and still no reason of its own (the route\'s plain line)', async () => {
+  it('a Linux tab whose launch asks for no pictures: not served, and still no reason of its own (the route\'s plain line)', async () => {
     plugIn(LINUX, false)
     const id = 'mac-paste-linux-unserved'
     forgetRemoteHelperTab(id)

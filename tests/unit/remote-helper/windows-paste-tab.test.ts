@@ -169,7 +169,7 @@ describe('a Claude Code tab on a Windows machine takes pictures through the one 
     expect(typeof remoteTabScreen(id)).toBe('function')
     const tab = remoteTabPaste(id)!
     expect(tab).toMatchObject({ standIn: true, key: { bytes: ESC_V, chord: 'alt+v', from: 'default' } })
-    expect(tab.dataControl).toBeUndefined()
+    expect(tab).not.toHaveProperty('pngOnly')
     expect(tab.notAvailable).toBeUndefined()
 
     const { r, typed } = route(PNG, 'placeholder')

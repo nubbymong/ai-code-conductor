@@ -884,10 +884,14 @@ fn the_picture_vectors_read_as_the_fixtures_say() {
         assert_eq!(strings(offered, key), serve::HOLDER_CAPS.to_vec(), "what this system offers");
     }
     assert_eq!(serve::HOLDER_CAPS[10], serve::SYSTEM_CAP);
-    // A Mac and Windows offer `picture` in this build (Windows from stage 4);
-    // Linux keeps its own capability until its part moves behind it.
-    assert_eq!(strings(part, "offered_picture"), vec!["macos", "windows"]);
-    assert_eq!(picture::OFFERED, cfg!(any(target_os = "macos", windows)));
+    // Every system offers `picture` in this build: a Mac, Windows (from stage 4)
+    // and Linux (from stage 6), which no longer offers `wayland`.
+    assert_eq!(strings(part, "offered_picture"), vec!["linux", "macos", "windows"]);
+    assert_eq!(picture::OFFERED, cfg!(any(target_os = "linux", target_os = "macos", windows)));
+    for key in ["linux", "windows", "macos"] {
+        assert!(!strings(offered, key).contains(&"wayland"), "{key} still offers wayland");
+    }
+    assert!(!serve::HOLDER_CAPS.contains(&"wayland"));
     assert_eq!(serve::HOLDER_CAPS.contains(&picture::CAP), picture::OFFERED);
     // No system offers the capability Windows offered before (`clipboard`).
     for key in ["linux", "windows", "macos"] {
@@ -974,13 +978,12 @@ fn the_picture_vectors_read_as_the_fixtures_say() {
 }
 
 // ── standin.json: the clipboard stand-in's two scripts, byte for byte (lane
-// MACP41, stage 5). The app's `files` script writes them today; the holder
-// writes them from `pictures`. The app reads the same file in
-// tests/unit/remote-helper/clip-stand-in-fixture.test.ts (its own text,
-// expanded) and clip-stand-in-sh.test.ts (the real script on a real sh) ──────
+// MACP41, stages 5 and 6). The holder writes them from `pictures`; until
+// 2.1.3-beta.41 the app's `files` script wrote the same bytes, and a session
+// kept from before has scripts of them ─────────────────────────────────────
 
 #[test]
-fn the_stand_in_scripts_are_the_bytes_the_apps_files_script_writes() {
+fn the_stand_in_scripts_are_the_bytes_the_fixture_names() {
     let doc = load("standin.json");
     assert_eq!(strings(&doc, "tools"), picture::STAND_IN_TOOLS.to_vec());
     let scripts = items(&doc, "scripts");

@@ -87,9 +87,10 @@ export interface HelperTabPaste {
    *  machine's own clipboard, where its holder puts the picture, serves the
    *  tab's CLI on its machine. */
   readonly standIn: boolean
-  /** 2.1.3-beta.25 plan phase 5: it is the data-control socket (Codex), which
-   *  serves a PNG only, one client at a time. */
-  readonly dataControl?: boolean
+  /** Lane MACP41 (stage 6): the tab's CLI reads the clipboard itself through a socket its holder, kept from before, made
+   *  for it (Codex): it serves a PNG only, one client at a time, so no JPEG is sent and a placeholder that does not show
+   *  says so in Codex's words. A holder that offers `picture` serves what the picture's type is, and sets nothing. */
+  readonly pngOnly?: boolean
   /** 2.1.3-beta.25 plan phase 5: why image paste is not available in this
    *  tab, as the paste hint says it, when the tab knows; absent: the paste
    *  module's own "not available yet". */
@@ -174,7 +175,7 @@ const noteOf = (reason: PasteNotPastedReason, note: string): PasteKeyResult => (
 
 /** The door's answer as the press's, with this route's own hint where the
  *  paste module's names this computer's clipboard. */
-function fromHelperDoor(result: ClipboardPasteDoorResult, dataControl: boolean): PasteKeyResult {
+function fromHelperDoor(result: ClipboardPasteDoorResult, pngOnly: boolean): PasteKeyResult {
   // Lane MACP41: the link changed before the key went: nothing was pressed (the same words as a refused put).
   if (result.outcome === 'not-connected') return noteOf('not-written', HELPER_NOT_CONNECTED_NOTE)
   const r = fromDoor(result)
@@ -186,7 +187,7 @@ function fromHelperDoor(result: ClipboardPasteDoorResult, dataControl: boolean):
     case 'no-placeholder': {
       const why = result.outcome === 'no-placeholder' ? result.why : undefined
       // A prompt the door could not read at the end of the wait: the picture may be there, whichever the tab's route (its own line asks for another Alt+V).
-      return noteOf('no-placeholder', dataControl && why !== PASTE_MAY_BE_SENT_WHY ? HELPER_CODEX_NO_PLACEHOLDER_NOTE : notSeenNote(HELPER_NO_PLACEHOLDER_NOTE, HELPER_MAY_BE_SENT_NOTE, why))
+      return noteOf('no-placeholder', pngOnly && why !== PASTE_MAY_BE_SENT_WHY ? HELPER_CODEX_NO_PLACEHOLDER_NOTE : notSeenNote(HELPER_NO_PLACEHOLDER_NOTE, HELPER_MAY_BE_SENT_NOTE, why))
     }
     case 'no-key': return noteOf('no-key', HELPER_NO_KEY_NOTE)
     case 'busy': return noteOf('busy', HELPER_BUSY_NOTE)
@@ -267,8 +268,8 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
   const send = async (sessionId: string, tab: HelperTabPaste, picture: RoutePicture, sentence: string | null): Promise<PasteKeyResult> => {
     const key = tab.key
     if (!key) return notPasted('not-available')
-    const dataControl = tab.dataControl === true
-    const bytes = encoded(picture, dataControl)
+    const pngOnly = tab.pngOnly === true
+    const bytes = encoded(picture, pngOnly)
     if (bytes === null) return noteOf('not-written', HELPER_NOT_SENT_NOTE)
     if (bytes === 'too-large') return noteOf('too-large', HELPER_TOO_LARGE_NOTE)
     const now = deps.now ?? Date.now
@@ -320,7 +321,7 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
     const left = press?.settle() ?? false
     if (press && (!left || (answer !== null && SHOWED.has(answer.outcome)))) press.done()
     if (answer === null) return notPasted('session-gone')
-    return fromHelperDoor(answer, dataControl)
+    return fromHelperDoor(answer, pngOnly)
   }
 
   const press = async (sessionId: string, p: PasteKeyPress): Promise<PasteKeyResult> => {

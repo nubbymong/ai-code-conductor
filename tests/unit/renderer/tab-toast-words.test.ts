@@ -127,11 +127,13 @@ describe('every sentence the paste hint store is handed is a state and at most t
     const src = read('src', 'main', 'remote-helper', 'session.ts')
     expect(src).toContain('`Image paste is not available in this tab: ${why}.`')
     // Lane MACP41 (stage 4): the Windows branch's own old-helper reason is gone; a holder with no way to paste a picture
-    // says the one reason of every system, and the Linux socket sentences keep their own.
+    // says the one reason of every system. Stage 6: the Linux socket sentences are gone with the app's own reads of the socket;
+    // a launch that could not ask for a reader keeps its one line.
     expect(src.includes('HOST_CLIPBOARD_OLD_HELPER'), 'HOST_CLIPBOARD_OLD_HELPER').toBe(false)
     const old = unquote(/PICTURE_OLD_HOLDER = '((?:[^'\\]|\\.)*)'/.exec(src)![1])
-    const whys = [old, ...Array.from(src.matchAll(/'((?:[^'\\\n]|\\.)*socket(?:[^'\\\n]|\\.)*)'/g), (m) => unquote(m[1]))]
-    expect(whys.length).toBeGreaterThanOrEqual(8)
+    const noAsk = unquote(/PICTURE_NO_ASK = '((?:[^'\\]|\\.)*)'/.exec(src)![1])
+    const whys = [old, noAsk]
+    expect(src).not.toMatch(/'[^'\n]*\bsocket\b[^'\n]*'/)
     for (const why of whys) {
       const note = `Image paste is not available in this tab: ${why}.`
       const w = wordsOfNote(note)

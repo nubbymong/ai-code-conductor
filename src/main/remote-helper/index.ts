@@ -661,13 +661,15 @@ export function isRemoteHelperTab(sessionId: string): boolean {
  *  whether the clipboard stand-in serves its CLI, the key its launch gave
  *  for the CLI's image paste, and its picture to its session's folder on the
  *  machine by file.put (the name it took and its hash back, never a path).
- *  2.1.3-beta.25 plan phase 5: `standIn` is true too while the session's
- *  data-control socket serves its CLI (Codex: `dataControl`), and
- *  `notAvailable` says why it does not, when its launch asked for one. */
+ *  Lane MACP41 (stage 6): `standIn` is true when the tab's holder takes its
+ *  pictures (it offers `picture`, or is kept from before with `clipboard` or
+ *  `wayland`), `pngOnly` when the CLI reads the clipboard itself through a
+ *  socket a holder kept from before made for it (Codex: a PNG only), and
+ *  `notAvailable` says why the tab takes none, when it knows. */
 export interface RemoteTabPaste {
   readonly standIn: boolean
   readonly key: PasteKey | undefined
-  readonly dataControl?: boolean
+  readonly pngOnly?: boolean
   readonly notAvailable?: string
   put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string; press?: PictureKey }>
 }
@@ -680,7 +682,7 @@ export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
   const notAvailable = pty.pasteNotAvailable
   return {
     standIn: pty.pasteStandIn, key: pty.imagePasteKey, put: (bytes, kind) => pty.putPicture(bytes, kind),
-    ...(pty.pasteByDataControl ? { dataControl: true } : {}),
+    ...(pty.pasteByPngOnly ? { pngOnly: true } : {}),
     ...(notAvailable !== undefined ? { notAvailable } : {}),
   }
 }
@@ -1225,7 +1227,7 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
   // 2.1.3-beta.26: the sudo answer's variables beside the
   // command, when the tab's start made a token for its saved sudo password.
   const sudo = preLaunch && sudoToken ? sudoLaunchOf(helper, sudoToken) : undefined
-  // 2.1.3-beta.21: the session's own folder, whose bin/ the clipboard stand-in's scripts go in.
+  // 2.1.3-beta.21: the session's own folder, whose bin/ the clipboard stand-in's scripts go in (made by the holder since 2.1.3-beta.42).
   const spec = remoteLaunchSpec(m, first, remoteTerminalEnv(settings, systemPrefersDark), remotePath, cols, rows, helper.folder, preLaunch, sudo, tmuxName)
   // 2.1.3-beta.39 (lane LEG39, PR 3): the file a Windows machine's post-connect command runs from.
   const ownFiles = postConnectFilesOf(m, preLaunch?.command, false)

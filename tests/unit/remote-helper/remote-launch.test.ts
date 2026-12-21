@@ -90,16 +90,16 @@ function beforeLaunchSpec(m: RemoteMachineRecord, cliArgs: readonly string[], cl
   return { argv, cwd: remoteCwd(remotePath, m.home), env, cols, rows }
 }
 
-/** 2.1.3-beta.21 (ADR-032): the one change the clipboard stand-in makes to a
- *  launch, written out here rather than taken from the code: in the sh
- *  family the wrapper becomes the stand-in's and the folder is its first
- *  argument after the program; outside it the folder goes in front of PATH. */
+/** 2.1.3-beta.21 (ADR-032), as 2.1.3-beta.42 (lane MACP41, stage 6) has it: the one change the clipboard programs make to a
+ *  launch, written out here rather than taken from the code: in the sh family the wrapper becomes the stand-in's, which puts
+ *  its folder (the first argument after the program) first on PATH where that folder is there; outside it no shell text
+ *  runs, so the launch says `programs-path` and the holder puts the folder first itself. Both say `pictures`. */
 function withStandIn(spec: LaunchSpec, m: RemoteMachineRecord, bin: string): LaunchSpec {
   if (m.shellIsSh) {
     const [shell, il, c, , program, ...args] = spec.argv
-    return { ...spec, argv: [shell, il, c, 'PATH="$1${PATH:+:$PATH}"; export PATH; shift; exec "$0" "$@"', program, bin, ...args] }
+    return { ...spec, argv: [shell, il, c, 'if [ -d "$1" ] && [ ! -L "$1" ]; then PATH="$1${PATH:+:$PATH}"; export PATH; fi; shift; exec "$0" "$@"', program, bin, ...args], pictures: 'programs' }
   }
-  return { ...spec, env: { ...spec.env, PATH: `${bin}:${spec.env.PATH}` } }
+  return { ...spec, pictures: 'programs-path' }
 }
 
 describe('the launch is the same, byte for byte (characterisation against d0be048e)', () => {
@@ -140,7 +140,7 @@ describe('the launch is the same, byte for byte (characterisation against d0be04
   ]
   const PATHS: Array<string | undefined> = [undefined, '~', '~/work', '/srv/app', 'rel/dir']
 
-  it('every row: argv, folder and environment equal, in the same order, but for the session files\' arguments first, the session\'s id and the stand-in\'s bin/ first on PATH', () => {
+  it('every row: argv, folder and environment equal, in the same order, but for the session files\' arguments first, the session\'s id, the stand-in\'s bin/ first on PATH where it is there (the holder puts it first itself outside the sh family) and the launch\'s way to read a picture', () => {
     let rows = 0
     const differ: string[] = []
     const sid = remoteSessionId('tab-1')

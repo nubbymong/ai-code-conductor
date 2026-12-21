@@ -1240,6 +1240,8 @@ export function createReach(deps: ReachDeps): Reach {
       e.helperRun = 0
       // The tries it starts again are a new outage's: they are owed their one ping and one read, as enterOut's are (a press never reaches enterOut's new-outage branch).
       if (e.mode === 'out') beginOutage(e)
+      // With nothing waiting the machine is not held as out any more: the word of the final answer that stopped it goes with the stop (how is the sign that a machine is out).
+      else { e.how = null; e.loggedHow = null }
     }
     if (e.mode !== 'out') { if (unparked) rearm(); return }
     e.step = 0

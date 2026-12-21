@@ -371,6 +371,8 @@ export class FakeHolder {
   readonly pictureChunks: Array<{ channel: number; bytes: Buffer }> = []
   /** Set: file.put is answered with this error code in place of being taken. */
   pasteRefusal: string | null = null
+  /** Lane MACP41 (stage 6): with `pasteRefusal` 'no-reader', the closed word `why` the answer carries (none when null). */
+  pasteWhy: string | null = null
   /** Lane MACP41 (helper 0.5.0, capability `picture`): the `put` of each `file.done` taken, in order,
    *  with the connection that sent it. A holder takes one only from the connection that sent the
    *  picture and when it offers `picture`, and answers none. */
@@ -717,7 +719,7 @@ export class FakeHolder {
         if (!this.launch) return err('not-found', 'nothing launched')
         if (conn !== this.attached) return err('not-connected', 'only the connection attached to the terminal sends a picture')
         if (this.upload) return err('busy', 'a picture is being sent in this session already')
-        if (this.pasteRefusal) return err(this.pasteRefusal, 'refused by the test')
+        if (this.pasteRefusal) return conn.sendJson({ t: 'error', re, code: this.pasteRefusal, text: 'refused by the test', ...(this.pasteWhy !== null ? { why: this.pasteWhy } : {}) })
         this.upload = { conn, id: re, name: String(m.name), size: Number(m.size), sha256: String(m.sha256), chunks: [], got: 0 }
         return
       case 'file.done':

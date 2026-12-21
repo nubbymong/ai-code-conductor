@@ -145,11 +145,11 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
   const startOf = (c: { program: string; args: readonly string[]; env: Readonly<Record<string, string>> }, folder: string, bin?: string): string => [
     `cd -- ${q(folder)} || exit 1`,
     carried(c),
-    ...(bin ? [`PATH=${q(bin)}"\${PATH:+:$PATH}"`, 'export PATH'] : []),
+    ...(bin ? [`if [ -d ${q(bin)} ] && [ ! -L ${q(bin)} ]; then PATH=${q(bin)}"\${PATH:+:$PATH}"; export PATH; fi`] : []),
     `exec ${[c.program, ...c.args].map(q).join(' ')}`,
   ].join('; ')
   const start = (folder: string, bin?: string): string => startOf(cli, folder, bin)
-  const launch = (postCommand: string, more: { folder?: string; remotePath?: string; sudo?: Parameters<typeof remoteLaunchSpec>[8]; tmux?: string; cli?: typeof cli & { clipStandIn?: boolean } } = {}) =>
+  const launch = (postCommand: string, more: { folder?: string; remotePath?: string; sudo?: Parameters<typeof remoteLaunchSpec>[8]; tmux?: string; cli?: typeof cli & { pictures?: 'programs' } } = {}) =>
     remoteLaunchSpec(MACHINE, more.cli ?? cli, env, more.remotePath ?? '~/work', 100, 30, more.folder, { command: postCommand, name: 'Claude Code' }, more.sudo, more.tmux)
 
   it.each([
@@ -185,7 +185,7 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
 
   it('with the clipboard stand-in: its folder is first on PATH inside the shell, after what the shell\'s environment set', () => {
     const folder = remoteHelperCommands(MACHINE, remoteSessionId('t-1')).folder
-    const spec = launch('nix develop', { folder, remotePath: '/srv/app', cli: { ...cli, clipStandIn: true } })
+    const spec = launch('nix develop', { folder, remotePath: '/srv/app', cli: { ...cli, pictures: 'programs' as const } })
     expect(spec.env[POST_CONNECT_ENV]).toBe(`nix develop -c sh -c ${q(start('/srv/app', `${folder}/bin`))}`)
     // Not on the login shell's own PATH: the wrapper puts it there after the command.
     expect(spec.env.PATH).toBe(MACHINE.path)

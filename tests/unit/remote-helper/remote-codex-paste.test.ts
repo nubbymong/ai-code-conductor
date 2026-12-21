@@ -1,29 +1,26 @@
 /**
- * 2.1.3-beta.25 plan phase 5 (ADR-032 R4): a picture
- * into a Codex tab through the session helper on a Linux machine, through
- * the real remote driver (src/main/remote-helper/session.ts), the real paste
- * route (src/main/paste/helper-route.ts) and Codex's real run screen and
- * composer rule (src/main/providers/codex/session-screen.ts), against a fake
- * holder whose screen a fake Codex draws, and a fake ssh:
+ * 2.1.3-beta.25 plan phase 5 (ADR-032 R4), moved to the one picture request in 2.1.3-beta.42 (lane MACP41, stage 6): a
+ * picture into a Codex tab through the session helper on a Linux machine, through the real remote driver
+ * (src/main/remote-helper/session.ts), the real paste route (src/main/paste/helper-route.ts) and Codex's real run
+ * screen and composer rule (src/main/providers/codex/session-screen.ts), against a fake holder whose screen a fake
+ * Codex draws, and a fake ssh:
  *
- * - its launch asks the holder for the session's private data-control socket
- *   (`wayland`: true) when the holder offers `wayland`, and names neither
- *   variable the holder sets; with `ok` the tab's paste is served: Alt+V from
- *   outside the terminal sends the picture by file.put, then types only
- *   Ctrl+V, and once Codex shows [Image #1] on the holder's screen (the
- *   stricter check: the footer names the tab's own model once Codex has
- *   reported it after a turn, and before that any model with one of Codex's
- *   levels), the sentence and Enter;
- * - a holder that made no socket (`not-private`), or one from before it (no
- *   `wayland` offered, so the field is not sent and the launch is not
- *   refused): the session still starts, and a paste says image paste is not
- *   available in this tab and why, sending and typing nothing;
- * - Codex shows no placeholder within the wait (a command it runs holds the
- *   socket): the hint says so plainly, and nothing more is typed;
- * - an attach to a session kept for the tab (SSH Persistent, after the app
- *   restarts) sends no launch: the `wlsock` read says whether that session's
- *   socket is there; there, its paste is served; not there, not available,
- *   saying the session was started without it.
+ * - its launch says Codex reads the clipboard itself (`pictures: 'clipboard'`) to a holder that offers `picture`, and names
+ *   neither variable the holder sets (the holder makes the session's private data-control socket); the app sends no
+ *   `wayland` field and reads no socket; the tab's paste is served: Alt+V from outside the terminal sends the
+ *   picture by file.put, then types only Ctrl+V, and once Codex shows [Image #1] on the holder's screen (the stricter
+ *   check: the footer names the tab's own model once Codex has reported it after a turn, and before that any model
+ *   with one of Codex's levels), the sentence and Enter;
+ * - a holder that could not make the socket says no-reader with its reason at the first file.put (the one set of
+ *   words), a launch whose environment names a variable the holder sets goes without the reader and says so, and a
+ *   holder from before (it offers none of the three) is told to start the tab again: the session starts in each, and a
+ *   paste sends and types nothing;
+ * - a holder kept from beta.25 to beta.41 (it offers `wayland`) serves the tab through the socket its own launch
+ *   made: a PNG only, no field sent, nothing read at an attach;
+ * - Codex shows no placeholder within the wait (a command it runs holds the socket): the hint says so plainly, and
+ *   nothing more is typed;
+ * - an attach to a session kept for the tab (SSH Persistent, after the app restarts) sends no launch and reads
+ *   nothing: the holder's offers decide, as for a launch.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
@@ -41,7 +38,7 @@ import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-laun
 import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, _resetCodexScreensForTest } from '../../../src/main/providers/codex/session-screen'
 import { forgetRemoteHelperTab, remoteHelperPty, remoteTabPaste, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { PICTURE_OLD_HOLDER, remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
-import { HELPER_CODEX_NO_PLACEHOLDER_NOTE, helperPasteRoute, type RoutePicture } from '../../../src/main/paste/helper-route'
+import { HELPER_CODEX_NO_PLACEHOLDER_NOTE, HELPER_NO_PLACEHOLDER_NOTE, HELPER_NO_READER_NOTES, helperPasteRoute, type RoutePicture } from '../../../src/main/paste/helper-route'
 import { PASTE_SENTENCE } from '../../../src/shared/clipboard-paste'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -58,9 +55,11 @@ const MACHINE: RemoteMachineRecord = {
   logind: { kill: 'no', exclude: 'root', linger: 'no' },
   codex: { path: '/home/dev/.local/bin/codex', version: '0.157.1' },
 }
-/** What a Linux holder from 2.1.3-beta.25 offers; BEFORE is one from before the socket. */
-const OFFERS = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app', 'wayland']
-const BEFORE = OFFERS.filter((c) => c !== 'wayland')
+/** What a Linux holder of this build offers (`picture`); KEPT is one from 2.1.3-beta.25 to beta.41 (`wayland`); BEFORE one from before the socket. */
+const BASE = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app']
+const OFFERS = [...BASE, 'picture']
+const KEPT = [...BASE, 'wayland']
+const BEFORE = BASE
 const SSH_TAB: SSHOptions = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 const PERSISTENT: SSHOptions = { ...SSH_TAB, detachable: true }
 const CODEX = { provider: 'codex' as const, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' as const } }
@@ -105,16 +104,14 @@ function plugIn(): void {
 }
 
 /** The host for `holder`: a hold once launched exits 3 and list mode lists
- *  it (kept until it is ended, for `kept`); the `wlsock` read answers
- *  `wl <wl>`, or nothing for null. */
-function host(holder: FakeHolder, kept = false, wl: string | null = 'ok'): void {
+ *  it (kept until it is ended, for `kept`). */
+function host(holder: FakeHolder, kept = false): void {
   const record = (): Record<string, unknown> => ({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, ...(kept ? { away: null, lifetime: 'until-ended' } : {}) })
   ssh.host = {
     answer: (c: ExecCall) => {
       const n = c.values[0]
       if (c.script === 'reads' || c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
       if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
-      if (c.script === 'wlsock') return wl === null ? { code: 1 } : { stdout: result(n, { wl }) }
       if (c.script === 'hold') {
         if (holder.launch && !holder.ended) return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 3 }
         return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(record())}\n` }
@@ -182,7 +179,7 @@ function route(onClipboard: Buffer, placeholderWaitMs = 5_000) {
 }
 const press = { press: { sessionId: '', chord: 'image' as const, focused: false } }
 
-const launchOf = (h: FakeHolder) => h.launch as { wayland?: unknown; env: Record<string, string> } | null
+const launchOf = (h: FakeHolder) => h.launch as { wayland?: unknown; pictures?: unknown; env: Record<string, string> } | null
 
 beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-codex-paste-'))
@@ -196,8 +193,8 @@ afterEach(() => {
   fs.rmSync(store, { recursive: true, force: true })
 })
 
-describe('a Codex tab on a Linux machine reads its pictures from the session\'s data-control socket', () => {
-  it('its launch asks for the socket; with ok, Alt+V sends the picture by file.put, types only Ctrl+V, then the sentence and Enter once Codex shows [Image #1]', async () => {
+describe('a Codex tab on a Linux machine reads its pictures from the session\'s data-control socket, which its holder makes', () => {
+  it('its launch says Codex reads the clipboard itself and asks for no socket; Alt+V sends the picture by file.put, types only Ctrl+V, then the sentence and Enter once Codex shows [Image #1]', async () => {
     const id = 'codex-paste-ok'
     forgetRemoteHelperTab(id)
     const holder = holderFor(id)
@@ -205,11 +202,16 @@ describe('a Codex tab on a Linux machine reads its pictures from the session\'s 
     const codex = drawCodex(holder)
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
-    expect(launchOf(holder)?.wayland).toBe(true)
+    expect(launchOf(holder)?.pictures).toBe('clipboard')
+    expect(launchOf(holder)).not.toHaveProperty('wayland')
     expect(Object.keys(launchOf(holder)!.env).filter((k) => /wayland|dbus/i.test(k))).toEqual([])
     const tab = remoteTabPaste(id)!
-    expect(tab).toMatchObject({ standIn: true, dataControl: true, key: { bytes: CTRL_V, chord: 'ctrl+v', from: 'default' } })
+    expect(tab).toMatchObject({ standIn: true, key: { bytes: CTRL_V, chord: 'ctrl+v', from: 'default' } })
+    expect(tab).not.toHaveProperty('pngOnly')
     expect(tab.notAvailable).toBeUndefined()
+    // Nothing is run on the machine for the socket or the scripts: the holder made them.
+    expect(ssh.scripts()).not.toContain('wlsock')
+    expect(ssh.scripts()).not.toContain('standin')
 
     const answer = await route(PNG).paste(id, { press: { ...press.press, sessionId: id } })
     expect(answer).toEqual({ outcome: 'sent' })
@@ -222,26 +224,27 @@ describe('a Codex tab on a Linux machine reads its pictures from the session\'s 
     await until('the holder to end', () => holder.ended)
   })
 
-  it('a holder that made no socket (not-private): the session still starts, and a paste says why it is not available, sending and typing nothing', async () => {
+  it('a holder that could not make the socket (not-private): the session still starts, and a paste says why it is not available in the one set of words, typing nothing', async () => {
     const id = 'codex-paste-not-private'
     forgetRemoteHelperTab(id)
     const holder = holderFor(id)
-    holder.waylandAnswer = 'not-private'
     host(holder)
     drawCodex(holder)
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
-    expect(launchOf(holder)?.wayland).toBe(true)
+    expect(launchOf(holder)?.pictures).toBe('clipboard')
+    // The holder answers the first picture with no-reader and the reason (its prepare failed at the launch).
+    holder.pasteRefusal = 'no-reader'
+    holder.pasteWhy = 'not-private'
     const answer = await route(PNG).paste(id, { press: { ...press.press, sessionId: id } })
-    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: 'Image paste is not available in this tab: the session\'s folder on that machine, or its run folder, is a link or open to other users, so the socket Codex reads pictures from was not made there.' })
+    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: `Image paste is not available in this tab: ${HELPER_NO_READER_NOTES['not-private']}.` })
     expect(holder.pictures).toEqual([])
     expect(holder.input).toEqual([])
-    expect(logs.some((l) => l.includes('no data-control socket') && l.includes('(not-private)'))).toBe(true)
     pty.kill()
     await until('the holder to end', () => holder.ended)
   })
 
-  it('a holder from before the socket (no wayland offered): the launch goes without the field and starts, and a paste says the helper there is from an earlier version', async () => {
+  it('a holder from before (it offers none of picture, clipboard and wayland): the launch goes without the field and starts, and a paste says to start the tab again', async () => {
     const id = 'codex-paste-old-helper'
     forgetRemoteHelperTab(id)
     const holder = holderFor(id, BEFORE)
@@ -250,15 +253,16 @@ describe('a Codex tab on a Linux machine reads its pictures from the session\'s 
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     expect(launchOf(holder)).not.toHaveProperty('wayland')
+    expect(launchOf(holder)).not.toHaveProperty('pictures')
     const answer = await route(PNG).paste(id, { press: { ...press.press, sessionId: id } })
-    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: 'Image paste is not available in this tab: the session helper on that machine is from an earlier version of the app. Press Check on the Machines page to update it, then Restart this tab.' })
+    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: `Image paste is not available in this tab: ${PICTURE_OLD_HOLDER}.` })
     expect(holder.pictures).toEqual([])
     expect(holder.input).toEqual([])
     pty.kill()
     await until('the holder to end', () => holder.ended)
   })
 
-  it('a launch whose env names a variable the holder sets: the field is not sent (the holder would refuse the launch), the session starts, and a paste says its launch could not ask', async () => {
+  it('a launch whose env names a variable the holder sets: no reader is asked for (the holder would refuse the launch), the session starts, and a paste says its launch could not ask', async () => {
     registerProvider({ ...provider, remoteLaunch: { ...codexRemoteLaunch, launch: (...a: Parameters<typeof codexRemoteLaunch.launch>) => { const l = codexRemoteLaunch.launch(...a); return { ...l, env: { ...l.env, wayland_display: 'wayland-1' } } } } } as unknown as SessionProvider)
     const id = 'codex-paste-env'
     forgetRemoteHelperTab(id)
@@ -268,6 +272,7 @@ describe('a Codex tab on a Linux machine reads its pictures from the session\'s 
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     expect(launchOf(holder)).not.toHaveProperty('wayland')
+    expect(launchOf(holder)).not.toHaveProperty('pictures')
     const answer = await route(PNG).paste(id, { press: { ...press.press, sessionId: id } })
     expect(answer).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: 'Image paste is not available in this tab: its launch could not ask for it.' })
     expect(holder.pictures).toEqual([])
@@ -275,10 +280,47 @@ describe('a Codex tab on a Linux machine reads its pictures from the session\'s 
     await until('the holder to end', () => holder.ended)
   })
 
-  it('Codex shows no [Image #N] within the wait (a command it runs holds the socket): the hint says so plainly, and only Ctrl+V was typed', async () => {
+  it('a holder kept from beta.25 to beta.41 (it offers wayland, not picture): no field is sent, its own socket serves the tab, and only a PNG goes to it', async () => {
+    const id = 'codex-paste-kept-holder'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id, KEPT)
+    host(holder)
+    const codex = drawCodex(holder)
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(launchOf(holder)).not.toHaveProperty('wayland')
+    expect(launchOf(holder)).not.toHaveProperty('pictures')
+    expect(remoteTabPaste(id)).toMatchObject({ standIn: true, pngOnly: true })
+    const answer = await route(PNG).paste(id, { press: { ...press.press, sessionId: id } })
+    expect(answer).toEqual({ outcome: 'sent' })
+    await until('the turn', () => codex.submitted.length > 0)
+    expect(holder.pictureDone).toEqual([])
+    pty.kill()
+    await until('the holder to end', () => holder.ended)
+  })
+
+  it('Codex shows no [Image #N] within the wait, on a holder of this build: the route\'s one line, as on a Mac or Windows tab, and only Ctrl+V was typed', async () => {
     const id = 'codex-paste-held'
     forgetRemoteHelperTab(id)
     const holder = holderFor(id)
+    host(holder)
+    const codex = drawCodex(holder)
+    codex.socketHeld = true
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    const answer = await route(PNG, 600).paste(id, { press: { ...press.press, sessionId: id } })
+    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: HELPER_NO_PLACEHOLDER_NOTE })
+    expect(holder.pictures).toHaveLength(1)
+    expect(holder.input.map((b) => b.toString('utf8'))).toEqual([CTRL_V])
+    expect(codex.submitted).toEqual([])
+    pty.kill()
+    await until('the holder to end', () => holder.ended)
+  })
+
+  it('Codex shows no [Image #N] within the wait, on a holder kept from before (its own socket, a PNG only): the plain line about a command holding the clipboard, and only Ctrl+V was typed', async () => {
+    const id = 'codex-paste-held-kept'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id, KEPT)
     host(holder)
     const codex = drawCodex(holder)
     codex.socketHeld = true
@@ -338,12 +380,12 @@ describe('a Codex tab whose run took the offer of a newer model (#506)', () => {
   })
 })
 
-describe('an attach to a session kept for a Codex tab reads whether its socket is there', () => {
-  async function keptAttach(id: string, wl: string | null): Promise<{ holder: FakeHolder; codex: ReturnType<typeof drawCodex>; second: RemoteHelperPty }> {
+describe('an attach to a session kept for a Codex tab reads nothing: the holder\'s offers decide', () => {
+  async function keptAttach(id: string, caps: string[]): Promise<{ holder: FakeHolder; second: RemoteHelperPty }> {
     forgetRemoteHelperTab(id)
-    const holder = holderFor(id)
-    host(holder, true, wl)
-    const codex = drawCodex(holder)
+    const holder = holderFor(id, caps)
+    host(holder, true)
+    drawCodex(holder)
     const first = remoteHelperPty(win, id, { ssh: PERSISTENT, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     first.kill()
@@ -353,15 +395,15 @@ describe('an attach to a session kept for a Codex tab reads whether its socket i
     const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper', ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('attached again', () => holder.attached !== null)
     expect(second.attachedToKept).toBe(true)
-    // The read runs on the attach's way, once the hold found the session kept, before the bridge.
-    expect(ssh.scripts().slice(launches)).toEqual(['field', 'hold', 'list', 'wlsock', 'bridge'])
-    expect(ssh.calls.filter((c) => c.script === 'wlsock').pop()!.values.slice(3)).toEqual([holder.sid])
-    return { holder, codex, second }
+    // Nothing is read for a socket or a script (the standin and wlsock reads are gone): the same four runs as any attach.
+    expect(ssh.scripts().slice(launches).filter((n) => n !== 'reads' && n !== 'field')).toEqual(['hold', 'list', 'bridge'])
+    return { holder, second }
   }
 
-  it('there (wl ok): its paste is served, the picture by file.put and Ctrl+V typed', async () => {
-    const { holder, second } = await keptAttach('codex-paste-kept', 'ok')
-    expect(remoteTabPaste('codex-paste-kept')).toMatchObject({ standIn: true, dataControl: true })
+  it('a holder of this build: the paste is served, the picture by file.put and Ctrl+V typed', async () => {
+    const { holder, second } = await keptAttach('codex-paste-kept', OFFERS)
+    expect(remoteTabPaste('codex-paste-kept')).toMatchObject({ standIn: true })
+    expect(remoteTabPaste('codex-paste-kept')).not.toHaveProperty('pngOnly')
     holder.input.length = 0
     const answer = await route(PNG).paste('codex-paste-kept', { press: { ...press.press, sessionId: 'codex-paste-kept' } })
     expect(answer).toEqual({ outcome: 'sent' })
@@ -371,20 +413,26 @@ describe('an attach to a session kept for a Codex tab reads whether its socket i
     await until('let go again', () => holder.attached === null)
   })
 
-  it('not there (a session started before the socket), or no answer: not available, saying why, and nothing sent or typed', async () => {
-    for (const [id, wl, why] of [
-      ['codex-paste-kept-none', 'no-socket', 'the session kept for this tab on that machine was started without the socket Codex reads pictures from. End it and start this tab again to paste pictures into it'],
-      ['codex-paste-kept-silent', null, 'the session kept for this tab on that machine could not be read for the socket Codex reads pictures from'],
-    ] as const) {
-      const { holder, second } = await keptAttach(id, wl)
-      holder.input.length = 0
-      const answer = await route(PNG).paste(id, { press: { ...press.press, sessionId: id } })
-      expect(answer, id).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: `Image paste is not available in this tab: ${why}.` })
-      expect(holder.pictures, id).toHaveLength(0)
-      expect(holder.input, id).toEqual([])
-      second.kill()
-      await until('let go again', () => holder.attached === null)
-    }
+  it('a holder kept from beta.25 to beta.41: its own socket serves the tab, a PNG only, with nothing read', async () => {
+    const { holder, second } = await keptAttach('codex-paste-kept-old', KEPT)
+    expect(remoteTabPaste('codex-paste-kept-old')).toMatchObject({ standIn: true, pngOnly: true })
+    holder.input.length = 0
+    const answer = await route(PNG).paste('codex-paste-kept-old', { press: { ...press.press, sessionId: 'codex-paste-kept-old' } })
+    expect(answer).toEqual({ outcome: 'sent' })
+    expect(holder.pictures.map((p) => p.bytes)).toEqual([PNG])
+    second.kill()
+    await until('let go again', () => holder.attached === null)
+  })
+
+  it('a holder from before the socket: not available, saying to start the tab again, and nothing sent or typed', async () => {
+    const { holder, second } = await keptAttach('codex-paste-kept-none', BEFORE)
+    holder.input.length = 0
+    const answer = await route(PNG).paste('codex-paste-kept-none', { press: { ...press.press, sessionId: 'codex-paste-kept-none' } })
+    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: `Image paste is not available in this tab: ${PICTURE_OLD_HOLDER}.` })
+    expect(holder.pictures).toHaveLength(0)
+    expect(holder.input).toEqual([])
+    second.kill()
+    await until('let go again', () => holder.attached === null)
   })
 })
 
@@ -491,7 +539,7 @@ describe('a Codex tab on a Windows machine reads its pictures from that machine\
     expect(holder.attached!.ackedCaps).not.toContain('clipboard')
     const tab = remoteTabPaste(id)!
     expect(tab).toMatchObject({ standIn: true, key: { bytes: ESC_V, chord: 'alt+v', from: 'default' } })
-    expect(tab.dataControl).toBeUndefined()
+    expect(tab).not.toHaveProperty('pngOnly')
     expect(tab.notAvailable).toBeUndefined()
 
     const { r, typed } = winRoute(PNG)

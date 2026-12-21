@@ -4470,7 +4470,7 @@
         "status",
         "paste",
         "app",
-        "wayland",
+        "picture",
         "sudo",
         "inbox",
         "health",
@@ -4512,6 +4512,7 @@
       ]
     },
     "offered_picture": [
+      "linux",
       "macos",
       "windows"
     ],

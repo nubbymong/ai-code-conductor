@@ -5,30 +5,36 @@
 //! assistant reads it". This file is the one place that knows what that means
 //! on each system, in four steps:
 //!
-//! | step      | Mac                                | Windows (stage 4)                | Linux (stage 5)                |
+//! | step      | Mac                                | Windows (stage 4)                | Linux (stages 5 and 6)         |
 //! |-----------|------------------------------------|----------------------------------|--------------------------------|
 //! | `prepare` | nothing                            | nothing                          | programs: the two scripts; clipboard: the socket |
 //! | `ready`   | the pasteboard look-up             | yes                              | yes                            |
 //! | `turn`    | the lock on the run folder         | none needed                      | none needed                    |
 //! | `deliver` | the writer, from an unnamed file   | `hostclip` puts the stored file, then it is removed | nothing: read from the store   |
 //!
-//! A Mac and, from stage 4 of lane MACP41, Windows offer `picture`
-//! (`OFFERED`). Linux has its `prepare` since stage 5 and still does not offer
-//! it: the app writes the scripts itself until the next stage takes that
-//! over, so a launch from the app never names `pictures` to a Linux holder,
-//! and one that does (a direct request) is given what is described below.
+//! A Mac, from stage 4 of lane MACP41 Windows, and from stage 6 Linux offer
+//! `picture` (`OFFERED`). Linux had its `prepare` from stage 5; from stage 6
+//! the holder offers `picture` there, in the place it offered `wayland`, the
+//! app writes no script of its own and sends `pictures` with each launch, and
+//! the picture `file.put` brings stays in the session's `paste/` for the
+//! scripts and the socket to read (`KEEPS`): a picture that does not begin as
+//! its type is `wrong-type` and nothing is kept, and a session whose assistant
+//! reads the clipboard itself (the socket serves a PNG only) refuses a JPEG
+//! before a byte, `wrong-type`; `ready` answers `no-reader` with its why when
+//! `prepare` could not give the session its pictures.
 //!
-//! The Linux part (stage 5). A launch whose assistant runs programs
+//! The Linux part (stages 5 and 6). A launch whose assistant runs programs
 //! (`programs`, `programs-path`) is given, in `bin` of the session's own
 //! folder, the two scripts that stand in for `xclip` and `wl-paste`
-//! (`standin_script`): byte for byte what the app's `files` script writes
-//! today, pinned by `fixtures/standin.json` on both sides. The folder and each
+//! (`standin_script`): byte for byte what the app's `files` script wrote
+//! through 2.1.3-beta.41 (the app writes none now), pinned by
+//! `fixtures/standin.json` on both sides. The folder and each
 //! script are the owner's alone (0700); a folder that is not that, or a link
 //! in its place, is `not-private`; a script's place that holds a folder, a
 //! socket or another thing that is neither a plain file nor a link is left as
 //! it is and is `in-the-way`; a plain file there that is not the script (other
 //! bytes, another mode, an earlier release's helper path) or a link is
-//! replaced by the new script, as the app's own script moves over either,
+//! replaced by the new script, as the app's own script moved over either,
 //! and nothing is written through a link; scripts already there with the
 //! same bytes are found and left. A folder name the scripts cannot hold (a
 //! quote, a backslash, a colon, a control character) makes nothing and is
@@ -109,9 +115,14 @@ use std::time::{Duration, Instant};
 
 /// The capability a holder offers when its system's picture part is complete.
 pub const CAP: &str = "picture";
-/// True on a system whose holder offers `picture` in this build: a Mac and,
-/// from stage 4, Windows.
-pub const OFFERED: bool = cfg!(any(target_os = "macos", windows));
+/// True on a system whose holder offers `picture` in this build: a Mac, from
+/// stage 4 Windows and from stage 6 Linux.
+pub const OFFERED: bool = cfg!(any(target_os = "linux", target_os = "macos", windows));
+/// True where the stored picture stays for the session's reader to read it
+/// where it is (Linux: the scripts and the socket read `paste/`): nothing is
+/// delivered and nothing is removed after `file.stored`, until the next
+/// picture or the session's end.
+pub const KEEPS: bool = cfg!(target_os = "linux");
 /// True where the picture never has a name on the disk and the holder keeps
 /// the turn on a shared clipboard: a Mac. On Windows the picture is stored
 /// under its name for the writer and removed once the writer has ended.
@@ -228,12 +239,13 @@ fn refusal(code: &'static str, re: Option<u64>, text: &str, why: Option<&'static
 // ── The four steps ──────────────────────────────────────────────────────────
 
 /// At launch: what this system makes for the session's reader, and why it
-/// could not (the closed words `no-reader` carries). A Mac makes nothing, and
-/// Windows keeps what it does today (the app writes the scripts). On Linux
-/// (lane MACP41, stage 5) a launch whose assistant runs programs (`programs`,
+/// could not (the closed words `no-reader` carries). A Mac and Windows make
+/// nothing here (a Windows holder serves the clipboard when it delivers). On
+/// Linux (lane MACP41, stages 5 and 6; the holder writes the scripts, the app
+/// none) a launch whose assistant runs programs (`programs`,
 /// `programs-path`) is given the two stand-in scripts in `bin` of the
 /// session's own folder (`prepare_with`), byte for byte what the app's
-/// `files` script writes; a launch with no reader is given nothing, and one
+/// `files` script wrote through 2.1.3-beta.41; a launch with no reader is given nothing, and one
 /// whose assistant reads the clipboard itself (`clipboard`) is given its
 /// socket by the launch (serve.rs), not here. `store` is the holder's own
 /// store, `sid` its session, and `env` the launch's environment, which
@@ -271,9 +283,9 @@ pub const STAND_IN_FOLDER: &str = "bin";
 
 /// The text of the script that stands in for `tool`: two lines that run the
 /// helper's own `clip` mode with the session's store and the real tool's path
-/// when there is one. The bytes the app's `files` script writes today
-/// (`remote-helper/scripts.ts`, CLIP_STAND_IN), pinned by
-/// `fixtures/standin.json` on both sides. Every text is single-quoted, so
+/// when there is one. The bytes the app's `files` script wrote until
+/// 2.1.3-beta.41 (a session kept from before has scripts of them), pinned by
+/// `fixtures/standin.json`. Every text is single-quoted, so
 /// `standin_text_refused` keeps out what a quote cannot hold.
 pub fn standin_script(helper: &str, store: &str, sid: &str, tool: &str, real: Option<&str>) -> String {
     let real = real.map(|path| format!(" --real '{path}'")).unwrap_or_default();
@@ -282,8 +294,9 @@ pub fn standin_script(helper: &str, store: &str, sid: &str, tool: &str, real: Op
 
 /// True for a text the scripts cannot hold, or that cannot go on a program's
 /// PATH: a single quote, a backslash, a colon (PATH's separator), or an ASCII
-/// control character (a newline included). The app refuses the same
-/// (`session.ts`, `clipStandInFolder`); a space, a leading dash, a double
+/// control character (a newline included). The app sends the session's `bin`
+/// to its launch only for a folder with none of them (`session.ts`,
+/// `pictureBinFolder`); a space, a leading dash, a double
 /// quote, `$`, a backtick and a glob character are held by the quotes.
 pub fn standin_text_refused(text: &str) -> bool {
     text.chars().any(|c| matches!(c, '\'' | '\\' | ':') || c.is_ascii_control())
@@ -371,7 +384,7 @@ mod stand_in {
         Missing,
         /// A plain file that is the script: the same bytes, this user's, the owner's mode.
         Same,
-        /// A plain file that is not, or a link: the new script's rename replaces it, as the app's own moves over either.
+        /// A plain file that is not, or a link: the new script's rename replaces it, as the app's own script did through 2.1.3-beta.41.
         Replace,
         /// A folder, a socket, a pipe or a device: left as it is.
         Blocked,
@@ -430,7 +443,7 @@ mod stand_in {
         }
     }
 
-    /// The real `tool`: what the app's `files` script finds with
+    /// The real `tool`: what the app's `files` script found (through 2.1.3-beta.41) with
     /// `command -v`, here on the holder's own search path: the first plain
     /// file with an execute bit in an absolute entry. None when there is
     /// none, when it is one of the scripts, or when its path cannot be

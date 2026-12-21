@@ -1,11 +1,11 @@
 //! The Linux part of the one picture request (protocol section 15, capability
-//! `picture`; lane MACP41, stage 5, issue 813; ADR-032): the holder makes the
-//! session's stand-in scripts, `xclip` and `wl-paste`, in `bin` of the
+//! `picture`; lane MACP41, stages 5 and 6, issue 813; ADR-032): the holder makes
+//! the session's stand-in scripts, `xclip` and `wl-paste`, in `bin` of the
 //! session's own folder, from the launch's `pictures`, byte for byte what the
-//! app's `files` script writes today (helper/fixtures/standin.json), and for a
-//! clipboard reader the session's data-control socket. A Linux holder does not
-//! offer `picture` yet: nothing here changes what a tab does until the app
-//! stops writing the scripts itself.
+//! app's `files` script wrote until 2.1.3-beta.41 (helper/fixtures/standin.json),
+//! and for a clipboard reader the session's data-control socket. A Linux holder
+//! offers `picture` from stage 6: the app writes no script of its own, and a
+//! picture put by `file.put` stays in the session's `paste/` for them to read.
 //!
 //! What is claimed:
 //!
@@ -29,9 +29,10 @@
 //!   search path is passed over, and a folder name the scripts cannot hold
 //!   still lets a real holder start the program, with no scripts;
 //! - an old app's launch (no `pictures`) makes nothing and touches nothing, a
-//!   Linux holder offers `wayland` and not `picture`, and the scripts the
+//!   Linux holder offers `picture` and not `wayland`, and the scripts the
 //!   holder made serve the picture `file.put` brought, through the real
-//!   helper.
+//!   helper; the picture stays (a wrong type, or a `.jpg` for a session that
+//!   reads the clipboard itself, is refused before it is kept).
 //!
 //! Every test starts processes or writes files that are then run, one at a
 //! time.
@@ -74,6 +75,18 @@ fn png(n: usize) -> Vec<u8> {
     let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
     b.extend((0..n).map(|i| (i.wrapping_mul(31) + 7) as u8));
     b
+}
+
+/// A JPEG picture's bytes: its signature, then `n` more bytes, not all alike.
+fn jpeg(n: usize) -> Vec<u8> {
+    let mut b = b"\xff\xd8\xff\xe0".to_vec();
+    b.extend((0..n).map(|i| (i.wrapping_mul(17) + 3) as u8));
+    b
+}
+
+/// The closed word of an error frame: its `code`.
+fn code_of(v: &Value) -> &str {
+    v.get("code").and_then(Value::as_str).unwrap_or("")
 }
 
 fn write_exe(path: &Path, text: &str) {
@@ -768,6 +781,40 @@ impl App {
         }
     }
 
+    /// A `file.put` and nothing after it: the holder's answer to the request
+    /// itself (an error where it refuses before a byte; a holder that takes it
+    /// waits for the bytes, so this never returns for a request it accepts).
+    fn put_request(&mut self, name: &str, bytes: &[u8]) -> Value {
+        let mut sha = Sha256::new();
+        sha.update(bytes);
+        let id = self.id();
+        self.call(msg("file.put", id, vec![("name", Value::str(name)), ("size", Value::uint(bytes.len() as u64)), ("sha256", Value::str(&paste::hex(&sha.finish())))]))
+    }
+
+    /// A picture by `file.put` and its bytes: the holder's answer, whatever it is.
+    fn put_answer(&mut self, name: &str, bytes: &[u8]) -> Value {
+        let mut sha = Sha256::new();
+        sha.update(bytes);
+        let id = self.id();
+        self.client.send(msg("file.put", id, vec![("name", Value::str(name)), ("size", Value::uint(bytes.len() as u64)), ("sha256", Value::str(&paste::hex(&sha.finish())))])).expect("file.put");
+        for c in bytes.chunks(65536) {
+            self.client.send_raw(paste::CHANNEL, c).expect("a chunk");
+        }
+        let until = Instant::now() + WAIT;
+        loop {
+            if let Some(at) = self.got.iter().position(|m| m.get("re").and_then(Value::as_u64) == Some(id)) {
+                return self.got.remove(at);
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            match self.client.recv(left) {
+                Ok(Some(Frame { channel: 0, body: Body::Json(m) })) => self.got.push(m),
+                Ok(Some(Frame { channel: 1, body: Body::Raw(b) })) => self.out.extend_from_slice(&b),
+                Ok(Some(_)) => {}
+                Ok(None) | Err(_) => panic!("no answer to file.put"),
+            }
+        }
+    }
+
     /// A picture by `file.put` and its bytes, answered `file.stored`.
     fn put(&mut self, name: &str, bytes: &[u8]) {
         let mut sha = Sha256::new();
@@ -820,7 +867,7 @@ fn end(app: &mut App, held: &Held) {
 }
 
 #[test]
-fn a_linux_holder_offers_wayland_and_not_picture_and_a_launch_that_names_programs_makes_the_scripts_that_serve_the_sessions_picture() {
+fn a_linux_holder_offers_picture_and_not_wayland_and_a_launch_that_names_programs_makes_the_scripts_that_serve_the_sessions_picture() {
     let _serial = one_at_a_time();
     let dev = Dev::new("holder", "device");
     let tools = dev.tools("tools");
@@ -828,8 +875,9 @@ fn a_linux_holder_offers_wayland_and_not_picture_and_a_launch_that_names_program
     let held = Held(hold(&dev, SID, &path));
     let mut app = App::connect(&held.0);
     let caps = app.client.hello.caps.clone();
-    assert!(caps.iter().any(|c| c == "wayland"), "a Linux holder offers wayland: {caps:?}");
-    assert!(!caps.iter().any(|c| c == "picture" || c == "clipboard"), "a Linux holder does not offer picture yet: {caps:?}");
+    assert!(caps.iter().any(|c| c == "picture"), "a Linux holder offers picture: {caps:?}");
+    assert_eq!(caps[10], "picture", "the system's own place of the one list: {caps:?}");
+    assert!(!caps.iter().any(|c| c == "wayland" || c == "clipboard"), "a Linux holder offers neither wayland nor clipboard any more: {caps:?}");
     let launched = launch(&mut app, &dev.device, &[("PATH", "/usr/bin:/bin")], vec![("pictures", Value::str("programs"))]);
     assert!(launched.get("wayland").is_none() && launched.get("pictures").is_none(), "the reply to the launch carries nothing new: {}", launched.to_json());
     // The same helper file the holder runs, as its path is spelled here, and the search path it was started with.
@@ -1035,5 +1083,72 @@ fn a_program_reader_is_given_no_socket_and_neither_variable() {
     assert_eq!(app.env("WAYLAND_DISPLAY"), None, "Claude Code is given no WAYLAND_DISPLAY");
     assert_eq!(app.env("DBUS_SESSION_BUS_ADDRESS"), None);
     assert!(fs::symlink_metadata(dev.session(sid).join("wl")).is_err(), "a socket for a program reader");
+    end(&mut app, &held);
+}
+
+// ── stage 6 (2.1.3-beta.42): a Linux holder offers `picture`, so the one picture request is its own ──
+
+#[test]
+fn a_linux_picture_stays_for_its_reader_the_next_replaces_it_and_bytes_that_do_not_begin_as_their_type_are_wrong_type() {
+    let _serial = one_at_a_time();
+    let dev = Dev::new("holder-kept", "device");
+    let sid = "standin-kept-01";
+    let held = Held(hold(&dev, sid, "/usr/bin:/bin"));
+    let mut app = App::connect(&held.0);
+    launch(&mut app, &dev.device, &[("PATH", "/usr/bin:/bin")], vec![("pictures", Value::str("programs"))]);
+    let pictures = dev.session(sid).join("paste");
+    // Kept where the scripts read it (Linux has no writer to deliver to), and the next one replaces it.
+    app.put("paste-1.png", &png(3000));
+    assert_eq!(names(&pictures), vec!["paste-1.png"], "the picture is kept for its reader");
+    app.put("paste-2.jpg", &jpeg(3000));
+    assert_eq!(names(&pictures), vec!["paste-2.jpg"], "a program reader takes a JPEG, and the newest is the only one kept");
+    // Bytes that do not begin as their type: wrong-type at the end, nothing kept in their place.
+    let junk: Vec<u8> = (0..2000).map(|i| (i % 251) as u8).collect();
+    let answer = app.put_answer("paste-3.png", &junk);
+    assert_eq!(code_of(&answer), "wrong-type", "{}", answer.to_json());
+    assert_eq!(names(&pictures), vec!["paste-2.jpg"], "a refused picture changed the folder");
+    // The session takes the next one all the same.
+    app.put("paste-4.png", &png(100));
+    assert_eq!(names(&pictures), vec!["paste-4.png"]);
+    end(&mut app, &held);
+}
+
+#[test]
+fn a_clipboard_session_refuses_a_jpeg_before_a_byte_and_still_takes_a_png() {
+    let _serial = one_at_a_time();
+    let dev = Dev::new("holder-clipjpeg", "device");
+    let sid = "standin-clipjpeg-01";
+    let held = Held(hold(&dev, sid, "/usr/bin:/bin"));
+    let mut app = App::connect(&held.0);
+    launch(&mut app, &dev.device, &[("PATH", "/usr/bin:/bin")], vec![("pictures", Value::str("clipboard"))]);
+    // The socket serves a PNG only: the request alone is answered, with no byte sent.
+    let answer = app.put_request("paste-1.jpg", &jpeg(3000));
+    assert_eq!(code_of(&answer), "wrong-type", "{}", answer.to_json());
+    app.put("paste-2.png", &png(3000));
+    assert_eq!(names(&dev.session(sid).join("paste")), vec!["paste-2.png"]);
+    end(&mut app, &held);
+}
+
+#[test]
+fn a_session_that_could_not_be_given_pictures_refuses_the_put_no_reader_with_its_why_and_one_that_asked_for_none_takes_it() {
+    let _serial = one_at_a_time();
+    // A store the scripts cannot be made under (a colon): the program starts, the session has no pictures, and says why when asked.
+    let dev = Dev::new("holder-noreader", "dev:ice");
+    let sid = "standin-noreader-01";
+    let held = Held(hold(&dev, sid, "/usr/bin:/bin"));
+    let mut app = App::connect(&held.0);
+    launch(&mut app, &dev.device, &[("PATH", "/usr/bin:/bin")], vec![("pictures", Value::str("programs"))]);
+    let answer = app.put_request("paste-1.png", &png(100));
+    assert_eq!(code_of(&answer), "no-reader", "{}", answer.to_json());
+    assert_eq!(answer.get("why").and_then(Value::as_str), Some("io"), "{}", answer.to_json());
+    end(&mut app, &held);
+    // A launch that named no reader (an old app's, or a provider that asks for none) is as it was: its pictures are taken.
+    let dev = Dev::new("holder-nopictures", "device");
+    let sid = "standin-nopictures-01";
+    let held = Held(hold(&dev, sid, "/usr/bin:/bin"));
+    let mut app = App::connect(&held.0);
+    launch(&mut app, &dev.device, &[("PATH", "/usr/bin:/bin")], vec![]);
+    app.put("paste-1.png", &png(100));
+    assert_eq!(names(&dev.session(sid).join("paste")), vec!["paste-1.png"]);
     end(&mut app, &held);
 }

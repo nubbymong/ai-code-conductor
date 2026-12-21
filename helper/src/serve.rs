@@ -290,19 +290,17 @@ pub const WAYLAND_CAP: &str = crate::wayland::CAP;
 /// holder has put it on its window station's clipboard, and removed the
 /// file). An app reads it from the hello and may drop its own choice by
 /// system; it need not ack it, and an ack of it changes nothing. Offered on a
-/// Mac and, from stage 4, on Windows, where it took the place of
-/// `clipboard` (2.1.3-beta.30 to beta.41); Linux offers it when its part
-/// moves behind `picture.rs`.
+/// Mac, from stage 4 on Windows, where it took the place of `clipboard`
+/// (2.1.3-beta.30 to beta.41), and from stage 6 on Linux, where it took the
+/// place of `wayland` (2.1.3-beta.25 to beta.41).
 pub const PICTURE_CAP: &str = picture::CAP;
 /// The one capability each system offers for its own part of the picture,
-/// at the same place in `HOLDER_CAPS` on every system: Linux's `wayland`
-/// (the Codex socket), and `picture` on a Mac and on Windows. The helper is
-/// built for those three systems only, and `picture::OFFERED` is true on
-/// exactly those whose capability this is `picture` (a build for any other
-/// system stops here, so it never claims what it cannot do).
-#[cfg(target_os = "linux")]
-pub const SYSTEM_CAP: &str = WAYLAND_CAP;
-#[cfg(any(windows, target_os = "macos"))]
+/// at the same place in `HOLDER_CAPS` on every system: `picture` on all three
+/// of them since stage 6 (Linux offered `wayland` there before, the Codex
+/// socket). The helper is built for those three systems only, and
+/// `picture::OFFERED` is true on exactly those (a build for any other system
+/// stops here, so it never claims what it cannot do).
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 pub const SYSTEM_CAP: &str = PICTURE_CAP;
 #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 compile_error!("the helper is built for Linux, macOS and Windows: another system has no part in picture.rs and no capability of its own in HOLDER_CAPS");
@@ -342,8 +340,9 @@ pub const USAGE_CAP: &str = usage::CAP;
 /// for the session's pictures, on every system; the app acks it only on the
 /// connection of a helper tab on a remote machine. From 2.1.3-beta.24 it
 /// offers `app` after it: it takes `appPid` in a launch and an attach
-/// (`APP_CAP`). From 2.1.3-beta.25, on Linux only, it offers `wayland` last:
-/// it takes `wayland` in a launch (`WAYLAND_CAP`). From 2.1.3-beta.26 it
+/// (`APP_CAP`). From 2.1.3-beta.25 to beta.41, on Linux only, it offered
+/// `wayland` last: it took `wayland` in a launch (`WAYLAND_CAP`; the launch's
+/// member is still read, and an app of before still sends it). From 2.1.3-beta.26 it
 /// offers `sudo` last, on every system: the session's sudo asks (`SUDO_CAP`).
 /// From 2.1.3-beta.30 to beta.41, on Windows only, it offered `clipboard`
 /// where Linux offers `wayland`, before `sudo`: it put a stored picture on its
@@ -355,8 +354,8 @@ pub const USAGE_CAP: &str = usage::CAP;
 /// no helper mode acks it. From helper 0.4.0 (2.1.3-beta.36) it offers
 /// `usage` last, on every system: the usage read (`USAGE_CAP`); no helper
 /// mode acks it. From helper 0.5.0 (lane MACP41) one list serves every
-/// system: the system's own capability (`SYSTEM_CAP`: Linux `wayland`,
-/// `picture` on a Mac and, from its stage 4, on Windows) is at index 10,
+/// system: the system's own capability (`SYSTEM_CAP`: `picture` on a Mac,
+/// from its stage 4 on Windows and from its stage 6 on Linux) is at index 10,
 /// before `sudo`.
 pub const HOLDER_CAPS: [&str; 15] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SYSTEM_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP];
 /// The least time between two rounds of `status` (10 a second for the
@@ -925,6 +924,11 @@ struct Serve {
     /// the closed word `no-reader` carries when it could not be made. Taken
     /// alone, never with another lock held.
     picture_why: Mutex<Option<picture::Why>>,
+    /// How the session's assistant reads a picture (the launch's `pictures`),
+    /// kept for the one rule that depends on it (Linux: a session that reads
+    /// the clipboard itself, through the socket, takes a PNG only). Taken
+    /// alone, never with another lock held.
+    picture_reader: Mutex<Option<picture::Reader>>,
     /// The app process that keeps a clock holder past its away time
     /// (`AppProcess`): set by the launch that started its program with an
     /// `appPid`, and set again by each attach taken that names one
@@ -2443,6 +2447,11 @@ impl Serve {
             // `signed-out`), then the session's slot.
             let prepared = *lock(&self.picture_why);
             picture::ready(re, prepared)?;
+            // Linux: the socket Codex reads serves a PNG only, so a session that reads the clipboard itself
+            // takes no JPEG, said before a byte (the app sends one only for a PNG over the cap, and says "too large").
+            if picture::KEEPS && *lock(&self.picture_reader) == Some(picture::Reader::Clipboard) && matches!(paste::picture_name(&put.name), Some((_, paste::Kind::Jpeg))) {
+                return Err(refused(request::CODE_WRONG_TYPE, "this session's assistant reads a PNG only"));
+            }
         }
         let slot = self.paste_slot.take().ok_or_else(|| refused(request::CODE_BUSY, "a picture is being sent in this session already: one at a time"))?;
         if picture::UNNAMED {
@@ -2472,6 +2481,11 @@ impl Serve {
                     picture::deliver(file, kind, &guard)
                 })
                 .map(|d| (paste::stored_message(id, &d.sha), d.ticket));
+        }
+        if picture::KEEPS {
+            // Linux: the file stays where the session's scripts and socket read it, after its first bytes
+            // were checked against its name's type; nothing is delivered and nothing is removed here.
+            return u.finish_kept().map(|sha| (paste::stored_message(id, &sha), None));
         }
         if picture::OFFERED {
             // The guard lives until the file is removed: the holder's end
@@ -3017,6 +3031,7 @@ impl Serve {
             (env, if l.wayland { word } else { None })
         };
         *lock(&self.picture_why) = why;
+        *lock(&self.picture_reader) = l.pictures;
         // A launch on the bundled ConPTY that cannot load it fails here,
         // before anything is started, and is answered `io` below.
         let opts = SpawnOptions {
@@ -3492,6 +3507,7 @@ pub fn run(opts: Options) -> io::Result<()> {
         paste_slot: paste::Slot::new(),
         turn: picture::Turn::new(turn_dir),
         picture_why: Mutex::new(None),
+        picture_reader: Mutex::new(None),
         app: Mutex::new(None),
         #[cfg(target_os = "linux")]
         store_path,
@@ -3560,8 +3576,9 @@ mod tests {
         // `SYSTEM_CAP`), from 2.1.3-beta.26 one on every system `sudo` after
         // that, from 2.1.3-beta.31 `inbox` after it, from helper 0.3.0
         // `health` after that, and from helper 0.4.0 `usage` last.
+        // From helper 0.5.0, stage 6, Linux offers `picture` there too.
         #[cfg(target_os = "linux")]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["wayland", "sudo", "inbox", "health", "usage"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage"]);
         #[cfg(windows)]
         assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage"]);
         #[cfg(target_os = "macos")]
@@ -4011,21 +4028,15 @@ mod tests {
     /// allows nothing more; no helper mode acks it. Elsewhere it is not
     /// offered, so an ack of it is refused.
     #[test]
-    fn wayland_is_offered_last_on_linux_only_and_an_ack_of_it_changes_nothing() {
+    fn wayland_is_offered_by_no_system_any_more_and_an_ack_of_it_is_refused() {
+        // From helper 0.5.0 (lane MACP41, stage 6) a Linux holder offers `picture` where it offered `wayland`;
+        // a launch's `wayland` member is still read (a kept app's), but the capability is not offered.
         let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"wayland\"]}");
         #[cfg(target_os = "linux")]
-        {
-            let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
-            assert_eq!(HOLDER_CAPS[10], WAYLAND_CAP);
-            assert_eq!(HOLDER_CAPS.len(), 15);
-            assert_eq!(WAYLAND_CAP, "wayland");
-            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false })));
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            assert!(!HOLDER_CAPS.contains(&"wayland"));
-            assert!(ack.is_err(), "an ack of a capability not offered was taken");
-        }
+        assert_eq!(WAYLAND_CAP, "wayland");
+        assert_eq!(HOLDER_CAPS.len(), 15);
+        assert!(!HOLDER_CAPS.contains(&"wayland"), "a holder still offers wayland: {HOLDER_CAPS:?}");
+        assert!(ack.is_err(), "an ack of a capability not offered was taken");
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&"wayland"));
         }
@@ -4056,18 +4067,18 @@ mod tests {
     /// helper mode acks it. Elsewhere it is not offered, so an ack of it is
     /// refused.
     #[test]
-    fn picture_is_offered_on_a_mac_and_on_windows_in_the_systems_place_and_an_ack_of_it_changes_nothing() {
+    fn picture_is_offered_on_every_system_in_its_place_and_an_ack_of_it_changes_nothing() {
         let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"picture\"]}");
         assert_eq!(PICTURE_CAP, "picture");
         assert_eq!(HOLDER_CAPS.len(), 15);
         assert_eq!(HOLDER_CAPS[10], SYSTEM_CAP);
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         {
             let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
             assert_eq!(HOLDER_CAPS[10], PICTURE_CAP);
             assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false })));
         }
-        #[cfg(not(any(target_os = "macos", windows)))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         {
             assert!(!HOLDER_CAPS.contains(&"picture"));
             assert!(ack.is_err(), "an ack of a capability not offered was taken");

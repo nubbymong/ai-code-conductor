@@ -584,3 +584,45 @@ Linux holder does not offer `picture` yet, so a tab from the app behaves exactly
   user's folder in `bin`'s place, or any mode but 0700; a link is never followed and nothing is written through one. The
   adversarial pass is held for the release candidate by the owner's ruling; the CONTEXT.d fragment of this stage lists the
   surface for it.
+
+
+## Amendment, 2.1.3-beta.42: the Linux part is switched over (stage 6, Linux switched over)
+
+Lane MACP41 (issue #813), stage 6: a Linux holder offers `picture` in the place of `wayland`, and the app stops writing the stand-in
+and the socket's side of it. A tab on any machine now takes pictures by what its holder offers.
+
+- **What the app does.** A tab takes pictures when its holder offers `picture`, or, kept from before, `clipboard` (Windows, beta.30
+  to beta.41) or `wayland` (Linux, beta.25 to beta.41); to a holder that offers `picture` the launch carries `pictures`
+  (`programs` for Claude Code, `programs-path` where the launch runs no shell text, `clipboard` for Codex) and the holder makes the
+  scripts and the socket. The app's `files` script has no stand-in value, there is no `standin` or `wlsock` script, and the
+  `clipStandIn` and `wayland` launch fields, the kept-session reads, `asksWayland`, `clipStandInFolder`, the Windows "not needed"
+  answers and the socket's own words are gone. An old holder (kept from before) gets what it had: a PNG only for a Codex session on
+  a holder that offers `wayland`, nothing for one that offers none (its tab says to start it again). No part of the app reads the
+  machine's system for a picture except the two lines that ask Claude Code's and Codex's own key tables which key pastes
+  (a test of the source says so).
+- **The launch text.** Where shell text runs, every form that put the session's `bin` first on `PATH` still does, after the login
+  files, and now only where it is a folder and no link (the holder's own refusal of a link): `if [ -d "<bin>" ] && [ ! -L "<bin>" ]; then PATH="<bin>${PATH:+:$PATH}"; export PATH; fi`. Where no
+  shell text runs (a login shell outside the sh family and no command) the launch says `programs-path` and the holder puts `bin`
+  first itself, whenever it made the scripts or found them. The app asks nothing of the machine's system: the same text goes to
+  a Mac or a Linux machine, and where the holder made no `bin` it does nothing.
+- **One owner.** The holder's end removes `paste/`; `bin/` goes with the session's folder by the app's `unsession`, as before.
+- **What the holder does with a picture.** It stores it under its name in the session's `paste/` and keeps it for the scripts and the
+  socket to read; its first bytes are checked against its name's type before it is kept (`wrong-type`); a session whose assistant
+  reads the clipboard itself (the socket serves a PNG only) refuses a `.jpg` name `wrong-type` before a byte, and the app, which
+  sends a JPEG only for a PNG over 20 MiB, says Image too large; a session that could not be given pictures answers `no-reader` with
+  its closed word before a byte.
+- **Stage 5's seven differences, as they landed** (the holder's way is now the only way): a script moved over a file or a link at
+  its place (the holder replaces it, and leaves a folder, a socket, a pipe or a device and says `in-the-way`); a colon in the
+  session's folder (the holder refuses it for both readers: the session starts with no pictures and the tab says, in the one set of
+  words that names no system, that the session could not be given pictures, `io`); a name the scripts cannot hold is `io`; a
+  relative or empty entry of the search path is passed over; the real tool is found on the holder's own `PATH`; `paste/` goes at the
+  holder's end and `bin/` with the session folder; with a folder at `wl-paste`'s place neither script is written.
+- **For ADR-009 (what changed in text, what is written, where, owner, mode, what is refused).** The text a remote launch runs
+  changed in each form that puts `bin` first on `PATH`: the login shell of the sh family (the `-c` wrapper), the same after a
+  post-connect command, another login shell after a post-connect command (run by the machine's `/bin/sh`), fish and csh (the
+  hand-over's tail), and the shell the command opened; each gained the guard `[ -d "<bin>" ] && [ ! -L "<bin>" ]` (a folder and no link, the same refusal of a link as the holder's) and nothing else, and a Mac's argv now carries
+  the `bin` argument. A login shell outside the sh family with no command runs no text: the launch says `programs-path`. The PTY's
+  environment no longer carries a `PATH` the app changed. What the holder writes is as in the stage 5 amendment, in the session's own
+  folder under the store, 0700 for the folders and the scripts, the picture 0600 in `paste/`, all of the user's own; what it refuses
+  is as there, with the type check and the `.jpg` refusal above added. The adversarial pass is held for the release candidate by the
+  owner's ruling; the CONTEXT.d fragment of this stage lists the surface for it.

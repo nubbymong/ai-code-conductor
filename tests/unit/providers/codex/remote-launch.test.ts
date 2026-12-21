@@ -624,17 +624,18 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
 describe('Codex\'s image paste and account label on a machine (2.1.3-beta.25 plan phase 5)', () => {
   const FOLDER = '/home/dev/.aicc/accounts/acct-00000000000000a1'
 
-  it('a session\'s launch asks for the data-control socket and gives Ctrl+V, Codex\'s own key there, naming neither variable the holder sets; a sign-in tab asks for neither', () => {
+  it('a session\'s launch says it reads the clipboard itself (the holder makes the socket, from 2.1.3-beta.42) and gives Ctrl+V, Codex\'s own key there, naming neither variable the holder sets; a sign-in tab says neither', () => {
     resources()
     for (const o of [opts({ permissionsPreset: 'standard' }), opts({ permissionsPreset: 'standard' }, { configDir: FOLDER })]) {
       const l = codexRemoteLaunch.launch(o, MACHINE, HELPER, [])
-      expect(l.wayland).toBe(true)
+      expect(l.pictures).toBe('clipboard')
+      expect(l).not.toHaveProperty('wayland')
+      expect(l).not.toHaveProperty('clipStandIn')
       expect(l.imagePasteKey).toEqual({ bytes: '\u0016', chord: 'ctrl+v', from: 'default' })
       expect(Object.keys(l.env).filter((k) => /^(wayland_display|dbus_session_bus_address)$/i.test(k))).toEqual([])
-      expect(l.clipStandIn).toBeUndefined()
     }
     const signIn = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER, signIn: { email: 'a@b.c' } }), MACHINE, HELPER, [])
-    expect(signIn.wayland).toBeUndefined()
+    expect(signIn.pictures).toBeUndefined()
     expect(signIn.imagePasteKey).toBeUndefined()
   })
 

@@ -259,9 +259,8 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     expect(launches(holder)).toBe(1)
     // 1.1's contract: the host reads and the field read run at every start,
     // launch or attach (section 3's readHostForStart), so the label is set again.
-    // 2.1.3-beta.25: and the attach reads the session's
-    // clipboard stand-in (`standin`, which writes nothing), as its launch asks for one.
-    expect(ssh.calls.slice(before).map((c) => c.script)).toEqual(['reads', 'field', 'hold', 'list', 'standin', 'bridge'])
+    // (2.1.3-beta.25 to beta.41 the attach also read the session's clipboard stand-in, `standin`; lane MACP41 stage 6 took that read away.)
+    expect(ssh.calls.slice(before).map((c) => c.script)).toEqual(['reads', 'field', 'hold', 'list', 'bridge'])
     expect(s.accounts).toEqual([[id, { account: 'dev@example.com' }], [id, { account: 'home@example.com' }]])
     // Owner, 12 Dec 2026: each start tells the tab whether it launched or
     // attached, on which machine, after its account read.
