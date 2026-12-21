@@ -312,10 +312,10 @@ describe('the list is well formed', () => {
     }
   })
 
-  it('PARI42 PR 4 leaves two differences of the conversation word listed, each under the Restart kind: a restored Connection SSH tab says none (N3), a local Codex start says none (N4)', () => {
+  it('PARI42 PR 4 leaves two differences of the conversation word listed, each under the Restart kind: a restored Connection SSH tab says none (N3), a start on this computer of the other assistant says none (N4)', () => {
     // The review of PR 4: D4 is the same only where both sides say the word. A Connection SSH tab through the helper that is restored
     // begins a new conversation with no word (its start carries on only within a run), and only a local Claude Code start sends the
-    // word, so a Codex tab on a machine says what a local one does not. Neither is closed here, and neither may hide in D4's reason.
+    // word, so a tab of the other assistant on a machine says what its local start does not. Neither is closed here, and neither may hide in D4's reason.
     for (const id of ['N3', 'N4']) {
       const e = byId.get(id)
       expect(e, `${id} is not on the list`).toBeDefined()
@@ -326,7 +326,7 @@ describe('the list is well formed', () => {
     }
     expect(byId.get('N3')!.state).toBe('missing')
     expect(byId.get('N3')!.why).toMatch(/Restart and pick a conversation/)
-    expect(byId.get('N4')!.why).toMatch(/local Codex/)
+    expect(byId.get('N4')!.why).toMatch(/only a local Claude Code start sends the word/)
     expect(byId.get('D4')!.why, 'D4 compares with a local Claude Code start, and points at both').toMatch(/local Claude Code start.*N3.*N4|local Claude Code start.*N4.*N3/)
   })
 
