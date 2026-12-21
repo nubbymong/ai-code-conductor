@@ -220,9 +220,11 @@ describe('the list while the build runs', () => {
 /**
  * WAIT42 PR 4 (#823), a delete while the list builds. Since the list opens while the one-time build runs, a conversation can
  * be deleted before the build has taken in every run that belongs to it: a later run on the same file, and a file that carries
- * it on (a resumed copy that replays its rows). The delete has to stick: what the build reaches afterwards of that conversation
- * is deleted too, exactly as a delete after the build would have taken it, and the list never shows it again. A delete after the
- * build leaves no record, and a running session is never taken. Real SQLite, under Electron as Node.
+ * it on (a resumed copy that replays its rows). The delete has to stick, and no more than that: what the build reaches
+ * afterwards of that conversation is deleted only as far as it EXISTED when the delete was made (the rows this PC had stored by
+ * then, whatever the times in the transcript say). Rows written after the delete stay and form a conversation of their own,
+ * as work done after a delete made once the build is done does. A delete after the build leaves no record, and a session that
+ * is still running when the build reaches it is never taken. Real SQLite, under Electron as Node.
  */
 describe('a delete while the build runs', () => {
   let dir: string
@@ -328,15 +330,68 @@ describe('a delete while the build runs', () => {
     expect(groupCounts()).toEqual([['earlier', 1]])
   })
 
-  it('a session that is running is never taken by the record of its file', () => {
+  it('a session that is running when the build reaches it is kept whole, the rows it had at the delete too', () => {
+    // a session that was already writing to the file when its conversation was deleted, and is still going
+    const live = seedRunOn('live', FILE_A, '/work/alpha', 5000, [[5010, 'user', 'a prompt of a session that is still going'], [5020, 'assistant', 'and its reply so far']], 'running')
     db.buildStep(1, deps)
     expect(db.deleteConversation(idOfFile(FILE_A)!)).toMatchObject({ deleted: true })
-    // a second run on the deleted file is still being written: the build keeps it
-    const live = seedRunOn('live', FILE_A, '/work/alpha', 5000, [[5010, 'user', 'a prompt of a session that is still going'], [5020, 'assistant', 'and its reply so far']], 'running')
     finish()
     expect(rowsOf(live)).toBe(2)
     expect(idOfFile(FILE_A)).toBeDefined()
     // the running session is a group of its own (the live ones first), the other conversation is the one that was not deleted
     expect(groupCounts().reduce((sum, [, count]) => sum + count, 0)).toBe(2)
+  })
+
+  const titles = (): string[] => db.conversations({ by: 'recent', key: 'earlier', limit: 10 }).map((r) => r.title)
+  const LATER_PROMPT = 'a prompt written after the delete, on the same file'
+  const LATER: Row[] = [[5110, 'user', LATER_PROMPT], [5120, 'assistant', 'and the reply to it']]
+
+  it('a run that was running at the delete and ended before the build reached it: its rows from before go, the rows after stay', () => {
+    const r5 = seedRunOn('r5', FILE_A, '/work/alpha', 5000, [[5010, 'user', 'a prompt written before the delete'], [5020, 'assistant', 'a reply written before the delete']], 'running')
+    db.buildStep(1, deps)
+    expect(db.deleteConversation(idOfFile(FILE_A)!)).toMatchObject({ deleted: true })
+    // the session goes on writing to its file after the delete, then ends
+    db.appendMessages(r5, LATER.map(([ts, role, content], i) => ({ idx: 2 + i, ts: T + ts, role, kind: 'message', content })))
+    db.closeRun('s-r5', T + 5200, 'exited')
+    finish()
+    expect(rowsOf(r5)).toBe(2)
+    expect(titles()).toEqual([LATER_PROMPT, 'a separate topic about the caching layer please'])
+    for (const name of ['r1', 'r2', 'r3']) expect(rowsOf(sessions[name]), name).toBe(0)
+  })
+
+  it('a run that started on the deleted file after the delete and ended before the build reached it keeps all its rows', () => {
+    db.buildStep(1, deps)
+    expect(db.deleteConversation(idOfFile(FILE_A)!)).toMatchObject({ deleted: true })
+    const r5 = seedRunOn('r5', FILE_A, '/work/alpha', 5000, LATER)
+    finish()
+    expect(rowsOf(r5)).toBe(2)
+    expect(titles()).toEqual([LATER_PROMPT, 'a separate topic about the caching layer please'])
+    expect(titles().join('|')).not.toContain('login form')
+    for (const name of ['r1', 'r2', 'r3']) expect(rowsOf(sessions[name]), name).toBe(0)
+  })
+
+  it('what is kept is what this PC stored after the delete, not what the transcript says the time was (a remote machine\'s clock)', () => {
+    db.buildStep(1, deps)
+    expect(db.deleteConversation(idOfFile(FILE_A)!)).toMatchObject({ deleted: true })
+    // a remote machine whose clock is behind: its rows are stamped earlier than the conversation's own rows were, and arrive after the delete
+    const r5 = seedRunOn('r5', FILE_A, '/work/alpha', 5000, [[1, 'user', 'a prompt stamped by a clock that is behind'], [2, 'assistant', 'its reply, stamped the same way']])
+    finish()
+    expect(rowsOf(r5)).toBe(2)
+    expect(titles()).toEqual(['a separate topic about the caching layer please', 'a prompt stamped by a clock that is behind'])
+  })
+
+  it('a file that carries the conversation on and was still being written at the delete: the replay goes, what it wrote after stays', () => {
+    const FILE_D = `/home/dev/projects/alpha/${ID(104)}.jsonl`
+    // a resumed copy that replays the first run's rows (the carrier), still running at the delete
+    const r6 = seedRunOn('r6', FILE_D, '/work/alpha', 3500, RUN1, 'running')
+    db.buildStep(1, deps)
+    expect(db.deleteConversation(idOfFile(FILE_A)!)).toMatchObject({ deleted: true })
+    db.appendMessages(r6, LATER.map(([ts, role, content], i) => ({ idx: RUN1.length + i, ts: T + ts, role, kind: 'message', content })))
+    db.closeRun('s-r6', T + 5200, 'exited')
+    finish()
+    expect(rowsOf(r6)).toBe(2)
+    expect(titles()).toEqual([LATER_PROMPT, 'a separate topic about the caching layer please'])
+    expect(titles().join('|')).not.toContain('login form')
+    expect(idOfFile(FILE_D)).toBeDefined()
   })
 })
