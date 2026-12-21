@@ -22,7 +22,7 @@ const HOUR = 60 * MIN
 const A = 'a'.repeat(32)
 const B = 'b'.repeat(32)
 
-const card = (id: string, did: string | undefined = A, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+const card = (id: string, did: string | null = A, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   sessionId: id, host: 'h.lan', username: 'u', remotePath: '~', mux: 'helper', label: id, detachedAt: 1, ...(did ? { did } : {}), ...extra,
 })
 
@@ -37,7 +37,7 @@ describe('what main reads of the saved state', () => {
       sessions: [{ id: 'open1' }, null, { id: 7 }],
       detachedRemotes: [
         card('tmux1', A, { mux: 'tmux' }),
-        card('nodid', undefined),
+        card('nodid', null),
         card('shortdid', 'abc'),
         card('upper', 'A'.repeat(32)),
         card('bad id!', A),

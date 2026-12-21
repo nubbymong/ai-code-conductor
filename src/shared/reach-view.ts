@@ -42,6 +42,17 @@ export interface ReachView {
    * nothing is tried for them by itself, and each reads Needs Check alone; its machine is not marked. Absent: none.
    */
   check?: string[]
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 5): the left-running cards (a session the machine's helper keeps, shown in Remote Resumable) that
+   * the owner's look settled: `ready` (the machine lists the session) and `ended` (the machine answered and does not). Card ids
+   * only (the session id the window knows the card by). Absent: no card is settled, so a view with none reads as it always did.
+   */
+  cards?: ReachViewCards
+}
+
+export interface ReachViewCards {
+  ready: string[]
+  ended: string[]
 }
 
 /** A tab's standing as the app's window reads it; a tab that stands in none of them is in no list. */
@@ -90,10 +101,27 @@ export function readReachView(raw: unknown): ReachView | null {
   const ended = idList(v.ended)
   const notMade = idList(v.notMade)
   if (!waiting || !taken || !ended || !notMade) return null
-  if (v.check === undefined) return { machines, waiting, taken, ended, notMade }
-  const check = idList(v.check)
-  if (!check) return null
-  return { machines, waiting, taken, ended, notMade, check }
+  const out: ReachView = { machines, waiting, taken, ended, notMade }
+  if (v.check !== undefined) {
+    const check = idList(v.check)
+    if (!check) return null
+    out.check = check
+  }
+  if (v.cards !== undefined) {
+    const cards = readCards(v.cards)
+    if (!cards) return null
+    out.cards = cards
+  }
+  return out
+}
+
+function readCards(raw: unknown): ReachViewCards | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const c = raw as Record<string, unknown>
+  const ready = idList(c.ready)
+  const ended = idList(c.ended)
+  if (!ready || !ended) return null
+  return { ready, ended }
 }
 
 /** The view as main keeps it: tab ids sorted, so a change is a change of who stands where and nothing else. */

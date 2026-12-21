@@ -109,6 +109,8 @@ import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
 import { isCurrent, processEndOf, transportPartOf, dropTransportPart, transportParts, sayLaunch } from '../sessions/session-directory'
 import { noteConfigLaunch } from '../config-accounts'
 import { createReachPush, type ReachPush } from './reach-push'
+import { createReachCards, type ReachCards } from './reach-cards'
+import { bindCards, cardsView } from './cards-note'
 import { EMPTY_REACH_VIEW, type ReachView, type TabStanding } from '../../shared/reach-view'
 import type { HeldReconnectAnswer } from '../../shared/held-link'
 
@@ -235,6 +237,8 @@ export function forgetMachineReach(did: string): void {
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   deps = d
   endsAsked.clear()
+  bindCards(null)
+  cards = null
   reachPush?.stop()
   reachPush = null
   reach?.stop()
@@ -245,10 +249,25 @@ export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
       clock: systemReachClock(),
       machines: () => owner.machines(),
       tabs: () => tabsStanding(),
+      cards: () => cardsView(),
       send: (view) => { try { reachSink?.(view) } catch { /* the window's own */ } },
     })
+    // 2.1.3-beta.42 (REACH41 PR 5): the left-running cards are waits of the same owner. The list main read of the saved state
+    // before this point (cards-note.ts) is handed over as they bind.
+    cards = createReachCards({
+      reach: owner,
+      machineAdded: (did) => { try { return deps?.machines.get(did) !== undefined } catch { return false } },
+      sidOf: remoteSessionId,
+      pressMachine: retryPressFor,
+      changed: () => { reachPush?.changed() },
+      log: (m) => { try { d?.log(m) } catch { /* the log is not the cards' */ } },
+    })
+    bindCards(cards)
   }
 }
+
+/** The left-running cards (reach-cards.ts): waits of the owner of the tries, read from the saved state (cards-note.ts). */
+let cards: ReachCards | null = null
 
 /**
  * 2.1.3-beta.42 (lane REACH41, PR 3): where the tabs that wait for their machine stand, for the window (shared/reach-view.ts):
@@ -352,7 +371,11 @@ function remoteReach(d: RemoteHelperDeps): Reach {
     label: (did) => { try { return d.machines.get(did)?.host ?? did } catch { return did } },
     givenUp: (did) => noteLinkGivenUp(did),
     // A look that listed: the machine's record that only did not reach it reads reachable again.
-    reached: (did) => { try { d.machines.noteLookAnswered(did) } catch { /* an older store, or the record's own */ } },
+    reached: (did) => {
+      try { d.machines.noteLookAnswered(did) } catch { /* an older store, or the record's own */ }
+      // The cards of the machine are as new as this answer (the window coming to the front looks again only when it is old).
+      try { cards?.looked(did) } catch { /* the cards' own */ }
+    },
     // What the window reads of the machines tabs wait for changed (reach-push.ts compares and sends on change only).
     changed: () => { reachPush?.changed() },
     log: d.log,

@@ -97,6 +97,7 @@ import { updateProfilesStrict } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
 import { initConfigAccounts, seedConfigAccountsOnLoad, forgetConfigsNotIn, CONFIG_ACCOUNTS_FILE } from './config-accounts'
 import { initTabLaunchAccounts, TAB_LAUNCH_ACCOUNTS_FILE } from './remote-helper/tab-launch-account'
+import { lookWhenFront, noteSavedCards } from './remote-helper/cards-note'
 import { secureOwnerOnlyFolders, secureScriptFoldersRule } from './owner-only-folders'
 import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
 import { startCodexHookFolders, codexHookFoldersSettingsChanged } from './codex-hook-folders'
@@ -405,7 +406,10 @@ function registerMainWindowIpc(): void {
   // loaded state is what the disk holds.
   ipcMain.handle('session:load', async () => {
     await durableSavesSettled(5_000)
-    return sessionDurability.loadNewest()
+    const loaded = await sessionDurability.loadNewest()
+    // 2.1.3-beta.42 (REACH41 PR 5): the first load of the saved state is where main first reads the left-running cards (cards-note.ts).
+    noteSavedCards(loaded)
+    return loaded
   })
 
   // #397 F1: a clear is the user intentionally discarding the saved set (Don't-open /
@@ -479,6 +483,9 @@ function createWindow(): void {
   // unresponsive / responsive), for the freeze record (window-watch.ts).
   watchWindowResponsiveness(mainWindow)
   trackWindowTime(mainWindow)
+  // 2.1.3-beta.42 (REACH41 PR 5): the window coming to the front is main's own event, and it looks at the left-running cards when the
+  // rule says so (cards-note.ts); the window sends nothing for it.
+  lookWhenFront(mainWindow)
 
   // Prevent navigation away from the app
   mainWindow.webContents.on('will-navigate', (event) => {

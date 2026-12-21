@@ -168,6 +168,14 @@ export interface ReachWaiter<C> {
    * on now). Set by the helper update of a tab its machine keeps (helper-update.ts) and by nothing else.
    */
   readonly byAnswer?: boolean
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 5): a kept waiter that only READS the machine's list and has nothing to attach: a left-running card
+   * (reach-cards.ts). A look settles it: the session listed and attachable settles it (no attempt, so no link is counted as up);
+   * the session not listed, by a look that began after the wait did, ends it (`gone`). It makes no first try of its own (the owner's
+   * first look is owed at once), is never told the quick tries are over (`slowed`) and never counts for the Services card (`givenUp`):
+   * those belong to a tab that had a link. Set by the cards and by nothing else.
+   */
+  readonly lookOnly?: boolean
 }
 
 /** What a wait ends with when its tab leaves (closed, ended, restarted) or its machine is removed. */
@@ -534,7 +542,7 @@ export function createReach(deps: ReachDeps): Reach {
   function sayQuickEnded(e: Entry): void {
     let kept = false
     for (const wt of e.waiters.values()) {
-      if (!wt.w.kept || wt.settled || wt.slowedSaid) continue
+      if (!wt.w.kept || wt.settled || wt.slowedSaid || wt.w.lookOnly === true) continue
       kept = true
       wt.slowedSaid = true
       try { wt.w.slowed?.() } catch { /* the tab's own */ }
@@ -789,6 +797,8 @@ export function createReach(deps: ReachDeps): Reach {
       const wt = ordered(e).find((x) => !tried.has(x) && (!notKeptOnly || !x.w.kept || x.w.byAnswer === true))
       if (!wt) break
       tried.add(wt)
+      // A look-only wait has nothing to attach: with no list to read it is owed a look, and it is never handed to its own attempt.
+      if (wt.w.lookOnly === true && !listing) { lookAgain = true; continue }
       if (wt.w.kept && wt.w.byAnswer !== true && listing) {
         const rec = listing.sessions.find((s) => s.session === wt.w.sid)
         if (!rec || !attachable(rec)) {
@@ -797,6 +807,8 @@ export function createReach(deps: ReachDeps): Reach {
           else lookAgain = true
           continue
         }
+        // Listed: that is all a look-only wait asks. No attach, so no link is counted as having come up.
+        if (wt.w.lookOnly === true) { resolveWait(e, wt, undefined); continue }
       }
       const r = await attemptFor(e, wt)
       if (r === 'stop') return stopped ? 'aborted' : 'failed'
@@ -972,6 +984,8 @@ export function createReach(deps: ReachDeps): Reach {
         return
       }
       if (e.attaching) return // the run in flight comes to this tab in its turn, or owes it a look as it ends
+      // A look-only wait (a card) has no attempt to make first: the machine is owed a look now, and the look settles it.
+      if (w.lookOnly === true) { owe(e, now()); rearm(); return }
       firstTry(e, wt)
     })
   }
