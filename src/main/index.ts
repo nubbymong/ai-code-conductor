@@ -99,6 +99,7 @@ import { updateProfilesStrict } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
 import { initConfigAccounts, seedConfigAccountsOnLoad, forgetConfigsNotIn, CONFIG_ACCOUNTS_FILE } from './config-accounts'
 import { initTabLaunchAccounts, TAB_LAUNCH_ACCOUNTS_FILE } from './remote-helper/tab-launch-account'
+import { lookWhenFront, noteCardsOnLoad } from './remote-helper/cards-note'
 import { secureOwnerOnlyFolders, secureScriptFoldersRule } from './owner-only-folders'
 import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
 import { startCodexHookFolders, codexHookFoldersSettingsChanged } from './codex-hook-folders'
@@ -214,6 +215,8 @@ const sessionDurability = createAppSessionDurability()
 // answer the tabs instead (session-helper/app-wiring.ts loadOrHelperRecords);
 // a saved file that reads is answered as it is.
 sessionDurability.loadNewest = seedConfigAccountsOnLoad(loadOrHelperRecords(sessionDurability.loadNewest))
+// 2.1.3-beta.42 (lane REACH41, PR 5): and what it answers is where main first reads the left-running cards (remote-helper/cards-note.ts).
+sessionDurability.loadNewest = noteCardsOnLoad(sessionDurability.loadNewest)
 
 // Multi-instance (dev alongside prod): a dev build must NOT share prod's data
 // dir (CONFIG/sessions/transcripts/profiles). Point it at a dedicated dev root
@@ -483,6 +486,9 @@ function createWindow(): void {
   // unresponsive / responsive), for the freeze record (window-watch.ts).
   watchWindowResponsiveness(mainWindow)
   trackWindowTime(mainWindow)
+  // 2.1.3-beta.42 (REACH41 PR 5): the window coming to the front is main's own event, and it looks at the left-running cards when the
+  // rule says so (cards-note.ts); the window sends nothing for it.
+  lookWhenFront(mainWindow)
 
   // Prevent navigation away from the app
   mainWindow.webContents.on('will-navigate', (event) => {

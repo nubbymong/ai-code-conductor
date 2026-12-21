@@ -13,11 +13,10 @@ import {
   useLaunchGateSettings,
 } from '../../hooks/useLaunchConfig'
 import { useDetachedRemotesStore } from '../../stores/detachedRemotesStore'
-import { useDetachedLivenessStore } from '../../stores/livenessStore'
-import { useHostReachabilityStore } from '../../stores/hostReachability'
+import { useReachStore } from '../../stores/reachStore'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { matchDetachedRemotes } from '../../utils/detachedRemotes'
-import { verifiedLiveCount } from '../../utils/detachedRemotesLiveness'
+import { readyCards } from '../../utils/cardState'
 import { machineLabel, sessionMachine } from '../../utils/hostAccounts'
 import { usePersistentKeeper } from '../../hooks/usePersistentKeeper'
 import EntryRow, { SAVED_ROW_IDS, type EntryConn, type EntryHarness, type EntryRowIds } from './EntryRow'
@@ -86,15 +85,14 @@ export function useEntryFacts(config: TerminalConfig, runningCount: number) {
   const launchGate = useLaunchGateSettings()
   const blockedReason = launchBlockedReason(config, launchGate)
   const typeKind = config.shellOnly ? 'shell' : (config.provider ?? 'claude') === 'codex' ? 'codex' : 'claude'
-  // SSH Persistent (resume liveness): the count of VERIFIED-live detached
-  // sessions re-attachable for this config, demoted by the host map so it
-  // stops claiming sessions on a box that has stopped answering.
+  // SSH Persistent (resume liveness): the count of detached sessions re-attachable for this config: the cards whose machine listed
+  // the session at its last look and is not in trouble now (what main says: the one view, utils/cardState.ts). A machine that stops
+  // answering stops counting, as before; nothing is probed from here.
   const detachedEntries = useDetachedRemotesStore((s) => s.entries)
-  const livenessMap = useDetachedLivenessStore((s) => s.bySession)
-  const hostReach = useHostReachabilityStore((s) => s.byHost)
+  const reachView = useReachStore((s) => s.view)
   const reattachCount = React.useMemo(
-    () => verifiedLiveCount(matchDetachedRemotes(detachedEntries, config), livenessMap, hostReach),
-    [detachedEntries, livenessMap, hostReach, config],
+    () => readyCards(matchDetachedRemotes(detachedEntries, config), reachView).length,
+    [detachedEntries, reachView, config],
   )
   // ONE transport, chosen by the shared truth table: container beats
   // SSH-Persistent beats SSH. A saved config predicts persistence from its own

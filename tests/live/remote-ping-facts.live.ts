@@ -35,7 +35,7 @@ const platform = process.platform
 const readings: Reading[] = []
 const clip = (s: unknown): string => String(s ?? '').replace(/\r/g, '').trim().slice(0, 1200)
 
-/** One ping as pingHost runs it: the app's binary and arguments, its own time-out, no shell. */
+/** One ping as the app builds it (host-ping.ts): the app's binary and arguments, its own time-out, no shell. */
 function ping(scenario: string, host: string): Promise<void> {
   const args = buildPingArgs(host, platform)
   const t0 = Date.now()

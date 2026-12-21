@@ -43,9 +43,6 @@ const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resu
 // session helper only is the renderer provider registry's answer, composed
 // here as the app composes it at load (providers/compose-at-load.ts).
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
-const { _resetRendererProviderRegistryForTest, registerRendererProvider } = await import('../../../src/renderer/providers/core')
-const { claudeDescriptor } = await import('../../../src/renderer/providers/claude')
-const { codexDescriptor } = await import('../../../src/renderer/providers/codex')
 composeRendererProviders()
 
 const KEY = IDENTITY_COLOR_KEYS[0]
@@ -77,10 +74,9 @@ const ssh = (id: string, sshConfig: Partial<NonNullable<SavedSession['sshConfig'
     sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~', hasPassword: false, ...sshConfig } as SavedSession['sshConfig'],
   })
 
-const deps = () => ({
-  probeGoneSessions: vi.fn(async (_s: Array<{ id: string; configId?: string }>) => [] as string[]),
-  pingAllDetachedHosts: vi.fn(async () => {}),
-})
+// 2.1.3-beta.42 (REACH41 PR 5): the restore is handed nothing to ask a host with (no probe of a restored tab, no ping); a start
+// that brings tabs back says everything a restart can say itself.
+const deps = () => ({})
 const ref = () => ({ current: true })
 const originalRestore = useSessionStore.getState().restoreSessions
 const originalUpdate = useSessionStore.getState().updateSession
@@ -174,10 +170,10 @@ describe('restoreSavedSessions -- the restore lands', () => {
     expect(save.mock.calls[0][0]).not.toHaveProperty('savedForUpdate')
   })
 
-  it('MUTANT 4: fires ONE reachability pass over the rehydrated left-running registry', async () => {
+  it('rehydrates the left-running registry, and asks no host anything: its deps hold nothing to ask with', async () => {
     const d = deps()
     await restoreSavedSessions(state([saved({ id: 'a' })], { detachedRemotes: [remote] }), ref(), d)
-    expect(d.pingAllDetachedHosts).toHaveBeenCalledTimes(1)
+    expect(Object.keys(d)).toEqual([])
     expect(useDetachedRemotesStore.getState().entries).toEqual([remote])
   })
 
@@ -248,52 +244,14 @@ describe('restoreSavedSessions -- the restore lands', () => {
   })
 })
 
-describe('restoreSavedSessions -- the persistent-SSH liveness probe', () => {
-  it('MUTANT 3: probes ONLY persistent SSH sessions -- ssh, with a config, and not detachable:false', async () => {
-    const d = deps()
-    await restoreSavedSessions(
-      state([
-        ssh('ssh-persistent', {}),                               // detachable absent = persistent
-        ssh('ssh-explicit', { detachable: true }),
-        ssh('ssh-ephemeral', { detachable: false }),
-        ssh('ssh-no-config', {}, null),
-        saved({ id: 'local' }),
-      ]),
-      ref(),
-      d,
-    )
-    await vi.waitFor(() => expect(d.probeGoneSessions).toHaveBeenCalledTimes(1))
-    expect(d.probeGoneSessions).toHaveBeenCalledWith([
-      { id: 'ssh-persistent', configId: 'cfg-1' },
-      { id: 'ssh-explicit', configId: 'cfg-1' },
-    ])
-  })
-
-  it('does not probe at all when nothing persistent was restored', async () => {
-    const d = deps()
-    await restoreSavedSessions(state([saved({ id: 'local' }), ssh('ssh-ephemeral', { detachable: false })]), ref(), d)
+describe('restoreSavedSessions -- no probe of a restored tab (2.1.3-beta.42)', () => {
+  it('a restored persistent SSH tab comes back as the saved file says: nothing asks its host whether its session is still there, and no tab is flagged as gone', async () => {
+    await restoreSavedSessions(state([ssh('ssh-persistent', {}), ssh('ssh-explicit', { detachable: true }), saved({ id: 'local' })]), ref(), deps())
     await new Promise((r) => setTimeout(r, 0))
-    expect(d.probeGoneSessions).not.toHaveBeenCalled()
-  })
-
-  it('flags a session the host confirms gone, and ignores one the user closed while the probe was out', async () => {
-    const d = deps()
-    // A deferred answer: the probe is still out when the user closes a tab
-    // (an immediately-resolved mock would flag both before the close happens
-    // and never exercise the guard -- code-quality review, 2.1.1).
-    let answer!: (ids: string[]) => void
-    d.probeGoneSessions.mockImplementationOnce(() => new Promise<string[]>((r) => { answer = r }))
-    await restoreSavedSessions(state([ssh('ssh-gone', {}), ssh('ssh-closed', {}), ssh('ssh-live', {})]), ref(), d)
-    await vi.waitFor(() => expect(d.probeGoneSessions).toHaveBeenCalledTimes(1))
-    // closed between restore and the probe returning
-    useSessionStore.setState({ sessions: useSessionStore.getState().sessions.filter((s) => s.id !== 'ssh-closed') })
-    const updates: string[] = []
-    useSessionStore.setState({ updateSession: (id, u) => { updates.push(id); originalUpdate(id, u) } })
-    answer(['ssh-gone', 'ssh-closed'])
-    await vi.waitFor(() => expect(useSessionStore.getState().getSession('ssh-gone')?.sshRemoteReattachGone).toBe(true))
-    expect(updates).toEqual(['ssh-gone'])
-    expect(useSessionStore.getState().getSession('ssh-live')?.sshRemoteReattachGone).toBeUndefined()
-    expect(useSessionStore.getState().getSession('ssh-closed')).toBeUndefined()
+    for (const id of ['ssh-persistent', 'ssh-explicit', 'local']) {
+      expect(useSessionStore.getState().getSession(id), id).toBeTruthy()
+      expect(Object.keys(useSessionStore.getState().getSession(id)!), id).not.toContain('sshRemoteReattachGone')
+    }
   })
 })
 
@@ -306,7 +264,7 @@ describe('restoreSavedSessions -- the restore does NOT land', () => {
     expect(ok).toBe(false)
     expect(r.current).toBe(true)
     expect(save).not.toHaveBeenCalled()
-    expect(d.pingAllDetachedHosts).not.toHaveBeenCalled()
+    expect(Object.keys(d)).toEqual([])
   })
 })
 
@@ -429,23 +387,10 @@ describe('restoreSavedSessions -- a tab the session helper keeps (2.1.3-beta.19 
   const DID = '0123456789abcdef0123456789abcdef'
   const kept = (id: string): SavedSession => ({ ...ssh(id, {}), remoteVia: 'helper', remoteDid: DID })
 
-  it('comes back marked, and the tmux probe leaves it out: never flagged sshRemoteReattachGone, whatever the probe answers', async () => {
-    const d = deps()
-    // The host confirms every session it is asked about gone.
-    d.probeGoneSessions.mockImplementation(async (asked) => asked.map((x) => x.id))
-    await restoreSavedSessions(state([kept('ssh-kept'), ssh('ssh-tmux', {})]), ref(), d)
-    await vi.waitFor(() => expect(d.probeGoneSessions).toHaveBeenCalledTimes(1))
-    expect(d.probeGoneSessions).toHaveBeenCalledWith([{ id: 'ssh-tmux', configId: 'cfg-1' }])
-    await vi.waitFor(() => expect(useSessionStore.getState().getSession('ssh-tmux')?.sshRemoteReattachGone).toBe(true))
-    expect(useSessionStore.getState().getSession('ssh-kept')?.sshRemoteReattachGone).toBeUndefined()
+  it('comes back marked, as the saved file has it', async () => {
+    await restoreSavedSessions(state([kept('ssh-kept'), ssh('ssh-tmux', {})]), ref(), deps())
     expect(useSessionStore.getState().getSession('ssh-kept')).toMatchObject({ remoteVia: 'helper', remoteDid: DID })
-  })
-
-  it('with only kept tabs restored, the tmux probe does not run at all', async () => {
-    const d = deps()
-    await restoreSavedSessions(state([kept('ssh-kept-a'), kept('ssh-kept-b')]), ref(), d)
-    await new Promise((r) => setTimeout(r, 0))
-    expect(d.probeGoneSessions).not.toHaveBeenCalled()
+    expect(useSessionStore.getState().getSession('ssh-tmux')?.remoteVia).toBeUndefined()
   })
 
   it('the restored set written at once keeps the mark', async () => {
@@ -486,48 +431,6 @@ describe('restoreSavedSessions -- a tab the session helper keeps (2.1.3-beta.19 
       { id: 'ssh-noconfig' },
       { id: 'local-a', cwd: 'C:/work' },
     ])
-  })
-
-  // The same tab is never asked the tmux question either: a host that says
-  // no such tmux session is there would flag it "remote session ended", with
-  // Start new, for a session that never ran on tmux.
-  it('a restored SSH Persistent Codex tab with no mark is left out of the tmux probe, and never flagged sshRemoteReattachGone', async () => {
-    const d = deps()
-    d.probeGoneSessions.mockImplementation(async (asked) => asked.map((x) => x.id))
-    await restoreSavedSessions(state([
-      { ...ssh('ssh-codex', {}, 'cfg0codex'), provider: 'codex', codexOptions: { permissionsPreset: 'standard' } },
-      ssh('ssh-claude', {}, 'cfg0claude'),
-    ]), ref(), d)
-    await vi.waitFor(() => expect(d.probeGoneSessions).toHaveBeenCalledTimes(1))
-    expect(d.probeGoneSessions).toHaveBeenCalledWith([{ id: 'ssh-claude', configId: 'cfg0claude' }])
-    await vi.waitFor(() => expect(useSessionStore.getState().getSession('ssh-claude')?.sshRemoteReattachGone).toBe(true))
-    expect(useSessionStore.getState().getSession('ssh-codex')?.sshRemoteReattachGone).toBeUndefined()
-  })
-
-  it('with only such Codex tabs restored, the tmux probe does not run at all', async () => {
-    const d = deps()
-    await restoreSavedSessions(state([{ ...ssh('ssh-codex-2', {}, 'cfg0codex'), provider: 'codex', codexOptions: { permissionsPreset: 'standard' } }]), ref(), d)
-    await new Promise((r) => setTimeout(r, 0))
-    expect(d.probeGoneSessions).not.toHaveBeenCalled()
-  })
-
-  // Which tab that is, is the provider registry's answer (the descriptor's
-  // remoteHelperOnly), not a provider name written in the rule: with a Codex
-  // descriptor that does not say so, the same tab is asked as any other.
-  it("which tab runs through the session helper only is the provider registry's answer", async () => {
-    try {
-      _resetRendererProviderRegistryForTest()
-      registerRendererProvider(claudeDescriptor)
-      registerRendererProvider({ ...codexDescriptor, remoteHelperOnly: undefined })
-      tabsToldRestored.length = 0
-      const d = deps()
-      await restoreSavedSessions(state([{ ...ssh('ssh-codex-3', {}, 'cfg0codex'), provider: 'codex', codexOptions: { permissionsPreset: 'standard' } }]), ref(), d)
-      expect(tabsToldRestored[0].tabs).toEqual([{ id: 'ssh-codex-3' }])
-      await vi.waitFor(() => expect(d.probeGoneSessions).toHaveBeenCalledWith([{ id: 'ssh-codex-3', configId: 'cfg0codex' }]))
-    } finally {
-      _resetRendererProviderRegistryForTest()
-      composeRendererProviders()
-    }
   })
 
   it('a left-running helper entry survives the boot path that restores no tabs (hydrateDetachedFromSavedState)', () => {

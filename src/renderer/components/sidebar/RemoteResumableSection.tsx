@@ -1,19 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DetachedRemote } from '../../../shared/types'
 import { useDetachedRemotesStore } from '../../stores/detachedRemotesStore'
-import { useDetachedLivenessStore, verifyOnCardClick, verifyOnResumeSectionOpen, verifyOnWindowFocus } from '../../stores/livenessStore'
-import { useHostReachabilityStore, armHostPings, disarmHostPings } from '../../stores/hostReachability'
+import { listenForReach, useReachStore } from '../../stores/reachStore'
 import { useConfigStore, type TerminalConfig } from '../../stores/configStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useResolvedTheme } from '../../hooks/useThemeController'
-import { useLaunchConfig, useLaunchSessionAction } from '../../hooks/useLaunchConfig'
+import { useLaunchSessionAction } from '../../hooks/useLaunchConfig'
 import { persistSessionState } from '../../session-persistence'
 import { endRemoteAndReport } from '../../stores/sshEndNoticeStore'
 import { describeDetachedAge, filterLiveEntries, pairDetachedEntry } from '../../utils/detachedRemotes'
 import { describeDestination, effectiveRuntimeOf } from '../../../shared/detached-destination'
 import { tmuxExactTarget } from '../../../shared/ssh-tmux-persistence'
-import { displayLiveness, type EntryDisplayLiveness } from '../../utils/detachedRemotesLiveness'
+import { RESUMABLE_WORD, cardStateOf, type CardState } from '../../utils/cardState'
+import { MACHINE_STATE_WORDS } from '../../lib/linkRetry'
+import { TOAST_WORDS } from '../../lib/tab-toast-words'
+import { REACH_WORDS } from '../../../shared/machine-reach'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../../shared/identity-colors'
 import { resolveAccountNameByEmail } from '../../../shared/account-chip-color'
 import { chipColourKeyForEmail } from '../../utils/accountChip'
@@ -31,52 +33,58 @@ import { MENU_WORDS } from '../ui/menuWords'
  * the user LEFT RUNNING, as a list of dim cards that survive an app restart.
  * One click reattaches; right-click removes.
  *
- * THE TWO-PILL MODEL (owner call on the sidebar-replica canvas). A card carries
- * exactly one state pill and there are only two of them:
+ * 2.1.3-beta.42 (lane REACH41, PR 5): THE CARD READS ONE THING, what main says
+ * (stores/reachStore.ts, utils/cardState.ts). The window pings no host, probes
+ * no session and keeps no timer of its own; a click verifies nothing first. A
+ * card of a session its machine's helper keeps stands in one of five states
+ * (one pill each): Resumable (the session was there at the last look, or no
+ * look has answered yet), Checking (a try is open, or the quick tries run),
+ * Unreachable, Needs Check (the app has stopped trying) and Ended (the machine
+ * answered and does not hold the session). Ended STAYS until Remove: the card
+ * is not pruned, and no later look brings it back. A card of a session kept
+ * under tmux (an older file) has no state word and opens as it always did.
  *
- *   - Resumable (success)   — anything we have not CONFIRMED gone.
- *   - Unreachable (danger)  — tier 2 says the left-running session is gone, or tier 1
- *                             says the host stopped answering.
- *
- * There is deliberately NO "Checking" pill. A check is an event, not a state,
- * and a third pill that appeared on every window focus made a stable list look
- * like it was thrashing. While a verify is in flight the card KEEPS its
- * last-known pill and the only hint is a small pulsing dot appended to the host
- * line (`.rr-host-check`, styles.css).
- *
- * FAIL-OPEN, exactly as `offerableEntries` defines it: only a CONFIRMED-dead
- * remote is withheld from resume. 'unverified' (host asleep, auth failed) and
- * 'unreachable' still resume, because a reattach self-heals — a `has-session`
- * miss on the remote turns into a fresh create + `--continue`. Withholding on a
- * merely-unverified probe would strand a live session behind a sleeping laptop.
- *
- * WIRING (the seams Phase 2 built; the policy of "when may we ssh?" lives in
- * livenessStore.ts, not here):
- *   - section mounts / expands  -> verifyOnResumeSectionOpen()
- *   - window regains focus      -> verifyOnWindowFocus()
- *   - a card is clicked         -> verifyOnCardClick(config), before acting
- *   - Running tab visible       -> armHostPings() / disarmHostPings() on hide
- * The tier-2 probe's own in-flight guard collapses a burst, so none of these
- * needs debouncing here.
+ * THE PRESS, by state: Resumable opens the attach-only start (a tab that can
+ * only attach, never launch); Checking, Unreachable and Needs Check ask main
+ * to try the machine now (the press door, by the card's id) and open no tab;
+ * Ended is the user's own start on the card's conversation (reconnect, the kept
+ * mark, no attach-only), which says Conversation resumed as the same press on a
+ * tab does. There is no dead-session dialog and no Start new: the card says it.
  */
 
-/** Which pill a folded liveness state shows. Only a CONFIRMED-gone remote goes
- *  red; everything else — including a probe in flight and a never-checked entry
- *  — reads Resumable, matching the fail-open offer rule. */
-export function pillForLiveness(state: EntryDisplayLiveness): 'resumable' | 'unreachable' {
-  return state === 'dead' || state === 'unreachable' ? 'unreachable' : 'resumable'
+/** The pill each state wears: its word (the card's own Resumable, else the word the app already says it in), its test id and its colour. */
+const PILLS: Record<CardState, { word: string; testId: string; tone: 'success' | 'muted' | 'danger' | 'warning' }> = {
+  resumable: { word: RESUMABLE_WORD, testId: 'rr-pill-resumable', tone: 'success' },
+  checking: { word: MACHINE_STATE_WORDS.checking, testId: 'rr-pill-checking', tone: 'muted' },
+  unreachable: { word: MACHINE_STATE_WORDS.unreachable, testId: 'rr-pill-unreachable', tone: 'danger' },
+  'needs-check': { word: MACHINE_STATE_WORDS['needs-check'], testId: 'rr-pill-needs-check', tone: 'warning' },
+  ended: { word: TOAST_WORDS.ended, testId: 'rr-pill-ended', tone: 'muted' },
 }
 
-/** The one liveness verdict that BLOCKS a resume: an authenticated answer that
- *  the left-running session is gone. Tier 1's 'unreachable' is an inference about the
- *  host, not about the session, so it never blocks (see the fail-open note). */
-function isConfirmedDead(state: EntryDisplayLiveness): boolean {
-  return state === 'dead'
+const PILL_STYLE: Record<'success' | 'muted' | 'danger' | 'warning', React.CSSProperties> = {
+  success: { background: 'color-mix(in srgb, var(--status-success) 16%, transparent)', color: 'var(--status-success)' },
+  muted: { background: 'color-mix(in srgb, var(--text-muted) 16%, transparent)', color: 'var(--text-muted)' },
+  danger: { background: 'color-mix(in srgb, var(--status-danger) 15%, transparent)', color: 'var(--status-danger)' },
+  warning: { background: 'color-mix(in srgb, var(--status-warning) 16%, transparent)', color: 'var(--status-warning)' },
+}
+
+/**
+ * What a press on a card with this state says to anyone who points at it (its hover and its aria-label). `how` is how far the last
+ * try got, in the word the tab and the Machines page use (shared/machine-reach.ts REACH_WORDS), where the machine is in trouble and
+ * a word is said; it is on the hover and in the accessible name, never on the pill.
+ */
+function pressWords(state: CardState | null, label: string, who: string, how?: string): { aria: string; title: string } {
+  const said = how ? ` (${how})` : ''
+  switch (state) {
+    case 'checking': return { aria: `${label} — checking with the host${said}; press to check again`, title: `${label} — checking with ${who}${said}. Click to check again · right-click: Resume / Remove` }
+    case 'unreachable': return { aria: `${label} — unreachable${said}; press to check again`, title: `${label} — ${who} did not answer${said}. Click to check again · right-click: Resume / Remove` }
+    case 'needs-check': return { aria: `${label} — needs a check${said}; press to check again`, title: `${label} — the app has stopped trying ${who}${said}. Click to check again · right-click: Resume / Remove` }
+    case 'ended': return { aria: `${label} — its session ended; carry on its conversation`, title: `${label} — its session ended on ${who}. Click to carry on its conversation in a new session · right-click: Resume / Remove` }
+    default: return { aria: `Resume ${label} on ${who}`, title: `Click to resume on ${who} · right-click: Resume / Remove` }
+  }
 }
 
 type CardModal =
-  /** Verified dead: offer Remove / Start new. */
-  | { kind: 'dead'; entry: DetachedRemote; config: TerminalConfig | undefined }
   /** The saved config was deleted: nothing to launch, so Remove only. */
   | { kind: 'no-config'; entry: DetachedRemote }
   /** The saved config still exists but was EDITED to point elsewhere after the
@@ -103,8 +111,8 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
   const theme = useResolvedTheme()
   const entries = useDetachedRemotesStore((s) => s.entries)
   const removeEntry = useDetachedRemotesStore((s) => s.remove)
-  const livenessMap = useDetachedLivenessStore((s) => s.bySession)
-  const hostReach = useHostReachabilityStore((s) => s.byHost)
+  // What main says of the machines and of the cards (the one view); the window asks main nothing but that one read.
+  const view = useReachStore((s) => s.view)
   const configs = useConfigStore((s) => s.configs)
   const collapsed = resolveRemoteResumableCollapsed(useSettingsStore((s) => s.settings.remoteResumableCollapsed))
   const updateSettings = useSettingsStore((s) => s.updateSettings)
@@ -114,18 +122,11 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
   // P3.6 (row 7): an entry's dot is its account's identity colour when the
   // account list names it (utils/accountChip), else the override as before.
   const accountsSnapshot = useProviderAccountsStore((s) => s.snapshot)
-  // Two launch paths on purpose. `reattach` reuses the detached remote's id and
-  // asks for reconnect (the resume). `launchFresh` is the ORDINARY launch every
-  // other surface uses — gated (Codex off) and always a new id — so "Start new"
-  // means exactly what pressing Start on the config would.
+  // `reattach` reuses the detached remote's id and asks for reconnect (the resume).
   const reattach = useLaunchSessionAction()
-  const launchFresh = useLaunchConfig()
 
   const [modal, setModal] = useState<CardModal | null>(null)
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
-  /** Session ids whose CLICK-verify is in flight — drives the host-line dot.
-   *  A Set, not a single id: a fast user can click two cards. */
-  const [clickChecking, setClickChecking] = useState<ReadonlySet<string>>(() => new Set())
 
   // Newest first: "left running 12m ago" reads better descending, and the
   // registry's own array order is append-on-detach (oldest first).
@@ -135,34 +136,9 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
   )
   const hasEntries = visible.length > 0
 
-  // ── The verify seams ──────────────────────────────────────────────────────
-
-  // Section became visible (mount, or expanded after being collapsed): verify
-  // everything it is about to show. Keyed on `collapsed` so it fires once per
-  // OPEN, not on every render or every registry change.
-  useEffect(() => {
-    if (collapsed) return
-    void verifyOnResumeSectionOpen()
-  }, [collapsed])
-
-  // Window regained focus — the user was away, so re-verify. Section-level (not
-  // app-level) on purpose: the listener exists exactly while the surface that
-  // consumes the answer is on screen, following the same
-  // add-on-mount/remove-on-unmount shape as BottomBar's and TerminalView's.
-  useEffect(() => {
-    const onFocus = () => { void verifyOnWindowFocus() }
-    window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
-  }, [])
-
-  // Tier-1 pings run only while this surface is mounted (the Running tab is
-  // rendered) AND there is something to ping. The Sidebar unmounts the whole
-  // Running tabpanel on a tab switch, so the cleanup IS the "tab hidden" case.
-  useEffect(() => {
-    if (!hasEntries) return
-    armHostPings()
-    return () => disarmHostPings()
-  }, [hasEntries])
+  // Main's view is heard once for the app (the first terminal view sets it up too), and read once; the section may be on screen
+  // before any terminal is. Nothing else is listened for: no focus handler, no ping, no timer (main looks at the machines).
+  useEffect(() => { listenForReach() }, [])
 
   // ── Actions ───────────────────────────────────────────────────────────────
 
@@ -179,20 +155,30 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
   const resume = useCallback((entry: DetachedRemote, config: TerminalConfig) => {
     // 2.1.3-beta.19: a session the session helper keeps: the tab is marked, so
     // it attaches to it (or, with the switch off, says so and starts nothing).
+    // 2.1.3-beta.42 (REACH41 PR 4): and the start can only attach.
     const id = reattach(config, { sessionId: entry.sessionId, reconnect: true, ...(entry.mux === 'helper' && entry.did ? { keptOn: entry.did } : {}) })
     if (!id) return
     dropEntry(entry.sessionId)
     onRevealSession(id)
   }, [reattach, dropEntry, onRevealSession])
 
-  /** "Start new": a PLAIN launch of the same config — fresh id, no reconnect.
-   *  The entry is dropped EITHER WAY (the remote it named is confirmed gone, so
-   *  the card must not survive even a launch the Codex gate blocks). */
-  const startNew = useCallback((entry: DetachedRemote, config: TerminalConfig) => {
+  /**
+   * Continue an Ended card: the user's own start. Its session is over on the machine, so the start may launch the program again, on the
+   * conversation the card carries (main stamps it at the save; none recorded, none to carry on). Reconnect and the kept mark, as the
+   * same press on a tab has them, so it says Conversation resumed there and nowhere else; NOT attach-only (there is nothing to attach).
+   */
+  const continueEnded = useCallback((entry: DetachedRemote, config: TerminalConfig) => {
+    const carries = typeof entry.resumeUuid === 'string' && entry.resumeUuid !== '' && typeof entry.resumeCwd === 'string' && entry.resumeCwd !== ''
+    const id = reattach(config, {
+      sessionId: entry.sessionId,
+      reconnect: true,
+      ...(entry.did ? { keptOn: entry.did, mayLaunch: true as const } : {}),
+      ...(carries ? { resume: { uuid: entry.resumeUuid as string, cwd: entry.resumeCwd as string } } : {}),
+    })
+    if (!id) return
     dropEntry(entry.sessionId)
-    const id = launchFresh(config)
-    if (id) onRevealSession(id)
-  }, [launchFresh, dropEntry, onRevealSession])
+    onRevealSession(id)
+  }, [reattach, dropEntry, onRevealSession])
 
   /**
    * Remove: kill the remote first when it MIGHT still be live, then drop the
@@ -234,8 +220,8 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
     dropEntry(entry.sessionId)
   }, [dropEntry, configs])
 
-  /** The whole-card action: verify THIS config, then resume or explain. */
-  const activateCard = useCallback(async (entry: DetachedRemote) => {
+  /** The whole-card action, by what main says of the card (nothing is verified first). */
+  const activateCard = useCallback((entry: DetachedRemote) => {
     const pairing = pairDetachedEntry(entry, configs)
     if (pairing.kind === 'deleted') {
       // The saved config was deleted. Nothing to launch and nothing to reattach
@@ -250,37 +236,26 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
       return
     }
     const config = pairing.config
-    setClickChecking((prev) => new Set(prev).add(entry.sessionId))
-    try {
-      await verifyOnCardClick(config)
-    } finally {
-      setClickChecking((prev) => {
-        const next = new Set(prev)
-        next.delete(entry.sessionId)
-        return next
-      })
-    }
-    // Read the FRESH map: the state captured at render is pre-verify.
-    const state = displayLiveness(
-      entry,
-      useDetachedLivenessStore.getState().bySession,
-      useHostReachabilityStore.getState().byHost,
-    )
-    if (isConfirmedDead(state)) {
-      setModal({ kind: 'dead', entry, config })
+    const state = cardStateOf(entry, useReachStore.getState().view)
+    if (state === 'ended') { continueEnded(entry, config); return }
+    if (state === 'checking' || state === 'unreachable' || state === 'needs-check') {
+      // Main tries the machine now (the press door takes the card's id; it only looks and attaches). No tab opens: the card says what
+      // comes of it. A card main did not read (gone) opens the way a Resumable one does; one it finds ended is continued.
+      void Promise.resolve(window.electronAPI?.pty?.reconnectHeld?.(entry.sessionId)).then((answer) => {
+        if (answer === 'gone') resume(entry, config)
+        else if (answer === 'ended') continueEnded(entry, config)
+      }, () => { /* main did not answer: the card stays, and a press tries again */ })
       return
     }
     resume(entry, config)
-  }, [configs, resume])
+  }, [configs, resume, continueEnded])
 
   // Nothing left running: no header, no empty state. The section is evidence of
   // a thing that happened, and an empty one is noise on every other launch.
   //
-  // The DIALOGS are rendered outside this (below), and that is load-bearing:
-  // confirming a remote dead PRUNES its entry from the registry, so the very
-  // click that opens the dead-remote dialog can empty the section. Nesting the
-  // dialog inside would unmount the explanation at the instant the card
-  // vanished, leaving the user with a list that changed and no reason why.
+  // The DIALOGS are rendered outside this (below): a Remove from a dialog drops
+  // the entry, which can empty the section, and nesting the dialog inside would
+  // unmount it at the instant the card vanished.
   const section = !hasEntries ? null : (
     <div
       className="shrink-0 mt-auto px-2 pb-2"
@@ -314,15 +289,11 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
         const pairing = pairDetachedEntry(entry, configs)
         const config = pairing.kind === 'paired' ? pairing.config : undefined
         const retargeted = pairing.kind === 'retargeted'
-        const state = displayLiveness(entry, livenessMap, hostReach)
-        const pill = pillForLiveness(state)
-        const gone = pill === 'unreachable'
-        // A check is "in flight" either because this card was clicked or because
-        // a section-open/focus/recovery probe put it in 'checking'. Read off the
-        // RAW tier-2 map, not the folded state: a demoted host resolves to
-        // 'unreachable' and would hide the dot on exactly the card whose
-        // in-flight check the user most wants to see.
-        const checking = clickChecking.has(entry.sessionId) || livenessMap[entry.sessionId] === 'checking'
+        // Null for a card of a session kept under tmux: no state word, and it opens as it always did.
+        const state = cardStateOf(entry, view)
+        const pill = state ? PILLS[state] : null
+        const gone = state === 'unreachable'
+        const checking = state === 'checking'
         const identity = config
           ? resolveIdentityColor(config.identityColorKey ?? bucketLegacyColorToKey(config.color), theme)
           : 'var(--text-muted)'
@@ -334,23 +305,26 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
           : null
         const hostLine = `${entry.username}@${entry.host} · left ${describeDetachedAge(entry.detachedAt, Date.now())}`
         const label = entry.label || entry.sessionId
+        // How far the machine's last try got, where the card's state is the machine's (not Resumable, not Ended): REACH_WORDS says it, or nothing.
+        const howKey = state && state !== 'resumable' && state !== 'ended' ? view.machines.find((m) => m.did === entry.did)?.how : undefined
+        const words = pressWords(state, label, `${entry.username}@${entry.host}`, howKey !== undefined ? REACH_WORDS[howKey] ?? undefined : undefined)
 
         return (
           <button
             key={entry.sessionId}
             type="button"
-            onClick={() => void activateCard(entry)}
+            onClick={() => activateCard(entry)}
             onContextMenu={(e) => { e.preventDefault(); setContextMenu({ entry, at: { x: e.clientX, y: e.clientY, from: e.currentTarget } }) }}
             aria-label={
               config
-                ? `Resume ${label} on ${entry.username}@${entry.host}`
+                ? words.aria
                 : retargeted
                   ? `${label} — saved config now points elsewhere; open options`
                   : `${label} — saved config deleted; open options`
             }
             title={
               config
-                ? `Click to resume on ${entry.username}@${entry.host} · right-click: Resume / Remove`
+                ? words.title
                 : retargeted
                   ? `${label} — its saved config was edited to point at a different destination. Click for details; right-click to remove.`
                   : `${label} — its saved config was deleted. Right-click to remove.`
@@ -370,7 +344,7 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
             } as React.CSSProperties}
             data-testid="remote-resumable-card"
             data-session-id={entry.sessionId}
-            data-liveness={state}
+            {...(state ? { 'data-state': state } : {})}
             data-pairing={pairing.kind}
           >
             <span className="flex items-center gap-2">
@@ -380,18 +354,16 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
               >
                 {label}
               </span>
-              <span
-                className="inline-flex items-center gap-[5px] text-[8.5px] font-bold leading-none px-[7px] py-[3px] rounded-full shrink-0"
-                style={
-                  gone
-                    ? { background: 'color-mix(in srgb, var(--status-danger) 15%, transparent)', color: 'var(--status-danger)' }
-                    : { background: 'color-mix(in srgb, var(--status-success) 16%, transparent)', color: 'var(--status-success)' }
-                }
-                data-testid={gone ? 'rr-pill-unreachable' : 'rr-pill-resumable'}
-              >
-                <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: 'currentColor' }} aria-hidden />
-                {gone ? 'Unreachable' : 'Resumable'}
-              </span>
+              {pill && (
+                <span
+                  className="inline-flex items-center gap-[5px] text-[8.5px] font-bold leading-none px-[7px] py-[3px] rounded-full shrink-0"
+                  style={PILL_STYLE[pill.tone]}
+                  data-testid={pill.testId}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: 'currentColor' }} aria-hidden />
+                  {pill.word}
+                </span>
+              )}
             </span>
             <span className="mt-1 flex items-center gap-1.5 min-w-0">
               {accountDot && (
@@ -433,13 +405,12 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
           label="Remote session"
           items={remoteResumableMenu({
             config: pairDetachedEntry(contextMenu.entry, configs).kind,
-            onResume: () => { void activateCard(contextMenu.entry) },
+            ended: cardStateOf(contextMenu.entry, view) === 'ended',
+            onResume: () => { activateCard(contextMenu.entry) },
             onRemove: () => {
-              const e = contextMenu.entry
-              const state = displayLiveness(e, livenessMap, hostReach)
-              // "Might be live" is everything except a CONFIRMED-dead target —
-              // there is nothing to kill on one we know is gone.
-              void removeRemote(e, !isConfirmedDead(state))
+              // Every card may still have a holder there, an Ended one too (a holder with nothing launched in it, or with an away clock,
+              // is listed and cannot be attached to): Remove ends it through its machine, and an End of a session that is gone ends nothing.
+              void removeRemote(contextMenu.entry, true)
             },
           })}
           at={contextMenu.at}
@@ -457,16 +428,6 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
       {/* The dialogs are `fixed` and this list is inside a size container
           (styles.css .views): drawn on the page itself. */}
       <PagePortal>
-      {modal?.kind === 'dead' && (
-        <DeadRemoteDialog
-          label={modal.entry.label || modal.entry.sessionId}
-          canStartNew={!!modal.config}
-          onRemove={() => { dropEntry(modal.entry.sessionId); setModal(null) }}
-          onStartNew={() => { if (modal.config) startNew(modal.entry, modal.config); setModal(null) }}
-          onCancel={() => setModal(null)}
-        />
-      )}
-
       {modal?.kind === 'no-config' && (
         <MissingConfigDialog
           label={modal.entry.label || modal.entry.sessionId}
@@ -474,7 +435,7 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
           onRemove={() => {
             const e = modal.entry
             setModal(null)
-            void removeRemote(e, !isConfirmedDead(displayLiveness(e, livenessMap, hostReach)))
+            void removeRemote(e, true)
           }}
           onCancel={() => setModal(null)}
         />
@@ -512,13 +473,14 @@ function describeConfigDestination(config: TerminalConfig): string {
 /* ── context menu ─────────────────────────────────────────────────────────── */
 
 /** 8 A resumable remote's (2.1.3-beta.38 lane MENU38: the one menu part):
- *  Resume, refused while its saved config is gone or now points elsewhere;
+ *  Resume, refused while its saved config is gone or now points elsewhere
+ *  (2.1.3-beta.42: on a card that reads Ended it carries on its conversation in a new session);
  *  Remove, which ends the remote session and forgets it. */
-export const remoteResumableMenu = (v: { config: 'paired' | 'deleted' | 'retargeted'; onResume: () => void; onRemove: () => void }): MenuEntry[] => [
+export const remoteResumableMenu = (v: { config: 'paired' | 'deleted' | 'retargeted'; ended?: boolean; onResume: () => void; onRemove: () => void }): MenuEntry[] => [
   {
     id: 'resume', label: 'Resume', run: v.onResume, testId: 'rr-ctx-resume',
     why: v.config === 'paired' ? null : v.config === 'retargeted' ? 'Config changed' : 'Config deleted',
-    hover: v.config === 'paired' ? 'Reattach to the remote session'
+    hover: v.config === 'paired' ? (v.ended === true ? 'Carry on its conversation in a new session' : 'Reattach to the remote session')
       : v.config === 'retargeted' ? 'The saved config for this remote now points at a different destination' : 'The saved config for this remote was deleted',
   },
   { id: 'remove', label: MENU_WORDS.remove, red: true, hover: 'Ends the remote session and forgets it', run: v.onRemove, testId: 'rr-ctx-remove' },
@@ -531,40 +493,6 @@ const DEAD_GLYPH = (
     <circle cx="12" cy="12" r="9" /><path d="M12 7v6" /><path d="M12 16.5v.01" />
   </svg>
 )
-
-/** The remote is CONFIRMED gone. Both exits drop the registry entry — the whole
- *  point is that the card must not come back — and Start new additionally
- *  launches the same config fresh. */
-function DeadRemoteDialog({ label, canStartNew, onRemove, onStartNew, onCancel }: {
-  label: string
-  canStartNew: boolean
-  onRemove: () => void
-  onStartNew: () => void
-  onCancel: () => void
-}) {
-  useDialogEscape(onCancel)
-  return (
-    <DialogOverlay testId="rr-dead-dialog">
-      <DialogPanel labelledBy="rr-dead-title" testId="rr-dead-panel" role="alertdialog">
-        <DialogHeader
-          title={`${label} — the remote session has ended.`}
-          titleId="rr-dead-title"
-          subtitle="Nothing is left to reattach to on the host."
-          glyph={DEAD_GLYPH}
-          glyphAccent="var(--status-danger)"
-          onClose={onCancel}
-          closeTestId="rr-dead-close"
-        />
-        <DialogFooter>
-          <DialogButton onClick={onRemove} testId="rr-dead-remove">Remove</DialogButton>
-          {canStartNew && (
-            <DialogButton variant="primary" onClick={onStartNew} testId="rr-dead-start-new">Start new</DialogButton>
-          )}
-        </DialogFooter>
-      </DialogPanel>
-    </DialogOverlay>
-  )
-}
 
 /** The saved config was deleted while the remote was left running. There is no
  *  template to relaunch, so the only offer is to forget it (killing the remote

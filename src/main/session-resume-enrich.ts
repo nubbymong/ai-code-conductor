@@ -174,6 +174,56 @@ function keepOneTabPerConversation(held: Map<SavedSession, number>, log: (msg: s
   }
 }
 
+/**
+ * Each saved tab's target in the state saved before this one, by id, whatever its provider (a Terminal only tab has none): the
+ * conversation a tab was stamped with by an earlier save. A tab left running is gone from the next save, and this is where its
+ * card finds the conversation it was on.
+ */
+function previousTabTargets(previous: SessionState | null | undefined): Map<string, ResumeTarget> {
+  const out = new Map<string, ResumeTarget>()
+  try {
+    if (!previous || !Array.isArray(previous.sessions)) return out
+    for (const p of previous.sessions) {
+      if (!p || p.shellOnly || typeof p.id !== 'string') continue
+      const t = carriableTarget(p.resumeUuid, p.resumeCwd)
+      if (t) out.set(p.id, t)
+    }
+  } catch {
+    out.clear()
+  }
+  return out
+}
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 5): each left-running card of a session the machine's helper keeps (mux 'helper') is stamped with
+ * the conversation its session was on, as a tab is, by the same checks (a conversation id and a folder). From the tab of its id open in
+ * this save (the target it was just stamped with), else the tab of that id in the state saved before (the tab was closed to leave it
+ * running), else the card's own. None found: the card is saved without the two fields. A card of any other kind is left as it is.
+ * Never throws.
+ */
+function carryTargetsToCards(state: SessionState, earlier: Map<string, ResumeTarget>): void {
+  try {
+    const list = state.detachedRemotes
+    if (!Array.isArray(list)) return
+    const open = new Map<string, SavedSession>()
+    for (const s of state.sessions) if (s && !s.shellOnly && typeof s.id === 'string') open.set(s.id, s)
+    for (const c of list) {
+      if (!c || typeof c !== 'object' || c.mux !== 'helper' || typeof c.sessionId !== 'string') continue
+      const live = open.get(c.sessionId)
+      const t = (live ? carriableTarget(live.resumeUuid, live.resumeCwd) : null) ?? earlier.get(c.sessionId) ?? carriableTarget(c.resumeUuid, c.resumeCwd)
+      if (t) {
+        c.resumeUuid = t.uuid
+        c.resumeCwd = t.cwd
+      } else {
+        delete c.resumeUuid
+        delete c.resumeCwd
+      }
+    }
+  } catch {
+    // best-effort: the cards as they were
+  }
+}
+
 /** Each Claude session's target in the state saved before this one, by id. */
 function previousClaudeTargets(previous: SessionState | null | undefined): Map<string, ResumeTarget> {
   const out = new Map<string, ResumeTarget>()
@@ -271,6 +321,7 @@ export function enrichSessionStateWithResumeTargets(
   if (!state || !Array.isArray(state.sessions)) return state
   // Read before the loop: on an exit flush `previous` is this same state.
   const previousTargets = previousClaudeTargets(previous)
+  const earlierTabs = previousTabTargets(previous)
   /** Each Claude tab stamped, in list order, with how its conversation was decided. */
   const held = new Map<SavedSession, number>()
   for (const s of state.sessions) {
@@ -361,6 +412,7 @@ export function enrichSessionStateWithResumeTargets(
     }
   }
   keepOneTabPerConversation(held, deps.log ?? (() => {}))
+  carryTargetsToCards(state, earlierTabs)
   if (deps.getUncertainProviderConversations) {
     let all: string[] | null = null
     try {

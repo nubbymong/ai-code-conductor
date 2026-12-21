@@ -150,14 +150,6 @@
    "how": "full-path",
    "reason": "The program the user's own command names, as resolveExecutable finds it the way the session's PowerShell would: a bare name in PATH's folders only, a path the user wrote against the working folder."
   },
-  "src/main/host-ping.ts :: execFileImpl(pingBinary(platform)": {
-   "count": 1,
-   "how": "by-name",
-   "programs": [
-    "ping"
-   ],
-   "reason": "ping by name (ping.exe on Windows) for an SSH host's reachability check, argv only, no shell. A system program, not one of those the Windows lookup promise names (the Feature Guide's, which the inventory test reads)."
-  },
   "src/main/ipc/cli-handlers.ts :: execFile handed to promisify(": {
    "count": 1,
    "how": "not-a-process",

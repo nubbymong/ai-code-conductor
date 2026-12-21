@@ -43,8 +43,7 @@ const store = (state: any) => {
 vi.mock('../../../src/renderer/stores/configStore', () => ({ useConfigStore: store(CONFIG) }))
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({ useSessionStore: store({ sessions: [] }) }))
 vi.mock('../../../src/renderer/stores/detachedRemotesStore', () => ({ useDetachedRemotesStore: store({ entries: [] }) }))
-vi.mock('../../../src/renderer/stores/livenessStore', () => ({ useDetachedLivenessStore: store({ bySession: {} }) }))
-vi.mock('../../../src/renderer/stores/hostReachability', () => ({ useHostReachabilityStore: store({ byHost: {} }) }))
+vi.mock('../../../src/renderer/stores/reachStore', () => ({ useReachStore: store({ view: { machines: [], waiting: [], taken: [], ended: [], notMade: [] } }) }))
 vi.mock('../../../src/renderer/stores/appMetaStore', () => ({ useAppMetaStore: store(APP_META) }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 

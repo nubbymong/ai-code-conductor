@@ -303,13 +303,6 @@ export interface Session {
    *  main's ssh:sessionInfo push on each spawn. undefined = not yet known;
    *  false = SSH but non-persistent (bare launch). */
   sshTmuxPersistent?: boolean
-  /** SSH Persistent (resume liveness): set true when, after an app-restart
-   *  auto-reattach, a liveness probe CONFIRMED the remote tmux this session was
-   *  reattaching to is gone — so the session came back as a fresh start, not the
-   *  one left running. Drives a small inline notice + "Start new". Ephemeral,
-   *  never persisted (not in session-persistence's allowlist); cleared on dismiss
-   *  / Start new. undefined = not gone (or not yet/ever probed). */
-  sshRemoteReattachGone?: boolean
   /** 2.1.3-beta.19 section 1.2: 'helper' once main says this SSH Persistent
    *  tab's session is kept by the session helper on its machine until it is
    *  ended (its flow state's `kept`), with that machine's device id. Saved

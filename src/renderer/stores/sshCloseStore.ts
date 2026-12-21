@@ -180,7 +180,7 @@ async function endKeptAndClose(sessionId: string): Promise<void> {
  *  plus SSH Persistent (Phase 1): record the detached remote in the persisted
  *  registry BEFORE teardown so the resume surface can later offer to reattach it.
  *  Launching the config again always starts new; main reads this registry's
- *  entries to end (ssh:endRemote) or ask after (ssh:checkDetachedLive) the session left there.
+ *  entries to end (ssh:endRemote) or to read as cards (cards-note.ts) the session left there.
  *  2.1.3-beta.19: a session the session helper keeps is recorded with mux
  *  'helper' and its machine; the close lets go of it (main's kill, no end). */
 export function leaveRunningAndClose(sessionId: string): void {

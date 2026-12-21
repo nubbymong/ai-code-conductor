@@ -23,7 +23,8 @@ import { sessionsOnAccounts, type AccountRunningSession, type AccountSessionSour
 import type { HeldSession } from '../../../shared/machines'
 import type { RemoteKeptSession } from '../../../shared/remote-machines'
 import { useDetachedRemotesStore } from '../../stores/detachedRemotesStore'
-import { useDetachedLivenessStore } from '../../stores/livenessStore'
+import { useReachStore } from '../../stores/reachStore'
+import { cardEnded } from '../../utils/cardState'
 import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import { machineLabel } from '../../utils/hostAccounts'
 import { accountsBridge } from './accountsApi'
@@ -142,10 +143,10 @@ export function useAccountSessions(tabs: readonly AccountTab[]): AccountSessions
   }, [onScreen])
 
   const entries = useDetachedRemotesStore((s) => s.entries)
-  const liveness = useDetachedLivenessStore((s) => s.bySession)
+  const reachView = useReachStore((s) => s.view)
   const leftRunning = useMemo(
-    () => entries.filter((e) => liveness[e.sessionId] !== 'dead').map((e) => ({ sessionId: e.sessionId, label: e.label, did: e.did })),
-    [entries, liveness],
+    () => entries.filter((e) => !cardEnded(reachView, e.sessionId)).map((e) => ({ sessionId: e.sessionId, label: e.label, did: e.did })),
+    [entries, reachView],
   )
 
   const sessions = useMemo(

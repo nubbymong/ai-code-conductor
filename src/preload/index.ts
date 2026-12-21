@@ -452,13 +452,6 @@ export interface ElectronAPI {
      *  host is never named here, and neither is the tmux session. Resolves
      *  with what End did once its exec finishes (SshEndRemoteResult). */
     endRemote: (target: string | { sessionId: string; configId?: string; restart?: true }) => Promise<import('../shared/types').SshEndRemoteResult>
-    /** SSH Persistent (resume liveness): ask main whether a config's
-     *  left-running sessions (the ones the session helper keeps, asked through
-     *  its list mode) are still alive on the host. */
-    checkDetachedLive: (payload: { configId: string; sessionIds: string[] }) => Promise<import('../shared/types').DetachedRemoteLiveness>
-    /** SSH Persistent (resume liveness, tier 1): is a host answering at all?
-     *  ICMP + TCP:22 fallback, no ssh/auth. Demote-only — see host-ping.ts. */
-    pingHost: (payload: { host: string }) => Promise<import('../shared/types').HostPingResult>
   }
   statusline: {
     onUpdate: (callback: (data: StatuslineData) => void) => () => void
@@ -1476,9 +1469,6 @@ const electronAPI: ElectronAPI = {
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) =>
       onChannel(`${IPC.SSH_SESSION_INFO}:${sessionId}`, callback),
     endRemote: (target: string | { sessionId: string; configId?: string; restart?: true }) => ipcRenderer.invoke(IPC.SSH_END_REMOTE, target),
-    checkDetachedLive: (payload: { configId: string; sessionIds: string[] }) =>
-      ipcRenderer.invoke(IPC.SSH_CHECK_DETACHED_LIVE, payload),
-    pingHost: (payload: { host: string }) => ipcRenderer.invoke(IPC.SSH_PING_HOST, payload),
   },
   statusline: {
     onUpdate: (callback) => onChannel(IPC.STATUSLINE_UPDATE, callback),

@@ -192,7 +192,6 @@ type WhyRestarts = (typeof WHY_RESTARTS)[number]
 /** Every file under src that calls a restart of a tab (or mounts it again), and why it may. */
 const RESTARTS: Readonly<Record<string, WhyRestarts>> = {
   'src/renderer/components/HostSignInNotice.tsx': 'press',
-  'src/renderer/components/ReattachGoneToast.tsx': 'press',
   'src/renderer/components/SessionHeader.tsx': 'press',
   'src/renderer/components/SwitchAccountChoice.tsx': 'press',
   'src/renderer/components/TerminalView.tsx': 'press',

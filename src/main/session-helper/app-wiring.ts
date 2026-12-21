@@ -22,6 +22,7 @@ import type { LocalHandover } from '../../shared/update-handover'
 import type { SavedSession, SessionState } from '../../shared/types'
 import { bundledHelperPath, helperRootDir } from './install'
 import { noteSavedSessions } from '../session-accounts'
+import { noteSavedCards } from '../remote-helper/cards-note'
 import { killedEndsWait } from '../sessions/process-gone'
 import { SessionHelperManager, agentRecordsIn, crashMarkIn, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, removeOldCopiesWithHelperOff, setSessionHelper, type HelperHookDeps, type HelperInboxDeps, type HelperRouting, type HelperToolDeps, type SessionHelperServiceState } from './manager'
 
@@ -307,6 +308,8 @@ export function noteSessionHelperWindow(sinceMs: number | null): void {
 export function noteSessionHelperTabs(state: { sessions?: ReadonlyArray<{ id: string; label?: string; customName?: string; profileId?: unknown; providerAccountId?: unknown }> } | null | undefined): void {
   getSessionHelper()?.noteSavedTabs(Array.isArray(state?.sessions) ? state!.sessions : [])
   noteSavedSessions(state)
+  // 2.1.3-beta.42 (REACH41 PR 5): the left-running cards of the same state wait on their machines' owner (remote-helper/cards-note.ts).
+  noteSavedCards(state)
 }
 
 /**

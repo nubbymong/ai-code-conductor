@@ -88,7 +88,7 @@ import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentence
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
-import { createReach, systemAddresses, systemReachClock, type Reach } from './reach'
+import { createReach, systemAddresses, systemReachClock, type Reach, type ReachClock } from './reach'
 import { getActiveSessionId } from '../active-session'
 import { noteLinkGivenUp } from '../helper-health'
 import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate, type UpdateOwner } from './helper-update'
@@ -109,6 +109,8 @@ import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
 import { isCurrent, processEndOf, transportPartOf, dropTransportPart, transportParts, sayLaunch } from '../sessions/session-directory'
 import { noteConfigLaunch } from '../config-accounts'
 import { createReachPush, type ReachPush } from './reach-push'
+import { createReachCards, type ReachCards } from './reach-cards'
+import { bindCards, cardsView, pressCard } from './cards-note'
 import { EMPTY_REACH_VIEW, type ReachView, type TabStanding } from '../../shared/reach-view'
 import type { HeldReconnectAnswer } from '../../shared/held-link'
 
@@ -153,6 +155,8 @@ export interface RemoteHelperDeps {
    *  MINOR-5: as this computer's own sign-in of it uses). Absent, or a field
    *  left out: none is named, and the method is the CLI's default. */
   profileSignIn?: (profileId: string) => { email?: string; method?: string }
+  /** The clock of the owner of the tries (reach.ts) and of the view it tells the window (reach-push.ts). Absent: the system's. A seam for tests, which move a fake one by hand. */
+  reachClock?: ReachClock
 }
 
 /** What a tab through the helper needs of the Session Watchdog
@@ -235,6 +239,8 @@ export function forgetMachineReach(did: string): void {
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   deps = d
   endsAsked.clear()
+  bindCards(null)
+  cards = null
   reachPush?.stop()
   reachPush = null
   reach?.stop()
@@ -242,13 +248,28 @@ export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   if (reach) {
     const owner = reach
     reachPush = createReachPush({
-      clock: systemReachClock(),
+      clock: d?.reachClock ?? systemReachClock(),
       machines: () => owner.machines(),
       tabs: () => tabsStanding(),
+      cards: () => cardsView(),
       send: (view) => { try { reachSink?.(view) } catch { /* the window's own */ } },
     })
+    // 2.1.3-beta.42 (REACH41 PR 5): the left-running cards are waits of the same owner. The list main read of the saved state
+    // before this point (cards-note.ts) is handed over as they bind.
+    cards = createReachCards({
+      reach: owner,
+      machineAdded: (did) => { try { return deps?.machines.get(did) !== undefined } catch { return false } },
+      sidOf: remoteSessionId,
+      pressMachine: retryPressFor,
+      changed: () => { reachPush?.changed() },
+      log: (m) => { try { d?.log(m) } catch { /* the log is not the cards' */ } },
+    })
+    bindCards(cards)
   }
 }
+
+/** The left-running cards (reach-cards.ts): waits of the owner of the tries, read from the saved state (cards-note.ts). */
+let cards: ReachCards | null = null
 
 /**
  * 2.1.3-beta.42 (lane REACH41, PR 3): where the tabs that wait for their machine stand, for the window (shared/reach-view.ts):
@@ -298,9 +319,15 @@ export function remoteReachView(): ReachView {
  * `restart` (a kept tab with no live terminal and no standing, so nothing the app can attach to: its start ended with nothing started,
  * or its machine was removed while it waited; the tab's own Restart, the user's own start, is the way on; a session another connection
  * took never answers it), `gone` (not a tab of another machine, or it is closing).
+ *
+ * 2.1.3-beta.42 (REACH41 PR 5): an id that is no tab may be a left-running card main read from its own saved state (cards-note.ts): it
+ * answers `started` (its machine is tried now, or looked at again), `ended` (its session is over there: the window's own start, on the
+ * card's conversation, is the way on) or `gone` (an id main did not read, or a card of a machine this app has not added). The press
+ * never starts anything for a card either; the machine is named by main's own record of the card, never by the window.
  */
 export function pressRemoteTab(sessionId: string): HeldReconnectAnswer {
   const part = transportOf(sessionId)
+  if (!part) return pressCard(sessionId)
   const stand = part?.standing ?? null
   if (stand === 'ended' || stand === 'exited') return 'ended'
   if (stand === 'notMade') return 'restart'
@@ -340,7 +367,7 @@ let reach: Reach | null = null
 /** The owner of the tries the app's tabs wait on (none before the deps are plugged in: a tab then makes its own). */
 function remoteReach(d: RemoteHelperDeps): Reach {
   return createReach({
-    clock: systemReachClock(),
+    clock: d.reachClock ?? systemReachClock(),
     look: async (did, signal) => {
       const m = d.machines.get(did)
       if (!m) return null
@@ -352,7 +379,12 @@ function remoteReach(d: RemoteHelperDeps): Reach {
     label: (did) => { try { return d.machines.get(did)?.host ?? did } catch { return did } },
     givenUp: (did) => noteLinkGivenUp(did),
     // A look that listed: the machine's record that only did not reach it reads reachable again.
-    reached: (did) => { try { d.machines.noteLookAnswered(did) } catch { /* an older store, or the record's own */ } },
+    reached: (did, seen) => {
+      try { d.machines.noteLookAnswered(did) } catch { /* an older store, or the record's own */ }
+      // The cards of the machine are as new as this answer (the window coming to the front looks again only when it is old), and a Ready
+      // card that the list no longer holds is Ended by it, whoever asked for the list.
+      try { cards?.looked(did, seen) } catch { /* the cards' own */ }
+    },
     // What the window reads of the machines tabs wait for changed (reach-push.ts compares and sends on change only).
     changed: () => { reachPush?.changed() },
     log: d.log,

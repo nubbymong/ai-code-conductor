@@ -1,10 +1,9 @@
 import React, { useMemo, useState } from 'react'
 import { useConfigStore, type ConfigGroup, type TerminalConfig } from '../stores/configStore'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
-import { useDetachedLivenessStore } from '../stores/livenessStore'
-import { useHostReachabilityStore } from '../stores/hostReachability'
+import { useReachStore } from '../stores/reachStore'
 import { matchDetachedRemotes } from '../utils/detachedRemotes'
-import { verifiedLiveCount } from '../utils/detachedRemotesLiveness'
+import { readyCards } from '../utils/cardState'
 import {
   multiSpawnStartupRowState,
   resolveStartupRowSave,
@@ -150,14 +149,13 @@ function StartupConfigRow({ config, state, checked, onToggle }: RowProps) {
   const typeKind = config.shellOnly ? 'shell' : (config.provider ?? 'claude') === 'codex' ? 'codex' : 'claude'
 
   // The amber counter, from exactly the inputs the sidebar row uses: registry
-  // entries matched to this config, filtered to VERIFIED-live and demoted by the
-  // tier-1 host map. No second definition of "re-attachable" on this page.
+  // entries matched to this config, the ones main says are there (utils/cardState.ts).
+  // No second definition of "re-attachable" on this page.
   const detachedEntries = useDetachedRemotesStore((s) => s.entries)
-  const livenessMap = useDetachedLivenessStore((s) => s.bySession)
-  const hostReach = useHostReachabilityStore((s) => s.byHost)
+  const reachView = useReachStore((s) => s.view)
   const reattachCount = useMemo(
-    () => verifiedLiveCount(matchDetachedRemotes(detachedEntries, config), livenessMap, hostReach),
-    [detachedEntries, livenessMap, hostReach, config],
+    () => readyCards(matchDetachedRemotes(detachedEntries, config), reachView).length,
+    [detachedEntries, reachView, config],
   )
 
   // ONE transport chip, from the shared truth table — the same call ConfigRow

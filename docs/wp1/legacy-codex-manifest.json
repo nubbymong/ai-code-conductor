@@ -3440,13 +3440,6 @@
       "lineCount": 2
     },
     {
-      "path": "src/renderer/components/sidebar/RemoteResumableSection.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 2
-    },
-    {
       "path": "src/renderer/components/sidebar/SessionContextMenu.tsx",
       "predicates": [
         "P05",
@@ -3871,7 +3864,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 30
+      "lineCount": 28
     },
     {
       "path": "src/renderer/stores/appMetaStore.ts",
@@ -9412,7 +9405,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 42
+      "lineCount": 28
     },
     {
       "path": "tests/unit/renderer/session-persistence-resume.test.ts",

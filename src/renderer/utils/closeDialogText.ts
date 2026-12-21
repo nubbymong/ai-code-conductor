@@ -56,7 +56,6 @@ export interface CloseDialogTab {
   remoteNotKept?: true
   remoteAnchored?: true
   neverStarted?: boolean
-  sshRemoteReattachGone?: boolean
 }
 
 /**
@@ -70,18 +69,12 @@ export interface CloseDialogTab {
  *   or ending with its connection (remoteNotKept, remoteAnchored), or on the
  *   usual path without tmux (sshTmuxPersistent false);
  * - a tab that started nothing (neverStarted: its provider off, its launch
- *   refused) runs nothing on its host;
- * - a restored tab whose remote session the restore's probe confirmed gone
- *   (sshRemoteReattachGone) runs nothing there until it starts again. Once
- *   it has, inside tmux (sshTmuxPersistent true), it is a new session there
- *   (the old ssh-tmux.ts: the wrapper's fresh branch makes one when the old one is
- *   gone), which a quit or an update leaves running as any other.
+ *   refused) runs nothing on its host.
  */
 export function sshKeepsRunning(t: CloseDialogTab): boolean {
   if (t.sessionType !== 'ssh' || !t.sshConfig || t.transient || t.neverStarted) return false
   if (t.remoteNotKept || t.remoteAnchored) return false
   if (t.remoteVia === 'helper') return !t.shellOnly
-  if (t.sshRemoteReattachGone && t.sshTmuxPersistent !== true) return false
   return persistentTab(t.sshConfig, t.shellOnly === true) && t.sshTmuxPersistent !== false
 }
 

@@ -19,6 +19,8 @@ export interface ReachPushDeps {
   machines(): ReachMachineView[]
   /** Where each tab stands (waiting, taken, ended, launch not made, and of those waiting, the ones that need a Check alone): tab ids only. */
   tabs(): Pick<ReachView, 'waiting' | 'taken' | 'ended' | 'notMade' | 'check'>
+  /** The left-running cards the owner's look settled (reach-cards.ts view): ids only. Left out, or empty, the view has no cards part. */
+  cards?(): { ready: string[]; ended: string[] }
   /** Said to the app's window when the view changed. */
   send(view: ReachView): void
 }
@@ -75,7 +77,12 @@ export function createReachPush(deps: ReachPushDeps): ReachPush {
     for (const did of [...stood.keys()]) if (!seen.has(did)) stood.delete(did)
     machines.sort((a, b) => (a.did < b.did ? -1 : a.did > b.did ? 1 : 0))
     const t = deps.tabs()
-    return { machines, waiting: [...t.waiting].sort(), taken: [...t.taken].sort(), ended: [...t.ended].sort(), notMade: [...t.notMade].sort(), ...(t.check && t.check.length > 0 ? { check: [...t.check].sort() } : {}) }
+    let cards: ReachView['cards']
+    try {
+      const c = deps.cards?.()
+      if (c && (c.ready.length > 0 || c.ended.length > 0)) cards = { ready: [...c.ready].sort(), ended: [...c.ended].sort() }
+    } catch { /* a card list that cannot be read costs the view its cards part and nothing else */ }
+    return { machines, waiting: [...t.waiting].sort(), taken: [...t.taken].sort(), ended: [...t.ended].sort(), notMade: [...t.notMade].sort(), ...(t.check && t.check.length > 0 ? { check: [...t.check].sort() } : {}), ...(cards ? { cards } : {}) }
   }
 
   function arm(view: ReachView): void {

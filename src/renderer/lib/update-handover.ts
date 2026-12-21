@@ -39,8 +39,9 @@ export const HANDOVER_WORDS = Object.freeze({
   startRest: 'Start the rest',
 })
 
-/** Why an SSH tab was not kept, as a state; `sessionEnded` is also the
- *  restore's own probe's (its machine no longer has the session it kept).
+/** Why an SSH tab was not kept, as a state; `sessionEnded` is the update
+ *  notice's own question's (main asks the machine's owner of the tries, and
+ *  its machine no longer has the session the tab kept).
  *  2.1.3-beta.38 (the remote cutover, ADR-046): a state a tab's route names
  *  too reads as the route's map words it (REMOTE_ROUTE_STATES): one state,
  *  one wording. */
@@ -62,7 +63,7 @@ export const HANDOVER_REASON_WORDS: Readonly<Record<HandoverReason, string>> = O
 })
 
 /** What the notice reads of a tab (a sessionStore Session is one). */
-export type HandoverSession = Pick<Session, 'id' | 'label' | 'customName' | 'sessionType' | 'shellOnly' | 'configId' | 'provider' | 'remoteVia' | 'neverStarted' | 'transient' | 'kind' | 'sshRemoteReattachGone'>
+export type HandoverSession = Pick<Session, 'id' | 'label' | 'customName' | 'sessionType' | 'shellOnly' | 'configId' | 'provider' | 'remoteVia' | 'neverStarted' | 'transient' | 'kind'>
 
 /** The tabs main is asked about: every restored tab, but one that started
  *  nothing before the update (Not started: nothing ran in it to keep), a
@@ -110,9 +111,7 @@ function nameOf(s: Pick<Session, 'customName' | 'label'>): string {
 
 /**
  * The notice for these outcomes, read against the tabs open now: a tab closed
- * since is left out, and an SSH tab its machine kept whose session the
- * restore's probe found gone (sshRemoteReattachGone) starts on open with
- * Session ended. A tab that has started (`started`: the one on screen, which
+ * since is left out. A tab that has started (`started`: the one on screen, which
  * starts at once, and each one opened since, useHandoverNoticeStore.noteStarted)
  * is back and starts on no open; a session of it that stopped in the update is
  * still said. Null when there is nothing to say: every tab came back running,
@@ -134,9 +133,7 @@ export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, session
     if (!s) continue
     total++
     const now = started.has(s.id)
-    if (o.outcome === 'kept') {
-      kept++
-    } else if (o.outcome === 'reattach' && s.sshRemoteReattachGone !== true) {
+    if (o.outcome === 'kept' || o.outcome === 'reattach') {
       kept++
     } else if (o.outcome === 'stopped') {
       stopped.push({ id: s.id, name: nameOf(s), state: HANDOVER_WORDS.resumes })
@@ -144,8 +141,8 @@ export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, session
       if (!now) rest.push(s.id)
     } else if (now) {
       // Started already: back, and nothing waits for it.
-    } else if (o.outcome === 'reattach' || o.outcome === 'sshWaits') {
-      ssh.push({ id: s.id, name: nameOf(s), state: HANDOVER_REASON_WORDS[o.outcome === 'sshWaits' ? o.reason : 'sessionEnded'] })
+    } else if (o.outcome === 'sshWaits') {
+      ssh.push({ id: s.id, name: nameOf(s), state: HANDOVER_REASON_WORDS[o.reason] })
       rest.push(s.id)
     } else if (o.outcome === 'terminal') {
       terminals++
@@ -181,7 +178,7 @@ export interface HandoverReport {
 
 interface HandoverNoticeState {
   /** Kept until dismissed: the notice is drawn from it against the tabs open
-   *  now, so the restore's own probe, landing later, still moves a tab. */
+   *  now, so a tab whose start lands later still moves in it. */
   report: HandoverReport | null
   show: (report: HandoverReport) => void
   /** A tab the report names has started (a click on its row, the tab bar,
