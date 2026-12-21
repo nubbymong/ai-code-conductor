@@ -1,0 +1,48 @@
+/**
+ * 2.1.3-beta.42 (lane MACP41, stage 7): the main side of what a Check reads of
+ * what a machine needs (src/shared/machine-setup.ts holds the states and the
+ * parsers). The `setup` script is one more exec of a Check whose self-test
+ * passed (machines.ts readSetup); this file turns its answer into the record's
+ * field and says how long the exec may take.
+ *
+ * Why the script is its own exec, not lines of the probe: the Windows probe's
+ * command has 19 characters of room under WINDOWS_SCRIPT_MAX, and a Mac has no
+ * `timeout` to bound a read inside the probe, so a read that hung there would
+ * end the probe, and with it the Check. Here a read that hangs ends this exec
+ * alone, and every reading is not read.
+ */
+import { desktopOf, idleActionOf, macSleepOf, setupReadingsOf, sshStartOf, windowsSleepOf, type MachineSetup } from '../../shared/machine-setup'
+import { hexText } from './os-release'
+
+/**
+ * How long the setup exec may take before it is ended, in ms: the script's own
+ * bound is `timeout 5` on each read where `timeout` is there (a Linux machine),
+ * and three reads at most make a Mac's, with the ssh connection before them.
+ * A Windows PC bounds powercfg at 5 seconds inside the script.
+ */
+export const REMOTE_SETUP_TIMEOUT_MS = 15_000
+
+/** The longest line the script prints of one read, in bytes (it cuts them at these), as hex. */
+const PMSET_MAX = 200
+const IDLE_MAX = 64
+const START_MAX = 16
+
+/**
+ * The readings of `system` from the script's answer: its result lines
+ * (`setup-desktop`, `setup-pmset`, `setup-idle`, `setup-start`, `setup-sleep`),
+ * or none (an exec that failed, was refused or was cut). Every reading the
+ * system has is in the answer, each one not read where its line is missing or
+ * is not the form the script prints.
+ */
+export function setupFromAnswer(system: string | undefined, values: ReadonlyMap<string, string> | undefined): MachineSetup {
+  const out: MachineSetup = {}
+  const hex = (key: string, max: number): string | undefined => hexText(values?.get(key), max) ?? undefined
+  for (const reading of setupReadingsOf(system)) {
+    if (system === 'Darwin' && reading === 'desktop') out.desktop = desktopOf(values?.get('setup-desktop'))
+    else if (system === 'Darwin' && reading === 'sleep') out.sleep = macSleepOf(hex('setup-pmset', PMSET_MAX))
+    else if (system === 'Linux' && reading === 'sleep') out.sleep = idleActionOf(hex('setup-idle', IDLE_MAX))
+    else if (system === 'Windows' && reading === 'sshStart') out.sshStart = sshStartOf(hex('setup-start', START_MAX))
+    else if (system === 'Windows' && reading === 'sleep') out.sleep = windowsSleepOf(values?.get('setup-sleep'))
+  }
+  return out
+}
