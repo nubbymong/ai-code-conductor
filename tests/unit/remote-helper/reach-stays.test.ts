@@ -18,6 +18,7 @@ import { forgetRemoteHelperTab, noteRestoredRemoteTabs, pressRemoteTab, remoteHe
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
+import { partnerPtyIdOf } from '../../../src/shared/multi-spawn-rule'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
@@ -501,6 +502,85 @@ describe('a restored tab whose look listed its session, and whose holder is endi
     // The press answers ended, and no CLI is started.
     expect(pressRemoteTab(id)).toBe('ended')
     expect(holds()).toBe(holdsBefore)
+    expect(launches(holder)).toBe(1)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  }, 30_000)
+})
+
+describe('a partner terminal of a kept config, which its machine does not keep for it (it does not wait on the owner): an ending or gone holder is not said to be over, as PR 2 left it', () => {
+  it('its holder answers its attach again not-found (it is ending): it ends with no words of a session that is over, in no list, and nothing is held or launched', async () => {
+    const id = partnerPtyIdOf('stays-partner-again')
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    let exit: unknown = null
+    let shown = ''
+    pty.onExit((e: unknown) => { exit = e })
+    await shows(pty, holder)
+    pty.onData((d: string) => { shown += d })
+    const holdsBefore = holds()
+    holder.endingNow = true
+    holder.dropAll()
+    await until('it exited', () => exit !== null, 15_000)
+    expect(remoteReachView().ended).not.toContain(id)
+    expect(shown).not.toContain('is over')
+    expect(pressRemoteTab(id)).not.toBe('ended')
+    expect(holds()).toBe(holdsBefore)
+    expect(launches(holder)).toBe(1)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  }, 30_000)
+
+  it('its start finds its session kept and its holder gone by its first attach (the bridge finds none): no words of a session that is over, in no list, and nothing is launched', async () => {
+    const id = partnerPtyIdOf('stays-partner-gone')
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    const first = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    await shows(first, holder)
+    first.kill()
+    forgetRemoteHelperTab(id)
+    await pause(100)
+    // Its hold finds the session kept (the machine lists it); by the attach no holder runs for it (the bridge exits 3).
+    ssh.host!.bridge = () => null
+    delete ssh.host!.bridgeExit
+    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    let exit: unknown = null
+    let shown = ''
+    pty.onData((d: string) => { shown += d })
+    pty.onExit((e: unknown) => { exit = e })
+    await until('it exited', () => exit !== null, 10_000)
+    expect(remoteReachView().ended).not.toContain(id)
+    expect(shown).not.toContain('is over')
+    expect(pressRemoteTab(id)).not.toBe('ended')
+    expect(launches(holder)).toBe(1)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  }, 30_000)
+
+  it('its start finds its session kept and its holder ending at its first attach (not-found): no words of a session that is over, in no list, and nothing is launched', async () => {
+    const id = partnerPtyIdOf('stays-partner-adopt-ending')
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    const first = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    await shows(first, holder)
+    first.kill()
+    forgetRemoteHelperTab(id)
+    await pause(100)
+    // Its hold finds the session kept (the machine lists it); by the attach its holder is ending.
+    holder.endingNow = true
+    const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    let exit: unknown = null
+    let shown = ''
+    pty.onData((d: string) => { shown += d })
+    pty.onExit((e: unknown) => { exit = e })
+    await until('it exited', () => exit !== null, 10_000)
+    expect(remoteReachView().ended).not.toContain(id)
+    expect(shown).not.toContain('is over')
+    expect(pressRemoteTab(id)).not.toBe('ended')
     expect(launches(holder)).toBe(1)
     pty.kill()
     forgetRemoteHelperTab(id)
