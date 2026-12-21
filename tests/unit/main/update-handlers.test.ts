@@ -68,7 +68,7 @@ type SpawnScript = { emit: 'spawn' | 'error' | 'nothing'; error?: Error; throwSy
 const spawnState = vi.hoisted(() => ({
   calls: [] as Array<{ cmd: string; args: string[]; via: 'worker' | 'here' }>,
   script: { emit: 'spawn' } as SpawnScript,
-  worker: 'answers' as 'answers' | 'fails-first' | 'dies-after-taken',
+  worker: 'answers' as 'answers' | 'fails-first' | 'dies-after-taken' | 'silent',
   unrefs: 0,
   /** Every worker made, so a case can answer for it later. */
   workers: [] as Array<{ emit: (ev: string, a?: unknown) => void }>,
@@ -86,6 +86,8 @@ vi.mock('node:worker_threads', async (importOriginal) => {
       const script = spawnState.script
       queueMicrotask(() => {
         if (spawnState.worker === 'fails-first') { this.emit('error', new Error('the worker failed to load')); this.emit('exit', 1); return }
+        // A thread that has said nothing, not even that it took the start (it may never have run at all).
+        if (spawnState.worker === 'silent') return
         steps.order.push('launch')
         spawnState.calls.push({ cmd: data.file, args: [...data.args], via: 'worker' })
         this.emit('message', { at: 'taken' })
@@ -1122,6 +1124,29 @@ describe('update:installAndRestart — the start of the installer is made by a w
       await expect(invoke()).rejects.toThrow(/already in progress/)
       expect(spawnState.made).toBe(1)
       expect(spawnState.calls).toHaveLength(1)
+    })
+  })
+
+  it('a worker that never said it took the start and ends after the box frees the latch: nothing was started, so a later install runs and no start is made here', async () => {
+    vi.useFakeTimers()
+    await on('win32', async () => {
+      spawnState.worker = 'silent'
+      const first = invoke()
+      first.catch(() => {})
+      await vi.advanceTimersByTimeAsync(120_000)
+      await expect(first).rejects.toThrow(/did not answer/i)
+      expect(shownErrorBoxes).toHaveLength(1)
+      // The thread is still there: a second start would be a second Setup.
+      await expect(invoke()).rejects.toThrow(/already in progress/)
+      spawnState.workers[0].emit('exit', 1)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(spawnState.calls).toEqual([])
+      expect(exitCalls).toEqual([])
+      // The latch is free: a later install is not refused.
+      spawnState.worker = 'answers'
+      spawnState.script = { emit: 'spawn' }
+      steps.order.length = 0
+      await expect(invoke()).resolves.toBe(true)
     })
   })
 

@@ -263,6 +263,30 @@ describe('the main side (detached-start.ts)', () => {
     expect(startHere).not.toHaveBeenCalled()
   })
 
+  it('a worker that ends with no word AFTER the limit failed the start: nothing was taken, so nothing holds the latch any more and nothing is started here', async () => {
+    const startHere = vi.fn()
+    const start = startDetached('C:/stage/Setup.exe', [], { startHere })
+    start.result.catch(() => {})
+    await vi.advanceTimersByTimeAsync(DETACHED_START_LIMIT_MS)
+    await expect(start.result).rejects.toThrow()
+    // The start has failed (the error box is shown) but the thread has not said its last word: what is over is still pending.
+    expect(start.isOver()).toBe(false)
+    h.made[0].emit('exit', 1)
+    await expect(start.over).resolves.toBe('gone')
+    expect(start.isOver()).toBe(true)
+    expect(startHere).not.toHaveBeenCalled()
+  })
+
+  it('a worker that ends with no word BEFORE the limit and before it took the start is still the fallback, as it was (the limit has not failed anything yet)', async () => {
+    const startHere = vi.fn(() => Promise.resolve())
+    const start = startDetached('C:/stage/Setup.exe', [], { startHere })
+    await vi.advanceTimersByTimeAsync(5_000)
+    h.made[0].emit('exit', 1)
+    await expect(start.result).resolves.toBeUndefined()
+    await expect(start.over).resolves.toBe('here')
+    expect(startHere).toHaveBeenCalledTimes(1)
+  })
+
   it('a word of another shape is no answer: only the closed words count', async () => {
     const start = startDetached('C:/stage/Setup.exe', [], { startHere: vi.fn() })
     let outcome = 'pending'
