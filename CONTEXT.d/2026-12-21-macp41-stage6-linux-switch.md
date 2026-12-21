@@ -13,7 +13,8 @@ and the launch fields that asked. Mac and Windows parts, and stages 8 to 10, are
   Linux-only line about a command Codex is running that may be reading the clipboard. That cause is still real on Linux (the socket
   serves one reader at a time) and the line is now gone for a holder of this build; it stays for a holder kept from beta.25 to
   beta.41 (design 2.2: `wrong-type` replaces the special case). Pinned by `remote-codex-paste.test.ts` (both lines) and
-  `paste-helper-route.test.ts`. Not mended: the design says so; the main session may want the cause back in words that name no system.
+  `paste-helper-route.test.ts`. The hint itself is not mended (the design says so, and the route knows no system); the cause now lives in
+  the Known issue for this case and in the protocol notes (fix round, finding 1 below).
 - A Linux session the machine kept from 2.1.3-beta.21 to beta.24 (a holder that offers none of picture, clipboard and wayland) used to
   take pictures through the stand-in the app had written and read at the attach; it now says "Image paste not available here, restart
   tab", as an old Mac or Windows holder does (design section 5). One from beta.25 to beta.41 goes on as it was (PNG only for Codex).
@@ -43,8 +44,9 @@ and the launch fields that asked. Mac and Windows parts, and stages 8 to 10, are
   `DBUS_SESSION_BUS_ADDRESS` asks for no reader and says so; on every system, asked of none).
 - A tab takes pictures when its holder offers `picture`, `clipboard` or `wayland`; `pngOnly` is a Codex tab on a holder that offers
   `wayland` and neither of the others. No `file.done` goes to a holder that does not offer `picture`.
-- The launch texts that changed (each gained the guard and nothing else): the sh family's `-c` wrapper (`CLIP_STAND_IN_WRAPPER`:
-  `if [ -d "$1" ]; then PATH="$1${PATH:+:$PATH}"; export PATH; fi; shift; exec "$0" "$@"`); the post-connect wrapper's case arm;
+- The launch texts that changed (each gained the guard and nothing else; the guard is `[ -d x ] && [ ! -L x ]` from the fix round below,
+  `[ -d x ]` alone before it): the sh family's `-c` wrapper (`CLIP_STAND_IN_WRAPPER`:
+  `if [ -d "$1" ] && [ ! -L "$1" ]; then PATH="$1${PATH:+:$PATH}"; export PATH; fi; shift; exec "$0" "$@"`); the post-connect wrapper's case arm;
   the other-login-shell wrapper (the same text, run by the machine's `/bin/sh`); fish and csh (the hand-over's tail); the shell the
   command opened (`opensCliStart`); under tmux the step first, then the form. A login shell outside the sh family with no command
   runs no text: the launch says `programs-path` and the holder puts `bin` first. The PTY's environment no longer carries a PATH the
@@ -82,7 +84,7 @@ The seventh (write order with a folder at `wl-paste`'s place): neither script is
 
 `git diff --numstat f5c4aba5c HEAD` for the listed files, deleted / added: `session.ts` 262/114 (design 206), `scripts.ts` 103/18
 (90), `helper-route.ts` 8/9 (12), `protocol.ts` 26/15 (22), `helper-pty.ts` 38/3 (27), `types.ts` 23/8 (17), `scripts-windows.ts` 5/4 (14), both
-`remote-launch.ts` 17/17 (9), plus `index.ts` 6/8 (not in the design's table): 482 deleted, 188 added over the listed files, net 294
+`remote-launch.ts` 16/17 (9), plus `index.ts` 6/8 (not in the design's table): 481 deleted, 188 added over the listed files, net 293
 fewer, against the design's 397 deleted at beta.40's tip. The gross number is higher than the design's because rewritten lines count
 on both sides and the design counted ranges at beta.40, before stages 2 to 5 moved them; `scripts-windows.ts` is lower because stage 4
 had already taken the Windows words that the range included. Tests: three files deleted (`clip-stand-in.test.ts`,
@@ -165,18 +167,45 @@ picture in `paste/` (0600, one kept, 20 MiB at most); it refuses a folder name t
 another user's folder in `bin`'s place (`not-private`), a folder, socket, pipe or device in a script's place (`in-the-way`), bytes that
 do not begin as their name's type (`wrong-type`), a `.jpg` for a clipboard-reading session (`wrong-type`), and a picture for a session
 that could not be given pictures (`no-reader`). Worth attacking: `Upload::finish_kept` and the check before the rename; the
-`begin_put` order (`ready`, the reader check, the slot); the guarded PATH text in each launch form (what `[ -d ]` accepts); the
+`begin_put` order (`ready`, the reader check, the slot); the guarded PATH text in each launch form (what `[ -d ] && [ ! -L ]` accepts); the
 `pictures` value `checkLaunch` takes; the env guard (`PICTURE_NO_ASK`). Weaknesses the author saw are in the private notes, not here.
 
 ### Open for stage 10
 
 - Stage 10 removes the remaining by-system words of the route (`helper-route.ts`'s `HELPER_CODEX_NO_PLACEHOLDER_NOTE` and `pngOnly`,
   the old-holder line) when no kept holder from before can be met; until then they stay for a holder that offers `wayland`.
-- The Codex no-placeholder hint for a holder of this build is the generic line (first section): decide whether to bring the "a
-  command may be reading the clipboard" cause back in words that name no system.
+- The Codex no-placeholder hint for a holder of this build is the generic line (first section), and the cause is in the Known issue only:
+  decide whether to bring the "a command may be reading the clipboard" cause back into the hint, in words that name no system. The route
+  cannot tell a socket from a clipboard by itself (it reads no system); a signal from the holder would have to carry it.
 - `helper/src/request.rs` still accepts a launch's `wayland` member (dead against the current app, read by `helper/tests/wayland.rs`
   and a holder's launch from an older app): remove it with the old-app line when helper 0.5.0 is the floor.
 - The `shell: true` marks in `helper/fixtures/standin.json` were read by the deleted real-shell test; `fixtures.rs` still requires them
   and `standin.rs` runs the written scripts: tidy when the vectors are next touched.
-- The helper version stays 0.4.0 here; release prep sets 0.5.0 (the picture request needs it: `wayland` is still offered by no
-  holder of 0.5.0).
+- The helper version stays 0.4.0 here; release prep sets 0.5.0 (the picture request needs it). No holder of 0.5.0 offers `wayland`; `request.rs` still reads a launch's
+  `wayland` member, for a session kept from before, until it is removed (the bullet above).
+
+### Fix round after the independent review of stage 6 (six findings, each its own commit, red first where a line of code changed)
+
+1. The Codex no-placeholder cause (the one MINOR). A Linux Codex session of a holder of this build gets the route's one line; the Known
+   issue still said it gets the Codex line. The entry now says the hint, keeps the cause (a command Codex runs reading the clipboard,
+   a socket that serves one reader), and scopes the "within 10 seconds" sentence to a session kept from beta.25 to beta.41; the
+   Feature Guide's model-picker line and the protocol notes say the same. The route is unchanged, because it reads no system and the
+   only signal that tells a socket from a clipboard is the holder's. Red: `app-knowledge.test.ts`, which also ties the quoted words to
+   the route's two constants.
+2. A link in the place of `bin` (NIT). `[ -d ]` follows a link, the holder refuses one (`not-private`). The three texts that run
+   shell text now ask `[ -d x ] && [ ! -L x ]`. Red: the seven pinned texts (`picture-launch-forms`, `post-connect-opens`,
+   `remote-launch`, `route-post-connect-cli`); a new CI-only real-shell row runs every form with a link in the folder's place.
+   Same account only, so the app's guard is made equal to the holder's, not a hole closed.
+3. The no-system search is lexical (NIT). Its header says so and names the one allowed choice held in a variable; a new row pins
+   behaviour: a Mac record that differs from a Linux one in its system alone gets the same launch in 45 forms (3 assistants, 3 login
+   shells, 5 forms). Shown to have teeth by a mutant the search does not see (15 rows fail).
+4. `helper/src/picture.rs` comments (NIT): the stale present tense about the app writing the scripts and Windows keeping what it
+   does, put right. Comment lines only.
+5. This fragment (NIT): the open item reworded, and the counts of deleted lines corrected (481, net 293; both `remote-launch.ts` are
+   16/17, not 17/17).
+6. A control character in the folder (NIT): `BIN_UNSAFE_RE`'s control-character half was not pinned. A newline, a tab, a DEL and an
+   escape in the account's home now each start the session with no folder on PATH; the work folder is given elsewhere, because a
+   control character in the work folder is refused whole, earlier. Red under a mutant that removes that half (4 rows fail).
+
+Not shown here: the new real-shell row (CI only; this PC has no POSIX shell run for it) and the Rust compile of the comment edits. The
+CI run of the fix round's last commit is in the stage report, not in this fragment, so that the commit that ran is the last one.
