@@ -124,7 +124,10 @@ export function startDetached(file: string, args: readonly string[], options: De
   let taken = false
   const here = (): void => {
     // The worker failed before it took the start: nothing was started, so the start is made here, once.
-    if (taken || resultDone || overDone) return
+    if (taken || overDone) return
+    // Unless the limit has already failed the start (the error box is shown): nothing was taken and nothing is started now, and the thread's end
+    // is the last word, so what is over settles and the caller's latch is let go.
+    if (resultDone) { end('gone'); return }
     startHere(file, args).then(
       () => { answer(resolveResult); end('here') },
       (err) => { answer(() => rejectResult(err instanceof Error ? err : new Error(String(err)))); end('here') },
