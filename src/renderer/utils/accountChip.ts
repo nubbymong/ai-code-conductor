@@ -32,7 +32,7 @@ import { canonicaliseEmail, middleTruncateEmail, resolveAccountColourKey, resolv
 import type { HostMachineAccounts, HostSignInState } from '../../shared/host-accounts'
 import type { CapState, CapTone } from '../components/ui/Cap'
 import { hostAccountsIn, machineLabel, sessionMachine, type HostMachineRef } from './hostAccounts'
-import { sessionHostAccountId } from './hostProviderAccounts'
+import { sessionHostAccountId, signsInByRegistry } from './hostProviderAccounts'
 
 /** What a chip's colour is read from. */
 export interface ChipSources {
@@ -247,12 +247,24 @@ export interface CliSignInSession {
  *  named, for the machine's own sign-in. A machine that did not answer reads Not read for everything. The machine's own sign-in is
  *  signed in with credentials there; it names an account and holds none: signed out; nothing of it found is not proof of a sign-out
  *  (a sign-in that names no one, an API key, reads as nothing), so it reads Not read. A tab that named an address, on the machine's
- *  own sign-in that is signed in as another address now, is on Other account. */
-function machineKind(read: HostMachineAccounts | undefined, accountId: string | undefined, tabEmail: string | undefined): CliSignInKind {
+ *  own sign-in that is signed in as another address now, is on Other account.
+ *
+ *  An account tab whose session runs on the machine's own sign-in (its account read machine-own there) reads not signed in once a
+ *  /login in the session made the machine's own sign-in another address: its own folder never held a sign-in. A tab that read an
+ *  address there (`tabEmail`: its start's, or the sign-in's it moved to) is judged by the machine's own sign-in as the one with no
+ *  account is, when its provider's accounts take it (`takesOwn`); a tab that read none started nothing there, and its account's own
+ *  state stands. */
+function machineKind(read: HostMachineAccounts | undefined, accountId: string | undefined, tabEmail: string | undefined, takesOwn: boolean): CliSignInKind {
   if (!read || !read.ok) return 'not-read'
   if (accountId !== undefined) {
     const a = read.accounts.find((x) => x.profileId === accountId)
-    return a ? MACHINE_READ_KIND[a.state] : 'not-read'
+    if (!a) return 'not-read'
+    if (a.state === 'not-signed-in' && takesOwn && tabEmail) {
+      const own = read.own
+      if (!own?.credentials) return 'signed-out'
+      return own.identity && canonicaliseEmail(tabEmail) !== canonicaliseEmail(own.identity) ? 'other-account' : 'signed-in'
+    }
+    return MACHINE_READ_KIND[a.state]
   }
   const own = read.own
   if (!own) return 'not-read'
@@ -273,7 +285,7 @@ export function cliSignInOf(session: CliSignInSession, here: CliSignInKind, mach
   const machine = sessionMachine(session, machines.machines)
   if (!machine) return { kind: 'not-read', place: 'machine' }
   const read = hostAccountsIn(machines.byProvider, session.provider, machine.did)
-  const kind = machineKind(read, sessionHostAccountId(session), session.accountEmail)
+  const kind = machineKind(read, sessionHostAccountId(session), session.accountEmail, !signsInByRegistry(session.provider))
   return { kind, place: 'machine', machine: machineLabel(machine) }
 }
 

@@ -12,7 +12,8 @@
  *     of the new account is not filed under the old one while the machine is read;
  *  2. reads the accounts of the tab's machine ONCE (the read a sign-in tab's end makes, host-accounts.ts readMachineAccounts: no new
  *     script, no new capability of the helper), at most once a minute for a machine whatever tab the notice is of;
- *  3. takes the account that read found for the tab (its own folder's, or the machine's own sign-in for a tab on that) and hands it
+ *  3. takes the account that read found for the tab (its own folder's when that holds a sign-in; else the machine's own sign-in, which is
+ *     where a tab with no account, and a tab whose account reads machine-own there, runs: see accountOf) and hands it
  *     to the tab (RemoteSignalDeps.moved: its label, its figures' account, and the launch's record, session-signals/helper-status.ts
  *     moveHelperAccount), which also makes a later attach file under it and not under the account before.
  * A read that fails, or names nobody, changes neither the tab nor its record, and the tab stays on agreement. A read that finds
@@ -64,14 +65,21 @@ export interface SignInDeps {
 }
 
 /** The account a read of the machine found for the tab: its own folder's when it is signed in there (as the account this computer
- *  holds for the folder, or as another), the machine's own sign-in for a tab on that. None for a read that did not answer, a
- *  folder not signed in, and a sign-in that names nobody. */
-function accountOf(found: HostMachineAccounts, profileId: string | undefined): string | null {
+ *  holds for the folder, or as another); else, for a tab the machine's own sign-in carries, that sign-in. A tab runs on the machine's
+ *  own sign-in when its account reads machine-own there, and that is the usual way a config's account runs on a machine: its own folder
+ *  holds no sign-in, a /login in the session changes the machine's own, and the account then reads not signed in (or still
+ *  machine-own, for a sign-in as the same address). So an account whose folder holds none is judged by the machine's own sign-in,
+ *  unless its provider's accounts never take it (RemoteAccounts.folderMatch 'folder': the same person's other workspace has the same
+ *  address). None for a read that did not answer, an account the read does not list, a sign-in that holds no credentials, and one that
+ *  names nobody. */
+function accountOf(found: HostMachineAccounts, tab: Pick<SignInTab, 'accounts' | 'profileId'>): string | null {
   if (!found.ok) return null
-  if (profileId === undefined) return found.own?.credentials === true ? found.own.identity : null
-  const a = found.accounts.find((x) => x.profileId === profileId)
-  if (!a || (a.state !== 'signed-in-here' && a.state !== 'someone-else')) return null
-  return a.facts?.identity ?? null
+  const own = (): string | null => (found.own?.credentials === true ? found.own.identity : null)
+  if (tab.profileId === undefined) return own()
+  const a = found.accounts.find((x) => x.profileId === tab.profileId)
+  if (!a) return null
+  if (a.state === 'signed-in-here' || a.state === 'someone-else') return a.facts?.identity ?? null
+  return tab.accounts.folderMatch === 'folder' ? null : own()
 }
 
 /** One notice of one tab: hold its figures to agreement, read its machine once, and hand the tab the account found. */
@@ -94,7 +102,7 @@ async function onNotice(appPtyId: string, signals: RemoteSignalDeps, tab: SignIn
     return
   }
   if (tab.open && !tab.open()) return
-  const account = accountOf(found, tab.profileId)
+  const account = accountOf(found, tab)
   if (!account) {
     deps.log(`[remote-helper] ${appPtyId}: after a sign-in in the session, the machine's read names no account for the tab: it stays as it was, on agreement`)
     return
