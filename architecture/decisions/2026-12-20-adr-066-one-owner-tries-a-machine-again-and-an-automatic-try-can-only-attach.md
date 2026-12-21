@@ -189,7 +189,7 @@ question, with its own clock, and it made a card disappear when a machine restar
 
 The owner says how far its last try got, and asks two more things of the world, each once and never on a timer: ONE echo to the machine's host, after an outage's first silent try and
 after this computer's network changes while it is out (a silent try whose echo came back reads Ping only; a later timed try does not undo it), and ONE read of this computer's address towards the machine at
-the same two moments (a UDP socket connected to it, which sends nothing). Both are hooks the owner is given (it may not import the ping or the socket: it is held to its own folder), both are cut
+the same two moments (a UDP socket connected to it, which sends nothing). Both are hooks the owner is given (it may not import the ping or the socket: it is held to its own folder), and the remote helper has them only as deps (`reachPing`, `reachAddress`) that the app's own wiring gives, so nothing that plugs the remote helper in without them, a unit test among it, can start a process or resolve a name. Both are cut
 with the outage (or a sleep, a removed machine, the app quitting), and an answer that comes late settles nothing.
 
 - **One reader of the ping, IPv4 and names only.** An answer counts only with a reply's TTL, by each system's measured text. IPv6 is not pinged: Windows prints a reply with no TTL and macOS's ping takes no

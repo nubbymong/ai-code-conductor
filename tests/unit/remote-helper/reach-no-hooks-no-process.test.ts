@@ -8,6 +8,8 @@
  * records and refuses, so even a failure of this guard starts no process and resolves no name on the computer that runs it.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import * as fs from 'fs'
+import * as path from 'path'
 import { setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import type { Reach } from '../../../src/main/remote-helper/reach'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -84,5 +86,19 @@ describe('the remote helper plugged in without the ping and the address', () => 
     expect(depsSeen[0].address).toBeUndefined()
     expect(depsSeen[0].succeeded).toBeUndefined()
     expect(touched).toEqual([])
+  })
+})
+
+describe('where the real ping and the real address reader are plugged in', () => {
+  it('only the app\'s own wiring (ipc/remote-machines-handlers.ts) imports them; the remote helper and its owner never do', () => {
+    const root = path.resolve(__dirname, '../../../src/main')
+    const importers: string[] = []
+    for (const rel of fs.readdirSync(root, { recursive: true }) as string[]) {
+      if (!/\.ts$/.test(rel)) continue
+      const text = fs.readFileSync(path.join(root, rel), 'utf8')
+      if (/from '[^']*\/(host-ping|reach-address)'/.test(text)) importers.push(rel.split(path.sep).join('/'))
+    }
+    // (reach-address.ts reads the host through host-ping's own boundary rule; nothing else imports either.)
+    expect(importers.sort()).toEqual(['ipc/remote-machines-handlers.ts', 'remote-helper/reach-address.ts'])
   })
 })

@@ -89,8 +89,6 @@ import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
 import { createReach, systemAddresses, systemReachClock, type Reach, type ReachClock } from './reach'
-import { pingOnce } from '../host-ping'
-import { addressToward } from './reach-address'
 import { getActiveSessionId } from '../active-session'
 import { noteLinkGivenUp } from '../helper-health'
 import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate, type UpdateOwner } from './helper-update'
@@ -159,6 +157,19 @@ export interface RemoteHelperDeps {
   profileSignIn?: (profileId: string) => { email?: string; method?: string }
   /** The clock of the owner of the tries (reach.ts) and of the view it tells the window (reach-push.ts). Absent: the system's. A seam for tests, which move a fake one by hand. */
   reachClock?: ReachClock
+  /**
+   * 2.1.3-beta.42 (REACH41 PR 6): the ONE echo to a machine's host that the owner of the tries asks for after an outage's first silent
+   * try and after a change of this computer's network (host-ping.ts `pingOnce`: it refuses what is not a host and runs a fixed argv,
+   * never a shell). Given by the app's own wiring only (ipc/remote-machines-handlers.ts). Absent, as in every test: the owner has no
+   * ping and starts no process.
+   */
+  reachPing?: (host: string, signal?: AbortSignal) => Promise<boolean | null>
+  /**
+   * PR 6: this computer's address towards a host and port (reach-address.ts `addressToward`: a name lookup at most, and a UDP socket
+   * connected to it that sends nothing). Given by the app's own wiring only. Absent, as in every test: the owner reads no address,
+   * nothing is remembered on a success, and no name is resolved.
+   */
+  reachAddress?: (host: string, port: number, signal?: AbortSignal) => Promise<string | null>
 }
 
 /** What a tab through the helper needs of the Session Watchdog
@@ -371,6 +382,8 @@ function remoteReach(d: RemoteHelperDeps): Reach {
   // PR 6: the machines whose address is being read for the record now (one read at a time for a machine).
   const reading = new Set<string>()
   const recordOf = (did: string): RemoteMachineRecord | undefined => { try { return d.machines.get(did) } catch { return undefined } }
+  const ping = d.reachPing
+  const toward = d.reachAddress
   return createReach({
     clock: d.reachClock ?? systemReachClock(),
     look: async (did, signal) => {
@@ -395,31 +408,37 @@ function remoteReach(d: RemoteHelperDeps): Reach {
     // 2.1.3-beta.42 (PR 6): the one ping of an outage, to the record's host (host-ping.ts refuses anything that is not a host and runs
     // a fixed argv, never a shell), and this computer's address towards the machine with the one its record remembers (reach-address.ts:
     // a UDP socket connected to it, which sends nothing). The addresses go to the window only, through the view; never the log.
-    ping: async (did, signal) => {
-      const m = recordOf(did)
-      return m ? pingOnce(m.host, signal) : null
-    },
-    address: async (did, signal) => {
-      const m = recordOf(did)
-      if (!m) return null
-      let now: string | null
-      try { now = await addressToward(m.host, m.port, signal) } catch { return null }
-      return now === null ? null : { now, was: m.seenFrom ?? null }
-    },
-    // A success of the machine (a look that listed, a Check that passed, a link): the record keeps this computer's address towards it,
-    // when it differs. The log line of a write (machines.ts noteSeenFrom) names the machine and never an address.
-    succeeded: (did) => {
-      if (typeof d.machines.noteSeenFrom !== 'function' || reading.has(did)) return
-      const m = recordOf(did)
-      if (!m) return
-      reading.add(did)
-      void (async () => {
-        try {
-          const now = await addressToward(m.host, m.port)
-          if (now !== null) d.machines.noteSeenFrom(did, now)
-        } catch { /* the address is a hint: a read or a write that fails costs nothing */ } finally { reading.delete(did) }
-      })()
-    },
+    // (Each is the app's own wiring's to give, never this file's to import: where the deps do not carry them the owner has no ping, no
+    // address read and nothing to remember, and no test that plugs the remote helper in starts a process or resolves a name.)
+    ...(ping ? {
+      ping: async (did: string, signal: AbortSignal) => {
+        const m = recordOf(did)
+        return m ? ping(m.host, signal) : null
+      },
+    } : {}),
+    ...(toward ? {
+      address: async (did: string, signal: AbortSignal) => {
+        const m = recordOf(did)
+        if (!m) return null
+        let now: string | null
+        try { now = await toward(m.host, m.port, signal) } catch { return null }
+        return now === null ? null : { now, was: m.seenFrom ?? null }
+      },
+      // A success of the machine (a look that listed, a Check that passed, a link): the record keeps this computer's address towards it,
+      // when it differs. The log line of a write (machines.ts noteSeenFrom) names the machine and never an address.
+      succeeded: (did: string) => {
+        if (typeof d.machines.noteSeenFrom !== 'function' || reading.has(did)) return
+        const m = recordOf(did)
+        if (!m) return
+        reading.add(did)
+        void (async () => {
+          try {
+            const now = await toward(m.host, m.port)
+            if (now !== null) d.machines.noteSeenFrom(did, now)
+          } catch { /* the address is a hint: a read or a write that fails costs nothing */ } finally { reading.delete(did) }
+        })()
+      },
+    } : {}),
     log: d.log,
   })
 }

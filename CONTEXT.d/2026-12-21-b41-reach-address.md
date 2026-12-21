@@ -47,12 +47,12 @@ out and this computer's address towards it is no longer that one, it says Addres
 - Tests: host-ping (the arguments), host-ping-answer (the one answer on each system's measured text), machine-reach-address (the address helpers), reach-ping (the owner's ping and
   address, the hint's six cases, `succeeded`), reach-address (the socket reader on faked dgram and dns), machine-seen-from (the record), reach-push-changed (the view and its reader),
   machine-reach-hint-words (the one table, and a source pin that the screens hold none of its words), machines-reach-hint, reach-address-hover and remote-resumable-cards (the screens),
-  reach-wiring-address (what index.ts plugs in), reach-cards (the press). No test starts a ping, resolves a name or opens a socket: execFile, dns and dgram are fakes.
+  reach-wiring-address (what index.ts makes of the two deps), reach-no-hooks-no-process (a remote helper plugged in without the two deps starts no process, resolves no name and opens no socket, with spies on child_process, dns and dgram, and only the app's own wiring imports the two modules), reach-cards (the press). No test starts a ping, resolves a name or opens a socket: the two modules are reached only through deps the tests give as fakes, or not at all. (An earlier tip of this branch imported them from `index.ts`, so tests that plugged the remote helper in and let a try read silent or a success reach a record DID resolve names and start `ping` on the machine that ran them; that was found in review and is mended. After the mend, 78 test files that plug the remote helper in or register its handlers were run with the two modules replaced by a recorder: zero calls.)
 
 ### What moved since the plan
 
 `host-ping.ts` now exports `pingOnce`, `pingAnswer`, `pingProgram`; `isValidPingHost` and the arguments kept their places. The plan's `reach.ts` could not import `host-ping` (the owner is
-held to `node:`, shared and its own folder), so the owner gets `ping` and `address` through its deps and `index.ts` plugs them in. `succeeded` is a third dep because the record's
+held to `node:`, shared and its own folder), so the owner gets `ping` and `address` through its deps. Review round: `index.ts` does not import `host-ping` or `reach-address` either; the remote helper has two optional deps, `reachPing` and `reachAddress`, which only the app's own wiring (ipc/remote-machines-handlers.ts) gives (`pingOnce`, `addressToward`). Without them the owner has no ping, no address read and no `succeeded`. `succeeded` is a third dep because the record's
 address is written on a success, not on a failure. `reach.ts linked()` tells `succeeded` before it looks for an entry, so a Check on a machine nothing waits for still remembers the
 address. The hint on the Machines page is the page's own StateTag (the plan's separate span would have raised Cards.tsx's count of elements). The tab's and card's hover join the words with a middle dot.
 
@@ -61,7 +61,7 @@ address. The hint on the Machines page is the page's own StateTag (the plan's se
 The adversarial pass is HELD for the release candidate. Touches (file and function): src/main/host-ping.ts (`pingOnce`, `isValidPingHost`, `pingProgram`, `buildPingArgs`: the one process this
 change starts, `execFile` with a fixed argv, no shell, the host the last argument); src/main/remote-helper/reach-address.ts (`addressToward`: a name lookup and a UDP socket that sends nothing);
 src/main/remote-helper/machines.ts (`readRecord`'s `seenFrom`, `noteSeenFrom`, `withConnectOf`); src/main/remote-helper/reach.ts (`askAround`, `endAround`, `missed`, `onFire`, `machines()`,
-`linked`, the three hooks); src/main/remote-helper/index.ts (`remoteReach`'s `ping`, `address`, `succeeded`); src/shared/reach-view.ts (`readReachView`, `readChanged`: the push gains
+`linked`, the three hooks); src/main/remote-helper/index.ts (`remoteReach`'s `ping`, `address`, `succeeded`, made only from the deps `reachPing` and `reachAddress`) and src/main/ipc/remote-machines-handlers.ts (the one place that imports `pingOnce` and `addressToward` and hands them over); src/shared/reach-view.ts (`readReachView`, `readChanged`: the push gains
 `changed`, and `how` can now read `ping`) and src/main/remote-helper/reach-push.ts (`work`); the window's reach store and the three places that draw it. The addresses reach the app's
 own window only (the channel remote:reach, a view the main window reads), this computer's own record, and nothing else: no log line, no machine, no command.
 

@@ -41,6 +41,8 @@ import { MACHINE_TEXT, RemoteMachines, fileStore, machineTextCode, readBuildHelp
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
+import { pingOnce } from '../host-ping'
+import { addressToward } from '../remote-helper/reach-address'
 import { AskpassBroker, machineThenConfigsPassword, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
 import { askpassCopyFolder, askpassCopyMaker } from '../remote-helper/askpass-copy'
 import { secureScriptFoldersRule } from '../owner-only-folders'
@@ -385,6 +387,10 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // input module's door.
       typeFirstCommand: (id, command, o) => submitFirstCommand(id, command, o),
       registry: readDetachedRemotesRegistry,
+      // 2.1.3-beta.42 (REACH41 PR 6): the one echo of an outage and this computer's address towards a machine: the app's own wiring gives
+      // them, so no test that plugs the remote helper in starts a process or resolves a name (remote-helper/index.ts).
+      reachPing: pingOnce,
+      reachAddress: addressToward,
       // 2.1.3-beta.20 section 3.1.4: a sign-in tab names its account's email to the
       // CLI's sign-in, by the account's own method (fix round, MINOR-5), as a sign-in
       // on this computer does (account-web/claude-cli-auth.ts claudeAuthCommand).

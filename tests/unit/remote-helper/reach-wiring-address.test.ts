@@ -9,7 +9,8 @@
  *   machine, and a failure of any kind costs nothing; a record store without the call (an older one) is left alone;
  * - the log never carries an address.
  *
- * pingOnce and addressToward are faked here: no ping, no name lookup and no socket is made by this file.
+ * The two hooks are the DEPS of the remote helper (reachPing, reachAddress), given here by the test: no ping, no name lookup and no socket is made
+ * by this file (reach-no-hooks-no-process.test.ts proves that a remote helper plugged in without them makes none).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
@@ -24,13 +25,10 @@ const pings: Array<{ host: string; signal: AbortSignal | undefined }> = []
 const reads: Array<{ host: unknown; port: unknown; signal: AbortSignal | undefined }> = []
 let pingAnswer: boolean | null = true
 let addressAnswer: Promise<string | null> | (() => Promise<string | null>) = Promise.resolve('198.51.100.9')
-vi.mock('../../../src/main/host-ping', async (orig) => {
-  const m = await orig<typeof import('../../../src/main/host-ping')>()
-  return { ...m, pingOnce: async (host: string, signal?: AbortSignal) => { pings.push({ host, signal }); return pingAnswer } }
-})
-vi.mock('../../../src/main/remote-helper/reach-address', () => ({
-  addressToward: (host: unknown, port: unknown, signal?: AbortSignal) => { reads.push({ host, port, signal }); return typeof addressAnswer === 'function' ? addressAnswer() : addressAnswer },
-}))
+// What the app's own wiring (ipc/remote-machines-handlers.ts) hands the remote helper as reachPing and reachAddress: the test's own, which record
+// what they were asked and never start a process, resolve a name or open a socket.
+const reachPing = async (host: string, signal?: AbortSignal): Promise<boolean | null> => { pings.push({ host, signal }); return pingAnswer }
+const reachAddress = (host: string, port: number, signal?: AbortSignal): Promise<string | null> => { reads.push({ host, port, signal }); return typeof addressAnswer === 'function' ? addressAnswer() : addressAnswer }
 const owners: ReachDeps[] = []
 vi.mock('../../../src/main/remote-helper/reach', async (orig) => {
   const m = await orig<typeof import('../../../src/main/remote-helper/reach')>()
@@ -68,6 +66,8 @@ function plugIn(over: { machine?: Partial<RemoteMachineRecord>; noteSeenFrom?: f
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
     log: (m) => logs.push(m),
+    reachPing,
+    reachAddress,
     signals: { toolsServed: () => true, status: () => {}, event: () => {}, serve: () => true, ended: () => {}, account: () => {}, started: () => {} },
   })
 }
