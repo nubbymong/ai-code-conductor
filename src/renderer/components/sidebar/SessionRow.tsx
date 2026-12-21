@@ -1,7 +1,7 @@
 import React, { useRef } from 'react'
 import { Session } from '../../stores/sessionStore'
 import { CARD_ALERTS, CardHarnessPill, CardStatePill, harnessName, rgbChannels, useHarnessFit, useSinceLabel, useWatchdogLeft } from './Badges'
-import { cardConnOf, cardStateOf } from './cardState'
+import { cardConnOf, cardStateOf, cardWorking } from './cardState'
 import { containerNameOf } from './transportBadge'
 import { isAsleep, useSleepStore } from '../../stores/sleepStore'
 import { useActiveStore } from '../../stores/activeStore'
@@ -151,7 +151,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // Lane L13, D52: a session whose sub-flows still run counts
   // as working too.
   const outputMoving = useActiveStore((s) => s.activeIds.has(session.id) || s.subflowIds.has(session.id))
-  const working = isAgentSession && outputMoving && !asleep && !(needsAttention || session.needsAttention === true)
+  const working = cardWorking({ agent: isAgentSession, outputMoving, asleep, needsAttention: needsAttention || session.needsAttention === true })
   const state = cardStateOf(session, { needsAttention, working, asleep })
   const conn = cardConnOf(session)
   // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its

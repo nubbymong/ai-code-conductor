@@ -166,7 +166,7 @@ import { createAppSessionDurability } from './app-session-durability'
 import { getConfigDir, snapshotConfig, proveConfigDirOffThread, readConfig, readConfigChecked } from './config-manager'
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser, refuseVisionStartsAtQuit } from './vision-manager'
-import { startVisionAtBoot, applyVisionSwitch } from './vision-switch'
+import { startVisionAtBoot, applyVisionSwitch, noteVisionResume, onVisionBrowserChange, visionBrowserState } from './vision-switch'
 import { exitOnSigterm, onHardExit } from './hard-exit'
 import { stopGitHubSync, sendToAppWindow } from './github/sync-lifecycle'
 import { startConductorMcpServer, stopConductorMcpServer, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
@@ -1202,7 +1202,8 @@ if (!gotTheLock) {
       // 2.1.3-beta.39: on, with no worker, it is asleep (Services reads Asleep).
       tokenomicsAsleep: () => isTokenomicsAsleep(),
       watchdog: () => getWatchdogManager(),
-      mcp: () => mcpKeeper.state(),
+      // The MCP server row also says where Vision's browser is (2.1.3-beta.42, #787): Idle while nothing has needed it.
+      mcp: () => ({ ...mcpKeeper.state(), browser: visionBrowserState() }),
       mcpRelaunch: () => mcpKeeper.relaunch(),
       // PTY-integrity monitor (D1 diagnostics). Lives in main; not a service
       // row, a block of its own in the same snapshot.
@@ -1224,6 +1225,8 @@ if (!gotTheLock) {
       try { logServiceStates(snap.services) } catch { /* the push goes on */ }
       emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap)
     }
+    // The browser starts at a vision call and ends when it is not used (vision-switch.ts): each change is pushed to Services.
+    onVisionBrowserChange(() => { try { pushDiagnostics() } catch { /* the next push carries it */ } })
     const ptyMonitor = new PtyIntegrityMonitor({ emit: pushDiagnostics })
     setPtyIntegrityMonitor(ptyMonitor)
     // Before any tab can spawn (this callback runs through without a wait):
@@ -1507,14 +1510,20 @@ if (!gotTheLock) {
         quitGuard({ stuck: () => 0, late: () => fileThreadsHeldAtQuit(), log: quitLog })
       })
       // Test-only, under the e2e gate alone (CCC_E2E_WATCHDOG=1, an e2e data
-      // folder, an app that is not packaged): the hang record's spec reaches
-      // these through Playwright's app.evaluate. No IPC channel, nothing the
+      // folder, an app that is not packaged): the hang record's spec and the Logs
+      // spec reach these through Playwright's app.evaluate. No IPC channel, nothing the
       // preload or a page can reach; without the gate they do not exist.
       if (e2eHooks) {
         const g = globalThis as Record<string, unknown>
         g.__cccHoldMainForTest = (ms: number, file: string) => holdMainThreadForTest(ms, file)
         g.__cccHangStateForTest = () => hangStateForTest()
         g.__cccStickDriveForTest = (file: string) => stickDriveForTest(file)
+        // WAIT42 PR 4: the Transcripts process holds itself in one long call behind its job helper; the Logs spec reads
+        // whether the job's busy reached main while the call still ran (log-supervisor.ts holdWorkerForTest).
+        g.__cccTranscriptsHoldForTest = (ms: number) => {
+          const sup = getLogSupervisor()
+          return sup ? sup.holdWorkerForTest(ms) : Promise.reject(new Error('no transcripts supervisor'))
+        }
       }
     } catch (err) { logWarn('[freeze] the watchdog did not start:', err) }
     // The window's spans (window-watch.ts): to the watchdog's heartbeat (a
@@ -1566,6 +1575,11 @@ if (!gotTheLock) {
       powerMonitor.on('suspend', () => { try { suspendMachineReach() } catch { /* never stops the suspend */ } })
       powerMonitor.on('resume', () => { try { resumeMachineReach() } catch { /* never stops the resume */ } })
     } catch (err) { logWarn('[remote-helper] the owner of the tries does not follow the PC\'s sleep:', err) }
+    // 2.1.3-beta.42 (#787): the time the PC slept is not idle time for Vision's browser: its 15 minutes start again at the
+    // wake. Its own guard, so it never stops the PC's resume nor the guards above.
+    try {
+      powerMonitor.on('resume', () => { try { noteVisionResume() } catch { /* never stops the resume */ } })
+    } catch (err) { logWarn('[vision] the browser\'s idle clock does not follow the PC\'s sleep:', err) }
     // Main-process event-loop jank monitor: feeds the "Jank m/c" main half on the
     // Conductor services pill (the service registry stamps stallsLastMin() onto
     // every service). Stopped in before-quit.
@@ -1656,15 +1670,14 @@ if (!gotTheLock) {
     // push that fails there is caught and logged).
     void mcpKeeper.start()
 
-    // P7.3: Browser-vision sub-tool starts at boot (MCP server is always up),
-    // when the Vision switch wants it (2.1.3-beta.39: the master on and Vision
-    // not saved off; vision-switch.ts, which also follows later saves).
+    // P7.3: Browser-vision sub-tool: the boot only READS the Vision switch (2.1.3-beta.39: the master
+    // on and Vision not saved off; vision-switch.ts, which also follows later saves). Since
+    // 2.1.3-beta.42 (#787) it starts NO browser: the browser starts at the first vision call and
+    // ends 15 minutes after the last one (later while a session holding a page works), so the boot costs
+    // nothing and a Mac shows no second Chrome.
     //
-    // DEFERRED (boot resilience): launching headless Chrome is heavy and, on a
-    // busy machine, competing with the renderer's initial load could starve the
-    // main process and leave the window stuck/unshown. Wait until the renderer
-    // has finished loading (+ a short settle), so the UI paints first, then bring
-    // vision up. Fallback timer launches it anyway if the load signal never comes.
+    // Still after the renderer has loaded (+ a short settle) with a fallback timer, so the read
+    // never competes with the first paint and the Services row says Idle or Off as soon as it can.
     {
       let visionStarted = false
       const startVisionOnce = () => {

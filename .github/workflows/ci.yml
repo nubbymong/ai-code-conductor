@@ -22,7 +22,8 @@ on:
   # paste part to snap-e2e), paste-e2e when paste_e2e names its part,
   # remote-host-facts and remote-host-facts-linux when remote_host_facts is
   # set (plan 2.1.3-beta.30, step L7.1), and remote-host-facts-macos with them
-  # (2.1.3-beta.42, lane REACH41, PR 1), the claude-conformance job when
+  # (2.1.3-beta.42, lane REACH41, PR 1), vision-browser-probe when
+  # vision_browser_probe is set (2.1.3-beta.42, lane MACU42, PR 2), the claude-conformance job when
   # claude_rc_version is set, the Windows test parts and the Windows build and
   # native tests when windows_tests is set, the macOS and Linux Test jobs when
   # posix_tests is set, the release/* test installer with
@@ -104,6 +105,11 @@ on:
         default: false
       remote_helper_wsl:
         description: 'Run the Windows to Linux probe (remote-helper-e2e-wsl, lane MACP41, issue 813) on windows-2025: the app on Windows, a Linux machine in the Windows Subsystem for Linux (WSL version 1 first) on the same runner, and the paste check of tests/live/remote-paste.live.ts from one to the other; it needs no other job, no other job needs it'
+        type: boolean
+        required: false
+        default: false
+      vision_browser_probe:
+        description: 'Run the Vision browser probe (vision-browser-probe, lane MACU42) on GitHub''s macOS, Windows and Ubuntu runners: Chrome started the way the app starts Vision''s browser, headless with a profile folder of its own; how many processes it is and how much memory they hold, bare and with one session''s page, and that nothing is left once it is ended; on macOS also whether the system lists it as an app, what open -a "Google Chrome" does while it runs, and what is left of it when the user''s own Chrome is quit, for the program started directly, open -n -g -j and Microsoft Edge; the table is printed in the job summary and uploaded; it needs no other job, no other job needs it'
         type: boolean
         required: false
         default: false
@@ -2118,14 +2124,17 @@ jobs:
   # 164 = 255.8, rounded up). The window motion spec's third test (2.1.3-beta.42, WAIT42
   # PR 3: the waiting part's two loops, bound 120 s: 2 min) makes the checks 166, so
   # 211, 244 and 258 (45 + 166 = 211; 45 + 3.5 + 29 + 166 = 243.5, rounded up; 45 + 46.8 +
-  # 166 = 257.8, rounded up).
+  # 166 = 257.8, rounded up). The Logs spec's fifth test (2.1.3-beta.42, WAIT42 PR 4: a job's busy
+  # reaches main while its 50 s call runs, in an app of its own, bound 180 s: 3 min) makes the checks 169,
+  # so 214, 247 and 261 (45 + 169 = 214; 45 + 3.5 + 29 + 169 = 246.5, rounded up; 45 + 46.8 + 169 =
+  # 260.8, rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 258 || inputs.snap_e2e_paste == 'probe' && 244 || 211 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 261 || inputs.snap_e2e_paste == 'probe' && 247 || 214 }}
     permissions:
       contents: read
     strategy:
@@ -8216,6 +8225,53 @@ jobs:
       - name: Probe the older askpass rule on OpenSSH 8.2
         shell: bash
         run: bash scripts/ci/askpass-older-ssh-probe.sh
+
+  # 2.1.3-beta.42 (lane MACU42, PR 2): what Vision's browser costs while it
+  # runs, and, on macOS, what it does to the user's own Google Chrome. Chrome is
+  # started the way the app starts it (headless, its own profile folder, the
+  # program itself), on the runner's own copy, and read: processes and memory
+  # bare and with one session's page, that nothing is left once it is ended, and
+  # on macOS the three questions of the plan (listed as an app, what
+  # `open -a "Google Chrome"` does, what is left when the user's own Chrome is
+  # quit) for each way of starting it. It runs ONLY on a dispatch that names
+  # `vision_browser_probe`: evidence for the fragment, not a check a PR waits
+  # for. It starts the runner's own browser and reads its own processes, and
+  # nothing of anyone's (the script, scripts/ci/vision-browser-probe.mjs, says
+  # what it reads); the actions are pinned by commit.
+  # tests/unit/scripts/vision-browser-probe.test.ts evaluates its condition and
+  # holds the script to recorded output.
+  vision-browser-probe:
+    name: Vision browser (probe, ${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch' && inputs.vision_browser_probe == true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-2025, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+
+      - name: Probe Vision's browser
+        shell: bash
+        run: node scripts/ci/vision-browser-probe.mjs "$RUNNER_TEMP/vision-probe"
+
+      - name: Upload the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: vision-browser-probe-${{ matrix.os }}
+          path: ${{ runner.temp }}/vision-probe
+          if-no-files-found: warn
+          retention-days: 14
 
   # PR numbers (ADR-030, SDLC table): on every pull request, a short table in the
   # job summary - how long is src/main/pty-manager.ts against its cap (the live

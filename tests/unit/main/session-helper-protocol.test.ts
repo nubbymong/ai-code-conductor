@@ -988,7 +988,8 @@ describe('session helper protocol: the session\'s picture (capability picture, h
     expect(P.whys).toEqual([...PICTURE_NO_READER_WHYS])
     expect(P.limits.turn_ms).toBe(PICTURE_TURN_MS)
     expect(P.limits.writer_ms).toBe(PICTURE_WRITER_MS)
-    expect(P.offered_picture).toEqual(['macos'])
+    // A Mac, and Windows from stage 4 (its holder no longer offers clipboard); Linux keeps its own until its part moves.
+    expect(P.offered_picture).toEqual(['macos', 'windows'])
     // The app acks nothing for it.
     expect(helloAck(true, true, true, true, true, true, true).caps).not.toContain(PICTURE_CAP)
   })
@@ -996,9 +997,11 @@ describe('session helper protocol: the session\'s picture (capability picture, h
   it('every system offers one list, its own capability at index 10, before sudo', () => {
     const first = ['core', 'local', HOOKS_CAP, MCP_CAP, 'away', SCREEN_CAP, TITLE_CAP, 'status', PASTE_CAP, APP_CAP]
     const last = [SUDO_CAP, INBOX_CAP, 'health', 'usage']
-    const own = { linux: WAYLAND_CAP, windows: CLIPBOARD_CAP, macos: PICTURE_CAP }
+    const own = { linux: WAYLAND_CAP, windows: PICTURE_CAP, macos: PICTURE_CAP }
     for (const system of ['linux', 'windows', 'macos'] as const) {
       expect(P.offered[system], system).toEqual([...first, own[system], ...last])
+      // No holder of this build offers the capability Windows offered from beta.30 to beta.41; the app still reads it from one kept.
+      expect(P.offered[system], system).not.toContain(CLIPBOARD_CAP)
     }
   })
 

@@ -1,10 +1,13 @@
-import { ipcMain, BrowserWindow } from 'electron'
+import { ipcMain, BrowserWindow, type WebContents } from 'electron'
 import { startGlobalVision, stopGlobalVision, getGlobalVisionStatus, launchBrowser, tryReconnectGlobalVision, resetVisionRelaunchBreaker, isGlobalVisionRunning } from '../vision-manager'
 import { createReadFailureLatch, loadConfigLatched, saveConfigLatched } from '../persist-latch'
 import { isPackagedApp } from '../update-watcher'
 import { resolveCdpPort } from '../../shared/cdp-ports'
 import { logInfo } from '../debug-logger'
 import { readConductorToolSwitches, visionBrowserOffReasonOf } from '../conductor-tools-switch'
+import { noteVisionStoppedByUser, noteVisionStartedByUser, noteVisionSessionsAtWork } from '../vision-switch'
+import { appWindowSender } from './trusted-sender'
+import { IPC } from '../../shared/ipc-channels'
 import type { GlobalVisionConfig } from '../../shared/types'
 
 /**
@@ -34,7 +37,35 @@ function refusedWhileOff(what: string): { ok: false; error: string } | null {
   return { ok: false, error: why }
 }
 
+/** The most ids one list of the sessions at work may carry, and the longest id: a session id is short (a random hex). */
+const AT_WORK_MAX_IDS = 500
+const AT_WORK_MAX_ID_LENGTH = 200
+
+/** The list the window sent, as main takes it: strings only, none empty or overlong, and no more than a window holds. */
+export function sessionIdList(ids: unknown): string[] {
+  if (!Array.isArray(ids)) return []
+  return ids.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= AT_WORK_MAX_ID_LENGTH).slice(0, AT_WORK_MAX_IDS)
+}
+
 export function registerVisionHandlers(getWindow: () => BrowserWindow | null): void {
+  // 2.1.3-beta.42 (#787): the sessions the window draws working (the session
+  // list's own working mark, local and remote alike; renderer/lib/sessionsAtWork.ts),
+  // sent when that list changes. A page one of them holds keeps Vision's browser
+  // (vision-switch.ts). The app window's own frame only; when that window is gone
+  // or its page dies, nothing it said holds the browser any longer.
+  const fromAppWindow = appWindowSender(getWindow)
+  let watched: WebContents | null = null
+  ipcMain.on(IPC.VISION_SESSIONS_AT_WORK, (e, ids: unknown) => {
+    if (!fromAppWindow(e)) return
+    noteVisionSessionsAtWork(sessionIdList(ids))
+    if (watched === e.sender) return
+    const sender = e.sender
+    watched = sender
+    const forget = (): void => { if (watched === sender) { watched = null; noteVisionSessionsAtWork([]) } }
+    sender.once('destroyed', forget)
+    sender.once('render-process-gone', forget)
+  })
+
   ipcMain.handle('vision:start', async () => {
     const refused = refusedWhileOff('Vision start')
     if (refused) return refused
@@ -55,6 +86,9 @@ export function registerVisionHandlers(getWindow: () => BrowserWindow | null): v
   })
 
   ipcMain.handle('vision:stop', async () => {
+    // Said before it stops (2.1.3-beta.42): the next vision call does not start
+    // the browser again, it says it was stopped and where Start browser is.
+    noteVisionStoppedByUser()
     await stopGlobalVision()
     return { ok: true }
   })
@@ -90,6 +124,9 @@ export function registerVisionHandlers(getWindow: () => BrowserWindow | null): v
         const saved = loadConfigLatched<GlobalVisionConfig>('visionGlobal', visionLatch)
         await startGlobalVision({ ...(saved ?? {}), browser, debugPort, headless } as GlobalVisionConfig, getWindow)
       }
+      // The person's own start (2.1.3-beta.42): the idle end leaves it, and the
+      // next vision calls use it.
+      noteVisionStartedByUser()
       return { ok: true, ...result }
     } catch (err: any) {
       const error = err?.message || 'Failed to launch browser'

@@ -103,6 +103,7 @@ import { setupGitHubListener, useGitHubStore } from './stores/githubStore'
 import { setupChannelListeners } from './stores/channelStore'
 import { setupSleepListeners } from './stores/sleepStore'
 import { setupActiveListeners } from './stores/activeStore'
+import { setupSessionsAtWorkPush } from './lib/sessionsAtWork'
 import LoggingConsentPrompt from './components/LoggingConsentPrompt'
 import LogsWipeModal from './components/LogsWipeModal'
 import { bootChain, launchDialogsSuppressed } from './utils/bootGates'
@@ -850,6 +851,7 @@ export default function App() {
       setupChannelListeners()
       setupSleepListeners()
       setupActiveListeners()
+      setupSessionsAtWorkPush()
       setupCanvasListener()
       // WP2 PR 4, P4.1 (review A-1): canvas markers a session did not get (Codex
       // or Claude Code), kept while the canvas page is closed.

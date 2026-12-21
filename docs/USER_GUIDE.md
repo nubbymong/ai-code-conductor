@@ -454,7 +454,7 @@ caret. Press it for a row for each group (the app's own, and each assistant you
 use), each with a **pin**; **Escape** closes it. A pinned group stays on the bar,
 as it was before the fold. A group that is not pinned is folded away, and one of
 its parts slides out beside the button only when it has news (Services Down,
-Degraded, Fallback or Slow; a machine whose link is lost while a tab is open on
+Degraded, Fallback, Not answering or Slow; a machine whose link is lost while a tab is open on
 it; an assistant's status page that is not operational; a new breaking Sentinel
 finding), and goes back when the news clears. It is never a toast, and a screen
 reader is told once for each incident.
@@ -513,9 +513,14 @@ is short, the sections scroll under the overlay's head.
   browser** and **Stop browser** for Vision's browser: Start ends the one the
   app started, if it still runs, and starts it again, except while Vision or
   Agent tools is off, when it says *Vision is off* or *Agent tools are off*
-  (turning either off stops the browser, and turning it back on starts it);
+  (turning either off stops the browser, and turning it back on starts nothing: the next vision call does);
   Stop ends it for this run. One that failed says Not started or Not stopped, and the reason shows
-  when you point at that note. The event log lists its starts with their port, a start that failed
+  when you point at that note. The row's **Browser** figure reads *Idle* until an
+  agent first uses a vision tool: the browser starts then (that call waits for
+  it, up to 30 seconds) and ends 15 minutes after the last vision call, once no
+  session that holds a page in it is working; while it starts the row draws a
+  moving line. A browser you started with Start stays until Stop, until Vision
+  or Agent tools go off, or until the app quits. The event log lists its starts with their port, a start that failed
   and why, Relaunch and a stop, and, under This computer, the session
   helper's own: starting, ready, failed or not installed with the reason, and
   off.
@@ -623,9 +628,10 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
   what is on screen.
 - **Pictures.** Snap and image paste keep no copy of the picture on disk. Into a tab on
   another machine the picture goes to that machine first, over the tab's own connection:
-  a Linux or Windows machine you added keeps the last picture in that session's private
-  folder until the next one or the session's end, and a Mac keeps none on disk (the picture
-  is on that Mac's clipboard until something else is copied there).
+  a Linux machine you added keeps the last picture in that session's private folder until
+  the next one or the session's end; a Windows machine keeps it there only while its session
+  helper puts it on that machine's clipboard, and removes it then; and a Mac keeps none on
+  disk (the picture is on that machine's clipboard until something else is copied there).
 - **Claude Code on Windows.** A Claude Code tab starts without PowerShell
   when Claude Code is the native install, and opens faster. What your
   PowerShell profile sets in the environment still applies; for anything
@@ -1392,7 +1398,10 @@ shown in Finder), **Open in Tokenomics** and **Delete**,
 which is off while the conversation is live; both Deletes ask first, and delete
 the app's index only, never the conversation's own files. The first start after an update that
 changes how conversations are kept builds them once, in the background, with
-a moving line and the words Building list in the list until it ends.
+a moving line and the words Building list in the list until it ends, with how far it has come (for example
+339 of 1,380 sessions). If the process that keeps the list stops answering, the list, a session's Transcripts
+pane and the Size line in Settings say **Transcripts not answering** with **Restart**, and Services says
+**Not answering**; Restart starts it again and the page reads again by itself.
 
 The head of an open conversation says where it ran (its project, machine,
 harness, account and when). The chips under it, **Messages**, **Tools** and

@@ -34,6 +34,7 @@ import {
   defaultOwnerPorts, type EndResult, type OwnerPorts, type OwnChild, type ProcessFacts, type ProfileLockState,
 } from './vision-browser-owner'
 import type { GlobalVisionConfig } from '../shared/types'
+import { visionPageGoneWords } from '../shared/agent-tools'
 
 export { VisionPortHeldError, VisionStartCancelledError }
 
@@ -94,6 +95,12 @@ export class VisionManager {
   private sessions = new Map<string, SessionBrowser>() // cccSessionId -> pinned target/context
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private connected: boolean = false
+  /** Set when this manager is stopped: a call that was waiting for the browser
+   *  stops waiting, and nothing connects to it again. */
+  private stopped = false
+  /** The connection attempt in flight, if any: the heartbeat and a first call
+   *  that wait for the browser share one, so they never make two. */
+  private reconnecting: Promise<void> | null = null
   private getWindow: (() => BrowserWindow | null) | null = null
 
   constructor(debugPort: number, browser: string) {
@@ -103,6 +110,7 @@ export class VisionManager {
 
   async start(getWindow: () => BrowserWindow | null): Promise<void> {
     this.getWindow = getWindow
+    this.stopped = false
     try {
       await this.connectRoot()
     } catch {
@@ -112,6 +120,7 @@ export class VisionManager {
   }
 
   async stop(): Promise<void> {
+    this.stopped = true
     this.stopHeartbeat()
     await this.teardownAll()
     await this.disconnectRoot()
@@ -120,6 +129,18 @@ export class VisionManager {
   }
 
   isConnected(): boolean { return this.connected }
+  /** 2.1.3-beta.42 (#787): one attempt to reach the browser now. A first vision
+   *  call repeats it while the browser it started comes up (the heartbeat's own
+   *  look is every 30 s). False once this manager is stopped, with nothing
+   *  tried. */
+  async connectNow(): Promise<boolean> {
+    if (this.connected) return true
+    if (this.stopped) return false
+    await this.reconnectRoot()
+    return this.connected && !this.stopped
+  }
+  /** The sessions that hold a page in this browser now. */
+  sessionIds(): string[] { return [...this.sessions.keys()] }
   getBrowser(): string { return this.browser }
   getDebugPort(): number { return this.debugPort }
 
@@ -155,7 +176,12 @@ export class VisionManager {
     this.sessions.clear()
   }
 
-  private async reconnectRoot(): Promise<void> {
+  private reconnectRoot(): Promise<void> {
+    if (!this.reconnecting) this.reconnecting = this.doReconnectRoot().finally(() => { this.reconnecting = null })
+    return this.reconnecting
+  }
+
+  private async doReconnectRoot(): Promise<void> {
     const wasConnected = this.connected
     // A dropped browser invalidates every per-session client -- drop them so they
     // re-allocate lazily against the fresh browser on the next call.
@@ -615,10 +641,57 @@ export async function stopGlobalVision(): Promise<void> {
   await endSpawnedBrowserAtStop(stop)
 }
 
+/** Told when a session's vision state is torn down: its id, and whether it held a page then. */
+type VisionSessionTeardownListener = (sessionId: string, heldPage: boolean) => void
+const teardownListeners = new Set<VisionSessionTeardownListener>()
+
+/** 2.1.3-beta.42 (#787): Vision's browser waits for a session holding a page while
+ *  that session is at work (vision-switch.ts); the end of the last such session
+ *  arms the idle end. The switch listens here (it imports this module, so this
+ *  one cannot import it). Returns the way to stop listening. */
+export function onVisionSessionTeardown(listener: VisionSessionTeardownListener): () => void {
+  teardownListeners.add(listener)
+  return () => { teardownListeners.delete(listener) }
+}
+
 /** Tear down a session's pinned browser target/context (called on PTY exit). */
 export function teardownVisionSession(sessionId: string): void {
+  lostPages.delete(sessionId)
+  const heldPage = globalManager?.sessionIds().includes(sessionId) ?? false
   globalManager?.teardownSession(sessionId).catch(() => { /* best-effort */ })
+  for (const listener of [...teardownListeners]) {
+    try { listener(sessionId, heldPage) } catch { /* a listener never stops the teardown */ }
+  }
 }
+
+/** 2.1.3-beta.42 (#787): the sessions whose page the idle end took, so the next
+ *  page command of such a session is told, instead of acting on a blank page.
+ *  Cleared by that session's vision_navigate and by its end. */
+const lostPages = new Set<string>()
+
+/** The idle end calls this just before it stops the browser: every session that
+ *  holds a page now loses it. */
+export function rememberPagesLostToIdleEnd(): void {
+  for (const id of globalManager?.sessionIds() ?? []) lostPages.add(id)
+}
+
+/** Commands that need no page of the session's own: they read the browser, or
+ *  set how a page will be drawn. */
+const PAGELESS_COMMANDS = new Set(['status', 'tabs', 'setViewport'])
+
+/** What a page command of a session whose page was taken is told (null: go on).
+ *  A navigate opens a page again and clears it. */
+export function pageLostWords(sessionId: string | null, command: string): string | null {
+  if (!sessionId || !lostPages.has(sessionId)) return null
+  if (command === 'navigate') { lostPages.delete(sessionId); return null }
+  if (PAGELESS_COMMANDS.has(command)) return null
+  return visionPageGoneWords()
+}
+
+/** Why the last browser start could not run its program ("spawn ... ENOENT"),
+ *  or null: a first call stops waiting for a browser that was never started. */
+let launchProblem: string | null = null
+export function visionBrowserLaunchProblem(): string | null { return launchProblem }
 
 export function getGlobalVisionStatus(): { running: boolean; connected: boolean; browser: string; mcpPort: number } {
   if (!globalManager || !globalConfig) {
@@ -1543,6 +1616,7 @@ export async function launchBrowser(browser: 'chrome' | 'edge', debugPort: numbe
 }
 
 async function runStart(mine: number, browser: 'chrome' | 'edge', debugPort: number, url: string | undefined, headless: boolean): Promise<{ pid: number; command: string }> {
+  launchProblem = null
   const tmpDir = process.env.TEMP || process.env.TMP || os.tmpdir()
   const profileDir = path.join(tmpDir, `${browser}-debug-${debugPort}`)
   // Relaunch path: end the previous app-started browser first (the app's own
@@ -1599,6 +1673,7 @@ async function runStart(mine: number, browser: 'chrome' | 'edge', debugPort: num
   }
   const child = spawn(executable, args, { detached: true, stdio: 'ignore', windowsHide: headless })
   child.on('error', (err) => {
+    launchProblem = err instanceof Error ? err.message : String(err)
     logInfo(`[vision] Browser launch failed; vision disabled (non-fatal): ${err instanceof Error ? err.message : String(err)}`)
   })
   const spawnedPid = child.pid

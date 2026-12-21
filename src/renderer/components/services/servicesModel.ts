@@ -11,7 +11,7 @@
  * a reason line is data (the words main or the system gave) or one of
  * D57's lines (src/shared/machine-reason-words.ts).
  */
-import { SERVICE_ID, HELPER_HEALTH_RECONNECT_MS, HELPER_HEALTH_THIS_COMPUTER } from '../../../shared/service-health'
+import { SERVICE_ID, HELPER_HEALTH_RECONNECT_MS, HELPER_HEALTH_THIS_COMPUTER, VISION_BROWSER_WORD, VISION_BROWSER_HINT } from '../../../shared/service-health'
 import type {
   AppUsage, HelperHealthEvent, HelperHealthMachine, MachineUsage, UsageFigure, HelperHealthSnapshot, ServiceHealth, ServiceId, ServiceLogEntry,
 } from '../../../shared/service-health'
@@ -132,11 +132,17 @@ export function serviceState(s: ServiceHealth): ItemState {
     case 'starting': return { tone: 'busy', word: 'starting' }
     case 'restarting': return { tone: 'busy', word: 'restarting' }
     case 'degraded': return { tone: 'needs', word: 'degraded' }
+    // WAIT42 PR 4: a process that is up and says nothing (it hangs). Not down: it is still there, and Restart fixes it.
+    case 'not-answering': return { tone: 'needs', word: 'not answering' }
     case 'crashed': return { tone: 'needs', word: 'down' }
     case 'stopped':
       if (s.onDemand === true) return { tone: 'off', word: 'asleep' }
       return { tone: 'off', word: isSwitchable(s) ? 'off' : 'stopped' }
-    default: return { tone: 'busy', word: String(s.state) }
+    default: {
+      // Every state has its case: a new one fails typecheck here. A row read from an older or newer main says its own word.
+      const unknown: never = s.state
+      return { tone: 'busy', word: String(unknown) }
+    }
   }
 }
 
@@ -206,6 +212,11 @@ export function serviceFigures(s: ServiceHealth, now: number): Figure[] {
       ? { k: 'Jank', v: `${s.mainLoopStallsLastMin}/${s.childLoopStallsLastMin}`, title: 'Stalls in the last minute: app / child', hot: s.mainLoopStallsLastMin + s.childLoopStallsLastMin > 0 }
       : { k: 'Jank', v: String(s.mainLoopStallsLastMin), title: 'Stalls in the last minute: app', hot: s.mainLoopStallsLastMin > 0 })
   }
+  // The MCP server row also says where Vision's browser is (2.1.3-beta.42, #787): a word, still, with no
+  // tone of its own: Idle is a normal state, not a fault, and a row that is down says why in its reason.
+  if (s.id === SERVICE_ID.mcp && s.browser !== undefined) {
+    out.push({ k: 'Browser', v: VISION_BROWSER_WORD[s.browser], title: VISION_BROWSER_HINT[s.browser] })
+  }
   const m = s.measured
   if (m) {
     const cells: Figure[] = []
@@ -227,6 +238,8 @@ export function serviceReason(s: ServiceHealth): string | null {
   // 2.1.3-beta.34): how many times its process exited before it gave up on
   // it, the first start and each restart.
   if (isHooksFallback(s)) return hooksFallbackReason(s.restartCount)
+  // WAIT42 PR 4: a silent process: when it last said anything (never a crash's last error, which is not why this row needs you).
+  if (s.state === 'not-answering') return typeof s.silentSince === 'number' && Number.isFinite(s.silentSince) ? `No answer since ${clockText(s.silentSince)}` : null
   return s.lastError ? reasonDataText(s.lastError.message) : null
 }
 

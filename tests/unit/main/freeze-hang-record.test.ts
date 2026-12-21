@@ -379,7 +379,7 @@ describe('G10: the e2e test hooks need all three conditions', () => {
     expect(D.e2eHooksOn({}, true)).toBe(false)
   })
 
-  it('index.ts asks only that, sets the three globals only inside if (e2eHooks), and hands the worker the same value', () => {
+  it('index.ts asks only that, sets the four globals only inside if (e2eHooks), and hands the worker the same value', () => {
     const src = readFileSync(join(SRC, 'index.ts'), 'utf8')
     expect(src).toContain('const e2eHooks = e2eHooksOn(process.env, app.isPackaged)')
     expect(src).toContain('testHooks: e2eHooks,')
@@ -395,7 +395,8 @@ describe('G10: the e2e test hooks need all three conditions', () => {
       else if (src[i] === '}') { depth--; if (depth === 0) { end = i; break } }
     }
     const block = src.slice(at, end + 1)
-    for (const g of ['__cccHoldMainForTest', '__cccHangStateForTest', '__cccStickDriveForTest']) {
+    // WAIT42 PR 4: the Logs spec's hold of the Transcripts process is under the same gate.
+    for (const g of ['__cccHoldMainForTest', '__cccHangStateForTest', '__cccStickDriveForTest', '__cccTranscriptsHoldForTest']) {
       expect(src.split(g).length - 1, `${g} is set once`).toBe(1)
       expect(block, `${g} is inside the gate`).toContain(g)
     }

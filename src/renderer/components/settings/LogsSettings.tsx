@@ -42,6 +42,7 @@ import { countOf, numOf } from '../logs/list-words'
 import { PROVIDER_NAMES } from '../../provider-names'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { useOnChange, useOnChangeLayout } from '../../stores/paneOcclusionStore'
+import { restartLogging, useLoggingNow, useOnLoggingBack } from '../../lib/logging-service'
 import type { AppSettings } from '../../stores/settingsStore'
 import { PROVIDER_IDS } from '../../../shared/providers'
 import { formatLogBytes, isKeepDays, savedKeepDays, type KeepDays, type LogsReclaim, type LogsStorage } from '../../../shared/logs-retention'
@@ -106,6 +107,10 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
   /** The counts are real: read, and the index's conversation build is done. */
   const known = read !== null && read.ready
   const loggingOn = settings.loggingEnabled !== false
+  // WAIT42 PR 4: a Transcripts that does not answer, or is restarting, is said on the Size line (the Services row's own state, so the two never
+  // disagree), what needs the index is off meanwhile, and the size is read again when it listens.
+  const logging = useLoggingNow()
+  const silent = logging === 'not-answering' || logging === 'restarting'
 
   // A link to this group (app:openSettings, section logs): scrolled into view once, focus on its first control, then the ask is taken back.
   useOnChangeLayout(() => {
@@ -124,6 +129,7 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
       () => { if (alive.current) setStorage('failed') },
     )
   }, [])
+  useOnLoggingBack(ask)
   useEffect(() => {
     alive.current = true
     ask()
@@ -177,7 +183,7 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
     }
   }
 
-  const sizeBad = storage === 'failed'
+  const sizeBad = storage === 'failed' && !silent
   return (
     <>
       <Section ref={sectionRef} title="Transcripts" hover="Logs before 2.1.3" testId="settings-logs" icon={<path d="M2 3h12M2 6h10M2 9h12M2 12h8" stroke="currentColor" strokeWidth="1.2" fill="none" strokeLinecap="round" />}>
@@ -228,7 +234,7 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
               onChange={(e) => void chooseKeep(e.target.value)}
               onKeyDown={openListOnArrow}
               aria-label="Keep for"
-              disabled={!known}
+              disabled={!known || silent}
               data-testid="settings-logs-keep"
               className="bg-crust/60 border border-surface0/80 rounded-lg px-3 py-2 text-sm text-text w-full focus-ring-strong focus:border-blue/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
@@ -239,10 +245,11 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
         <Field label="Size" testId="settings-logs-row-size">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <span className="text-sm text-text tabular-nums" style={sizeBad ? BAD : undefined} data-tone={sizeBad ? 'bad' : undefined} data-testid="settings-logs-size">
-              {read ? formatLogBytes(read.bytes) : sizeBad ? 'Unavailable' : ''}
+              {logging === 'not-answering' ? 'Not answering' : logging === 'restarting' ? <span className="relative"><WaitEdge word="Restarting" appearAfterMs={0} testId="settings-logs-restarting-wait" /></span> : read ? formatLogBytes(read.bytes) : sizeBad ? 'Unavailable' : ''}
             </span>
-            {!read?.closed && <button type="button" className={BUTTON} onClick={() => void reclaim()} disabled={read === null || reclaiming} data-testid="settings-logs-reclaim">Reclaim space</button>}
-            <button type="button" className={BUTTON} style={BAD} onClick={() => setDeleting({ busy: false, failed: null })} disabled={read === null || deleting !== null} data-testid="settings-logs-delete-all">Delete all</button>
+            {logging === 'not-answering' && <button type="button" className={BUTTON} onClick={restartLogging} data-testid="settings-logs-restart">Restart</button>}
+            {!read?.closed && <button type="button" className={BUTTON} onClick={() => void reclaim()} disabled={read === null || silent || reclaiming} data-testid="settings-logs-reclaim">Reclaim space</button>}
+            <button type="button" className={BUTTON} style={BAD} onClick={() => setDeleting({ busy: false, failed: null })} disabled={read === null || silent || deleting !== null} data-testid="settings-logs-delete-all">Delete all</button>
             {/* the place for the word is always on the page, so a screen reader announces it when it comes */}
             <span className={WORD} style={said.bad ? BAD : undefined} role="status" data-tone={said.bad ? 'bad' : undefined} data-testid="settings-logs-reclaimed">{reclaiming ? <span className="relative"><WaitEdge word="Reclaiming" appearAfterMs={0} testId="settings-logs-reclaim-wait" /></span> : said.word}</span>
           </div>

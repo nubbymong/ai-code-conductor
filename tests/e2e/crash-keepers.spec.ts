@@ -441,7 +441,7 @@ async function sweepLeftovers(dataDir: string, tag: string): Promise<Array<{ pid
 // Linux (2.1.3-beta.38, #791): a terminal must close with the app. Its
 // master, in the app, was passed to every child the app started while the
 // terminal was open (node-pty marks it close-on-exec only in its own child),
-// so the vision browser the app starts at boot held it, and a resume list the
+// so the vision browser the app starts (at boot then, at the first vision call now) held it, and a resume list the
 // killed app had open ran on with its CLI (runs 49162577795, 49171538747).
 /** A resume list's picker in this run's data folder. */
 const resumePicker = (dataDir: string) => path.join(dataDir, 'resources', 'scripts', 'resume-picker.js')
@@ -556,22 +556,27 @@ async function recordNoResumeList(ctx: IsolatedApp, tag: string, missing: string
     window: await screenOf(ctx.page, `no-resume-list-${tag}`),
   })
 }
-/** How long the reading waits for the vision browser the app starts at boot. */
+/** How long the reading waits for the vision browser to be started (2.1.3-beta.42, #787: the app starts it at the first vision call, not at boot, so the reading starts it as Start browser does). */
 const VISION_WAIT_MS = 30_000
 /** Linux: the terminal masters the vision browser on this run's port holds: each link under /proc/<its pid>/fd that is a ptmx. */
-async function visionBrowserMasters(): Promise<{ browser: number | null; fds?: number; ptmx?: number; error?: string }> {
+async function visionBrowserMasters(startBrowser: () => Promise<unknown>): Promise<{ browser: number | null; fds?: number; ptmx?: number; error?: string; launch?: unknown }> {
   let browser: { pid: number }
+  let launch: unknown
+  // The browser starts after the terminals are open, which is when a terminal's master could be passed to it (#791).
+  try { launch = await startBrowser() } catch (e) { launch = { ok: false, error: String((e as Error)?.message ?? e) } }
+  // A launch that failed started nothing to read: the caller fails on it, so there is nothing to wait for.
+  if ((launch as { ok?: unknown } | null)?.ok !== true) return { browser: null, launch }
   try {
     browser = await until('the vision browser on this run\'s port', VISION_WAIT_MS, () => readSweepRows().find((p) => visionBrowserOfThisPort(p.args) && !runningBefore.some((b) => sameProcess(b, p))))
   } catch {
-    return { browser: null }
+    return { browser: null, launch }
   }
   const dir = `/proc/${browser.pid}/fd`
   try {
     const links = fs.readdirSync(dir).map((n) => { try { return fs.readlinkSync(path.join(dir, n)) } catch { return '' } })
-    return { browser: browser.pid, fds: links.length, ptmx: links.filter((l) => /(?:^|\/)ptmx$/.test(l)).length }
+    return { browser: browser.pid, fds: links.length, ptmx: links.filter((l) => /(?:^|\/)ptmx$/.test(l)).length, launch }
   } catch (e) {
-    return { browser: browser.pid, error: String((e as Error).message ?? e) }
+    return { browser: browser.pid, error: String((e as Error).message ?? e), launch }
   }
 }
 
@@ -763,14 +768,18 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
         })
         // A terminal closes with the app (#791). Each check is soft: recorded
         // and counted, so one red run shows all three (the third at teardown).
-        // Linux: the vision browser the app starts at boot holds no terminal master.
+        // Linux: the vision browser the app starts holds no terminal master. Since 2.1.3-beta.42 (#787) it starts at the first
+        // vision call, not at boot, so the reading starts it the way Start browser does (the app's own port, headless), now
+        // that the terminals are open.
         if (process.platform === 'linux') {
-          const masters = await visionBrowserMasters()
-          record(`vision-masters-${tag}`, masters.browser === null ? { ...masters, note: `no vision browser on port ${VISION_PORT} was listed within ${VISION_WAIT_MS / 1000} s, so this check is not made` } : masters)
-          if (masters.browser !== null) {
-            expect.soft(masters.error, 'the vision browser\'s descriptors were read').toBeUndefined()
-            expect.soft(masters.ptmx, 'the vision browser holds no terminal master').toBe(0)
-          }
+          const masters = await visionBrowserMasters(() => ctx.page.evaluate(() => (window as unknown as { electronAPI: { vision: { launch: (b: string, p: number, u?: string, h?: boolean) => Promise<unknown> } } }).electronAPI.vision.launch('chrome', 0, undefined, true)))
+          record(`vision-masters-${tag}`, masters)
+          // Hard checks (2.1.3-beta.42 review): a launch that failed, or a browser that never showed, fails the test;
+          // it is never a note that lets the #791 guard stop checking without a sound.
+          expect((masters.launch as { ok?: unknown } | null)?.ok, `Start browser launched the vision browser: ${JSON.stringify(masters.launch)}`).toBe(true)
+          expect(masters.browser, `the vision browser on port ${VISION_PORT} was listed within ${VISION_WAIT_MS / 1000} s`).not.toBeNull()
+          expect.soft(masters.error, 'the vision browser\'s descriptors were read').toBeUndefined()
+          expect.soft(masters.ptmx, 'the vision browser holds no terminal master').toBe(0)
         }
         // The resume list each tab that can start opened, and the CLI
         // stand-in under each: the wait ends when each has its own; a tab

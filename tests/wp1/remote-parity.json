@@ -1,0 +1,3110 @@
+{
+ "about": "The closed list of what a session on another machine shows and does differently from a local one (ADR-067). entries: one per difference, in one of three states (same, different, missing). places: one line for every place the app asks whether a session is remote. tests/unit/architecture/remote-parity.test.ts reads the code and holds this file in both directions. True for the code at the base of its branch; a pull request that closes a difference edits it in the same change.",
+ "entries": [
+  {
+   "id": "D1",
+   "what": "GitHub header and panel: branch, pull request, checks, reviews, local changes and the session context",
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 1: one question, runsElsewhere, answered from main's own records and never from the window's word, is asked first by every door of the GitHub panel that runs git, reads a conversation or registers a sync. A session on another machine is read nowhere on this computer: the header and the sections say Not read, in place of the branch of a folder of the same name here, or of main. Reading its git on the machine where it runs goes behind the same question, in the GitHub integration work later."
+  },
+  {
+   "id": "D2",
+   "what": "Claude weekly limit of one model (Fable) on the status strip",
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 2: a window carries its own time all the way to the screen (withWindowTime), and one rule, windowShown, draws it on the strip, the footer and the Accounts page, for a local and a remote session alike: the figure alone while it is under 10 minutes old, the figure with its age, the figure muted when its time is not known, or Not read once its reset has passed, in place of --%."
+  },
+  {
+   "id": "D3",
+   "what": "The same old model figure on the Accounts page under Live",
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 2: the Accounts page maps the same readings through the same rule. Its Usage heading shows the time of the newest window of the reading, and a line of a limit says its own age when that is older than the heading, so an old figure of one model is drawn with its age and not as current, and a window past its reset is not drawn as a figure."
+  },
+  {
+   "id": "D4",
+   "what": "Restart or restore that cannot find the tab's own conversation",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 4",
+   "why": "Here: src/main/providers/claude/local-launch.ts and src/renderer/lib/conversationNotFoundToast.ts: starts a new one, says Conversation not found and offers Pick one. On a machine: src/main/remote-helper/index.ts and src/main/providers/claude/remote-launch.ts carry on with the newest conversation in the folder; src/main/providers/codex/remote-launch.ts resumes the last one. Only a log line says so. Closed by PARI42 PR 4: Say it in the tab as the local start does, with Pick one; start on the newest only when it is the tab's own."
+  },
+  {
+   "id": "D5",
+   "what": "Restart on a tab whose session ended or lost its link",
+   "state": "different",
+   "issues": [
+    806,
+    829
+   ],
+   "closes": "PARI42 PR 4",
+   "why": "Here: src/renderer/hooks/useRestartSession.ts: ends the CLI and starts it again. On a machine: src/renderer/lib/remoteProgramRestart.ts: attaches to the CLI that is still kept there. Closed by PARI42 PR 4: End the kept CLI first, as the Restart of a live remote tab does."
+  },
+  {
+   "id": "D6",
+   "what": "Reconnect when the kept session is gone",
+   "state": "same",
+   "why": "Closed in this base by REACH41 PR 3: a start that cannot reach its machine waits as a kept tab and only attaches, and a press on a waiting tab (Reconnect) attaches and never starts a new conversation. Where the machine answers and the session is gone, the tab says Ended (a tab that ran) or Launch not made (one that never ran), where it used to start a holder and launch a new CLI that only the log knew of."
+  },
+  {
+   "id": "D7",
+   "what": "Signed in or not: the dots in the header and Sign in to Claude Code in the session menu",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 5",
+   "why": "Here: src/renderer/components/SessionHeader.tsx: this computer's sign-in, which is the session's. On a machine: src/renderer/components/SessionHeader.tsx and src/renderer/components/Sidebar.tsx show this computer's sign-in for a remote tab, while the menu acts on the machine (src/renderer/components/Sidebar.tsx). Only the hover says whose it is (src/renderer/components/SessionHeader.tsx). Closed by PARI42 PR 5: Read both from the machine's own account state, which the Accounts page already holds."
+  },
+  {
+   "id": "D8",
+   "what": "The account shown after /login in the session",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 5",
+   "why": "Here: src/main/claude-account-identity.ts looks every 5 seconds. On a machine: Read at a start or an attach only: src/main/remote-helper/signals.ts, src/main/session-signals/helper-status.ts. The comment at src/renderer/hooks/useStatuslineSubscription.ts is out of date. The status itself differs the same way: the local status line script sets accountEmail from the signed-in file at every status (src/main/providers/claude/statusline-gather.ts), while a remote tab has it only from main, which stamps what the account read at a start or an attach gave (src/main/session-signals/helper-status.ts helperAccountFields); scan A finds it as a field of the local status the machine does not send. That name stays found when PR 5 closes the freshness gap: scan A reads the mapping of the status the machine sends (the keep list, then claudeRemoteStatusLine), which has no accountEmail, and main adds the field afterwards to every status it delivers for a remote tab (helperAccountFields, called from src/main/session-signals/helper-status.ts), from the account that was read, which PR 5 makes current. So PR 5 moves the name to a natural entry when it moves this one to same: a remote tab gets the field by main’s stamp from the account read on the machine, not in the status the machine sends. Closed by PARI42 PR 5: Read the account again when the session's events show a sign-in, or every few minutes while it works.",
+   "scans": [
+    "A:claude:accountEmail"
+   ]
+  },
+  {
+   "id": "D9",
+   "what": "The last kept status is taken as fresh after the app starts again",
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 2: every window of a start is held back until the start's kind is known (helper-status.ts). A launch's first status is drawn with its time and filed; the status a holder kept, sent again at an attach or when a link comes back, is drawn muted with no age and filed nowhere until a status with other windows comes. The helper giving a status the time it was taken is a later improvement (PARI42 PR 8) and is not needed for this to hold."
+  },
+  {
+   "id": "D10",
+   "what": "The 5-hour and weekly limits when the session's own report is refused",
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 2: windowsDrawn (reset-agreement.ts) decides what a tab draws, for a tab through the helper and a local status alike. A reading the session's own two windows contradict is another account's and nothing of it is drawn; the session's own two figures are drawn over the held ones by the one rule, and filing is as it was: a report that does not agree with the held reading is still not filed."
+  },
+  {
+   "id": "D11",
+   "what": "An address on localhost, opened from a page button, the browser pane or the agent's browser tools",
+   "state": "different",
+   "issues": [
+    788,
+    829
+   ],
+   "closes": "PARI42 PR 7",
+   "why": "Here: src/renderer/components/CommandBar.tsx: this computer, which is where the session's server runs. On a machine: The same code, so still this computer. src/main/conductor-mcp-server.ts does not tell the agent so. Closed by PARI42 PR 7: Use MACU42's localhost rule in these three places too, and say it in the tool's text."
+  },
+  {
+   "id": "D12",
+   "what": "Codex 5-hour and weekly limits when the newest report is for another limit",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 8",
+   "why": "Here: src/main/providers/codex/telemetry.ts keeps every limit by its name. On a machine: helper/src/codex_status.rs sends the newest only, and src/main/providers/codex/remote-status.ts drops one that is not the default; the earlier figures stay on the tab. Closed by PARI42 PR 8: Helper: send the newest report of each limit."
+  },
+  {
+   "id": "D13",
+   "what": "Codex figures between steps",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 8",
+   "why": "Here: src/main/providers/codex/telemetry.ts: the session file is followed as it grows. On a machine: helper/src/codex_status.rs: read only when a hook event comes. Closed by PARI42 PR 8: Helper: one slow look while the session works.",
+   "gaps": [
+    "codex|status|helperThere|activeStatusInEveryState",
+    "codex|statusLine|helperThere|runningModelAndReasoning"
+   ]
+  },
+  {
+   "id": "D14",
+   "what": "Claude effort level",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 6",
+   "why": "Here: src/main/providers/claude/statusline.ts: from every status. On a machine: Not on the list of kept status fields (src/main/providers/claude/remote-launch.ts), so only hook events carry it (src/main/effort-tracker.ts). Closed by PARI42 PR 6: App only: keep and map the field.",
+   "scans": [
+    "A:claude:effortLevel"
+   ]
+  },
+  {
+   "id": "D15",
+   "what": "Limits of a Codex account that pays by API key",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 8",
+   "why": "Here: src/renderer/components/SessionStatusStrip.tsx hides them, knowing the account. On a machine: src/renderer/utils/accountChip.ts: the machine's own sign-in has no account here, so the meters are drawn. Closed by PARI42 PR 8: Read how the machine's Codex is signed in and hide them."
+  },
+  {
+   "id": "D16",
+   "what": "The Codex part of the header on the machine's own sign-in",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 5",
+   "why": "Here: src/renderer/components/SessionHeader.tsx: state of the account. On a machine: src/renderer/utils/accountChip.ts gives no account, which the header draws as waiting, with no refresh. Closed by PARI42 PR 5: Draw the machine's own Codex state."
+  },
+  {
+   "id": "D17",
+   "what": "The setting that turns workflows off",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 6",
+   "why": "Here: src/main/providers/claude/local-launch.ts and src/main/hooks/per-session-settings.ts apply it. On a machine: src/main/providers/claude/remote-launch.ts never read it. Closed by PARI42 PR 6: Write the same setting into the machine's session settings.",
+   "scans": [
+    "B:claude:settings:disableWorkflows"
+   ]
+  },
+  {
+   "id": "D18",
+   "what": "The setting that turns the status line off",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 6",
+   "why": "Here: src/main/providers/claude/local-launch.ts leaves the user's own in place. On a machine: src/main/providers/claude/remote-launch.ts always replaces it. Closed by PARI42 PR 6: Keep the user's own when it is off; check first that the name, conversation and limits have another source."
+  },
+  {
+   "id": "D19",
+   "what": "The Index logs row in a Codex config for a machine",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 7",
+   "why": "Here: src/renderer/providers/codex/index.ts: shown, and it works. On a machine: The same line shows it for a machine too, where src/main/logging/should-register-run.ts never indexes. Claude's row is local only (src/renderer/providers/claude/config-form.ts). Closed by PARI42 PR 7: Show it for this computer only until remote transcripts exist."
+  },
+  {
+   "id": "D20",
+   "what": "canvas_render of a file",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 7",
+   "why": "Here: src/main/canvas-mcp-tool.ts: reads the file in the session's folder. On a machine: src/main/canvas-mcp-tool.ts and src/main/canvas/canvas-store.ts refuse every path, in words about registered folders; the tool's text still prefers a file (src/main/remote-helper/remote-tools.ts). Closed by PARI42 PR 7: For a remote session say: send the page as text."
+  },
+  {
+   "id": "D21",
+   "what": "Reviews offered where they are always refused",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 7",
+   "why": "Here: A review on this computer runs where the tool is offered. On a machine: src/main/codex-review-remote.ts and src/main/claude-review-remote.ts: offered on every machine that has the reviewer, run only on Linux x64. Closed by PARI42 PR 7: Offer it only where it is proven; then prove the others."
+  },
+  {
+   "id": "D22",
+   "what": "A tool call while the link is down",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 8",
+   "why": "Here: A local session loses the app only while the app is away, so the words are true. On a machine: helper/src/relay.rs: the same words for a dropped link. Closed by PARI42 PR 8: Words true in both cases."
+  },
+  {
+   "id": "D23",
+   "what": "The Insights page does not say that it covers this computer only",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 7",
+   "why": "Here: src/main/insights-runner.ts: its own sessions. On a machine: Remote sessions are not read, and src/renderer/components/InsightsPage.tsx has no word of it. The Tokenomics page says This computer (src/renderer/components/tokenomics/tk-labels.ts). Closed by PARI42 PR 7: Put This computer in its header, as Tokenomics does."
+  },
+  {
+   "id": "D24",
+   "what": "The reverse: a LOCAL tab's 5-hour and weekly limits behind its own session",
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 2: a local tab keeps the last read its status line script made with the time its status came (withKeptRead) and draws it through the same windowsDrawn, so a status that carries its own figures draws them over the read and the limit by model says how old it is; the strip no longer prefers windows read hours before to the live ones."
+  },
+  {
+   "id": "D25",
+   "what": "Transcripts: the conversation, search, outline, export, resume and Start from this",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: src/main/logging/should-register-run.ts: indexed. On a machine: src/main/logging/should-register-run.ts, src/renderer/lib/session-capabilities.ts, src/renderer/components/logs/useConversationActions.ts: never. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: A plan of its own: the helper hands new lines of the conversation over."
+  },
+  {
+   "id": "D26",
+   "what": "Codex on a Windows machine: every status figure",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 8",
+   "why": "Here: src/main/providers/codex/telemetry.ts. On a machine: helper/src/codex_status.rs: Linux and macOS only. Closed by PARI42 PR 8: Helper: the same read with Windows paths."
+  },
+  {
+   "id": "D27",
+   "what": "Tokenomics counts of remote sessions",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: src/main/tokenomics/tokenomics-service.ts: this computer's two folders. On a machine: Not read. The page says This computer (src/renderer/components/tokenomics/tk-labels.ts). No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: With the transcript reader above."
+  },
+  {
+   "id": "D28",
+   "what": "Choosing the conversation at a new start, a restore, or a Restart with none known",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 4",
+   "why": "Here: src/renderer/hooks/useLaunchConfig.ts. On a machine: src/renderer/hooks/useLaunchConfig.ts and src/renderer/hooks/useRestartSession.ts: no list. Closed by PARI42 PR 4: Open the CLI's own list on the machine, as a Codex Restart there can."
+  },
+  {
+   "id": "D29",
+   "what": "What quit and update say of the conversation, for a remote tab that its machine does not keep",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 4",
+   "why": "Here: src/renderer/utils/closeDialogText.ts: says that it picks up its conversation. On a machine: src/renderer/utils/closeDialogText.ts says only that it restarts, while src/main/remote-helper/index.ts resumes it. Closed by PARI42 PR 4: Say what the start does, with the exception of a tab not opened in this run."
+  },
+  {
+   "id": "D30",
+   "what": "Claude extra usage, and the weekly limit of each model, as fields of the tab’s status",
+   "state": "missing",
+   "issues": [
+    828,
+    829
+   ],
+   "closes": "PARI42 PR 8",
+   "why": "Here: src/main/providers/claude/statusline-gather.ts. On a machine: src/main/usage/remote-tab-usage.ts: drawn only from a reading no running session made. The status differs the same way: the local status line script sets rateLimitExtra and usageBuckets itself from the account’s usage (applyUsage in src/main/providers/claude/statusline-gather.ts), while the status a machine sends carries neither, and main joins both from this computer’s last reading of the account (src/main/session-signals/helper-status.ts helperAccountFields); scan A finds them as fields of the local status the machine does not send, and they stay on this entry until the machine’s own figure is what reaches the tab. Closed by PARI42 PR 8: With #828.",
+   "scans": [
+    "A:claude:rateLimitExtra",
+    "A:claude:usageBuckets"
+   ]
+  },
+  {
+   "id": "D31",
+   "what": "Codex limits of each model",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 8",
+   "why": "Here: src/main/providers/codex/telemetry.ts. On a machine: src/main/providers/codex/remote-launch.ts: this computer's reading at most 90 s old, none on the machine's own sign-in. Closed by PARI42 PR 8: Helper: send every limit by its name.",
+   "scans": [
+    "A:codex:rateLimitsAt",
+    "A:codex:usageBuckets"
+   ]
+  },
+  {
+   "id": "D32",
+   "what": "Codex credits",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 8",
+   "why": "Here: src/main/providers/codex/telemetry.ts. On a machine: helper/src/codex_status.rs sends none. Closed by PARI42 PR 8: Helper: send them.",
+   "scans": [
+    "A:codex:allowanceCredits"
+   ]
+  },
+  {
+   "id": "D33",
+   "what": "Codex cost",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 6",
+   "why": "Here: src/main/providers/codex/telemetry.ts: counts times this computer's prices. On a machine: src/main/providers/codex/remote-status.ts leaves it out although the counts arrive. Closed by PARI42 PR 6: App only: the same sum.",
+   "scans": [
+    "A:codex:costUsd"
+   ]
+  },
+  {
+   "id": "D34",
+   "what": "Codex lines changed and duration",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 8",
+   "why": "Here: src/main/providers/codex/telemetry.ts. On a machine: Not among the fields the helper reads (helper/src/codex_status.rs). Closed by PARI42 PR 8: Helper: send both."
+  },
+  {
+   "id": "D35",
+   "what": "Codex says that no limits are coming",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 6",
+   "why": "Here: src/main/providers/codex/telemetry.ts: after 30 s. On a machine: Nothing remote sends that state (src/main/providers/codex/remote-status.ts). Closed by PARI42 PR 6: App only: the same deadline for a remote tab."
+  },
+  {
+   "id": "D36",
+   "what": "A Codex session keeps its account's reading fresh",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 5",
+   "why": "Here: src/main/providers/codex/telemetry.ts. On a machine: src/main/providers/codex/remote-launch.ts hands no reading over; Claude's does (src/main/providers/claude/remote-launch.ts). Closed by PARI42 PR 5: Hand it over as Claude's does, with the same check of the account."
+  },
+  {
+   "id": "D37",
+   "what": "Remote Codex sessions in the bottom bar",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 5",
+   "why": "Here: src/renderer/components/MultiAccountStatusline.tsx. On a machine: src/renderer/components/MultiAccountStatusline.tsx counts Claude's remote sessions only. Closed by PARI42 PR 5: Count them as Claude's are."
+  },
+  {
+   "id": "D38",
+   "what": "The account name in the header, Codex on the machine's own sign-in",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 5",
+   "why": "Here: src/renderer/components/SessionHeader.tsx. On a machine: Same lines: none; the strip does name it (src/renderer/components/SessionStatusStrip.tsx). Closed by PARI42 PR 5: Use the strip's rule."
+  },
+  {
+   "id": "D39",
+   "what": "Codex Model and Effort: a choice is applied",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: src/renderer/providers/codex/index.ts: set in one step from Codex 0.164.0. On a machine: src/renderer/providers/codex/index.ts: the choice only opens Codex's own list; the version is stamped for a local start only (src/renderer/components/TerminalView.tsx). No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: Type the whole line there too, with the version the last Check found."
+  },
+  {
+   "id": "D40",
+   "what": "Codex Restart and pick a conversation",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 4",
+   "why": "Here: src/renderer/components/RestartControl.tsx. On a machine: Same lines hide it on a kept remote tab. Closed by PARI42 PR 4: Show it."
+  },
+  {
+   "id": "D41",
+   "what": "The count of Codex reviews on a Claude tab",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 6",
+   "why": "Here: src/renderer/components/SessionStatusStrip.tsx. On a machine: Counted (src/main/codex-review-remote.ts) but not drawn for a remote tab (src/renderer/components/SessionStatusStrip.tsx). Closed by PARI42 PR 6: App only: draw it."
+  },
+  {
+   "id": "D42",
+   "what": "Fast mode mark",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 6",
+   "why": "Here: src/main/providers/claude/statusline.ts, src/renderer/components/sidebar/SessionRow.tsx. On a machine: Not among the kept fields (src/main/providers/claude/remote-launch.ts). Closed by PARI42 PR 6: App only, with the effort level.",
+   "scans": [
+    "A:claude:fastMode"
+   ]
+  },
+  {
+   "id": "D43",
+   "what": "The canvas shows the project's built site",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: src/main/canvas-mcp-tool.ts. On a machine: src/main/canvas/canvas-store.ts: only folders of this computer. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: A plan of its own, after the round on tool rules."
+  },
+  {
+   "id": "D44",
+   "what": "The canvas reading tools without a question",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 6",
+   "why": "Here: src/main/hooks/per-session-settings.ts, src/main/providers/claude/local-launch.ts. On a machine: Not in the machine's session settings (src/main/providers/claude/remote-launch.ts). Codex has them (src/main/providers/codex/remote-launch.ts). Closed by PARI42 PR 6: Write the same entries.",
+   "scans": [
+    "B:claude:allow:mcp__conductor__canvas_inbox",
+    "B:claude:allow:mcp__conductor__canvas_review",
+    "B:claude:allow:mcp__conductor__canvas_snapshot",
+    "B:claude:settings:permissions"
+   ]
+  },
+  {
+   "id": "D45",
+   "what": "The canvas and browser skills",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 6",
+   "why": "Here: src/main/providers/claude/local-launch.ts. On a machine: src/main/providers/claude/remote-launch.ts and src/main/providers/codex/remote-launch.ts send none. Closed by PARI42 PR 6: Send the skill folder with the session's files. For the second assistant it is not built in beta.42 (stays missing).",
+   "scans": [
+    "B:claude:flag:--plugin-dir"
+   ]
+  },
+  {
+   "id": "D46",
+   "what": "What the session is told about itself: its id, and a worktree of its own",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 6",
+   "why": "Here: src/main/providers/claude/spawn.ts, src/main/pty-manager.ts, src/main/providers/codex/local-launch.ts. On a machine: src/main/remote-helper/session.ts and src/main/providers/claude/remote-launch.ts set neither. Closed by PARI42 PR 6: Send the id; the worktree only once there is one on the machine. The worktree variable is set by pty-manager.ts at the finish of Claude Code’s start and, for the second assistant, by its own local launch (src/main/providers/codex/local-launch.ts, where the session designates one), so scan B finds it where each sets it; the id variable is Claude Code’s here, and the second assistant’s own is listed under D84.",
+   "scans": [
+    "B:claude:env:CCC_SESSION_WORKTREE",
+    "B:claude:env:CLAUDE_MULTI_SESSION_ID",
+    "B:codex:env:CCC_SESSION_WORKTREE"
+   ]
+  },
+  {
+   "id": "D47",
+   "what": "Tools changed by an app update reach a session that runs on",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 6",
+   "why": "Here: src/main/session-helper/manager.ts. On a machine: No such word to a remote one (src/main/ipc/remote-machines-handlers.ts). Closed by PARI42 PR 6: Send the same word at the first attach after an update."
+  },
+  {
+   "id": "D48",
+   "what": "Canvas work carries the config, name and account",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 6",
+   "why": "Here: src/main/ipc/pty-handlers.ts. On a machine: Same lines, local only. Closed by PARI42 PR 6: Stamp the config, name and account; leave the folder out."
+  },
+  {
+   "id": "D49",
+   "what": "The first press of a partner terminal button on a machine",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: src/renderer/components/CommandBar.tsx: opens it and types. On a machine: src/renderer/components/CommandBar.tsx: opens it, types nothing and says so. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: Hold the line until its shell is known to be ready."
+  },
+  {
+   "id": "D50",
+   "what": "Which account: the question at a start",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: src/renderer/utils/sessionLaunch.ts. On a machine: src/main/remote-helper/index.ts. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: Ask among the accounts signed in on that machine."
+  },
+  {
+   "id": "D51",
+   "what": "Switching back to the sign-in the tab began on",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: src/renderer/hooks/useSwitchAccount.ts: any account, the default one too. On a machine: src/renderer/hooks/useSwitchAccount.ts: never to the machine's own sign-in. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: Offer it as a row: This machine's sign-in."
+  },
+  {
+   "id": "D52",
+   "what": "Browse for the folder of a config",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: src/renderer/components/ConfigEditor.tsx. On a machine: Same line: hidden for a machine. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: A folder list through the helper; until then check the folder on save."
+  },
+  {
+   "id": "D53",
+   "what": "The machine's own name in the broadcast list",
+   "state": "same",
+   "why": "Closed in this base by the broadcast lane (ASKS41 PR 1): a broadcast choice names the machine by the name the user gave it (tabMachine), and says SSH only when it has none. The comparison found the address here; the code no longer does."
+  },
+  {
+   "id": "D54",
+   "what": "claude.ai on the browser pane's start page",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: src/renderer/components/WebviewPane.tsx. On a machine: Same lines: local only, while src/renderer/components/CommandBar.tsx offers it for both. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: Offer it for the account the tab runs on."
+  },
+  {
+   "id": "D55",
+   "what": "chatgpt.com sign-in and page",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: src/renderer/lib/claude-web-targets.ts. On a machine: Same lines: local only. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: As for claude.ai."
+  },
+  {
+   "id": "D56",
+   "what": "Codex background work carried along on an account switch",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: src/main/providers/codex/index.ts. On a machine: Same line: declared as a gap on a machine. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: As Claude's is carried.",
+   "gaps": [
+    "codex|switchCarry|helperThere|journalsCarriedOnMachine"
+   ]
+  },
+  {
+   "id": "D57",
+   "what": "Sentinel checks the version of the CLI",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: src/main/sentinel/index.ts. On a machine: src/main/providers/claude/index.ts and src/main/providers/codex/index.ts: declared as a gap on a machine. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: Run the same check on the version the last machine Check found.",
+   "gaps": [
+    "claude|sentinel|helperThere|versionOnMachine",
+    "codex|sentinel|helperThere|versionOnMachine"
+   ]
+  },
+  {
+   "id": "D58",
+   "what": "Memory page: the notes themselves",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: The notes open on the page (from the comparison). On a machine: src/main/memory-remote.ts: counts, sizes and folder names only. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: Decide whether notes may cross."
+  },
+  {
+   "id": "D59",
+   "what": "Sessions in a container on a machine",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: Account choice, review and carried work. On a machine: src/main/remote-helper/index.ts: none of the three, and no answer to a sudo question. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: None now."
+  },
+  {
+   "id": "D60",
+   "what": "New cloud agent from a saved config (found by the checker)",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "PARI42 PR 7",
+   "why": "Here: src/renderer/components/NewAgentDialog.tsx. On a machine: Same lines list local configs only. Closed by PARI42 PR 7: Say it in the list."
+  },
+  {
+   "id": "D61",
+   "what": "The reverse: switching hooks on reaches sessions that already run",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: src/main/providers/claude/local-launch.ts: only sessions started after it. On a machine: src/main/session-signals/hooks.ts: at once. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: Write them always and let the app decide, as remote does."
+  },
+  {
+   "id": "D62",
+   "what": "A background agent's model or context drawn as the tab's own",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Not settled. Here: src/main/background-context.ts: three signals tell it apart. On a machine: Same lines: two of the three; the third compares the transcript, which does not cross. It is settled by one recorded remote status taken while a background agent works. Until then it stays on the list."
+  },
+  {
+   "id": "D63",
+   "what": "Claude model limits on a LOCAL session on a Mac",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Not settled. Here: src/main/providers/claude/statusline-gather.ts and src/main/usage/account-usage.ts read the sign-in from a file only; src/renderer/utils/sessionLaunch.ts says a Mac keeps it in the Keychain. On a machine: Not the same source. It is settled by one look at a local session on a Mac signed in the usual way. Until then it stays on the list."
+  },
+  {
+   "id": "D64",
+   "what": "Codex sub-agent events taken as the main session's",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Not settled. Here: src/main/hooks/hooks-gateway.ts tell an agent's event by its agent id. On a machine: src/main/providers/codex/remote-status.ts drops that field. It is settled by one recorded Codex sub-agent event. If it names the agent, keep the field. Until then it stays on the list."
+  },
+  {
+   "id": "D65",
+   "what": "New account offered after /login",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: The sign-in stays on the machine; none is copied. Here: Offered. On a machine: Not offered."
+  },
+  {
+   "id": "D66",
+   "what": "Compact refused on a remote Codex tab, in its own words",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: The app must know the screen it types into. Here: Sent. On a machine: Refused with a reason."
+  },
+  {
+   "id": "D67",
+   "what": "Account shown as loading at a start",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: A link takes time. Here: Read from a file here. On a machine: Up to 20 s, read over the link."
+  },
+  {
+   "id": "D68",
+   "what": "Connection group, machine name and connection notices",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: Only a remote session has a link. Here: None. On a machine: Shown.",
+   "issues": [
+    805,
+    810,
+    811,
+    815
+   ]
+  },
+  {
+   "id": "D69",
+   "what": "Switch account on a Mac",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: A Mac holds one Claude Code sign-in for its user. Here: Not offered: src/renderer/utils/sessionLaunch.ts. On a machine: Offered for a remote tab."
+  },
+  {
+   "id": "D70",
+   "what": "Button secrets and Terminal-only options",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: Secrets of this computer do not go to a machine. Here: Put in the session's environment. On a machine: Not sent. Scan B finds both in the builder of Claude Code's local start (src/main/providers/claude/spawn.ts buildClaudeLocalSpawn), set for a terminal tab only (shellOnly, not a sign-in tab): the terminal's own secret argument (CCC_ARG_SECRET) and one variable for each Button secret (CCC_CMD_SECRET_ and the button's id, named by commandSecretEnvName in src/shared/command-secret.ts). The line the tab or the button types names the variable and the shell expands it, so the value never reaches the shell's history. A machine's launch sets neither.",
+   "scans": [
+    "B:claude:env:CCC_ARG_SECRET",
+    "B:claude:env:CCC_CMD_SECRET_*"
+   ]
+  },
+  {
+   "id": "D71",
+   "what": "Commands that run on this computer from a remote tab",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: The folder is on the other machine. Here: Run in the session's folder. On a machine: Run here, with a warning for programs with windows: src/renderer/components/CommandBar.tsx."
+  },
+  {
+   "id": "D72",
+   "what": "Closing a tab",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: The machine can keep it. Here: Ends the session. On a machine: Asks Leave running or End."
+  },
+  {
+   "id": "D73",
+   "what": "What a quit or an update keeps",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: Some systems end a login's programs. Here: By this computer's helper. On a machine: By the machine's system and kind of connection."
+  },
+  {
+   "id": "D74",
+   "what": "Reconnect",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: Only a remote session has a link. Here: None. On a machine: Shown."
+  },
+  {
+   "id": "D75",
+   "what": "Notes about a picture that could not be pasted",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: The picture must travel. Here: Few. On a machine: More kinds.",
+   "issues": [
+    813
+   ]
+  },
+  {
+   "id": "D76",
+   "what": "Pictures in a session kept from an older helper",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: The holder is told at its launch. Here: Not the same case. On a machine: Work after a Restart of that session.",
+   "issues": [
+    813
+   ]
+  },
+  {
+   "id": "D77",
+   "what": "Sign-in on a machine",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: The sign-in stays there. Here: In the app. On a machine: In a tab on the machine.",
+   "issues": [
+    814
+   ]
+  },
+  {
+   "id": "D78",
+   "what": "Elevated terminal, Codex sandbox and updates on a Windows machine",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: A remote login has no window to ask in. Here: Offered. On a machine: Limited: src/main/providers/codex/remote-launch.ts."
+  },
+  {
+   "id": "D79",
+   "what": "Ask Conductor and its app state tool",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: It reads this app. Here: On this computer. On a machine: Not served: src/main/remote-helper/remote-tools.ts. Ask Conductor on the second assistant also sets its project-file limits and its git ceiling in its own start (src/main/providers/codex/spawn.ts), and a remote session is never an Ask session. Claude Code’s Ask session gets its git ceiling from pty-manager.ts at the finish of the local start, and from its builder (src/main/providers/claude/spawn.ts) its opening question (CCC_ASK_PROMPT) and, when the launch has the Ask Conductor mod, the mod’s folder in its list of plugin folders (CLAUDE_CODE_PLUGIN_DIRS, withAskModPluginDir: after the folders the user’s own environment names). A machine’s launch sets neither.",
+   "scans": [
+    "B:claude:allow:mcp__conductor__app_state",
+    "B:claude:env:CCC_ASK_PROMPT",
+    "B:claude:env:CLAUDE_CODE_PLUGIN_DIRS",
+    "B:claude:env:GIT_CEILING_DIRECTORIES",
+    "B:codex:env:GIT_CEILING_DIRECTORIES",
+    "B:codex:flag:-c project_doc_max_bytes",
+    "B:codex:flag:-c project_root_markers",
+    "C:app_state"
+   ]
+  },
+  {
+   "id": "D80",
+   "what": "A copy of a browser screenshot on disk",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: The path would be on the other machine; the tool still returns its picture. Here: src/main/conductor-mcp-server.ts. On a machine: Refused, and the tool says so: src/main/remote-helper/remote-tools.ts."
+  },
+  {
+   "id": "D81",
+   "what": "Reviews use the machine's own sign-in",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: The review runs there. Here: The chosen reviewer account. On a machine: src/main/claude-review-remote.ts."
+  },
+  {
+   "id": "D82",
+   "what": "What the watchdog needs before it types",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: A link can be silent for other reasons. Here: Less proof. On a machine: More proof."
+  },
+  {
+   "id": "D83",
+   "what": "Some project hooks left out on a machine",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: Only the user's own files are trusted. Here: All run. On a machine: Those in a file another user owns are left out."
+  },
+  {
+   "id": "D84",
+   "what": "The session's environment",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: It runs there. Here: This computer's. On a machine: The machine's: src/main/remote-helper/session.ts. Scan B finds these for the second assistant’s start (src/main/providers/codex/spawn.ts against src/main/providers/codex/remote-launch.ts), each a variable of one side’s own machinery: here the resume list’s program of this computer (CCC_CODEX_EXECUTABLE, CCC_CODEX_PICK_FILE, CCC_CODEX_PICK_DIR_ID, CCC_CODEX_OPEN_ELSEWHERE, CCC_CONFIG_DIR), the hook forwarder’s file and the session id it names the session by (CCC_CODEX_HOOK_FILE, CLAUDE_MULTI_SESSION_ID), the token of this computer’s tool server (CONDUCTOR_MCP_TOKEN) and, on Windows, the setting that has cmd.exe look programs up on PATH only (NoDefaultCurrentDirectoryInExePath); on a machine the helper’s hook mode names the session and its store (AICC_HELPER_SESSION, AICC_HELPER_STORE, AICC_HELPER_STATUS_FROM) and the tools go through its relay with no token. pty-manager.ts finishes Claude Code’s start with two more of this computer’s own: the app’s config folder for the resume list (CCC_CONFIG_DIR) and the folders the project gate checked, which the resume list may relaunch in (CCC_GATED_DIRS); the second assistant’s start does not pass through that finish, sets the config folder itself (above) and sets nothing for the gate’s folders; a machine has no such list. Claude Code’s own start function (src/main/providers/claude/local-launch.ts) sets one more: the tab’s name (CCC_SESSION_NAME), for the line it types into this computer’s shell, which names the variable after --name so that no shell parses the name; both starts give Claude Code the name with --name, but a direct start on Windows and a machine’s launch (src/main/providers/claude/remote-launch.ts, src/main/session-name-launch.ts) pass it as an argument of their own, so a machine sets no variable for it. On a Windows host the machine’s launch writes that argument into the one line Windows hands the program (session-name-launch.ts remoteSessionNameArgs; src/main/remote-helper/session.ts checkWindowsLineValues and windowsLineArgs), as a direct start writes its own (src/main/claude-direct-launch.ts). Claude Code’s start sets two more of this computer’s own, the twins of the second assistant’s above. On Windows, the setting that has a program looked up only in the folders PATH names in full, never in the project folder (NoDefaultCurrentDirectoryInExePath, src/main/windows-programs.ts withFullyQualifiedProgramLookup, which buildClaudeLocalSpawn in src/main/providers/claude/spawn.ts applies to every Windows start of Claude Code and to the app’s install or update tab). On every system where the resume list runs, the Claude Code the list starts (CCC_CLAUDE_BIN, src/main/spawn-claude-command.ts CLAUDE_BIN_ENV): the line typed for the list sets it (buildClaudeLaunchCommand, in PowerShell or in a POSIX shell), and on Windows a direct start that runs the list sets it too (src/main/claude-direct-launch.ts buildClaudeDirectLaunch), which is where scan B reads it. A machine’s launch sets neither.",
+   "scans": [
+    "B:claude:env:CCC_CLAUDE_BIN",
+    "B:claude:env:CCC_CONFIG_DIR",
+    "B:claude:env:CCC_GATED_DIRS",
+    "B:claude:env:CCC_SESSION_NAME",
+    "B:claude:env:NoDefaultCurrentDirectoryInExePath",
+    "B:codex:env:AICC_HELPER_SESSION",
+    "B:codex:env:AICC_HELPER_STATUS_FROM",
+    "B:codex:env:AICC_HELPER_STORE",
+    "B:codex:env:CCC_CODEX_EXECUTABLE",
+    "B:codex:env:CCC_CODEX_HOOK_FILE",
+    "B:codex:env:CCC_CODEX_OPEN_ELSEWHERE",
+    "B:codex:env:CCC_CODEX_PICK_DIR_ID",
+    "B:codex:env:CCC_CODEX_PICK_FILE",
+    "B:codex:env:CCC_CONFIG_DIR",
+    "B:codex:env:CLAUDE_MULTI_SESSION_ID",
+    "B:codex:env:CONDUCTOR_MCP_TOKEN",
+    "B:codex:env:NoDefaultCurrentDirectoryInExePath"
+   ]
+  },
+  {
+   "id": "D85",
+   "what": "Sessions an older version left under tmux",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: They were started without the helper. Here: None. On a machine: No status line until a Restart: src/main/remote-helper/tmux-reattach.ts."
+  },
+  {
+   "id": "N1",
+   "what": "Agent templates reach a local start only",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Found by scan B, not in the comparison of 20 December: a local start gives Claude Code its agent templates with --agents, and the remote launch builds no such flag, so a remote session has none. On Windows, when the launch line is typed into the tab's shell, the templates travel in a variable the line names (CCC_AGENTS, set by Claude Code's own start function, src/main/providers/claude/local-launch.ts) instead of on the line; elsewhere they stay on the line, and a direct start passes them as one argument. A machine's environment has no such variable either. No pull request of beta.42 closes it; it stays listed.",
+   "scans": [
+    "B:claude:env:CCC_AGENTS",
+    "B:claude:flag:--agents"
+   ]
+  },
+  {
+   "id": "N2",
+   "what": "How a start keeps its account apart: this computer’s account home, a machine’s account folder",
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: this computer and a machine each keep an account apart with what they own. Here (src/main/account-profiles.ts, withProfileHome): the launch removes any CLAUDE_CONFIG_DIR it inherited, makes the account’s profile home the CLI’s home (USERPROFILE, and HOME on Linux), moves the Anthropic config store and the secure storage into it (ANTHROPIC_CONFIG_DIR, CLAUDE_SECURESTORAGE_CONFIG_DIR; macOS redirects no home and sets neither), and, because that home would hide the user’s own git and npm settings, points them back at the real files (GIT_CONFIG_GLOBAL, or GIT_CONFIG_COUNT with its KEY and VALUE pair, and npm_config_userconfig, each only for the layout that needs it). On a machine (src/main/providers/claude/remote-launch.ts): the home is the machine’s own and is not redirected, and an account signed in there has its own folder, which CLAUDE_CONFIG_DIR names; none of the variables above is set and nothing is hidden. Scan B finds these nine for Claude Code. The second assistant’s account folder (CODEX_HOME) is set on both sides, by its realm patch here and by its remote launch there, so it is not listed.",
+   "scans": [
+    "B:claude:env:ANTHROPIC_CONFIG_DIR",
+    "B:claude:env:CLAUDE_CONFIG_DIR",
+    "B:claude:env:CLAUDE_SECURESTORAGE_CONFIG_DIR",
+    "B:claude:env:GIT_CONFIG_COUNT",
+    "B:claude:env:GIT_CONFIG_GLOBAL",
+    "B:claude:env:GIT_CONFIG_KEY_*",
+    "B:claude:env:GIT_CONFIG_VALUE_*",
+    "B:claude:env:USERPROFILE",
+    "B:claude:env:npm_config_userconfig"
+   ]
+  },
+  {
+   "id": "S1",
+   "what": "Model name, context figures, auto-compact level, and Claude cost, duration and lines",
+   "state": "same",
+   "why": "Both mappings carry the model, the context figures, cost, duration and lines (scan A holds the field names), and the auto-compact level is the CLI’s own."
+  },
+  {
+   "id": "S2",
+   "what": "Claude 5-hour and weekly figures come with each status of the session; a window past its reset is drawn as no reading",
+   "state": "same",
+   "why": "Both mappings carry the five-hour and weekly figures from the status itself, and a window past its reset is drawn as no reading on both sides (scan A holds the names; the drawing is the renderer’s one rule)."
+  },
+  {
+   "id": "S3",
+   "what": "Session name, /rename and the conversation a status is from",
+   "state": "same",
+   "why": "The name and the conversation a status is from reach the tab on both sides: the local status gives the transcript path and the remote one the conversation id, and the scan holds them as a pair."
+  },
+  {
+   "id": "S4",
+   "what": "Codex model and level from its footer, permissions pill, sandbox notice and Plan mode",
+   "state": "same",
+   "why": "The second assistant’s model and level, permissions pill, sandbox notice and Plan mode are read from its footer on both sides by the same renderer rules."
+  },
+  {
+   "id": "S5",
+   "what": "Claude Compact, Model and Effort controls; the Restart control; Switch account on Windows and Linux, with the conversation carried or a new one",
+   "state": "same",
+   "why": "The Compact, Model and Effort controls, the Restart control and Switch account on Windows and Linux are one set of components that take the session’s capabilities; places D lists each question they ask."
+  },
+  {
+   "id": "S6",
+   "what": "Working, sub-agent, sleeping and attention marks, the card states, the context bar, the hang notice and the watchdog",
+   "state": "same",
+   "why": "The marks, the card states, the context bar, the hang notice and the watchdog are driven by the same events on both sides; what differs is listed on the entries of hooks and attention."
+  },
+  {
+   "id": "S7",
+   "what": "One filter and one delivery for every status; the bottom bar counts remote Claude sessions; In use on the Accounts page counts remote tabs",
+   "state": "same",
+   "why": "One filter and one delivery take every status; the bottom bar counts remote Claude sessions and In use counts remote tabs: the places of the list name the questions."
+  },
+  {
+   "id": "S8",
+   "what": "Launch choices: effort, model, permission mode, name, extra arguments, colour scheme, auto memory, copy and paste switches",
+   "state": "same",
+   "why": "The launch choices (effort, model, permission mode, name, extra arguments, colour scheme, auto memory, the copy and paste switches) reach both launches; scan B holds the flags and variables."
+  },
+  {
+   "id": "S9",
+   "what": "The user's and the project's hooks, merged with the app's (one exception is listed)",
+   "state": "same",
+   "why": "The user’s and the project’s hooks are merged with the app’s in both launches (one exception is listed: D83)."
+  },
+  {
+   "id": "S10",
+   "what": "The app's tool server, canvas decisions through the inbox, Codex tool presets, and the limits on held tool calls, hook events, typed text and reviews",
+   "state": "same",
+   "why": "The app’s tool server serves the same tools to both sides but the ones the tool list does not serve (scan C holds it); canvas decisions go through the inbox, and the held tool calls, hook events, typed text and reviews have the same limits."
+  },
+  {
+   "id": "S11",
+   "what": "Resume by id in the same folder, and Claude workflow journals carried on a switch",
+   "state": "same",
+   "why": "Resume by id in the same folder, and the workflow journals carried on a switch, are the same rule on both sides (the conversation a restart finds is listed apart)."
+  },
+  {
+   "id": "S12",
+   "what": "The config's last account; prompt buttons; broadcast and Announce; notes; tips; shortcuts; artifacts on the bar",
+   "state": "same",
+   "why": "The config’s last account, the prompt buttons, broadcast and Announce, notes, tips, shortcuts and artifacts on the bar are shared components; the places hold each question they ask."
+  },
+  {
+   "id": "S13",
+   "what": "Paste key and Snap; http and https links in the terminal",
+   "state": "same",
+   "why": "The paste key, Snap and http and https links in the terminal work on both sides (MACU42 PR 1: a click on an http address opens it). An address that names the computer it is read on (localhost) opens only for a session on this computer; for a session on another machine the tab says On the other machine. D11 holds the three other places that open such an address."
+  },
+  {
+   "id": "S14",
+   "what": "The Memory page shows machines; Copilot chip; folder shown",
+   "state": "same",
+   "why": "The Memory page shows machines, the Copilot chip and the folder are shown for both; the notes themselves are listed (D58)."
+  },
+  {
+   "id": "K1",
+   "what": "Status fields: The fields a session’s status gives the tab (model, context, cost, lines, effort, fast mode, the figures between steps).",
+   "state": "different",
+   "covers": [
+    "D9",
+    "D10",
+    "D13",
+    "D14",
+    "D26",
+    "D33",
+    "D34",
+    "D35",
+    "D41",
+    "D42"
+   ],
+   "why": "Everything a status line puts on the tab sits here, because a field that one side sets and the other leaves out shows as a blank or a wrong mark on the tab; scan A’s findings fall under it, and it is the same only when every field is."
+  },
+  {
+   "id": "K2",
+   "what": "Limits: The five-hour and weekly figures of a session, the model limits, extra usage, credits, and the age each is drawn with.",
+   "state": "different",
+   "covers": [
+    "D2",
+    "D3",
+    "D12",
+    "D15",
+    "D24",
+    "D30",
+    "D31",
+    "D32",
+    "D63"
+   ],
+   "why": "A limit is drawn from a reading of the account, which the two sides get from different places and at different ages, so the figures, their ages, extra usage and credits are held under one kind; it is the same only when each is drawn the same way."
+  },
+  {
+   "id": "K3",
+   "what": "Account: Which account a session is on, how it is named, and the sign-in state shown for it.",
+   "state": "different",
+   "covers": [
+    "D7",
+    "D8",
+    "D16",
+    "D36",
+    "D37",
+    "D38",
+    "D50",
+    "D51",
+    "D65",
+    "D67",
+    "D77",
+    "N2"
+   ],
+   "why": "Which account a session runs on is known from this computer’s records for a local session and from the machine’s for a remote one, so the account, its name and its sign-in state are held together; the natural differences here are the machine’s own sign-in and the way a start keeps its account apart (N2)."
+  },
+  {
+   "id": "K4",
+   "what": "Model and effort: What the session says about its model and effort, and the controls that change them.",
+   "state": "different",
+   "covers": [
+    "D14",
+    "D39",
+    "D42",
+    "D62",
+    "D66"
+   ],
+   "why": "Model and effort are chosen by controls and reported back in the status, so both halves are held here: a control that works on one side only, or a choice that is not applied, shows under this kind."
+  },
+  {
+   "id": "K5",
+   "what": "Hooks and attention: The hook events a session sends and what the app does with them (working marks, attention, the watchdog).",
+   "state": "different",
+   "covers": [
+    "D61",
+    "D64",
+    "D82",
+    "D83"
+   ],
+   "why": "Hook events decide the working, attention and watchdog marks, and the two sides receive them through different programs, so what each does with an event is one kind; what a machine’s session cannot use is listed here with its reason."
+  },
+  {
+   "id": "K6",
+   "what": "Tools: The tools the app serves to a session, what each is told, and what they carry.",
+   "state": "different",
+   "covers": [
+    "D20",
+    "D21",
+    "D22",
+    "D43",
+    "D44",
+    "D45",
+    "D47",
+    "D48",
+    "D79",
+    "D81"
+   ],
+   "why": "The tools a session is offered are served by the app’s own server here and through the helper’s relay there, so a tool one side lacks, or is told differently, falls under this kind and scan C finds it."
+  },
+  {
+   "id": "K7",
+   "what": "Pictures: A picture pasted, saved or shown for a session.",
+   "state": "different",
+   "covers": [
+    "D75",
+    "D76",
+    "D80"
+   ],
+   "why": "A picture reaches a session by different ways on the two sides, so what can be pasted, what is said when it cannot, and what an older helper cannot take are held as one kind."
+  },
+  {
+   "id": "K8",
+   "what": "Links: An address opened from a session, a page button or the browser pane.",
+   "state": "different",
+   "covers": [
+    "D11",
+    "D54",
+    "D55"
+   ],
+   "why": "An address opened from a session, a page button or the browser pane means a different computer on each side, so links are held together; the entries here say which address can be reached from where."
+  },
+  {
+   "id": "K9",
+   "what": "Restart: Restart, reconnect, resume and the conversation a start finds.",
+   "state": "different",
+   "covers": [
+    "D4",
+    "D5",
+    "D6",
+    "D28",
+    "D29",
+    "D40",
+    "D74"
+   ],
+   "why": "Restart, reconnect and resume find a conversation from this computer’s files for a local session and from the tab’s own events for a remote one, which is why they share a kind; it is the same only when none of them can pick a wrong conversation."
+  },
+  {
+   "id": "K10",
+   "what": "Switch account: Switching a session’s account, with the conversation carried or not, and back.",
+   "state": "different",
+   "covers": [
+    "D51",
+    "D56",
+    "D69"
+   ],
+   "why": "Switching the account carries a conversation through this computer’s account folders here and through the machine’s there, so the switch, the carry and the return to the first sign-in are held together."
+  },
+  {
+   "id": "K11",
+   "what": "Transcripts: The transcript of a session’s conversation, search, export and a start from it.",
+   "state": "different",
+   "covers": [
+    "D25"
+   ],
+   "why": "The transcript of a conversation is read from files on this computer, and a machine’s conversation is not carried here yet; this kind holds the transcript, its search, its export and a start from it, all as one gap."
+  },
+  {
+   "id": "K12",
+   "what": "Usage: The counts and the readings the app keeps of a session’s use, and the pages that show them.",
+   "state": "different",
+   "covers": [
+    "D23",
+    "D27",
+    "D36",
+    "D37"
+   ],
+   "why": "What the app counts and reads of a session’s use is made from sessions that run on this computer, so the counts, the readings and the pages that show them are held as one kind, with the pages that say what they cover."
+  },
+  {
+   "id": "K13",
+   "what": "Connection and machine: The machine’s name, the connection group, the notices, what close, quit and update keep, and the kept sessions.",
+   "state": "different",
+   "covers": [
+    "D59",
+    "D68",
+    "D72",
+    "D73",
+    "D78",
+    "D85"
+   ],
+   "why": "The machine’s name, the connection, and what close, quit and update keep exist only for a session on a machine, so most differences here are natural; the kind holds them in one place so none is mistaken for a gap."
+  },
+  {
+   "id": "K14",
+   "what": "What a start is given: The settings file, permissions, variables, flags and files a start carries, on both sides.",
+   "state": "different",
+   "covers": [
+    "D17",
+    "D18",
+    "D46",
+    "D47",
+    "D48",
+    "D84",
+    "N1"
+   ],
+   "why": "A start is built by one function here and by another there, so the settings, permissions, variables and flags each gives, and every name scan B finds, fall under this kind; it is the same only when the two builders give the same."
+  },
+  {
+   "id": "K15",
+   "what": "Configs, buttons and pages: The config editor, the buttons that run a command, and the pages that read a machine (Git, Memory, Machines).",
+   "state": "different",
+   "covers": [
+    "D1",
+    "D19",
+    "D49",
+    "D52",
+    "D53",
+    "D57",
+    "D58",
+    "D60",
+    "D70",
+    "D71"
+   ],
+   "why": "A config, a button and a page are made for this computer’s sessions and then asked to read a machine, so what a person sees on them when a session is remote is held under one kind, with the pages that read a machine."
+  }
+ ],
+ "places": [
+  {
+   "file": "src/main/config-accounts.ts",
+   "in": "seedConfigAccounts",
+   "asks": "t.sessionType === 'ssh'",
+   "entry": "K3",
+   "why": "Seeding the accounts from saved tabs: a tab on another machine counts only when it came through the helper and carries a valid machine id, so its account is filed under that machine and not under this computer; a local tab is filed under its profile."
+  },
+  {
+   "file": "src/main/config-manager.ts",
+   "in": "cleanSshConfig",
+   "asks": "!sshConfig",
+   "entry": "K15",
+   "why": "The repair of a saved connection record gives up when the config has no connection object at all, so a local config is never touched by the repair of remote fields."
+  },
+  {
+   "file": "src/main/config-manager.ts",
+   "in": "cleanSshConfig",
+   "asks": "typeof sshConfig",
+   "entry": "K15",
+   "why": "The same repair also gives up when the field is not an object (a hand-edited or damaged file), so it never reads host or port from a string."
+  },
+  {
+   "file": "src/main/config-save-guard.ts",
+   "in": "sshIdentityOf",
+   "asks": "c.sessionType !== 'ssh'",
+   "entry": "K15",
+   "why": "The save guard keeps an identity (host, port, user) only for a config whose kind is remote; a local config has none to guard, so it is answered as null before anything is read."
+  },
+  {
+   "file": "src/main/config-save-guard.ts",
+   "in": "sshIdentityOf",
+   "asks": "!c.sshConfig",
+   "entry": "K15",
+   "why": "Its second test: a remote config with no connection record has no identity to compare, so a save over it is not held back."
+  },
+  {
+   "file": "src/main/config-save-guard.ts",
+   "in": "sshIdentityOf",
+   "asks": "typeof c.sshConfig",
+   "entry": "K15",
+   "why": "Its third test: a connection record that is not an object cannot be read for host, port or user, so the guard answers null rather than throwing on a damaged config."
+  },
+  {
+   "file": "src/main/github/session/runs-elsewhere.ts",
+   "in": "runsElsewhere",
+   "asks": "sessions.find((s) => s.id === sessionId)?.sessionType === 'ssh'",
+   "entry": "D1",
+   "why": "The one question of the GitHub panel's guard, second to the helper's record of the tab: a session saved as one on a machine runs elsewhere, so no door reads its git or its conversation on this computer. A session neither record knows runs here, which a fresh local session needs to find its repository."
+  },
+  {
+   "file": "src/main/index.ts",
+   "in": "decisionRoute",
+   "asks": "isRemoteHelperTab(id)",
+   "entry": "K6",
+   "why": "A canvas decision for a tab held by the helper has no inbox in this app: the agent on the machine reads it through its own tool, so the route says none and why. A local tab is routed to the gateway. A listed difference of the tools, not a copy of the local route."
+  },
+  {
+   "file": "src/main/ipc/github-handlers.ts",
+   "in": "rememberSavedType",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "D1",
+   "why": "Keeps the saved type of a session (ssh or local, at most 512) so the Local Git read, which asks every 15 seconds, does not parse the saved file each time; a session that is not saved yet is not kept and is looked up again at its next question."
+  },
+  {
+   "file": "src/main/ipc/github-handlers.ts",
+   "in": "elsewhereIn",
+   "asks": "runsElsewhere(sessionId, sessions, deps.isRemoteTab)",
+   "entry": "D1",
+   "why": "Each door that has loaded the saved sessions asks the one function with its own list and the helper's record, first, before any git call, conversation read or sync; a session that runs elsewhere is dropped from the orchestrator and the door answers Not read."
+  },
+  {
+   "file": "src/main/ipc/paste-handlers.ts",
+   "in": "sessionWhere",
+   "asks": "isRemoteHelperTab(sessionId)",
+   "entry": "K7",
+   "why": "Where a pasted picture goes depends on whether the tab is held by the helper (the picture is sent to the machine) or local (the picture goes to the paste folder here). The two ways end in the same words to the agent; the machine route is the one that carries the Mac gaps of the pictures entries."
+  },
+  {
+   "file": "src/main/ipc/program-update-handlers.ts",
+   "in": "ProgramUpdates.run",
+   "asks": "(this.d.throughHelper ?? runsThroughRemoteHelper)(sessionId)",
+   "entry": "K13",
+   "why": "Updating the assistant program on a tab asks whether the tab runs through the helper: if so the update runs on its machine and not here, because the program that needs updating is the one on that machine."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "savedSshPingHosts",
+   "asks": "cfg.sessionType !== 'ssh'",
+   "entry": "K13",
+   "why": "The list of machines to ping at start is read from saved configs of the remote kind only; a local config has no machine to reach."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "options?.ssh",
+   "nth": 1,
+   "entry": "K13",
+   "why": "A start through a door resolves the machine’s system (Windows, Mac or Linux) from the saved list before anything is built, as the extra-arguments rule reads the machine too. A local start has no door and nothing to resolve."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "!options.ssh",
+   "nth": 1,
+   "entry": "K14",
+   "why": "The second assistant’s own-sign-in launch is a local start only; a remote start of it goes through the helper and the package’s own remote launch, which is why this flag is false for any start with a connection."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "options?.ssh",
+   "nth": 2,
+   "entry": "K14",
+   "why": "The provider a remote start is for is read here so its own package validates and builds the remote launch; for a local start the same variable is null and the local launch builds instead. The two routes meet at the package, which is what the start scan (B) compares."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "!options?.ssh",
+   "nth": 1,
+   "entry": "K14",
+   "why": "A local Claude launch is held while the start’s profile steps run; a remote start has no profile of this computer to wait for, so it is never held."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "!options?.ssh",
+   "nth": 2,
+   "entry": "K14",
+   "why": "A local launch waits for the script folders to be read; a remote start reads its folders on the machine and never waits on this computer’s."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "!options?.ssh",
+   "nth": 3,
+   "entry": "K14",
+   "why": "Marks a local Claude launch for the resume-list steps that follow; a remote start’s resume list is the machine’s own and is asked through the helper."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "!options.ssh",
+   "nth": 2,
+   "entry": "K14",
+   "why": "An elevated Windows shell is a local-only start (the owner’s Windows rights are this computer’s); a shell on another machine cannot be elevated from here, which is a natural difference."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "options?.ssh",
+   "nth": 3,
+   "entry": "K14",
+   "why": "A remote start with a saved config gets its credentials from the keychain and the partner terminal is made a plain shell on the machine; both are what a remote start needs and a local start does not."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "options?.ssh",
+   "nth": 4,
+   "entry": "K14",
+   "why": "A remote start with no config id loads nothing from the keychain and so carries no stored credentials; the branch exists so such a start is not given another config’s secrets."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "!options.ssh",
+   "nth": 3,
+   "entry": "D70",
+   "why": "Button secrets are collected for a local terminal-only start; a remote shell is never given them, which is the listed natural difference of button secrets."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "!options?.ssh",
+   "nth": 4,
+   "entry": "D48",
+   "why": "Canvas continuity stamps the session’s work identity only for a local start, so remote canvas work carries no config, name or account. Listed as missing; PR 6 stamps them and leaves the folder out."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "!options?.ssh",
+   "nth": 5,
+   "entry": "K14",
+   "why": "The config’s last account is recorded for a local agent start with a config; a remote start records its account from the machine, as the account kind says."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "registerPtyHandlers",
+   "asks": "isRemoteHelperTab(sessionId)",
+   "entry": "K13",
+   "why": "End of a kept session on the machine (a Restart’s End or a left-running card): refused as no-target for a tab the helper holds, because the helper ends what it holds by its own route; this handler only serves the older kept sessions."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "registerPtyHandlers",
+   "asks": "saved.sessionType !== 'ssh'",
+   "nth": 1,
+   "entry": "K13",
+   "why": "The same End reads the saved config of the tab and goes on only for a config of the remote kind; any other kind is no-target, so nothing on a machine is ended for a local tab."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "registerPtyHandlers",
+   "asks": "!saved.sshConfig",
+   "nth": 1,
+   "entry": "K13",
+   "why": "The same End needs the saved config’s connection record to know the machine; with none the answer is no-target and nothing is sent."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "registerPtyHandlers",
+   "asks": "saved.sessionType !== 'ssh'",
+   "nth": 2,
+   "entry": "K13",
+   "why": "The check whether detached sessions are still alive reads only a saved config of the remote kind; any other is answered unverified, so a local config is never reported as lost."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "registerPtyHandlers",
+   "asks": "!saved.sshConfig",
+   "nth": 2,
+   "entry": "K13",
+   "why": "The same check with a saved remote config that has no connection record cannot ask a machine, so it answers unverified with no live ids."
+  },
+  {
+   "file": "src/main/ipc/terminal-link-handlers.ts",
+   "in": "terminalRunsOnAMachine",
+   "asks": "runsElsewhere(session, deps.savedSessions(), deps.startedOnAMachine)",
+   "entry": "S13",
+   "why": "The terminal's door asks it for the session behind a terminal (a partner terminal by its parent) before it opens an address that names the computer it is read on, so a localhost address printed on another machine opens nothing here and the tab says On the other machine; any other address needs no record."
+  },
+  {
+   "file": "src/main/local-sign-in-tab.ts",
+   "in": "localSignInProvider",
+   "asks": "options.ssh",
+   "entry": "D77",
+   "why": "The local sign-in tab is for this computer’s own account: a start with a connection is refused here because a sign-in on a machine is its own flow (D77)."
+  },
+  {
+   "file": "src/main/logging/should-register-run.ts",
+   "in": "shouldRegisterRun",
+   "asks": "opts.ssh",
+   "entry": "K11",
+   "why": "A session with a connection registers no run in the local log list; its conversation is on the machine. Listed with the transcripts entry, which is the work that reads the machine’s own."
+  },
+  {
+   "file": "src/main/picture-save.ts",
+   "in": "checkSaveTo",
+   "asks": "session.where !== 'local'",
+   "entry": "K6",
+   "why": "The screenshot tool may save to a file only for a session on this computer; for a remote one the path is a path on another machine and the tool refuses, in words. Listed in the tool list as the argument rule of vision_screenshot."
+  },
+  {
+   "file": "src/main/providers/claude/index.ts",
+   "in": "ClaudeProvider.buildSpawnCommand",
+   "asks": "opts.ssh",
+   "entry": "K14",
+   "why": "The local spawn builder refuses a start with a connection: a remote start is built by the package’s own remote launch through the helper and never through here."
+  },
+  {
+   "file": "src/main/pty-manager.ts",
+   "in": "managedLaunchGateDirs",
+   "asks": "options?.ssh",
+   "entry": "K14",
+   "why": "The folders a managed launch gate checks are this computer’s; a remote start has no folder of this computer to gate."
+  },
+  {
+   "file": "src/main/pty-manager.ts",
+   "in": "managedPickerLaunch",
+   "asks": "!options.ssh",
+   "entry": "K14",
+   "why": "The managed resume picker is a local Claude launch; a remote start’s picker is the machine’s own list, shown through the helper."
+  },
+  {
+   "file": "src/main/pty-manager.ts",
+   "in": "localLaunchFor",
+   "asks": "options?.ssh",
+   "entry": "K14",
+   "why": "The local launch of a provider is picked only for a start with no connection and no shell-only flag; a start with a connection takes the package’s remote launch instead. This is the fork scan B compares from both sides."
+  },
+  {
+   "file": "src/main/pty-manager.ts",
+   "in": "launchOwnFacts",
+   "asks": "options?.ssh",
+   "entry": "K14",
+   "why": "The launch facts say machine local only when there is no connection, so the facts a local start records are not taken as a remote one’s."
+  },
+  {
+   "file": "src/main/pty-manager.ts",
+   "in": "spawnPtyResolved",
+   "asks": "!!options?.ssh",
+   "entry": "K13",
+   "why": "A log line states whether the spawn is remote; it asks nothing and changes nothing."
+  },
+  {
+   "file": "src/main/pty-manager.ts",
+   "in": "spawnPtyResolved",
+   "asks": "!options?.ssh",
+   "nth": 1,
+   "entry": "K9",
+   "why": "The resume target is captured only for a local Claude start; a remote start’s conversation is found through the helper at restart (D4 and the restart entries)."
+  },
+  {
+   "file": "src/main/pty-manager.ts",
+   "in": "spawnPtyResolved",
+   "asks": "options?.ssh",
+   "entry": "K13",
+   "why": "The fork of a spawn: a start with a connection goes through the session helper (or starts nothing and says why); everything after it is the local path. This is the one place the two routes divide."
+  },
+  {
+   "file": "src/main/pty-manager.ts",
+   "in": "spawnPtyResolved",
+   "asks": "!options?.ssh",
+   "nth": 2,
+   "entry": "K5",
+   "why": "The watchdog is started for local agent sessions only; a remote session’s watchdog runs on the helper side with what it needs before it types (D82)."
+  },
+  {
+   "file": "src/main/pty-manager.ts",
+   "in": "spawnPtyResolved",
+   "asks": "!options?.ssh",
+   "nth": 3,
+   "entry": "K1",
+   "why": "The run record’s Codex flag is set for a local start only; a remote Codex session’s run is recorded by the helper, which is the status-fields difference the list names."
+  },
+  {
+   "file": "src/main/pty-manager.ts",
+   "in": "spawnPtyResolved",
+   "asks": "!options?.ssh",
+   "nth": 4,
+   "entry": "K1",
+   "why": "The run record’s Claude flag likewise is set for a local start only; the helper records a remote one."
+  },
+  {
+   "file": "src/main/remote-helper/askpass.ts",
+   "in": "configsPassword",
+   "asks": "c.sessionType === 'ssh'",
+   "entry": "K15",
+   "why": "The ssh password helper reads a saved password only from a config of the remote kind, since a local config has no password to give to ssh."
+  },
+  {
+   "file": "src/main/remote-helper/index.ts",
+   "in": "<module>",
+   "asks": "(options as { readonly ssh?: unknown }).ssh",
+   "entry": "K13",
+   "why": "A conversation id asked fresh is remembered only for a start that carries a connection, because only a start through the helper can take it."
+  },
+  {
+   "file": "src/main/remote-helper/machines.ts",
+   "in": "configKeepsPassword",
+   "asks": "c.sessionType === 'ssh'",
+   "entry": "K15",
+   "why": "Whether a saved config keeps a password for this machine is read from a remote config only, and only when host, port and user match the machine asked about."
+  },
+  {
+   "file": "src/main/remote-helper/machines.ts",
+   "in": "RemoteMachines.candidates",
+   "asks": "c.sessionType !== 'ssh'",
+   "entry": "K13",
+   "why": "The candidates for the Machines page are the saved remote configs; a local config is no machine."
+  },
+  {
+   "file": "src/main/remote-helper/machines.ts",
+   "in": "RemoteMachines.candidates",
+   "asks": "!c.sshConfig",
+   "entry": "K13",
+   "why": "A remote config with no connection record is skipped for the candidates, since there is no host to list."
+  },
+  {
+   "file": "src/main/remote-helper/machines.ts",
+   "in": "RemoteMachines.addMachines",
+   "asks": "c.sessionType !== 'ssh'",
+   "entry": "K13",
+   "why": "Adding the saved machines at upgrade reads only remote configs, one machine for each."
+  },
+  {
+   "file": "src/main/remote-helper/machines.ts",
+   "in": "RemoteMachines.addMachines",
+   "asks": "!c.sshConfig",
+   "entry": "K13",
+   "why": "A remote config with no connection record adds no machine at upgrade."
+  },
+  {
+   "file": "src/main/remote-helper/ssh-exec.ts",
+   "in": "readExecStatus",
+   "asks": "status.carrier === 'ssh'",
+   "entry": "K13",
+   "why": "Not a session question: it reads which carrier answered the ssh run (the ssh program or the wrapper), to say if its exit code is ssh’s own."
+  },
+  {
+   "file": "src/main/session-accounts.ts",
+   "in": "noteSavedSessions",
+   "asks": "t.sessionType === 'ssh'",
+   "entry": "K3",
+   "why": "The saved-session accounts note whether a saved tab is on another machine, because the account of a remote tab is the machine’s own and is not read from this computer’s profile."
+  },
+  {
+   "file": "src/main/session-input/index.ts",
+   "in": "typingFor",
+   "asks": "isRemoteHelperTab(sessionId)",
+   "entry": "K5",
+   "why": "Typing into a session goes through the helper for a tab it holds and straight to the pty for a local one; the same typed text, a different carrier. The attention and watchdog rules are the same on both."
+  },
+  {
+   "file": "src/main/session-resume-enrich.ts",
+   "in": "enrichSessionStateWithResumeTargets",
+   "asks": "s.sessionType === 'ssh'",
+   "entry": "K9",
+   "why": "A saved remote tab takes its resume target from the helper’s record; a local tab takes it from the pty-manager’s capture. Both ends file the same target for the saved state, which is why the listed difference is the finding of the conversation (D4), not the filing."
+  },
+  {
+   "file": "src/main/session-signals/helper-status.ts",
+   "in": "endHelperAccount",
+   "asks": "!runsOn",
+   "entry": "K2",
+   "why": "Not about a session’s place: `runsOn` here is whether a kept session still runs; a tab that is gone forgets its launch. Counted by the scan because of its name, and kept as this line for it."
+  },
+  {
+   "file": "src/main/spawn-credential-binding.ts",
+   "in": "bindSshToSavedConfig",
+   "asks": "saved.sessionType !== 'ssh'",
+   "entry": "K15",
+   "why": "Binding credentials to a saved config needs a config of the remote kind; any other is refused, so no local config gets an ssh credential."
+  },
+  {
+   "file": "src/main/spawn-credential-binding.ts",
+   "in": "bindSshToSavedConfig",
+   "asks": "!saved.sshConfig",
+   "entry": "K15",
+   "why": "A saved remote config with no connection record is refused for the same binding: there is no host to bind to."
+  },
+  {
+   "file": "src/main/update-handover.ts",
+   "in": "handoverOutcomes",
+   "asks": "t.where !== 'ssh'",
+   "entry": "D73",
+   "why": "What an update keeps is asked of the tabs on other machines only, from the helper; a local tab goes through the local rule (natural difference D73)."
+  },
+  {
+   "file": "src/main/update-handover.ts",
+   "in": "handoverOutcomes",
+   "asks": "t.where === 'local'",
+   "nth": 1,
+   "entry": "D73",
+   "why": "The local tabs are handed to the local rule in one batch, with the atStart mark the session helper answers only after a crash."
+  },
+  {
+   "file": "src/main/update-handover.ts",
+   "in": "handoverOutcomes",
+   "asks": "t.where === 'local'",
+   "nth": 2,
+   "entry": "D73",
+   "why": "The outcome per local tab is filled in from the local rule’s answer one tab at a time, so a tab this start ended by its own rule is not reported as kept."
+  },
+  {
+   "file": "src/main/update-handover.ts",
+   "in": "savedSshOf",
+   "asks": "config.sessionType !== 'ssh'",
+   "entry": "D73",
+   "why": "The saved connection of a tab is read from a saved config of the remote kind to ask its machine at update time; a local config gives none."
+  },
+  {
+   "file": "src/main/update-handover.ts",
+   "in": "savedSshOf",
+   "asks": "!config.sshConfig",
+   "entry": "D73",
+   "why": "A saved remote config with no connection record gives no machine, so the tab is reported as not kept."
+  },
+  {
+   "file": "src/main/upgrade/move-plan.ts",
+   "in": "movePlan",
+   "asks": "c.where === 'ssh'",
+   "entry": "K13",
+   "why": "The count of machine configs in the upgrade plan: the old configs that were of the remote kind become machines. A count for the screen, not a session behaviour."
+  },
+  {
+   "file": "src/renderer/App.tsx",
+   "in": "renderSessions",
+   "asks": "session.sessionType === 'local'",
+   "entry": "K14",
+   "why": "The pane gets a working directory only for a local session; for a remote one the folder is on the machine and is not this computer’s path."
+  },
+  {
+   "file": "src/renderer/App.tsx",
+   "in": "renderSessions",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "K13",
+   "why": "The reattach-gone notice is drawn for a session on another machine only: a local session has no kept session to be gone."
+  },
+  {
+   "file": "src/renderer/App.tsx",
+   "in": "renderSessions",
+   "asks": "activeSession.sessionType === 'ssh'",
+   "entry": "K13",
+   "why": "The command bar is told whether the session is remote (ssh) or local, and takes its own capabilities from there."
+  },
+  {
+   "file": "src/renderer/components/AgentToolsPage.tsx",
+   "in": "machinesUsing",
+   "asks": "!tab.sshConfig",
+   "entry": "K6",
+   "why": "The Agent tools page groups each tab under the machine it runs on; a tab with no connection is grouped under this computer."
+  },
+  {
+   "file": "src/renderer/components/AskAppStatePublisher.tsx",
+   "in": "liveLocalAsk",
+   "asks": "!ask.sshConfig",
+   "entry": "D79",
+   "why": "The app state is published only for a live Ask Conductor session on this computer (the tool is never offered to a remote session: D79)."
+  },
+  {
+   "file": "src/renderer/components/CommandBar.tsx",
+   "in": "CommandBar",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "D68",
+   "why": "The machine’s name in the Partner menu, a chip’s hover and the dialog’s row is read only for a session on another machine, because only such a session has a machine to name."
+  },
+  {
+   "file": "src/renderer/components/CommandBar.tsx",
+   "in": "CommandBar",
+   "asks": "session.sshConfig",
+   "entry": "D68",
+   "why": "The same name needs the connection record, so a remote session whose record is missing shows no machine name rather than a wrong one."
+  },
+  {
+   "file": "src/renderer/components/CommandBar.tsx",
+   "in": "CommandBar",
+   "asks": "session.sessionType === 'local'",
+   "entry": "S12",
+   "why": "The artifacts button takes a local session’s own account profile (or the primary one); a remote session takes the local profile its account email maps to (sshMappedProfileId in the next lines), so the button opens artifacts for the same identity either way."
+  },
+  {
+   "file": "src/renderer/components/CommandBar.tsx",
+   "in": "CommandBar",
+   "asks": "caps.partnerRunsOn === 'remote'",
+   "entry": "D49",
+   "why": "The Partner terminal button asks whether the partner shell runs on a machine, so its first press says the shell is not started yet instead of typing into nothing (D49)."
+  },
+  {
+   "file": "src/renderer/components/CommandBar.tsx",
+   "in": "syncDecision",
+   "asks": "caps.runsOn(cmd.target || 'claude', place) === 'remote'",
+   "entry": "D71",
+   "why": "A command that runs on this computer is typed into a pty here; one aimed at the remote side is typed into the session’s own pty. Natural difference of D71: commands that run on this computer from a remote tab."
+  },
+  {
+   "file": "src/renderer/components/ConductorServicesPanel.tsx",
+   "in": "sshIds",
+   "asks": "s.sessionType === 'ssh'",
+   "entry": "K13",
+   "why": "The services panel asks the helper which tabs on other machines are held, so only remote tabs and their partner ids are asked."
+  },
+  {
+   "file": "src/renderer/components/ConductorServicesPanel.tsx",
+   "in": "usageNames",
+   "asks": "s.sessionType !== 'ssh'",
+   "entry": "K12",
+   "why": "The usage names of a machine’s account list only tabs on other machines that are still alive and on that machine."
+  },
+  {
+   "file": "src/renderer/components/KeepRunningDialog.tsx",
+   "in": "sshKeptIds",
+   "asks": "t.sessionType === 'ssh'",
+   "entry": "D73",
+   "why": "The close dialog lists which remote tabs keep running (the machine holds them); local tabs end. Natural difference D73."
+  },
+  {
+   "file": "src/renderer/components/KeepRunningDialog.tsx",
+   "in": "keptCount",
+   "asks": "t.sessionType === 'ssh'",
+   "entry": "D73",
+   "why": "The count of kept sessions at close or update counts remote tabs that keep running, and for an update also the local agents and terminals."
+  },
+  {
+   "file": "src/renderer/components/KeepRunningDialog.tsx",
+   "in": "KeepRunningDialog",
+   "asks": "t.sessionType === 'ssh'",
+   "entry": "D73",
+   "why": "The dialog loads the host accounts when any tab is on another machine, so the machine’s name and account can be shown next to the kept tab."
+  },
+  {
+   "file": "src/renderer/components/LogsButton.tsx",
+   "in": "dimTitle",
+   "asks": "case 'ssh': { const where = machineName || remoteHost return where ? `${where}: not read` : 'Not read' }",
+   "entry": "K11",
+   "why": "The Transcripts button’s tooltip for a session on another machine says the transcript is not read and names the machine; a local session’s says what its transcript has. A listed difference: transcripts are missing for a machine (D25)."
+  },
+  {
+   "file": "src/renderer/components/LogsPane.tsx",
+   "in": "LogsPane",
+   "asks": "session?.sessionType === 'ssh'",
+   "entry": "K11",
+   "why": "The Transcripts pane marks a remote session so it shows the empty state for a machine (D25) in place of the local conversation."
+  },
+  {
+   "file": "src/renderer/components/LogsPane.tsx",
+   "in": "LogsPane",
+   "asks": "session?.sshConfig",
+   "entry": "K11",
+   "why": "The machine’s added name is looked up only for a session with a connection record, for the empty state’s sentence."
+  },
+  {
+   "file": "src/renderer/components/LogsPane.tsx",
+   "in": "LogsPane",
+   "asks": "structuralReason === 'ssh'",
+   "entry": "K11",
+   "why": "The empty-state reason ’ssh’ picks the machine’s name for the sentence; other reasons show none."
+  },
+  {
+   "file": "src/renderer/components/MachinesPage.tsx",
+   "in": "closeAsksEndOrLeave",
+   "asks": "s.sessionType === 'ssh'",
+   "entry": "D72",
+   "why": "Closing a machine’s tab asks end or leave only for a session the machine can keep (tmux or the helper); one it cannot keep is just closed (natural difference D72)."
+  },
+  {
+   "file": "src/renderer/components/MachinesPage.tsx",
+   "in": "MachinesPage",
+   "asks": "s.sessionType !== 'ssh'",
+   "entry": "K13",
+   "why": "The Machines page lists a tab here that the helper does not hold (an agent with the helper off) under this computer, not under a machine."
+  },
+  {
+   "file": "src/renderer/components/MachinesPage.tsx",
+   "in": "rowsOn",
+   "asks": "s.sessionType === 'ssh'",
+   "entry": "K13",
+   "why": "The rows of a machine are its live remote tabs not already listed from the helper’s own kept list and whose machine is this one."
+  },
+  {
+   "file": "src/renderer/components/MachinesPage.tsx",
+   "in": "MachinesPage",
+   "asks": "bar?.kind === 'remote'",
+   "nth": 1,
+   "entry": "K13",
+   "why": "Not about a session: `bar.kind` says whether the bar shows a remote machine card, to find its row."
+  },
+  {
+   "file": "src/renderer/components/MachinesPage.tsx",
+   "in": "MachinesPage",
+   "asks": "bar?.kind === 'remote'",
+   "nth": 2,
+   "entry": "K13",
+   "why": "Closes the bar of a machine that was removed elsewhere; `bar.kind` is the page’s own state, not a session’s place."
+  },
+  {
+   "file": "src/renderer/components/MachinesPage.tsx",
+   "in": "MachinesPage",
+   "asks": "bar?.kind === 'remote'",
+   "nth": 3,
+   "entry": "K13",
+   "why": "Hands the machine card’s id to the list so the open card is lit; the page’s own state again."
+  },
+  {
+   "file": "src/renderer/components/MemoryPage.tsx",
+   "in": "running",
+   "asks": "s.sessionType === 'ssh'",
+   "entry": "S14",
+   "why": "The Memory page puts a running session under its machine and a local one under here, as the Memory page shows machines on both sides; the notes themselves are D58."
+  },
+  {
+   "file": "src/renderer/components/MultiSpawnStartupPage.tsx",
+   "in": "StartupConfigRow",
+   "asks": "config.sessionType === 'ssh'",
+   "nth": 1,
+   "entry": "K13",
+   "why": "The transport badge on a startup row reads whether the config is remote, so its badge says so."
+  },
+  {
+   "file": "src/renderer/components/MultiSpawnStartupPage.tsx",
+   "in": "StartupConfigRow",
+   "asks": "config.sessionType === 'ssh'",
+   "nth": 2,
+   "entry": "K13",
+   "why": "The reattach badge is drawn on a remote config’s startup row only, since only a remote config has sessions to reattach."
+  },
+  {
+   "file": "src/renderer/components/NewAgentDialog.tsx",
+   "in": "NewAgentDialog",
+   "asks": "c.sessionType === 'local'",
+   "entry": "K15",
+   "why": "The New agent dialog lists local configs only: it starts an agent here. Not a session’s place."
+  },
+  {
+   "file": "src/renderer/components/PartnerTerminalPane.tsx",
+   "in": "PartnerTerminalPane",
+   "asks": "sessionType !== 'local'",
+   "entry": "D49",
+   "why": "The partner terminal’s home folder is asked for when the shell starts at home on a local session; for a far one it reads the machine’s own home (the first press of D49)."
+  },
+  {
+   "file": "src/renderer/components/RestartControl.tsx",
+   "in": "RestartControl",
+   "asks": "restartTabKind(session, viaHelper)",
+   "entry": "K9",
+   "why": "The restart kind of a tab (local, remote, ssh-tmux) is read once and then drives which restart buttons show; the kind is the one rule for both sides, restartTabKind."
+  },
+  {
+   "file": "src/renderer/components/RestartControl.tsx",
+   "in": "RestartControl",
+   "asks": "isFarKind(kind)",
+   "entry": "K9",
+   "why": "`far` is whether the restart kind is not local: it chooses the wording that says the program runs on a machine."
+  },
+  {
+   "file": "src/renderer/components/RestartControl.tsx",
+   "in": "RestartControl",
+   "asks": "kind === 'remote'",
+   "entry": "K9",
+   "why": "The machine’s own install of the program counts for a remote kind (or a checked machine), the local install for a local one."
+  },
+  {
+   "file": "src/renderer/components/RestartControl.tsx",
+   "in": "RestartControl",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "D4",
+   "why": "A session kept on a machine has its conversation on the machine, so the pick of a conversation is not offered; for any other session it is. D4 and D28 name the gap behind it."
+  },
+  {
+   "file": "src/renderer/components/RestartControl.tsx",
+   "in": "RestartControl",
+   "asks": "!!session.sshConfig",
+   "entry": "D4",
+   "why": "The same line needs the connection record and that it is not marked as not detachable, to say the machine keeps it."
+  },
+  {
+   "file": "src/renderer/components/RestartControl.tsx",
+   "in": "RestartControl",
+   "asks": "kind === 'local'",
+   "entry": "D74",
+   "why": "Reconnect is the held-session reconnect for a local kind and the remote one for another kind; natural difference D74, listed."
+  },
+  {
+   "file": "src/renderer/components/SessionHeader.tsx",
+   "in": "SshGroup",
+   "asks": "session.sessionType === 'ssh'",
+   "nth": 1,
+   "entry": "K13",
+   "why": "The header asks if a remote tab runs through the helper so it can give it its own title."
+  },
+  {
+   "file": "src/renderer/components/SessionHeader.tsx",
+   "in": "SshGroup",
+   "asks": "session.sessionType === 'ssh'",
+   "nth": 2,
+   "entry": "K13",
+   "why": "The transport badge kind (ssh, helper, tmux) is resolved from whether the session is remote and its connection, one rule for both."
+  },
+  {
+   "file": "src/renderer/components/SessionHeader.tsx",
+   "in": "AccountGroups",
+   "asks": "session.sessionType === 'local'",
+   "entry": "K3",
+   "why": "The account groups of the header (the local account, its sign-in and the profile) apply to a local Claude session; a remote one has the next line’s groups."
+  },
+  {
+   "file": "src/renderer/components/SessionHeader.tsx",
+   "in": "AccountGroups",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "K3",
+   "why": "A remote Claude session gets the account groups read from its machine (D7, D8), not this computer’s profile."
+  },
+  {
+   "file": "src/renderer/components/SessionHeader.tsx",
+   "in": "AccountGroups",
+   "asks": "useHelperTabHost(session)",
+   "entry": "K10",
+   "why": "Switch account on a tab asks whether it is a helper tab and which machine it is on, so its list marks each account’s sign-in on that machine."
+  },
+  {
+   "file": "src/renderer/components/SessionHeader.tsx",
+   "in": "AccountGroups",
+   "asks": "!!session.sshConfig",
+   "entry": "K10",
+   "why": "Whether Switch account can be shown: the rule canSwitchAccountForSession takes whether the session is remote and whether through the helper; one rule for both sides, with the Mac exception D69."
+  },
+  {
+   "file": "src/renderer/components/SessionHeader.tsx",
+   "in": "HeaderGroups",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "K13",
+   "why": "The header shows the connection group for a remote session and the local group for a local one; each is the place for its own facts."
+  },
+  {
+   "file": "src/renderer/components/SessionHeader.tsx",
+   "in": "HeaderGroups",
+   "asks": "session.sshConfig",
+   "entry": "K13",
+   "why": "The connection group needs the connection record to draw anything; with none it is left out."
+  },
+  {
+   "file": "src/renderer/components/SessionStatusStrip.tsx",
+   "in": "SessionStatusStripBand",
+   "asks": "session?.sessionType !== 'ssh'",
+   "entry": "D41",
+   "why": "The count of reviews by the second assistant on a Claude tab is read only for a local session (D41, missing for a remote one; PR 6)."
+  },
+  {
+   "file": "src/renderer/components/SessionStatusStrip.tsx",
+   "in": "SessionStatusStripBand",
+   "asks": "useHelperTabHost(session)",
+   "entry": "K10",
+   "why": "The strip asks if the tab is a helper tab, so the switch list marks the account’s sign-in on its machine."
+  },
+  {
+   "file": "src/renderer/components/SessionStatusStrip.tsx",
+   "in": "SessionStatusStripBand",
+   "asks": "!!session?.sshConfig",
+   "entry": "K10",
+   "why": "The same rule canSwitchAccountForSession as the header, told whether the session is remote."
+  },
+  {
+   "file": "src/renderer/components/SessionStatusStrip.tsx",
+   "in": "SessionStatusStripBand",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "D38",
+   "why": "The account name of a second-assistant session on a remote machine is its email read at the start on the machine (D38: the name on the machine’s own sign-in is missing)."
+  },
+  {
+   "file": "src/renderer/components/Sidebar.tsx",
+   "in": "Sidebar",
+   "asks": "useHelperTabHost(menuSession)",
+   "entry": "K10",
+   "why": "The sidebar menu’s Switch account asks if the tab is a helper tab, as the header does."
+  },
+  {
+   "file": "src/renderer/components/Sidebar.tsx",
+   "in": "Sidebar",
+   "asks": "!!menuSession?.sshConfig",
+   "entry": "K10",
+   "why": "The sidebar’s canSwitchAccountForSession call says whether the session is remote; the one rule of the header and strip."
+  },
+  {
+   "file": "src/renderer/components/Sidebar.tsx",
+   "in": "machineNameOf",
+   "asks": "!x.sshConfig",
+   "entry": "D68",
+   "why": "The machine’s name in the sidebar is the machine’s own label for a session with a connection, and Local for one without."
+  },
+  {
+   "file": "src/renderer/components/Sidebar.tsx",
+   "in": "Sidebar",
+   "asks": "s.sessionType === 'local'",
+   "entry": "K3",
+   "why": "The sign-in item of the session menu is offered for a local Claude session or one whose account maps to a profile; a remote session runs /login in its own terminal."
+  },
+  {
+   "file": "src/renderer/components/SshFlowOverlay.tsx",
+   "in": "SshFlowOverlay",
+   "asks": "s.sessions.find((x) => x.id === sessionId)?.sshConfig",
+   "entry": "K13",
+   "why": "The connection overlay reads the session’s connection record to know what it tried to persist, so a local session shows no overlay."
+  },
+  {
+   "file": "src/renderer/components/TerminalView.tsx",
+   "in": "startSpawn",
+   "asks": "!session?.sshConfig",
+   "entry": "K1",
+   "why": "The version of the program a start ran is read from this computer’s install only for a session with no connection record."
+  },
+  {
+   "file": "src/renderer/components/TerminalView.tsx",
+   "in": "startSpawn",
+   "asks": "session?.sessionType !== 'ssh'",
+   "entry": "K1",
+   "why": "The same line also tests the session’s kind, so a remote session never shows this computer’s version as its own."
+  },
+  {
+   "file": "src/renderer/components/TerminalView.tsx",
+   "in": "fitAndSpawn",
+   "asks": "!!session?.sshConfig",
+   "entry": "K14",
+   "why": "The account choice at a start is asked only for a local session with two or more accounts; a remote start’s account is the machine’s (D50)."
+  },
+  {
+   "file": "src/renderer/components/WebviewPane.tsx",
+   "in": "WebviewPane",
+   "asks": "sess.sessionType === 'local'",
+   "entry": "K8",
+   "why": "The browser pane’s claude.ai start page is shown for a local Claude session; a remote session’s browser has none (D54)."
+  },
+  {
+   "file": "src/renderer/components/config-editor/AccountField.tsx",
+   "in": "useAccountView",
+   "asks": "initial?.sessionType === 'ssh'",
+   "entry": "K3",
+   "why": "The account saved in a remote config is the one named for the machine; the editor shows it as saved on the machine, not as one of this computer’s profiles."
+  },
+  {
+   "file": "src/renderer/components/config-editor/MachineField.tsx",
+   "in": "MachineField",
+   "asks": "conn === 'local'",
+   "entry": "K15",
+   "why": "Not about a session: the editor’s connection chip shows ssh for a config that still says local, until a machine is chosen."
+  },
+  {
+   "file": "src/renderer/components/config-editor/draft.ts",
+   "in": "openDraft",
+   "asks": "initial.sessionType === 'ssh'",
+   "nth": 1,
+   "entry": "K15",
+   "why": "A config opened for edit starts on its machine step if it is remote, on local otherwise; the draft’s own start."
+  },
+  {
+   "file": "src/renderer/components/config-editor/draft.ts",
+   "in": "openDraft",
+   "asks": "initial.sessionType === 'ssh'",
+   "nth": 2,
+   "entry": "K15",
+   "why": "The editor keeps a stored terminal config’s persistence choice (kept on the machine) only for a remote terminal config that is not marked as not detachable; a local terminal config has none."
+  },
+  {
+   "file": "src/renderer/components/config-editor/draft.ts",
+   "in": "openDraft",
+   "asks": "initial?.sessionType === 'ssh'",
+   "entry": "K15",
+   "why": "The editor remembers the machine an edited config had (host, port, user), so a change of machine is told from a change of other fields."
+  },
+  {
+   "file": "src/renderer/components/config-editor/draft.ts",
+   "in": "storedTarget",
+   "asks": "initial?.sessionType !== 'ssh'",
+   "entry": "K15",
+   "why": "The stored target of an edit is the saved machine, read only for a remote config that names a host."
+  },
+  {
+   "file": "src/renderer/components/config-editor/draft.ts",
+   "in": "hostOf",
+   "asks": "d.where === 'local'",
+   "entry": "K15",
+   "why": "The draft’s platform is this computer’s when the config is local and unset for a machine, whose own system comes from the machine’s record."
+  },
+  {
+   "file": "src/renderer/components/config-editor/draft.ts",
+   "in": "problems",
+   "asks": "d.where === 'local'",
+   "entry": "K15",
+   "why": "The editor’s checks before saving ask whether the config is local, since a local config needs a folder and a machine config needs a machine."
+  },
+  {
+   "file": "src/renderer/components/config-editor/draft.ts",
+   "in": "toConfig",
+   "asks": "isSsh",
+   "nth": 1,
+   "entry": "K15",
+   "why": "A remote config’s folder is a path on the machine (default home), a local config’s is a folder here."
+  },
+  {
+   "file": "src/renderer/components/config-editor/draft.ts",
+   "in": "toConfig",
+   "asks": "!isSsh",
+   "nth": 1,
+   "entry": "D70",
+   "why": "Terminal-only options (a secret argument, a command) are kept for a local terminal only; over a connection the startup command is the post-connect one (natural difference D70)."
+  },
+  {
+   "file": "src/renderer/components/config-editor/draft.ts",
+   "in": "toConfig",
+   "asks": "isSsh",
+   "nth": 2,
+   "entry": "K15",
+   "why": "A password is saved only for a config with a connection, since only ssh asks for one."
+  },
+  {
+   "file": "src/renderer/components/config-editor/draft.ts",
+   "in": "toConfig",
+   "asks": "!isSsh",
+   "nth": 2,
+   "entry": "K3",
+   "why": "The account saved for a config is this computer’s profile for a local config and the account found on the machine for a remote one (the account kind)."
+  },
+  {
+   "file": "src/renderer/components/config-editor/draft.ts",
+   "in": "toConfig",
+   "asks": "isSsh",
+   "nth": 3,
+   "entry": "K15",
+   "why": "The saved config’s kind is written from the draft’s where: ssh or local."
+  },
+  {
+   "file": "src/renderer/components/config-editor/draft.ts",
+   "in": "toConfig",
+   "asks": "isSsh",
+   "nth": 4,
+   "entry": "K15",
+   "why": "The connection record is written for a remote config only and kept as it was for the fields the editor does not set."
+  },
+  {
+   "file": "src/renderer/components/config-editor/draft.ts",
+   "in": "toConfig",
+   "asks": "isSsh",
+   "nth": 5,
+   "entry": "K15",
+   "why": "The machine’s own name for a config is saved only for a remote config that has one."
+  },
+  {
+   "file": "src/renderer/components/config-editor/summaries.ts",
+   "in": "secrets",
+   "asks": "d.where === 'local'",
+   "entry": "D70",
+   "why": "The summary of a terminal config shows Secret only for a local terminal that has one, as a remote shell keeps none (D70)."
+  },
+  {
+   "file": "src/renderer/components/config-editor/summaries.ts",
+   "in": "startup",
+   "asks": "d.where === 'local'",
+   "entry": "D70",
+   "why": "The startup line shows a terminal’s command for a local terminal; a remote one shows its after-connecting command in the next line."
+  },
+  {
+   "file": "src/renderer/components/github/AutoDetectBanner.tsx",
+   "in": "AutoDetectBanner",
+   "asks": "useRunsOnAMachine(sessionId)",
+   "entry": "D1",
+   "why": "The banner above a session offers the repository found in its folder; for a tab whose own type says it runs on a machine it asks main nothing, so a tab just opened there is never offered a folder of the same name on this computer."
+  },
+  {
+   "file": "src/renderer/components/logs/LogEmptyState.tsx",
+   "in": "copyFor",
+   "asks": "case 'ssh': return { title: machine?.trim() || 'Remote', body: 'Not read' }",
+   "entry": "D25",
+   "why": "The Transcripts empty state for a session on another machine says Not read, with the machine’s name: transcripts of a machine are missing and the screen says so in a word."
+  },
+  {
+   "file": "src/renderer/components/logs/useConversationActions.ts",
+   "in": "configFor",
+   "asks": "c.sessionType === 'local'",
+   "entry": "D25",
+   "why": "Starting from a transcript finds a saved local config of the same provider: a conversation that is on this computer starts here, and transcripts of a machine have no such start (D25)."
+  },
+  {
+   "file": "src/renderer/components/memory/live-sessions.ts",
+   "in": "liveSessionsForProject",
+   "asks": "s.sessionType === 'local'",
+   "entry": "S14",
+   "why": "The live sessions of a Memory project are the local sessions whose folder maps to the project directory; a remote session’s folder is on its machine and is matched by the machine’s own Memory list."
+  },
+  {
+   "file": "src/renderer/components/services/servicesModel.ts",
+   "in": "endedTabsByMachine",
+   "asks": "s.sessionType !== 'ssh'",
+   "entry": "K13",
+   "why": "The services model counts ended remote tabs under their machine, since only a tab on a machine belongs to one."
+  },
+  {
+   "file": "src/renderer/components/session/SessionGitHubConfig.tsx",
+   "in": "SessionGitHubConfig",
+   "asks": "useRunsOnAMachine(sessionId)",
+   "entry": "D1",
+   "why": "The repository field of a session's GitHub settings detects the repository from the folder; for a tab on a machine it asks main to detect nothing, so nothing found on this computer is offered, and a repository the user typed in stays saved."
+  },
+  {
+   "file": "src/renderer/components/settings/CustomCommandsTab.tsx",
+   "in": "capsFor",
+   "asks": "cfg.sessionType === 'ssh'",
+   "entry": "D68",
+   "why": "The settings tab names the machine of a config’s sessions in the caps of its commands, only for a remote config."
+  },
+  {
+   "file": "src/renderer/components/settings/CustomCommandsTab.tsx",
+   "in": "capsFor",
+   "asks": "cfg.sshConfig",
+   "entry": "D68",
+   "why": "The same name also needs the connection record of the config; with none no machine is named."
+  },
+  {
+   "file": "src/renderer/components/sidebar/Badges.tsx",
+   "in": "TransportBadge",
+   "asks": "kind === 'ssh'",
+   "entry": "K13",
+   "why": "The transport badge draws the ssh badge for the ssh kind and none for local."
+  },
+  {
+   "file": "src/renderer/components/sidebar/Badges.tsx",
+   "in": "CardConnMark",
+   "asks": "conn === 'local'",
+   "entry": "K13",
+   "why": "The card’s connection icon uses the here class for local and the link class for any other connection."
+  },
+  {
+   "file": "src/renderer/components/sidebar/Badges.tsx",
+   "in": "CardConnMark",
+   "asks": "conn !== 'local'",
+   "entry": "K13",
+   "why": "The word SSH is drawn next to the icon for a connection that is not local and not a container."
+  },
+  {
+   "file": "src/renderer/components/sidebar/ConfigRow.tsx",
+   "in": "useEntryFacts",
+   "asks": "config.sessionType === 'ssh'",
+   "nth": 1,
+   "entry": "K13",
+   "why": "A config row resolves its transport badge from whether the config is remote, as every session row does."
+  },
+  {
+   "file": "src/renderer/components/sidebar/ConfigRow.tsx",
+   "in": "useEntryFacts",
+   "asks": "transport === 'ssh'",
+   "entry": "K13",
+   "why": "Maps the badge kind to the row’s connection kind (box, pssh, ssh or local)."
+  },
+  {
+   "file": "src/renderer/components/sidebar/ConfigRow.tsx",
+   "in": "useEntryFacts",
+   "asks": "config.sshConfig",
+   "nth": 1,
+   "entry": "D68",
+   "why": "The config row’s machine is looked up only for a config with a connection record."
+  },
+  {
+   "file": "src/renderer/components/sidebar/ConfigRow.tsx",
+   "in": "useEntryFacts",
+   "asks": "config.sshConfig",
+   "nth": 2,
+   "entry": "D68",
+   "why": "The machine’s label is its own name, else the host written in the config, for a remote config only."
+  },
+  {
+   "file": "src/renderer/components/sidebar/ConfigRow.tsx",
+   "in": "useEntryFacts",
+   "asks": "config.sessionType === 'ssh'",
+   "nth": 2,
+   "entry": "D85",
+   "why": "The reattach badge is drawn for a remote config only, since only a remote config has kept sessions to reattach."
+  },
+  {
+   "file": "src/renderer/components/sidebar/EntryRow.tsx",
+   "in": "EntryRow",
+   "asks": "p.conn === 'ssh'",
+   "nth": 1,
+   "entry": "K13",
+   "why": "The row’s hover title says SSH session for the plain ssh connection."
+  },
+  {
+   "file": "src/renderer/components/sidebar/EntryRow.tsx",
+   "in": "EntryRow",
+   "asks": "p.conn === 'ssh'",
+   "nth": 2,
+   "entry": "K13",
+   "why": "The row’s test id for the plain ssh badge is chosen from the same connection kind."
+  },
+  {
+   "file": "src/renderer/components/sidebar/EntryRow.tsx",
+   "in": "EntryRow",
+   "asks": "p.conn !== 'local'",
+   "nth": 1,
+   "entry": "K13",
+   "why": "The connection pill is drawn when the connection is not local, or when something is running."
+  },
+  {
+   "file": "src/renderer/components/sidebar/EntryRow.tsx",
+   "in": "EntryRow",
+   "asks": "p.conn !== 'local'",
+   "nth": 2,
+   "entry": "K13",
+   "why": "The connection logo inside that pill is drawn for a connection that is not local."
+  },
+  {
+   "file": "src/renderer/components/sidebar/RemoteResumableSection.tsx",
+   "in": "describeConfigDestination",
+   "asks": "config.sessionType === 'ssh'",
+   "entry": "D85",
+   "why": "The sentence that says where a config’s session would start (a machine or a local session) reads the config’s connection record."
+  },
+  {
+   "file": "src/renderer/components/sidebar/SessionRow.tsx",
+   "in": "SessionRow",
+   "asks": "conn !== 'local'",
+   "entry": "D68",
+   "why": "A session row is remote when its connection is not local; it then shows its machine’s name and the session row’s own tooltip."
+  },
+  {
+   "file": "src/renderer/components/sidebar/SessionRow.tsx",
+   "in": "SessionRow",
+   "asks": "session.sshConfig",
+   "entry": "D68",
+   "why": "The machine tooltip adds user@host from the connection record when the session has one."
+  },
+  {
+   "file": "src/renderer/components/sidebar/cardState.ts",
+   "in": "cardConnOf",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "K13",
+   "why": "The card’s connection kind is resolved from whether the session is remote, by the same rule as the config row."
+  },
+  {
+   "file": "src/renderer/components/sidebar/cardState.ts",
+   "in": "cardConnOf",
+   "asks": "kind === 'ssh'",
+   "entry": "D85",
+   "why": "A plain ssh session of a config that says it is kept, but whose session was not kept, is marked unkept so the card says it will end."
+  },
+  {
+   "file": "src/renderer/components/sidebar/configEditGuard.ts",
+   "in": "configEditGuardState",
+   "asks": "config.sessionType === 'ssh'",
+   "nth": 1,
+   "entry": "D85",
+   "why": "The edit guard counts sessions left running on the machine for a remote config; a local config has none."
+  },
+  {
+   "file": "src/renderer/components/sidebar/configEditGuard.ts",
+   "in": "configEditGuardState",
+   "asks": "config.sessionType === 'ssh'",
+   "nth": 2,
+   "entry": "D85",
+   "why": "An edit is guarded only for a remote config that has live or left-running sessions."
+  },
+  {
+   "file": "src/renderer/components/sidebar/transportBadge.ts",
+   "in": "resolveTransportBadge",
+   "asks": "!args.isSsh",
+   "entry": "K13",
+   "why": "The one rule that maps a session to its badge: no badge at all unless the session is remote; every row, card and header uses it."
+  },
+  {
+   "file": "src/renderer/components/switch-account/useSwitchList.ts",
+   "in": "useSwitchList",
+   "asks": "!!session.sshConfig",
+   "entry": "K10",
+   "why": "The switch list is built from the machine’s own accounts when the session has a connection record, and from this computer’s profiles when it has not."
+  },
+  {
+   "file": "src/renderer/components/switch-account/useSwitchList.ts",
+   "in": "useSwitchList",
+   "asks": "s.sessionType === 'local'",
+   "entry": "K10",
+   "why": "The accounts that are signing in again are counted over the local sessions that have a profile here; a remote session’s sign-in is on its machine."
+  },
+  {
+   "file": "src/renderer/components/ui/NoticeDialogParts.tsx",
+   "in": "whereConn",
+   "asks": "tab.sessionType !== 'ssh'",
+   "entry": "K13",
+   "why": "Maps a tab to the connection chip of a dialog: local, helper-held (pssh) or plain ssh."
+  },
+  {
+   "file": "src/renderer/components/ui/NoticeDialogParts.tsx",
+   "in": "WhereChip",
+   "asks": "conn !== 'local'",
+   "entry": "K13",
+   "why": "The dialog row draws the connection chip only for a tab that is not local."
+  },
+  {
+   "file": "src/renderer/hooks/useHelperTabHost.ts",
+   "in": "useHelperTabHost",
+   "asks": "session?.sessionType === 'ssh'",
+   "entry": "K10",
+   "why": "Whether a tab runs through the helper is asked only of a remote session that has a connection record, so a local tab is never asked."
+  },
+  {
+   "file": "src/renderer/hooks/useHelperTabHost.ts",
+   "in": "useHelperTabHost",
+   "asks": "!!session?.sshConfig",
+   "entry": "K10",
+   "why": "The hook’s own copy of the test of the previous line’s question: a connection record must be present for the tab to be asked about the helper at all."
+  },
+  {
+   "file": "src/renderer/hooks/useLaunchConfig.ts",
+   "in": "buildLaunchSession",
+   "asks": "config.sshConfig",
+   "entry": "K14",
+   "why": "A session built from a config carries the config’s connection record, field by field, when it has one, so a remote config makes a remote session and a local one makes none."
+  },
+  {
+   "file": "src/renderer/hooks/useLaunchConfig.ts",
+   "in": "buildLaunchSession",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "K13",
+   "why": "A start that names the machine that keeps it is marked as through the helper, for a remote session only, so a later attach finds its kept session."
+  },
+  {
+   "file": "src/renderer/hooks/useLaunchConfig.ts",
+   "in": "useLaunchSessionAction",
+   "asks": "session.sessionType === 'local'",
+   "entry": "D28",
+   "why": "The resume picker is marked only for a local agent start with no resume id; a remote start’s choice of conversation has no picker (D28, planned for PR 4)."
+  },
+  {
+   "file": "src/renderer/hooks/useLocalGitRead.ts",
+   "in": "useLocalGitRead",
+   "asks": "useRunsOnAMachine(sessionId)",
+   "entry": "D1",
+   "why": "The panel's one read of a session's local git, which the header and the Local Git section draw from, asks main nothing for a tab whose type says it runs on a machine and draws Not read from its first draw, in place of the branch of a folder of the same name here, or of main."
+  },
+  {
+   "file": "src/renderer/hooks/usePersistentKeeper.ts",
+   "in": "usePersistentKeeper",
+   "asks": "x.sessionType === 'ssh'",
+   "entry": "D85",
+   "why": "The keeper of a config is read from its open remote tabs; a local tab has no keeper."
+  },
+  {
+   "file": "src/renderer/hooks/useRestartSession.ts",
+   "in": "restartSessionNow",
+   "asks": "session.sessionType === 'local'",
+   "entry": "D4",
+   "why": "A Restart marks the resume picker for a local session; the remote side marks only when the pick is asked for (D4: a restart that cannot find the tab’s conversation, PR 4)."
+  },
+  {
+   "file": "src/renderer/hooks/useRestartSession.ts",
+   "in": "restartSessionNow",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "D28",
+   "why": "The remote half of the same mark: a remote session is marked for the picker only when the user chose to pick, since a restart with none known has no choice yet (D28, PR 4)."
+  },
+  {
+   "file": "src/renderer/hooks/useRunsOnAMachine.ts",
+   "in": "useRunsOnAMachine",
+   "asks": "s.sessions.find((x) => x.id === sessionId)?.sessionType === 'ssh'",
+   "entry": "D1",
+   "why": "The window's own question, from the type of the tab in the store: it holds a question back for a tab opened on a machine a second ago, which main's records do not hold yet. It never answers for main, whose guard decides every question that does arrive from its own records."
+  },
+  {
+   "file": "src/renderer/hooks/useStatuslineSubscription.ts",
+   "in": "useStatuslineSubscription",
+   "asks": "sess?.sessionType === 'ssh'",
+   "nth": 1,
+   "entry": "K3",
+   "why": "The account email from the status is taken as the tab’s account only for a remote session; a local session’s account comes from this computer’s capture at spawn, not from the status."
+  },
+  {
+   "file": "src/renderer/hooks/useStatuslineSubscription.ts",
+   "in": "useStatuslineSubscription",
+   "asks": "sess?.sessionType === 'ssh'",
+   "nth": 2,
+   "entry": "K3",
+   "why": "A start that named no account says so for a remote session and takes an earlier email away, so the header never names an account the machine no longer reports."
+  },
+  {
+   "file": "src/renderer/hooks/useSwitchAccount.ts",
+   "in": "claudeSwitchBackTarget",
+   "asks": "session.sshConfig",
+   "entry": "D51",
+   "why": "Switching back to the sign-in the tab began on is not offered for a remote Claude tab when it did not record where it came from (D51: the sign-in a tab began on is not kept on a machine)."
+  },
+  {
+   "file": "src/renderer/hooks/useSwitchAccount.ts",
+   "in": "switchClaudeTabBack",
+   "asks": "session.sshConfig",
+   "entry": "D51",
+   "why": "Switching back of a remote Claude tab goes through the helper’s own switch with the account it came from."
+  },
+  {
+   "file": "src/renderer/hooks/useSwitchAccount.ts",
+   "in": "startClaudeTabAfresh",
+   "asks": "session.sshConfig",
+   "entry": "K10",
+   "why": "Starting a tab afresh on the new account is told whether the tab is remote so the restart marks that its CLI is not yet running."
+  },
+  {
+   "file": "src/renderer/hooks/useSwitchAccount.ts",
+   "in": "useSwitchAccount",
+   "asks": "session?.sessionType === 'ssh'",
+   "entry": "K10",
+   "why": "The hook asks the helper whether a remote tab runs through it so the switch takes the machine’s route."
+  },
+  {
+   "file": "src/renderer/hooks/useSwitchAccount.ts",
+   "in": "useSwitchAccount",
+   "asks": "!!session?.sshConfig",
+   "entry": "K10",
+   "why": "The same ask needs the connection record, so a local tab is never asked."
+  },
+  {
+   "file": "src/renderer/hooks/useSwitchAccount.ts",
+   "in": "useSwitchAccount",
+   "asks": "session.sshConfig",
+   "nth": 1,
+   "entry": "D85",
+   "why": "A remote tab that is not through the helper has no Switch account: such a tab was started without the helper (an older session left under tmux, D85) and has no helper to carry the switch."
+  },
+  {
+   "file": "src/renderer/hooks/useSwitchAccount.ts",
+   "in": "useSwitchAccount",
+   "asks": "session.sshConfig",
+   "nth": 2,
+   "entry": "K10",
+   "why": "A remote tab switches its account through the helper; a local tab through the provider’s own switch."
+  },
+  {
+   "file": "src/renderer/hooks/useSwitchAccount.ts",
+   "in": "useSwitchAccount",
+   "asks": "session.sshConfig",
+   "nth": 3,
+   "entry": "K10",
+   "why": "The carry of the conversation on a switch is offered for a remote tab through the helper, where it is a carry of the machine’s own journals, and for a local one by the local carry."
+  },
+  {
+   "file": "src/renderer/lib/askAppState.ts",
+   "in": "buildAskAppState",
+   "asks": "!!s.sshConfig",
+   "entry": "D79",
+   "why": "Which tabs belong to a machine card in the Ask Conductor state: those with a connection record whose machine is the card’s (the Ask session itself is local only: D79)."
+  },
+  {
+   "file": "src/renderer/lib/askAppState.ts",
+   "in": "buildAskAppState",
+   "asks": "!s.sshConfig",
+   "entry": "D79",
+   "why": "The tabs listed under this computer are those with no connection record."
+  },
+  {
+   "file": "src/renderer/lib/claude-web-targets.ts",
+   "in": "paneHostSession",
+   "asks": "s.sessionType === 'local'",
+   "entry": "D54",
+   "why": "The browser pane may be hosted by a local or a remote Claude session, so claude.ai links go to whichever is chosen (D54: the start page of a remote pane has none)."
+  },
+  {
+   "file": "src/renderer/lib/claude-web-targets.ts",
+   "in": "paneHostSession",
+   "asks": "s.sessionType === 'ssh'",
+   "entry": "D54",
+   "why": "The remote half of the same filter: a remote Claude session may host the pane, with its account mapped to a local profile."
+  },
+  {
+   "file": "src/renderer/lib/claude-web-targets.ts",
+   "in": "claudeWebActionProfileId",
+   "asks": "session.sessionType === 'local'",
+   "entry": "D54",
+   "why": "A local session’s claude.ai action uses its own profile or the primary one; a remote session’s uses the profile its account maps to (sshMappedProfileId)."
+  },
+  {
+   "file": "src/renderer/lib/claude-web-targets.ts",
+   "in": "codexWebActionAccountId",
+   "asks": "session.sessionType !== 'local'",
+   "entry": "D55",
+   "why": "The chatgpt.com sign-in and page is offered for a local second-assistant session only; a remote one has none (D55, missing)."
+  },
+  {
+   "file": "src/renderer/lib/codexComposer.ts",
+   "in": "codexOnAnotherMachine",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "D39",
+   "why": "Whether the second assistant’s composer is on another machine: a remote one applies its model and effort at the next start, not at once (D39, missing: a choice is applied)."
+  },
+  {
+   "file": "src/renderer/lib/codexComposer.ts",
+   "in": "codexOnAnotherMachine",
+   "asks": "!!session.sshConfig",
+   "entry": "D39",
+   "why": "The same answer also needs the connection record."
+  },
+  {
+   "file": "src/renderer/lib/command-place.ts",
+   "in": "tabIsFar",
+   "asks": "caps.partnerRunsOn === 'remote'",
+   "entry": "D71",
+   "why": "tabIsFar says whether the partner terminal of the tab is on a machine; a command typed there runs on the machine, which is the natural difference D71 names."
+  },
+  {
+   "file": "src/renderer/lib/command-upgrade.ts",
+   "in": "reviewCommandsForUpgrade",
+   "asks": "c.sessionType === 'ssh'",
+   "entry": "D70",
+   "why": "The upgrade of a saved command reads which configs are remote, so a button’s terminal-only options are only carried over for a local config."
+  },
+  {
+   "file": "src/renderer/lib/commandBroadcast.ts",
+   "in": "sessionSide",
+   "asks": "sessionCapabilities(session).mainRunsOn",
+   "entry": "D53",
+   "why": "The side of a session in a broadcast (here or on a machine) is its capabilities’ mainRunsOn: the one place the broadcast reads it."
+  },
+  {
+   "file": "src/renderer/lib/commandBroadcast.ts",
+   "in": "broadcastChoices",
+   "asks": "caps.mainRunsOn === 'remote'",
+   "entry": "D53",
+   "why": "The broadcast list names the machine of a session that runs on a machine; with no name it says SSH. The name is the part of D53 that the broadcast lane (ASKS41 PR 1) built."
+  },
+  {
+   "file": "src/renderer/lib/restartControl.ts",
+   "in": "restartTabKind",
+   "asks": "session.sessionType !== 'ssh'",
+   "entry": "K9",
+   "why": "The restart kind of a session: local unless it has a connection, remote when through the helper, else ssh-tmux. The one place a session’s kind is chosen."
+  },
+  {
+   "file": "src/renderer/lib/restartControl.ts",
+   "in": "isFarKind",
+   "asks": "kind !== 'local'",
+   "entry": "K9",
+   "why": "far is any kind that is not local: the one rule by which a restart says the program runs on a machine."
+  },
+  {
+   "file": "src/renderer/lib/restartControl.ts",
+   "in": "hasReconnect",
+   "asks": "kind === 'local'",
+   "entry": "K9",
+   "why": "A local kind’s Reconnect is the held-session one (a session held here); the remote kind’s Reconnect is the next line, which D74 records as a natural difference (only a remote session has a link)."
+  },
+  {
+   "file": "src/renderer/lib/restartControl.ts",
+   "in": "hasReconnect",
+   "asks": "kind === 'remote'",
+   "entry": "D74",
+   "why": "A remote kind has a Reconnect only for a session the helper keeps and that was not marked not kept."
+  },
+  {
+   "file": "src/renderer/lib/restartControl.ts",
+   "in": "waitingUpdate",
+   "asks": "isFarKind(s.kind)",
+   "entry": "K9",
+   "why": "The line about a newer program is worded for a far kind (the machine’s program), and for a local kind (this computer’s)."
+  },
+  {
+   "file": "src/renderer/lib/restartRun.ts",
+   "in": "restartNow",
+   "asks": "input.kind === 'remote'",
+   "entry": "D5",
+   "why": "A Restart on a remote kind asks the machine to end and relaunch the kept program; D5 and issue 806 name that a session that ended or lost its link still attaches in place of it (PR 4)."
+  },
+  {
+   "file": "src/renderer/lib/restartRun.ts",
+   "in": "restartNow",
+   "asks": "input.kind === 'ssh-tmux'",
+   "entry": "D5",
+   "why": "A Restart of an ssh-tmux kind ends the session first (a tmux session is ended by the app) and then starts afresh."
+  },
+  {
+   "file": "src/renderer/lib/restartRun.ts",
+   "in": "runRestart",
+   "asks": "isFarKind(input.kind)",
+   "nth": 1,
+   "entry": "K9",
+   "why": "The notice of a restart names the machine for a far kind only, so the same words are said on both sides, with the place named."
+  },
+  {
+   "file": "src/renderer/lib/restartRun.ts",
+   "in": "runRestart",
+   "asks": "isFarKind(input.kind)",
+   "nth": 2,
+   "entry": "K9",
+   "why": "Only a local kind ends first: a far kind’s end is done by the machine’s own restart."
+  },
+  {
+   "file": "src/renderer/lib/restartRun.ts",
+   "in": "runRestart",
+   "asks": "isFarKind(input.kind)",
+   "nth": 3,
+   "entry": "K9",
+   "why": "The failure notice of a far restart carries the machine’s name, so the retry button says where."
+  },
+  {
+   "file": "src/renderer/lib/restartRun.ts",
+   "in": "runRestart",
+   "asks": "isFarKind(input.kind)",
+   "nth": 4,
+   "entry": "K9",
+   "why": "After a far restart the machines are read again so the control no longer shows the update it applied."
+  },
+  {
+   "file": "src/renderer/lib/session-capabilities.ts",
+   "in": "sessionCapabilities",
+   "asks": "session?.sessionType === 'ssh'",
+   "entry": "K13",
+   "why": "The one place that turns a session’s kind into capabilities: its main pane and partner run on a machine only when the session is remote."
+  },
+  {
+   "file": "src/renderer/lib/session-capabilities.ts",
+   "in": "sessionCapabilities",
+   "asks": "session?.sshConfig",
+   "entry": "K13",
+   "why": "The partner shell runs on the machine only when the tab has a connection record to connect with; with none it is a shell here."
+  },
+  {
+   "file": "src/renderer/lib/session-capabilities.ts",
+   "in": "canDeliverSecret",
+   "asks": "runsOn(target, place) === 'local'",
+   "entry": "D70",
+   "why": "A secret can be delivered only where the command runs here (a local terminal or a shell-only tab), as a remote shell is never given one (D70 natural)."
+  },
+  {
+   "file": "src/renderer/lib/update-handover.ts",
+   "in": "handoverTabsOf",
+   "asks": "s.sessionType === 'ssh'",
+   "nth": 1,
+   "entry": "D73",
+   "why": "The tab’s place for an update or quit is its kind: ssh or local; each kind has its own rule for what is kept."
+  },
+  {
+   "file": "src/renderer/lib/update-handover.ts",
+   "in": "handoverTabsOf",
+   "asks": "s.sessionType === 'ssh'",
+   "nth": 2,
+   "entry": "D73",
+   "why": "A remote tab through the helper is marked, so the handover knows it is kept by the machine."
+  },
+  {
+   "file": "src/renderer/session-persistence.ts",
+   "in": "buildSessionState",
+   "asks": "s.sshConfig",
+   "entry": "K13",
+   "why": "The saved state of a tab writes its connection record for a tab that has one, as the restore reads it back."
+  },
+  {
+   "file": "src/renderer/session-persistence.ts",
+   "in": "buildSessionState",
+   "asks": "s.sessionType === 'ssh'",
+   "entry": "K13",
+   "why": "A tab through the helper saves its mark and machine id so it comes back attached; a tab saved before beta.19 reads as tmux."
+  },
+  {
+   "file": "src/renderer/session-persistence.ts",
+   "in": "restoredTabsSignal",
+   "asks": "s.sessionType === 'local'",
+   "entry": "K9",
+   "why": "The restored-tabs signal carries a working folder for a local tab only: a remote tab’s folder is on its machine."
+  },
+  {
+   "file": "src/renderer/session-persistence.ts",
+   "in": "liveTabsAtStart",
+   "asks": "s.sessionType !== 'ssh'",
+   "entry": "D73",
+   "why": "The tabs live at start that go to the local handover are the tabs with no connection and not a terminal; the machine’s tabs are asked of the helper."
+  },
+  {
+   "file": "src/renderer/session-persistence.ts",
+   "in": "closeDeclinedTabs",
+   "asks": "s?.sessionType !== 'ssh'",
+   "entry": "D73",
+   "why": "Tabs the user declined to restore are closed through the local rule only for a tab with no connection; a remote tab is left to its machine, which keeps or ends it by its own rule."
+  },
+  {
+   "file": "src/renderer/session-persistence.ts",
+   "in": "restoreSavedSessions",
+   "asks": "saved.sessionType === 'ssh'",
+   "entry": "K13",
+   "why": "A restored remote tab gets back its helper mark and machine id so it attaches to its kept session."
+  },
+  {
+   "file": "src/renderer/session-persistence.ts",
+   "in": "restoreSavedSessions",
+   "asks": "session.sessionType === 'local'",
+   "entry": "D28",
+   "why": "A restored local agent tab without an exact resume id is marked for the resume picker; a restored remote tab has no picker, and its conversation is found on the machine (D28, PR 4)."
+  },
+  {
+   "file": "src/renderer/session-persistence.ts",
+   "in": "restoreSavedSessions",
+   "asks": "s.sessionType === 'ssh'",
+   "entry": "D85",
+   "why": "The remote tabs a restore keeps under tmux are the saved ones that are remote, not held by the helper alone, and not marked not detachable."
+  },
+  {
+   "file": "src/renderer/session-persistence.ts",
+   "in": "restoreSavedSessions",
+   "asks": "!!s.sshConfig",
+   "entry": "D85",
+   "why": "The same filter also needs the connection record, so no tmux kept tab is made for a tab with none."
+  },
+  {
+   "file": "src/renderer/stores/configStore.ts",
+   "in": "useConfigStore.duplicateConfig",
+   "asks": "original.sshConfig",
+   "entry": "K15",
+   "why": "Duplicating a config copies its connection record but clears the saved-password marks, so the copy has none of the original’s secrets."
+  },
+  {
+   "file": "src/renderer/stores/providerAccountsStore.ts",
+   "in": "claudeSessionsOnProfile",
+   "asks": "s.sessionType === 'local'",
+   "entry": "K3",
+   "why": "The sessions on a profile are the local Claude ones: a remote session is on the machine’s account and not on this computer’s profile, so it is not counted here (S7 counts remote tabs in In use)."
+  },
+  {
+   "file": "src/renderer/stores/sshCloseStore.ts",
+   "in": "requestCloseSession",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "D72",
+   "why": "Closing asks end or leave only for a session the machine can keep (tmux or helper); any other closes at once (D72 natural)."
+  },
+  {
+   "file": "src/renderer/stores/sshCloseStore.ts",
+   "in": "requestCloseSession",
+   "asks": "session.sshConfig",
+   "entry": "D72",
+   "why": "The close question names user@host from the connection record when the session has one."
+  },
+  {
+   "file": "src/renderer/stores/sshCloseStore.ts",
+   "in": "endContainerSessionRemote",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "D59",
+   "why": "Ending a container session on the machine is asked only for a remote session in a container runtime (D59: sessions in a container on a machine are recorded by ADR-054)."
+  },
+  {
+   "file": "src/renderer/utils/accountChip.ts",
+   "in": "sessionProviderAccount",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "K3",
+   "why": "A remote session has no provider account of this computer’s registry, so its chip is not read from there: the machine’s own account is read in providerAccountChip."
+  },
+  {
+   "file": "src/renderer/utils/accountChip.ts",
+   "in": "providerAccountChip",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "K3",
+   "why": "A second-assistant chip of a remote session reads the machine’s account (machineSessionAccount); a local one reads this computer’s registry. D16 and D38 are what that chip still lacks for a machine."
+  },
+  {
+   "file": "src/renderer/utils/closeDialogText.ts",
+   "in": "sshKeepsRunning",
+   "asks": "t.sessionType !== 'ssh'",
+   "entry": "D73",
+   "why": "Whether the machine keeps a tab running at close: only a remote tab with a connection that is not transient, started, and not marked not kept."
+  },
+  {
+   "file": "src/renderer/utils/closeDialogText.ts",
+   "in": "sshKeepsRunning",
+   "asks": "!t.sshConfig",
+   "entry": "D73",
+   "why": "The same rule needs the connection record; with none the tab does not keep running."
+  },
+  {
+   "file": "src/renderer/utils/closeDialogText.ts",
+   "in": "updateKeepQuestion",
+   "asks": "t.sessionType === 'local'",
+   "entry": "D73",
+   "why": "The update question lists the local tabs that are not transient: a local tab ends with the update, a remote one is kept by the machine."
+  },
+  {
+   "file": "src/renderer/utils/closeDialogText.ts",
+   "in": "closeDialogCounts",
+   "asks": "t.sessionType === 'ssh'",
+   "entry": "D72",
+   "why": "The close counts: a remote agent tab is counted to restart, a local agent tab to end."
+  },
+  {
+   "file": "src/renderer/utils/configAccount.ts",
+   "in": "configMachineId",
+   "asks": "config.sessionType !== 'ssh'",
+   "entry": "K3",
+   "why": "The machine of a config’s account is looked up only for a remote config; a local config has no machine and the account is this computer’s."
+  },
+  {
+   "file": "src/renderer/utils/configAccount.ts",
+   "in": "configMachineId",
+   "asks": "!config.sshConfig",
+   "entry": "K3",
+   "why": "A remote config with no connection record gives no machine and so no account."
+  },
+  {
+   "file": "src/renderer/utils/configHydration.ts",
+   "in": "hydrateStores",
+   "asks": "c.sessionType === 'ssh'",
+   "entry": "K15",
+   "why": "Hydration keeps a config’s kind as ssh or local, whatever else the file said."
+  },
+  {
+   "file": "src/renderer/utils/configSecrets.ts",
+   "in": "restoreFlag",
+   "asks": "cur.sshConfig",
+   "entry": "K15",
+   "why": "The held-secret mark is restored on the connection record for a password and on the terminal options for a secret argument; this is the connection’s half."
+  },
+  {
+   "file": "src/renderer/utils/detachedRemotes.ts",
+   "in": "buildDetachedRemote",
+   "asks": "session.sessionType !== 'ssh'",
+   "entry": "D85",
+   "why": "A detached remote is built only from a remote session; a local session has no session left on a machine."
+  },
+  {
+   "file": "src/renderer/utils/detachedRemotes.ts",
+   "in": "matchDetachedRemotes",
+   "asks": "config.sessionType !== 'ssh'",
+   "entry": "D85",
+   "why": "The detached sessions of a config match only a remote config."
+  },
+  {
+   "file": "src/renderer/utils/heldTerminalLost.ts",
+   "in": "startSessionAgain",
+   "asks": "tab.sessionType === 'local'",
+   "entry": "D4",
+   "why": "Starting a lost session again finds the conversation to resume only for a local tab; a remote tab cannot find its own and starts as it was (D4, PR 4)."
+  },
+  {
+   "file": "src/renderer/utils/hostAccounts.ts",
+   "in": "sessionMachine",
+   "asks": "!session?.sshConfig",
+   "entry": "K13",
+   "why": "The machine of a session is looked up only when it has a connection record; one without belongs to this computer."
+  },
+  {
+   "file": "src/renderer/utils/hostAccounts.ts",
+   "in": "signInConfigFor",
+   "asks": "c.sessionType === 'ssh'",
+   "entry": "D77",
+   "why": "The saved config used for a sign-in on a machine is a remote config whose target is that machine (D77: sign-in on a machine)."
+  },
+  {
+   "file": "src/renderer/utils/hostSignIn.ts",
+   "in": "openHostSignInTab",
+   "asks": "!config?.sshConfig",
+   "entry": "D77",
+   "why": "A sign-in tab on a machine needs a saved config with a connection; without it the screen says which machine, and what to save (D77)."
+  },
+  {
+   "file": "src/renderer/utils/hostSignIn.ts",
+   "in": "openHostTabLink",
+   "asks": "door?.kind === 'local'",
+   "entry": "D77",
+   "why": "Which door opens the sign-in link: the registry’s, this computer’s own, or the machine’s; `door.kind` is the kind of door, not a session’s place."
+  },
+  {
+   "file": "src/renderer/utils/imagePaste.ts",
+   "in": "terminalTakesImagePaste",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "K7",
+   "why": "A terminal takes an image paste on a remote tab only when it runs through the helper (the helper sends the picture to the machine); a local tab always. D75 and D76 name the notes about a picture that cannot be pasted."
+  },
+  {
+   "file": "src/renderer/utils/keptByHelper.ts",
+   "in": "noteHelperHold",
+   "asks": "s.sessionType !== 'ssh'",
+   "entry": "K13",
+   "why": "A hold noted by the helper is recorded on a remote tab only; a local tab has no machine to hold it."
+  },
+  {
+   "file": "src/renderer/utils/keptByHelper.ts",
+   "in": "markKeptByHelper",
+   "asks": "s.sessionType !== 'ssh'",
+   "entry": "K13",
+   "why": "The mark that the helper keeps a tab is set on a remote tab only, and once for the same machine."
+  },
+  {
+   "file": "src/renderer/utils/launchAccount.ts",
+   "in": "machineTabMayAttach",
+   "asks": "!!sshConfig",
+   "entry": "K13",
+   "why": "A machine tab may attach to a kept session unless its config says not detachable; a local tab has nothing to attach to."
+  },
+  {
+   "file": "src/renderer/utils/partnerShell.ts",
+   "in": "partnerIsFar",
+   "asks": "session?.sessionType === 'ssh'",
+   "entry": "D49",
+   "why": "The partner shell is on a machine for a remote session with a connection record: the first press of the Partner terminal button says so (D49)."
+  },
+  {
+   "file": "src/renderer/utils/partnerShell.ts",
+   "in": "partnerIsFar",
+   "asks": "!!session.sshConfig",
+   "entry": "D49",
+   "why": "The same answer needs the connection record; with none the partner shell is here."
+  },
+  {
+   "file": "src/renderer/utils/partnerShell.ts",
+   "in": "partnerShellOf",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "D49",
+   "why": "What a partner shell is told for a remote session: the connection, with a plain shell on the machine at home."
+  },
+  {
+   "file": "src/renderer/utils/partnerShell.ts",
+   "in": "partnerShellOf",
+   "asks": "session.sessionType === 'local'",
+   "entry": "D49",
+   "why": "What a partner shell is told for a local session: its working folder, with no connection."
+  },
+  {
+   "file": "src/renderer/utils/sessionLaunch.ts",
+   "in": "shouldGateAccountChoice",
+   "asks": "!opts.isSsh",
+   "entry": "D50",
+   "why": "The question which account at a start is asked only for a local Claude session with two or more profiles; a remote start has no such question (D50, missing)."
+  },
+  {
+   "file": "src/renderer/utils/sessionLaunch.ts",
+   "in": "canSwitchAccountForSession",
+   "asks": "opts.isSsh",
+   "nth": 1,
+   "entry": "D85",
+   "why": "Switch account is not offered for a remote tab that does not go through the helper (an older tmux session, D85)."
+  },
+  {
+   "file": "src/renderer/utils/sessionLaunch.ts",
+   "in": "canSwitchAccountForSession",
+   "asks": "opts.isSsh",
+   "nth": 2,
+   "entry": "D69",
+   "why": "A remote tab through the helper may switch when it has two or more accounts; the macOS keychain rule that follows applies only to a local session."
+  },
+  {
+   "file": "src/renderer/utils/sessionLaunch.ts",
+   "in": "isHelperTab",
+   "asks": "session.sessionType !== 'ssh'",
+   "entry": "K10",
+   "why": "Whether a tab is a helper tab: a remote agent tab that is not a sign-in tab, marked as held by the helper or through it now."
+  },
+  {
+   "file": "src/renderer/utils/sessionLaunch.ts",
+   "in": "sshMappedProfileId",
+   "asks": "session.sessionType !== 'ssh'",
+   "entry": "K3",
+   "why": "A remote Claude session’s account email maps to this computer’s profile with the same email, so its chip and the artifacts button use the same identity."
+  },
+  {
+   "file": "src/renderer/utils/signInBanner.ts",
+   "in": "signInTabStartsClaude",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "D77",
+   "why": "The sign-in banner of a terminal that starts Claude is for this computer only; on a machine the sign-in is its own flow (D77)."
+  },
+  {
+   "file": "src/renderer/utils/tabWhere.ts",
+   "in": "tabMachine",
+   "asks": "t.sessionType === 'local'",
+   "entry": "D68",
+   "why": "The place of a tab in words is Local for a local tab and the machine’s own name for another; the one place that words it."
+  }
+ ]
+}

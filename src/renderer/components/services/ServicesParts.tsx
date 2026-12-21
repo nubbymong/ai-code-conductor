@@ -1,6 +1,7 @@
 import React from 'react'
 import { DotsButton, type MenuAt } from '../ui/ItemMenu'
 import { MachineMark } from '../MachineMark'
+import { WaitEdge } from '../ui/Waiting'
 import { SLOW_WORD } from '../../lib/week-raise'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
 import {
@@ -91,9 +92,16 @@ export function ServiceRow({ s, now, onRestart, onRelaunch, ...p }: ItemProps & 
       <div className="svc-line">
         <span className="svc-name">{s.label}</span>
         <span className="svc-port svc-meta" title={s.port ? `Port ${s.port}` : undefined}>{s.port ? `:${s.port}` : ''}</span>
+        {/* Vision's browser starting for a vision call (2.1.3-beta.42, #787): a real wait, so the line moves along the
+            lower edge of this line (the row's, while it is folded) and the part's quiet word stands beside the pill. The
+            pill says the server's own state, and the Browser figure that also says Starting is in the counters fold,
+            shut in the Simple view: the word is here, seen with the fold shut. */}
+        {s.browser === 'starting' && <span className="svc-wait"><WaitEdge word="Starting" testId="services-browser-starting-wait" /></span>}
         <StatePill state={state} testId={`services-state-${s.id}`} />
         <DotsButton label={`${s.label} actions`} expanded={p.menuOpen} onOpen={(b) => p.onMenu(b)} />
       </div>
+      {/* WAIT42 PR 4: while it restarts the row's own pill is the word; the line is the waiting part's, alone on the lower edge. */}
+      {s.state === 'restarting' && <WaitEdge word="restarting" lineOnly appearAfterMs={0} testId="services-restart-wait" />}
       <div className="svc-fold" data-open={why ? 'true' : 'false'} data-fold="why">
         <div>
           <div className="svc-why">

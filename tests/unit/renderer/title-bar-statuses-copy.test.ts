@@ -52,7 +52,7 @@ describe('the Feature Guide and Ask Conductor', () => {
   it('Services says the Statuses button holds the groups, and when its part slides out', () => {
     const services = section('services')
     expect(services).toContain('a Statuses button, just left of the theme toggle, holds them')
-    expect(services).toContain('only for Down, Degraded, Fallback or Slow, never for Starting or Restarting')
+    expect(services).toContain('only for Down, Degraded, Fallback, Not answering or Slow, never for Starting or Restarting')
     expect(services).toContain('An update keeps every group pinned; a new install starts with none pinned')
     expect(services).toContain('A setup page, Title bar statuses, asks once whether the groups are Hidden or Always shown, and Settings, General, Defaults has the same two choices under Theme')
   })
@@ -90,7 +90,7 @@ describe('the tips', () => {
 
   it('has one tip with that id, and the Services and Sentinel tips say where the parts are when folded', () => {
     expect(TIPS_LIBRARY.filter((x) => x.id === 'tip.title-bar-statuses')).toHaveLength(1)
-    expect(tipText('tip.services-panel')).toContain('When the bar is folded, Services slides out only for Down, Degraded, Fallback or Slow')
+    expect(tipText('tip.services-panel')).toContain('When the bar is folded, Services slides out only for Down, Degraded, Fallback, Not answering or Slow')
     expect(tipText('tip.sentinel')).toContain('When the bar is folded, Sentinel slides out only for a new breaking finding or a check that could not run')
   })
 })

@@ -3276,7 +3276,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toContain('Alt+V and Snap into a Claude Code tab through the session helper, and into a Codex session there, work from the app on Windows, macOS or Linux to a Linux machine, and to a Windows machine, where the session helper puts the picture on that machine\'s clipboard.')
     expect(k).toContain('On a Mac you added, Apple silicon or Intel, a paste or Snap into a tab through the helper goes the same way from 2.1.3-beta.42, with the session helper putting the picture on that Mac\'s clipboard; a whole paste into Claude Code and Codex was run on an Apple silicon Mac with macOS 26 (see Image paste into a tab on a Mac you added).')
     // Lane MACP41 stage 3: the live paste checks ran on each system, and say how far.
-    expect(k).toContain('was run in the app\'s tests on a Linux x86-64 machine and on a Linux arm64 machine, a Windows x64 machine, and an Apple silicon Mac with macOS 26, each one reached over SSH from the same type of computer: in one tab; in two Claude Code tabs at once, and in a Claude Code tab and a Codex session at once; and, in a Claude Code tab, after the link was cut between two pastes.')
+    expect(k).toContain('was run in the app\'s tests on a Linux x86-64 machine and on a Linux arm64 machine, a Windows x64 machine, a Windows arm64 machine, and an Apple silicon Mac with macOS 26, each one reached over SSH from the same type of computer: in one tab; in two Claude Code tabs at once, and in a Claude Code tab and a Codex session at once; and, in a Claude Code tab, after the link was cut between two pastes.')
     // The review of stage 3: a Codex session idle at its prompt was three times not read as ready (twice on Windows arm64, once on x64), by a spinner title left standing; mended, and said so.
     expect(k).toContain('Twice on a Windows arm64 machine and once on a Windows x64 machine in those tests, Codex sat idle at its empty prompt for three minutes without the app reading it as ready; on the x64 machine its window title was recorded, and held one spinner frame set after the turn had ended.')
     // Fix round 2: said as what main's door does and no more (the beta.41 release went out without this lane, so it is 2.1.3-beta.42), the renderer's own readings named as unchanged, and that no run has met the stale title since.
@@ -3488,7 +3488,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // Plan phase 5 fix round 1 (review NIT 6): the paragraph covers a Codex session too.
     // 2.1.3-beta.30 (plan section 7, L9): pictures to Windows machines too, from the app on every system.
     expect(m).toContain("Pictures and reviews in a tab through the helper (part of the remote sessions preview: pictures to Linux, Windows and Mac machines, reviews to Linux x86-64 machines). In a Claude Code tab, Alt+V, Ctrl+V with only a picture on the clipboard, and Snap send the picture to the machine")
-    expect(m).toContain('the session helper there puts it on that machine\'s clipboard, and the app presses Alt+V, the assistant\'s own paste key there')
+    expect(m).toContain('the session helper there puts it on that machine\'s clipboard and removes the stored file (from 2.1.3-beta.42), and the app presses Alt+V, the assistant\'s own paste key there')
     expect(m).not.toContain('Pictures and reviews in a Claude Code tab')
     expect(m).toContain("send the picture to the machine over the tab's own connection, into a folder for that session there that only your user can read")
     expect(m).toContain('Nothing typed into the tab names a file or a path.')
@@ -4966,15 +4966,18 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     expect(asPage, 'Conductor MCP used as a page name').toEqual([])
   })
 
-  // 2.1.3-beta.39: Vision's switch governs its browser (on runs it, off stops
-  // it), and the guide the app answers from says so, in the services card (the
-  // browser's own rules) and the tools card (the switch's).
-  it('Vision on runs its browser and off stops it; Start browser says which switch is off', () => {
+  // 2.1.3-beta.39: Vision's switch governs its browser (off stops it), and the
+  // guide the app answers from says so, in the services card (the browser's own
+  // rules) and the tools card (the switch's). 2.1.3-beta.42 (#787): on lets it
+  // run, and it starts at the first vision call and ends 15 minutes after the last.
+  it('Vision on lets its browser run and off stops it; Start browser says which switch is off', () => {
     const s = body('services')
-    expect(s).toContain('(while Vision and Agent tools are on, the app starts it when it starts, and again when it stops, up to four times in a row)')
+    expect(s).toContain('(while Vision and Agent tools are on, the app starts the browser when an agent first uses a vision tool, not when the app starts, ends it 15 minutes after the last vision call once no session that holds a page in it is working, and starts it again if it stops by itself in between, up to four times in a row)')
     expect(s).toContain('Start browser is refused while a switch is off, and says Vision is off or Agent tools are off')
     expect(s).not.toContain('(the app starts it when it starts')
-    expect(body('tools')).toContain('Vision on runs its browser, and Vision off stops it (so does turning Agent tools off)')
+    expect(s).not.toContain('the app starts it when it starts,')
+    expect(body('tools')).toContain('Vision on lets its browser run: it starts when a session first uses a vision tool')
+    expect(body('tools')).toContain('Vision off stops the browser (so does turning Agent tools off)')
   })
 
   it('the rail pages list names Agent tools and what it shows', () => {

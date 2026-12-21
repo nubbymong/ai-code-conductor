@@ -940,6 +940,8 @@ export interface ElectronAPI {
      *  caller must not present defaults as saved settings in the latter case. */
     getConfig: () => Promise<{ config: { enabled?: boolean; browser: 'chrome' | 'edge'; debugPort: number; mcpPort?: number; url?: string; headless?: boolean } | null; generation: number; readFailed: boolean }>
     onStatusChanged: (callback: (data: { connected: boolean; browser: string; mcpPort: number }) => void) => () => void
+    /** 2.1.3-beta.42 (#787): the sessions the window draws working, sent when that list changes; a page one of them holds keeps Vision's browser. */
+    sessionsAtWork: (ids: string[]) => void
   }
   legacyVersion: {
     fetchVersions: () => Promise<string[]>

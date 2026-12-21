@@ -283,6 +283,8 @@ export const IPC = {
   VISION_SAVE_CONFIG: 'vision:saveConfig',
   VISION_GET_CONFIG: 'vision:getConfig',
   VISION_STATUS_CHANGED: 'vision:statusChanged',
+  /** 2.1.3-beta.42 (#787): the window to main, one way: the sessions it draws working, when that list changes. */
+  VISION_SESSIONS_AT_WORK: 'vision:sessionsAtWork',
 
   // Cloud agents
   CLOUD_AGENT_DISPATCH: 'cloudAgent:dispatch',

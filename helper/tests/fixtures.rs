@@ -884,10 +884,16 @@ fn the_picture_vectors_read_as_the_fixtures_say() {
         assert_eq!(strings(offered, key), serve::HOLDER_CAPS.to_vec(), "what this system offers");
     }
     assert_eq!(serve::HOLDER_CAPS[10], serve::SYSTEM_CAP);
-    // Only a Mac offers `picture` in this build.
-    assert_eq!(strings(part, "offered_picture"), vec!["macos"]);
-    assert_eq!(picture::OFFERED, cfg!(target_os = "macos"));
+    // A Mac and Windows offer `picture` in this build (Windows from stage 4);
+    // Linux keeps its own capability until its part moves behind it.
+    assert_eq!(strings(part, "offered_picture"), vec!["macos", "windows"]);
+    assert_eq!(picture::OFFERED, cfg!(any(target_os = "macos", windows)));
     assert_eq!(serve::HOLDER_CAPS.contains(&picture::CAP), picture::OFFERED);
+    // No system offers the capability Windows offered before (`clipboard`).
+    for key in ["linux", "windows", "macos"] {
+        assert!(!strings(offered, key).contains(&"clipboard"), "{key} still offers clipboard");
+    }
+    assert!(!serve::HOLDER_CAPS.contains(&"clipboard"));
     let l = part.get("limits").expect("limits");
     let n = |k: &str| l.get(k).and_then(Value::as_u64).unwrap_or_else(|| panic!("missing number {k}"));
     assert_eq!(n("turn_ms"), picture::TURN_RELEASE.as_millis() as u64);
