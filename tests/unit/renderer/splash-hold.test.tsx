@@ -236,10 +236,19 @@ describe('the terminal wires it (source)', () => {
   const VIEW = read('components/TerminalView.tsx')
   const HOOK = read('hooks/useActiveTabEffect.ts')
 
-  it('every focus a terminal takes on its own goes through the one guard: the attach, the ssh state, the window taking the keyboard, the chip hand-off', () => {
-    expect((VIEW.match(/focusUnlessSplash\(/g) ?? []).length).toBe(4)
+  it('every focus a terminal takes on its own goes through the one guard: the attach, the ssh state, the window taking the keyboard (3 guarded sites)', () => {
+    expect((VIEW.match(/focusUnlessSplash\(/g) ?? []).length).toBe(3)
     expect(VIEW).toMatch(/focusUnlessSplash\(term\)/)
-    expect((VIEW.match(/focusUnlessSplash\(terminalRef\.current\)/g) ?? []).length).toBe(3)
+    expect((VIEW.match(/focusUnlessSplash\(terminalRef\.current\)/g) ?? []).length).toBe(2)
+  })
+
+  it('the command chip\'s hand-off follows the user\'s own press and is not held: it focuses directly, and keeps its modal check at focus time', () => {
+    const at = VIEW.indexOf('const onFocusRequest')
+    expect(at).toBeGreaterThan(0)
+    const handler = VIEW.slice(at, VIEW.indexOf("window.addEventListener('ccc:focus-terminal'", at))
+    expect(handler).not.toMatch(/focusUnlessSplash/)
+    expect(handler).toMatch(/aria-modal="true"/)
+    expect(handler).toMatch(/terminalRef\.current\?\.focus\(\)/)
   })
 
   it('the active tab\'s own focus goes through it, and the word brings the focus it was kept from', () => {

@@ -273,11 +273,30 @@ describe('a terminal does not take the keyboard while the splash is up', () => {
     expect(focusCalls().length).toBe(0)
   })
 
-  it('a command chip\'s hand-off under the splash does not send it there either', async () => {
+  it('a command chip\'s hand-off follows the user\'s own press, so it is not held: the keyboard goes to the terminal that took the command', async () => {
     renderView({ sessionId: 's-1', isActive: true })
     await settleMount()
     clearFocus()
     dispatchFocus('s-1')
+    flushRaf()
+    expect(focusCalls().length, 'the keyboard stayed on the pressed chip: the next Enter would press it again').toBe(1)
+  })
+
+  it('a command chip\'s hand-off still gives way to a modal at focus time, splash or not', async () => {
+    renderView({ sessionId: 's-1', isActive: true })
+    await settleMount()
+    clearFocus()
+    dispatchFocus('s-1')
+    addModal()
+    flushRaf()
+    expect(focusCalls().length).toBe(0)
+  })
+
+  it('a command chip\'s hand-off for another session\'s terminal is not this one\'s', async () => {
+    renderView({ sessionId: 's-1', isActive: true })
+    await settleMount()
+    clearFocus()
+    dispatchFocus('s-2')
     flushRaf()
     expect(focusCalls().length).toBe(0)
   })
