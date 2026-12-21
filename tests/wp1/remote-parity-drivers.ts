@@ -763,6 +763,8 @@ export const CLAUDE_LOCAL_START: readonly CallRow[] = [
   { file: CLAUDE_SPAWN, fn: 'buildClaudeLocalSpawn', read: 'all' },
   { file: CLAUDE_SPAWN, fn: 'claudeProtectiveEnv', read: 'all' },
   { file: CLAUDE_SPAWN, fn: 'claudeTerminalTabEnv', read: 'no', why: 'it hands back what claudeProtectiveEnv (read) gives for the settings; it writes nothing itself' },
+  { file: 'src/main/providers/core/spawn-part.ts', fn: 'terminalTabEnvOf', read: 'no', why: 'pty-manager hands it to the builder for a terminal tab: it merges the terminalTabEnv of each registered package (today only Claude Code\'s, the next row) and writes no name of its own; a package that adds terminalTabEnv adds its row here' },
+  { file: 'src/main/providers/claude/index.ts', fn: 'terminalTabEnv', read: 'no', why: 'Claude Code\'s package method: it hands back claudeTerminalTabEnv, which gives claudeProtectiveEnv\'s names (read); it writes nothing' },
   { file: CLAUDE_SPAWN, fn: 'withAskModPluginDir', read: 'all' },
   { file: WINDOWS_PROGRAMS, fn: 'withFullyQualifiedProgramLookup', read: 'all' },
   { file: WINDOWS_PROGRAMS, fn: 'withoutCurrentFolderLookup', read: 'all' },
