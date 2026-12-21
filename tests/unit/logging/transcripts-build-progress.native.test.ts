@@ -397,6 +397,26 @@ describe('a delete while the build runs', () => {
     expect(titles()).toEqual(['a separate topic about the caching layer please', 'a prompt stamped by a clock that is behind'])
   })
 
+  it('a later run that is taken from a kept file is kept as a fingerprint too: a fork that replays both runs is found, not listed again', () => {
+    const FILE_E = `/home/dev/projects/gamma/${ID(105)}.jsonl`
+    const FILE_F = `/home/dev/projects/gamma/${ID(106)}.jsonl`
+    const E1: Row[] = [[6010, 'user', 'a gamma prompt about the export of the report'], [6020, 'assistant', 'the export is added']]
+    const E2: Row[] = [[7010, 'user', 'a second gamma prompt about the report footer'], [7020, 'assistant', 'the footer is added']]
+    seedRunOn('e1', FILE_E, '/work/gamma', 6000, E1)
+    seedRunOn('e2', FILE_E, '/work/gamma', 7000, E2)
+    // a fork of the file that replays both runs at their own times
+    const f1 = seedRunOn('f1', FILE_F, '/work/gamma', 8000, [...E1, ...E2])
+    // the build has taken in the four older runs and the first run on the file, whose two rows are too few to carry a join alone
+    db.buildStep(5, deps)
+    expect(db.deleteConversation(idOfFile(FILE_E)!)).toMatchObject({ deleted: true })
+    finish()
+    expect(rowsOf(sessions.e2)).toBe(0)
+    expect(rowsOf(f1)).toBe(0)
+    expect(idOfFile(FILE_F)).toBeUndefined()
+    expect(titles().join('|')).not.toContain('gamma')
+    expect(groupCounts()).toEqual([['earlier', 2]])
+  })
+
   it('a file that carries the conversation on and was still being written at the delete: the replay goes, what it wrote after stays', () => {
     const FILE_D = `/home/dev/projects/alpha/${ID(104)}.jsonl`
     // a resumed copy that replays the first run's rows (the carrier), still running at the delete
