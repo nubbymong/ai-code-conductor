@@ -201,7 +201,8 @@ Five findings, closed by commits of their own, the first red first.
    order, and it now says seven.
 5. The live test passed on the Mac legs without doing anything (NIT, closed, in the second try). The review's fix, `it.skipIf`, was
    tried first and failed the job's own gate: `scripts/ci/vitest-ran.mjs` fails a report in which a test did not pass, and a skipped
-   one did not (run 50768108132, Remote helper e2e macos-x64: "device check: FAILED (33 of 34 tests passed)"; the Linux legs of that
+   one did not (run 50768108132, Remote helper e2e macos-x64 and macos-arm64, the same gate in the same way on each: "device check: FAILED (33 of
+   34 tests passed)", 33 passed and 1 skipped; the Linux legs of that
    run passed, and showed the real-tool comparison of finding 2: both scripts name `/usr/local/bin/xclip` and `/usr/local/bin/wl-paste`
    on x64 and arm64, and the picture is served through them by hash). The test is now registered on Linux legs only, so a Mac leg
    counts what it ran (33 of 33) and its reading `holder-standin` says it was not registered.
