@@ -8,6 +8,7 @@ import { noteUpdateHandOver } from '../conductor-mcp-server'
 import { keptThroughThisUpdate, localHandoverOutcomes, releaseHeldTerminalsForUpdate, reclaimReleasedTerminals, sessionsKeptThroughUpdate } from '../session-helper/app-wiring'
 import { sayStep } from '../app-steps'
 import { startDetached, type DetachedStart } from '../detached-start'
+import { updaterInstallerArguments } from '../installer-arguments'
 import type { AppStep } from '../../shared/app-steps'
 import { machineSystems, remoteHelperLiveness, restoredTabStanding } from '../remote-helper/index'
 import { handoverOutcomes, holdersGone, readOnce, savedSshOf } from '../update-handover'
@@ -563,7 +564,9 @@ export function registerUpdateHandlers(): void {
         // Program Files" policies, and since #174 the user no longer has a file
         // in ~/Downloads to fall back on — so a blocked launch has to be
         // reported, not swallowed.
-        await startOf(installerPath, [])
+        // On Windows Setup is told it is an update, and which kind of install it replaces (installer-arguments.ts): it then opens on Installing and
+        // starts the app by itself at the end. The two words are fixed there; nothing here adds to them.
+        await startOf(installerPath, updaterInstallerArguments(process.platform, process.execPath, process.env))
       }
       took.start = Date.now() - startBegan
       logTimes('started')
