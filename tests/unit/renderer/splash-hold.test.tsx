@@ -43,6 +43,24 @@ const splashGone = async (): Promise<void> => {
 }
 const told = (yes: boolean): void => { window.history.replaceState(null, '', yes ? '/?splash=1' : '/') }
 
+/**
+ * The fake clock's reading of when this page's script began (the module's own `loadedAt`, set at import, before the fake clock started): found by
+ * bisecting where the guard lets go, which is exactly 20 s after it. The clock is put back where it was.
+ */
+function loadedAtOnTheFakeClock(): number {
+  const start = Date.now()
+  let lo = start - 3 * SPLASH_HOLD_MAX_MS // the guard is up here: the page had not loaded yet
+  let hi = start + SPLASH_HOLD_MAX_MS // and it has let go here
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2)
+    vi.setSystemTime(mid)
+    if (splashStillUp()) lo = mid
+    else hi = mid
+  }
+  vi.setSystemTime(start)
+  return hi - SPLASH_HOLD_MAX_MS
+}
+
 beforeEach(() => { kit = startKit(); putSplashApi(); told(true) })
 afterEach(() => { kit.end(); told(false) })
 
@@ -95,6 +113,7 @@ describe('useSplashUp', () => {
   })
 
   it('is let go after a backstop of its own, so a word that never comes never holds a screen for good', async () => {
+    vi.setSystemTime(loadedAtOnTheFakeClock()) // the page's script has just begun: the hook mounts with the whole backstop in front of it
     await kit.draw(React.createElement(Probe))
     await kit.tick(SPLASH_HOLD_MAX_MS - 1)
     expect(probe()).toBe('true')
@@ -103,14 +122,18 @@ describe('useSplashUp', () => {
   })
 
   it('a hook mounted late lets go at the same moment as the guard, 20 s from the page\'s load, not 20 s from its own mount', async () => {
+    vi.setSystemTime(loadedAtOnTheFakeClock())
     // Nothing is drawn for 12 s (a front tab whose terminal mounts late), then the hook is.
     await kit.tick(12_000)
     expect(splashStillUp(), 'the guard at 12 s').toBe(true)
     await kit.draw(React.createElement(Probe))
     expect(probe()).toBe('true')
-    // 10 s later it is 22 s from the load (a little more, by what the fake clock started after the page's script): both have let go.
-    await kit.tick(SPLASH_HOLD_MAX_MS - 12_000 + 2_000)
-    expect(splashStillUp(), 'the guard at 22 s').toBe(false)
+    // 8 s remain of the page's 20: one millisecond before, both are still up; at the 20th second both have let go, together.
+    await kit.tick(SPLASH_HOLD_MAX_MS - 12_000 - 1)
+    expect(splashStillUp(), 'the guard 1 ms before 20 s').toBe(true)
+    expect(probe(), 'the hook 1 ms before 20 s').toBe('true')
+    await kit.tick(1)
+    expect(splashStillUp(), 'the guard at 20 s').toBe(false)
     expect(probe(), 'the hook that mounted late is let go with it').toBe('false')
   })
 
@@ -151,9 +174,10 @@ describe('splashStillUp and focusUnlessSplash: the same answer for code that is 
   })
 
   it('is let go at the window\'s own backstop, as the hook is', () => {
-    vi.setSystemTime(Date.now() + SPLASH_HOLD_MAX_MS - 1000)
+    const loaded = loadedAtOnTheFakeClock()
+    vi.setSystemTime(loaded + SPLASH_HOLD_MAX_MS - 1)
     expect(splashStillUp()).toBe(true)
-    vi.setSystemTime(Date.now() + 2000)
+    vi.setSystemTime(loaded + SPLASH_HOLD_MAX_MS)
     expect(splashStillUp()).toBe(false)
   })
 

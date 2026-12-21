@@ -21,7 +21,7 @@ import { launchDialogsSuppressed, type BootGate } from '../utils/bootGates'
  */
 export const SPLASH_HOLD_MAX_MS = 20_000
 
-/** When this page's script began: the backstop's clock for code that is not drawn (the hook's own timer starts a moment after, at its mount). */
+/** When this page's script began: the one clock of the backstop, for the guard (splashStillUp) and for every hook (useSplashUp) alike. */
 const loadedAt = Date.now()
 
 /** True when the address says a splash was up as this page loaded: splash=1 exactly (not 11, not 0, not empty, not another name). */
@@ -77,7 +77,8 @@ export function useSplashUp(): boolean {
     const door = splashDoor()
     if (door === null) { setUp(false); return }
     const off = door.onGone(() => setUp(false))
-    const timer = setTimeout(() => setUp(false), SPLASH_HOLD_MAX_MS)
+    // The same clock as splashStillUp (20 s from the page's load, not from this mount), so a hook that mounts late lets go with the guard.
+    const timer = setTimeout(() => setUp(false), Math.max(0, SPLASH_HOLD_MAX_MS - (Date.now() - loadedAt)))
     return () => { off(); clearTimeout(timer) }
   }, [up])
   return up
