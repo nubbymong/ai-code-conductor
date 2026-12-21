@@ -15,13 +15,14 @@
  *    way it went;
  *  - `decideAgentBrowserPush` (pure) takes the answer as an argument and refuses the same way, still failing closed on everything else.
  *
- * The real tool server over a real listen on an ephemeral port, driven by the MCP SDK's own clients, as agent-tools-in-use.test.ts does.
+ * The real tool server over a real listen on a port of its own range (mcp-test-port.ts, #831), driven by the MCP SDK's own clients, as agent-tools-in-use.test.ts does.
  * Red before the change: the texts were one for both, and neither tool looked at the address.
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { mcpTestPorts, startOnNextPort } from './mcp-test-port'
 
 const h = vi.hoisted(() => ({ settings: { value: {} as Record<string, unknown> }, dir: '' }))
 
@@ -58,11 +59,12 @@ const FAR = new Set<string>(['own0far0session00000000000'])
 const HERE_ID = 'own0here0session0000000000'
 const FAR_ID = 'own0far0session00000000000'
 
+const nextPort = mcpTestPorts('conductor-mcp-own-address')
 let port = 0
 beforeAll(async () => {
-  port = 25000 + Math.floor(Math.random() * 1000)
   server.setToolSessionWhere((sid) => (FAR.has(sid) ? 'helper' : 'local'))
-  await server.startMcpServer(port, () => null)
+  // Its own range, stepped on a restart (tests/unit/main/mcp-test-port.ts, #831).
+  port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => null))
 })
 afterAll(() => { server.stopMcpServer() })
 beforeEach(() => { h.settings.value = {} })

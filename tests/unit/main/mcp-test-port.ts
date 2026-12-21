@@ -20,6 +20,7 @@ export const MCP_TEST_PORT_RANGES = {
   'conductor-mcp-canvas-reopen-wiring': 31000,
   'conductor-mcp-codex-browser': 27000,
   'conductor-mcp-ended-session': 25000,
+  'conductor-mcp-own-address': 23000,
   'conductor-mcp-provider-binding': 20000,
   'conductor-mcp-review-switches': 21000,
   'conductor-mcp-sse-timeout': 29000,
