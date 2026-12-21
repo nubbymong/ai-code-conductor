@@ -393,7 +393,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
       await navigator.clipboard.writeText(text)
       say({ ok: true }, MACHINE_WORDS.done.copy)
     } catch {
-      say({ ok: false, code: 'no-answer' }, '')
+      say({ ok: false, code: 'not-copied' }, '')
     }
   }
   async function onRename(did: string, name: string): Promise<boolean> {

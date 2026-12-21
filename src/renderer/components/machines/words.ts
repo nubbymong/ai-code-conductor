@@ -28,6 +28,9 @@ export const MACHINES_PAGE_WORDS = Object.freeze({
   // 2.1.3-beta.42 (MACP41 stage 8): a machine's Setup section, and its quiet line of what works.
   setup: 'Setup',
   works: 'Works',
+  // What a screen reader hears where the eye sees a chevron between two steps of a path, and a dot between two names in Works.
+  afterStep: ', then ',
+  betweenNames: ', ',
   vmsAndContainers: 'VMs and containers',
   // VMs and containers when the reading found none of them installed.
   noTools: 'None found',

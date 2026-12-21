@@ -14,11 +14,11 @@ import type { SetupModel, SetupPlace, SetupRow, SetupWork } from '../../../share
 import { LineButton } from '../rows/RowParts'
 import { MACHINES_PAGE_WORDS as W } from './words'
 
-/** The step between two steps of a path: a chevron to the eye, ", then" to a screen reader. */
+/** The step between two steps of a path: a chevron to the eye, ", then" to a screen reader. Every step but the last stays on one line, as the mockup draws it. */
 function Between() {
   return (
     <>
-      <span className="sr-only">, then </span>
+      <span className="sr-only">{W.afterStep}</span>
       <svg width="8" height="8" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="inline-block mx-1 align-baseline" style={{ color: 'var(--text-muted)' }}>
         <path d="M3.5 1.5L7 5 3.5 8.5" />
       </svg>
@@ -39,7 +39,7 @@ function Place({ place }: { place: SetupPlace }) {
           {steps.map((s, i) => (
             <React.Fragment key={i}>
               {i > 0 && <Between />}
-              <span style={i === steps.length - 1 ? { color: 'var(--text-primary)', fontWeight: 600 } : undefined} data-reason="code" data-last={i === steps.length - 1 ? 'true' : 'false'} data-testid="machines-bar-setup-step">{s}</span>
+              <span className={i === steps.length - 1 ? undefined : 'whitespace-nowrap'} style={i === steps.length - 1 ? { color: 'var(--text-primary)', fontWeight: 600 } : undefined} data-reason="code" data-last={i === steps.length - 1 ? 'true' : 'false'} data-testid="machines-bar-setup-step">{s}</span>
             </React.Fragment>
           ))}
         </p>
@@ -87,7 +87,7 @@ function Works({ works }: { works: readonly SetupWork[] }) {
       <span className="min-w-0">
         {works.map((w, i) => (
           <React.Fragment key={w.name}>
-            {i > 0 && <><span className="sr-only">, </span><span className="inline-block w-[3px] h-[3px] rounded-full mx-1.5 align-middle" style={{ background: 'currentColor' }} aria-hidden /></>}
+            {i > 0 && <><span className="sr-only">{W.betweenNames}</span><span className="inline-block w-[3px] h-[3px] rounded-full mx-1.5 align-middle" style={{ background: 'currentColor' }} aria-hidden /></>}
             <span title={w.hover} data-testid="machines-bar-setup-works-item">{w.name}</span>
           </React.Fragment>
         ))}

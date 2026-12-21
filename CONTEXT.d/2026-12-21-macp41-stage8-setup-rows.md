@@ -19,7 +19,7 @@ changed.
   machine (a Check may still put this build's helper on it and sweep earlier copies, as the card's own Check does, so "changes nothing"
   would overclaim; review of stage 8, NIT 5); its label reads Checking while the Check runs, and every row's button is shut for that time. Where a row's place is a
   command, the action is **Copy command**, which puts exactly that text from the words table on the clipboard and says Copied
-  (No answer where the clipboard refuses). No row of the shipped table has a command as its place (see "What each row says"), so
+  (Not copied where the clipboard refuses, its own word, not the "No answer" of a machine that did not answer). No row of the shipped table has a command as its place (see "What each row says"), so
   Copy command is built and tested but never drawn today.
 - One quiet line, **Works**, names what works: the settings that read fine, and what that Check found working (a machine that
   answers, signs in by key, keeps its sessions, has the assistant found, has a container engine running). It is drawn only inside Setup.

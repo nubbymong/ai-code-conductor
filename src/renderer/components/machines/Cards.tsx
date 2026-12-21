@@ -304,7 +304,7 @@ export function RemoteCard({ m, state, current, stepBack = false, rows, accounts
           {/* MACP41 stage 8: what its last Check found missing, one count that opens the bar on its Setup section. */}
           {setupCount > 0 && onOpenSetup && (
             <span className="flex -ml-1.5 mb-1" data-testid="remote-machine-setup-count">
-              <AccountsCount text={setUpCountText(setupCount)} label={`${setUpCountText(setupCount)}, ${name}`} onClick={onOpenSetup} testId="remote-machine-setup" />
+              <AccountsCount text={setUpCountText(setupCount)} label={`${W.setup}: ${setUpCountText(setupCount)}, ${name}`} onClick={onOpenSetup} testId="remote-machine-setup" />
             </span>
           )}
           {tools.some((t) => t.installed) && <Stamps tools={tools} title={m.tools ? checkedLine(seenText(m.tools.at, now)) : undefined} down={down} testId="remote-machine-tools" />}

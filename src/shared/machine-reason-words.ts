@@ -66,6 +66,8 @@ export const MACHINE_REASON_CODES = Object.freeze([
   'not-held',
   'already-showing',
   'no-answer',
+  // 2.1.3-beta.42 (MACP41 stage 8): the Machines page's Copy command, where the clipboard refuses.
+  'not-copied',
   'helper-off',
   'resumes-in-tab',
   'app-updating',
@@ -181,6 +183,8 @@ export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineRea
   // HELPER_SENTENCES.noAnswer, MACHINES_NO_ANSWER (shared/machines.ts), and a
   // status that did not answer.
   'no-answer': { place: 'action', line: 'No answer' },
+  // The page's Copy command, where the clipboard refuses or the window has none (renderer only; main never sends it).
+  'not-copied': { place: 'action', line: 'Not copied' },
   // HELPER_SENTENCES.offNothingToEnd and offNothingToReattach,
   // MACHINES_OFF_END and MACHINES_OFF_REATTACH.
   'helper-off': { place: 'action', line: 'Helper is off' },
