@@ -1917,6 +1917,8 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     'INSERT INTO build_deleted_rows (provider, projectKey, rkey, hash, isText, mark) VALUES (@provider, @projectKey, @rkey, @hash, @isText, @mark)',
   )
   const stmtDeletedRowsOf: Statement = sqlite.prepare('SELECT hash, isText, mark FROM build_deleted_rows WHERE provider = ? AND projectKey = ? AND rkey = ?')
+  /** Whether any delete made while the build ran has left fingerprints: nothing else can be carried on, so nothing else is looked for. */
+  const stmtDeletedAny: Statement = sqlite.prepare('SELECT 1 AS x FROM build_deleted_rows LIMIT 1')
   const stmtDeletedFilesTop: Statement = sqlite.prepare('SELECT COALESCE(MAX(rowid), 0) AS m FROM build_deleted_files')
   const stmtDeletedRowsTop: Statement = sqlite.prepare('SELECT COALESCE(MAX(rowid), 0) AS m FROM build_deleted_rows')
   const stmtDeletedFilesSetMark: Statement = sqlite.prepare('UPDATE build_deleted_files SET mark = @mark WHERE rowid > @top')
@@ -2090,7 +2092,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       const fresh = conv.lastTs < 0
       // A new file that carries a deleted conversation on is a replay of it: taken as far as it existed when that delete was
       // made, its file kept in turn at the same mark (a copy of a copy). What it stored after the delete stays.
-      if (fresh && !live && part.length > 0 && conv.projectKey) {
+      if (fresh && !live && part.length > 0 && conv.projectKey && stmtDeletedAny.get() !== undefined) {
         const head = stmtPartHead.all({ runId: run.runId, from: part[0].idx, to: part[part.length - 1].idx }) as Array<{ id: number; ts: number; role: string; kind: string; content: string | null }>
         const carried = carriedMark(conv.provider, conv.projectKey, head)
         if (carried !== undefined) {
