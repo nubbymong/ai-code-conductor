@@ -23,7 +23,7 @@
    "id": "D4",
    "what": "Restart or restore that cannot find the tab's own conversation",
    "state": "same",
-   "why": "Closed in this base by PARI42 PR 4: a conversation is carried on by its id, or the user picks it; never by being the newest. claudeRemoteResume and codexRemoteResume give no argument without the tab's own id (or the CLI's own list when the user picked), so --continue and resume --last are gone. A start meant to carry on that has no id begins a new conversation and says Conversation not found with Pick one, once, in the tab, as a local Claude Code start does (one sender, main/start-notes.ts, and one decision, remote-helper/conversation-word.ts); a conversation just begun with no turn, a new conversation on purpose, a pick, an attach and a partner terminal say nothing. The id is the tab's own: named by its hook events, by its status line once it shows tokens, or saved with the tab; one not of the CLI's own form, or learned on another machine, never reaches a launch line. Pick one on a tab on a machine takes the Restart menu's door (main ends the CLI there first). Two differences of the word itself stay listed: a Connection SSH tab restored after the app starts again begins a new conversation with no word (N3), and a local Codex start says none while a Codex tab on a machine now does (N4)."
+   "why": "Closed in this base by PARI42 PR 4: a conversation is carried on by its id, or the user picks it; never by being the newest. claudeRemoteResume and codexRemoteResume give no argument without the tab's own id (or the CLI's own list when the user picked), so --continue and resume --last are gone. A start meant to carry on that has no id begins a new conversation and says Conversation not found with Pick one, once, in the tab, as a local Claude Code start does (one sender, main/start-notes.ts, and one decision, remote-helper/conversation-word.ts); a conversation just begun with no turn, a new conversation on purpose, a pick, an attach and a partner terminal say nothing. The id is the tab's own: named by its hook events, by its status line once it shows tokens, or saved with the tab; one not of the CLI's own form, or learned on another machine, never reaches a launch line. Pick one on a tab on a machine takes the Restart menu's door (main ends the CLI there first). Three differences of the word itself stay listed: a Connection SSH tab restored after the app starts again begins a new conversation with no word (N3), a local Codex start says none while a Codex tab on a machine now does (N4), and a start with an id the tab knows whose transcript is gone on the machine says none, where a local start looks for the transcript first and says Conversation not found (N5)."
   },
   {
    "id": "D5",
@@ -812,6 +812,16 @@
    "why": "Found by the review of PARI42 PR 4, not in the comparison of 20 December: only a local Claude Code start sends the word (src/main/providers/claude/local-launch.ts, resumeNotFoundWord); a local Codex start that cannot find its conversation says nothing, while a Codex tab on a machine that is meant to carry on with none of its own begins a new conversation and says Conversation not found, with Pick one (one decision, src/main/remote-helper/conversation-word.ts, one sender, src/main/start-notes.ts). It is the local side that lacks the word, so it is left to a later change that asks the assistant's package, not its name."
   },
   {
+   "id": "N5",
+   "what": "A start with the conversation id the tab knows, when that conversation's transcript is gone on the machine",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Found by the recheck of PARI42 PR 4, not in the comparison of 20 December: a local start looks for the transcript first, and when it is gone it begins a new conversation and says Conversation not found with Pick one (src/main/providers/claude/local-launch.ts). A start on a machine would need a look at the machine before it, and there is none: with an id the tab knows, the launch carries --resume and that id (claudeRemoteResume, src/main/providers/claude/remote-launch.ts), so it counts as carrying on and says no word (src/main/remote-helper/conversation-word.ts), and for Claude Code the CLI finds no conversation under the id and ends (the package's own note on claudeRemoteConversation). The way out is Restart and pick a conversation, offered on a tab on a machine for both assistants (D28, D40). Left to a later change, which looks at the machine before the start."
+  },
+  {
    "id": "S1",
    "what": "Model name, context figures, auto-compact level, and Claude cost, duration and lines",
    "state": "same",
@@ -1028,7 +1038,8 @@
     "D40",
     "D74",
     "N3",
-    "N4"
+    "N4",
+    "N5"
    ],
    "why": "Restart, reconnect and resume find a conversation from this computer’s files for a local session and from the tab’s own events for a remote one, which is why they share a kind; it is the same only when none of them can pick a wrong conversation."
   },

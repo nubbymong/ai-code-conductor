@@ -4,10 +4,13 @@ A session on another machine now carries on a conversation by its id, or the use
 folder. `--continue` (Claude Code) and `resume --last` (Codex) are gone from every launch there. A Restart on a tab whose terminal
 is not running ends the CLI its machine still keeps for the tab first, as a live tab's does, so one CLI runs at the end. The
 parity list (`tests/wp1/remote-parity.json`) moves D4, D5, D29 and D40 to `same` and keeps D28 `missing` (it is `missing`, not
-`different`: the new-start pick does not exist on a machine), closer `later`, with its reason. It also gains two entries found
-while closing the review of this PR: N3 (`missing`: a Connection SSH tab restored after the app starts again begins a new
-conversation with no word) and N4 (`different`: a Codex start on this computer says nothing when it has nothing to carry on with),
-both closer `later`, covered by K9. Counts: same 37 to 41, different 49 to 48, missing 30 to 29, 116 to 118 in all; places 264 to 266.
+`different`: the new-start pick does not exist on a machine), closer `later`, with its reason. It also gains three entries found
+while closing the review of this PR and its recheck: N3 (`missing`: a Connection SSH tab restored after the app starts again begins a new
+conversation with no word), N4 (`different`: a Codex start on this computer says nothing when it has nothing to carry on with) and
+N5 (`missing`: a start with an id the tab knows whose transcript is gone on the machine says no word, where a local start looks for the
+transcript first and says Conversation not found with Pick one; a start on a machine would need a look at the machine before it, and the
+way out is Restart and pick a conversation), all closer `later`, covered by K9. Counts: same 37 to 41, different 49 to 48, missing 30
+to 30 (two moved to same, N3 and N5 added), 116 to 119 in all; places 264 to 266.
 
 **One rule for the id (D4).** `claudeRemoteResume` and `codexRemoteResume` give a resume argument only for the id of the tab's own
 conversation, or the CLI's own list when the user picked. No id gives nothing. The id is untrusted text, so each package checks it
@@ -61,11 +64,14 @@ the shapes the window really has). A tab under tmux (`sshTmuxPersistent`) keeps 
 Connection SSH tab begins a new conversation at its next launch (its start carries on only within a run), and a tab on the usual path
 promises none, so both keep the plain line; a tab not opened in this run is the Not started kind, as before.
 
-**A restored Connection SSH tab (N3), and a local Codex start (N4).** Both are listed as parity gaps, not changed here. A Connection
+**A restored Connection SSH tab (N3), a local Codex start (N4), and a known id with no transcript (N5).** All three are listed as parity gaps, not changed here. A Connection
 SSH tab restored after the app starts again launches new and says no word (its start carries on only within a run); the known issues
 in the Feature Guide and the user guide say so, with the workaround (Restart and pick a conversation). A Codex start on this
 computer with nothing to carry on with says nothing, where a Claude Code one says the word; what's new now says the word is said for
-a Claude Code tab on this computer.
+a Claude Code tab on this computer. A start with an id the tab knows, whose transcript is gone on the machine, launches the CLI with
+`--resume` and that id, so it counts as carrying on and says no word (and for Claude Code that CLI finds no conversation and ends); a
+local start looks for the transcript first and says the word. That is N5: the way out is Restart and pick a conversation, and the
+look at the machine before a start is left to a later change.
 
 **Moved since the plan.** Line numbers in the plan were stale; every change was found by name. The plan's two-step "second source,
 also across a restart": a restored tab on the away clock does not carry on at the next launch (its start resumes only on a marked or
@@ -122,4 +128,4 @@ leg: the word is sent by the start path (`startThroughHelper`), which that file 
 only through the `remote_helper_e2e` dispatch on the GitHub runners.
 
 **Left for PR 8 and PR 9.** The machine's own saved figure (PR 8) and the rest of the lane (PR 9) are untouched. Open, not for them:
-N3 and N4 above; D28's new-start pick waits for a check on a real machine.
+N3, N4 and N5 above; D28's new-start pick waits for a check on a real machine.
