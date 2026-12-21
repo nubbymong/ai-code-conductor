@@ -32,8 +32,22 @@ export type SetupState = (typeof SETUP_STATES)[number]
 export const SETUP_READINGS = ['desktop', 'sleep', 'sshStart'] as const
 export type SetupReading = (typeof SETUP_READINGS)[number]
 
-/** A machine's readings. A reading it has no use for is never kept, and one it has but was not given is left out (read as not read). */
-export type MachineSetup = Partial<Record<SetupReading, SetupState>>
+/** The longest sleep time a record keeps, in seconds (a year): a longer one is a setting nobody meant, and is not kept. */
+export const SLEEP_SECONDS_MAX = 31_536_000
+
+/**
+ * A machine's readings. A reading it has no use for is never kept, and one it
+ * has but was not given is left out (read as not read). `sleepSeconds` is how
+ * long the machine waits before it sleeps, in whole seconds, kept only beside
+ * a sleep that reads missing and only when the machine said it: a Mac's
+ * minutes, a Windows PC's AC seconds, a Linux machine's IdleActionUSec. The
+ * page (stage 8) words it as what was read ("Sleeps after 10 min"), and
+ * leaves the number out where there is none.
+ */
+export type MachineSetup = Partial<Record<SetupReading, SetupState>> & { sleepSeconds?: number }
+
+/** A time kept: a whole number of seconds from one to a year, else none. */
+const keptSeconds = (n: number): number | undefined => (Number.isSafeInteger(n) && n >= 1 && n <= SLEEP_SECONDS_MAX ? n : undefined)
 
 /** The readings a system has, in the order of its log line. Any system this build knows nothing of has none. */
 export function setupReadingsOf(system: string | undefined): readonly SetupReading[] {
@@ -74,6 +88,12 @@ export function macSleepOf(line: string | undefined): SetupState {
   const m = typeof line === 'string' ? PMSET_SLEEP.exec(line) : null
   if (!m) return 'not-read'
   return Number(m[1]) === 0 ? 'fine' : 'missing'
+}
+
+/** The same line's minutes, as seconds: none for a sleep of 0 (never) or a line that is not read, and none past a year. */
+export function macSleepSecondsOf(line: string | undefined): number | undefined {
+  const m = typeof line === 'string' ? PMSET_SLEEP.exec(line) : null
+  return m ? keptSeconds(Number(m[1]) * 60) : undefined
 }
 
 /** What logind may do when every session is idle (logind.conf IdleAction): these do nothing to the machine. */
@@ -163,6 +183,33 @@ export function desktopSessionsOf(text: string | undefined): DesktopSessions {
   return desktop ? 'yes' : 'no'
 }
 
+const SPAN_PART = /^(\d{1,9})(y|month|w|d|h|min|s|ms|us)$/
+const SPAN_SECONDS: Readonly<Record<string, number>> = { y: 31_557_600, month: 2_629_800, w: 604_800, d: 86_400, h: 3_600, min: 60, s: 1, ms: 0.001, us: 0.000001 }
+
+/**
+ * A timespan as systemd prints it (`30min`, `1h 30min`, `45s`: whole numbers
+ * with a unit, one space between), in whole seconds. `infinity`, a number
+ * with a fraction or no unit, any other word or spacing, a span under one
+ * second and one over a year are none.
+ */
+export function systemdSecondsOf(text: string | undefined): number | undefined {
+  if (typeof text !== 'string' || text === '') return undefined
+  let total = 0
+  for (const part of text.split(' ')) {
+    const m = SPAN_PART.exec(part)
+    if (!m) return undefined
+    total += Number(m[1]) * SPAN_SECONDS[m[2]]
+  }
+  return total < 1 ? undefined : keptSeconds(Math.round(total))
+}
+
+/** A Linux machine's idle time, in seconds: logind's IdleActionUSec, when its idle action is one that sleeps or ends the machine. None for ignore and lock, and where it is not read. */
+export function linuxSleepSecondsOf(idle: string | undefined): number | undefined {
+  const read = idleReadOf(idle)
+  if (!read || !(IDLE_SLEEPS.includes(read.action) || IDLE_ENDS.includes(read.action))) return undefined
+  return systemdSecondsOf(read.after)
+}
+
 /**
  * A Linux machine's sleep, from three reads: logind's idle action, the two
  * sleep targets and the sessions. logind alone says only what logind does:
@@ -215,6 +262,12 @@ export function windowsSleepOf(values: string | undefined): SetupState {
   return Number.parseInt(values.split(' ')[3], 16) === 0 ? 'fine' : 'missing'
 }
 
+/** The same values' AC index, in seconds: none for 0 (never), for values that are not read, and past a year. */
+export function windowsSleepSecondsOf(values: string | undefined): number | undefined {
+  if (typeof values !== 'string' || !POWERCFG_FIVE.test(values)) return undefined
+  return keptSeconds(Number.parseInt(values.split(' ')[3], 16))
+}
+
 /**
  * A saved record's field, read strictly for the machine's own system: the
  * readings that system has, each one of the three states (anything else reads
@@ -229,6 +282,12 @@ export function readSetup(raw: unknown, system: string | undefined): MachineSetu
     if (!Object.prototype.hasOwnProperty.call(raw, reading)) continue
     const v = (raw as Record<string, unknown>)[reading]
     out[reading] = isState(v) ? v : 'not-read'
+  }
+  // The time is kept only beside a sleep that reads missing, as a whole number of seconds within a year.
+  const seconds = (raw as Record<string, unknown>).sleepSeconds
+  if (out.sleep === 'missing' && typeof seconds === 'number' && Object.prototype.hasOwnProperty.call(raw, 'sleepSeconds')) {
+    const kept = keptSeconds(seconds)
+    if (kept !== undefined) out.sleepSeconds = kept
   }
   return out
 }

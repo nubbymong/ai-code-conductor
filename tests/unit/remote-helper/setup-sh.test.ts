@@ -110,7 +110,7 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
 
   it('a Mac with no desktop (launchctl exits 125 with its words) and a sleep of 1 minute: missing and missing', () => {
     const r = run({ ...MAC, STUB_LAUNCHCTL_EXIT: '125', STUB_LAUNCHCTL_TEXT: 'Could not print domain: 125: Domain does not support specified action', STUB_PMSET_TEXT: PMSET_SLEEPS })
-    expect(setupFromAnswer('Darwin', r.res!.values)).toEqual({ desktop: 'missing', sleep: 'missing' })
+    expect(setupFromAnswer('Darwin', r.res!.values)).toEqual({ desktop: 'missing', sleep: 'missing', sleepSeconds: 60 })
   })
 
   it('the sleep line is the `sleep` line only: not displaysleep, not disksleep, not Sleep On Power Button', () => {
@@ -121,7 +121,7 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
   // Review of stage 7, finding 1: the sleep is the AC block's, not the power source in use now.
   it('a laptop: the adapter\'s sleep is read, not the battery\'s (battery 1 minute and adapter never: fine; the other way round: missing)', () => {
     expect(setupFromAnswer('Darwin', run({ ...MAC, STUB_PMSET_TEXT: laptop('1', '0') }).res!.values).sleep).toBe('fine')
-    expect(setupFromAnswer('Darwin', run({ ...MAC, STUB_PMSET_TEXT: laptop('0', '10') }).res!.values).sleep).toBe('missing')
+    expect(setupFromAnswer('Darwin', run({ ...MAC, STUB_PMSET_TEXT: laptop('0', '10') }).res!.values)).toMatchObject({ sleep: 'missing', sleepSeconds: 600 })
   })
 
   it('a Mac whose output has no AC Power block (a battery block alone, or none): not read, never fine or missing', () => {
@@ -162,7 +162,7 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
 
   it('a machine set to suspend: missing with the sleep targets open, fine with both masked', () => {
     const susp = { ...SERVER, STUB_IDLE: 'IdleAction=suspend\nIdleActionUSec=30min' }
-    expect(setupFromAnswer('Linux', run(susp).res!.values)).toEqual({ sleep: 'missing' })
+    expect(setupFromAnswer('Linux', run(susp).res!.values)).toEqual({ sleep: 'missing', sleepSeconds: 1800 })
     expect(setupFromAnswer('Linux', run({ ...susp, STUB_MASKED: 'masked\nmasked', STUB_MASKED_EXIT: '1' }).res!.values)).toEqual({ sleep: 'fine' })
   })
 

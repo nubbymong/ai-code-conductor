@@ -11,7 +11,7 @@
  * end the probe, and with it the Check. Here a read that hangs ends this exec
  * alone, and every reading is not read.
  */
-import { desktopOf, linuxSleepOf, macSleepOf, setupReadingsOf, sshStartOf, windowsSleepOf, type MachineSetup } from '../../shared/machine-setup'
+import { desktopOf, linuxSleepOf, linuxSleepSecondsOf, macSleepOf, macSleepSecondsOf, setupReadingsOf, sshStartOf, windowsSleepOf, windowsSleepSecondsOf, type MachineSetup, type SetupState } from '../../shared/machine-setup'
 import { hexText } from './os-release'
 
 /**
@@ -40,12 +40,19 @@ const START_MAX = 16
 export function setupFromAnswer(system: string | undefined, values: ReadonlyMap<string, string> | undefined): MachineSetup {
   const out: MachineSetup = {}
   const hex = (key: string, max: number): string | undefined => hexText(values?.get(key), max) ?? undefined
+  /** The sleep's state and, beside a state of missing, the seconds the machine said it waits. */
+  const sleep = (state: SetupState, seconds: number | undefined): void => {
+    out.sleep = state
+    if (state === 'missing' && seconds !== undefined) out.sleepSeconds = seconds
+  }
   for (const reading of setupReadingsOf(system)) {
     if (system === 'Darwin' && reading === 'desktop') out.desktop = desktopOf(values?.get('setup-desktop'))
-    else if (system === 'Darwin' && reading === 'sleep') out.sleep = macSleepOf(hex('setup-pmset', PMSET_MAX))
-    else if (system === 'Linux' && reading === 'sleep') out.sleep = linuxSleepOf(hex('setup-idle', IDLE_MAX), hex('setup-masked', MASKED_MAX), hex('setup-sessions', SESSIONS_MAX))
-    else if (system === 'Windows' && reading === 'sshStart') out.sshStart = sshStartOf(hex('setup-start', START_MAX))
-    else if (system === 'Windows' && reading === 'sleep') out.sleep = windowsSleepOf(values?.get('setup-sleep'))
+    else if (system === 'Darwin' && reading === 'sleep') sleep(macSleepOf(hex('setup-pmset', PMSET_MAX)), macSleepSecondsOf(hex('setup-pmset', PMSET_MAX)))
+    else if (system === 'Linux' && reading === 'sleep') {
+      const idle = hex('setup-idle', IDLE_MAX)
+      sleep(linuxSleepOf(idle, hex('setup-masked', MASKED_MAX), hex('setup-sessions', SESSIONS_MAX)), linuxSleepSecondsOf(idle))
+    } else if (system === 'Windows' && reading === 'sshStart') out.sshStart = sshStartOf(hex('setup-start', START_MAX))
+    else if (system === 'Windows' && reading === 'sleep') sleep(windowsSleepOf(values?.get('setup-sleep')), windowsSleepSecondsOf(values?.get('setup-sleep')))
   }
   return out
 }
