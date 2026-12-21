@@ -312,6 +312,53 @@ describe('the press on a card (a card id main handed out, from its own saved sta
     await r.clock.advance(0)
     expect(r.cards.view()).toEqual({ ready: [], ended: ['c1'] })
   })
+
+  it('a card that is not waiting itself (Ready) on a machine a tab made unreachable: the press tries the machine now, the quick tries afresh', async () => {
+    const m: FakeMachine = { answer: () => listedWith([holder('sid-c1')]), lookMs: 0 }
+    const r = rig({ [A]: m })
+    r.cards.set(refsOf('c1'))
+    await r.clock.advance(0)
+    expect(r.cards.view().ready).toEqual(['c1'])
+    // The machine goes silent and a tab waits for it: the machine is out at the slow step, and the card waits for nothing.
+    m.answer = () => notReached('silent')
+    const tab = fakeWaiter(r.clock, { id: 'tab', did: A, sid: 'sid-tab', script: [{ kind: 'machine', how: 'silent' }] })
+    void r.reach.wait(tab).catch(() => undefined)
+    await r.clock.advance(0) // the tab's own first try is made before time moves on
+    await r.clock.advance(30 * MIN)
+    const out = r.reach.stateOf(A)!
+    expect(out.mode).toBe('out')
+    expect(out.step).toBeGreaterThan(22)
+    const looks = r.counter.starts.length
+    expect(r.cards.press('c1')).toBe('started')
+    await r.clock.advance(0)
+    expect(r.counter.starts.length).toBe(looks + 1)
+    expect(r.reach.stateOf(A)!.step).toBeLessThan(out.step)
+  })
+
+  it('the same on a machine at Needs Check because of a tab: the press leaves Needs Check and looks now; one look, never two at once', async () => {
+    const m: FakeMachine = { answer: () => listedWith([holder('sid-c1')]), lookMs: 0 }
+    const r = rig({ [A]: m })
+    r.cards.set(refsOf('c1'))
+    await r.clock.advance(0)
+    expect(r.cards.view().ready).toEqual(['c1'])
+    // A tab's own try is refused at sign-in: the machine needs a Check, and nothing is tried by itself.
+    m.answer = () => notReached('sign-in', 'permission denied')
+    const tab = fakeWaiter(r.clock, { id: 'tab', did: A, sid: 'sid-tab', script: [{ kind: 'final', how: 'sign-in' }] })
+    void r.reach.wait(tab).catch(() => undefined)
+    await r.clock.advance(0)
+    await r.clock.advance(2 * MIN)
+    expect(r.reach.stateOf(A)?.mode).toBe('needs-check')
+    const looks = r.counter.starts.length
+    await r.clock.advance(HOUR)
+    expect(r.counter.starts.length).toBe(looks)
+    m.answer = () => listedWith([holder('sid-c1')])
+    expect(r.cards.press('c1')).toBe('started')
+    await r.clock.advance(0)
+    expect(r.counter.starts.length).toBe(looks + 1)
+    expect(r.reach.stateOf(A)?.mode).not.toBe('needs-check')
+    expect(r.counter.maxInFlight).toBe(1)
+    expect(r.cards.view().ready).toEqual(['c1'])
+  })
 })
 
 describe('the window coming to the front', () => {
