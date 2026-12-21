@@ -250,6 +250,52 @@ describe('a Codex tab\'s account on its machine', () => {
     forgetRemoteHelperTab(id)
   })
 
+  // 2.1.3-beta.42 (PARI42 PR 5, D16): the header's Codex part of a tab on the machine's own sign-in is that machine's own read. A
+  // provider this computer holds no Codex account of is read neither at start-up nor after a Check, so such a tab would read Not
+  // read for ever: its start reads the machine once for it.
+  it('a config with no account, with no Codex account held here: the tab\'s start reads the machine once, so its header has the machine\'s own sign-in to draw', async () => {
+    codexHeld = []
+    const id = 'codex-own-none-held'
+    const pty = start(id)
+    await until(() => launchOf() !== null)
+    await until(() => ssh.scripts().includes('accounts'))
+    expect(ssh.scripts().filter((s) => s === 'accounts')).toHaveLength(1)
+    expect(ssh.scripts()).not.toContain('account')
+    const read = machineAccounts(MACHINE.did, [], 'codex')
+    expect(read).toMatchObject({ ok: true, provider: 'codex', own: { identity: 'machine@example.com', credentials: true } })
+    expect(launchOf()?.env).not.toHaveProperty('CODEX_HOME')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a second tab of that provider on the machine reads nothing more, and a provider this computer holds accounts of is read at start-up, not at its tab\'s start', async () => {
+    codexHeld = []
+    const first = 'codex-own-none-held-1'
+    const one = start(first)
+    await until(() => launchOf() !== null)
+    await until(() => ssh.scripts().includes('accounts'))
+    one.kill()
+    forgetRemoteHelperTab(first)
+    const second = 'codex-own-none-held-2'
+    const two = start(second)
+    await until(() => launchOf() !== null)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ssh.scripts().filter((s) => s === 'accounts')).toHaveLength(1)
+    two.kill()
+    forgetRemoteHelperTab(second)
+    // With accounts held, the start-up list reads the machine (readRemoteAccounts), and the tab's start makes no read of its own.
+    ssh.calls.length = 0
+    _resetHostAccountsForTest()
+    codexHeld = CODEX_PROFILES
+    const third = 'codex-own-held'
+    const three = start(third)
+    await until(() => launchOf() !== null)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ssh.scripts()).not.toContain('accounts')
+    three.kill()
+    forgetRemoteHelperTab(third)
+  })
+
   // Plan phase 4 fix round 2: an account this computer starts no session on
   // now (made inactive, or blocked) starts none on a machine either, even
   // while it is signed in there.
