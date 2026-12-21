@@ -86,7 +86,8 @@ own words to show it.
 - Windows (Server 2025, x64, and Windows 11 on Arm): ssh start MISSING (`Start` 3: the runner's sshd is Manual and Running), sleep FINE
   (powercfg of the High performance scheme: five values `0x00000000 0xffffffff 0x00000001 0x00000000 0x00000000`, AC 0).
 - Linux (Ubuntu): sleep FINE (IdleAction `ignore`; IdleActionUSec `30min` is not read).
-- Time through the sshd (median of three, run 50745296474): the probe 222 ms on the Mac, 209 ms on Ubuntu, 333 ms on Windows x64
-  (run 1: 664 ms on Windows on Arm); the setup exec 133, 124 and 328 ms (672 ms on Windows on Arm). A passed Check has one more exec.
+- Time through the sshd (median of three, run 50745296474): the probe 222 ms on the Mac, 209 ms on Ubuntu, 333 ms on Windows x64 and
+  640 ms on Windows on Arm; the setup exec 133, 124, 328 and 625 ms. A passed Check has one more exec. Run 50745296474 was green on all
+  its jobs (the full suite on Ubuntu, macOS, Windows x64 and Arm, with the quarantined files).
 
 No user guide, tip or changelog line changes: a user can see nothing.
