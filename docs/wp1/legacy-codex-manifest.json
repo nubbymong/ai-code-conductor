@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-21T16:42:31.559Z",
-  "head": "c3544e00fb88e75a26007e382e6cee3ef53986db",
-  "tree": "75f9a0c7d2ccde12a5843179e7a5f7979a5da656",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-21T17:54:12.193Z",
+  "head": "ab5801965ae1fcb2e8a1fb63718e4312e0ca6a01",
+  "tree": "5eb753eb1b74db7400b40aebfe8a7983cf049c0f",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6030,
+  "trackedFileCount": 6032,
   "excludedFileCount": 1108,
-  "scannedFileCount": 4922,
+  "scannedFileCount": 4924,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -141,7 +141,7 @@
   "unscopedMentions": [],
   "unreadable": [],
   "matchedPathCount": 1293,
-  "pathDigest": "06ee5f8fbabe2a09b34aba10bec9aa5b22dc26070c380946656f3ab982a115a5",
+  "pathDigest": "6224c90604ff53e41a8d8612328f5daaa802e26ede18c2d1b8c1e91edc51b0ce",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1278,7 +1278,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 2
+      "lineCount": 3
     },
     {
       "path": "helper/src/status.rs",
@@ -2093,7 +2093,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 11
+      "lineCount": 12
     },
     {
       "path": "src/main/path-utils.ts",
@@ -2605,7 +2605,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 85
+      "lineCount": 84
     },
     {
       "path": "src/main/pty-input-guard.ts",
@@ -2659,14 +2659,14 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 12
+      "lineCount": 11
     },
     {
       "path": "src/main/remote-helper/session.ts",
       "predicates": [
         "P14"
       ],
-      "lineCount": 15
+      "lineCount": 9
     },
     {
       "path": "src/main/remote-helper/signals.ts",
@@ -2784,7 +2784,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 4
+      "lineCount": 3
     },
     {
       "path": "src/main/session-helper/manager.ts",
@@ -2792,13 +2792,6 @@
         "P14"
       ],
       "lineCount": 36
-    },
-    {
-      "path": "src/main/session-helper/protocol.ts",
-      "predicates": [
-        "P14"
-      ],
-      "lineCount": 1
     },
     {
       "path": "src/main/session-input/enter-delay.ts",
@@ -8060,20 +8053,6 @@
       "lineCount": 1
     },
     {
-      "path": "tests/unit/remote-helper/clip-stand-in-sh.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 2
-    },
-    {
-      "path": "tests/unit/remote-helper/clip-stand-in.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 1
-    },
-    {
       "path": "tests/unit/remote-helper/host-accounts-codex.test.ts",
       "predicates": [
         "P01",
@@ -8092,6 +8071,16 @@
         "P13"
       ],
       "lineCount": 2
+    },
+    {
+      "path": "tests/unit/remote-helper/linux-picture-tab.test.ts",
+      "predicates": [
+        "P07",
+        "P08",
+        "P10",
+        "P13"
+      ],
+      "lineCount": 24
     },
     {
       "path": "tests/unit/remote-helper/machines-logind.test.ts",
@@ -8114,6 +8103,20 @@
         "P13"
       ],
       "lineCount": 38
+    },
+    {
+      "path": "tests/unit/remote-helper/picture-launch-forms.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
+      "path": "tests/unit/remote-helper/picture-reads-no-system.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route-codex.test.ts",
@@ -8143,7 +8146,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 104
+      "lineCount": 116
     },
     {
       "path": "tests/unit/remote-helper/remote-codex-screen-reads.test.ts",
@@ -8186,7 +8189,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 1
+      "lineCount": 2
     },
     {
       "path": "tests/unit/remote-helper/remote-review-stand-in.test.ts",
