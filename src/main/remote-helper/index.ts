@@ -91,7 +91,7 @@ import { listKept, machineSessions } from './kept'
 import { createReach, systemAddresses, systemReachClock, type Reach } from './reach'
 import { getActiveSessionId } from '../active-session'
 import { noteLinkGivenUp } from '../helper-health'
-import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate } from './helper-update'
+import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate, type UpdateOwner } from './helper-update'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
@@ -306,7 +306,8 @@ export function pressRemoteTab(sessionId: string): HeldReconnectAnswer {
   if (stand === 'notMade') return 'restart'
   const open = part?.open
   if (stand === 'waiting') {
-    const did = open?.hostDid ?? keptOn.get(sessionId)
+    // A tab whose helper update waits for its machine (helper-update.ts waitOnOwner) has no terminal of its own yet: its machine is the update's.
+    const did = open?.hostDid ?? keptOn.get(sessionId) ?? (part?.started instanceof HelperUpdateWait ? part.started.waitDid : undefined)
     if (!did) return 'gone'
     retryPressFor(did)
     return 'started'
@@ -888,13 +889,23 @@ export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | nul
 /** 2.1.3-beta.32 (lane L15): tab `sessionId` waits for the
  *  update of machine `m`'s helper (helper-update.ts), through the helper as
  *  far as the app's other parts can tell, with nothing started yet. */
-function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number; readShell?: boolean }): IPty {
+function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number; readShell?: boolean; attachOnly?: boolean; waitsOnOwner?: boolean }): IPty {
   // An update that put this build's helper there reads the machine's
   // accounts again, as a Check that passed does (remote-machines-handlers.ts).
   const onInstalled = (did: string): void => {
     void readRemoteAccounts([did]).catch((err: Error) => d.log(`[remote-helper] ${did.slice(0, 8)}: the accounts after a helper update were not read (${err.message})`))
   }
-  const wait = waitForHelperUpdate(win, { machines: d.machines, bundledSha256: d.bundledSha256, log: d.log, onInstalled }, sessionId, m, opts)
+  // 2.1.3-beta.42 (lane REACH41, PR 4): a tab its machine keeps waits for its machine on the one owner of the tries when its update does not reach it
+  // (helper-update.ts), standing waiting for the window as every such tab does; any other tab keeps the failure and its Retry.
+  const owner: UpdateOwner | undefined = opts.waitsOnOwner === true && reach
+    ? { reach, sid: remoteSessionId(sessionId), stand: (s) => setStanding(sessionId, s), dot: nothingReporter(win, sessionId) }
+    : undefined
+  const wait = waitForHelperUpdate(win, { machines: d.machines, bundledSha256: d.bundledSha256, log: d.log, onInstalled }, sessionId, m, {
+    cols: opts.cols, rows: opts.rows,
+    ...(opts.readShell ? { readShell: true } : {}),
+    ...(opts.attachOnly ? { attachOnly: true } : {}),
+    ...(owner ? { owner } : {}),
+  })
   setTransport(sessionId, 'started', wait)
   const kill = wait.kill.bind(wait)
   wait.kill = () => {
@@ -1348,7 +1359,10 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // the asking window, and a restored one asks nothing.
     if (retryPress) retryPressOn(d, route.machine)
     else if (!restoredTabs.has(sessionId) || ssh.reconnect === true) askingOn(d, route.machine)
-    return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows, ...(route.readShell ? { readShell: true } : {}) })
+    // 2.1.3-beta.42 (REACH41 PR 4): a start that can only attach stays so through the update; a tab its machine keeps (its kept mark, until it is ended,
+    // on the machine itself) waits on the owner of the tries where the update does not reach it, never for Retry.
+    const waitsOnOwner = marked && route.kind === 'until-ended' && route.container === undefined && !isPartnerPtyId(sessionId)
+    return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows, ...(route.readShell ? { readShell: true } : {}), ...(attachOnly ? { attachOnly: true } : {}), ...(waitsOnOwner ? { waitsOnOwner: true } : {}) })
   }
   const m = route.machine
   // 2.1.3-beta.39 (containers under machines): a tab in a container is launched from a provisional record of

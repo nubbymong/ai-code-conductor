@@ -204,7 +204,7 @@ const RESTARTS: Readonly<Record<string, WhyRestarts>> = {
   'src/renderer/utils/keptLink.ts': 'press',
   'src/renderer/utils/reachToast.ts': 'press',
   'src/renderer/utils/startedWithoutAppTools.ts': 'press',
-  'src/renderer/utils/helperUpdate.ts': 'carries on the start the user made before any try failed',
+  'src/renderer/utils/helperUpdate.ts': 'carries on the start the user made before any try failed, or only attaches after a wait',
   'src/renderer/utils/heldTerminalLost.ts': 'this computer only',
 }
 
@@ -223,7 +223,7 @@ describe('what in the window starts a tab again (REACH41 PR 3, proof c)', () => 
 
   it('every file that restarts a tab is listed with its reason, and every listed file still does', () => {
     expect(found.sort(), 'a new way to start a tab again needs a line here and one of the three reasons').toEqual(Object.keys(RESTARTS).sort())
-    for (const [file, why] of Object.entries(RESTARTS)) expect(['press', 'carries on the start the user made before any try failed', 'this computer only'], file).toContain(why)
+    for (const [file, why] of Object.entries(RESTARTS)) expect(['press', 'carries on the start the user made before any try failed', 'carries on the start the user made before any try failed, or only attaches after a wait', 'this computer only'], file).toContain(why)
   })
 
   it('the main process asks the window to start a tab again by one channel only, the helper update notice, from the two files that carry on a start', () => {
@@ -231,6 +231,19 @@ describe('what in the window starts a tab again (REACH41 PR 3, proof c)', () => 
     // start again; it carries on the start the user made (helperUpdate.ts, listed above). A third sender fails here until it is listed with a reason.
     const main = filesUnder(join(ROOT, 'src', 'main')).map((f) => ({ file: relative(ROOT, f).split(sep).join('/'), src: code(readFileSync(f, 'utf8')) }))
     expect(sendersOf(main), 'a new sender of the helper update notice needs a line here and a reason').toEqual(MAIN_SENDERS)
+  })
+
+  // 2.1.3-beta.42 (REACH41 PR 4): a helper update that WAITED for its machine (the user was not watching) carries on only by attaching.
+  it('an update that waited on the owner says updated with attachOnly, and the window\'s restart that follows only attaches', () => {
+    const upd = code(readFileSync(join(ROOT, 'src/main/remote-helper/helper-update.ts'), 'utf8'))
+    // The one place the update's 'updated' is sent is the closure that adds attachOnly when it is told it carried (after a wait) or the spawn was attach-only.
+    expect((upd.match(/state: 'updated'/g) ?? []).length, 'one place says updated').toBe(1)
+    expect(upd).toMatch(/state: 'updated', \.\.\.\(carried \|\| opts\.attachOnly === true \? \{ attachOnly: true as const \} : \{\}\)/)
+    // Called with carried=true after the owner's wait, and with false only for the round the user watched.
+    expect((upd.match(/updated\(true\)/g) ?? []).length, 'after a wait').toBe(1)
+    expect((upd.match(/updated\(false\)/g) ?? []).length, 'the first round').toBe(1)
+    const win = code(readFileSync(join(ROOT, 'src/renderer/utils/helperUpdate.ts'), 'utf8'))
+    expect(win).toMatch(/startAgain\(n\.sessionId, deps, n\.state === 'updated' && n\.attachOnly === true\)/)
   })
 
   it('the check sees a sender that is not listed (a planted file is found)', () => {
