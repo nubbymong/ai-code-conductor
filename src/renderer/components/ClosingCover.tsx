@@ -106,7 +106,7 @@ export function ClosingCover({ updating, saves }: ClosingCoverProps) {
       seconds={counts.seconds}
       lateOn={step === null ? 'word' : counts.late ? 'step' : 'never'}
       lateStep={counts.late && stepWord !== undefined ? stillOf(stepWord) : undefined}
-      className={key === firstKey.current ? undefined : 'wt--again'}
+      settled={key !== firstKey.current}
       testId="closing-wait"
     />
   )

@@ -190,6 +190,15 @@ describe('an update', () => {
     await kit.tick(4_000)
     expect(stepText(), 'the 8 s are not one wait: the step before had its own 4 s').toBe('Sessions')
   })
+
+  it('the cover fades in once: the first step is drawn with the fade, a later step does not fade in again', async () => {
+    await show(<ClosingCover updating saves />)
+    expect(cover().classList.contains('wt--again'), 'the first step').toBe(false)
+    await say({ step: 'checking-release' })
+    expect(cover().classList.contains('wt--again'), 'a later step').toBe(true)
+    await say({ step: 'downloading', done: 1, total: 2 })
+    expect(cover().classList.contains('wt--again'), 'and the next').toBe(true)
+  })
 })
 
 describe('what the cover keeps and lets go of', () => {

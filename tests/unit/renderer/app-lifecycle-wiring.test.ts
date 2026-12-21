@@ -75,12 +75,15 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       window: { allowClose: vi.fn() },
     }
     const setIsClosing = vi.fn()
+    const setCloseSaves = vi.fn()
     const handler = run<() => Promise<void>>(namedArrow(APP, 'handleCloseWithoutSaving'), {
-      closeDialog: 'close', setCloseDialog: vi.fn(), setIsClosing, setIsUpdating: vi.fn(),
+      closeDialog: 'close', setCloseDialog: vi.fn(), setCloseSaves, setIsClosing, setIsUpdating: vi.fn(),
       discardAndClose, flushPendingConfigSaves: vi.fn(async () => {}), cancelSessionAutosave: vi.fn(),
       window: { electronAPI: api },
     })
     await handler()
+    // Close sessions saves nothing, so the cover says no Saving sessions step (2.1.3-beta.42, WAIT42 PR 5)
+    expect(setCloseSaves).toHaveBeenCalledWith(false)
     expect(discardAndClose).toHaveBeenCalledTimes(1)
     const deps = discardAndClose.mock.calls[0][0] as Record<string, () => unknown>
     expect(deps.isUpdate).toBe(false)
@@ -100,7 +103,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     const discardAndClose = vi.fn(async () => true)
     const setIsUpdating = vi.fn()
     const handler = run<() => Promise<void>>(namedArrow(APP, 'handleCloseWithoutSaving'), {
-      closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing: vi.fn(), setIsUpdating,
+      closeDialog: 'update', setCloseDialog: vi.fn(), setCloseSaves: vi.fn(), setIsClosing: vi.fn(), setIsUpdating,
       discardAndClose, flushPendingConfigSaves: vi.fn(async () => {}), cancelSessionAutosave: vi.fn(),
       window: { electronAPI: { session: {}, update: {}, window: {} } },
     })
@@ -112,8 +115,9 @@ describe('App.tsx wires the R6/R7 helpers', () => {
   it('Save on the update dialog, and an update with no tab open (no dialog, so no choice), pass no discard: main keeps what the user kept (section B3, PR review)', async () => {
     const noDiscard = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.every((c) => (c[0] as { discarded?: unknown } | undefined)?.discarded !== true)
     const saveApi = { session: { save: vi.fn(async () => true) }, update: { installAndRestart: vi.fn(async () => true) }, window: { allowClose: vi.fn() } }
+    const setCloseSaves = vi.fn()
     const save = run<() => Promise<void>>(namedArrow(APP, 'handleSaveAndClose'), {
-      closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
+      closeDialog: 'update', setCloseDialog: vi.fn(), setCloseSaves, setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
       flushPendingConfigSaves: vi.fn(async () => {}),
       buildSessionStateWithResumeTargets: vi.fn(async () => ({ sessions: [] })), buildSessionState: vi.fn(() => ({ sessions: [] })),
       cancelSessionAutosave: vi.fn(), markSavedForUpdate: (s: object, v: string) => ({ ...s, savedForUpdate: { fromVersion: v } }), __APP_VERSION__: '2.1.3-beta.27',
@@ -121,6 +125,8 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       window: { electronAPI: saveApi },
     })
     await save()
+    // Save sessions saves, so the cover begins on its Saving sessions step
+    expect(setCloseSaves).toHaveBeenCalledWith(true)
     expect(saveApi.session.save).toHaveBeenCalledTimes(1)
     expect(saveApi.update.installAndRestart).toHaveBeenCalledTimes(1)
     expect(noDiscard(saveApi.update.installAndRestart)).toBe(true)
@@ -130,7 +136,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     const update = run<() => void>(`${namedArrow(APP, 'handleUpdateRequested')}, [])`, {
       useCallback: (fn: unknown) => fn,
       useSessionStore: { getState: () => ({ sessions: [] }) },
-      setCloseDialog, setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
+      setCloseDialog, setCloseSaves: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
       window: { electronAPI: noTabApi },
     })
     update()
@@ -150,7 +156,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       }
       const markSavedForUpdate = vi.fn((s: object, v: string) => { order.push(`mark:${v}`); return { ...s, savedForUpdate: { fromVersion: v } } })
       const handler = run<() => Promise<void>>(namedArrow(APP, 'handleSaveAndClose'), {
-        closeDialog, setCloseDialog: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
+        closeDialog, setCloseDialog: vi.fn(), setCloseSaves: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
         flushPendingConfigSaves: vi.fn(async () => {}),
         buildSessionStateWithResumeTargets: vi.fn(async () => ({ sessions: [{ id: 'a' }] })), buildSessionState: vi.fn(() => ({ sessions: [{ id: 'a' }] })),
         cancelSessionAutosave: () => { order.push('cancelAutosave') }, markSavedForUpdate, persistSessionState: vi.fn(async () => {}), __APP_VERSION__: '2.1.3-beta.27',
@@ -183,7 +189,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       const markSavedForUpdate = vi.fn((s: object, v: string) => ({ ...s, savedForUpdate: { fromVersion: v } }))
       const written = { sessions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }] }
       const fn = run<() => Promise<void>>(namedArrow(APP, 'handleSaveAndClose'), {
-        closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
+        closeDialog: 'update', setCloseDialog: vi.fn(), setCloseSaves: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
         flushPendingConfigSaves: vi.fn(async () => {}),
         buildSessionStateWithResumeTargets: vi.fn(async () => written), buildSessionState: vi.fn(() => written),
         cancelSessionAutosave: () => { order.push('cancelAutosave') }, markSavedForUpdate, persistSessionState: vi.fn(async () => {}), __APP_VERSION__: '2.1.3-beta.27',
@@ -627,7 +633,7 @@ describe('App tells Settings when an update is under way, and lets go of it when
     }
     const persistSessionState = vi.fn(async () => {})
     const save = run<() => Promise<void>>(namedArrow(APP, 'handleSaveAndClose'), {
-      console: quiet, closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing, setIsUpdating,
+      console: quiet, closeDialog: 'update', setCloseDialog: vi.fn(), setCloseSaves: vi.fn(), setIsClosing, setIsUpdating,
       flushPendingConfigSaves: vi.fn(async () => {}),
       buildSessionStateWithResumeTargets: vi.fn(async () => ({ sessions: [] })), buildSessionState: vi.fn(() => ({ sessions: [] })),
       cancelSessionAutosave: vi.fn(), markSavedForUpdate: (s: object) => s, persistSessionState, __APP_VERSION__: '2.1.3-beta.27',
@@ -649,7 +655,7 @@ describe('App tells Settings when an update is under way, and lets go of it when
     const setIsClosing = vi.fn()
     const setIsUpdating = vi.fn()
     const handler = run<() => Promise<void>>(namedArrow(APP, 'handleCloseWithoutSaving'), {
-      console: quiet, closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing, setIsUpdating,
+      console: quiet, closeDialog: 'update', setCloseDialog: vi.fn(), setCloseSaves: vi.fn(), setIsClosing, setIsUpdating,
       discardAndClose: vi.fn(async () => false), flushPendingConfigSaves: vi.fn(async () => {}), cancelSessionAutosave: vi.fn(),
       window: { electronAPI: { session: {}, update: {}, window: {} } },
     })

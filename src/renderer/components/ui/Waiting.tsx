@@ -88,6 +88,8 @@ export interface CoverExtras {
   lateStep?: string
   /** A plain fact beside the number in the line of steps ("2 kept", "12 MB"): not a count the line fills to, and a cover that has one is not late. */
   note?: string
+  /** A later step of a cover that is already on screen: it is a part of its own (its light and its seconds start again) but it does not fade in again. */
+  settled?: boolean
 }
 
 export interface WaitCoverProps extends WaitProps, CoverExtras {
@@ -361,7 +363,7 @@ export function WaitCover(props: WaitCoverProps): ReactNode {
   const sub = props.step !== undefined || s.number !== null || props.note !== undefined
   const step = s.stepLate && props.lateStep !== undefined ? props.lateStep : props.step
   return (
-    <div {...rootProps(s, props, 'block')}>
+    <div {...rootProps(s, props.settled === true ? { ...props, className: `${props.className ?? ''} wt--again`.trim() } : props, 'block')}>
       {s.shown && (
         <>
           {/* Two marks: the app's own colours, made for dark, and the same mark drawn from the theme, for a light cover. */}
