@@ -69,11 +69,12 @@
 // MUTANTS (each applied by hand, seen red with the message given, taken back; every one was red when it was written):
 //   1  a field added to the local status mapping only (`foo: data.brand_new` in the deployed script's object):
 //      "scan A (status fields) found a difference the list does not name: ... [ 'A:claude:foo' ]".
-//   2  a field out of the remote keep list (context_window.used_percentage out of CLAUDE_STATUS_KEEP):
-//      "scan A ... found a difference the list does not name: ... [ 'A:claude:contextUsedPercent' ]". (effort.level is not in
-//      the list at all today: that is entry D14, and the mutant of its own closing is 9.)
-//   3  a setting, a permission, a variable or a flag added to the local launch only (`sesCfg.newSetting`; a fourth canvas tool in
-//      CANVAS_TOOL_PERMISSIONS; `env.CCC_NEW_VARIABLE`; ` --new-flag` on the launch line): "scan B (start) found a difference the
+//   2  a field out of the remote keep list (effort.level out of CLAUDE_STATUS_KEEP, since PARI42 PR 6 closed D14; before it the mutant
+//      was context_window.used_percentage, 'A:claude:contextUsedPercent'): "scan A ... found a difference the list does not
+//      name: ... [ 'A:claude:effortLevel' ]".
+//   3  a setting, a permission, a variable or a flag added to the local launch only (`sesCfg.newSetting`, in sessionSettings
+//      (hooks/session-settings.ts) or, after its call, in writeLocalSessionSettings (hooks/per-session-settings.ts): scan B reads both
+//      and a made-up source of the second is held by remote-parity-drivers.test.ts; a fourth canvas tool in CANVAS_TOOL_PERMISSIONS; `env.CCC_NEW_VARIABLE`; ` --new-flag` on the launch line): "scan B (start) found a difference the
 //      list does not name: ..." with 'B:claude:settings:newSetting', 'B:claude:allow:mcp__conductor__canvas_extra',
 //      'B:claude:env:CCC_NEW_VARIABLE' and 'B:claude:flag:--new-flag'.
 //   4  a tool's servedToRemote set false (vision_status): "scan C (tools) found a difference the list does not name: ...
@@ -84,15 +85,18 @@
 //      it; the same text again: the same message with "(number 1)" and "(number 2)", and "the list names a place that no longer
 //      asks, or asks in another function or with another text", since the line had no number.
 //   7  the old condition of the canvas stamp, `if (!options?.ssh)`, in a function with no line: the same message ("!options?.ssh").
-//   8  an entry removed (D14): "D14 is not on the list" and "scan A ... found a difference the list does not name:
-//      [ 'A:claude:effortLevel' ]".
-//   9  an entry left after its difference is gone (effort.level kept and mapped on the remote side): "the list names a difference
-//      no scan A finds any more: take it out of its entry ... [ 'A:claude:effortLevel' ]".
+//   8  an entry removed (D46, which is still open; before PARI42 PR 6 it was D14): "D46 is not on the list", "K14 covers D46, which is
+//      not on the list" and "scan B (start) found a difference the list does not name: ..." with [ 'B:claude:env:CCC_SESSION_WORKTREE',
+//      'B:codex:env:CCC_SESSION_WORKTREE' ].
+//   9  an entry left after its difference is gone (D14 given back its state `different`, its issue, its closer and its scan
+//      `A:claude:effortLevel`, which PARI42 PR 6 closed by keeping and mapping the effort level on the remote side): "the list names a
+//      difference no scan A finds any more: take it out of its entry ... [ 'A:claude:effortLevel' ]".
 //  10  a harness gap closed with its entry left (the sentinel's helper-there gap replaced by the local member): "an entry names a
 //      harness gap the contract has closed ... [ 'claude|sentinel|helperThere|versionOnMachine' ]".
 //  11  a scan that finds nothing (the keep list empty): "claude: no keep list", "scan A claude: the remote mapping found no field".
-//  12  an entry set to same with its issue and closer taken off and its scan name left (D14, effortLevel still found): "D14 says
-//      same over a difference that is still there" with "D14 is the same and a scan still finds its difference"; the same for a
+//  12  an entry set to same with its issue and closer taken off and its scan names left (D46, the worktree variable still found; before
+//      PARI42 PR 6 it was D14): "D46 says same over a difference that is still there" with "D46 is the same and a scan still finds its
+//      difference"; the same for a
 //      harness gap left on a same entry. (Found by the review of this pull request; before it the form test read neither.)
 //  13  a field set on the local status one line below where the old reading stopped (`s.foo = 1;` after the seven_day line of the deployed
 //      script): "scan A (status fields) found a difference the list does not name: ... [ 'A:claude:foo' ]". Before the script was

@@ -1281,17 +1281,20 @@ function settingsKeysSet(writer: N): string[] {
 
 /** The local start of Claude Code, as its source names it: the settings file's keys and permissions, the variables of its call list
  *  (CLAUDE_LOCAL_START, read by the one reader), and the flags of its command builder and of its package's own start. */
-export function claudeLocalStartNames(): StartNames {
+export function claudeLocalStartNames(load: (file: string) => N = programOf): StartNames {
   // The one function both launches build the settings file with (PARI42 PR 6: session-settings.ts sessionSettings): the local
   // writer and the remote launch both call it, so its keys and the tools it allows are the ones a start is given.
-  const settingsProgram = programOf('src/main/hooks/session-settings.ts')
+  const settingsProgram = load('src/main/hooks/session-settings.ts')
   const keys = new Set<string>(settingsKeysSet(functionNamed(settingsProgram, 'sessionSettings')))
+  // And the local writer's own body, where `sesCfg` is still in scope after that call: a setting set there is given to a local start
+  // only, and the shared function's keys alone would not show it (found by the review of the pull request).
+  for (const key of settingsKeysSet(functionNamed(load('src/main/hooks/per-session-settings.ts'), 'writeLocalSessionSettings'))) keys.add(key)
   // The hooks block is overlaid on this same file by the hook writer (session-hooks-writer.ts injectHooks) for every local session.
   keys.add('hooks')
   const allow = [...stringArrayConst(settingsProgram, 'CANVAS_TOOL_PERMISSIONS'), ...stringArrayConst(settingsProgram, 'ASK_TOOL_PERMISSIONS')]
   const flags = new Set<string>()
-  for (const file of ['src/main/spawn-claude-command.ts', 'src/main/providers/claude/local-launch.ts']) for (const f of flagsInLiterals(literalsIn(programOf(file)))) flags.add(f)
-  return { settings: [...keys].sort(), allow: allow.sort(), env: namesSetAlong(CLAUDE_LOCAL_START), flags: [...flags].sort() }
+  for (const file of ['src/main/spawn-claude-command.ts', 'src/main/providers/claude/local-launch.ts']) for (const f of flagsInLiterals(literalsIn(load(file)))) flags.add(f)
+  return { settings: [...keys].sort(), allow: allow.sort(), env: namesSetAlong(CLAUDE_LOCAL_START, load), flags: [...flags].sort() }
 }
 
 const SHA = 'a'.repeat(64)
