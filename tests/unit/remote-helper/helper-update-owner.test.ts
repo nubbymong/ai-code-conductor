@@ -48,8 +48,10 @@ function world(o: { sessions?: boolean } = {}) {
         state.updates += 1
         if (!state.up) return { ok: false, unreachable: true }
         if (state.answeredFailure) return state.answeredFailure
-        state.installs += 1
-        return { ok: true, installed: true }
+        // As the real update: the first one installs, a later one finds the helper there already is this build's.
+        const installed = state.installs === 0
+        state.installs += installed ? 1 : 0
+        return { ok: true, installed }
       },
       sweepEarlier: async () => ({ swept: false, kept: 0 }),
       get: () => M,
@@ -60,8 +62,8 @@ function world(o: { sessions?: boolean } = {}) {
   return { clock, state, reach, deps, counter }
 }
 
-function ownerOf(reach: Reach, standing: Array<string | null>, dots: Array<string | null>): UpdateOwner {
-  return { reach, sid: SID, stand: (s) => { standing.push(s) }, dot: (h) => { dots.push(h) } }
+function ownerOf(reach: Reach, standing: Array<string | null>, dots: Array<string | null>, sid = SID): UpdateOwner {
+  return { reach, sid, stand: (s) => { standing.push(s) }, dot: (h) => { dots.push(h) } }
 }
 
 const states = (): string[] => sent.map((n) => n.state)
@@ -93,6 +95,20 @@ describe('a kept tab whose update did not reach its machine waits on the owner',
     expect(takeRetryPress('t1')).toBe(false)
     expect(w.reach.snapshot()).toMatchObject({ waiters: 0, timers: 0 })
     pty.kill()
+  })
+
+  it('ten tabs on one machine that is out of reach make one try at a time, and one install when it answers: each says updated with attachOnly', async () => {
+    const w = world()
+    const ptys = Array.from({ length: 10 }, (_, i) => waitForHelperUpdate(win, w.deps, `t${i}`, M, { cols: 80, rows: 24, owner: ownerOf(w.reach, [], [], `s${i}`) }))
+    await tickOwner(w.clock, 30 * S)
+    expect(w.reach.snapshot()).toMatchObject({ waiters: 10, timers: 1 })
+    expect(sent.filter((n) => n.state === 'waiting')).toHaveLength(10)
+    w.state.up = true
+    await tickOwner(w.clock, 120 * S)
+    expect(w.state.installs).toBe(1)
+    for (let i = 0; i < 10; i++) expect(sent.filter((n) => n.sessionId === `t${i}`).at(-1)).toEqual({ sessionId: `t${i}`, state: 'updated', attachOnly: true })
+    expect(w.reach.snapshot()).toMatchObject({ waiters: 0, timers: 0 })
+    for (const p of ptys) p.kill()
   })
 
   it('a machine whose helper does not run (the very case an update mends) is updated when it answers: it is not waited out', async () => {
