@@ -208,6 +208,12 @@ describe('App wires it (source)', () => {
     expect(APP).toMatch(/takeoverTurn=\{boot\.helloCodexTurn && !splashUp\}/)
   })
 
+  it('a restore with nothing asked starts under the splash (the turn that stands), and the prompt for saved sessions is drawn only at the word (the turn that is drawn)', () => {
+    expect(APP).toMatch(/\{turnGate === 'resume' && pendingRestore && \(restoreAtOnce \? \(/)
+    expect(APP).toMatch(/\) : bootGate === 'resume' && \(\s*\n\s*<ResumeSessionsPrompt/)
+    expect(APP).not.toMatch(/\{bootGate === 'resume' && pendingRestore/)
+  })
+
   it('says the word of scope 6 with the state it has, in the set-up returns and in the app', () => {
     expect(nth(/<AppReady word=\{/g)).toBeGreaterThanOrEqual(3)
     expect(APP).toMatch(/appReadyWord\(\{/)

@@ -72,12 +72,25 @@ describe('the splash is gone, in the preload', () => {
     off()
   })
 
-  it('is no step of a close or an update: a cover opened later is not given it as its last word', () => {
+  it('is no step of a close or an update: a cover opened later is not given it as its last word', async () => {
+    // A preload of its own, so the word has not been said before (the latch above is set for good in the first one).
+    vi.resetModules()
+    el.listeners.clear()
+    await import('../../src/preload/index')
+    const fresh = el.exposed.electronAPI as typeof api
+    expect(fresh.splash.gone()).toBe(false)
     deliver({ step: 'checking-release' })
     deliver({ step: 'splash-gone' })
+    expect(fresh.splash.gone()).toBe(true)
     const seen: Array<{ step: string }> = []
-    api.steps.on((s) => seen.push(s))()
+    fresh.steps.on((s) => seen.push(s))()
     expect(seen).toEqual([{ step: 'checking-release' }])
+    // ...and a later step of a close is the last word, as before.
+    deliver({ step: 'saving' })
+    const later: Array<{ step: string }> = []
+    fresh.steps.on((s) => later.push(s))()
+    expect(later).toEqual([{ step: 'saving' }])
+    api = fresh
   })
 
   it('a word that is not exactly the step is not the splash being gone', () => {
