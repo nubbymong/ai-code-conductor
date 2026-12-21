@@ -3,7 +3,7 @@
  * same 30 seconds a local one is (the local tail gives up on a rollout it has not claimed: providers/codex/telemetry.ts). The rule
  * is asked of the provider package (ProviderRemoteLaunch.noReadingAfterMs: how long after a start, with no status line at all, the
  * tab is told), never of a name; the wait is a one-shot timer of the tab's signals (RemoteSignals), cancelled by the first status
- * line that shows anything, by the tab's end, and never armed for a tab that waits for the user to pick a conversation or whose
+ * line that shows anything or the first hook event that names the conversation (a claimed rollout, locally), by the tab's end, and never armed for a tab that waits for the user to pick a conversation or whose
  * launch keeps no status line. The word is the one main sends a local tab: no-reading, once.
  *
  * Time is a fake clock.

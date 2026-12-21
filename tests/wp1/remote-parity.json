@@ -322,7 +322,7 @@
    "id": "D35",
    "what": "Codex says that no limits are coming",
    "state": "same",
-   "why": "Here: src/main/providers/codex/telemetry.ts tells a tab that no limits are coming after 30 seconds without a claimed rollout. On a machine, since PARI42 PR 6, the tab's signals (src/main/remote-helper/signals.ts) tell it once after the same wait when no status line has shown anything: the provider package names the wait (ProviderRemoteLaunch.noReadingAfterMs, from src/main/providers/codex/no-reading-deadline.ts, the constant the local tail uses), and src/main/session-signals/helper-status.ts sends the one word. Not for a tab that waits for the user to pick a conversation, as a local one has no deadline then. Tested in tests/unit/remote-helper/remote-no-reading.test.ts."
+   "why": "Here: src/main/providers/codex/telemetry.ts tells a tab that no limits are coming after 30 seconds without a claimed rollout. On a machine, since PARI42 PR 6, the tab's signals (src/main/remote-helper/signals.ts) tell it once after the same wait when no status line has shown anything and no hook event has named the conversation (the remote side of a rollout being claimed, which is what keeps a local tab from being told): the provider package names the wait (ProviderRemoteLaunch.noReadingAfterMs, from src/main/providers/codex/no-reading-deadline.ts, the constant the local tail uses), and src/main/session-signals/helper-status.ts sends the one word. Not for a tab that waits for the user to pick a conversation, as a local one has no deadline then. Tested in tests/unit/remote-helper/remote-no-reading.test.ts."
   },
   {
    "id": "D36",

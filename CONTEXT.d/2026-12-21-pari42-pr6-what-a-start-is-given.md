@@ -43,7 +43,7 @@ a plain test: per provider the one-sided fields are only the named ones.
 
 **The word that no limits are coming (D35) and the review count (D41).** The provider package says the wait
 (`ProviderRemoteLaunch.noReadingAfterMs`, from `providers/codex/no-reading-deadline.ts`, the constant the local tail now uses); the
-tab's signals arm ONE unref'd one-shot timer per start, cancel it at the first status line that shows anything, at the tab's end
+tab's signals arm ONE unref'd one-shot timer per start, cancel it at the first status line that shows anything or the first hook event that names the conversation (the remote side of a claimed rollout, which keeps a local tab from being told), at the tab's end
 and on a stop, and never arm it for a tab that waits for a pick, whose launch keeps no status line, or whose package names no wait.
 `noteHelperNoReading` sends `{sessionId, usageUnavailable: 'no-reading'}`. FLAG FOR THE MAIN SESSION: the lane brief allowed no new
 timer beyond three named ones; this timer is the plan's own D35 and is on the named list of timers under `remote-helper` with its

@@ -137,7 +137,8 @@ export class RemoteSignals {
   /** How this start went, once its holder answered (`started`): the first connection of one that attached is given tool streams that
    *  an earlier run served (D47). Not told: a start of the usual kind. */
   private kind: 'launch' | 'attach' | null = null
-  /** A status line that showed something came in this run: the wait for one is over (D35). */
+  /** Something came in this run that says the session reports: a status line that showed something, or a hook event that named its
+   *  conversation (the remote side of a rollout being claimed). The wait for a status line is over (D35). */
   private shown = false
   /** The wait of one start for a status line, while it runs (D35). */
   private wait: ReturnType<typeof setTimeout> | null = null
@@ -191,11 +192,13 @@ export class RemoteSignals {
     }
   }
 
-  /** D35: one one-shot wait per start, for the first status line that shows anything. When none came in the time the provider package
-   *  names (noReadingAfterMs), the app's side is told once that no limits are coming, as the local tail tells a local tab at its own
-   *  deadline (the same number). Not armed when the package names no wait, the launch keeps no status line, the tab waits for the user
-   *  to pick a conversation, the app's side takes no such word, or a line already showed in this run. The timer does not keep the
-   *  process alive. */
+  /** D35: one one-shot wait per start, for the first sign that the session reports: a status line that shows anything, or a hook event
+   *  that names its conversation. The local tail tells a local tab only when no rollout is claimed by its deadline, and a claim is the
+   *  file appearing or the session's own hook naming it; the helper sends a status line only once the rollout holds a line worth reading,
+   *  so an idle tab after its launch is heard from by its hook events alone. When neither came in the time the provider package names
+   *  (noReadingAfterMs, the same number), the app's side is told once that no limits are coming. Not armed when the package names no wait,
+   *  the launch keeps no status line, the tab waits for the user to pick a conversation, the app's side takes no such word, or a sign
+   *  already came in this run. The timer does not keep the process alive. */
   private awaitStatus(): void {
     this.stopWaiting()
     const ms = this.o.via.noReadingAfterMs
@@ -208,6 +211,18 @@ export class RemoteSignals {
     }, ms)
     timer.unref?.()
     this.wait = timer
+  }
+
+  /** D35: a hook event, as the tab keeps it, that names the session's conversation (the provider's own rule: conversationOf) says the
+   *  session runs and reports, as a claimed rollout does for a local tab: the wait for a status line is over. */
+  private heardFrom(payload: Readonly<Record<string, unknown>>): void {
+    const of = this.o.via.conversationOf
+    if (typeof of !== 'function') return
+    let id: string | null = null
+    try { id = of(payload) } catch { id = null }
+    if (id === null) return
+    this.shown = true
+    this.stopWaiting()
   }
 
   private stopWaiting(): void {
@@ -269,7 +284,9 @@ export class RemoteSignals {
     conn.on('event', (e) => {
       if (e.seq <= this.lastEvent) return
       this.lastEvent = e.seq
-      deps.event(appPtyId, { ...e, payload: this.hookPayload(e.payload) })
+      const payload = this.hookPayload(e.payload)
+      if (!this.shown) this.heardFrom(payload)
+      deps.event(appPtyId, { ...e, payload })
     })
     // The links and their routing are a held session's on this computer
     // (session-helper/tool-links.ts); each stream is served as the tab's.
