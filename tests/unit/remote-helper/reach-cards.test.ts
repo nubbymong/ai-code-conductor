@@ -361,6 +361,63 @@ describe('the press on a card (a card id main handed out, from its own saved sta
   })
 })
 
+describe('a card joins the owner\'s one look (no second look inside the 10 seconds)', () => {
+  it('cards that enter the saved state within 10 s of a look that listed them are Ready by that look: no second look', async () => {
+    const r = rig({ [A]: { answer: () => listedWith([holder('sid-c1'), holder('sid-c2')]), lookMs: 0 } })
+    await r.reach.ask(A) // the Machines page's list, say
+    expect(r.counter.starts).toHaveLength(1)
+    await r.clock.advance(2 * S)
+    r.cards.set(refsOf('c1', 'c2'))
+    await r.clock.advance(0)
+    expect(r.cards.view()).toEqual({ ready: ['c1', 'c2'], ended: [] })
+    await r.clock.advance(HOUR)
+    expect(r.counter.starts).toHaveLength(1)
+    expect(r.reach.snapshot()).toMatchObject({ waiters: 0, timers: 0 })
+  })
+
+  it('an answer under 10 s old that does not list a card never makes it Ended: the owner looks again, 10 s after the last look ended, once', async () => {
+    const r = rig({ [A]: { answer: () => listedWith([holder('sid-c2')]), lookMs: 0 } })
+    await r.reach.ask(A)
+    await r.clock.advance(2 * S)
+    r.cards.set(refsOf('c1', 'c2'))
+    await r.clock.advance(0)
+    // c2 is Ready by the answer; c1 is not listed there, which an old answer never settles: no state yet, no look yet.
+    expect(r.cards.view()).toEqual({ ready: ['c2'], ended: [] })
+    expect(r.counter.starts).toHaveLength(1)
+    await r.clock.advance(7 * S)
+    expect(r.counter.starts).toHaveLength(1)
+    await r.clock.advance(1 * S)
+    expect(r.counter.starts).toHaveLength(2)
+    expect(r.cards.view()).toEqual({ ready: ['c2'], ended: ['c1'] })
+    await r.clock.advance(HOUR)
+    expect(r.counter.starts).toHaveLength(2)
+  })
+
+  it('a save loop that takes a card away and puts it back, a hundred times in 10 s, makes at most two looks of the machine, never two at once', async () => {
+    const r = rig({ [A]: { answer: () => listedWith([holder('sid-c1')]), lookMs: 500 } })
+    for (let i = 0; i < 100; i++) {
+      r.cards.set(refsOf('c1'))
+      await r.clock.advance(50)
+      r.cards.set([])
+      await r.clock.advance(50)
+    }
+    r.cards.set(refsOf('c1'))
+    await r.clock.advance(12 * S)
+    expect(r.counter.starts.length).toBeLessThanOrEqual(2)
+    expect(r.counter.maxInFlight).toBe(1)
+    expect(r.cards.view().ready).toEqual(['c1'])
+  })
+
+  it('cards that wait on a machine nobody has looked at yet look at once (nothing to join), and ten of them are one look', async () => {
+    const r = rig({ [A]: { answer: () => listedWith([holder('sid-c0')]), lookMs: 0 } })
+    r.cards.set(refsOf(...Array.from({ length: 10 }, (_, i) => `c${i}`)))
+    await r.clock.advance(0)
+    expect(r.counter.starts).toHaveLength(1)
+    expect(r.cards.view().ready).toEqual(['c0'])
+    expect(r.cards.view().ended).toHaveLength(9)
+  })
+})
+
 describe('the window coming to the front', () => {
   it('a Ready card whose machine answered 5 minutes ago or more is looked at again; sooner, nothing', async () => {
     const m: FakeMachine = { answer: () => listedWith([holder('sid-c1')]), lookMs: 0 }
