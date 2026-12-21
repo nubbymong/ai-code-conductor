@@ -945,6 +945,18 @@ export async function checkGitHubRelease(): Promise<ReleaseInfo | null> {
 
 // ── Download ─────────────────────────────────────────────────────────────
 
+/** What the download says of itself: the bytes read so far, and the length the server gave (null where none). */
+export type DownloadProgress = (done: number, total: number | null) => void
+
+/** The most often a download says how far it is: four times a second. */
+export const DOWNLOAD_PROGRESS_EVERY_MS = 250
+
+/** What an update hears of the download of its installer (2.1.3-beta.42, WAIT42 PR 5): how far it is, and that its digest is about to be checked. */
+export interface DownloadHooks {
+  onProgress?: DownloadProgress
+  onDigest?: () => void
+}
+
 /**
  * Download a file from a URL to a destination path, following redirects.
  * Resolves true on success, false on any failure. Never throws or rejects.
@@ -955,7 +967,7 @@ export async function checkGitHubRelease(): Promise<ReleaseInfo | null> {
  *  - Cleans up the .part file on every failure path.
  *  - Aborts the active HTTP request when something fails mid-stream.
  */
-function httpsDownload(url: string, destPath: string, timeoutMs = 300000, maxBytes?: number): Promise<boolean> {
+function httpsDownload(url: string, destPath: string, timeoutMs = 300000, maxBytes?: number, onProgress?: DownloadProgress): Promise<boolean> {
   return new Promise((resolve) => {
     const tmpPath = destPath + '.part'
     let file: fs.WriteStream
@@ -1053,6 +1065,27 @@ function httpsDownload(url: string, destPath: string, timeoutMs = 300000, maxByt
                 // nothing past the limit is kept and the socket stops.
                 fail(new Error(`response exceeded the ${maxBytes}-byte limit`))
               }
+            })
+          }
+          // 2.1.3-beta.42 (WAIT42 PR 5, #823): the cover of an update says how far the download is. The bytes read so far and the length the
+          // server gave (null where it gave none, or one that cannot be a length), once when the answer starts and then at most four a second:
+          // nothing is said after the download has ended, and a call that throws never fails it.
+          if (onProgress) {
+            const declared = Number(res.headers['content-length'])
+            const total = Number.isSafeInteger(declared) && declared > 0 ? declared : null
+            let read = 0
+            const tell = (): void => {
+              if (settled) return
+              try { onProgress(read, total) } catch { /* a word on a cover never fails a download */ }
+            }
+            let toldAt = Date.now()
+            tell()
+            res.on('data', (chunk: Buffer | string) => {
+              read += typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.length
+              const now = Date.now()
+              if (now - toldAt < DOWNLOAD_PROGRESS_EVERY_MS) return
+              toldAt = now
+              tell()
             })
           }
           res.on('error', (err) => fail(err))
@@ -1632,7 +1665,7 @@ function appImageParkingPath(downloadedPath: string): string {
  * downloadGitHubRelease, which wraps this with verification. Exported only so
  * the download mechanics are unit-testable on their own.
  */
-export async function downloadInstallerFile(tagName: string, assetName: string, directUrl?: string | null, existingStageDir?: string): Promise<string | null> {
+export async function downloadInstallerFile(tagName: string, assetName: string, directUrl?: string | null, existingStageDir?: string, onProgress?: DownloadProgress): Promise<string | null> {
   // The asset name comes from the release feed and is interpolated into a
   // filesystem path, so a name carrying a separator would escape the staging
   // directory and undo the point of it. REFUSE rather than silently basename it
@@ -1672,7 +1705,7 @@ export async function downloadInstallerFile(tagName: string, assetName: string, 
 
   // Direct HTTPS, and nothing else.
   if (directUrl) {
-    const ok = await httpsDownload(directUrl, destPath, 300000, MAX_INSTALLER_BYTES)
+    const ok = await httpsDownload(directUrl, destPath, 300000, MAX_INSTALLER_BYTES, onProgress)
     if (ok && fs.existsSync(destPath)) {
       logInfo(`[github-update] Downloaded via direct HTTPS: ${destPath}`)
       return destPath
@@ -1701,7 +1734,7 @@ export async function downloadInstallerFile(tagName: string, assetName: string, 
  * or when a file WAS fetched and failed its digest -- outcomes the caller must
  * not conflate with "download failed", because the user-facing advice differs.
  */
-export async function downloadGitHubRelease(tagName: string, assetName: string, directUrl?: string | null): Promise<VerifiedInstaller | null> {
+export async function downloadGitHubRelease(tagName: string, assetName: string, directUrl?: string | null, hooks?: DownloadHooks): Promise<VerifiedInstaller | null> {
   // ONE staging directory for the manifest and the installer.
   //
   // Created here, and a failure raises a PLAIN Error rather than an
@@ -1731,12 +1764,14 @@ export async function downloadGitHubRelease(tagName: string, assetName: string, 
     throw integrityFailure(assetName, `has no verified SHA-256 in release ${tagName}`)
   }
 
-  const filePath = await downloadInstallerFile(tagName, assetName, directUrl, stageDir)
+  const filePath = await downloadInstallerFile(tagName, assetName, directUrl, stageDir, hooks?.onProgress)
   if (!filePath) {
     discard()
     return null
   }
 
+  // The update's cover says Checking download before the digest is read (about a second for 150 MB); a word on a cover never fails the update.
+  try { hooks?.onDigest?.() } catch { /* ignore */ }
   if (!await confirmDigest(filePath, assetName, expected)) {
     // confirmDigest destroys the file; take the now-empty directory too.
     discard()

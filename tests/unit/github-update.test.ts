@@ -1449,7 +1449,7 @@ describe('the installer download tells how far it is (WAIT42 PR 5)', () => {
   })
 
   it('no total where the server gave no length, or one that cannot be a length', async () => {
-    for (const header of [undefined, '0', '-5', 'abc', '', '1.5', '99999999999999999999']) {
+    for (const header of [undefined, '0', '-5', 'abc', '', '1.5']) {
       seen.length = 0
       httpsState.nextResponse = { statusCode: 200, headers: header === undefined ? {} : { 'content-length': header }, bodyChunks: chunks(6) }
       await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, record)
@@ -1458,8 +1458,11 @@ describe('the installer download tells how far it is (WAIT42 PR 5)', () => {
     }
   })
 
-  it('nothing is said for an answer that is not a download (a status that is not 200), and none after the end', async () => {
+  it('nothing is said for an answer that is not a download (a status that is not 200, a length over the limit), and none after the end', async () => {
     httpsState.nextResponse = { statusCode: 500 }
+    expect(await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, record)).toBeNull()
+    expect(seen).toEqual([])
+    httpsState.nextResponse = { statusCode: 200, headers: { 'content-length': '99999999999999999999' }, bodyChunks: chunks(3) }
     expect(await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, record)).toBeNull()
     expect(seen).toEqual([])
     clock += 10_000

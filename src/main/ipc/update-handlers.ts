@@ -6,7 +6,9 @@ import { checkForUpdatesOnDemand, markUpdateInstalled, getProjectRootPath, setSo
 import { checkGitHubRelease, downloadGitHubRelease, prepareLinuxAppImageUpdate, isPathOnNoexecMount, InstallerIntegrityError, stillMatchesDigest, createInstallerDir } from '../github-update'
 import { killAllPty } from '../pty-manager'
 import { noteUpdateHandOver } from '../conductor-mcp-server'
-import { localHandoverOutcomes, releaseHeldTerminalsForUpdate, reclaimReleasedTerminals, sessionsKeptThroughUpdate } from '../session-helper/app-wiring'
+import { keptThroughThisUpdate, localHandoverOutcomes, releaseHeldTerminalsForUpdate, reclaimReleasedTerminals, sessionsKeptThroughUpdate } from '../session-helper/app-wiring'
+import { sayStep } from '../app-steps'
+import type { AppStep } from '../../shared/app-steps'
 import { machineSystems, remoteHelperLiveness, restoredTabStanding } from '../remote-helper/index'
 import { handoverOutcomes, holdersGone, readOnce, savedSshOf } from '../update-handover'
 import { credentialReader } from '../credential-store'
@@ -246,6 +248,26 @@ export function registerUpdateHandlers(): void {
   async function runInstallAndRestart(discarded: boolean): Promise<boolean> {
     logInfo('[update] Starting update...')
 
+    // 2.1.3-beta.42 (WAIT42 PR 5, #823): the cover of the window says each step of the update, and each step is said BEFORE its work starts, so
+    // a main process that is then held still has the right word on screen (the cover's light moves in the window's own process). The same
+    // step said twice in a row is said once. A word on a cover never fails an update: sayStep answers false and throws nothing.
+    let lastStep = ''
+    const say = (step: AppStep): void => {
+      const key = JSON.stringify(step)
+      if (key === lastStep) return
+      lastStep = key
+      sayStep(step)
+    }
+    // The time each step took, logged as ONE line when the update ends (started, or failed), so the next real update gives the numbers.
+    const took: Record<'check' | 'download' | 'digest' | 'hand-over' | 'start', number> = { check: 0, download: 0, digest: 0, 'hand-over': 0, start: 0 }
+    const timed = async <T>(name: keyof typeof took, run: () => Promise<T>): Promise<T> => {
+      const began = Date.now()
+      try { return await run() } finally { took[name] += Date.now() - began }
+    }
+    const logTimes = (outcome: string): void => {
+      logInfo(`[update] step times (${outcome}): ${(Object.keys(took) as Array<keyof typeof took>).map((k) => `${k} ${took[k]} ms`).join(', ')}`)
+    }
+
     let installerPath: string | null = null
     // SHA-256 of the installer as verified at download time, kept so it can be
     // re-checked immediately before exec (#111). Null for the dev-only local
@@ -257,8 +279,9 @@ export function registerUpdateHandlers(): void {
     // an earlier check, so a re-check that finds nothing, or fails, installs
     // nothing from GitHub.
     let latestRelease: Release | null = null
+    say({ step: 'checking-release' })
     try {
-      latestRelease = await checkInOrder()
+      latestRelease = await timed('check', () => checkInOrder())
       if (latestRelease) {
         logInfo(`[update] Latest GitHub release: v${latestRelease.displayVersion || latestRelease.version} (channel: ${latestRelease.channel})`)
       } else {
@@ -272,11 +295,18 @@ export function registerUpdateHandlers(): void {
     if (latestRelease?.installerName && latestRelease?.tagName) {
       logInfo(`[update] Downloading from GitHub: ${latestRelease.installerName}`)
       try {
-        const verified = await downloadGitHubRelease(
-          latestRelease.tagName,
-          latestRelease.installerName,
-          latestRelease.installerUrl
-        )
+        say({ step: 'downloading', done: 0, total: null })
+        const verified = await timed('download', () => downloadGitHubRelease(
+          latestRelease!.tagName,
+          latestRelease!.installerName!,
+          latestRelease!.installerUrl,
+          {
+            // The bytes read so far, and the length the server gave where it is a length the window will take (a whole number, at least 1,
+            // not less than what was read): otherwise none, and the cover only says the megabytes read.
+            onProgress: (done, total) => say({ step: 'downloading', done, total: total !== null && total >= 1 && done <= total ? total : null }),
+            onDigest: () => say({ step: 'checking-download' }),
+          },
+        ))
         if (verified) {
           installerPath = verified.path
           verifiedSha256 = verified.sha256
@@ -392,7 +422,8 @@ export function registerUpdateHandlers(): void {
     // directory -- it can watch the root and see it appear. This re-hash is the
     // control of record for the race; #174 removed the drive-by variant.
     if (verifiedSha256) {
-      if (!await stillMatchesDigest(installerPath, verifiedSha256)) {
+      say({ step: 'checking-download' })
+      if (!await timed('digest', () => stillMatchesDigest(installerPath!, verifiedSha256!))) {
         const msg = `${path.basename(installerPath)} changed on disk after it was verified. `
           + 'Aborting the update. Install manually from the GitHub release page.'
         logError('[update] ' + msg)
@@ -468,6 +499,10 @@ export function registerUpdateHandlers(): void {
     // over is ended there. macOS and Linux end them.
     // A release that fails stops nothing: what it did not let go of ends.
     const releasing = releasesHeldSessions()
+    // The cover's Sessions step names how many this update keeps, read before the work (the hardening, the let-go and the kill) starts; macOS and
+    // Linux let go of nothing, so they say none. It stands before the hardening: the cover must not read the step before while that runs.
+    say({ step: 'keeping', kept: releasing ? keptThroughThisUpdate({ discarded }) : 0 })
+    const handOverBegan = Date.now()
     // 2.1.3-beta.34 (freeze tracking): the folder the last writes below
     // harden (CONFIG: the installed mark, the sessions' exit flush) is
     // hardened first, off the main thread, so those writes start no icacls
@@ -487,8 +522,11 @@ export function registerUpdateHandlers(): void {
       // wait that fails skips nothing. Before the launch, not after it: the new version must not start while this process waits with the
       // single-instance lock held (on Linux the new AppImage could not take it and ended, and nothing ran).
       try { await killedEndsWait() } catch { /* the update goes ahead */ }
+      took['hand-over'] = Date.now() - handOverBegan
 
+      say({ step: 'opening-setup' })
       logInfo('[update] Launching installer...')
+      const startBegan = Date.now()
       // Every branch waits for the child to actually start. spawn reports
       // EACCES/ENOENT only via an async 'error' event, and `app.exit(0)` below
       // runs first -- and with no 'error' listener at all that event is an
@@ -517,6 +555,8 @@ export function registerUpdateHandlers(): void {
         // reported, not swallowed.
         await awaitLaunch(spawn(installerPath, [], { detached: true, stdio: 'ignore' }))
       }
+      took.start = Date.now() - startBegan
+      logTimes('started')
 
       markUpdateInstalled()
 
@@ -526,6 +566,7 @@ export function registerUpdateHandlers(): void {
 
       return true
     } catch (err) {
+      logTimes('failed')
       logError('[update] Failed:', err)
       // The app stays: what was let go of is kept for its tab, and listed on
       // the Machines page with Re-attach; an agent session let go of is ended

@@ -915,7 +915,7 @@ describe('update:installAndRestart — the steps it tells the cover (2.1.3-beta.
     }
   })
 
-  it('"Close sessions" at the update (discarded) keeps nothing: the step says 0 kept', async () => {
+  it('the count is asked with the choice made at the update dialog: "Close sessions" is asked as discarded, and the step says what the count answers', async () => {
     await on('win32', async () => {
       steps.keptNow = 4
       await expect(Promise.resolve(handlers.get('update:installAndRestart')!({ sender: {} }, { discarded: true }))).resolves.toBe(true)

@@ -345,6 +345,18 @@ export function sessionsKeptThroughUpdate(tabs: UpdateKeepTabs): UpdateKeepCount
 }
 
 /**
+ * 2.1.3-beta.42 (WAIT42 PR 5, #823): how many sessions THIS update keeps running, read before the hand-over starts so the cover says it
+ * before the work: the tabs the saved file names, by the update's own rule (the manager's tabsKeptThroughUpdate, the rule the dialog's count
+ * and releaseHeldTerminalsForUpdate go by), and none for "Close sessions" (the choice passed on from the install call). None where the helper
+ * was never switched on this run. Lets go of nothing and writes nothing.
+ */
+export function keptThroughThisUpdate(choice: UpdateChoice = {}): number {
+  const m = getSessionHelper()
+  if (!m || choice.discarded === true) return 0
+  try { return m.tabsKeptThroughUpdate(savedTabIds()).size } catch { return 0 }
+}
+
+/**
  * 2.1.3-beta.34 (lane UH): what came of these
  * restored local tabs' sessions through the app update this start follows
  * (the manager's handoverOutcomes): kept, stopped, notKept (this start ended
