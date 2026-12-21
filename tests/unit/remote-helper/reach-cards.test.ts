@@ -81,7 +81,7 @@ function rig(machines: Record<string, FakeMachine>): Rig {
   const given: string[] = []
   const changes = { n: 0 }
   let cardsOf: ReachCards | null = null
-  const reach = createReach({ clock, look, addresses: () => 'a', label: (d) => `host-${d.slice(0, 2)}`, givenUp: (d) => { given.push(d) }, reached: (d) => { cardsOf?.looked(d) }, log: () => {} })
+  const reach = createReach({ clock, look, addresses: () => 'a', label: (d) => `host-${d.slice(0, 2)}`, givenUp: (d) => { given.push(d) }, reached: (d: string, seen?: unknown) => { (cardsOf?.looked as ((d: string, seen?: unknown) => void) | undefined)?.(d, seen) }, log: () => {} })
   // The cards hand the owner their waiters: seen here, to say what they are.
   const waiters: ReachWaiter<unknown>[] = []
   const seen: Reach = { ...reach, wait: (w, o) => { waiters.push(w as ReachWaiter<unknown>); return reach.wait(w, o) } }
@@ -415,6 +415,90 @@ describe('a card joins the owner\'s one look (no second look inside the 10 secon
     expect(r.counter.starts).toHaveLength(1)
     expect(r.cards.view().ready).toEqual(['c0'])
     expect(r.cards.view().ended).toHaveLength(9)
+  })
+})
+
+describe('what a list says of a Ready card, whoever asked for it', () => {
+  const two = (): FakeMachine => ({ answer: () => listedWith([holder('sid-c1'), holder('sid-c2')]), lookMs: 0 })
+
+  it('a list that no longer names a Ready card\'s session makes it Ended at once, though no card waits: the window is told, and the counters follow', async () => {
+    const m = two()
+    const r = rig({ [A]: m })
+    r.cards.set(refsOf('c1', 'c2'))
+    await r.clock.advance(0)
+    expect(r.cards.view()).toEqual({ ready: ['c1', 'c2'], ended: [] })
+    await r.clock.advance(MIN)
+    m.answer = () => listedWith([holder('sid-c2')]) // c1's session ended there
+    const told = r.changes.n
+    await r.reach.ask(A) // the Machines page's list: nothing waits for it
+    expect(r.cards.view()).toEqual({ ready: ['c2'], ended: ['c1'] })
+    expect(r.changes.n).toBeGreaterThan(told)
+    expect(r.counter.starts).toHaveLength(2)
+  })
+
+  it('a holder with nothing launched, or one with an away clock, in a later list is no session to come back to: Ended too', async () => {
+    const m = two()
+    const r = rig({ [A]: m })
+    r.cards.set(refsOf('c1', 'c2'))
+    await r.clock.advance(0)
+    await r.clock.advance(MIN)
+    m.answer = () => listedWith([holder('sid-c1', { child: 'waiting' }), holder('sid-c2', { untilEnded: false })])
+    await r.reach.ask(A)
+    expect(r.cards.view()).toEqual({ ready: [], ended: ['c1', 'c2'] })
+  })
+
+  it('Ended stays Ended: a later list that names the session again does not bring the card back', async () => {
+    const m = two()
+    const r = rig({ [A]: m })
+    r.cards.set(refsOf('c1', 'c2'))
+    await r.clock.advance(0)
+    await r.clock.advance(MIN)
+    m.answer = () => listedWith([holder('sid-c2')])
+    await r.reach.ask(A)
+    expect(r.cards.view().ended).toEqual(['c1'])
+    await r.clock.advance(MIN)
+    m.answer = () => listedWith([holder('sid-c1'), holder('sid-c2')])
+    await r.reach.ask(A)
+    expect(r.counter.starts).toHaveLength(3)
+    expect(r.cards.view()).toEqual({ ready: ['c2'], ended: ['c1'] })
+  })
+
+  it('a list that names every Ready card, or that did not answer, changes nothing and tells the window nothing', async () => {
+    const m = two()
+    const r = rig({ [A]: m })
+    r.cards.set(refsOf('c1', 'c2'))
+    await r.clock.advance(0)
+    await r.clock.advance(MIN)
+    const told = r.changes.n
+    await r.reach.ask(A)
+    await r.clock.advance(MIN)
+    m.answer = () => notReached('silent')
+    await r.reach.ask(A)
+    expect(r.cards.view()).toEqual({ ready: ['c1', 'c2'], ended: [] })
+    expect(r.changes.n).toBe(told)
+  })
+
+  it('only the cards of the machine the list is of: another machine\'s cards are not asked', async () => {
+    const r = rig({ [A]: two(), [B]: { answer: () => listedWith([holder('sid-d1')]), lookMs: 0 } })
+    r.cards.set([...refsOf('c1', 'c2'), { id: 'd1', did: B }])
+    await r.clock.advance(0)
+    expect(r.cards.view().ready).toEqual(['c1', 'c2', 'd1'])
+    await r.clock.advance(MIN)
+    ;(r.machines[A] as FakeMachine).answer = () => listedWith([])
+    await r.reach.ask(A)
+    expect(r.cards.view()).toEqual({ ready: ['d1'], ended: ['c1', 'c2'] })
+  })
+
+  it('a card whose machine is then removed has no state at all, Ready or Ended', async () => {
+    const m = two()
+    const r = rig({ [A]: m })
+    r.cards.set(refsOf('c1', 'c2'))
+    await r.clock.advance(0)
+    expect(r.cards.view().ready).toEqual(['c1', 'c2'])
+    r.added.delete(A)
+    expect(r.cards.view()).toEqual({ ready: [], ended: [] })
+    expect(r.cards.press('c1')).toBe('gone')
+    expect(r.cards.has('c1')).toBe(true)
   })
 })
 
