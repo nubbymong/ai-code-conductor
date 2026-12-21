@@ -464,7 +464,7 @@ describe('README: a Windows machine, the preview on every system, and one Window
     expect(r).toContain('A preview, in the app on Windows, macOS and Linux alike: the Machines page adds a Linux machine (x86-64 or arm64), a Mac (Apple silicon or Intel) or a Windows machine (x64 or Arm64; Windows 10 version 1809, Windows Server 2019 or later, with its OpenSSH server on)')
     expect(r).toContain('or for a Windows machine the helper and its two console files put in your local application data there by PowerShell commands, each checked by its SHA-256')
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
-    expect(r).toContain('a plain laptop outline for a Mac, or the Windows mark) and names the system and its version, and its bar says when the machine was last seen or that it is not reachable (for a Windows machine also its SSH shell, and whether SSH Persistent tabs are kept there)')
+    expect(r).toContain('a plain laptop outline for a Mac, or the Windows mark) and names the system and its version, and its bar says when the machine was last seen or that it is unreachable (for a Windows machine also its SSH shell, and whether SSH Persistent tabs are kept there)')
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
     expect(r).toContain('A Windows machine\'s bar says whether it keeps them; where it does not, such a tab ends with its connection and carries on its conversation at its next start.')
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
