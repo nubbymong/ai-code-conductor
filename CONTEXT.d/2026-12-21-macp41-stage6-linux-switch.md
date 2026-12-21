@@ -35,7 +35,7 @@ and the launch fields that asked. Mac and Windows parts, and stages 8 to 10, are
   session whose launch said `clipboard` refuses a `.jpg` name `wrong-type` before a byte; a session that could not be given pictures
   refuses `file.put` `no-reader` with its closed word (stage 5's `picture_why`, now read on Linux). A launch's `wayland` member is
   still read by the holder (an app of before sends it; `helper/tests/wayland.rs` pins it) and the app sends none.
-- App: `session.ts` (-262 +114), `scripts.ts` (-103 +18), `helper-pty.ts`, `protocol.ts`, `helper-route.ts`, `types.ts`,
+- App: `session.ts` (-262 +116), `scripts.ts` (-103 +18), `helper-pty.ts`, `protocol.ts`, `helper-route.ts`, `types.ts`,
   `scripts-windows.ts`, both `remote-launch.ts`, `index.ts`. Gone: the `standin` and `wlsock` fixed scripts and the `files` value for
   the stand-in, the `clipStandIn` and `wayland` fields of a provider's launch, `clipStandInFolder`, `asksWayland`, `launchWayland`,
   `waylandLaunched`, `readKeptStandIn`, `readKeptWayland`, `WAYLAND_ANSWERS`, `readWaylandAnswer`, `WAYLAND_SET_ENV_RE`, the Windows
@@ -82,9 +82,10 @@ The seventh (write order with a folder at `wl-paste`'s place): neither script is
 
 ### Deleted lines, against the design's section 6 (397 for stage 6)
 
-`git diff --numstat f5c4aba5c HEAD` for the listed files, deleted / added: `session.ts` 262/114 (design 206), `scripts.ts` 103/18
+`git diff --numstat f5c4aba5c HEAD` for the listed files, deleted / added, taken at the lane tip after the fix round (the fix round added
+2 comment lines to `session.ts`): `session.ts` 262/116 (design 206), `scripts.ts` 103/18
 (90), `helper-route.ts` 8/9 (12), `protocol.ts` 26/15 (22), `helper-pty.ts` 38/3 (27), `types.ts` 23/8 (17), `scripts-windows.ts` 5/4 (14), both
-`remote-launch.ts` 16/17 (9), plus `index.ts` 6/8 (not in the design's table): 481 deleted, 188 added over the listed files, net 293
+`remote-launch.ts` 16/17 (9), plus `index.ts` 6/8 (not in the design's table): 481 deleted, 190 added over the listed files, net 291
 fewer, against the design's 397 deleted at beta.40's tip. The gross number is higher than the design's because rewritten lines count
 on both sides and the design counted ranges at beta.40, before stages 2 to 5 moved them; `scripts-windows.ts` is lower because stage 4
 had already taken the Windows words that the range included. Tests: three files deleted (`clip-stand-in.test.ts`,
@@ -201,7 +202,7 @@ that could not be given pictures (`no-reader`). Worth attacking: `Upload::finish
    shells, 5 forms). Shown to have teeth by a mutant the search does not see (15 rows fail).
 4. `helper/src/picture.rs` comments (NIT): the stale present tense about the app writing the scripts and Windows keeping what it
    does, put right. Comment lines only.
-5. This fragment (NIT): the open item reworded, and the counts of deleted lines corrected (481, net 293; both `remote-launch.ts` are
+5. This fragment (NIT): the open item reworded, and the counts of deleted lines corrected (481, net 291 at the tip, 293 before the fix round added two comment lines to `session.ts`; both `remote-launch.ts` are
    16/17, not 17/17).
 6. A control character in the folder (NIT): `BIN_UNSAFE_RE`'s control-character half was not pinned. A newline, a tab, a DEL and an
    escape in the account's home now each start the session with no folder on PATH; the work folder is given elsewhere, because a
