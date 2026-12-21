@@ -601,7 +601,7 @@ and the socket's side of it. A tab on any machine now takes pictures by what its
   machine's system for a picture except the two lines that ask Claude Code's and Codex's own key tables which key pastes
   (a test of the source says so).
 - **The launch text.** Where shell text runs, every form that put the session's `bin` first on `PATH` still does, after the login
-  files, and now only where the folder is there: `if [ -d "<bin>" ]; then PATH="<bin>${PATH:+:$PATH}"; export PATH; fi`. Where no
+  files, and now only where it is a folder and no link (the holder's own refusal of a link): `if [ -d "<bin>" ] && [ ! -L "<bin>" ]; then PATH="<bin>${PATH:+:$PATH}"; export PATH; fi`. Where no
   shell text runs (a login shell outside the sh family and no command) the launch says `programs-path` and the holder puts `bin`
   first itself, whenever it made the scripts or found them. The app asks nothing of the machine's system: the same text goes to
   a Mac or a Linux machine, and where the holder made no `bin` it does nothing.
@@ -620,7 +620,7 @@ and the socket's side of it. A tab on any machine now takes pictures by what its
 - **For ADR-009 (what changed in text, what is written, where, owner, mode, what is refused).** The text a remote launch runs
   changed in each form that puts `bin` first on `PATH`: the login shell of the sh family (the `-c` wrapper), the same after a
   post-connect command, another login shell after a post-connect command (run by the machine's `/bin/sh`), fish and csh (the
-  hand-over's tail), and the shell the command opened; each gained the `[ -d ]` guard and nothing else, and a Mac's argv now carries
+  hand-over's tail), and the shell the command opened; each gained the guard `[ -d "<bin>" ] && [ ! -L "<bin>" ]` (a folder and no link, the same refusal of a link as the holder's) and nothing else, and a Mac's argv now carries
   the `bin` argument. A login shell outside the sh family with no command runs no text: the launch says `programs-path`. The PTY's
   environment no longer carries a `PATH` the app changed. What the holder writes is as in the stage 5 amendment, in the session's own
   folder under the store, 0700 for the folders and the scripts, the picture 0600 in `paste/`, all of the user's own; what it refuses
