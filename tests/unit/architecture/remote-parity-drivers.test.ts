@@ -421,6 +421,19 @@ describe('the one reader fails closed: every shortcut it takes is proven at the 
     expect(read("function spawnPtyResolved(o) { let run = null; run = adopt(o) }"), 'a record the function no longer writes').toEqual(['<record run.logSup is not written>'])
   })
 
+  it('a record is tied to the binding its own write uses, not to every binding of its name (NIT 3)', () => {
+    const records = { 'run.logSup': 'the run\'s logging supervisor', 'failed.sessionEnded': 'the caller\'s mark (a parameter)' }
+    const read = (body: string): string[] => {
+      const program = parseSource(`function spawnPtyResolved(o, finalSpawnEnv, failed = {}) { const run = adopt(o); run.logSup = 1; failed.sessionEnded = true; ${body} }`, 'made-up.ts')
+      return variablesSetBy(program.body[0], { program, records, name: 'spawnPtyResolved' }).sort()
+    }
+    expect(read(''), 'the records at their writes, one on a parameter of the function read').toEqual([])
+    expect(read('[finalSpawnEnv].forEach((run) => { run.logSup = 2 })'), 'd: a parameter of a function inside, of the record\'s name, handed the environment').toContain('logSup')
+    expect(read('const tag = (run) => { run.logSup = 2 }; tag(finalSpawnEnv)'), 'the same through a function of its own, which the allow-list lets the environment into').toEqual(['logSup'])
+    expect(read('{ const run = finalSpawnEnv; run.logSup = 2 }'), 'a binding of the record\'s name in a block, made from the environment').toEqual(['logSup'])
+    expect(read('{ const run = finalSpawnEnv; void run }'), 'that binding, with no write of the record: the record\'s own write is held still').toEqual([])
+  })
+
   it('a setter is read at its calls only where it is proven to write the one key it is handed: its key never set again, no other write in it, called by its own name', () => {
     const read = (src: string): string[] => ownLaunchNamesOf(parseSource(src, 'made-up.ts'), 'build')
     const setter = 'function setVar(env, name, value) { env[name] = value }'
