@@ -154,6 +154,10 @@ export interface BuildStepResult {
   /** The runs this step stepped past because building them threw (each is left as it was, with no
    *  span; at most FAILED_RUNS_REPORTED are named). */
   failedRuns?: Array<{ runId: number; message: string }>
+  /** WAIT42 PR 4: how far the build is: the runs taken in so far, out of the runs the file had when it began (counted once,
+   *  at its first step, and kept with its cursor; never less than what is done). Absent from the answer of a file that
+   *  was built before. */
+  progress?: { done: number; total: number }
   /** Only with the step that marks 'done': the totals of the whole build. */
   totals?: {
     conversations: number
@@ -1952,6 +1956,15 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   }
 
   const stmtCountConversations: Statement = sqlite.prepare('SELECT COUNT(*) AS c FROM conversations')
+  const stmtCountRuns: Statement = sqlite.prepare('SELECT COUNT(*) AS c FROM runs')
+  /** WAIT42 PR 4: the runs the build has to take in, counted at its first step and kept (a step runs every 40 ms: not a count of the table each time). */
+  const buildTotalRuns = (): number => {
+    const kept = Number(metaValue('conversationsOf'))
+    if (Number.isFinite(kept) && kept > 0) return kept
+    const counted = (stmtCountRuns.get() as { c: number }).c
+    stmtMetaSet.run('conversationsOf', String(counted))
+    return counted
+  }
   // One run is one savepoint: a run whose build throws is put back as it was and stepped past.
   const buildRunAtomic = sqlite.transaction(buildRun)
   const runBuildStep = sqlite.transaction((maxRuns: number, deps: BuildDeps, pace?: BuildPace): BuildStepResult => {
@@ -1968,7 +1981,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       sqlite.exec(PROMPT_INDEX_SQL)
       stmtMetaSet.run('conversations', 'done')
       const conversations = (stmtCountConversations.get() as { c: number }).c
-      return { state: 'done', runs: 0, totals: { conversations, runs: totals.runs, defaulted: totals.defaulted, failed: totals.failed } }
+      return { state: 'done', runs: 0, progress: { done: totals.runs, total: Math.max(buildTotalRuns(), totals.runs) }, totals: { conversations, runs: totals.runs, defaulted: totals.defaulted, failed: totals.failed } }
     }
     const [cs, cr] = (metaValue('conversationsCursor') ?? '-1:-1').split(':').map(Number)
     const limit = Math.max(1, Math.floor(maxRuns))
@@ -1996,12 +2009,13 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       stmtMetaSet.run('conversationsTotals', JSON.stringify(totals))
     }
     const named = failedRuns.length > 0 ? { failedRuns } : {}
+    const progress = { done: totals.runs, total: Math.max(buildTotalRuns(), totals.runs) }
     // No run is left only when every run read was built and the read came up short of its limit.
     if (built === runs.length && runs.length < limit) {
       stmtMetaSet.run('conversations', 'index')
-      return { state: 'index', runs: built, ...named }
+      return { state: 'index', runs: built, progress, ...named }
     }
-    return { state: 'pending', runs: built, ...named }
+    return { state: 'pending', runs: built, progress, ...named }
   })
 
   // ---------------------------------------------------------------------------

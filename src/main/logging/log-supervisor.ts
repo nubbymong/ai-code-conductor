@@ -25,6 +25,16 @@
  *    ready). Ordering of start -> bind -> end is preserved because all four
  *    share one queue.
  *
+ * A third layer (WAIT42 PR 4): the ASK. The worker is one thread; one that hangs (a lock, a disk that stalls, a loop that
+ * does not end) says nothing and is not dead, so nothing else would name it. The supervisor asks: `ping` every 10 s while a
+ * Transcripts view follows, every 30 s otherwise, and only when it has heard nothing from the process that runs now in
+ * that time (any word counts as life). No word in 5 s is one miss and a second ping goes at once; a second miss makes the
+ * row `not-answering`. A process with nothing in its hands is therefore named 40 s after its last word (20 s with a page
+ * open). What is NOT a silence: a job that said it is busy (until its `done` or its own limit, whatever words come
+ * between), a question of our own that is still held to its limit, and a timer that fired more than 2 s late (main was held,
+ * the PC slept). The way back is the process's first word: the buffer, then follow, then Keep for, each once. Restart is the
+ * other way: it fails what waited, shows `restarting` from the press to ready, and ignores the old process's late words.
+ *
  * Crash reconciliation is now WORKER-SIDE: the worker closes dangling runs and
  * resumes tails itself on every `open` — the supervisor no longer posts a
  * reconcile message.
@@ -35,6 +45,7 @@ import { createInitialHealth, computeThroughput, SERVICE_ID, SERVICE_LABEL, SERV
 import { IPC } from '../../shared/ipc-channels'
 import { isKeepDays, type KeepDays } from '../../shared/logs-retention'
 import { Supervisor } from '../services/supervisor'
+import { WORKER_OPEN_LIMIT_MS, WORKER_JOB_LIMIT_MS } from './log-worker-transport'
 import type { ServiceHealth, ServiceLogEntry, DiagnosticsSnapshot, ThroughputSample } from '../../shared/service-health'
 import type { ForkedTranscriptsWorker } from './fork-transcripts-worker'
 import type { ToTranscriptsWorker, FromTranscriptsWorker } from './log-worker-transport'
@@ -59,6 +70,15 @@ const DEFAULT_QUERY_TIMEOUT_MS = 15_000
 // run-account/transcript-bind) so they count toward the buffer cap without an
 // expensive serialize. All buffered v2 messages are lifecycle-sized.
 const LIFECYCLE_EST_BYTES = 256
+
+/** WAIT42 PR 4: the ask. How often a quiet process is pinged (a Transcripts view on screen, or not), how long a ping has to
+ *  be answered, how many unanswered pings name it, and how late a timer may fire before it is not trusted (main was held,
+ *  the PC slept: the ask starts again from now, no miss counted). */
+const ASK_FAST_MS = 10_000
+const ASK_SLOW_MS = 30_000
+const PING_REPLY_MS = 5_000
+const MISSES_TO_NAME = 2
+const LATE_TIMER_MS = 2_000
 
 type RunStartMessage = Extract<ToTranscriptsWorker, { type: 'run-start' }>
 /** The run metadata pty-manager hands runStart() (the `run-start` message's meta). */
@@ -85,6 +105,12 @@ interface PendingQuery {
   resolve: (rows: unknown[]) => void
   reject: (err: Error) => void
   timer: ReturnType<typeof setTimeout> | null
+}
+
+/** A question of our own that is still held to its limit: kept until answered, even after its asker gave up. */
+interface AskedQuery {
+  postedAt: number
+  limitMs: number
 }
 
 export class LogSupervisor {
@@ -120,6 +146,29 @@ export class LogSupervisor {
   // the while-down buffer: only the last word matters, and a worker starts with none.
   private retention: KeepDays | null = null
 
+  // WAIT42 PR 4: what was last said to the process that runs now. A worker starts with neither (not following, no age);
+  // after a silence only what differs from these is said again, so an unchanged word is not repeated and a changed one is.
+  private followSent = false
+  private retentionSent: number | null = null
+
+  // WAIT42 PR 4: the ask. `asking`: there is a process to ask (from its spawn to its exit, restart or shutdown).
+  // `heardAt`: the clock's reading at its last word. `firstPingAt`/`lastPingAt`: the first unanswered ping and the latest;
+  // `misses`: pings that went five seconds unanswered. `busy`: a job it said it is in (the opening has one from the spawn).
+  // `asked`: the questions posted and not answered. `timerExpect`: when the ask's timer was meant to fire (a timer that
+  // fires late is not a miss). `silentFrom`: the state it was in when it went silent, which is where it returns to.
+  private asking = false
+  private heardAt = 0
+  private firstPingAt: number | null = null
+  private lastPingAt: number | null = null
+  private misses = 0
+  private busy: { job: string; limitAt: number } | null = null
+  private asked = new Map<number, AskedQuery>()
+  private askTimer: ReturnType<typeof setTimeout> | null = null
+  private timerExpect = 0
+  private silentFrom: ServiceHealth['state'] | null = null
+  /** The user pressed Restart: the row reads `restarting` from the press to ready, whatever the restart count is. */
+  private restartingByUser = false
+
   constructor(opts: LogSupervisorOptions) {
     this.opts = opts
     this.now = opts.now ?? (() => Date.now())
@@ -150,7 +199,7 @@ export class LogSupervisor {
    *  not once at fork. None while the worker is down or when the fork failed. */
   private workerPid(): number | null {
     const state = this.health.state
-    if (!this.worker || (state !== 'starting' && state !== 'restarting' && state !== 'listening')) return null
+    if (!this.worker || (state !== 'starting' && state !== 'restarting' && state !== 'listening' && state !== 'not-answering')) return null
     try {
       const pid = this.worker.pid()
       return typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 0 ? pid : null
@@ -197,11 +246,15 @@ export class LogSupervisor {
       w.onSpawn?.(() => { if (this.worker === w) this.pushHealth() })
     } catch { /* a handle that cannot report spawn is read on the next beat */ }
     this.health = {
-      ...this.health,
+      ...this.withoutSilence(),
       startedAt: null,
-      state: this.sup.getRestarts() > 0 ? 'restarting' : 'starting',
+      state: this.restartingByUser || this.sup.getRestarts() > 0 ? 'restarting' : 'starting',
     }
     this.appendLog('info', 'worker-up', `transcripts worker forked (restart ${this.sup.getRestarts()})`)
+    // A fresh process has been told nothing and has said nothing: the ask starts here, with the opening's own limit.
+    this.followSent = false
+    this.retentionSent = null
+    this.startAsking(WORKER_OPEN_LIMIT_MS)
     // Tell the fresh worker to open (re-open) the DB. The worker closes dangling
     // runs + resumes tails itself, then posts `ready`; only then do we replay
     // the while-down buffer.
@@ -221,13 +274,39 @@ export class LogSupervisor {
     // ignore any messages still draining out of the pipe so a stale `ready`/`health`
     // can't flip the pill back to listening and clobber the degraded state.
     if (this.sup.isShuttingDown() || this.sup.isExhausted()) return
+    // An earlier process's late word (a restart replaced it) is nobody's: it is not life, not an answer, not a log line.
+    if (from !== this.worker) return
+    this.heard()
     switch (m.type) {
+      case 'pong':
+        return
+      case 'busy': {
+        // A job the process is in: no ping, no miss until its done or its own limit. A limit that is no number is only a
+        // word; one that is longer than the longest job is the longest.
+        if (typeof m.limitMs === 'number' && Number.isFinite(m.limitMs) && this.asking) {
+          const limit = Math.min(Math.max(1, m.limitMs), WORKER_JOB_LIMIT_MS)
+          this.busy = { job: String(m.job), limitAt: this.now() + limit }
+          this.armAsk()
+        }
+        return
+      }
+      case 'done': {
+        if (this.busy && this.busy.job === m.job) {
+          this.busy = null
+          this.armAsk()
+        }
+        return
+      }
       case 'ready': {
         // A replaced or exited worker's `ready` still draining out of its pipe
         // is not the current worker's: nothing is shown as listening, nothing
         // is replayed into a worker that has not opened the DB, and no stable
         // period starts.
         if (!this.sup.markUp(from)) return
+        // The opening is over: its own limit ends, and the ask is the ordinary one from here.
+        if (this.busy?.job === 'open') this.busy = null
+        this.restartingByUser = false
+        this.armAsk()
         this.health = {
           ...this.health,
           state: 'listening',
@@ -268,6 +347,8 @@ export class LogSupervisor {
         return
       }
       case 'query-result': {
+        this.asked.delete(m.id)
+        this.armAsk()
         const p = this.pending.get(m.id)
         if (p) {
           if (p.timer) clearTimeout(p.timer)
@@ -284,6 +365,8 @@ export class LogSupervisor {
       }
       case 'error': {
         if (m.id != null) {
+          this.asked.delete(m.id)
+          this.armAsk()
           const p = this.pending.get(m.id)
           if (p) {
             if (p.timer) clearTimeout(p.timer)
@@ -373,11 +456,13 @@ export class LogSupervisor {
    *  has caught up). Kept, and sent again at every ready. */
   setFollow(on: boolean): void {
     this.follow = on
+    this.armAsk() // the pace moved: 10 s with a view on screen, 30 s without
     if (this.sup.isShuttingDown() || !this.isListening()) return
     this.postFollow(on)
   }
 
   private postFollow(on: boolean): void {
+    this.followSent = on
     try { this.worker?.transport.post({ type: 'follow', on }) } catch { /* worker gone */ }
   }
 
@@ -395,6 +480,7 @@ export class LogSupervisor {
 
   /** `chosen`: the user just chose it; the word of a worker's start is not. */
   private postRetention(days: number | null, chosen = false): void {
+    this.retentionSent = days
     try { this.worker?.transport.post({ type: 'retention', days, ...(chosen ? { chosen } : {}) }) } catch { /* worker gone */ }
   }
 
@@ -426,7 +512,8 @@ export class LogSupervisor {
     if (dropped > 0) {
       this.health = {
         ...this.health,
-        state: 'degraded',
+        // A silent process stays silent: the row keeps saying so (and its process id), and the drops are counted and logged.
+        state: this.health.state === 'not-answering' ? 'not-answering' : 'degraded',
         dropsTotal: this.health.dropsTotal + dropped,
       }
       this.appendLog('warn', 'buffer-overflow',
@@ -451,6 +538,190 @@ export class LogSupervisor {
   }
 
   // -------------------------------------------------------------------------
+  // WAIT42 PR 4: the ask — is the process there?
+  // -------------------------------------------------------------------------
+
+  /** The row without its silence: the key is gone the moment the process speaks again, or is replaced. */
+  private withoutSilence(): ServiceHealth {
+    const { silentSince: gone, ...rest } = this.health
+    void gone
+    return rest
+  }
+
+  /** How often a quiet process is pinged: 10 s with a Transcripts view on screen, 30 s without. */
+  private askPeriod(): number {
+    return this.follow ? ASK_FAST_MS : ASK_SLOW_MS
+  }
+
+  /** A fresh process has said nothing yet: its opening has its own limit (a ping waits for `ready`). */
+  private startAsking(openLimitMs: number): void {
+    const now = this.now()
+    this.asking = true
+    this.heardAt = now
+    this.firstPingAt = null
+    this.lastPingAt = null
+    this.misses = 0
+    this.asked.clear()
+    this.silentFrom = null
+    this.busy = { job: 'open', limitAt: now + openLimitMs }
+    this.armAsk()
+  }
+
+  /** There is no process to ask (it exited, was replaced, or the app is closing): nothing is kept of the ask. */
+  private stopAsking(): void {
+    this.asking = false
+    this.busy = null
+    this.firstPingAt = null
+    this.lastPingAt = null
+    this.misses = 0
+    this.asked.clear()
+    this.silentFrom = null
+    if (this.askTimer) {
+      clearTimeout(this.askTimer)
+      this.askTimer = null
+    }
+  }
+
+  /** The process that runs now said something, anything: it is there. A silent row returns to what it was. */
+  private heard(): void {
+    if (!this.asking) return
+    this.heardAt = this.now()
+    this.firstPingAt = null
+    this.lastPingAt = null
+    this.misses = 0
+    if (this.health.state === 'not-answering') this.recover()
+    this.armAsk()
+  }
+
+  /** The first word after a silence. A process that was listening is told what was kept for it meanwhile: the
+   *  while-down buffer, once and in order, then whether a view is on screen, then Keep for (as the user's choice), each
+   *  only when it differs from what the process has. One that was still opening goes back to opening. */
+  private recover(): void {
+    const to = this.silentFrom ?? 'listening'
+    this.silentFrom = null
+    this.health = { ...this.withoutSilence(), state: to }
+    this.appendLog('info', 'answering', 'transcripts worker is answering again')
+    if (to === 'listening') {
+      this.flushBuffer()
+      if (this.follow !== this.followSent) this.postFollow(this.follow)
+      if (this.retention !== this.retentionSent) this.postRetention(this.retention, true)
+    }
+    this.pushHealth()
+  }
+
+  /** Name the process as not answering: the row says so and since when, what waited fails at once, and nothing more is
+   *  posted to it but the ping (the lifecycle messages wait in the buffer, which keeps its cap). */
+  private goSilent(): void {
+    if (this.health.state === 'not-answering') return
+    const since = this.heardAt
+    this.silentFrom = this.health.state
+    this.busy = null
+    this.asked.clear()
+    this.misses = 0
+    this.firstPingAt = null
+    this.lastPingAt = this.now() // pings go on every period from here, so a slow process can come back
+    this.health = { ...this.health, state: 'not-answering', silentSince: since }
+    this.appendLog('error', 'not-answering', `transcripts worker has not answered since ${new Date(since).toISOString()}`)
+    this.rejectAllPending('transcripts worker is not answering')
+    this.pushHealth()
+  }
+
+  private sendPing(now: number): void {
+    if (this.firstPingAt === null) this.firstPingAt = now
+    this.lastPingAt = now
+    try { this.worker?.transport.post({ type: 'ping' }) } catch { /* gone: its exit says so */ }
+  }
+
+  /** When the oldest question still held runs out (null: none holds). A question holds when it was posted before any
+   *  unanswered ping; its limit counts from the later of its post and the last word heard. */
+  private holdUntil(): number | null {
+    let hold: number | null = null
+    for (const q of this.asked.values()) {
+      if (this.firstPingAt !== null && q.postedAt >= this.firstPingAt) continue
+      const at = Math.max(q.postedAt, this.heardAt) + q.limitMs
+      if (hold === null || at < hold) hold = at
+    }
+    return hold
+  }
+
+  /** The next time the ask has anything to do. Only the busy job's limit while one is open; otherwise the first ping
+   *  (a period after the last word, earlier if a held question runs out first) or, with a ping standing, the end of the
+   *  hold, or five seconds after the ping. A silent process is pinged every period. */
+  private nextAskDue(): number {
+    if (this.health.state === 'not-answering') return (this.lastPingAt ?? this.heardAt) + this.askPeriod()
+    if (this.busy) return this.busy.limitAt
+    const hold = this.holdUntil()
+    if (this.lastPingAt === null) {
+      const at = this.heardAt + this.askPeriod()
+      return hold === null ? at : Math.min(at, hold)
+    }
+    return hold ?? this.lastPingAt + PING_REPLY_MS
+  }
+
+  private armAsk(): void {
+    if (this.askTimer) {
+      clearTimeout(this.askTimer)
+      this.askTimer = null
+    }
+    if (!this.asking || !this.worker || this.sup.isShuttingDown()) return
+    const now = this.now()
+    // A clock that went back: nothing is in the future of it.
+    if (this.heardAt > now) this.heardAt = now
+    if (this.lastPingAt !== null && this.lastPingAt > now) this.lastPingAt = now
+    const delay = Math.max(0, this.nextAskDue() - now)
+    this.timerExpect = now + delay
+    this.askTimer = setTimeout(() => this.onAskTimer(), delay)
+    // unref so the ask can't keep the process alive (no-op in tests)
+    ;(this.askTimer as { unref?: () => void }).unref?.()
+  }
+
+  private onAskTimer(): void {
+    this.askTimer = null
+    if (!this.asking || !this.worker || this.sup.isShuttingDown()) return
+    const now = this.now()
+    const late = now - this.timerExpect
+    if (late > LATE_TIMER_MS && this.health.state !== 'not-answering') {
+      // Main was held or the PC slept: what the process could not say in that time is not a miss. The ask starts
+      // again from now, and a job that is busy keeps the time it had left.
+      this.heardAt = now
+      this.firstPingAt = null
+      this.lastPingAt = null
+      this.misses = 0
+      if (this.busy) this.busy = { ...this.busy, limitAt: this.busy.limitAt + late }
+      this.armAsk()
+      return
+    }
+    this.askStep(now)
+    this.armAsk()
+  }
+
+  private askStep(now: number): void {
+    if (this.health.state === 'not-answering') {
+      if (now >= (this.lastPingAt ?? this.heardAt) + this.askPeriod()) this.sendPing(now)
+      return
+    }
+    if (this.busy) {
+      if (now >= this.busy.limitAt) this.goSilent()
+      return
+    }
+    const hold = this.holdUntil()
+    if (hold !== null && now >= hold) {
+      this.goSilent()
+      return
+    }
+    if (this.lastPingAt === null) {
+      if (now >= this.heardAt + this.askPeriod()) this.sendPing(now)
+      return
+    }
+    if (hold !== null) return // a question held to its limit: no miss is counted before it runs out
+    if (now >= this.lastPingAt + PING_REPLY_MS) {
+      this.misses++
+      if (this.misses >= MISSES_TO_NAME) this.goSilent()
+      else this.sendPing(now)
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Queries — id-keyed promise layer that can never hang
   // -------------------------------------------------------------------------
 
@@ -459,6 +730,8 @@ export class LogSupervisor {
     // A query while the worker is unavailable rejects quickly rather than
     // hanging — the caller can retry once the pill shows listening again.
     if (this.sup.isShuttingDown()) return Promise.reject(new Error('transcripts supervisor is shutting down'))
+    // A silent process is asked nothing: the page says so and Restart is there, not a wait of 15 s.
+    if (this.health.state === 'not-answering') return Promise.reject(new Error('transcripts worker is not answering'))
     if (!this.isListening() || !this.worker) {
       return Promise.reject(new Error(`transcripts worker not available (state=${this.health.state})`))
     }
@@ -473,7 +746,10 @@ export class LogSupervisor {
       // unref so a pending query timer can't keep the process alive (no-op in tests).
       ;(timer as { unref?: () => void }).unref?.()
       this.pending.set(id, { resolve, reject, timer })
+      // Held to its limit until answered, even when its asker gives up first (the process is still in it).
+      this.asked.set(id, { postedAt: this.now(), limitMs })
       this.worker!.transport.post({ type: 'query', id, kind, args })
+      this.armAsk()
     })
   }
 
@@ -491,13 +767,15 @@ export class LogSupervisor {
   // -------------------------------------------------------------------------
 
   private onWorkerExit(forkError?: Error): void {
+    this.stopAsking()
+    this.restartingByUser = false
     // The worker is gone either way: the row shows no process id and no uptime.
     if (forkError) {
       // The fork itself failed (a restart): shown as a crash with the reason.
-      this.health = { ...this.health, pid: null, startedAt: null, state: 'crashed', lastError: { message: `fork failed: ${forkError.message}`, ts: this.now() } }
+      this.health = { ...this.withoutSilence(), pid: null, startedAt: null, state: 'crashed', lastError: { message: `fork failed: ${forkError.message}`, ts: this.now() } }
       this.appendLog('error', 'fork-failed', `transcripts worker could not be forked: ${forkError.message}`)
     } else {
-      this.health = { ...this.health, pid: null, startedAt: null, state: 'crashed', lastError: { message: 'worker exited', ts: this.now() } }
+      this.health = { ...this.withoutSilence(), pid: null, startedAt: null, state: 'crashed', lastError: { message: 'worker exited', ts: this.now() } }
       this.appendLog('error', 'crashed', 'transcripts worker exited unexpectedly')
     }
     // Reject every in-flight query so no caller hangs on a dead worker.
@@ -513,9 +791,11 @@ export class LogSupervisor {
    *  the worker is dead. Keeping utility-process means the renderer pill shows
    *  the honest label "Degraded" rather than the misleading "Fallback". */
   private degradePermanently(): void {
+    this.stopAsking()
+    this.restartingByUser = false
     this.appendLog('error', 'degraded',
       `transcripts worker failed to recover after ${this.sup.getRestarts()} restarts; indexing degraded (runs will not be recorded)`)
-    this.health = { ...this.health, host: 'utility-process', state: 'degraded', restartCount: this.sup.getRestarts(), pid: null, startedAt: null }
+    this.health = { ...this.withoutSilence(), host: 'utility-process', state: 'degraded', restartCount: this.sup.getRestarts(), pid: null, startedAt: null }
     // Free the dead worker; there is nothing to fall back to.
     try { this.worker?.kill() } catch { /* best-effort */ }
     this.pushHealth()
@@ -536,6 +816,12 @@ export class LogSupervisor {
     if (serviceId !== SERVICE_ID.logging) return { ok: false, reason: 'unknown-service' }
     if (this.sup.isShuttingDown()) return { ok: false, reason: 'shutting-down' }
     this.appendLog('info', 'manual-restart', 'manual restart requested')
+    // What waited on the old process fails at once, its ask ends, and the row reads restarting from this press to ready
+    // (not the starting of a first start, and not a crash's restart count). The old process's late words and exit are
+    // already nobody's: its words fail the `from` check, its exit the supervisor's.
+    this.stopAsking()
+    this.rejectAllPending('transcripts worker restarted')
+    this.restartingByUser = true
     this.sup.restart()
     this.pushHealth()
     return { ok: true }
@@ -546,6 +832,7 @@ export class LogSupervisor {
   // -------------------------------------------------------------------------
 
   shutdown(): void {
+    this.stopAsking()
     this.sup.shutdown()
     // best-effort graceful close, then kill.
     try { this.worker?.transport.post({ type: 'shutdown' }) } catch { /* worker gone */ }

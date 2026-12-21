@@ -1,5 +1,5 @@
 export type ServiceState =
-  | 'starting' | 'listening' | 'degraded' | 'restarting' | 'crashed' | 'stopped'
+  | 'starting' | 'listening' | 'degraded' | 'restarting' | 'not-answering' | 'crashed' | 'stopped'
 /** Where a service runs. Each row states its own; there is no default.
  *  - utility-process: its own child process, forked and watched by a supervisor.
  *  - in-process: inside the app's main process.
@@ -66,6 +66,9 @@ export interface ServiceHealth {
   lastFlushAt?: number
   /** Measured cost, OPTIONAL: absent until something measures this service. */
   measured?: ServiceMeasured
+  /** The row reads 'not-answering': when it last said anything (ms since the epoch). The Transcripts row only, and
+   *  only while it is silent; the key is gone the moment the process speaks again. */
+  silentSince?: number | null
   /** The session helper's row only: the terminals it holds now. */
   heldSessions?: number
   /** A service that wakes when something asks (the Tokenomics row): not
