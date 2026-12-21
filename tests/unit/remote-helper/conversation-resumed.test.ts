@@ -2,7 +2,8 @@
  * 2.1.3-beta.42 (lane REACH41, PR 4): "Conversation resumed".
  *
  * A tab its machine keeps whose start LAUNCHED its program on the tab's conversation (its kept session was over, so the start made a new
- * session that carries on the conversation: a restored tab, a Re-attach, a Restart pressed once the tab reads Ended) says so, in one flow-state
+ * session that carries on the conversation: a restored tab, a start with reconnect (a Restart after the CLI ran, for example once the tab
+ * reads Ended)) says so, in one flow-state
  * push of its own: `resumed: true`, once, at its first attach. It is a push and never the catch-up answer (remoteHelperFlowState), which a
  * window that reloads asks for: that would say it again. It is never said for a start that attached to the session the machine kept (nothing
  * was launched), for a tab that is new (no conversation to carry on), for a start that begins a new conversation, for the start after the
@@ -146,8 +147,8 @@ describe('a kept tab whose start launched on its conversation says Conversation 
     forgetRemoteHelperTab(id)
   })
 
-  it('a Re-attach (reconnect) whose session is gone launches on the conversation and says so', async () => {
-    const id = 'res-reattach-gone'
+  it('a start with reconnect (a Restart after the CLI ran) whose session is gone launches on the conversation and says so', async () => {
+    const id = 'res-reconnect-gone'
     const holder = new FakeHolder(remoteSessionId(id), id, store)
     machineOf(holder)
     const pty = remoteHelperPty(win, id, { ssh: { ...KEPT, reconnect: true }, remoteVia: 'helper' }, 100, 30)!

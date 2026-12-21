@@ -2,7 +2,8 @@
  * 2.1.3-beta.42 (lane REACH41, PR 4): a kept tab whose start LAUNCHED on its conversation says so.
  *
  * A tab its machine keeps (the kept mark) whose session was over when it started (a restored tab whose session ended while the app was
- * closed, a Restart after the session ended, a Re-attach that found none) starts a new session that carries on the tab's conversation.
+ * closed, a start with reconnect (a Restart after the CLI ran, for example once the tab reads Ended)) starts a new session that carries on
+ * the tab's conversation.
  * That used to happen without a word. Main says it once, in one flow-state push of its own (`resumed: true`, remote-helper/index.ts,
  * at the tab's first attach, never in the catch-up answer), and the window shows it as a state in the toast's own words (no sentence):
  * a short toast that goes by itself, raised with the tab's run so a Restart resolves it. Nothing here starts anything.
