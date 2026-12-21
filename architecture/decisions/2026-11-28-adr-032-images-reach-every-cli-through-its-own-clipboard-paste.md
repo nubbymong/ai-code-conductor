@@ -569,10 +569,12 @@ Linux holder does not offer `picture` yet, so a tab from the app behaves exactly
   plain file with other bytes, another mode or owner, or a link, in a script's place is replaced by the staged rename, as the
   app's own script moves over either, and never written through (the session's id is its tab's, so a later holder meets the
   folder an earlier one left, with scripts that name an earlier release's helper); a folder, a socket, a pipe or a device there
-  is left as it is and said `in-the-way`. The two writers still differ in six small ways, all listed in the stage's CONTEXT.d
+  is left as it is and said `in-the-way`. The two writers still differ in seven small ways, all listed in the stage's CONTEXT.d
   fragment: a colon in the folder (the app's shell script writes it, the holder refuses it), relative or empty entries of the
   search path, which search path finds the real tool, a socket, a pipe or a device in a script's place, the word a refused
-  name is answered with (`io`), and what the end removes (`paste/`, not `bin/`).
+  name is answered with (`io`), what the end removes (`paste/`, not `bin/`), and the write order (with a folder at `wl-paste`'s
+  place the app has already moved `xclip` into place before it says `bin-file-is-a-folder`; the holder looks at both places
+  first and writes neither).
 - **For ADR-009 (what is written, where, owner, mode, what is refused).** Written: two text files and, if missing, one
   folder, in the session's own folder under the store, the folder 0700 and each file 0700 of the user's own, made new under a
   name of its own and renamed into place (over a plain file or a link that was there, which the rename replaces and never

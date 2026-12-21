@@ -109,7 +109,7 @@ rule: a Linux holder that offers `wayland` and not `picture` gets no `pictures` 
 
 ### Differences from the app's writer (what a Linux tab will meet when stage 6 moves the writing)
 
-Six, after the review round (the first build's list had the holder leaving a file or a link at a script's place; the review round
+Seven, after the review round (the first build's list had the holder leaving a file or a link at a script's place; the review round
 removed that one, and the socket, pipe or device entry below is the narrower one that is left):
 
 - A colon in the folder: the app's TS check refuses it and its shell script does not; the holder refuses it for both readers.
@@ -122,6 +122,10 @@ removed that one, and the socket, pipe or device entry below is the narrower one
 - A socket, a pipe or a device at a script's place: the app's `mv -f` replaces it; the holder leaves it and says `in-the-way`. (A
   folder there is said by both: the app's `clip bin-file-is-a-folder`, the holder's `in-the-way`.)
 - The holder's end removes `paste/`, not `bin/`; `bin/` goes with the session folder by the app's `unsession` as today.
+- The write order, with a folder at `wl-paste`'s place: the app's `CLIP_STAND_IN` loop (`xclip` first) has already moved `xclip`
+  into place when it says `bin-file-is-a-folder`; the holder looks at both places first and writes neither. Both report a failure
+  (the app `clip bin-file-is-a-folder`, the holder `in-the-way`), but the state each leaves in `bin/` differs. `helper/tests/standin.rs`
+  pins the holder's side.
 
 ### What is NOT shown
 
@@ -193,7 +197,8 @@ Five findings, closed by commits of their own, the first red first.
    script (the replace test's 0600 case); `helper_spelling` always answering the real path (its test). `tests/standin.rs` was
    seen red before the fix too: run 50761686575, the four tests that say the new rule failed on the unfixed code on both legs and
    the other twenty passed.
-4. The ADR said "the one difference" (NIT, closed): it now says six and names them.
+4. The ADR said "the one difference" (NIT, closed): it said six and named them; the merge of the lane added the seventh, the write
+   order, and it now says seven.
 5. The live test passed on the Mac legs without doing anything (NIT, closed, in the second try). The review's fix, `it.skipIf`, was
    tried first and failed the job's own gate: `scripts/ci/vitest-ran.mjs` fails a report in which a test did not pass, and a skipped
    one did not (run 50768108132, Remote helper e2e macos-x64: "device check: FAILED (33 of 34 tests passed)"; the Linux legs of that
