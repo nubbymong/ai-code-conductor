@@ -91,7 +91,7 @@ describe('the variables that keep an account apart on a local start are read fro
   /** The four functions of the account's launch, made up, with one more line wherever a test puts it. */
   const accountSource = (inRealmSet = ''): ReturnType<typeof parseSource> => parseSource(`
     function withProfileHome(env, home) { const next = { ...env, USERPROFILE: home }; if (linux) next.HOME = home; return realmEnvForProvider('x', next, { set: realmSet }) }
-    function profileHomeLaunchBase(env, home) { const next = { ...env, ...sharedConfigPins(home) }; next[pathKey] = 'p'; return next }
+    function profileHomeLaunchBase(env, home) { const next = { ...env, ...sharedConfigPins(home) }; const pathKey = Object.keys(next).find((k) => k.toLowerCase() === 'path') ?? 'PATH'; next[pathKey] = 'p'; return next }
     function profileRealmSet(home) { const realmSet = { USERPROFILE: home }; realmSet.ANTHROPIC_CONFIG_DIR = 'a'; ${inRealmSet} return realmSet }
     function sharedConfigPins(home) { const pins = {}; pins.GIT_CONFIG_GLOBAL = 'g'; pins.npm_config_userconfig = 'n'; pins[\`GIT_CONFIG_KEY_\${count}\`] = 'k'; pins['GIT_CONFIG_COUNT'] = '1'; return pins }
   `, 'made-up.ts')
@@ -101,7 +101,7 @@ describe('the variables that keep an account apart on a local start are read fro
   })
 
   it('a key held by hand is held for its own function and its own name only: the same name in another function is reported as unreadable', () => {
-    const program = parseSource("function profileHomeLaunchBase(env) { env[pathKey] = 'p' } function profileRealmSet(home) { const realmSet = {}; realmSet[pathKey] = home; return realmSet }", 'made-up.ts')
+    const program = parseSource("function profileHomeLaunchBase(next) { const pathKey = Object.keys(next).find((k) => k.toLowerCase() === 'path') ?? 'PATH'; next[pathKey] = 'p' } function profileRealmSet(next) { const realmSet = {}; const pathKey = Object.keys(next).find((k) => k.toLowerCase() === 'path') ?? 'PATH'; realmSet[pathKey] = 'p'; return realmSet }", 'made-up.ts')
     expect(ownLaunchNamesOf(program, 'profileHomeLaunchBase')).toEqual(['PATH'])
     expect(ownLaunchNamesOf(program, 'profileRealmSet')).toEqual(['<unreadable realmSet[pathKey]>'])
   })
@@ -114,9 +114,9 @@ describe('the variables that keep an account apart on a local start are read fro
     expect(() => localAccountNames(parseSource('function withProfileHome() {}', 'made-up.ts'))).toThrow(/profileHomeLaunchBase was not found/)
   })
 
-  it('held to environments, a field of an object that is no environment is no variable, and the options of a call are not read', () => {
+  it('a write its call row holds as a record of the launch is no variable, and the options of a call are not read; every other write is read', () => {
     const fn = parseSource("function f(x) { x.set = 1; x.pinnedCli = 2; return { launchId: 1, set: x } }", 'made-up.ts')
-    expect(variablesSetBy(fn, { environmentsOnly: true })).toEqual([])
+    expect(variablesSetBy(fn, { records: { 'x.set': 'a record', 'x.pinnedCli': 'a record' } })).toEqual([])
     // Not held: every object a function of a start writes is taken for an environment, so a write onto another one is a finding a person reads.
     expect(variablesSetBy(fn).sort()).toEqual(['pinnedCli', 'set'])
   })
@@ -197,9 +197,9 @@ describe('the start function a package names is read for the variables it sets, 
     expect(ownLaunchNamesOf(program, 'startMadeUp')).toEqual(['<unreadable finalSpawnEnv[IMPORTED_ENV]>'])
   })
 
-  it('a key in an object literal, a key that is a call or a template with no family, and an index are read the same way; an index is no variable', () => {
+  it('a key in an object literal, a key that is a call or a template with no family, and an index are read the same way; an index is read as its text', () => {
     const program = parseSource("const KEY_ENV = 'CCC_KEYED'; function startMadeUp(request) { const o = { [KEY_ENV]: 1, [other]: 2 }; finalSpawnEnv[nameOf(id)] = 'x'; finalSpawnEnv[`${head}_TAIL`] = 'y'; list[0] = 'z' }", 'made-up.ts')
-    expect(ownLaunchNamesOf(program, 'startMadeUp')).toEqual(['<unreadable [other]>', '<unreadable finalSpawnEnv[TemplateLiteral]>', '<unreadable finalSpawnEnv[nameOf()]>', 'CCC_KEYED'])
+    expect(ownLaunchNamesOf(program, 'startMadeUp')).toEqual(['0', '<unreadable [other]>', '<unreadable finalSpawnEnv[TemplateLiteral]>', '<unreadable finalSpawnEnv[nameOf()]>', 'CCC_KEYED'])
   })
 
   it('the top-level const strings of a program are its constants, exported or not; a number, a computed value or a let is none', () => {
@@ -294,9 +294,10 @@ describe('the one reader reads every name a start can set', () => {
     expect(variablesSetBy(fn).sort()).toEqual(['CCCX', 'NoDefaultCurrentDirectoryInExePath', 'Path', 'X', 'npm_config_cache'])
   })
 
-  it('held to environments (the finish): any name onto an environment, a key in quotes or unread, a name spelled as a variable onto any object; not a field of another object', () => {
+  it('the finish: every write is read but the records its call row names, each found at its write with a root no environment gives', () => {
+    const records = { 'input.launchPending': 'the held input', 'input.pending.length': 'the held writes' }
     const fn = parseSource("function spawnPtyResolved(input) { input.launchPending = true; input.pending.length = 0; finalSpawnEnv.CCC_A = '1'; finalSpawnEnv['CCC_LIT'] = 'x'; finalSpawnEnv[someKey] = 'y'; finalSpawnEnv.lower = 'z'; other.CCC_SPELLED = 1 }", 'made-up.ts')
-    expect(variablesSetBy(fn, { environmentsOnly: true } as never).sort()).toEqual(['<unreadable finalSpawnEnv[someKey]>', 'CCC_A', 'CCC_LIT', 'CCC_SPELLED', 'lower'])
+    expect(variablesSetBy(fn, { records }).sort()).toEqual(['<unreadable finalSpawnEnv[someKey]>', 'CCC_A', 'CCC_LIT', 'CCC_SPELLED', 'lower'])
   })
 
   it('a setter of the file (a function that writes the key it is handed) is read at each call, its key read as any computed key', () => {
@@ -369,6 +370,66 @@ describe('the one reader reads every name a start can set', () => {
     expect(ownLaunchNamesOf(program, 'withoutCurrentFolderLookup')).toEqual(['NoDefaultCurrentDirectoryInExePath'])
     const noLoop = parseSource("function withoutCurrentFolderLookup(env) { const out = {}; const k = pick(env); out[k] = 'v'; return out }", 'made-up.ts')
     expect(ownLaunchNamesOf(noLoop, 'withoutCurrentFolderLookup')).toEqual(['<unreadable out[k]>'])
+  })
+})
+
+// The sixth round's general rule: the one reader FAILS CLOSED. Every hold, exemption or shortcut it takes is taken only where its
+// condition is proven at the write; anything it cannot prove there is a finding of its own. Each control below is a write the reader
+// took on a condition it did not prove at that write.
+describe('the one reader fails closed: every shortcut it takes is proven at the write', () => {
+  it('a key that names a constant is its text only where no binding in the function, or around it, shadows the constant', () => {
+    const shadowed = parseSource("const NAME_ENV = 'CCC_NAME'; function startMadeUp(r) { const NAME_ENV = pick(r); finalSpawnEnv[NAME_ENV] = 'x' }", 'made-up.ts')
+    expect(ownLaunchNamesOf(shadowed, 'startMadeUp'), 'a const of the function of the same name').toEqual(['<unreadable finalSpawnEnv[NAME_ENV]>'])
+    const around = parseSource("const NAME_ENV = 'CCC_NAME'; function outer(NAME_ENV) { function startMadeUp() { finalSpawnEnv[NAME_ENV] = 'x' } }", 'made-up.ts')
+    expect(ownLaunchNamesOf(around, 'startMadeUp'), 'a parameter of a function around it').toEqual(['<unreadable finalSpawnEnv[NAME_ENV]>'])
+    const given = parseSource("function startMadeUp(IMPORTED_ENV) { finalSpawnEnv[IMPORTED_ENV] = 'x' }", 'made-up.ts')
+    expect(ownLaunchNamesOf(given, 'startMadeUp', { IMPORTED_ENV: 'CCC_IMPORTED' }), 'a parameter named like a given constant').toEqual(['<unreadable finalSpawnEnv[IMPORTED_ENV]>'])
+    const plain = parseSource("const NAME_ENV = 'CCC_NAME'; function startMadeUp(r) { finalSpawnEnv[NAME_ENV] = 'x' }", 'made-up.ts')
+    expect(ownLaunchNamesOf(plain, 'startMadeUp'), 'the constant itself').toEqual(['CCC_NAME'])
+  })
+
+  it('the one name held by hand (PATH) is held only where its key\'s one binding is the lookup of PATH\'s spelling the hold names', () => {
+    const lookup = "const pathKey = Object.keys(next).find((k) => k.toLowerCase() === 'path') ?? 'PATH'"
+    const read = (body: string): string[] => ownLaunchNamesOf(parseSource(`function profileHomeLaunchBase(next) { ${body} }`, 'made-up.ts'), 'profileHomeLaunchBase')
+    expect(read(`${lookup}; next[pathKey] = 'p'`)).toEqual(['PATH'])
+    expect(read("const pathKey = pick(next); next[pathKey] = 'p'"), 'made another way').toEqual(['<unreadable next[pathKey]>'])
+    expect(read(`${lookup}; next[pathKey] = 'p'; { const pathKey = 'CCC_OTHER'; next[pathKey] = 'q' }`), 'a second binding of the same name').toEqual(['<unreadable next[pathKey]>'])
+    expect(read("next[pathKey] = 'p'"), 'no binding in the function').toEqual(['<unreadable next[pathKey]>'])
+  })
+
+  it('a record of the launch is held only at a write of exactly its text, whose root no environment gives; any other write is read; a record not written is a finding', () => {
+    const records = { 'run.logSup': 'the run\'s logging supervisor' }
+    const read = (src: string, held: Record<string, string> = records): string[] => variablesSetBy(parseSource(src, 'made-up.ts'), { records: held }).sort()
+    expect(read("function spawnPtyResolved(o) { let run = null; run = adopt(o); run.logSup = 1 }"), 'the record at its write').toEqual([])
+    expect(read("function spawnPtyResolved(o) { let run = null; run = adopt(o); run.logSup = 1; run.logLater = 2; other.lowername = 3 }"), 'a write no record names, onto any object').toEqual(['logLater', 'lowername'])
+    expect(read("function spawnPtyResolved(o, finalSpawnEnv) { const run = finalSpawnEnv; run.logSup = 1 }"), 'its root is an environment').toEqual(['logSup'])
+    expect(read("function spawnPtyResolved(o, finalSpawnEnv) { let run = null; run = finalSpawnEnv; run.logSup = 1 }"), 'its root is set from an environment').toEqual(['logSup'])
+    expect(read("function spawnPtyResolved(o) { run.logSup = 1 }"), 'its root is not bound in the function').toEqual(['logSup'])
+    expect(read("function spawnPtyResolved(o) { let run = null; run = adopt(o) }"), 'a record the function no longer writes').toEqual(['<record run.logSup is not written>'])
+  })
+
+  it('a setter is read at its calls only where it is proven to write the one key it is handed: its key never set again, no other write in it, called by its own name', () => {
+    const read = (src: string): string[] => ownLaunchNamesOf(parseSource(src, 'made-up.ts'), 'build')
+    const setter = 'function setVar(env, name, value) { env[name] = value }'
+    expect(read(`${setter} function build(env) { setVar(env, 'CCC_SET', '1') }`)).toEqual(['CCC_SET'])
+    expect(read("function setVar(env, name, value) { name = 'CCC_X'; env[name] = value } function build(env) { setVar(env, 'CCC_SET', '1') }"), 'its key is set again').toEqual(['<unreadable setVar()>'])
+    expect(read("function setVar(env, name, value) { env[name] = value; env.CCC_ALSO = '1' } function build(env) { setVar(env, 'CCC_SET', '1') }"), 'it writes another name too').toEqual(['<unreadable setVar()>'])
+    expect(read(`${setter} function build(env, setVar) { setVar(env, 'CCC_SET', '1') }`), 'shadowed in the function').toEqual(['<unreadable setVar()>'])
+    expect(read(`${setter} function build(env) { const put = setVar; put(env, 'CCC_SET', '1') }`), 'handed on as a value').toEqual(['<unreadable setVar>'])
+    expect(read(`${setter} function build(env) { setVar.call(null, env, 'CCC_SET', '1') }`), 'called another way').toEqual(['<unreadable setVar>'])
+  })
+
+  it('every way a name is written is read: a pattern, ++, a for-of target, a private field, a method or a number or an empty string in an environment', () => {
+    expect(variablesSetBy(parseSource("function f(env, obj, list) { ({ a: env.CCC_DESTRUCTURED } = obj); [env.CCC_ARRAY] = list; env.CCC_COUNT++; for (env.CCC_LOOP of list) {} }", 'made-up.ts')).sort())
+      .toEqual(['CCC_ARRAY', 'CCC_COUNT', 'CCC_DESTRUCTURED', 'CCC_LOOP'])
+    expect(ownLaunchNamesOf(parseSource('class A { #secret = 0; m(env) { this.#secret = 1 } }', 'made-up.ts'), 'm'), 'a private field').toEqual(['<unreadable this.#secret>'])
+    expect(variablesSetBy(parseSource("function f() { const env = { PATH() { return 'p' }, 0: 'x', '': 'y' }; return env }", 'made-up.ts')).sort(), 'a method, a number, an empty string')
+      .toEqual(['0', '<unreadable {""}>', 'PATH'])
+  })
+
+  it('an object literal with a key whose first letter is upper-case is an environment (Path, SystemRoot), handed back with no other sign; an options literal is not', () => {
+    expect(variablesSetBy(parseSource("function f(x) { return { Path: x, SystemRoot: 'c' } }", 'made-up.ts')).sort()).toEqual(['Path', 'SystemRoot'])
+    expect(variablesSetBy(parseSource("function f(x) { return { cmd: x, args: [], sessionId: 1 } }", 'made-up.ts'))).toEqual([])
   })
 })
 
