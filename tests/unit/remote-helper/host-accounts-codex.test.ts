@@ -296,6 +296,28 @@ describe('a Codex tab\'s account on its machine', () => {
     forgetRemoteHelperTab(third)
   })
 
+  // 2.1.3-beta.42 (PARI42 PR 5, D16; the recheck's second NIT): a user who adds the first account of a provider while the app runs was
+  // skipped at start-up (none held then). Their tab on a machine's own sign-in must still read the machine once, as one with none held
+  // does, or its part would say Not read until a Check or the next app start.
+  it('a first account added while the app runs: a tab on the machine\'s own sign-in then reads the machine once', async () => {
+    codexHeld = []
+    await readRemoteAccounts()
+    expect(machineAccounts(MACHINE.did, [], 'codex').readAt, 'start-up skipped the provider: none held then').toBeNull()
+    codexHeld = CODEX_PROFILES
+    ssh.calls.length = 0
+    const id = 'codex-own-first-added'
+    const pty = start(id)
+    await until(() => launchOf() !== null)
+    const read = await until(() => ssh.scripts().includes('accounts'), 600).then(() => true, () => false)
+    expect(read, 'its start read the machine').toBe(true)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ssh.scripts().filter((s) => s === 'accounts')).toHaveLength(1)
+    expect(machineAccounts(MACHINE.did, [], 'codex')).toMatchObject({ ok: true, provider: 'codex', own: { identity: 'machine@example.com', credentials: true } })
+    expect(launchOf()?.env).not.toHaveProperty('CODEX_HOME')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
   // Plan phase 4 fix round 2: an account this computer starts no session on
   // now (made inactive, or blocked) starts none on a machine either, even
   // while it is signed in there.
