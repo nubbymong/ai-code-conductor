@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "9db26db36bac3dbc265ba8fa9017d2664889b9c3158c8ed6f68121cecda9292c",
-  "manifestHead": "c5aabd0a6b6d6cf0be8d3af88d9904949a9c3543",
+  "manifestPathDigest": "49e233fa63617f5db82c18298de411dd0020e8bac902b7cc6576940d12f7b9fb",
+  "manifestHead": "809fb7643151dbbcfbba24b8798f209fa3686b4f",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -12494,6 +12494,16 @@
       "note": "created by the 2.1.3-beta.28 surface sweep"
     },
     {
+      "path": "tests/unit/renderer/boot-gate-app-ready.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane WAIT42 PR 6 (issue 825): the unit test of appReadyWord, the word the app window sends the splash (src/renderer/lib/bootGates.ts), by the same boot-gate inputs pickBootGate reads; a screen that needs the user is false, loading is null, a restore under way is the only true; no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/boot-gate-app-ready.test.ts",
+      "note": "P13: the Codex introduction and the Codex set-up are two of the boot-gate inputs the word is tested against; no Codex code path, nothing here starts Codex"
+    },
+    {
       "path": "tests/unit/renderer/boot-gates.test.ts",
       "predicates": [
         "P13"
@@ -14133,6 +14143,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/splash-hold.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane WAIT42 PR 6 (issue 825): the unit test of what the app window draws while the splash is up (src/renderer/lib/splash-hold.ts and App.tsx): the hold, its 20 s fallback, the latch, the held launch dialogs including the Codex introduction, and the turn of the resume prompt; no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/splash-hold.test.tsx",
+      "note": "P13: the Codex introduction is one of the held launch dialogs the test names; no Codex code path, nothing here starts Codex"
+    },
+    {
       "path": "tests/unit/renderer/statusline-banner-codex.test.ts",
       "predicates": [
         "P01",
@@ -14856,17 +14876,6 @@
       "note": "created by 2.1.3-beta.10 section C5; pure rows, nothing started"
     },
     {
-      "path": "tests/unit/shared/codex-screen-title.test.ts",
-      "predicates": [
-        "P01",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "new 2.1.3-beta.13 section B2 test (tests/unit/shared/codex-screen-title.test.ts): a title starting with a braille spinner (U+2800 to U+28FF) and a space reads busy and nothing else does; the reader reads a ready or warning-count screen busy under it, keeps a draft's text, and a prompt, Codex starting or no composer read as before; the typed-text readers refuse under it (WP1.68)",
-      "note": "created by 2.1.3-beta.13 section B2; pure rows, nothing started"
-    },
-    {
       "path": "tests/unit/shared/codex-screen-title-stale.test.ts",
       "predicates": [
         "P01",
@@ -14876,6 +14885,17 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.42 lane MACP41 stage 3 (issue 813): the unit test of codexTitleStanding, the title the Codex reader is given (src/shared/codex-screen.ts), on the stream of window titles that run 50587885101 recorded on a Windows machine; no legacy Codex code path (WP1.68); tests/unit/shared/codex-screen-title-stale.test.ts",
       "note": "P01 and P13: the file name and its lines name the Codex reader and its screens"
+    },
+    {
+      "path": "tests/unit/shared/codex-screen-title.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.13 section B2 test (tests/unit/shared/codex-screen-title.test.ts): a title starting with a braille spinner (U+2800 to U+28FF) and a space reads busy and nothing else does; the reader reads a ready or warning-count screen busy under it, keeps a draft's text, and a prompt, Codex starting or no composer read as before; the typed-text readers refuse under it (WP1.68)",
+      "note": "created by 2.1.3-beta.13 section B2; pure rows, nothing started"
     },
     {
       "path": "tests/unit/shared/codex-screen-warning-row.test.ts",
