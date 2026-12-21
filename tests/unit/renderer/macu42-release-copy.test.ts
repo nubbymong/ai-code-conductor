@@ -48,6 +48,21 @@ describe('a link in a terminal (#788), as the surfaces say it', () => {
     expect(line).not.toMatch(/\b\d{1,3}(?:\.\d{1,3}){3}\b/)
   })
 
+  // 2.1.3-beta.42 (PARI42 PR 7, D11): which place says what, so the line is true of each. The pane's bar, a page button and a command's page
+  // watch show the words in the tab; the agent's tools return their own sentence, which says that localhost is the app's computer.
+  it('the beta.42 entry says which place says On the other machine and what the agent\'s tools say; CHANGELOG.md carries it', () => {
+    const line = lines.find((l) => l.startsWith('An address of this computer\'s own no longer opens in a session on another machine.'))!
+    expect(line).toBeTruthy()
+    for (const part of [
+      'A page button, the address bar of the browser pane and the page watch of a command now refuse localhost and the other forms of this computer\'s own address for a tab on a machine you added, and say On the other machine',
+      'The agent\'s browser tools (open_in_app_browser and vision_navigate) refuse the same addresses for a session on a machine and tell the agent that localhost is the app\'s computer',
+    ]) {
+      expect(line, part).toContain(part)
+    }
+    expect(source('CHANGELOG.md')).toContain(line)
+    expect(line).not.toMatch(/\b\d{1,3}(?:\.\d{1,3}){3}\b/)
+  })
+
   it('the toast says the words the surfaces name', () => {
     expect(TOAST_WORDS.linkNotOpened).toBe('Not opened')
     expect(TOAST_WORDS.linkOtherMachine).toBe('On the other machine')
