@@ -15,7 +15,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { RemoteSignals, type RemoteSignalDeps, type RemoteSignalsOptions } from '../../../src/main/remote-helper/signals'
 import { codexRemoteLaunch, } from '../../../src/main/providers/codex/remote-launch'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { CODEX_REMOTE_STATUS_KEEP } from '../../../src/main/providers/codex/remote-status'
+import { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP } from '../../../src/main/providers/codex/remote-status'
 import { CODEX_NO_CLAIM_DEADLINE_MS } from '../../../src/main/providers/codex/no-reading-deadline'
 import type { HolderConnection } from '../../../src/main/session-helper/connection'
 import type { ProviderRemoteLaunch } from '../../../src/main/providers/types'
@@ -24,9 +24,14 @@ class FakeConn extends EventEmitter {
   sendMcp(): 'sent' { return 'sent' }
   closeMcp(): void {}
   status(seq: number, payload: Record<string, unknown>): void { this.emit('status', { seq, payload }) }
+  event(seq: number, payload: Record<string, unknown>): void { this.emit('event', { seq, payload }) }
 }
 
 const KEEPS = { statusKeep: CODEX_REMOTE_STATUS_KEEP, hookKeep: [] as string[] }
+/** What the launch keeps of a hook event (the conversation's id among it), as the real launch does. */
+const WITH_HOOKS = { statusKeep: CODEX_REMOTE_STATUS_KEEP, hookKeep: [...CODEX_REMOTE_HOOK_KEEP] }
+/** A conversation id of Codex's own shape. */
+const CONVERSATION = '0198d6a1-2b3c-7d4e-8f50-1a2b3c4d5e6f'
 
 function build(over: { via?: ProviderRemoteLaunch; launch?: RemoteSignalsOptions['launch']; waitsForUser?: boolean; noReading?: boolean | 'throws' } = {}) {
   const told: string[] = []
@@ -90,6 +95,55 @@ describe('D35: the word that no limits are coming, on a tab on a machine', () =>
     c.status(1, { not_a_kept_field: 1 })
     vi.advanceTimersByTime(30_000)
     expect(t.told).toEqual(['tab-1'])
+  })
+
+  // The review of the pull request: locally a tab is told only when no rollout is claimed by 30 seconds, and a claim is made by the
+  // rollout's file appearing or by the session's own hook naming it. The helper sends a status line at a hook event only once the
+  // rollout holds a line worth reading (a turn's context, a token count), so an idle tab after its launch has no status line for
+  // as long as it is idle: the one thing its CLI says in that time is the hook event that names its conversation.
+  it('an idle tab after its launch: a hook event that names its conversation cancels the wait, as a claimed rollout does locally', () => {
+    const t = build({ launch: WITH_HOOKS })
+    t.signals.started('launch')
+    const c = t.connect()
+    vi.advanceTimersByTime(8_000)
+    c.event(1, { hook_event_name: 'SessionStart', session_id: CONVERSATION })
+    vi.advanceTimersByTime(600_000)
+    expect(t.told).toEqual([])
+  })
+
+  it('the same on a start that attached: the first connection\'s events cancel it', () => {
+    const t = build({ launch: WITH_HOOKS })
+    t.signals.started('attach')
+    const c = t.connect()
+    c.event(1, { hook_event_name: 'UserPromptSubmit', session_id: CONVERSATION })
+    vi.advanceTimersByTime(600_000)
+    expect(t.told).toEqual([])
+  })
+
+  it('a hook event that names no conversation does not cancel it: none, or a name that is no conversation id', () => {
+    for (const payload of [{ hook_event_name: 'SessionStart' }, { hook_event_name: 'SessionStart', session_id: 'x' }, { hook_event_name: 'SessionStart', session_id: '../etc' }, { hook_event_name: 'SessionStart', session_id: 7 }]) {
+      const t = build({ launch: WITH_HOOKS })
+      t.signals.started('launch')
+      t.connect().event(1, payload)
+      vi.advanceTimersByTime(30_000)
+      expect(t.told, JSON.stringify(payload)).toEqual(['tab-1'])
+    }
+  })
+
+  it('a launch that keeps no field of a hook event cannot be cancelled by one: the wait goes on as for any silence', () => {
+    const t = build()
+    t.signals.started('launch')
+    t.connect().event(1, { hook_event_name: 'SessionStart', session_id: CONVERSATION })
+    vi.advanceTimersByTime(30_000)
+    expect(t.told).toEqual(['tab-1'])
+  })
+
+  it('a hook event that came before the start was told cancels the wait the start would arm', () => {
+    const t = build({ launch: WITH_HOOKS })
+    t.connect().event(1, { hook_event_name: 'SessionStart', session_id: CONVERSATION })
+    t.signals.started('launch')
+    vi.advanceTimersByTime(600_000)
+    expect(t.told).toEqual([])
   })
 
   it('the tab\'s end cancels it', () => {
