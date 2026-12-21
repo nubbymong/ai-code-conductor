@@ -1283,13 +1283,6 @@
   },
   {
    "file": "src/main/ipc/pty-handlers.ts",
-   "in": "savedSshPingHosts",
-   "asks": "cfg.sessionType !== 'ssh'",
-   "entry": "K13",
-   "why": "The list of machines to ping at start is read from saved configs of the remote kind only; a local config has no machine to reach."
-  },
-  {
-   "file": "src/main/ipc/pty-handlers.ts",
    "in": "spawnSession",
    "asks": "options?.ssh",
    "nth": 1,
@@ -1395,7 +1388,6 @@
    "file": "src/main/ipc/pty-handlers.ts",
    "in": "registerPtyHandlers",
    "asks": "saved.sessionType !== 'ssh'",
-   "nth": 1,
    "entry": "K13",
    "why": "The same End reads the saved config of the tab and goes on only for a config of the remote kind; any other kind is no-target, so nothing on a machine is ended for a local tab."
   },
@@ -1403,25 +1395,8 @@
    "file": "src/main/ipc/pty-handlers.ts",
    "in": "registerPtyHandlers",
    "asks": "!saved.sshConfig",
-   "nth": 1,
    "entry": "K13",
    "why": "The same End needs the saved config’s connection record to know the machine; with none the answer is no-target and nothing is sent."
-  },
-  {
-   "file": "src/main/ipc/pty-handlers.ts",
-   "in": "registerPtyHandlers",
-   "asks": "saved.sessionType !== 'ssh'",
-   "nth": 2,
-   "entry": "K13",
-   "why": "The check whether detached sessions are still alive reads only a saved config of the remote kind; any other is answered unverified, so a local config is never reported as lost."
-  },
-  {
-   "file": "src/main/ipc/pty-handlers.ts",
-   "in": "registerPtyHandlers",
-   "asks": "!saved.sshConfig",
-   "nth": 2,
-   "entry": "K13",
-   "why": "The same check with a saved remote config that has no connection record cannot ask a machine, so it answers unverified with no live ids."
   },
   {
    "file": "src/main/ipc/terminal-link-handlers.ts",
@@ -1680,13 +1655,6 @@
    "asks": "session.sessionType === 'local'",
    "entry": "K14",
    "why": "The pane gets a working directory only for a local session; for a remote one the folder is on the machine and is not this computer’s path."
-  },
-  {
-   "file": "src/renderer/App.tsx",
-   "in": "renderSessions",
-   "asks": "session.sessionType === 'ssh'",
-   "entry": "K13",
-   "why": "The reattach-gone notice is drawn for a session on another machine only: a local session has no kept session to be gone."
   },
   {
    "file": "src/renderer/App.tsx",
@@ -2837,20 +2805,6 @@
    "asks": "session.sessionType === 'local'",
    "entry": "D28",
    "why": "A restored local agent tab without an exact resume id is marked for the resume picker; a restored remote tab has no picker, and its conversation is found on the machine (D28, PR 4)."
-  },
-  {
-   "file": "src/renderer/session-persistence.ts",
-   "in": "restoreSavedSessions",
-   "asks": "s.sessionType === 'ssh'",
-   "entry": "D85",
-   "why": "The remote tabs a restore keeps under tmux are the saved ones that are remote, not held by the helper alone, and not marked not detachable."
-  },
-  {
-   "file": "src/renderer/session-persistence.ts",
-   "in": "restoreSavedSessions",
-   "asks": "!!s.sshConfig",
-   "entry": "D85",
-   "why": "The same filter also needs the connection record, so no tmux kept tab is made for a tab with none."
   },
   {
    "file": "src/renderer/stores/configStore.ts",

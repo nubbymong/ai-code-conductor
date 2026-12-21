@@ -188,6 +188,11 @@
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the tmux liveness probe; whether a left session still runs is asked of the session helper only, held by tests/unit/main/check-detached-live-helper.test.ts"
     },
     {
+      "path": "tests/unit/main/ssh-ping-host-scope.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.42 (REACH41 PR 5) deleted this baseline test with the window's ssh:pingHost door, which it read; the card's states and presses are proved in tests/unit/renderer/remote-resumable-cards.test.tsx and the deleted doors in tests/unit/main/reach-cards-doors-gone.test.ts"
+    },
+    {
       "path": "tests/unit/main/watchdog/watchdog-throttle-silence.test.ts",
       "disposition": "replace",
       "evidence": "WP1.33 mapping, not a WP1 change: the 2.1.3-beta.4 services batch added one case: the watchdog row says it runs inside the main process, watching or not; the existing cases are kept; tests/unit/main/watchdog/watchdog-throttle-silence.test.ts"
@@ -321,6 +326,21 @@
       "path": "tests/unit/renderer/conductor-services-panel.test.tsx",
       "disposition": "replace",
       "evidence": "WP1.33 mapping, not a WP1 change: the 2.1.3-beta.4 services batch made the MCP server a row read from the snapshot, so the fixed-text case was replaced and the watchdog card case renamed (it runs in-process), and cases were added for the MCP row, stopped rows, a Tokenomics restart, the counters each card shows, a row's measured cost, a hooks row that fell back to the main process, a row with no child up showing a dash for PID and Uptime, and the panel scrolling inside the window; the other cases are kept; tests/unit/renderer/conductor-services-panel.test.tsx; 2.1.3-beta.4 PR 5: the Tokenomics card now shows its worker's PID, so three cases changed in their bodies (the counters each card shows, the Tokenomics card, a row with no child up) and their names are kept; tests/unit/renderer/conductor-services-panel.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/detached-liveness-store.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.42 (REACH41 PR 5) deleted this baseline test with the renderer's liveness store, which probed each card at open, at focus and at a click; the card's states and presses are proved in tests/unit/renderer/remote-resumable-cards.test.tsx and the deleted doors in tests/unit/main/reach-cards-doors-gone.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/detached-remotes-liveness.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.42 (REACH41 PR 5) deleted this baseline test with the renderer's card liveness rules, which main's view of the cards replaces; the card's states and presses are proved in tests/unit/renderer/remote-resumable-cards.test.tsx and the deleted doors in tests/unit/main/reach-cards-doors-gone.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/host-ping-scheduler.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.42 (REACH41 PR 5) deleted this baseline test with the renderer's host ping scheduler, which pinged each machine on a timer; the card's states and presses are proved in tests/unit/renderer/remote-resumable-cards.test.tsx and the deleted doors in tests/unit/main/reach-cards-doors-gone.test.ts"
     },
     {
       "path": "tests/unit/renderer/logs-slot-key.test.ts",
@@ -5382,16 +5402,6 @@
       "disposition": "replace",
       "evidence": "WP2 commit 6e review fix: the Codex-only launch gate is replaced by the one provider-neutral rule (isConfigLaunchBlocked): a config cannot launch while its own provider is off, Claude Code included, and the reason names that provider (WP1.2, WP1.3); tests/unit/renderer/claude-off-launch.test.tsx",
       "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
-    },
-    {
-      "path": "src/renderer/components/sidebar/RemoteResumableSection.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "category": "UI-ONLY",
-      "disposition": "retain",
-      "evidence": "no account/auth/setup logic; its Codex mentions (two comments) are unchanged; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33); since the base, and neither of them Codex code: the WP2 final fixes changed the retargeted dialog's kill-session hint to the exact, quoted tmux target the app creates, and the WP2 T24 fix makes Remove send End without waiting for it (End goes out before the card is dropped) and routes End's result to the End notice (tests/unit/renderer/remote-resumable-section.test.tsx)",
-      "note": ""
     },
     {
       "path": "src/renderer/components/sidebar/SessionContextMenu.tsx",
@@ -13624,7 +13634,7 @@
       ],
       "category": "TEST",
       "disposition": "replace",
-      "evidence": "WP1.58: the retargeted dialog's kill-session hint is now the exact, quoted tmux target '=ccc-<safeSid>' (WP2 final fixes), and one case was added: a session id with characters outside [A-Za-z0-9_-] is named as main names the session; the WP2 T24 fix added two cases (an End that reports Claude may remain in a container raises the End notice; Remove calls End before it drops the entry and saves the session state) and changed no existing assertion, 40 baseline cases to 43; its Codex mention (codexEnabled in the settings fixture) is unchanged; adapted in place: tests/unit/renderer/remote-resumable-section.test.tsx; 2.1.3-beta.40: three cases added: an End that failed, and one that found no target, raise the notice of a session that may still run while the card goes, and an End that completed raises nothing (WP1.33)",
+      "evidence": "WP1.58: the retargeted dialog's kill-session hint is now the exact, quoted tmux target '=ccc-<safeSid>' (WP2 final fixes), and one case was added: a session id with characters outside [A-Za-z0-9_-] is named as main names the session; the WP2 T24 fix added two cases (an End that reports Claude may remain in a container raises the End notice; Remove calls End before it drops the entry and saves the session state) and changed no existing assertion, 40 baseline cases to 43; its Codex mention (codexEnabled in the settings fixture) is unchanged; adapted in place: tests/unit/renderer/remote-resumable-section.test.tsx; 2.1.3-beta.40: three cases added: an End that failed, and one that found no target, raise the notice of a session that may still run while the card goes, and an End that completed raises nothing (WP1.33); 2.1.3-beta.42 (REACH41 PR 5, WP1.33): the cases of the old liveness probes and the dead-session dialog (the card verified at open, at focus and at a click; the Start new choice) are replaced: the card now reads what main says and its states and presses are proved in tests/unit/renderer/remote-resumable-cards.test.tsx; the cases that stay (presence, the tmux card, Remove, the deleted and the retargeted config) are unchanged in assertion; adapted in place: tests/unit/renderer/remote-resumable-section.test.tsx",
       "note": ""
     },
     {

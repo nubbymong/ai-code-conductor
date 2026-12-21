@@ -72,7 +72,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', async () => {
   const { create } = await import('zustand')
   const useSettingsStore = create<any>((set: any) => ({
     isLoaded: true,
-    settings: { accountAliases: {}, accountColourOverrides: {}, codexEnabled: true },
+    settings: { accountAliases: {}, accountColourOverrides: {} },
     updateSettings: (patch: any) => {
       set((s: any) => ({ settings: { ...s.settings, ...patch } }))
       return Promise.resolve()
