@@ -8,7 +8,9 @@
  *   Updating   Saving sessions, Checking release, Downloading "76 of 152 MB", Checking download, Sessions "5 kept", Opening Setup
  *
  * Every step is a part of its own: the light and the seconds start again with it, and a step with no count of its own turns late on its own
- * clock ("Still opening Setup"), the word of the whole staying what it is. A count that moves inside one step is the same part. The cover is
+ * clock ("Still opening Setup"), the word of the whole staying what it is. A count that moves inside one step is the same part. The Sessions
+ * step is done, its line whole and green and its seconds stopped, when every session it closes is closed (or none is to be closed): a window
+ * that stays or comes back after that shows the end of the work and not a line still waiting. The cover is
  * drawn at once (the user asked for the close or the update) and opens on the last step main said before it was drawn: the preload kept it.
  * No time left is ever shown: the seconds are time that has passed.
  *
@@ -104,6 +106,7 @@ export function ClosingCover({ updating, saves }: ClosingCoverProps) {
       unit={counts.unit}
       note={counts.note}
       seconds={counts.seconds}
+      state={step?.step === 'sessions' && step.closed >= step.total ? 'done' : undefined}
       lateOn={step === null ? 'word' : counts.late ? 'step' : 'never'}
       lateStep={counts.late && stepWord !== undefined ? stillOf(stepWord) : undefined}
       settled={key !== firstKey.current}
