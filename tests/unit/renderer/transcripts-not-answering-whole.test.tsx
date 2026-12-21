@@ -6,7 +6,8 @@
 // The real supervisor runs on a fake clock with a fake process; its own push of the service state is what the title bar's store
 // keeps; the real Logs page reads its list through the supervisor's own question layer and reads its state from that store. Nothing
 // here waits for real time. What is asserted: the process is named silent within a minute; the page, the Services reading and the
-// Settings word all say so, from the one state; Restart (the Services row's own) brings the list back, and the page reads again by itself.
+// Settings Size line all say so, from the one state (the second test renders the Size line, LogsSettings, beside the Services
+// reading); Restart (the Services row's own) brings the list back, and the page reads again by itself.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -22,18 +23,21 @@ vi.mock('../../../src/renderer/hooks/useWindowedTurns', () => ({
     setFollow: vi.fn(), loadOlder: vi.fn().mockResolvedValue(undefined), jumpTo: vi.fn().mockResolvedValue(undefined), prependToken: 0, jumpTarget: null,
   }),
 }))
-vi.mock('../../../src/renderer/stores/settingsStore', async () => {
+vi.mock('../../../src/renderer/stores/settingsStore', async (importOriginal) => {
+  // the module's own exports (Settings' Size line imports its defaults), with a store of its own
+  const actual = await importOriginal<Record<string, unknown>>()
   const react = await import('react')
   const settings = { loggingEnabled: true, accountAliases: {}, sentinelEnabled: true, theme: 'dark' }
   const state = { settings, updateSettings: vi.fn() }
   const subscribe = () => () => {}
-  return { useSettingsStore: Object.assign((sel: any) => react.useSyncExternalStore(subscribe, () => sel(state)), { getState: () => state }) }
+  return { ...actual, useSettingsStore: Object.assign((sel: any) => react.useSyncExternalStore(subscribe, () => sel(state)), { getState: () => state }) }
 })
 vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
   useAccountProfilesStore: (sel: any) => sel({ profiles: [] }),
 }))
 
 import GlobalLogsView from '../../../src/renderer/components/GlobalLogsView'
+import { LogsSettings } from '../../../src/renderer/components/settings/LogsSettings'
 import { LogSupervisor } from '../../../src/main/logging/log-supervisor'
 import { FakeTranscriptsWorkerTransport } from '../../../src/main/logging/log-worker-transport'
 import type { FromTranscriptsWorker } from '../../../src/main/logging/log-worker-transport'
@@ -120,6 +124,8 @@ describe('Transcripts that answers nothing: named, said everywhere, and brought 
         onNewMessages: () => () => {},
         setFollow: async (on: boolean) => { followers += on ? 1 : -1; sup.setFollow(followers > 0) },
         readMessages: async () => [],
+        // Settings' Size line, through the same question layer.
+        storage: async () => { await sup.query('storage', {}); return { bytes: 3_500_000, conversations: 1, ready: true, older: { 365: 0, 90: 0, 30: 0 } } },
       },
       tokenomics: { sessionDetail: async () => null },
       serviceHealth: { restart: async (id: string) => sup.manualRestart(id) },
@@ -192,6 +198,7 @@ describe('Transcripts that answers nothing: named, said everywhere, and brought 
     await advance(1)
     expect(logging().state).toBe('not-answering')
     expect(serviceReason(logging())).toMatch(/^No answer since/)
+    expect(serviceState(logging()).word).toBe('not answering')
     // A page opened after the naming says it at once, with no wait of its own.
     await act(async () => { root.render(<GlobalLogsView />) })
     await advance(0)
@@ -199,6 +206,29 @@ describe('Transcripts that answers nothing: named, said everywhere, and brought 
     expect(wait.querySelector('output')!.textContent).toBe('Transcripts not answering')
     // a known state is drawn whole and still (the part's own stuck line), not as a wait that has only begun
     expect(wait.getAttribute('data-s')).toBe('stuck')
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    // Settings: the Size line says Not answering, with Restart, from the same state; its read failed at once (asked nothing).
+    await act(async () => { root.render(<LogsSettings settings={{ loggingEnabled: true, loggingOffProviders: [], loggingSubagents: true, loggingKeepDays: null } as never} inUse={[]} save={() => {}} reveal={0} onRevealed={() => {}} />) })
+    await advance(0)
+    expect(onScreen('settings-logs-size')!.textContent).toBe('Not answering')
+    expect(onScreen('settings-logs-restart')!.textContent).toBe('Restart')
+    expect(kids[0].t.workerMessages.some((m) => m.type === 'query')).toBe(false)
+    // its Restart is the Services row's own: the row reads restarting, and so does the Size line
+    const first = kids.length
+    await act(async () => { onScreen('settings-logs-restart')!.click() })
+    expect(kids.length).toBe(first + 1)
+    expect(logging().state).toBe('restarting')
+    expect(onScreen('settings-logs-size')!.textContent).toBe('Restarting')
+    expect(onScreen('settings-logs-restart')).toBeNull()
+    // the new process comes up: the Size line reads the size again by itself
+    answering = true
+    await act(async () => { kids[kids.length - 1].t.emitToMain({ type: 'ready' } as FromTranscriptsWorker) })
+    await advance(0)
+    await act(async () => { serve(kids[kids.length - 1]) })
+    await advance(0)
+    expect(onScreen('settings-logs-size')!.textContent).not.toMatch(/Not answering|Restarting|Unavailable/)
+    expect(onScreen('settings-logs-size')!.textContent).not.toBe('')
   })
 
   it('a process that answers is never named: the same pages, a pong to each ping, an hour of fake time', async () => {
