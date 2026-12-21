@@ -12,7 +12,9 @@ import { endRemoteAndReport } from '../../stores/sshEndNoticeStore'
 import { describeDetachedAge, filterLiveEntries, pairDetachedEntry } from '../../utils/detachedRemotes'
 import { describeDestination, effectiveRuntimeOf } from '../../../shared/detached-destination'
 import { tmuxExactTarget } from '../../../shared/ssh-tmux-persistence'
-import { CARD_WORDS, cardStateOf, type CardState } from '../../utils/cardState'
+import { RESUMABLE_WORD, cardStateOf, type CardState } from '../../utils/cardState'
+import { MACHINE_STATE_WORDS } from '../../lib/linkRetry'
+import { TOAST_WORDS } from '../../lib/tab-toast-words'
 import { REACH_WORDS } from '../../../shared/machine-reach'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../../shared/identity-colors'
 import { resolveAccountNameByEmail } from '../../../shared/account-chip-color'
@@ -50,13 +52,13 @@ import { MENU_WORDS } from '../ui/menuWords'
  * tab does. There is no dead-session dialog and no Start new: the card says it.
  */
 
-/** The pill each state wears: its word (utils/cardState.ts), its test id and its colour. */
+/** The pill each state wears: its word (the card's own Resumable, else the word the app already says it in), its test id and its colour. */
 const PILLS: Record<CardState, { word: string; testId: string; tone: 'success' | 'muted' | 'danger' | 'warning' }> = {
-  resumable: { word: CARD_WORDS.resumable, testId: 'rr-pill-resumable', tone: 'success' },
-  checking: { word: CARD_WORDS.checking, testId: 'rr-pill-checking', tone: 'muted' },
-  unreachable: { word: CARD_WORDS.unreachable, testId: 'rr-pill-unreachable', tone: 'danger' },
-  'needs-check': { word: CARD_WORDS['needs-check'], testId: 'rr-pill-needs-check', tone: 'warning' },
-  ended: { word: CARD_WORDS.ended, testId: 'rr-pill-ended', tone: 'muted' },
+  resumable: { word: RESUMABLE_WORD, testId: 'rr-pill-resumable', tone: 'success' },
+  checking: { word: MACHINE_STATE_WORDS.checking, testId: 'rr-pill-checking', tone: 'muted' },
+  unreachable: { word: MACHINE_STATE_WORDS.unreachable, testId: 'rr-pill-unreachable', tone: 'danger' },
+  'needs-check': { word: MACHINE_STATE_WORDS['needs-check'], testId: 'rr-pill-needs-check', tone: 'warning' },
+  ended: { word: TOAST_WORDS.ended, testId: 'rr-pill-ended', tone: 'muted' },
 }
 
 const PILL_STYLE: Record<'success' | 'muted' | 'danger' | 'warning', React.CSSProperties> = {

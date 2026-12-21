@@ -19,14 +19,13 @@ import type { ReachView } from '../../shared/reach-view'
 
 export type CardState = 'resumable' | 'checking' | 'unreachable' | 'needs-check' | 'ended'
 
-/** The word each state wears on the card (one word, one meaning, in every place that says it: REACH_WORDS in the plan). */
-export const CARD_WORDS: Readonly<Record<CardState, string>> = {
-  resumable: 'Resumable',
-  checking: 'Checking',
-  unreachable: 'Unreachable',
-  'needs-check': 'Needs Check',
-  ended: 'Ended',
-}
+/**
+ * The one word that is the card's own: its session was there at the last look (until the approved Left running group names it, PR 7).
+ * The other four are not said here: Checking, Unreachable and Needs Check are the title bar's machine words (lib/linkRetry.ts
+ * MACHINE_STATE_WORDS) and Ended is the tab's (lib/tab-toast-words.ts TOAST_WORDS), so one word means one thing in every place that
+ * says it, and a rename of one changes it in ONE table.
+ */
+export const RESUMABLE_WORD = 'Resumable'
 
 /** A card of a session the helper of a machine keeps, with that machine's device id. */
 export function isHelperCard(e: Pick<DetachedRemote, 'mux' | 'did'>): boolean {
