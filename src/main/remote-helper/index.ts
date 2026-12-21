@@ -2870,7 +2870,7 @@ export function remoteTabStoresForTest(sessionId: string): Readonly<Record<strin
     signInTabs: signInTabs.has(sessionId), freshAsked: freshAsked.has(sessionId), programRestarts: programRestarts.has(sessionId),
     statusModels: statusModels.has(sessionId), promptsSeen: promptsSeen.has(sessionId),
     lastPath: lastPath.has(sessionId), restoredTabs: restoredTabs.has(sessionId), keptOn: keptOn.has(sessionId),
-    keptShown: keptShown.has(sessionId), clockShown: clockShown.has(sessionId), conversations: !!conversations.get(sessionId)?.id,
+    keptShown: keptShown.has(sessionId), clockShown: clockShown.has(sessionId), conversations: conversations.has(sessionId),
     standings: !!transportOf(sessionId)?.standing,
   }
 }
