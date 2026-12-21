@@ -1338,13 +1338,12 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   if (route.via === 'nothing') return startsNothing(route)
   // 2.1.3-beta.42 (lane REACH41, PR 4): the spawn flag `attachOnly` (a strict `true`, anything else is no flag) makes this start one
   // that only attaches to the session its machine keeps for the tab, and says so when there is none: it never holds, launches or ends
-  // anything (session.ts RemoteDriver.attachOnly). It is taken only on the route of a tab its machine keeps, where a start can attach:
-  // the tab's kept mark, a holder that runs until it is ended, on the machine itself (no container and no step), and not under tmux.
-  // Any other route starts nothing with it (Launch not made), whatever the window sent: the window can only take a start's rights away.
+  // anything (session.ts RemoteDriver.attachOnly). It is taken only on the route of a tab its machine keeps, where a start can attach
+  // (keptRouteHere); any other route starts nothing with it and says why (the tab's own note: Launch not made for a tab with no kept mark),
+  // whatever the window sent: the window can only take a start's rights away.
   const attachOnly = options.attachOnly === true
-  if (attachOnly && !(marked && route.kind === 'until-ended' && route.container === undefined && route.step === undefined && route.tmux === undefined && route.noReattach !== true)) {
-    return cannotTake(ATTACH_ONLY_REFUSED, MARKED_STEP.restart)
-  }
+  const keptHere = keptRouteHere(route, sessionId, marked)
+  if (attachOnly && !keptHere) return cannotTake(ATTACH_ONLY_REFUSED, MARKED_STEP.restart)
   // 2.1.3-beta.32 (lane L15): another helper file there. The
   // tab waits while the app installs this build's, with no user step, then
   // starts again by its own Restart (helper-update.ts), which attaches a kept
@@ -1361,8 +1360,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     else if (!restoredTabs.has(sessionId) || ssh.reconnect === true) askingOn(d, route.machine)
     // 2.1.3-beta.42 (REACH41 PR 4): a start that can only attach stays so through the update; a tab its machine keeps (its kept mark, until it is ended,
     // on the machine itself) waits on the owner of the tries where the update does not reach it, never for Retry.
-    const waitsOnOwner = marked && route.kind === 'until-ended' && route.container === undefined && !isPartnerPtyId(sessionId)
-    return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows, ...(route.readShell ? { readShell: true } : {}), ...(attachOnly ? { attachOnly: true } : {}), ...(waitsOnOwner ? { waitsOnOwner: true } : {}) })
+    return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows, ...(route.readShell ? { readShell: true } : {}), ...(attachOnly ? { attachOnly: true } : {}), ...(keptHere ? { waitsOnOwner: true } : {}) })
   }
   const m = route.machine
   // 2.1.3-beta.39 (containers under machines): a tab in a container is launched from a provisional record of
@@ -2079,6 +2077,16 @@ function savedConversation(resume: RemoteSpawnOptions['resume']): string | undef
  *  same words on every system from 2.1.3-beta.30, where the
  *  deps are plugged in on each. */
 const HELPER_NOT_READY = 'the session helper is not ready on this computer yet'
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 4): whether `route` is the route of a tab its machine keeps, on the machine itself: the tab's kept mark, a holder that
+ * runs until it is ended, no container, no step, no tmux, no away clock, and not a partner terminal. The one rule behind the spawn flag's gate and the
+ * helper update's wait on the owner of the tries, and RemoteDriver.waitsOnOwner's (session.ts) read off the route: a start the gate lets through is one
+ * the driver can be built for, with the flag.
+ */
+function keptRouteHere(route: Extract<Route, { via: 'helper' }>, sessionId: string, marked: boolean): boolean {
+  return marked && route.kind === 'until-ended' && route.container === undefined && route.step === undefined && route.tmux === undefined && route.noReattach !== true && !isPartnerPtyId(sessionId)
+}
 
 /** 2.1.3-beta.42 (lane REACH41, PR 4): why a start that can only attach (the spawn flag) was refused on a route that keeps no session of the tab to attach to. Its tab's state is Launch not made, and its own Restart starts it. */
 const ATTACH_ONLY_REFUSED = 'this start only attaches to a session its machine keeps for the tab, and this tab keeps none'
