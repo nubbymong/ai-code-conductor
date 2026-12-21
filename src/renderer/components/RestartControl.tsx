@@ -200,9 +200,11 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   // restarts: lib/remoteProgramRestart.ts), so even a tab its machine keeps
   // has a list to open. The plain Restart carries no pick: it resumes the
   // conversation by its id.
-  // Whether a harness lists its conversations on a machine is its descriptor's word, never its name (remoteConversationList).
+  // Whether a harness lists its conversations on a machine is its descriptor's word, never its name (remoteConversationList): on a tab
+  // on a machine that word alone decides, so the name check that decides it on this computer (restartPicksConversation) lets no
+  // harness through there whatever its descriptor says.
   const listsOnMachine = tryGetRendererProvider(provider)?.remoteConversationList === true
-  const offerPick = harness && session.kind !== 'ask' && ((kind === 'remote' && listsOnMachine) || !restartPicksConversation(session.provider))
+  const offerPick = harness && session.kind !== 'ask' && (kind === 'remote' ? listsOnMachine : !restartPicksConversation(session.provider))
   const btnRef = useRef<HTMLButtonElement>(null)
   const latestSession = useRef(session)
   latestSession.current = session
