@@ -330,6 +330,47 @@ export function mergeRolloutRateLimits(held: AllowanceReading | null, raw: unkno
   return merged
 }
 
+/** The two keys a status frame names its windows by (usage/reset-agreement.ts CHECKED_WINDOW_KEYS): the 5-hour window and the week. */
+const FRAME_FIVE_HOUR_KEY = 'session:'
+const FRAME_WEEK_KEY = 'weekly_all:'
+
+/**
+ * 2.1.3-beta.42 (PARI42 PR 5, D36): the account-wide windows of a Codex reading, under the two keys the check of a tab's frame
+ * compares by (usage/helper-frame-check.ts): the default limit's 5-hour window (`codex/300:`, or the primary slot of one with no
+ * length) is `session:`, its week (`codex/10080:`, or the secondary slot) is `weekly_all:`. A limit by model, and any other
+ * window, is left out: the check compares the account's own two windows only. The buckets come as readingToBuckets keys them.
+ */
+export function codexCheckedWindows(buckets: readonly UsageBucket[] | null | undefined): UsageBucket[] {
+  const out: UsageBucket[] = []
+  for (const b of buckets ?? []) {
+    const key = b?.key
+    const checked = key === `${CODEX_DEFAULT_LIMIT_ID}/300:` || key === `${CODEX_DEFAULT_LIMIT_ID}/primary:` ? FRAME_FIVE_HOUR_KEY
+      : key === `${CODEX_DEFAULT_LIMIT_ID}/10080:` || key === `${CODEX_DEFAULT_LIMIT_ID}/secondary:` ? FRAME_WEEK_KEY
+      : undefined
+    if (checked) out.push({ ...b, key: checked })
+  }
+  return out
+}
+
+/**
+ * 2.1.3-beta.42 (PARI42 PR 5, D36): one status frame's two windows as an allowance reading of the default limit (the 5-hour window
+ * and the week, each with the share used and when it resets), taken at `at`: what a session on a machine reports into the account's
+ * live figure. Null when the frame has neither window. A reset that does not read is none. The plan and the credits are not
+ * stated: a merge keeps the held ones.
+ */
+export function allowanceOfFrame(frame: readonly UsageBucket[], at: number): AllowanceReading | null {
+  const window = (key: string, windowMinutes: number): AllowanceWindow | null => {
+    const b = frame.find((x) => x.key === key)
+    if (!b || typeof b.percent !== 'number' || !Number.isFinite(b.percent)) return null
+    const resets = typeof b.resetsAt === 'string' && b.resetsAt ? Date.parse(b.resetsAt) : NaN
+    return { windowMinutes, usedPercent: Math.min(100, Math.max(0, b.percent)), resetsAt: Number.isFinite(resets) ? resets : null }
+  }
+  const primary = window(FRAME_FIVE_HOUR_KEY, 300)
+  const secondary = window(FRAME_WEEK_KEY, 10080)
+  if (!primary && !secondary) return null
+  return { limits: [{ limitId: CODEX_DEFAULT_LIMIT_ID, limitName: null, readingAt: at, primary, secondary }], planType: null, readingAt: at }
+}
+
 /**
  * The usage buckets a reading draws as. The default limit gives time-window
  * buckets keyed `codex/<minutes>:` and labelled from the window length ("5h",

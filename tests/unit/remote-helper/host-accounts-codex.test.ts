@@ -239,12 +239,84 @@ describe('a Codex tab\'s account on its machine', () => {
     forgetRemoteHelperTab(id)
   })
 
-  it('a config with no account runs on the machine\'s own Codex sign-in, and reads nothing for accounts', async () => {
+  it('a config with no account runs on the machine\'s own Codex sign-in, and reads nothing for accounts once the start-up list has read the machine', async () => {
     const id = 'codex-own'
+    await readRemoteAccounts()
+    ssh.calls.length = 0
     const pty = start(id)
     await until(() => launchOf() !== null)
     expect(ssh.scripts()).not.toContain('accounts')
     expect(ssh.scripts()).not.toContain('account')
+    expect(launchOf()?.env).not.toHaveProperty('CODEX_HOME')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  // 2.1.3-beta.42 (PARI42 PR 5, D16): the header's Codex part of a tab on the machine's own sign-in is that machine's own read. A
+  // provider this computer holds no Codex account of is read neither at start-up nor after a Check, so such a tab would read Not
+  // read for ever: its start reads the machine once for it.
+  it('a config with no account, with no Codex account held here: the tab\'s start reads the machine once, so its header has the machine\'s own sign-in to draw', async () => {
+    codexHeld = []
+    const id = 'codex-own-none-held'
+    const pty = start(id)
+    await until(() => launchOf() !== null)
+    await until(() => ssh.scripts().includes('accounts'))
+    expect(ssh.scripts().filter((s) => s === 'accounts')).toHaveLength(1)
+    expect(ssh.scripts()).not.toContain('account')
+    const read = machineAccounts(MACHINE.did, [], 'codex')
+    expect(read).toMatchObject({ ok: true, provider: 'codex', own: { identity: 'machine@example.com', credentials: true } })
+    expect(launchOf()?.env).not.toHaveProperty('CODEX_HOME')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a second tab of that provider on the machine reads nothing more, and a machine the start-up list read is not read again at its tab\'s start', async () => {
+    codexHeld = []
+    const first = 'codex-own-none-held-1'
+    const one = start(first)
+    await until(() => launchOf() !== null)
+    await until(() => ssh.scripts().includes('accounts'))
+    one.kill()
+    forgetRemoteHelperTab(first)
+    const second = 'codex-own-none-held-2'
+    const two = start(second)
+    await until(() => launchOf() !== null)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ssh.scripts().filter((s) => s === 'accounts')).toHaveLength(1)
+    two.kill()
+    forgetRemoteHelperTab(second)
+    // With accounts held, the start-up list reads the machine (readRemoteAccounts), and the tab's start, finding it read, makes none of its own.
+    _resetHostAccountsForTest()
+    codexHeld = CODEX_PROFILES
+    await readRemoteAccounts()
+    expect(machineAccounts(MACHINE.did, [], 'codex').readAt, 'the start-up list read the provider: accounts held').not.toBeNull()
+    ssh.calls.length = 0
+    const third = 'codex-own-held'
+    const three = start(third)
+    await until(() => launchOf() !== null)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ssh.scripts()).not.toContain('accounts')
+    three.kill()
+    forgetRemoteHelperTab(third)
+  })
+
+  // 2.1.3-beta.42 (PARI42 PR 5, D16; the recheck's second NIT): a user who adds the first account of a provider while the app runs was
+  // skipped at start-up (none held then). Their tab on a machine's own sign-in must still read the machine once, as one with none held
+  // does, or its part would say Not read until a Check or the next app start.
+  it('a first account added while the app runs: a tab on the machine\'s own sign-in then reads the machine once', async () => {
+    codexHeld = []
+    await readRemoteAccounts()
+    expect(machineAccounts(MACHINE.did, [], 'codex').readAt, 'start-up skipped the provider: none held then').toBeNull()
+    codexHeld = CODEX_PROFILES
+    ssh.calls.length = 0
+    const id = 'codex-own-first-added'
+    const pty = start(id)
+    await until(() => launchOf() !== null)
+    const read = await until(() => ssh.scripts().includes('accounts'), 600).then(() => true, () => false)
+    expect(read, 'its start read the machine').toBe(true)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ssh.scripts().filter((s) => s === 'accounts')).toHaveLength(1)
+    expect(machineAccounts(MACHINE.did, [], 'codex')).toMatchObject({ ok: true, provider: 'codex', own: { identity: 'machine@example.com', credentials: true } })
     expect(launchOf()?.env).not.toHaveProperty('CODEX_HOME')
     pty.kill()
     forgetRemoteHelperTab(id)

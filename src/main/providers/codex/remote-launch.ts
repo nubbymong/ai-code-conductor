@@ -85,7 +85,10 @@ import { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP, codexRemoteHookFields
 import { CODEX_NO_CLAIM_DEADLINE_MS } from './no-reading-deadline'
 import { isOpaqueId } from '../../../shared/providers/ids'
 import { underHostHome } from '../../../shared/account-folder'
-import type { AccountUsage } from '../../../shared/usage-types'
+import type { AccountUsage, UsageBucket } from '../../../shared/usage-types'
+import { helperFrameMayBeFiled } from '../../usage/helper-frame-check'
+import { allowanceOfFrame, codexCheckedWindows } from './rate-limits'
+import type { TabUsageSession } from '../core'
 import type { ConductorToolSwitches } from './conductor-tools'
 import { codexImagePasteKey } from './clipboard-paste'
 import { remoteCliNotFoundWhere } from '../types'
@@ -432,6 +435,53 @@ async function codexAccountUsageRead(accountId: string): Promise<AccountUsage> {
 /** One usage source per account, so one reading serves every tab on it. */
 const CODEX_ACCOUNT_USAGE = new Map<string, RemoteAccountUsage>()
 
+/**
+ * 2.1.3-beta.42 (PARI42 PR 5, D36): the tabs on a machine whose session runs in an account's own folder there, each with its report
+ * into the account's live figure (accounts-service.ts openTabUsage): opened at the start (tabSession), recorded at a frame
+ * (tabReading), let go at the end (tabSession with none). A tab that has none open files nothing. Never a tab on the machine's own
+ * sign-in: no source names an account for it.
+ */
+const CODEX_TAB_REPORTS = new Map<string, { accountId: string; session: TabUsageSession; /** a refused frame has been logged for this start: one line per start, as Claude Code's source says its own */ refusalLogged: boolean }>()
+
+async function codexTabSession(tabId: string, accountId: string | null): Promise<void> {
+  const earlier = CODEX_TAB_REPORTS.get(tabId)
+  if (earlier) { CODEX_TAB_REPORTS.delete(tabId); earlier.session.close() }
+  if (accountId === null) return
+  const service = (await import('../../provider-accounts')).getAccountsService()
+  const opened = await service?.openTabUsage({ accountId })
+  if (!opened?.ok) return
+  // A start of the tab that came while this one waited has taken its place: let this one go.
+  if (CODEX_TAB_REPORTS.has(tabId)) { opened.tab.close(); return }
+  CODEX_TAB_REPORTS.set(tabId, { accountId, session: opened.tab, refusalLogged: false })
+}
+
+/** The account's own two windows as this computer holds them now (the accounts service's view, never a fresh read), under the
+ *  two keys the check compares by. */
+async function codexHeldWindows(accountId: string): Promise<UsageBucket[] | undefined> {
+  const service = (await import('../../provider-accounts')).getAccountsService()
+  const read = await service?.readAccountUsage({ accountId }, { read: false })
+  return read?.ok === true ? codexCheckedWindows(read.usage.buckets) : undefined
+}
+
+async function codexTabReading(tabId: string, accountId: string, buckets: UsageBucket[]): Promise<void> {
+  const tab = CODEX_TAB_REPORTS.get(tabId)
+  if (!tab || tab.accountId !== accountId) return
+  const frame = buckets.filter((b) => b && (b.key === 'session:' || b.key === 'weekly_all:') && typeof b.percent === 'number' && Number.isFinite(b.percent))
+  if (frame.length === 0) return
+  const now = Date.now()
+  const held = await codexHeldWindows(accountId)
+  // The tab ended, or moved to another account, while the account's reading was read.
+  if (CODEX_TAB_REPORTS.get(tabId) !== tab) return
+  const mayFile = helperFrameMayBeFiled(tabId, frame, held, now, (why) => {
+    if (tab.refusalLogged) return
+    tab.refusalLogged = true
+    void import('../../debug-logger').then((l) => l.logInfo(`[codex-usage] helper tab ${tabId}: a frame was not filed under its account, because ${why}. Later refusals of this start are not logged.`)).catch(() => {})
+  })
+  if (!mayFile) return
+  const reading = allowanceOfFrame(frame, now)
+  if (reading) tab.session.record(reading)
+}
+
 /** 2.1.3-beta.25 plan phase 5: the source of a Codex session's bars of its
  *  limits by model: this computer's own current reading of the account the
  *  tab runs on (its folder there), read only while this computer lists that
@@ -442,7 +492,8 @@ export function codexAccountUsage(o?: RemoteLaunchOptions): RemoteAccountUsage |
   if (!account) return undefined
   let source = CODEX_ACCOUNT_USAGE.get(account)
   if (!source) {
-    source = Object.freeze({ account, profiles: codexHostProfiles, usage: codexAccountUsageRead })
+    // 2.1.3-beta.42 (PARI42 PR 5, D36): the tab's session is open on this account, and its frames are the account's live figure.
+    source = Object.freeze({ account, profiles: codexHostProfiles, usage: codexAccountUsageRead, tabSession: codexTabSession, tabReading: codexTabReading })
     CODEX_ACCOUNT_USAGE.set(account, source)
   }
   return source

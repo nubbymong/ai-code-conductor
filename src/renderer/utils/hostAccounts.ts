@@ -19,7 +19,7 @@
 import type { HostAccountSignIn, HostAdoptResult, HostMachineAccounts, HostSignInState, HostSignInWords } from '../../shared/host-accounts'
 import { HOST_LAUNCHABLE_STATES, NAMELESS_ACCOUNT, NOT_HELD_ACCOUNT, folderOfStart, hostAccountNamer, joinNames, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import type { AccountProfile } from '../../shared/account-types'
-import type { SshConfig } from '../../shared/types'
+import type { ProviderId, SshConfig } from '../../shared/types'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import type { TerminalConfig } from '../stores/configStore'
 import { remoteAiccFolder, type RemoteSignInKind } from '../../shared/remote-machines'
@@ -166,6 +166,13 @@ export function machineAccountLine(a: Pick<HostAccountSignIn, 'state' | 'facts'>
     default:
       return { tone: 'none', text: 'Unknown', sub: why ? `Its last read did not answer: ${why}` : 'Not read yet. Press Check to read it.', muted: true }
   }
+}
+
+/** Machine `did`'s accounts of `provider` (absent: the default provider's) in the store's by-provider map, as its last read found
+ *  them (2.1.3-beta.25 plan phase 4); undefined when none was read. The one lookup: the store's hostAccountsOf and the sign-in rule
+ *  (utils/accountChip.ts cliSignInOf) both take it. */
+export function hostAccountsIn(byProvider: Readonly<Record<string, Readonly<Record<string, HostMachineAccounts>>>>, provider: ProviderId | undefined, did: string): HostMachineAccounts | undefined {
+  return byProvider[provider ?? DEFAULT_PROVIDER_ID]?.[did]
 }
 
 /** The machine a tab runs on: its kept session's machine (`remoteDid`),

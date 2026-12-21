@@ -2422,7 +2422,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 23
+      "lineCount": 30
     },
     {
       "path": "src/main/providers/codex/realm-folders.ts",
@@ -2452,7 +2452,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 224
+      "lineCount": 238
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -3151,7 +3151,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 43
+      "lineCount": 45
     },
     {
       "path": "src/renderer/components/SessionStatusStrip.tsx",
@@ -3183,7 +3183,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 19
+      "lineCount": 18
     },
     {
       "path": "src/renderer/components/TerminalView.tsx",
@@ -4013,6 +4013,13 @@
         "P11"
       ],
       "lineCount": 29
+    },
+    {
+      "path": "src/renderer/utils/cliSignIn.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 3
     },
     {
       "path": "src/renderer/utils/closeDialogText.ts",
@@ -8074,6 +8081,14 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/remote-helper/codex-remote-usage-store.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 49
+    },
+    {
       "path": "tests/unit/remote-helper/host-accounts-codex.test.ts",
       "predicates": [
         "P01",
@@ -8263,6 +8278,13 @@
       "path": "tests/unit/remote-helper/route-unreachable-check.test.ts",
       "predicates": [
         "P08",
+        "P13"
+      ],
+      "lineCount": 5
+    },
+    {
+      "path": "tests/unit/remote-helper/sign-in-notice.test.ts",
+      "predicates": [
         "P13"
       ],
       "lineCount": 5
@@ -8552,6 +8574,13 @@
         "P13"
       ],
       "lineCount": 27
+    },
+    {
+      "path": "tests/unit/renderer/cli-sign-in-of.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 13
     },
     {
       "path": "tests/unit/renderer/cloud-agent-codex.test.tsx",
@@ -8850,7 +8879,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 103
+      "lineCount": 110
     },
     {
       "path": "tests/unit/renderer/guided-tour-provider-copy.test.tsx",
@@ -8859,6 +8888,15 @@
         "P13"
       ],
       "lineCount": 47
+    },
+    {
+      "path": "tests/unit/renderer/header-cli-sign-in.test.tsx",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 24
     },
     {
       "path": "tests/unit/renderer/held-terminal-lost.test.ts",

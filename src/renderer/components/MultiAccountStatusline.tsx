@@ -22,7 +22,7 @@ import {
 } from '../stores/providerAccountsStore'
 import { usesCodex } from '../onboarding/provider-choice'
 import { PROVIDER_NAMES } from '../provider-names'
-import { sessionProviderAccount } from '../utils/accountChip'
+import { sessionCountedAccount } from '../utils/accountChip'
 import { useRenderAtNextReset } from '../hooks/useRenderAtNextReset'
 import { useRenderEvery } from '../hooks/useRenderEvery'
 import { limitAgeTick, timedWindow } from '../lib/limitWindows'
@@ -255,7 +255,10 @@ function identityOf(snapshot: AccountsSnapshot | null, account: AccountView | un
  * registry, or no profile for the email) it is keyed by the email, exactly as
  * before. A session with no email is skipped, as before. A session of any
  * other provider (Codex) is grouped by the registry account it runs under,
- * else that provider's default account; with neither, it is skipped.
+ * else that provider's default account; with neither, it is skipped. One that
+ * runs on another machine is grouped by the account its record names (the
+ * folder it runs in there), and skipped on the machine's own sign-in, as a
+ * Claude Code one with no email is (sessionCountedAccount).
  *
  * Per provider, per bucket label, the current window's WORST-CASE (max)
  * utilisation (preferBucket) across the identity's live sessions, whichever
@@ -319,10 +322,9 @@ export function liveIdentityUsage(
       identity = identityOf(snapshot, account)
       key = identity ? `identity:${identity.id}` : `email:${canon}`
     } else {
-      // The account it runs under, else the provider default; none for a
-      // session on another machine, which runs on that machine's own sign-in
-      // (2.1.3-beta.25 phase 2), so it is counted under no account of this computer.
-      account = sessionProviderAccount({ provider: providerId, providerAccountId: s.providerAccountId, sessionType: s.sessionType }, snapshot)
+      // The account it runs under, else the provider default; a session on another machine under the account its record names, none
+      // on the machine's own sign-in (2.1.3-beta.42, D37: one counting rule, as a Claude Code session on a machine is counted).
+      account = sessionCountedAccount({ provider: providerId, providerAccountId: s.providerAccountId, sessionType: s.sessionType }, snapshot)
       identity = identityOf(snapshot, account)
       if (!account || !identity) continue
       key = `identity:${identity.id}`

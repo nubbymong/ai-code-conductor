@@ -95,6 +95,7 @@ import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisR
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
+import { signInTabOf, watchingSignIn } from './sign-in-notice'
 import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
 import { updateOnMachine } from './program-update'
 import { UPDATE_FAILURE_WORDS, type ProgramUpdateResult } from '../../shared/program-update'
@@ -1501,7 +1502,11 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       ...(run ? { container: containerStartOf(d, win, sessionId, m, run, ssh.sudoPassword, (dm) => { const rebuilt = launchFor(dm); return { plan: rebuilt, spec: rebuilt.spec } }) } : {}),
       ...(run && route.step && run.postCommand !== undefined ? { step: containerStepOf(d, sessionId, m, run.postCommand, route.step, settings, cols, rows) } : {}),
       ...(anchored ? { anchored: true } : {}),
-      ...(d.signals ? { signals: notingTyping(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home)) : d.signals) } : {}),
+      // 2.1.3-beta.42 (PARI42 PR 5, D8): a sign-in inside the session (its provider's notice) reads this machine once, and the tab takes the
+      // account found, with the usage source of the launch the start made (the driver's current plan: a tab bound to the machine's own
+      // sign-in started on that, not on its account folder's plan). None for a tab apart (a container: its account is the container's, which
+      // that read does not see; PR 8's `limits.read` is its door), and none for a provider that names no notice or has no accounts on hosts.
+      ...(d.signals ? { signals: notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home)) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log })) } : {}),
       ...(account ? { account } : {}),
       ...(sudo ? { sudo } : {}),
       // Never attached to the session its CLI's Restart ended.
@@ -1520,6 +1525,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       log: d.log,
     })
     firstCommand = plan.first.firstCommand
+    // 2.1.3-beta.42 (PARI42 PR 5, D16): a tab on the machine's own sign-in has that machine's read to draw (cliSignInOf).
+    if (accounts && !profileId && !apart) void readOwnSignInOnce(d, m, accounts)
     // A start on another account than the tab's start
     // before, resuming its conversation by id, carries that conversation's
     // workflow journals to the id the CLI goes on under there.
@@ -2222,6 +2229,33 @@ function tellStartAgain(win: OutputWindow, sessionId: string): void {
 /** A helper tab's account notice, to the renderer (REMOTE_ACCOUNT_NOTICE). */
 function sendNotice(win: OutputWindow, n: HostAccountNotice): void {
   if (!win.isDestroyed()) win.webContents.send(IPC.REMOTE_ACCOUNT_NOTICE, n)
+}
+
+/** Reads in flight for `readOwnSignInOnce`, by the machine and provider (their own sign-in's read). */
+const ownReadsOut = new Set<string>()
+
+/**
+ * 2.1.3-beta.42 (PARI42 PR 5, D16): a tab on a machine's own sign-in is judged by that machine's own read (renderer cliSignInOf: the
+ * header's CLI part, the same for both assistants). A provider other than the default is read at start-up and after a Check only while
+ * this computer holds an account of it (readRemoteAccounts: nothing of it to list), so for a user who held none then, or who adds
+ * their first while the app runs, the tab's part would say Not read until a Check or the next app start. Its start reads the machine
+ * for it ONCE, this run: one exec of the accounts script the other reads make (no new script, no capability of the helper, no timer),
+ * only when the machine has never been read for that provider this run (a read that failed is a read: it is not asked again; Check is
+ * the way) and none is in flight from a start of its own. A machine the start-up list or a Check already read is not read again (a
+ * start-up read still in flight is not seen: a tab that starts then costs one more exec), and the default provider's accounts are always
+ * read at start-up.
+ * Never throws; the answer reaches the app as every read's does (the listener).
+ */
+async function readOwnSignInOnce(d: RemoteHelperDeps, m: RemoteMachineRecord, via: RemoteAccounts): Promise<void> {
+  if (!via.provider) return
+  const key = `${via.provider}:${m.did}`
+  if (ownReadsOut.has(key) || machineAccounts(m.did, [], via.provider).readAt !== null) return
+  ownReadsOut.add(key)
+  try {
+    await readMachineAccounts(accountsCtx(d), m, via)
+  } catch { /* the read never throws; nothing here may fail a start */ } finally {
+    ownReadsOut.delete(key)
+  }
 }
 
 /** Where the account execs run. */

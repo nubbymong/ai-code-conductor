@@ -15,9 +15,9 @@ import { useHelperTabHost } from '../hooks/useHelperTabHost'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
-import { resolveAccountNameByEmail, middleTruncateEmail } from '../../shared/account-chip-color'
+import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import { useSwitchDialogStore } from './switch-account/SwitchAccountDialog'
-import { sessionProviderAccount } from '../utils/accountChip'
+import { machineOwnAccountName, nameByEmail, sessionProviderAccount } from '../utils/accountChip'
 import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
 import { TabToast } from './TabToast'
@@ -201,13 +201,6 @@ function RemoteUsageNote({ why, provider }: { why: RemoteUsageNotShown | undefin
   return (
     <span className={REMOTE_USAGE_NOTE_CLASS} style={{ color: 'var(--text-muted)' }} title={text.title} data-testid="remote-usage-not-shown">{text.label}</span>
   )
-}
-
-/** An account named by its email alone, as the header names a remote one:
- *  its profile name or alias, else the email cut in the middle. */
-function nameByEmail(email: string, profiles: Parameters<typeof resolveAccountNameByEmail>[1], aliases: Record<string, string> | undefined): string {
-  const r = resolveAccountNameByEmail(email, profiles, aliases)
-  return r === email ? middleTruncateEmail(email) : r
 }
 
 // SessionStatusStrip (v2 shell, UAT R2): the per-session telemetry + controls
@@ -541,9 +534,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // chip when its record names one (the email Codex there is signed in as in
   // the title), else, on the machine's own sign-in, by that email, which its
   // start read on the machine (session.accountEmail).
-  const machineEmail = !isClaude && !providerChip && session.sessionType === 'ssh' ? session.accountEmail : undefined
   const accountName = !isClaude
-    ? (providerChip?.name ?? (machineEmail ? nameByEmail(machineEmail, profiles, accountAliases) : null))
+    ? (providerChip?.name ?? machineOwnAccountName(session, providerChip, (email) => nameByEmail(email, profiles, accountAliases)))
     : session.accountEmail
       ? resolveAccountNameByEmail(session.accountEmail, profiles, accountAliases)
       : null

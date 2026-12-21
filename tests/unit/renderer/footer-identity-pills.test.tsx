@@ -165,19 +165,40 @@ describe('liveIdentityUsage (usage track MP5)', () => {
     }
   })
 
-  // 2.1.3-beta.25 plan phase 2: a Codex session on
-  // another machine runs on that machine's own sign-in, so it is counted under
-  // no account of this computer: not the default's, nor one a record names.
-  it('a Codex session on another machine is counted under no account of this computer', () => {
+  // 2.1.3-beta.42 (PARI42 PR 5, D37): one counting rule. A Claude Code session on another machine is counted under the account
+  // it runs on (its email names it); a Codex session on another machine is counted under the account it runs on too: the one its
+  // record names, in whose own folder there it runs. One that names none runs on the machine's own sign-in, which no account of
+  // this computer is (as a Claude Code one with no email), so it is counted under none: never the default's.
+  it('a Codex session on another machine is counted as a Claude Code one is: under the account it runs on, and under none on the machine\'s own sign-in', () => {
     const out = liveIdentityUsage([
       codex({ sessionType: 'ssh', usageBuckets: cxBuckets(90, 90) } as Partial<Session>),
-      codex({ sessionType: 'ssh', providerAccountId: 'cx-3', usageBuckets: cxBuckets(80, 80) } as Partial<Session>),
+      codex({ sessionType: 'ssh', providerAccountId: 'cx-3', usageBuckets: cxBuckets(80, 70) } as Partial<Session>),
       claude('b@x.com', { rateLimitCurrent: 1 }),
     ], profiles, aliases, overrides, snapshot)
-    expect(out.map((i) => i.name)).toEqual(['Bravo'])
-    // The same session on this computer is the default's, as before.
+    expect(out.map((i) => i.name)).toEqual(['Bravo', 'Dee'])
+    const dee = out.find((i) => i.name === 'Dee')!
+    expect(dee.count).toBe(1)
+    expect(dee.groups.map((g) => g.providerId)).toEqual(['codex'])
+    expect(dee.groups[0].buckets.map((b) => [b.label, b.percent])).toEqual([['5h', 80], ['Weekly', 70]])
+    // Two sessions on one account, here and there, are one pill: the worst of the two (the rule of the footer, whichever the place).
+    const both = liveIdentityUsage([
+      codex({ sessionType: 'ssh', providerAccountId: 'cx-3', usageBuckets: cxBuckets(80, 70) } as Partial<Session>),
+      codex({ sessionType: 'local', providerAccountId: 'cx-3', usageBuckets: cxBuckets(30, 90) } as Partial<Session>),
+    ], profiles, aliases, overrides, snapshot)
+    expect(both.map((i) => [i.name, i.count])).toEqual([['Dee', 2]])
+    expect(both[0].groups[0].buckets.map((b) => [b.label, b.percent])).toEqual([['5h', 80], ['Weekly', 90]])
+    // The same session on this computer, with no account named, is the default's, as before.
     const here = liveIdentityUsage([codex({ sessionType: 'local', usageBuckets: cxBuckets(90, 90) } as Partial<Session>)], profiles, aliases, overrides, snapshot)
     expect(here.map((i) => [i.name, i.count])).toEqual([['Ann', 1]])
+  })
+
+  it('a Codex session on another machine whose account this computer does not list, or lists as another provider\'s, is counted under none', () => {
+    const out = liveIdentityUsage([
+      codex({ sessionType: 'ssh', providerAccountId: 'cx-unlisted', usageBuckets: cxBuckets(80, 80) } as Partial<Session>),
+      // A Claude Code account's id is not a Codex account's.
+      codex({ sessionType: 'ssh', providerAccountId: 'cl-1', usageBuckets: cxBuckets(80, 80) } as Partial<Session>),
+    ], profiles, aliases, overrides, snapshot)
+    expect(out).toEqual([])
   })
 
   it('two Codex accounts with nothing reported: "per token" only when both are; "no reading" when neither will report; none while one still may', () => {

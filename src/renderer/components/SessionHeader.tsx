@@ -9,7 +9,9 @@ import { useAccountAuthStore, claudeCodeNotChecked, type AccountAuthStatus } fro
 import { useClaudeOff } from '../lib/claudeOff'
 import { useSettingsStore } from '../stores/settingsStore'
 import { resolveAccountName, resolveAccountNameByEmail, middleTruncateEmail } from '../../shared/account-chip-color'
-import { chipColourKeyForEmail } from '../utils/accountChip'
+import { chipColourKeyForEmail, cliSignInOf, cliSignInPart, machineOwnAccountName, nameByEmail } from '../utils/accountChip'
+import { claudeCliHere, codexCliHere } from '../utils/cliSignIn'
+import { useCliSignInMachines } from '../hooks/useCliSignInMachines'
 import { providerAccountActions, useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { BrandMark } from './BrandMark'
 import { ContainerGlyph, containerBadgeTitle, PERSISTENT_TITLE, ProviderMark, throughHelperTitle } from './sidebar/Badges'
@@ -455,10 +457,16 @@ function useWatchdogPart(session: Session): React.ReactNode {
  * not connected is its amber dot and Sign in; expired is tinted, says
  * "expired" and offers Sign in. Claude Code signed out is its ring and the
  * quiet "signed out". Until the first read both are grey dots.
+ *
+ * 2.1.3-beta.42 (PARI42 PR 5, D7): claude.ai is this computer's web session of the
+ * account, wherever the session runs. Claude Code's part says whether the CLI is
+ * signed in WHERE THE SESSION RUNS (cliSignInOf): this computer's state for a
+ * session here, the machine's last read for a session on a machine, never this
+ * computer's. On a machine it has no refresh: no door reads a machine's accounts
+ * from here, so the dot is main's last read, and says Not read when there is none.
  */
-function ClaudeGroup({ status, profileId, refresh, remote = false }: {
-  /** An SSH tab: the two sign-in parts are this computer's sign-in for its account (text smoke #40). */
-  remote?: boolean
+function ClaudeGroup({ session, status, profileId, refresh }: {
+  session: Session
   status: AccountAuthStatus | undefined
   profileId: string
   refresh: (profileId: string, opts?: { force?: boolean }) => Promise<void>
@@ -471,18 +479,26 @@ function ClaudeGroup({ status, profileId, refresh, remote = false }: {
   // so the next refresh asks again, but its claude.ai half stands.
   const known = status?.fetchedAt !== undefined || !!status?.cliNotChecked
   const pending = !known && !status?.error
-  const cliOk = status?.cliAuthed === true
   // WP2: Claude Code switched off (or main did not check): the Claude Code
   // part says so, never "signed out" -- nothing was asked, so nothing is
   // known either way.
-  const codeOff = claudeCodeNotChecked(status, useClaudeOff())
+  const claudeOff = useClaudeOff()
+  const codeOff = claudeCodeNotChecked(status, claudeOff)
+  const cli = cliSignInOf(session, claudeCliHere(status, claudeOff), useCliSignInMachines())
+  const onMachine = cli.place === 'machine'
+  const code = cliSignInPart(cli.kind)
   const web = status?.web
   const errorSuffix = status?.error ? ` — could not read status: ${status.error}` : ''
   const unknownWord = pending ? undefined : 'unknown'
   const aiS: CapState = !known ? 'wait' : web === 'active' ? 'ok' : 'warn'
   const askSignIn = known && web !== 'active'
-  const codeS: CapState = codeOff ? 'off' : !known ? 'wait' : cliOk ? 'ok' : 'off'
-  const codeWord = codeOff ? codeOff.word : !known ? unknownWord : cliOk ? undefined : 'signed out'
+  const codeWord = cli.kind === 'not-checked' ? codeOff?.word : code.word
+  const where = cli.machine ?? 'its machine'
+  const codeTitle = onMachine
+    ? (cli.kind === 'not-read' ? `Claude Code sign-in on ${where} was not read`
+      : cli.kind === 'other-account' ? `Claude Code on ${where} is signed in as another account`
+      : `Claude Code sign-in on ${where}, as its last read found it`)
+    : codeOff ? `Claude Code sign-in for this session's account was not checked: ${codeOff.reason}` : `Claude Code sign-in for this session's account${errorSuffix}`
   const doRefresh = () => { if (profileId) void refresh(profileId, { force: true }) }
   // A sign-in that fails says why on the part's hover (owner rule: nothing
   // fails silently; no sentence on the part). Kept with its profile, so the
@@ -510,31 +526,32 @@ function ClaudeGroup({ status, profileId, refresh, remote = false }: {
         s={aiS}
         tone={known && web === 'expired' ? 'warn' : undefined}
         word={!known ? unknownWord : web === 'expired' ? 'expired' : undefined}
-        title={remote ? `claude.ai web session for this account on this computer${errorSuffix}${signInSuffix}` : `claude.ai web session for this session's account${errorSuffix}${signInSuffix}`}
+        title={onMachine ? `claude.ai web session for this account on this computer${errorSuffix}${signInSuffix}` : `claude.ai web session for this session's account${errorSuffix}${signInSuffix}`}
         testId="session-pill-claudeai"
       >
         {askSignIn && <CapAction label="Sign in" onPress={() => { void signIn() }} testId="session-claudeai-sign-in" />}
       </CapPart>
       <CapPart
         name="Claude Code"
-        s={codeS}
+        s={code.s}
+        tone={code.tone}
         word={codeWord}
-        title={remote
-          ? (codeOff ? `Claude Code sign-in for this account on this computer was not checked: ${codeOff.reason}` : `Claude Code sign-in for this account on this computer; the remote machine signs in by itself${errorSuffix}`)
-          : codeOff ? `Claude Code sign-in for this session's account was not checked: ${codeOff.reason}` : `Claude Code sign-in for this session's account${errorSuffix}`}
+        title={codeTitle}
         testId="session-pill-claudecode"
       >
-        <button
-          type="button"
-          onClick={doRefresh}
-          disabled={!!status?.loading}
-          title="Refresh auth status"
-          aria-label="Refresh auth status"
-          className="cap-mini"
-          data-testid="session-pill-refresh"
-        >
-          {REFRESH_GLYPH}
-        </button>
+        {!onMachine && (
+          <button
+            type="button"
+            onClick={doRefresh}
+            disabled={!!status?.loading}
+            title="Refresh auth status"
+            aria-label="Refresh auth status"
+            className="cap-mini"
+            data-testid="session-pill-refresh"
+          >
+            {REFRESH_GLYPH}
+          </button>
+        )}
       </CapPart>
     </Cap>
   )
@@ -553,7 +570,11 @@ function ClaudeGroup({ status, profileId, refresh, remote = false }: {
  */
 function CodexGroup({ session }: { session: Session }) {
   const webId = useProviderAccountsStore((s) => codexWebActionAccountId(session, s.snapshot))
-  const cli = useProviderAccountsStore((s) => sessionProviderAccount(session, s.snapshot)?.lastKnownAuthState)
+  const cliHere = useProviderAccountsStore((s) => sessionProviderAccount(session, s.snapshot)?.lastKnownAuthState)
+  // 2.1.3-beta.42 (PARI42 PR 5, D16): where the session runs says it (cliSignInOf), as Claude Code's part does: this computer's
+  // last known state of the account for a session here, the machine's last read for one on a machine, on its own sign-in too.
+  const signIn = cliSignInOf(session, codexCliHere(cliHere), useCliSignInMachines())
+  const cli = cliSignInPart(signIn.kind)
   const cliId = useProviderAccountsStore((s) => sessionProviderAccount(session, s.snapshot)?.id)
   const [checking, setChecking] = React.useState(false)
   const checkingRef = React.useRef(false)
@@ -577,8 +598,6 @@ function CodexGroup({ session }: { session: Session }) {
   const webError = useCodexWebStore((s) => (webId ? s.errors[webId] ?? null : null))
   // The status is read as the tab comes to the front, as a Claude tab's is.
   React.useEffect(() => { if (webId) void useCodexWebStore.getState().refresh(webId) }, [webId])
-  const cliS: CapState = cli === 'signed-in' ? 'ok' : cli === 'signed-out' ? 'off' : cli === 'expired' ? 'warn' : cli === 'error' ? 'down' : 'wait'
-  const cliWord = cli === 'signed-out' ? 'signed out' : cli === 'expired' ? 'expired' : cli === 'error' ? 'error' : undefined
   return (
     <Cap label="Codex" testId="session-group-codex">
       <CapLogo harness="codex"><HarnessGlyph harness="codex" /></CapLogo>
@@ -598,10 +617,10 @@ function CodexGroup({ session }: { session: Session }) {
       )}
       <CapPart
         name="Codex CLI"
-        s={cliS}
-        tone={cli === 'expired' ? 'warn' : cli === 'error' ? 'down' : undefined}
-        word={cliWord}
-        title="Codex CLI sign-in for this session's account"
+        s={cli.s}
+        tone={cli.tone}
+        word={cli.word}
+        title={signIn.place === 'machine' ? `Codex CLI sign-in on ${signIn.machine ?? 'its machine'}${signIn.kind === 'not-read' ? ' was not read' : ', as its last read found it'}` : "Codex CLI sign-in for this session's account"}
         testId="session-pill-codexcli"
       >
         {(cliId || webId) && (
@@ -819,14 +838,19 @@ function AccountGroups({ session }: { session: Session }) {
     // Mapped to a local profile → the Claude group too, driven by that
     // profile's auth status. The account part keeps its remote name/tone/title.
     return sshProfileId
-      ? <>{aicc}<ClaudeGroup remote status={status} profileId={sshProfileId} refresh={refresh} /></>
+      ? <>{aicc}<ClaudeGroup session={session} status={status} profileId={sshProfileId} refresh={refresh} /></>
       : aicc
   }
 
   if (codexTab) {
+    // 2.1.3-beta.42 (PARI42 PR 5, D38): a session on a machine's OWN sign-in (its record names no account of this computer's) is
+    // named by the email its start read there, as the strip names it (machineOwnAccountName).
+    const ownName = machineOwnAccountName(session, providerChip, (email) => nameByEmail(email, profiles, accountAliases))
     const account = providerChip
       ? <AccountPart name={providerChip.name} colour={resolveIdentityColor(providerChip.colourKey, theme)} title={providerChip.title} sessionId={session.id} switchable={switchable} />
-      : null
+      : ownName
+        ? <AccountPart name={ownName} colour={resolveIdentityColor(chipColourKeyForEmail(session.accountEmail, { profiles, snapshot: accountsSnapshot, overrides: accountColourOverrides }, session.accountColour), theme)} title={`Account: ${session.accountEmail}`} sessionId={session.id} switchable={switchable} />
+        : null
     return (
       <>
         {(account || watchdog) && <AiccGroup>{account}{watchdog}</AiccGroup>}
@@ -875,7 +899,7 @@ function AccountGroups({ session }: { session: Session }) {
   return (
     <>
       <AiccGroup>{account}{watchdog}</AiccGroup>
-      <ClaudeGroup status={status} profileId={profileId} refresh={refresh} />
+      <ClaudeGroup session={session} status={status} profileId={profileId} refresh={refresh} />
     </>
   )
 }

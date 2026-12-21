@@ -118,6 +118,13 @@ export function claudeRemoteConversation(payload: Readonly<Record<string, unknow
   return typeof kind === 'string' && CLAUDE_TURN_EVENTS.has(kind) ? id : null
 }
 
+/** 2.1.3-beta.42 (PARI42 PR 5, D8): the notice a /login inside the session ends with: a Notification event whose kind is
+ *  `auth_success` (Claude Code's own docs name it: "Authentication completes"). One value of that one field; any other kind of
+ *  notification, and the same word in another event or of another shape, is not it. */
+export function claudeSignInDone(event: Readonly<{ kind: string; payload: Readonly<Record<string, unknown>> }>): boolean {
+  return event.kind === 'Notification' && event.payload.notification_type === 'auth_success'
+}
+
 /** Where a launch starts in the conversation.
  *  Restart and pick a conversation: `--resume` alone, Claude Code's
  *  own list of the folder's conversations. A reconnect: `--resume <id>` for
@@ -618,6 +625,8 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   // Its hook events name its conversation,
   // which a reconnect resumes by id, in the folder it ran in.
   conversationOf: claudeRemoteConversation,
+  // A /login inside the session ends with its notice, and the tab takes the account the machine then names.
+  signInDone: claudeSignInDone,
   resumesInItsFolder: true,
   // A switch that carried the conversation carries its
   // workflow journals to the id Claude Code goes on under there.
