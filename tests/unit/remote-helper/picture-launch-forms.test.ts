@@ -154,6 +154,27 @@ describe('a folder the scripts cannot hold still starts the session, without the
     expect(launch(m, PROGRAMS, folder, undefined, 'tab-1').argv.slice(3, 6)).toEqual([`${TMUX_REATTACH_STEP}; ${PLAIN_WRAPPER}`, CLI.program, 'tab-1'])
   })
 
+  // Stage 6 fix (review NIT): a control character in the session's own folder (the account's home holds one) is held by BIN_UNSAFE_RE too. The
+  // work folder is elsewhere here: a control character in the work folder is refused whole, before any picture word (launchFolderProblem), which
+  // is why the cases above, whose work folder is under the home, name none.
+  it.each([['a newline', '\n'], ['a tab', '\t'], ['a DEL', '\u007f'], ['an escape', '\u001b']])('a home with %s in it: the session starts, the plain wrapper, no folder on PATH, in the forms that carry one', (_name, c) => {
+    const home = `/home/ctl${c}dev`
+    const folder = folderOf(home)
+    const at = (m: RemoteMachineRecord, command?: { command: string; name: string }, tmux?: string) =>
+      remoteLaunchSpec({ ...m, home }, PROGRAMS as never, TERMINAL, '/srv/work', 100, 30, folder, command, undefined, tmux)
+    expect(at(LINUX).argv).toEqual(['/bin/bash', '-il', '-c', PLAIN_WRAPPER, CLI.program, '--model', 'opus', "it's"])
+    expect(at(LINUX, COMMAND).argv.slice(4, 8)).toEqual(['/bin/bash', '/srv/work', '', 'Claude Code'])
+    expect(at(NU, COMMAND).argv.slice(4, 8)).toEqual(['/usr/bin/nu', '/srv/work', '', 'Claude Code'])
+    expect(at(FISH, COMMAND).env[POST_CONNECT_HAND_ENV]).toBe(shWords(['/usr/bin/fish', '/srv/work', '', 'Claude Code', CLI.program, '--model', 'opus', "it's"]))
+    expect(at(LINUX, undefined, 'tab-1').argv.slice(3, 6)).toEqual([`${TMUX_REATTACH_STEP}; ${PLAIN_WRAPPER}`, CLI.program, 'tab-1'])
+    const nothing = at(FISH)
+    expect(nothing.env.PATH).toBe(LINUX.path)
+    expect(nothing.argv).toEqual([CLI.program, '--model', 'opus', "it's"])
+    expect((nothing as { pictures?: string }).pictures).toBe('programs')
+    // Nothing of the session's folder reached the launch's argv or its hand-over (the account's own HOME is the one place its home goes).
+    for (const spec of [at(LINUX), at(LINUX, COMMAND), at(FISH, COMMAND), at(NU, COMMAND)]) expect(JSON.stringify([spec.argv, spec.env[POST_CONNECT_HAND_ENV] ?? ''])).not.toContain('sessions/tab-1')
+  })
+
   it('no session folder named (a start with no folder of its own): the plain wrapper and no folder, as a launch that names none', () => {
     // (`launch` fills a missing folder with the usual one, so these call the function itself.)
     const none = (m: RemoteMachineRecord) => remoteLaunchSpec(m, PROGRAMS as never, TERMINAL, '~/work', 100, 30, undefined)
