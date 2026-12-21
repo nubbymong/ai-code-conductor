@@ -995,7 +995,12 @@ describe('update:installAndRestart — the start of the installer is made by a w
     Object.defineProperty(process, 'platform', { value: platform, configurable: true })
     try { await run() } finally { Object.defineProperty(process, 'platform', { value: original, configurable: true }) }
   }
-  afterEach(() => { vi.useRealTimers() })
+  afterEach(async () => {
+    vi.useRealTimers()
+    // A worker the case left without an answer holds the latch of the update (by design): end every thread, so the next case starts free.
+    for (const w of spawnState.workers) w.emit('exit', 0)
+    await new Promise((r) => setTimeout(r, 0))
+  })
 
   it('the program and its arguments are main\'s alone: the installer\'s path on Windows, open and the image on macOS, the AppImage itself on Linux, each by the worker', async () => {
     await on('win32', async () => {
@@ -1118,7 +1123,8 @@ describe('update:installAndRestart — the start of the installer is made by a w
   it('the update never starts a program itself: its file has no start of its own, so no call there can hold the main process', async () => {
     const { readFileSync: read } = await vi.importActual<typeof import('node:fs')>('node:fs')
     const { join: joined } = await vi.importActual<typeof import('node:path')>('node:path')
-    const text = read(joined(__dirname, '../../../src/main/ipc/update-handlers.ts'), 'utf8')
+    const source = read(joined(__dirname, '../../../src/main/ipc/update-handlers.ts'), 'utf8')
+    const text = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '')
     expect(text).not.toMatch(/\bspawn\s*\(/)
     expect(text).not.toMatch(/from 'child_process'/)
     expect(text).toMatch(/startDetached\s*\(/)

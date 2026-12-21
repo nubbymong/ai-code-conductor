@@ -1,5 +1,4 @@
 import { ipcMain, app, dialog } from 'electron'
-import { spawn } from 'child_process'
 import * as path from 'path'
 import * as fs from 'fs'
 import { checkForUpdatesOnDemand, markUpdateInstalled, getProjectRootPath, setSourcePathInRegistry, hasSourcePath, isPackagedApp, isStoreBuild } from '../update-watcher'
@@ -8,6 +7,7 @@ import { killAllPty } from '../pty-manager'
 import { noteUpdateHandOver } from '../conductor-mcp-server'
 import { keptThroughThisUpdate, localHandoverOutcomes, releaseHeldTerminalsForUpdate, reclaimReleasedTerminals, sessionsKeptThroughUpdate } from '../session-helper/app-wiring'
 import { sayStep } from '../app-steps'
+import { startDetached, type DetachedStart } from '../detached-start'
 import type { AppStep } from '../../shared/app-steps'
 import { machineSystems, remoteHelperLiveness, restoredTabStanding } from '../remote-helper/index'
 import { handoverOutcomes, holdersGone, readOnce, savedSshOf } from '../update-handover'
@@ -235,17 +235,30 @@ export function registerUpdateHandlers(): void {
       throw new Error('An update is already in progress.')
     }
     updateInProgress = true
+    // 2.1.3-beta.42 (WAIT42 PR 5): the installer's start is made by a worker thread, and a second update must not start while the first
+    // start has not answered (a second Setup). So the latch is let go of when the start is over (it answered, or its thread is gone),
+    // which is at once for every start that answers, and only later for one that did not answer within its limit.
+    let started: DetachedStart | null = null
     try {
       // Section B3: only "Close sessions" on the update dialog sends
       // { discarded: true }; anything else sent, or nothing, is Save.
       const discarded = typeof choice === 'object' && choice !== null && (choice as { discarded?: unknown }).discarded === true
-      return await runInstallAndRestart(discarded)
+      return await runInstallAndRestart(discarded, (start) => { started = start })
     } finally {
-      updateInProgress = false
+      const start = started as DetachedStart | null
+      if (start === null || start.isOver()) {
+        updateInProgress = false
+      } else {
+        // The error box is shown (or is about to be) and this call is over, but the worker has not said its last word.
+        void start.over.then((how) => {
+          logInfo(`[update] The installer's start answered after the error box (${how}); a later update may run`)
+          updateInProgress = false
+        })
+      }
     }
   })
 
-  async function runInstallAndRestart(discarded: boolean): Promise<boolean> {
+  async function runInstallAndRestart(discarded: boolean, holdLatch: (start: DetachedStart) => void): Promise<boolean> {
     logInfo('[update] Starting update...')
 
     // 2.1.3-beta.42 (WAIT42 PR 5, #823): the cover of the window says each step of the update, and each step is said BEFORE its work starts, so
@@ -527,33 +540,30 @@ export function registerUpdateHandlers(): void {
       say({ step: 'opening-setup' })
       logInfo('[update] Launching installer...')
       const startBegan = Date.now()
-      // Every branch waits for the child to actually start. spawn reports
-      // EACCES/ENOENT only via an async 'error' event, and `app.exit(0)` below
-      // runs first -- and with no 'error' listener at all that event is an
-      // UNCAUGHT EXCEPTION in the main process, after every PTY is already dead.
-      const awaitLaunch = async (child: ReturnType<typeof spawn>): Promise<void> => {
-        await new Promise<void>((resolve, reject) => {
-          let done = false
-          const settle = (fn: () => void) => { if (!done) { done = true; child.unref(); fn() } }
-          child.once('spawn', () => settle(resolve))
-          child.once('error', (err) => settle(() => reject(err)))
-          setTimeout(() => settle(resolve), 3000)
-        })
+      // 2.1.3-beta.42 (WAIT42 PR 5): the start is made by a worker thread (detached-start.ts), so the creation of the process holds that thread and not
+      // this one (it held the main process for 2.1 s, and for up to 5 s no timer ran, in both real updates measured). The program and its
+      // arguments are made here and nowhere else. THE APP NEVER EXITS WITHOUT "started": with no answer it goes on waiting (the cover reads Still
+      // opening Setup), and at 2 minutes the start fails as a launch that failed (an error from the worker fails it at once): what was let go
+      // of is taken back, the error box names the installer's path, and the app stays. A worker that failed before it took the start is
+      // replaced by today's start made here; one that died after it never is (a second Setup).
+      const startOf = (file: string, args: readonly string[]): Promise<void> => {
+        const start = startDetached(file, args)
+        holdLatch(start)
+        return start.result
       }
-
       if (process.platform === 'darwin' && installerPath.endsWith('.dmg')) {
         // On macOS, open the DMG in Finder — user drags to Applications manually.
         // Auto-installing a DMG over a running app is not supported.
-        await awaitLaunch(spawn('open', [installerPath], { detached: true, stdio: 'ignore' }))
+        await startOf('open', [installerPath])
       } else if (linuxLaunchPath) {
         logInfo(`[update] Launching updated AppImage: ${linuxLaunchPath}`)
-        await awaitLaunch(spawn(linuxLaunchPath, [], { detached: true, stdio: 'ignore' }))
+        await startOf(linuxLaunchPath, [])
       } else {
         // %LOCALAPPDATA% is a common target for "block executables outside
         // Program Files" policies, and since #174 the user no longer has a file
         // in ~/Downloads to fall back on — so a blocked launch has to be
         // reported, not swallowed.
-        await awaitLaunch(spawn(installerPath, [], { detached: true, stdio: 'ignore' }))
+        await startOf(installerPath, [])
       }
       took.start = Date.now() - startBegan
       logTimes('started')
