@@ -3,8 +3,11 @@
 A session on another machine now carries on a conversation by its id, or the user picks it; never by being the newest in the
 folder. `--continue` (Claude Code) and `resume --last` (Codex) are gone from every launch there. A Restart on a tab whose terminal
 is not running ends the CLI its machine still keeps for the tab first, as a live tab's does, so one CLI runs at the end. The
-parity list (`tests/wp1/remote-parity.json`) moves D4, D5, D29 and D40 to `same` (entries: same 37 to 41, different 49 to 47,
-missing 30 to 28, 116 in all; places 264 to 266) and keeps D28 `different`, closer `later`, with its reason.
+parity list (`tests/wp1/remote-parity.json`) moves D4, D5, D29 and D40 to `same` and keeps D28 `missing` (it is `missing`, not
+`different`: the new-start pick does not exist on a machine), closer `later`, with its reason. It also gains two entries found
+while closing the review of this PR: N3 (`missing`: a Connection SSH tab restored after the app starts again begins a new
+conversation with no word) and N4 (`different`: a Codex start on this computer says nothing when it has nothing to carry on with),
+both closer `later`, covered by K9. Counts: same 37 to 41, different 49 to 48, missing 30 to 29, 116 to 118 in all; places 264 to 266.
 
 **One rule for the id (D4).** `claudeRemoteResume` and `codexRemoteResume` give a resume argument only for the id of the tab's own
 conversation, or the CLI's own list when the user picked. No id gives nothing. The id is untrusted text, so each package checks it
@@ -24,7 +27,8 @@ a new conversation on purpose, or a close ends it.
 channel, used by the local start (`providers/claude/local-launch.ts`) and the start on a machine. `remote-helper/conversation-word.ts`
 `conversationWord` is the one pure decision: Conversation not found only for a start meant to carry on, with nothing to carry on
 with, that launched; not for a new tab, a new conversation on purpose, a pick, an attach to a kept session or under tmux, a
-partner terminal, or a tab whose conversation just began. The package says what its launch carries through a new descriptor member
+partner terminal, or a tab whose conversation just began (read at the start's own attach: the empty mark the tab had BEFORE the start,
+not one its own CLI's SessionStart wrote while the start ran, so a start that carries nothing still says the word). The package says what its launch carries through a new descriptor member
 (`resumeArgs`), so core names no assistant. TerminalView reads the word first on a tab on a machine too (it was read only for a
 local tab). "Conversation resumed" is said only for a start that carried an id.
 
@@ -32,10 +36,12 @@ local tab). "Conversation resumed" is said only for a start that carried an id.
 kind remote, with the pick): main is asked to end the CLI there first, the tab restarts only on its ok, with its list open and
 its partner kept, and a refusal says Not restarted. A tab here is unchanged.
 
-**Restart and pick on a machine (D28, D40).** The warning's choice is offered on a tab on a machine for both assistants, kept
-there or not (`RestartControl`: `kind === 'remote'`); a plain Restart carries no pick and resumes by id. CHECKED FIRST for a new
-start from a config (the plan's rule): whether `--resume` alone opens the CLI's list in a folder with no conversation could not be
-checked here (no real machine), so a new start on a machine carries no pick; D28 stays `different` for that, closer `later`.
+**Restart and pick on a machine (D28, D40).** The warning's choice is offered on a tab on a machine for an assistant whose renderer
+descriptor says its launch lists conversations there (`remoteConversationList`, set by Claude Code and Codex; it is pinned equal
+to the package's own `resumeArgs({ pickConversation: true, reconnect: true })` in `provider-conformance.test.ts`, so `RestartControl`
+names no assistant), kept there or not; a plain Restart carries no pick and resumes by id. CHECKED FIRST for a new start from a
+config (the plan's rule): whether `--resume` alone opens the CLI's list in a folder with no conversation could not be checked here
+(no real machine), so a new start on a machine carries no pick; D28 stays `missing` for that, closer `later`.
 
 **Restart with no link (D5, issues 806 and 829).** `restartRemoteProgram(sessionId, mark = true)`: a tab main has started or
 restored, with no open link, takes the mark (`programRestarts`); its next start ends a CLI still kept for it first (the start's own
@@ -47,10 +53,19 @@ ok takes the mark back through the same door with a second argument that is only
 (`RemoteHelperPty.keepAtRestart` clears a live tab's end at its kill). The plain branch in `remoteProgramRestart.ts` and the
 `plain` answer in `restartRun.ts` are gone, so an update is applied there too.
 
-**The dialogs (D29).** `closeDialogText.ts` has a new kind, `sshResumes`: a tab through the helper whose config is SSH Persistent
-and that its machine does not keep (the away clock or an anchored holder) says it restarts and picks up its conversation, in both
-dialogs. A Connection SSH tab begins a new conversation at its next launch (its start carries on only within a run), and a tab on
-the usual path promises none, so both keep the plain line; a tab not opened in this run is the Not started kind, as before.
+**The dialogs (D29).** `closeDialogText.ts` has a new kind, `sshResumes`: an SSH Persistent tab through the helper that its machine
+does not keep says it restarts and picks up its conversation, in both dialogs. It is read from what the window holds for such a tab:
+the hold its start reported (`remoteNotKept`, the away clock, or `remoteAnchored`) and no `remoteVia`, which only a tab its machine
+keeps has (the first version keyed on `remoteVia`, so it never fired for the tab it was written for; the dialogs table now holds
+the shapes the window really has). A tab under tmux (`sshTmuxPersistent`) keeps the tmux line, since tmux holds that session. A
+Connection SSH tab begins a new conversation at its next launch (its start carries on only within a run), and a tab on the usual path
+promises none, so both keep the plain line; a tab not opened in this run is the Not started kind, as before.
+
+**A restored Connection SSH tab (N3), and a local Codex start (N4).** Both are listed as parity gaps, not changed here. A Connection
+SSH tab restored after the app starts again launches new and says no word (its start carries on only within a run); the known issues
+in the Feature Guide and the user guide say so, with the workaround (Restart and pick a conversation). A Codex start on this
+computer with nothing to carry on with says nothing, where a Claude Code one says the word; what's new now says the word is said for
+a Claude Code tab on this computer.
 
 **Moved since the plan.** Line numbers in the plan were stale; every change was found by name. The plan's two-step "second source,
 also across a restart": a restored tab on the away clock does not carry on at the next launch (its start resumes only on a marked or
@@ -81,16 +96,30 @@ word said for a conversation just begun, for an attach, for a launch that carrie
 no-link Restart of a tab being ended or of a tab main never saw; the take-back leaving a live tab ended or the mark in place;
 a second argument other than `false` honoured, in the handler and in the preload; the refusal asked after main; a failed restart
 leaving the mark; the pick withheld for a kept tab; the dialogs losing the new kind or promising a Connection SSH tab its
-conversation; Pick one using the plain restart on a machine. Alive, and reasoned: the `signInTabs.has` clause of the no-link
+conversation; Pick one using the plain restart on a machine. Added when the review of this PR was closed, each red before its fix: the dialogs
+keyed on `remoteVia` (a tab not kept has none); the word reading an empty mark its own CLI's SessionStart wrote during the start; the
+Restart menu's pick gated on `kind === 'remote'` alone, with no descriptor; the teardown ledger's store list reading only an id held
+in the conversations record. Alive, and reasoned: the `signInTabs.has` clause of the no-link
 refusal (a sign-in tab sets neither the path nor a transport part, so the "main knows nothing of it" clause already refuses it;
 kept as defence in depth).
 
 **Files other lanes may touch.** `src/main/remote-helper/index.ts` (the conversations record, `keepingConversation`, the word in
 `onRunning`, `restartRemoteProgram`, `endRemoteTab`), `src/main/remote-helper/session.ts` (`keepAtRestart`, `remoteSessionEnding`),
-`src/renderer/utils/closeDialogText.ts`, `src/renderer/hooks/useRestartSession.ts` (`refuseRestart` exported), `src/renderer/changelog.ts`.
+`src/renderer/utils/closeDialogText.ts`, `src/renderer/hooks/useRestartSession.ts` (`refuseRestart` exported), `src/renderer/changelog.ts`,
+`src/renderer/components/RestartControl.tsx` and `src/renderer/providers/core/descriptor.ts` (the `remoteConversationList` member),
+`src/shared/app-knowledge.ts`, `tests/wp1/remote-parity.json`.
+
+**Not built from the plan: a tab open in another window.** The plan said a Restart on a tab open in another window is refused as End
+refuses it. Main keeps one transport record per tab id (`transportOf`), so a tab shown in another window is the same open record
+there, and no-link Restart finds it open and takes the ordinary live path; the no-link branch (`restartRemoteProgram`) refuses only a
+tab main knows nothing of, a sign-in tab and one being ended. What another computer holds for the tab is ended only by this tab's own
+Restart (the session id is a hash of the tab's own id, `remoteSessionId`), never by id from outside. Nothing here asks a window.
+
+**The live legs.** `tests/live/remote-restart.live.ts` gains leg 4b (two tabs in one folder, each restarted on its own conversation
+by its id, never the other's, never `--continue`, one holder each, each first turn carrying its own earlier turn) and leg 4 now also
+asserts one holder of the tab's session after the replaced start. A restored start with no id that says the word once is not a live
+leg: the word is sent by the start path (`startThroughHelper`), which that file does not drive; the unit tests pin it. The legs run
+only through the `remote_helper_e2e` dispatch on the GitHub runners.
 
 **Left for PR 8 and PR 9.** The machine's own saved figure (PR 8) and the rest of the lane (PR 9) are untouched. Open, not for them:
-a Connection SSH tab restored after an app restart begins a new conversation silently (its start meant to carry on only within a
-run), which the new dialog line does not promise; D28's new-start pick waits for a check on a real machine; the second half of
-the `remote_helper_e2e` pack (`tests/live/remote-restart.live.ts` and `remote-logind.live.ts` assert only that `--continue` is
-absent, so they still hold) runs only on the GitHub runners.
+N3 and N4 above; D28's new-start pick waits for a check on a real machine.
