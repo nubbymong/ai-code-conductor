@@ -219,12 +219,15 @@ describe('app knowledge after P3.12', () => {
     expect(body('known-issues')).toMatch(/A conversation on another machine is not in Transcripts yet\./)
     expect(body('pages')).toMatch(/another machine/)
   })
-  // 2.1.3-beta.40 (issue 806, the release sweep): a gap that ships with a live workaround is a known issue.
-  it('says Restart to Update on a far tab that had ended can attach to the old program, and the workaround (Restart again)', () => {
+  // 2.1.3-beta.40 (issue 806, the release sweep) listed a gap that shipped with a live workaround: Restart to Update on a far
+  // tab that had ended attached to the old program. 2.1.3-beta.42 (PARI42 PR 4) fixes it: a Restart on a tab with no link ends
+  // the program its machine still keeps first, so an update is applied there too. A known issue says what is true now, so the
+  // entry is gone; the beta.40 changelog line stays as that release said it.
+  it('no longer lists Restart to Update on a far tab that had ended as attaching to the old program (issue 806 is fixed)', () => {
     const issues = body('known-issues')
-    expect(issues).toMatch(/Restart to Update on a tab on another machine that had ended \(from 2\.1\.3-beta\.40\)/)
-    expect(issues).toMatch(/attaches to the program still running there, so it keeps the old version and the app does not say Updated/)
-    expect(issues).toMatch(/once the tab runs again, press Restart on it/)
+    expect(issues).not.toMatch(/Restart to Update on a tab on another machine that had ended/)
+    expect(issues).not.toMatch(/attaches to the program still running there, so it keeps the old version and the app does not say Updated/)
+    expect(issues).not.toMatch(/once the tab runs again, press Restart on it/)
   })
   it('says a Codex session\'s name is kept with a conversation the app knows for certain, and the rename workaround', () => {
     expect(body('codex')).toMatch(/is kept next to that conversation, so the list still shows it after the tab is closed/)

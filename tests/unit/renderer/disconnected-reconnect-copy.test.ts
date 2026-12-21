@@ -2,7 +2,7 @@
 // that lost its machine. The changelog guard checks only that CHANGELOG.md is in sync; the known issues
 // Ask Conductor reads have no guard, and drift silently. This pins the lines this lane and its carries
 // added: Disconnected with Reconnect, the Not restarted notice that now leaves, the Mac paste reason, and
-// the known issues that ship with a workaround (Restart to Update on a tab that had ended, Mac paste).
+// the known issues that ship with a workaround (Mac paste; the Restart to Update entry of beta.40 is gone, see below).
 import { describe, it, expect } from 'vitest'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
@@ -43,9 +43,11 @@ describe('the 2.1.3-beta.40 changelog lines of a tab that lost its machine', () 
 })
 
 describe('the known issues that ship with a workaround', () => {
-  it('Restart to Update on a tab on another machine that had ended (issue 806)', () => {
-    expect(known).toMatch(/Restart to Update on a tab on another machine that had ended \(from 2\.1\.3-beta\.40\)/)
-    expect(known).toMatch(/once the tab runs again, press Restart on it/)
+  // Lane PARI42 PR 4 (2.1.3-beta.42, issue 806): a Restart on a tab with no link now ends the program its machine still keeps, so
+  // Restart to Update applies the update there too. The known issue beta.40 shipped with is gone; the beta.40 changelog stays.
+  it('no longer lists Restart to Update on a tab on another machine that had ended (issue 806 is fixed)', () => {
+    expect(known).not.toMatch(/Restart to Update on a tab on another machine that had ended/)
+    expect(known).not.toMatch(/once the tab runs again, press Restart on it/)
   })
 
   // Lane MACP41 (2.1.3-beta.42, issue 813): the Mac took no picture in beta.40 and said so with Not on Macs yet. Now it
