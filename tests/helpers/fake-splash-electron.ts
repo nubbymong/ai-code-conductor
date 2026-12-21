@@ -6,8 +6,8 @@
  *
  *   vi.mock('electron', async () => (await import('../../helpers/fake-splash-electron')).electronFake)
  *
- * `world.reset()` is called before each test: the windows made, the screens (one, 1920 x 1040 of work area at 100 percent), the animation setting
- * and the log.
+ * `world.reset()` is called before each test: the windows made, the screens (one, 1920 x 1040 of work area at 100 percent), the animation setting,
+ * the system the windows behave as (Windows) and the log.
  */
 import { vi } from 'vitest'
 
@@ -26,6 +26,10 @@ interface World {
   windows: FakeBrowserWindow[]
   displays: FakeDisplay[]
   reducedMotion: boolean
+  /** The system the windows behave as: maximize() of a hidden window shows it and, off macOS, makes it the active window as well. */
+  platform: 'win32' | 'linux' | 'darwin'
+  /** A system where showInactive() is not supported (Wayland): the call shows the window as show() does, and it becomes the active one. */
+  showInactiveActivates: boolean
   log: Entry[]
   throws: Set<string>
   reset(): void
@@ -41,6 +45,8 @@ const makeWorld = (): World => ({
   windows: [] as FakeBrowserWindow[],
   displays: [] as FakeDisplay[],
   reducedMotion: false,
+  platform: 'win32',
+  showInactiveActivates: false,
   log: [] as Entry[],
   /** A call that is to throw, by `who.what`. */
   throws: new Set<string>(),
@@ -49,6 +55,8 @@ const makeWorld = (): World => ({
     w.windows = []
     w.displays = [{ id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 }, scaleFactor: 1 }]
     w.reducedMotion = false
+    w.platform = 'win32'
+    w.showInactiveActivates = false
     w.log = []
     w.throws = new Set()
   },
@@ -135,13 +143,24 @@ export class FakeBrowserWindow {
     return Promise.resolve()
   }
 
-  show(): void { this.visible = true; this.active = true; this.note('show') }
-  showInactive(): void { this.visible = true; this.note('showInactive') }
+  /** The keyboard is in one window of the desktop at a time: the one that is made the active window takes it from the others. */
+  private activate(): void {
+    for (const w of world.windows) w.active = false
+    this.active = true
+  }
+
+  show(): void { this.visible = true; this.activate(); this.note('show') }
+  /** Shown without being made the active window, except where the system does not support it (Wayland), where it is shown as show() does. */
+  showInactive(): void {
+    this.visible = true
+    if (world.showInactiveActivates) this.activate()
+    this.note('showInactive')
+  }
   hide(): void { this.visible = false; this.active = false; this.note('hide') }
   /** Takes the keyboard when it is shown and not minimised (the real call does nothing for a hidden window). */
   focus(): void {
     this.note('focus')
-    if (this.visible && !this.minimized && !this.destroyed) this.active = true
+    if (this.visible && !this.minimized && !this.destroyed) this.activate()
   }
   isFocused(): boolean { return this.active && !this.destroyed }
   isMinimized(): boolean { return this.minimized }
@@ -149,8 +168,16 @@ export class FakeBrowserWindow {
   isDestroyed(): boolean { return this.destroyed }
   isMaximized(): boolean { return this.maximized }
 
+  /**
+   * As Electron's maximize() does for a window that is not shown: it SHOWS it, and on Windows (ShowWindow with SW_SHOWMAXIMIZED, then Activate)
+   * and Linux makes it the active window too. Only macOS shows it without the keyboard.
+   */
   maximize(): void {
     this.maximized = true
+    if (!this.visible && !this.minimized) {
+      this.visible = true
+      if (world.platform !== 'darwin') this.activate()
+    }
     this.note('maximize')
     this.emit('maximize')
   }
@@ -186,6 +213,7 @@ export class FakeBrowserWindow {
     if (this.destroyed) return
     this.note('destroy')
     this.destroyed = true
+    this.active = false
     this.emit('closed')
   }
 }

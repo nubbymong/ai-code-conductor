@@ -300,13 +300,67 @@ describe('the keyboard stays off the app while the splash stands', () => {
     expect(ofApp('show')).toHaveLength(0)
   })
 
-  it.each([
+  // Electron's maximize() of a window that is not shown SHOWS it and, on Windows (ShowWindow with SW_SHOWMAXIMIZED, then Activate) and Linux,
+  // makes it the active window too, so the showInactive() that follows changes nothing. A window saved maximised would then hold the keyboard
+  // under the splash, and the front tab's terminal would take it. The keyboard is given back to the splash at once. showInactive() is not
+  // supported on Wayland, where even a window that is not maximised is shown active: the same hand-back.
+  it.each(['win32', 'linux'] as const)('a window saved maximised is not the active window under the splash (%s: maximize() of a hidden window activates it)', (platform) => {
+    world.platform = platform
+    mod.revealAppWindow(app as never, { maximize: true })
+    expect(app.visible).toBe(true)
+    expect(app.active, 'the keyboard is not in the app window').toBe(false)
+    expect(splash.active, 'the keyboard is back in the splash').toBe(true)
+    expect(world.of(`window${splash.id}`, 'focus')).toHaveLength(1)
+    mod.splashWord(false)
+    runTo(5000)
+    expect(app.active, 'still under the splash 200 ms before its end').toBe(false)
+    expect(ofApp('focus')).toHaveLength(0)
+  })
+
+  it('on macOS maximize() shows the window without the keyboard: nothing is taken back, because nothing was taken', () => {
+    world.platform = 'darwin'
+    mod.revealAppWindow(app as never, { maximize: true })
+    expect(app.visible).toBe(true)
+    expect(app.active).toBe(false)
+    expect(splash.active).toBe(true)
+    expect(world.of(`window${splash.id}`, 'focus')).toHaveLength(0)
+  })
+
+  it('where showInactive() is not supported (Wayland) a window that is not maximised is given back to the splash too', () => {
+    world.showInactiveActivates = true
+    mod.revealAppWindow(app as never, { maximize: false })
+    expect(app.visible).toBe(true)
+    expect(app.active).toBe(false)
+    expect(splash.active).toBe(true)
+    mod.splashWord(false)
+    runTo(5200)
+    runFor(2000)
+    expect(splash.destroyed).toBe(true)
+    expect(app.active, 'and the app has it when the splash is gone').toBe(true)
+  })
+
+  it('a window that did not take the keyboard is not followed by a needless focus of the splash', () => {
+    mod.revealAppWindow(app as never, { maximize: false })
+    expect(world.of(`window${splash.id}`, 'focus')).toHaveLength(0)
+  })
+
+  it('a splash that will not take the keyboard back (focus throws) does not stop the window from being shown and followed', () => {
+    world.throws.add('window.focus')
+    mod.revealAppWindow(app as never, { maximize: true })
+    expect(app.visible).toBe(true)
+    expect(app.parent).toBeNull()
+    expect(splash.parent?.id).toBe(app.id)
+  })
+
+  const ends: Array<[string, () => void]> = [
     ['the hand-over into the app', (): void => { mod.splashWord(false); runTo(5200); runFor(2000) }],
     ['the hand-over into a cover', (): void => { mod.splashWord(true); runTo(5200); runFor(3000) }],
     ['the 15 s backstop', (): void => { runTo(15_000); runFor(2000) }],
     ['a splash page that did not load', (): void => { runTo(1000); splash.webContents.emit('did-fail-load', {}, -2); runFor(2000) }],
     ['a splash page that died', (): void => { runTo(1000); splash.webContents.emit('render-process-gone'); runFor(2000) }],
-  ])('gives the app window the keyboard when the splash is gone: %s', (_name, end) => {
+  ]
+
+  it.each(ends)('gives the app window the keyboard when the splash is gone: %s', (_name, end) => {
     mod.revealAppWindow(app as never, { maximize: false })
     end()
     expect(splash.destroyed).toBe(true)
@@ -314,6 +368,15 @@ describe('the keyboard stays off the app while the splash stands', () => {
     expect(ofApp('focus')).toHaveLength(1)
     const log = world.log.map((e) => `${e.who}:${e.what}`)
     expect(log.indexOf(`window${app.id}:focus`), 'after the splash is destroyed, not before').toBeGreaterThan(log.indexOf(`window${splash.id}:destroy`))
+  })
+
+  it.each(ends)('a window saved maximised gets the keyboard when the splash is gone, once: %s', (_name, end) => {
+    mod.revealAppWindow(app as never, { maximize: true })
+    expect(app.active).toBe(false)
+    end()
+    expect(splash.destroyed).toBe(true)
+    expect(app.active).toBe(true)
+    expect(ofApp('focus')).toHaveLength(1)
   })
 
   it('in the still form (a swap) too', () => {
