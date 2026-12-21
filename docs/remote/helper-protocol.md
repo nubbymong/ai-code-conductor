@@ -454,15 +454,19 @@ and the `sleep` line of the AC Power block of `pmset -g custom` (hex, at most 20
 bytes). On a Linux machine it prints logind's `IdleAction` and `IdleActionUSec`
 (`loginctl show-session -p IdleAction -p IdleActionUSec`, hex, at most 128 bytes),
 whether `sleep.target` and `suspend.target` are both masked (`systemctl is-enabled`,
-hex, at most 64 bytes) and the `Type` of each of at most sixteen sessions
-(`loginctl list-sessions`, then `show-session <ids> -p Type`; an id is kept only
-if it is letters and digits, and only an `ok` line and `Type=` lines are kept).
+hex, at most 64 bytes, and that read's exit status as digits, only to tell a
+machine with no systemctl, 127, from a read that gave no answer), whether the
+machine is a container (the exit status of `systemd-detect-virt --container
+--quiet`, as digits), and the `Type` of each of at most sixteen sessions
+(`loginctl list-sessions`, then `show-session <ids> -p Type`; with more than
+sixteen listed, or an id that is not letters and digits, no `ok` is printed and
+no type is asked; otherwise only an `ok` line and `Type=` lines are kept).
 On Windows it prints the sshd service's `Start` value (registry, hex), the number
 of processes named sshd, and the values of eight hex digits that end the lines
 of `powercfg /query` for the sleep timeout and for the hibernate timeout
 (powercfg started by its full path in the system folder, ended after 3 s). Each
 POSIX read runs under `timeout 3` where `timeout` exists, the exec is ended at
-15 s, and nothing is written or changed. Nothing the machine printed reaches
+20 s, and nothing is written or changed. Nothing the machine printed reaches
 the app as text: only hex, digits and a count, and the app takes only the exact
 forms it knows (`src/shared/machine-setup.ts`). A read that fails, hangs or prints
 another form is *not read*, never *missing*.

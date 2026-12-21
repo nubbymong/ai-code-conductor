@@ -121,7 +121,7 @@ export function idleActionOf(word: string | undefined): SetupState {
  * prints (no session is named, so these are logind's own), one `Key=value` line
  * each, in either order. Exactly these two keys, each at most once, and the
  * action not empty; any other line makes the whole answer none. `after` is the
- * timespan as systemd prints it (`30min`), unread here.
+ * timespan as systemd prints it (`30min`; idleNeverActs and systemdSecondsOf read it).
  */
 export function idleReadOf(text: string | undefined): { action: string; after?: string } | null {
   if (typeof text !== 'string') return null
