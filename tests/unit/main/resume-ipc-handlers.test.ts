@@ -91,7 +91,7 @@ describe('resume IPC handler (getResumeTarget)', () => {
   // 2.1.3-beta.42 (WAIT42 PR 5): the save step of a close or an update must not wait on a logging process that is not answering. The supervisor
   // (log-supervisor.ts, query(); its own test: "a question while it is silent fails at once, and posts nothing") refuses a silent process before it
   // posts anything, so the durable lookup here fails at once and the handler answers null at once: no wait for the process's own 15 s limit.
-  it('a logging process that is not answering is asked nothing and holds nothing: null at once, with no timer waited for', async () => {
+  it('a question the supervisor refuses (its answer while the logging process is silent) gives null at once, with no timer waited for', async () => {
     vi.useFakeTimers()
     try {
       getExactResumeTargetSpy.mockReturnValue(null)
