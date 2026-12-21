@@ -59,15 +59,20 @@ export default function MachineOutPart({ onOpenServices, servicesOpen = false }:
               <span className="cap-word" data-on="" data-testid="status-out-machine-state">{part.word}</span>
             </button>
             <span className="cap-part cap-sess cap-lost" data-testid="status-out-session" data-ux-id="status-out-session">
-              <button
-                type="button"
-                className="cap-go titlebar-no-drag"
-                title={partSessionTitle(part)}
-                onClick={() => goToSession(part.tabs[0].id)}
-                data-testid="status-out-session-name"
-              >
-                {sessionText}
-              </button>
+              {part.tabs.length > 0 ? (
+                <button
+                  type="button"
+                  className="cap-go titlebar-no-drag"
+                  title={partSessionTitle(part)}
+                  onClick={() => goToSession(part.tabs[0].id)}
+                  data-testid="status-out-session-name"
+                >
+                  {sessionText}
+                </button>
+              ) : (
+                // Cards alone (REACH41 PR 7): no tab to go to, so the text is a label, not a button.
+                <span className="cap-go" title={partSessionTitle(part)} data-testid="status-out-session-name">{sessionText}</span>
+              )}
               {(part.state === 'unreachable' || part.state === 'needs-check') && (
                 <button
                   type="button"
