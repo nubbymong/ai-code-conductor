@@ -32,6 +32,7 @@ import type { ProviderRemoteLaunch, RemoteHelperCommands, RemoteHostFile, Remote
 import { registerProvider, tryGetProvider } from '../../../src/main/providers'
 import { createClaudePackage } from '../../../src/main/providers/claude'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import { PLUGIN_FLAT_NAMES } from '../../../src/main/canvas/canvas-plugin-text'
 import { colorFgBgValue, resolveHostColorScheme } from '../../../src/main/providers/host-color-scheme'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import { forgetRemoteHelperTab, remoteHelperFlowState, remoteHelperPty, remoteLaunchOf, setRemoteHelperDeps, type RemoteSpawnOptions } from '../../../src/main/remote-helper'
@@ -146,7 +147,8 @@ describe('the launch is the same, byte for byte (characterisation against d0be04
       const systemPrefersDark = () => dark
       // Section 3.2: the session's own files, in its folder on the host, first on the line.
       const folder = `${m.home.replace(/\/+$/, '')}/.aicc/${m.did}/sessions/${sid}`
-      const files = ['--settings', `${folder}/settings.json`, ...(tools ? ['--mcp-config', `${folder}/mcp.json`] : [])]
+      // 2.1.3-beta.42 (PARI42 PR 6, D45): and, while the app serves its tools, the plugin's tree in the same folder.
+      const files = ['--settings', `${folder}/settings.json`, ...(tools ? ['--mcp-config', `${folder}/mcp.json`, '--plugin-dir', `${folder}/plugin`] : [])]
       const before = withStandIn(beforeLaunchSpec(m, [...files, ...beforeCliArgs(options)], beforeCliEnv(settings, options, systemPrefersDark), options.ssh?.remotePath, 100, 30), m, `${folder}/bin`)
       const after = remoteLaunchOf(claudeRemoteLaunch, m, options, settings, systemPrefersDark, sid, 100, 30, tools).spec
       rows++
@@ -399,7 +401,7 @@ describe('the real Claude package carries the group', () => {
       { from: 'home', path: '.claude/keybindings.json' },
     ])
     const l = claudeRemoteLaunch.launch(o, MACHINE, remoteHelperCommands(MACHINE, 'rmx0123456789'), [])
-    expect(l.files.map((f) => f.name)).toEqual(['settings.json', 'mcp.json'])
+    expect(l.files.map((f) => f.name)).toEqual(['settings.json', 'mcp.json', ...PLUGIN_FLAT_NAMES])
     expect(claudeRemoteLaunch.launch({ ...o, tools: false }, MACHINE, remoteHelperCommands(MACHINE, 'rmx0123456789'), []).files.map((f) => f.name)).toEqual(['settings.json'])
     expect(l.statusKeep.length).toBeGreaterThan(0)
     expect(l.hookKeep).toContain('hook_event_name')

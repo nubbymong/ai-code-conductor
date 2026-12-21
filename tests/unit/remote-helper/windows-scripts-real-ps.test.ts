@@ -199,14 +199,12 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       expect(fs.existsSync(sessionDir())).toBe(false)
     }, 180_000)
 
-    it('a name outside the closed four is refused by the script, and nothing is moved; a missing file, a folder in a file\'s place and no session folder are each said', async () => {
+    it('a name outside the closed four is not sent at all (the value\'s pattern), and moves nothing; a missing file, a folder in a file\'s place and no session folder are each said', async () => {
       fs.rmSync(sessionDir(), { recursive: true, force: true })
       const up = await upload([...FILES, ['evil.md', 'x']])
       expect(results(up, up.n), said(up)).toEqual(['end ok'])
-      for (const names of ['evil.md', 'plugin.json,evil.md', 'settings.json']) {
-        const r = await plugin(names)
-        expect(results(r, r.n), `${names}\n${said(r)}`).toEqual(['end refused bad-plugin-name'])
-      }
+      // The Windows command is not built for a name outside the four (the sh script's own refusal of one is tried in plugin-folder-sh.test.ts).
+      for (const names of ['evil.md', 'plugin.json,evil.md', 'settings.json']) expect(() => windowsScriptCommand('plugin', [nonce(), DID, INSTALL, SESSION, names], 1), names).toThrow()
       for (const flat of ['evil.md', 'settings.json', 'plugin.json']) expect(fs.existsSync(path.join(sessionDir(), flat)), flat).toBe(true)
       expect(fs.existsSync(path.join(sessionDir(), 'plugin'))).toBe(false)
       fs.rmSync(path.join(sessionDir(), 'sk-vision.md'))

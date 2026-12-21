@@ -54,6 +54,7 @@
 // read: Ctrl+V, as when there is no file.
 import { concatHookMaps, helperHooksBlockFor, helperStatusCommand, hostHookLauncher, type HookLauncher } from '../../hooks/helper-hook-commands'
 import { CANVAS_TOOL_PERMISSIONS, sessionSettings } from '../../hooks/session-settings'
+import { pluginFlatFiles } from '../../canvas/canvas-plugin-text'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
 import { SHARED_DIR_NAMES, underHostHome } from '../../../shared/account-folder'
 import { DEFAULT_CLI_AUTH_METHOD, isCliAuthMethod } from '../../../shared/account-web-session'
@@ -84,6 +85,8 @@ export function claudeRemoteProgram(m: Pick<RemoteLaunchMachine, 'claudePath' | 
 /** The session's two files, by name, in its own folder on the host. */
 export const REMOTE_SETTINGS_FILE = 'settings.json'
 export const REMOTE_MCP_FILE = 'mcp.json'
+/** The plugin's folder in the session's own (2.1.3-beta.42, PARI42 PR 6, D45): the machine's `plugin` script makes its tree there. */
+export const REMOTE_PLUGIN_FOLDER = 'plugin'
 
 /** A Claude Code conversation id (its `session_id`): a UUID, as the
  *  transcript file names it and `--resume` takes it. */
@@ -555,7 +558,9 @@ function sessionFileArgs(helper: RemoteHelperCommands, tools: boolean): string[]
   const at = (name: string): string => (/^[A-Za-z]:\\/.test(helper.folder)
     ? `${helper.folder.replace(/\\+$/, '')}\\${name}`
     : `${helper.folder.replace(/\/+$/, '')}/${name}`)
-  return ['--settings', at(REMOTE_SETTINGS_FILE), ...(tools ? ['--mcp-config', at(REMOTE_MCP_FILE)] : [])]
+  // 2.1.3-beta.42 (PARI42 PR 6, D45): the canvas and browser skills, from the plugin's tree in the session's own folder (the
+  // `plugin` script made it from the files below), while the app serves its tools: the skills drive them.
+  return ['--settings', at(REMOTE_SETTINGS_FILE), ...(tools ? ['--mcp-config', at(REMOTE_MCP_FILE), '--plugin-dir', at(REMOTE_PLUGIN_FOLDER)] : [])]
 }
 
 /** 2.1.3-beta.20 section 3.1.4: a sign-in tab's launch: the CLI's own sign-in
@@ -611,8 +616,9 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
     env: claudeRemoteEnv(o),
     files: [
       { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m), claudeRemoteSettingsApp(o)), null, 2)}\n` },
-      ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }] : []),
+      ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }, ...pluginFlatFiles('text')] : []),
     ],
+    ...(o.tools ? { pluginFiles: true } : {}),
     statusKeep: CLAUDE_STATUS_KEEP,
     hookKeep: CLAUDE_HOOK_KEEP,
     clipStandIn: true,

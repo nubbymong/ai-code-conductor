@@ -85,6 +85,7 @@
 import { APP_PTY_ID_RE, HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
 import { REVIEW_DIFF_MAX_BYTES } from '../review-diff'
 import { CONTAINER_NAME_RE } from '../../shared/container-command'
+import { PLUGIN_TREE } from '../canvas/canvas-plugin-text'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
 
 /** A container's id as the engines print it: 64 lower-case hex. */
@@ -498,6 +499,12 @@ export const STAND_IN_RE = /^(clip|none)$/
  *  A name never starts with a dot (the script's staging names do). At most
  *  eight files. */
 export const FILES_LAYOUT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}:(0|[1-9][0-9]{0,8})(,[A-Za-z0-9][A-Za-z0-9._-]{0,63}:(0|[1-9][0-9]{0,8})){0,7}$/
+
+/** 2.1.3-beta.42 (PARI42 PR 6, D45): the `plugin` script's value: the names of the plugin's files in the session folder, flat, as the
+ *  `files` script wrote them: any of the closed four (canvas/canvas-plugin-text.ts PLUGIN_TREE), comma-joined, at most four. No other
+ *  name is taken, here or in the script (its `case` has an arm for each of the four and refuses the rest). */
+const PLUGIN_NAME_ALTERNATIVES = PLUGIN_TREE.map(([flat]) => flat.split('.').join('\\.')).join('|')
+export const PLUGIN_NAMES_RE = new RegExp(`^(?:${PLUGIN_NAME_ALTERNATIVES})(?:,(?:${PLUGIN_NAME_ALTERNATIVES})){0,3}$`)
 
 // ── 2.1.3-beta.20 section 3: accounts signed in on the machine ────────────
 
@@ -1159,6 +1166,36 @@ const SPECS = {
       'p=0; for e in "$@"; do m=${e%%:*}; s=${e##*:}; F=$Q/.$m.$N; if [ -d "$Q/$m" ] && [ ! -L "$Q/$m" ]; then rm -f -- "$T"; no file-is-a-folder; fi; tail -c +$((p+1)) "$T" | head -c "$s" > "$F"; k=$(wc -c < "$F"); k=$((k+0)); if [ "$k" -ne "$s" ]; then rm -f -- "$F" "$T"; no short-file; fi; mv -f -- "$F" "$Q/$m" || { rm -f -- "$F" "$T"; no cannot-place; }; p=$((p+s)); done',
       'rm -f -- "$T"',
       ...CLIP_STAND_IN,
+      'r end ok',
+    ]),
+  },
+  /** 2.1.3-beta.42 (PARI42 PR 6, D45): the session's plugin tree, from the files the `files` script wrote flat into the session's
+   *  folder: each of the names in `L` (PLUGIN_NAMES_RE: the closed four) is moved to its place under `plugin/` in that folder
+   *  (`.claude-plugin/plugin.json`, `skills/<name>/SKILL.md`), the folders made 0700 and checked private one by one (`pv`), the
+   *  file moved with `mv -f` over the one a Restart of the tab left (its mode stays the 0600 it was written with, the umask 077).
+   *  Every name is judged by the script's own `case` before anything is made or moved (an arm for each of the four, `*)` refuses:
+   *  no other name is made into a path), a name whose file is not a plain file of the folder, a folder or a link where a file or
+   *  folder of the tree goes, and a session folder that is not there or not private are each refused by name. Nothing is deleted:
+   *  the whole folder, plugin/ with it, goes with the session (`unsession`, and `sweep` for one left behind). Writes nothing
+   *  outside the session's folder. */
+  plugin: {
+    values: [SESSION, { name: 'plugin files', re: PLUGIN_NAMES_RE }],
+    text: join([
+      'N=$1; D=$2; I=$3; X=$4; L=$5',
+      ...CHECKS,
+      ...EXISTING,
+      'umask 077',
+      `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
+      'Q=$A/sessions/$X; R=$Q/plugin',
+      '[ -d "$Q" ] && [ ! -L "$Q" ] || no no-session-folder',
+      'pv "$Q" || no session-folder-not-private',
+      `pd() { case "$1" in ${PLUGIN_TREE.map(([flat, rel]) => `${flat}) d=${rel};;`).join(' ')} *) no bad-plugin-name;; esac; }`,
+      // Not `mk`: EXISTING's own function of that name checks the device folder's marker.
+      'mq() { [ -e "$1" ] || [ -L "$1" ] || mkdir "$1" || no cannot-make-plugin-folder; pv "$1" || no plugin-folder-not-private; }',
+      'o=$IFS; IFS=,; set -- $L; IFS=$o',
+      'for m in "$@"; do pd "$m"; done',
+      'mq "$R"',
+      'for m in "$@"; do pd "$m"; [ -f "$Q/$m" ] && [ ! -L "$Q/$m" ] || no plugin-file-missing; y=${d%/*}; case "$y" in */*) mq "$R/${y%%/*}";; esac; mq "$R/$y"; [ -d "$R/$d" ] && no file-is-a-folder; mv -f -- "$Q/$m" "$R/$d" || no cannot-place; done',
       'r end ok',
     ]),
   },

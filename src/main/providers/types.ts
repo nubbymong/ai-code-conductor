@@ -480,6 +480,11 @@ export interface RemoteLaunch {
    *  field, not a variable: a provider's `env` may not set PATH. Absent or
    *  false: neither. */
   readonly clipStandIn?: boolean
+  /** 2.1.3-beta.42 (PARI42 PR 6, D45): the launch's `files` include the four files of a plugin under the four flat names
+   *  canvas/canvas-plugin-text.ts gives them (PLUGIN_FLAT_NAMES), and its argument names the plugin's folder in the session's own:
+   *  core then has the machine's `plugin` script move them there, after the files are written (remote-helper/session.ts
+   *  pluginFilesExec). Absent or false: nothing is moved. */
+  readonly pluginFiles?: boolean
   /** 2.1.3-beta.25 plan phase 3, fix round 1: the
    *  provider's run screen types into the session by reading its holder's
    *  screen there (Codex's composer rule: prompt buttons, broadcast, canvas

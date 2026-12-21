@@ -789,7 +789,7 @@ function plugInRemote(): void {
   ssh.host = {
     answer: (c) => {
       if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder!.record(), endpoint: `/tmp/aicc-1000/${holder!.sid}-0123456789abcdef.sock` })}\n` }
-      if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+      if (c.script === 'reads' || c.script === 'files' || c.script === 'plugin') return { stdout: result(c.values[0], {}) }
       return { code: 1 }
     },
     bridge: () => holder!.connect(),

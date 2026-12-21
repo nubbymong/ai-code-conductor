@@ -136,6 +136,7 @@ import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './sc
 import { listKept, machineHolds, scriptHostOf, untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, reachOf, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
 import { sessionFilesInput } from './session-files'
+import { PLUGIN_FLAT_NAMES } from '../canvas/canvas-plugin-text'
 import { readHostForStart } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
 import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
@@ -378,6 +379,15 @@ export function sessionFilesExec(m: RemoteMachineRecord, head: readonly [string,
   const { layout, stdin } = sessionFilesInput(files)
   if (hostFlavour(m) === 'windows') return { values: [...head, layout], stdin: windowsUploadLines(stdin) }
   return { values: [...head, layout, m.helper.folder, standIn ? 'clip' : 'none'], stdin }
+}
+
+/**
+ * 2.1.3-beta.42 (PARI42 PR 6, D45): the values of the `plugin` exec a launch asks for (RemoteLaunch.pluginFiles): the session and
+ * the four flat names of the plugin's files, which the `files` exec wrote into the session's folder, comma-joined. The same on
+ * both flavours: each table's `plugin` script moves them into the folder's own plugin/ tree.
+ */
+export function pluginFilesExec(_m: Pick<RemoteMachineRecord, 'os'>, head: readonly [string, string, string, string]): string[] {
+  return [...head, PLUGIN_FLAT_NAMES.join(',')]
 }
 
 /** Lane L6's second fix round (review item 6a): above, the gate's refusal
@@ -3109,7 +3119,7 @@ export class RemoteDriver implements HelperPtyDriver {
    *  into the session's bin/ folder when the launch asks for them (`clip`,
    *  with the helper's folder, which they name); a stand-in it could not write
    *  fails nothing: the start goes on, and the log says why. */
-  private async writeFiles(sid: string, record: HolderRecord, launch: Pick<RemoteLaunch, 'files' | 'clipStandIn'>): Promise<void> {
+  private async writeFiles(sid: string, record: HolderRecord, launch: Pick<RemoteLaunch, 'files' | 'clipStandIn' | 'pluginFiles'>): Promise<void> {
     const host = this.o.machine.host
     let why: string | null = null
     // The machine's `files` script ANSWERED with a refusal (no route and no answer did not).
@@ -3129,6 +3139,17 @@ export class RemoteDriver implements HelperPtyDriver {
       else if (!result) why = `${host} did not answer the session helper's write of the session's files`
       else if (!result.ok) { why = `the session's files could not be written on ${host}: ${refusalText(result.refused)}`; answered = true }
       else if (standIn) this.standInWritten(sid, result.values.get('clip'))
+      // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's files, written flat above, go into the session folder's own plugin/ tree.
+      if (why === null && launch.pluginFiles === true) {
+        const pluginNonce = newNonce()
+        const moved = await runScript(this.o.runner, this.target, 'plugin', pluginFilesExec(this.o.machine, [pluginNonce, this.o.machine.did, this.o.installId, sid]), { host: this.scriptHost })
+        if (moved.notStarted) this.o.log(notStartedLogLine(host, moved.stderr))
+        const movedFailed = sshFailure(moved)
+        const movedResult = movedFailed ? null : readScriptResult(moved.stdout, pluginNonce)
+        if (movedFailed) { why = `${host} could not be reached: ${movedFailed}`; reach = reachOf(moved) ?? undefined }
+        else if (!movedResult) why = `${host} did not answer the session helper's placing of the session's plugin`
+        else if (!movedResult.ok) { why = `the session's plugin could not be placed on ${host}: ${refusalText(movedResult.refused)}`; answered = true }
+      }
     } catch (err) {
       why = (err as Error).message
     }

@@ -122,6 +122,7 @@ function answering(holder: FakeHolder, o: { reads?: Record<string, string>; file
       if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\ndev@example.com\n` }
       if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(linuxRecord(holder))}\n` }
       if (c.script === 'files') return o.files ? o.files(c) : { stdout: result(n, {}) }
+      if (c.script === 'plugin') return { stdout: result(n, {}) }
       if (c.script === 'unsession') { o.unsession?.(c); return { stdout: result(n, {}) } }
       return { code: 1 }
     },
@@ -189,7 +190,7 @@ describe('a helper tab\'s own files on its host', () => {
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)
     expect(pty).not.toBeNull()
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
-    expect(ssh.scripts()).toEqual(['reads', 'field', 'hold', 'files', 'bridge'])
+    expect(ssh.scripts()).toEqual(['reads', 'field', 'hold', 'files', 'plugin', 'bridge'])
     // The reads: the session folder, then the four settings files Claude Code
     // reads, then (2.1.3-beta.21) its keybindings file for the paste key, as
     // data on standard input.
@@ -200,7 +201,8 @@ describe('a helper tab\'s own files on its host', () => {
     const files = ssh.calls.find((c) => c.script === 'files')!
     expect(files.values.slice(1, 4)).toEqual([MACHINE.did, INSTALL, sid])
     const written = filesOf(files)
-    expect([...written.keys()]).toEqual(['settings.json', 'mcp.json'])
+    // 2.1.3-beta.42 (PARI42 PR 6, D45): and the plugin's four files, which the machine's `plugin` script then moves into the folder's plugin/ tree.
+    expect([...written.keys()]).toEqual(['settings.json', 'mcp.json', 'plugin.json', 'sk-canvas.md', 'sk-plan.md', 'sk-vision.md'])
     const h = helper(id)
     const settings = JSON.parse(written.get('settings.json')!)
     expect(settings.statusLine).toEqual({ type: 'command', command: `'${h.helperPath}' status --store '${h.store}' --session ${sid}` })
@@ -530,7 +532,7 @@ describe('the status line, hook events and tool streams of a helper tab', () => 
       answer: (c) => {
         const n = c.values[0]
         if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(linuxRecord(bySid.get(c.values[5])!))}\n` }
-        if (c.script === 'reads' || c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
         return { code: 1 }
       },
       bridge: (c) => bySid.get(c.values[5])!.connect(),

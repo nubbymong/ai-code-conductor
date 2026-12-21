@@ -113,8 +113,9 @@
  */
 import { createHash } from 'crypto'
 import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
-import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
+import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, PLUGIN_NAMES_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
+import { PLUGIN_TREE } from '../canvas/canvas-plugin-text'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
 
 /** The command's fixed start (C1): the base64 of the script follows it. */
@@ -1317,6 +1318,31 @@ const WINDOWS_SPECS = {
       // replaced in one step (ReplaceFile), never deleted first; a file that
       // is not placed leaves no staging file behind.
       String.raw`$p=0;foreach($e in $L.Split(',')){$m,$s=$e.Split(':');$t=$Q+'\'+$m;if([IO.Directory]::Exists($t)){AiccNo 'file-is-a-folder'};$y=$Q+'\.'+$m+'.'+$N;$w=[IO.File]::Create($y);$w.Write($j,$p,$s);$w.Close();try{if([IO.File]::Exists($t)){[IO.File]::Replace($y,$t,[NullString]::Value)}else{[IO.File]::Move($y,$t)}}catch{[IO.File]::Delete($y);AiccNo 'cannot-place'};$p+=$s}`,
+      "$o.WriteLine('AICC-RESULT '+$N+' end ok')",
+    ],
+  },
+  /**
+   * 2.1.3-beta.42 (PARI42 PR 6, D45): the sh table's `plugin`, the session's plugin tree, from the files `files` wrote flat into
+   * `sessions\<X>\`: each of the names in `L` (the closed four, PLUGIN_NAMES_RE) moved to its place under `plugin\` there
+   * (`.claude-plugin\plugin.json`, `skills\<name>\SKILL.md`), each folder made when missing and checked private (AiccPv: a
+   * real folder of the user's with no access given to another), the file moved over the one a Restart of the tab left in one
+   * step (Replace) or moved (Move). Every name is judged against the table below before anything is made or moved
+   * (`bad-plugin-name`; no other name is made into a path); a file that is not there (`plugin-file-missing`), a folder where a
+   * file goes (`file-is-a-folder`) and a session folder not there or not private are each refused. Nothing is deleted; the whole
+   * folder goes with the session (`unsession`, `sweep`). A script of its own, not a step of `files`: that one has 7 of the
+   * WINDOWS_SCRIPT_MAX characters free.
+   */
+  plugin: {
+    values: [W_SESSION, { name: 'plugin files', variable: 'L', re: PLUGIN_NAMES_RE }],
+    body: [
+      ...W_BASE,
+      W_EXISTING,
+      String.raw`$Q=$A+'\sessions\'+$X;if(![IO.Directory]::Exists($Q)){AiccNo 'no-session-folder'};if(!(AiccPv $Q)){AiccNo 'session-folder-not-private'}`,
+      `$h=@{${PLUGIN_TREE.map(([flat, rel]) => `'${flat}'='${rel.replace(/\//g, '\\')}'`).join(';')}}`,
+      String.raw`function AiccMk($f){$z=[IO.Directory]::CreateDirectory($f);if(!(AiccPv $f)){AiccNo 'plugin-folder-not-private'}}`,
+      "foreach($m in $L.Split(',')){if(!$h.ContainsKey($m)){AiccNo 'bad-plugin-name'}}",
+      String.raw`$R=$Q+'\plugin';AiccMk $R`,
+      String.raw`foreach($m in $L.Split(',')){$g=$h[$m];$y=$Q+'\'+$m;if(![IO.File]::Exists($y)){AiccNo 'plugin-file-missing'};$e=$g.Split('\');$w=$R;foreach($k in $e[0..($e.Length-2)]){$w+='\'+$k;AiccMk $w};$t=$R+'\'+$g;if([IO.Directory]::Exists($t)){AiccNo 'file-is-a-folder'};try{if([IO.File]::Exists($t)){[IO.File]::Replace($y,$t,[NullString]::Value)}else{[IO.File]::Move($y,$t)}}catch{AiccNo 'cannot-place'}}`,
       "$o.WriteLine('AICC-RESULT '+$N+' end ok')",
     ],
   },

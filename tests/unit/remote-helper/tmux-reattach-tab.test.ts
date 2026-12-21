@@ -123,7 +123,7 @@ function host(holder: FakeHolder): void {
       if (c.script === 'reads') return { stdout: result(n, {}) }
       if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
       if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${recordLine(holder, c.values.at(-1) ?? '')}\n` }
-      if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+      if (c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
       return { code: 1 }
     },
     bridge: () => (holder.ended ? null : holder.connect()),

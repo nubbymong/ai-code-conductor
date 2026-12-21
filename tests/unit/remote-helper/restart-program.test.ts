@@ -154,7 +154,7 @@ function host(id: string, untilEnded: boolean): { holders: FakeHolder[]; current
         const sessions = current().launch && !current().ended ? [linuxRecord(current(), untilEnded)] : []
         return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` }
       }
-      if (c.script === 'files' || c.script === 'unsession' || c.script === 'standin' || c.script === 'account') return { stdout: result(n, {}) }
+      if (c.script === 'files' || c.script === 'plugin' || c.script === 'unsession' || c.script === 'standin' || c.script === 'account') return { stdout: result(n, {}) }
       return { code: 1 }
     },
     bridge: () => (current().ended ? null : current().connect()),

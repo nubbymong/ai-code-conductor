@@ -159,7 +159,7 @@ function host(holder: FakeHolder, o: { untilEnded?: boolean; holds?: (c: ExecCal
         const sessions = holder.launch && !holder.ended ? [linuxRecord(holder, o.untilEnded ?? true)] : []
         return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` }
       }
-      if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+      if (c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
       return { code: 1 }
     },
     bridge: () => (holder.ended ? null : holder.connect()),
@@ -303,7 +303,7 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     ssh.host = {
       answer: (c) => {
         const n = c.values[0]
-        if (c.script === 'reads' || c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
         if (c.script === 'hold') {
           holds++
           if (holds === 1) return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 3 }

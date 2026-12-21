@@ -101,7 +101,7 @@ function host(holder: FakeHolder, anchor: (n: string) => { stdout: string; code?
       if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
       if (c.script === 'anchor') return anchor(n)
       if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${recordLine(holder)}\n` }
-      if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+      if (c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
       return { code: 1 }
     },
     bridge: () => (holder.ended ? null : holder.connect()),
@@ -424,7 +424,7 @@ describe('every tab on such a machine starts its holder from the anchor', () => 
     ssh.host = {
       answer: (c) => {
         const n = c.values[0]
-        if (c.script === 'reads' || c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
         if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
         if (c.script === 'anchor') {
           anchors++

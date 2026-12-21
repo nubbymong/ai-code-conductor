@@ -43,7 +43,7 @@ describe('the sh table\'s plugin script', () => {
   it('makes its folders private and moves, never deletes: umask 077, the private check on each folder, mv, no rm', () => {
     const text = scriptText('plugin')
     expect(text).toContain('umask 077')
-    expect(text).toMatch(/mk\(\) \{[^}]*pv "\$1"/)
+    expect(text).toMatch(/mq\(\) \{[^}]*pv "\$1"/)
     expect(text).toMatch(/mv -f -- "\$Q\/\$m" "\$R\/\$d"/)
     expect(text).toContain('no file-is-a-folder')
     expect(text).not.toMatch(/\brm\b/)

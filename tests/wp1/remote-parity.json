@@ -433,16 +433,13 @@
   },
   {
    "id": "D45",
-   "what": "The canvas and browser skills",
+   "what": "The canvas and browser skills (the second assistant)",
    "state": "missing",
    "issues": [
     829
    ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/claude/local-launch.ts. On a machine: src/main/providers/claude/remote-launch.ts and src/main/providers/codex/remote-launch.ts send none. Closed by PARI42 PR 6: Send the skill folder with the session's files. For the second assistant it is not built in beta.42 (stays missing).",
-   "scans": [
-    "B:claude:flag:--plugin-dir"
-   ]
+   "closes": "later",
+   "why": "Here: src/main/providers/claude/local-launch.ts gives the skills as a plugin folder. A Claude Code session on a machine is given the same since PARI42 PR 6: the plugin's four files go with the session's files, a `plugin` script on the machine moves them into the session folder's own plugin/ tree, and the CLI is started with --plugin-dir on it (src/main/providers/claude/remote-launch.ts, src/main/canvas/canvas-plugin-text.ts; the page is given to the canvas as its text, as the machine has no shared disk). The second assistant is not built (src/main/providers/codex/remote-launch.ts sends none), and the user's own plugins on the machine are not read or changed: stays missing."
   },
   {
    "id": "D46",
