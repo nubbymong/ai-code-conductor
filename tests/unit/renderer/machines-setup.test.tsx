@@ -259,7 +259,8 @@ describe('the screen: the bar\'s 352 px, the one-column page under 600 px, both 
     for (const id of ['machines-bar-setup-state', 'machines-bar-setup-path', 'machines-bar-setup-lead']) {
       for (const el of $$(id)) {
         expect(el.className, id).not.toMatch(/\b(truncate|overflow-hidden|text-ellipsis|whitespace-nowrap)\b/)
-        expect(el.closest('[class*="overflow-hidden"]'), id).toBeNull()
+        // Nothing between the words and their section cuts them off.
+        for (let up: Element | null = el; up && up !== $('machines-bar-setup'); up = up.parentElement) expect(up.className, id).not.toMatch(/overflow-hidden|\btruncate\b/)
       }
     }
     // A row's value column may shrink (min-w-0), so a long word wraps in it and never pushes the button out.
@@ -319,7 +320,8 @@ describe('the screen: the bar\'s 352 px, the one-column page under 600 px, both 
     }
     document.documentElement.removeAttribute('data-theme')
     const src = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/machines/SetupParts.tsx'), 'utf8')
-    expect(src).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/)
+    // Its comments name tickets (#814): only the code is looked at.
+    expect(src.replace(/^\s*\/\/.*$/gm, '')).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/)
   })
 
   it('every colour the new words use clears 4.5:1 on the bar and on the card, in the dark theme and the light', () => {

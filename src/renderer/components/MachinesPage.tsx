@@ -20,6 +20,7 @@ import { thisComputerKind, type MachineKind } from '../../shared/machine-kinds'
 import type { ProviderId } from '../../shared/providers'
 import { MACHINE_ACTIONS, MACHINE_WORDS } from '../../shared/machine-reason-words'
 import type { RemoteMachineView } from '../../shared/remote-machines'
+import { setupModelOf } from '../../shared/machine-setup-rows'
 import { MARK_LABELS } from './MachineMark'
 import { useLedgerAccounts, useRowAccounts } from './MachineRows'
 import { RightBar } from './RightBar'
@@ -43,6 +44,7 @@ import { useLocalSignIns } from './machines/useLocalSignIns'
 import { useWeeklyOrder } from './machines/useWeeklyOrder'
 import type { MachineFocus } from './machines/useMachineFocus'
 import { ENDED, MACHINES_PAGE_WORDS as W, machinesScopeText } from './machines/words'
+import { useOnChange } from '../stores/paneOcclusionStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { machineIn, useReachStore } from '../stores/reachStore'
 import { endRemoteAndClose, requestCloseSession } from '../stores/sshCloseStore'
@@ -132,6 +134,9 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const toastSeq = useRef(0)
   const listRef = useRef<HTMLDivElement>(null)
   const runningHeading = useRef<HTMLHeadingElement>(null)
+  // The card's count of what a machine needs opens its bar on Setup and puts the focus on that heading (MACP41 stage 8).
+  const setupHeading = useRef<HTMLHeadingElement>(null)
+  const [setupAsked, setSetupAsked] = useState(0)
   const width = useListWidth(listRef)
   const oneColumn = width > 0 && width < ONE_COLUMN_BELOW
 
@@ -332,7 +337,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
     const rows = rowsOn(m)
     const accountRows = accountsOn(m, rows)
     const owner = machineIn(reachView, m.did)
-    return { m, state: remoteState(m, remote.checking.has(m.did), owner), owner, rows, accounts: accountRows.length, accountRows }
+    return { m, state: remoteState(m, remote.checking.has(m.did), owner), owner, rows, accounts: accountRows.length, accountRows, setup: setupModelOf(m) }
   })
   const running = thisRows.length + others.reduce((n, o) => n + o.rows.length, 0)
 
@@ -376,8 +381,20 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
     openBar({ kind: 'this' })
   }, [focusMachine, state, remote.door, remote.readFailed])
 
+  // A page's effect runs once per key (useOnChange), never once per show: each press of a count is its own key.
+  useOnChange(() => { if (setupAsked > 0) setupHeading.current?.focus() }, [setupAsked])
   async function onCheck(did: string) {
     say(await remote.check(did), MACHINE_WORDS.done.check)
+  }
+  // Copy command: exactly the table's text on the clipboard, and nothing the machine printed (shared/machine-setup-rows.ts).
+  async function onCopy(text: string) {
+    try {
+      if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') throw new Error('no clipboard')
+      await navigator.clipboard.writeText(text)
+      say({ ok: true }, MACHINE_WORDS.done.copy)
+    } catch {
+      say({ ok: false, code: 'no-answer' }, '')
+    }
   }
   async function onRename(did: string, name: string): Promise<boolean> {
     const r = await remote.rename(did, name)
@@ -489,6 +506,9 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
           name={name}
           address={addressText(m.target)}
           needsCheck={needsCheckOf(m, st, m.lastSeen !== undefined ? seenText(m.lastSeen, remote.now) : null)}
+          setup={shownRemote.setup ?? null}
+          setupHeadingRef={setupHeading}
+          onCopy={(text) => { void onCopy(text) }}
           rows={rows}
           tools={m.tools}
           toolsAge={m.tools && notToday(m.tools.at, remote.now) ? seenText(m.tools.at, remote.now) : null}
@@ -592,6 +612,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
               now={remote.now}
               onOpen={(did) => openBar({ kind: 'remote', did })}
               onOpenAccounts={(did) => openBar({ kind: 'remote', did }, true)}
+              onOpenSetup={(did) => { openBar({ kind: 'remote', did }); setSetupAsked((n) => n + 1) }}
               onCheck={(did) => { void onCheck(did) }}
               onRename={onRename}
               onAdd={() => (bar?.kind === 'add' ? closeAdd() : openBar({ kind: 'add' }))}
