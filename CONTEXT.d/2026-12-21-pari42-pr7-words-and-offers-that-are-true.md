@@ -4,7 +4,7 @@ Six places said or offered something that was not true for a session on another 
 list (`tests/wp1/remote-parity.json`) moves D11 and D19 from `different` to `same`; D20 stays `different`, now with its natural reason, and
 D60 moves from `missing` to `different` with its natural reason; D21 and D23 move from `different` to `missing`, closed "later", their
 `what` reworded to the gap that is left (reviews on a kind of machine no probe has passed on; Insights reads this computer only, as the
-Tokenomics page says of itself) and each with its reason. So `missing` goes from 32 to 33: D60 leaves, D21 and D23 arrive. The two owed items
+Tokenomics page says of itself) and each with its reason. So `missing` gains one: D60 leaves, D21 and D23 arrive. The two owed items
 from PR 6 are done.
 
 **An address of this computer's own, for a tab on another machine (D11).** The three places that open an address use this computer's
