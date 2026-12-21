@@ -213,6 +213,10 @@ describe('the start function a package names is read for the variables it sets, 
 // start function of a package, then a computed key in the builders and the finish, a lower-case or short name, a function of the start
 // nobody read. These hold that the drivers decide which names a function sets in ONE place, and that every function a start passes its
 // environment through is read by it or says why not.
+// What the check of one reader reads is the shape of the drivers' source: a top-level function that names the node kind of an
+// assignment, of an object's keys or of a call is a reader of writes, and it must be the one reader, one of its named steps (used by
+// it alone), or a reader of other names that says its one object. A reader that tells a write by another way (a node kind it builds
+// from pieces, a helper in another file) is not seen here; the review of the pull request that adds it is the check.
 
 /** The node kinds a reader of writes looks at, named in its source: an assignment, an object's keys, a call. */
 const LOOKS_AT_WRITES = new Set(['AssignmentExpression', 'ObjectProperty', 'ObjectExpression', 'CallExpression'])
