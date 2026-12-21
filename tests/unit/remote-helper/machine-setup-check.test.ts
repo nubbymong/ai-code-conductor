@@ -1,0 +1,319 @@
+/**
+ * 2.1.3-beta.42 (lane MACP41, stage 7): what a Check keeps of what the machine
+ * needs (src/shared/machine-setup.ts), through the real RemoteMachines over a
+ * fake ssh. PURE: nothing reaches a machine.
+ *
+ * - The `setup` script is one more exec of a Check whose self-test passed, on a
+ *   Mac, a Linux machine and (machines-windows-provision.test.ts) a Windows
+ *   PC. It is its own exec for two reasons, written where they hold: the
+ *   Windows probe has 19 characters of room left in its command, and a Mac has
+ *   no `timeout` to bound a read made inside the probe.
+ * - Each answer is kept as fine, missing or not read. A read that fails, runs
+ *   out of time, answers a refusal or prints what is not one of the answers is
+ *   NOT READ: never missing, and never a failed Check.
+ * - A record from before this build has none: it reads as not read.
+ * - Nothing is on screen: the view of a machine holds no word of it.
+ * - What is logged is the three states, in one line, and nothing the machine
+ *   printed (no user name, path, uid, host or raw text).
+ * - The exec is bounded by REMOTE_SETUP_TIMEOUT_MS, so a read that hangs ends
+ *   the Check's extra step, not the Check.
+ */
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
+import { REMOTE_SETUP_TIMEOUT_MS } from '../../../src/main/remote-helper/setup-reads'
+import { scriptText } from '../../../src/main/remote-helper/scripts'
+import { setupStateOf } from '../../../src/shared/machine-setup'
+import { FakeSsh, result, type ExecCall, type FakeAnswer, type FakeHost } from './fake-ssh'
+
+const SHA = 'a'.repeat(64)
+const HELPER: BundledHostHelper = { id: 'linux-x64', path: 'linux-x64/aicc-helper', file: '/x/linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, size: 4096, folder: `0.1.0-${SHA.slice(0, 12)}` }
+const MAC_HELPER: BundledHostHelper = { ...HELPER, id: 'darwin-arm64', path: 'darwin-arm64/aicc-helper', file: '/x/darwin-arm64/aicc-helper' }
+const CONFIGS = [{ id: 'cfg-key', label: 'Ubuntu', sessionType: 'ssh', sshConfig: { host: 'ubuntu.lan', port: 22, username: 'dev' } }]
+const hex = (s: string): string => Buffer.from(s, 'utf8').toString('hex')
+
+const LINUX = { os: 'Linux', arch: 'x86_64', home: '/home/dev', user: 'dev', shell: '/bin/bash', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '/usr/bin/claude' }
+const MAC = { os: 'Darwin', arch: 'arm64', home: '/Users/dev', user: 'dev', shell: '/bin/zsh', path: '/usr/bin:/bin', lang: 'C.UTF-8', claude: '/opt/homebrew/bin/claude' }
+
+/** A machine's answers; `setup` is what its `setup` script prints (undefined: that exec fails with exit 1, as an older fake did). */
+function host(probe: Record<string, string>, setup: ((c: ExecCall) => FakeAnswer) | undefined, extra: Partial<FakeHost> = {}, selftestOk = true): FakeHost {
+  return {
+    answer: (c: ExecCall): FakeAnswer => {
+      const n = c.values[0]
+      switch (c.script) {
+        case 'probe': return { stdout: result(n, { ...probe, 'logind-kill': '', 'logind-exclude': '', linger: '' }) }
+        case 'install': return { stdout: result(n, { hash: SHA }) }
+        case 'commit': case 'remove': return { stdout: result(n, {}) }
+        case 'version': return { stdout: `AICC-HASH ${n} ok ${SHA}\naicc-helper 0.1.0\n` }
+        case 'selftest': return { stdout: `AICC-HASH ${n} ok ${SHA}\nAICC-RESULT ${n} {"ok":${selftestOk},"helper":"0.1.0","checks":[{"name":"frames","ok":${selftestOk}}]}\n` }
+        case 'sweep': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${result(n, {})}` }
+        case 'setup': return setup ? setup(c) : { code: 1 }
+        default: return { code: 1 }
+      }
+    },
+    ...extra,
+  }
+}
+
+function memoryStore(): MachineStore & { value: unknown } {
+  const s = { value: null as unknown, read: () => s.value, write: (v: unknown) => { s.value = JSON.parse(JSON.stringify(v)) } }
+  return s as MachineStore & { value: unknown }
+}
+
+let logs: string[] = []
+function machines(ssh: FakeSsh, store: MachineStore = memoryStore()): RemoteMachines {
+  return new RemoteMachines({ runner: ssh, store, bundled: async () => ({ ok: true, helpers: [HELPER, MAC_HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: (l) => { logs.push(l) } })
+}
+
+async function added(probe: Record<string, string>, setup: ((c: ExecCall) => FakeAnswer) | undefined, store = memoryStore(), extra: Partial<FakeHost> = {}) {
+  logs = []
+  const ssh = new FakeSsh(host(probe, setup, extra))
+  const m = machines(ssh, store)
+  const q = await m.prepare(CONFIGS, 'cfg-key')
+  if (!q.ok) throw new Error(q.message)
+  const r = await m.add(q.token)
+  expect(r.ok, r.message).toBe(true)
+  return { m, ssh, store, record: m.list()[0] as RemoteMachineRecord }
+}
+
+const says = (lines: Record<string, string>) => (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], lines) })
+
+afterEach(() => { vi.useRealTimers() })
+
+describe('a Mac\'s Check keeps its desktop sign-in and its sleep', () => {
+  it('a desktop signed in (exit 0) and a Mac that never sleeps (sleep 0): fine and fine', async () => {
+    const { record } = await added(MAC, says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep                0') }))
+    expect(record.setup).toEqual({ desktop: 'fine', sleep: 'fine' })
+  })
+
+  it('no desktop sign-in (exit 125) and a Mac that sleeps after 1 minute: missing and missing', async () => {
+    const { record } = await added(MAC, says({ 'setup-desktop': '125', 'setup-pmset': hex(' sleep                1 (sleep prevented by powerd)') }))
+    expect(record.setup).toEqual({ desktop: 'missing', sleep: 'missing' })
+  })
+
+  it('each reading is its own: a desktop that did not read does not hide a sleep that did', async () => {
+    const { record } = await added(MAC, says({ 'setup-desktop': '127', 'setup-pmset': hex(' sleep                0') }))
+    expect(record.setup).toEqual({ desktop: 'not-read', sleep: 'fine' })
+  })
+
+  it('the setup exec takes its three values and nothing else, after the self-test, and it is the last exec of the Check', async () => {
+    const { ssh } = await added(MAC, says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep 0') }))
+    const calls = ssh.calls.filter((c) => c.script === 'setup')
+    expect(calls).toHaveLength(1)
+    expect(calls[0].values).toHaveLength(3)
+    expect(ssh.scripts().slice(-1)).toEqual(['setup'])
+    expect(ssh.scripts().indexOf('setup')).toBeGreaterThan(ssh.scripts().indexOf('selftest'))
+  })
+})
+
+describe('a Linux machine\'s Check keeps its idle action as its sleep', () => {
+  it('ignore: fine; suspend: missing; and it keeps no desktop and no ssh start', async () => {
+    const a = await added(LINUX, says({ 'setup-idle': hex('ignore') }))
+    expect(a.record.setup).toEqual({ sleep: 'fine' })
+    const b = await added(LINUX, says({ 'setup-idle': hex('suspend') }))
+    expect(b.record.setup).toEqual({ sleep: 'missing' })
+  })
+
+  it('a Linux machine\'s answer that names a desktop or an ssh start is not kept (a Linux laptop\'s lid is not a reading)', async () => {
+    const { record } = await added(LINUX, says({ 'setup-idle': hex('ignore'), 'setup-desktop': '0', 'setup-start': hex('2'), 'setup-lid': hex('suspend') }))
+    expect(record.setup).toEqual({ sleep: 'fine' })
+  })
+})
+
+describe('a read that fails is not read, and the Check still passes', () => {
+  const cases: Array<[string, (c: ExecCall) => FakeAnswer]> = [
+    ['the exec fails (exit 1, nothing printed)', () => ({ code: 1 })],
+    ['the exec is refused (an end line that is not ok)', (c) => ({ stdout: `AICC-RESULT ${c.values[0]} end refused bad-home\n` })],
+    ['the exec ends with no end line (it was cut)', (c) => ({ stdout: `AICC-RESULT ${c.values[0]} setup-desktop 125\n` })],
+    ['its values are not the form the host prints', says({ 'setup-desktop': 'Could not print domain', 'setup-pmset': 'not hex at all' })],
+    ['its values are empty (each tool printed nothing)', says({ 'setup-desktop': '', 'setup-pmset': '' })],
+    ['it answers under another nonce', () => ({ stdout: result('f'.repeat(32), { 'setup-desktop': '125', 'setup-pmset': hex(' sleep 9') }) })],
+  ]
+  for (const [name, answer] of cases) {
+    it(`${name}: every reading is not read, never missing`, async () => {
+      const { record } = await added(MAC, answer)
+      expect(record.check.ok).toBe(true)
+      expect(record.setup).toEqual({ desktop: 'not-read', sleep: 'not-read' })
+    })
+  }
+
+  it('a Mac\'s exec that the fake does not know (an older fake answers it with exit 1) is not read the same way', async () => {
+    const { record } = await added(MAC, undefined)
+    expect(record.check.ok).toBe(true)
+    expect(record.setup).toEqual({ desktop: 'not-read', sleep: 'not-read' })
+  })
+})
+
+describe('a Check that did not pass runs no setup exec and keeps the earlier reading', () => {
+  it('the self-test fails: no setup exec; the earlier reading stays', async () => {
+    const store = memoryStore()
+    const first = await added(MAC, says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep 0') }), store)
+    expect(first.record.setup).toEqual({ desktop: 'fine', sleep: 'fine' })
+    logs = []
+    const bad = new FakeSsh(host(MAC, says({ 'setup-desktop': '125', 'setup-pmset': hex(' sleep 9') }), {}, false))
+    const again = machines(bad, store)
+    const r = await again.check(again.list()[0].did)
+    expect(r.ok).toBe(false)
+    expect(bad.scripts()).not.toContain('setup')
+    expect(again.list()[0].setup).toEqual({ desktop: 'fine', sleep: 'fine' })
+  })
+
+  it('a Check that passes and reads again takes the new reading, not the old one', async () => {
+    const store = memoryStore()
+    await added(MAC, says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep 0') }), store)
+    const ssh = new FakeSsh(host(MAC, says({ 'setup-desktop': '125', 'setup-pmset': hex(' sleep 5') })))
+    const again = machines(ssh, store)
+    expect((await again.check(again.list()[0].did)).ok).toBe(true)
+    expect(again.list()[0].setup).toEqual({ desktop: 'missing', sleep: 'missing' })
+  })
+
+  it('a Check that passes and cannot read takes not read: the earlier reading is not this Check\'s', async () => {
+    const store = memoryStore()
+    await added(MAC, says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep 0') }), store)
+    const ssh = new FakeSsh(host(MAC, () => ({ code: 1 })))
+    const again = machines(ssh, store)
+    expect((await again.check(again.list()[0].did)).ok).toBe(true)
+    expect(again.list()[0].setup).toEqual({ desktop: 'not-read', sleep: 'not-read' })
+  })
+})
+
+describe('an old record has no field and reads as not read', () => {
+  it('a record saved by an earlier build reads with no setup, and each reading is not read', async () => {
+    const { store } = await added(MAC, says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep 0') }))
+    const file = store.value as { machines: Array<Record<string, unknown>> }
+    delete file.machines[0].setup
+    const again = machines(new FakeSsh(host(MAC, undefined)), store)
+    const rec = again.list()[0]
+    expect(rec).toBeDefined()
+    expect(rec.setup).toBeUndefined()
+    expect(setupStateOf(rec.setup, 'desktop')).toBe('not-read')
+    expect(setupStateOf(rec.setup, 'sleep')).toBe('not-read')
+  })
+
+  it('a saved field is read strictly: states it does not know are not read, readings its system has no use for are dropped', async () => {
+    const { store } = await added(MAC, says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep 0') }))
+    const file = store.value as { machines: Array<Record<string, unknown>> }
+    file.machines[0].setup = { desktop: 'fine', sleep: 'sometimes', sshStart: 'fine', other: 'x' }
+    const rec = machines(new FakeSsh(host(MAC, undefined)), store).list()[0]
+    expect(rec.setup).toEqual({ desktop: 'fine', sleep: 'not-read' })
+  })
+
+  it('a saved field that is no object leaves the record as it was: it reads, with none', async () => {
+    const { store } = await added(LINUX, says({ 'setup-idle': hex('ignore') }))
+    const file = store.value as { machines: Array<Record<string, unknown>> }
+    file.machines[0].setup = 'fine'
+    const rec = machines(new FakeSsh(host(LINUX, undefined)), store).list()[0]
+    expect(rec).toBeDefined()
+    expect(rec.setup).toBeUndefined()
+  })
+
+  it('a saved reading stays across a read of the file', async () => {
+    const { store } = await added(LINUX, says({ 'setup-idle': hex('hibernate') }))
+    expect(machines(new FakeSsh(host(LINUX, undefined)), store).list()[0].setup).toEqual({ sleep: 'missing' })
+  })
+})
+
+describe('nothing is on screen: the view of a machine holds no word of the readings', () => {
+  it('the view has no setup, desktop, sleep or ssh start, in any shape', async () => {
+    const { m } = await added(MAC, says({ 'setup-desktop': '125', 'setup-pmset': hex(' sleep 3') }))
+    const text = JSON.stringify(m.views(() => SHA))
+    expect(text).not.toMatch(/setup|desktop|sshStart|ssh start|"sleep"|not-read/i)
+    expect(Object.keys(m.views(() => SHA)[0])).not.toContain('setup')
+  })
+
+  it('a machine that read fine and one that read missing have views of the same keys', async () => {
+    const a = await added(LINUX, says({ 'setup-idle': hex('ignore') }))
+    const b = await added(LINUX, says({ 'setup-idle': hex('suspend') }))
+    expect(Object.keys(a.m.views(() => SHA)[0]).sort()).toEqual(Object.keys(b.m.views(() => SHA)[0]).sort())
+  })
+})
+
+describe('what is logged is the three states and nothing the machine printed', () => {
+  it('one line per Check, of the readings and their states, named by the first eight characters of the machine\'s id', async () => {
+    const { record } = await added(MAC, says({ 'setup-desktop': '125', 'setup-pmset': hex(' sleep 0') }))
+    const lines = logs.filter((l) => /setup/.test(l))
+    expect(lines).toEqual([`[remote-helper] setup ${record.did.slice(0, 8)}: desktop missing, sleep fine`])
+  })
+
+  it('a Check that could not read says so in the same words', async () => {
+    const { record } = await added(MAC, () => ({ code: 1 }))
+    expect(logs.filter((l) => /setup/.test(l))).toEqual([`[remote-helper] setup ${record.did.slice(0, 8)}: desktop not-read, sleep not-read`])
+  })
+
+  it('no log line holds a canary the machine printed, a user name, a home folder, a uid or its host, in a setup line or anywhere', async () => {
+    const canary = 'canary-7f3a9'
+    const { record } = await added({ ...MAC, user: 'zed-user-q9' }, says({ 'setup-desktop': '125', 'setup-pmset': hex(` sleep 3 (sleep prevented by ${canary}, /Users/zed-user-q9, uid 501)`), 'setup-idle': hex(canary) }))
+    const all = logs.join('\n')
+    for (const bad of [canary, 'zed-user-q9', '/Users/', 'uid 501', hex(canary).slice(0, 12)]) expect(all, bad).not.toContain(bad)
+    for (const l of logs.filter((x) => /setup/.test(x))) {
+      expect(l).not.toContain('ubuntu.lan')
+      expect(l).toMatch(new RegExp(`^\\[remote-helper\\] setup ${record.did.slice(0, 8)}: (desktop|sleep) (fine|missing|not-read)(, (desktop|sleep) (fine|missing|not-read))?$`))
+    }
+  })
+})
+
+describe('the Check stays within its time: a read that never answers is cut at the setup limit', () => {
+  it('the limit is 20 seconds or less', () => {
+    expect(REMOTE_SETUP_TIMEOUT_MS).toBeGreaterThan(0)
+    expect(REMOTE_SETUP_TIMEOUT_MS).toBeLessThanOrEqual(20_000)
+  })
+
+  it('a setup exec the host never answers is ended at the limit, the Check passes, and every reading is not read', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    logs = []
+    const ssh = new FakeSsh(host(MAC, says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep 0') }), { hang: (c) => c.script === 'setup' }))
+    const m = machines(ssh)
+    // The question needs real turns of the loop (setImmediate is not held); the clock is turned by hand.
+    const prepared = m.prepare(CONFIGS, 'cfg-key')
+    let waited = 0
+    let q: Awaited<typeof prepared> | undefined
+    prepared.then((v) => { q = v })
+    for (let i = 0; i < 200 && !q; i++) { await vi.advanceTimersByTimeAsync(0); await new Promise((r) => setImmediate(r)) }
+    if (!q || !q.ok) throw new Error('the question was not answered')
+    let done: Awaited<ReturnType<RemoteMachines['add']>> | undefined
+    m.add(q.token).then((v) => { done = v })
+    while (!done && waited <= 120_000) { await vi.advanceTimersByTimeAsync(250); waited += 250; await new Promise((r) => setImmediate(r)) }
+    expect(done?.ok, done?.message).toBe(true)
+    expect(waited).toBeGreaterThanOrEqual(REMOTE_SETUP_TIMEOUT_MS - 250)
+    expect(waited).toBeLessThanOrEqual(REMOTE_SETUP_TIMEOUT_MS + 1_000)
+    expect(m.list()[0].check.ok).toBe(true)
+    expect(m.list()[0].setup).toEqual({ desktop: 'not-read', sleep: 'not-read' })
+  })
+})
+
+describe('the setup script\'s own text: read-only, five commands, and the helper\'s rules', () => {
+  const text = scriptText('setup')
+
+  it('it takes the nonce, device id and install id only, and ends with the end line of every script', () => {
+    expect(text.startsWith('N=$1; D=$2; I=$3')).toBe(true)
+    expect(text).toContain('r end ok')
+  })
+
+  it('it reads the desktop with `launchctl print gui/<uid>`, the sleep with `pmset -g`, and the idle action with loginctl, and prints no lid setting', () => {
+    expect(text).toContain('launchctl print "gui/$u"')
+    expect(text).toContain('pmset -g')
+    expect(text).toContain('loginctl show-session -p IdleAction --value')
+    expect(text).not.toMatch(/HandleLidSwitch|lid/i)
+  })
+
+  it('it changes nothing: no write, no setting, no kill of anything but its own timer', () => {
+    expect(text).not.toMatch(/ > ?[^/&]|>>|\btee\b|\brm\b|\bmv\b|\bcp\b|\bchmod\b|\bmkdir\b|\btouch\b|--set|\bsetenv\b|pmset -[a-fh-z]|pmset (?!-g)|launchctl (?!print)|loginctl (?!show-session)|systemctl|\bsudo\b|\beval\b/)
+  })
+
+  it('every host value is printed as hex or as an exit number, never as the text the machine printed', () => {
+    const prints = [...text.matchAll(/r (setup-[a-z]+) ([^;]*)/g)].map((m) => [m[1], m[2]])
+    expect(prints.map((p) => p[0]).sort()).toEqual(['setup-desktop', 'setup-idle', 'setup-pmset'])
+    for (const [key, how] of prints) expect(how, key).toMatch(key === 'setup-desktop' ? /^\$\?$/ : /\| hx\)"$/)
+  })
+
+  it('every read is run under the probe\'s own bound: `timeout 5` where there is a timeout (a Mac has none, and the exec\'s own limit ends it there)', () => {
+    expect(text).toContain('W=command; command -v timeout >/dev/null 2>&1 && W="timeout 5"')
+    for (const cmd of ['launchctl print', 'pmset -g', 'loginctl show-session']) expect(text, cmd).toContain(`$W ${cmd}`)
+    expect(text).not.toMatch(/\bkill\b|\bsleep [0-9]/)
+  })
+
+  it('it makes the checks every script makes first (the home, the device folder), so it reads nothing for a machine whose home is not private', () => {
+    expect(text).toContain('A=$HOME/.aicc/$D')
+    expect(text).toContain('no home-not-yours')
+  })
+})
