@@ -79,7 +79,7 @@ const defaultDeps: RestartProgramDeps = {
     return mark === false ? door(sessionId, false) : door(sessionId)
   },
   restart: (session, options) => restartSessionNow(session, undefined, { ...options, keepPartner: true }),
-  refuse: refuseRestart,
+  refuse: (sessionId) => refuseRestart(sessionId),
 }
 
 /**

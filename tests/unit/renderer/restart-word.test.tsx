@@ -39,7 +39,6 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({ useAccount
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
   useRestartSession: () => ({ restart: () => { restartState.calls++; return restartState.result } }),
   restartSessionNow: () => { restartState.calls++; return restartState.result },
-  refuseRestart: () => false,
 }))
 // Main's ok to restart the CLI on its machine (2.1.3-beta.34: the one Restart of such a tab).
 vi.mock('../../../src/renderer/lib/remoteProgramRestart', async (original) => ({
