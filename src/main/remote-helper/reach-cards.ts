@@ -223,8 +223,11 @@ export function createReachCards(deps: ReachCardsDeps): ReachCards {
       const rec = typeof id === 'string' ? records.get(id) : undefined
       if (!rec || !deps.machineAdded(rec.ref.did)) return 'gone'
       if (rec.state === 'ended') return 'ended'
-      if (rec.waiting) deps.pressMachine(rec.ref.did)
-      else register(rec) // a Ready card, or one that has not been answered: a look now
+      // A card that does not wait itself (Ready, or not answered yet) waits again first: that makes it one of its machine's waits, so a
+      // machine at Needs Check has one to go on for. Then the machine is pressed, as for a card that waits: the quick tries afresh, now,
+      // whatever else (a tab) keeps the machine out. A machine that is up is looked at because the card waits again.
+      if (!rec.waiting) register(rec)
+      deps.pressMachine(rec.ref.did)
       return 'started'
     },
 
