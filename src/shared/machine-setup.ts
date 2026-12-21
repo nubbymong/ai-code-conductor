@@ -121,7 +121,7 @@ export function idleActionOf(word: string | undefined): SetupState {
  * prints (no session is named, so these are logind's own), one `Key=value` line
  * each, in either order. Exactly these two keys, each at most once, and the
  * action not empty; any other line makes the whole answer none. `after` is the
- * timespan as systemd prints it (`30min`; idleNeverActs and systemdSecondsOf read it).
+ * timespan as systemd prints it (`30min`; idleNeverActs, idleWaitIsInfinite and systemdSecondsOf read it).
  */
 export function idleReadOf(text: string | undefined): { action: string; after?: string } | null {
   if (typeof text !== 'string') return null
@@ -235,12 +235,24 @@ export function systemdSecondsOf(text: string | undefined): number | undefined {
 }
 
 /**
- * Whether logind never takes its idle action: IdleActionUSec is `0` (logind returns at once, as it does for
- * ignore) or `infinity` (the wait never ends), the two exact words systemd prints for them. Any other value,
- * and none, is a wait that ends.
+ * Whether logind never takes its idle action: IdleActionUSec is exactly `0`, the word systemd prints for it.
+ * manager_dispatch_idle_action (systemd's src/login/logind.c) returns at once for a value of 0 or less, as it does
+ * for ignore. Any other value, and none, is a wait that ends. NOT `infinity`: that function adds the wait to the
+ * time the manager went idle with plain unsigned `+` (USEC_INFINITY is nowhere in that file), so infinity wraps
+ * and the action is taken at once when the manager is idle (an idle desktop session, on every version; nobody
+ * logged in, on systemd main), and never only while a tty or unspecified session holds the machine. See
+ * idleWaitIsInfinite.
  */
 function idleNeverActs(after: string | undefined): boolean {
-  return after === '0' || after === 'infinity'
+  return after === '0'
+}
+
+/**
+ * Whether IdleActionUSec is exactly `infinity`: logind may take the action at once or never (idleNeverActs says why),
+ * and the Check reads neither the systemd version nor a desktop's idle hint, so it cannot tell which.
+ */
+function idleWaitIsInfinite(after: string | undefined): boolean {
+  return after === 'infinity'
 }
 
 /** A Linux machine's idle time, in seconds: logind's IdleActionUSec, when its idle action is one that sleeps or ends the machine. None for ignore and lock, and where it is not read. */
@@ -275,7 +287,10 @@ export function containerOf(exitStatus: string | undefined): boolean {
  *    are masked (then nothing can, and it is fine); and not read when the
  *    targets' read gave no answer (sleepTargetsOf: a systemctl that is not
  *    there, as on an elogind machine, is an answer; one that failed is not);
- *  - an action of either kind with an IdleActionUSec of `0` or `infinity` is never taken by logind, and reads as ignore does (next);
+ *  - an action of either kind with an IdleActionUSec of `0` is never taken by logind (idleNeverActs), and reads as ignore does (next);
+ *  - an action of either kind with an IdleActionUSec of `infinity` may be taken at once or never (idleNeverActs): an action that
+ *    sleeps is not read, except with both sleep targets masked, which is fine; one that ends the machine is not read, masked or not.
+ *    Never missing for infinity, and never fine but for the masked-sleep case;
  *  - ignore or lock is fine when the targets are masked, or when no desktop
  *    session is there to sleep the machine by its own setting (GNOME's
  *    Automatic Suspend, which no reading sees); with one there, or with no
@@ -294,11 +309,16 @@ export function linuxSleepOf(idle: string | undefined, masked: string | undefine
   const ends = IDLE_ENDS.includes(w)
   const sleeps = IDLE_SLEEPS.includes(w)
   if (!ends && !sleeps && !IDLE_NO_SLEEP.includes(w)) return 'not-read'
-  // An action logind never takes (its wait is 0 or infinite) is as good as ignore: nothing of logind's sleeps or ends the machine.
+  // An action logind never takes (its wait is 0) is as good as ignore: nothing of logind's sleeps or ends the machine.
   const acts = (ends || sleeps) && !idleNeverActs(read.after)
+  const infinite = (ends || sleeps) && idleWaitIsInfinite(read.after)
   const targets = sleepTargetsOf(masked, more.systemctl)
+  // An infinite wait: logind may take the action at once or never, and nothing read says which (idleNeverActs). Ending the machine
+  // is not stopped by masked sleep targets, so it is not read; a sleep is stopped by them, and is not read without them.
+  if (ends && infinite) return 'not-read'
   if (ends && acts) return 'missing'
   if (targets === 'masked') return 'fine'
+  if (sleeps && infinite) return 'not-read'
   // A machine whose systemctl answered, or has none, can be slept by its targets; one whose systemctl gave no answer is not known to.
   if (sleeps && acts) return targets === 'unknown' ? 'not-read' : 'missing'
   return desktopSessionsOf(sessions) === 'no' ? 'fine' : 'not-read'
