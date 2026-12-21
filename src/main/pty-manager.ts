@@ -3,11 +3,11 @@ import * as pty from 'node-pty'
 import { runChunkedWrite, WRITE_CHUNK_SIZE } from './pty-chunked-write'
 import { stripAnsiForSentinel } from './ansi-strip'
 import type { AccountLease } from './providers/core'
-
 import { isProviderId, type RealmOwnership, type ProviderId, type ProjectGateResult } from '../shared/providers'
 import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'
 import type { SSHOptions } from './ssh-options'
-import { exitAllCounted, remoteHelperPty } from './remote-helper'
+import { remoteHelperPty } from './remote-helper'
+import { exitAllCounted, type QuitProgress } from './sessions/quit-count'
 import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, resizeRunScreens, sendExitKeys } from './session-input'
 
 import * as os from 'os'
@@ -2481,7 +2481,7 @@ export function gracefulExitPty(sessionId: string, timeoutMs = 5000): Promise<vo
  * Gracefully exit all PTY sessions.
  * Returns when all have exited or timed out. `progress` (WAIT42 PR 5): how far the quit is, for the cover of a close (quit-count.ts).
  */
-export async function gracefulExitAllPty(timeoutMs = 5000, progress?: Parameters<typeof exitAllCounted>[3]): Promise<void> {
+export async function gracefulExitAllPty(timeoutMs = 5000, progress?: QuitProgress): Promise<void> {
   // ADR-009 adversarial review (Lens C, R3 BLOCKER U13): cancel any spawn parked
   // on a refresh wait first -- it has no PTY to end, but left armed its
   // deferred spawn would start a PTY after this graceful shutdown returns. A

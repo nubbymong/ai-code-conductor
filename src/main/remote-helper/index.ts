@@ -1164,9 +1164,6 @@ export function sudoLaunchOf(helper: Pick<RemoteHelperCommands, 'helperPath' | '
   return { token, helperPath: helper.helperPath, store: helper.store, sid: helper.sid }
 }
 
-// 2.1.3-beta.42 (WAIT42 PR 5): how far a quit is, and which sessions it only lets go of (quit-count.ts).
-export { exitAllCounted, keptThroughQuit } from './quit-count'
-
 /**
  * The SSH branch's one question: this tab through the session helper, which
  * is the only path an SSH tab has (2.1.3-beta.40: the old SSH path is
