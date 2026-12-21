@@ -11,7 +11,7 @@ import React from 'react'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { act } from 'react'
 import { EMPTY_REACH_VIEW, type ReachView } from '../../../src/shared/reach-view'
-import { $, $$, click, install, machine, mount, remoteState, textNodes, unmount, visible } from './machines-harness'
+import { $, $$, click, flush, install, machine, mount, remoteState, textNodes, unmount, visible } from './machines-harness'
 
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
 const { applyReachView, _resetReachForTest } = await import('../../../src/renderer/stores/reachStore')
@@ -209,5 +209,27 @@ describe('a try of the owner that runs on a machine that answers', () => {
     expect(stateOf('garage-pi')).toBe('checking')
     expect(visible($('machines-context-reachable-count'))).toBe('1')
     expect(visible($('machines-context-down-count'))).toBe('1')
+  })
+
+  // The other half of the rule: the user's own Check is what closes the bar's Check (disabled, reading Checking) and what opens it again.
+  it('the user\'s own Check closes the bar\'s Check while it runs, with the word Checking, and opens it again when it ends', async () => {
+    const f = install({ remote: remoteState(MACHINES) })
+    let finish: (r: { ok: boolean; message: string }) => void = () => {}
+    f.remote.check.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    await mount(page())
+    await click(card('build-box'))
+    const bar = (): HTMLButtonElement => $('machines-bar-check') as HTMLButtonElement
+    expect(bar().disabled).toBe(false)
+    expect(visible(bar())).toBe('Check')
+    await click(bar())
+    expect(f.remote.check).toHaveBeenCalledTimes(1)
+    expect(bar().disabled).toBe(true)
+    expect(visible(bar())).toBe('Checking')
+    expect(stateOf('build-box')).toBe('checking')
+    await act(async () => { finish({ ok: true, message: '' }) })
+    await flush()
+    expect(bar().disabled).toBe(false)
+    expect(visible(bar())).toBe('Check')
+    expect(stateOf('build-box')).toBe('reachable')
   })
 })
