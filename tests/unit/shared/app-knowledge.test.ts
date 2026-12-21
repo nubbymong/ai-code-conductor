@@ -5181,7 +5181,10 @@ describe('a tab on a machine and its conversation (2.1.3-beta.42, PARI42 PR 4)',
 
   it('says a tab with none of its own begins a new conversation and says Conversation not found, with Pick one', () => {
     expect(all).toContain('never another tab\'s in the same folder and never just the newest one there: a tab with no conversation of its own to carry on with begins a new conversation and says Conversation not found, with Pick one, except a tab the app heard begin its conversation and that sent no message in it, which starts anew with no word, since nothing is lost.')
-    expect(all).toContain('a tab with none of its own begins a new conversation and says Conversation not found, with Pick one, unless it had sent no message (from 2.1.3-beta.42).')
+    // Recheck of PARI42 PR 4: the exception is the paragraph's own qualifier. The empty mark lives only in this run, so a bare "unless it had sent no message"
+    // would promise it after the app starts again, where a restored tab with nothing known says the word.
+    expect(all).toContain('a tab with none of its own begins a new conversation and says Conversation not found, with Pick one, unless the app heard it begin its conversation and it sent no message in it (from 2.1.3-beta.42).')
+    expect(all).not.toContain('with Pick one, unless it had sent no message (from 2.1.3-beta.42)')
     expect(guide).toContain('a tab with no conversation of its own to carry on with begins a new conversation and says Conversation not found, with Pick one, except a tab the app heard begin its conversation and that sent no message in it, which starts anew with no word, since nothing is lost.')
     // Review of PARI42 PR 4: a tab with a conversation just begun says nothing, so no sentence says that no message sent means the word.
     expect(all).not.toContain('(no message sent, and none picked)')
