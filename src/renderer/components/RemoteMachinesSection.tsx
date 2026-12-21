@@ -20,7 +20,7 @@ import { DotsButton, ItemMenu } from './ui/ItemMenu'
 import { otherMachinesMenu } from './machines/machineMenus'
 import { openGuideCard } from '../utils/openGuide'
 import type { ConnectionRow, HarnessRow, Reason } from './machines/Bars'
-import { MACHINE_CONTEXTS, type MachineContext, type RemoteState, type RunningRow, contextCounts, inContext } from './machines/model'
+import { MACHINE_CONTEXTS, type MachineContext, type OwnerReading, type RemoteState, type RunningRow, contextCounts, inContext } from './machines/model'
 import { MOTION, ReasonLine } from './machines/parts'
 import { MACHINES_PAGE_WORDS as W } from './machines/words'
 
@@ -64,6 +64,8 @@ export function needsCheckOf(m: Pick<RemoteMachineView, 'lastCheckCode' | 'lastC
 export interface OtherMachine {
   m: RemoteMachineView
   state: RemoteState
+  /** What main's owner of the tries says of it while it lists the machine (REACH41 PR 6): it decides the card's state and its context. */
+  owner?: OwnerReading
   rows: RunningRow[]
   accounts: number
 }
@@ -152,8 +154,9 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
       </section>
     )
   }
-  const counts = contextCounts(state.machines)
-  const shown = machines.filter((x) => inContext(x.m, context))
+  const ownerOf = new Map(machines.map((x) => [x.m.did, x.owner] as const))
+  const counts = contextCounts(state.machines.map((m) => ({ reachable: m.reachable, checked: m.checked, owner: ownerOf.get(m.did) })))
+  const shown = machines.filter((x) => inContext(x.m, context, x.owner))
   // Section 3.4: Add cannot work where remote sessions do not exist on this
   // system, where the build carries no helper for other machines, or where
   // the list did not load. A state and one reason line then, and Add is not
