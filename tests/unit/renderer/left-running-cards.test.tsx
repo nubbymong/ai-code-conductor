@@ -156,7 +156,8 @@ beforeEach(() => {
   revealed.length = 0
   _resetReachForTest()
   useDetachedRemotesStore.setState({ entries: [] })
-  useHostAccountsStore.setState({ loaded: true, machines: [] })
+  // The Machines page's list holds the machine the helper cards are on: a card names its machine as that page does.
+  useHostAccountsStore.setState({ loaded: true, machines: [{ did: DID, label: 'pi.local', hostName: 'pi.local', customName: false } as any] })
   useConfigStore.setState({ configs: [cfg()] })
   useSettingsStore.setState((s: any) => ({ settings: { ...s.settings, remoteResumableCollapsed: false } }))
   container = document.createElement('div')

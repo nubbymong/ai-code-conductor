@@ -109,12 +109,16 @@ function useMinuteClock(active: boolean): void {
   }, [active, shown])
 }
 
-/** The machine's name on a card: as the Machines page names it; where the machine is not on the list, the host name it was left on, and
- *  never an address (a machine with none to say is left unnamed). Never a user name. */
+/** The machine's name on a card: as the Machines page names it, never a user name and never an address. A card of a machine's helper (it has
+ *  a device id) says that name or nothing: until the page's list is read, or when the machine is no longer on it, the ssh host the card was left
+ *  on is not the page's name for it, and it would change under the user's eyes. Only a card with no device id (a session kept under tmux, which
+ *  no machine of the page holds) has the host to say, unless it is an address. */
 function machineNameOf(entry: Pick<DetachedRemote, 'did' | 'host'>, machines: ReadonlyArray<Parameters<typeof machineShownName>[0] & { did: string }>): string | null {
-  const m = entry.did ? machines.find((x) => x.did === entry.did) : undefined
-  const shown = m ? machineShownName(m) : ''
-  if (shown !== '') return shown
+  if (entry.did) {
+    const m = machines.find((x) => x.did === entry.did)
+    const shown = m ? machineShownName(m) : ''
+    return shown !== '' ? shown : null
+  }
   const host = typeof entry.host === 'string' ? entry.host.trim() : ''
   return host !== '' && !isIpAddressText(host) ? host : null
 }
