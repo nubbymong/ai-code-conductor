@@ -684,9 +684,15 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
  * - during a hold longer than the ask's slowest naming (a ping 30 s after the last word, two 5 s misses: 40 s), main sent
  *   no ping and never named the process silent, and the row listens after it.
  * The readings are printed as one `[logs-page] busy-order` line and kept in logs-readings.json.
+ *
+ * Windows only: the proof through the utility process pipe is made on the Windows runner alone. The Snap e2e job, the one job
+ * that runs this spec, has one runner (windows-2025) and no input of the workflow runs the spec on macOS or Linux, and no CI
+ * plumbing was added for them. The order itself (busy before the call, done after it, also when the call throws, no ping while
+ * busy holds) is proved on every system by worker-job.test.ts and transcripts-worker-answers.test.ts, which the Windows, Ubuntu
+ * and macOS test jobs run; what this test adds, the pipe, rests on the same Electron on the other two systems and is unproved there.
  */
 test.describe('Transcripts: a job says busy before its long call, and main hears it while the call runs (WAIT42 PR 4)', () => {
-  test.skip(process.platform !== 'win32', 'the dispatched Snap e2e job runs it on the Windows runner')
+  test.skip(process.platform !== 'win32', 'the pipe proof runs on the Windows runner of the Snap e2e job only; the unit tests prove the order on every system')
   const HOLD_MS = 50_000
 
   test('the busy of a 50 s synchronous call reaches main while the call runs; no ping, no silence, the row listening', async () => {
