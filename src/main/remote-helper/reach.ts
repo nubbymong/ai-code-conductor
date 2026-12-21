@@ -246,8 +246,9 @@ export interface Reach {
    * A tab's link dropped. The wait ends with the connection its attempt made, or the error the tab's own wait ends with:
    * its session is gone, a final answer, its tries spent (a tab that is not kept), or ReachLeft. `overBudget`: the tab's own
    * re-attach budget for the minute is spent, so its own attempt is not the machine's next try: it waits for the schedule.
+   * `pressed` (a look-only wait the user's own press made): an answer kept for askers is not given to a press, so the look is made now.
    */
-  wait<C>(w: ReachWaiter<C>, o?: { overBudget?: boolean }): Promise<C>
+  wait<C>(w: ReachWaiter<C>, o?: { overBudget?: boolean; pressed?: boolean }): Promise<C>
   /** The tab stopped waiting: its wait ends now (ReachLeft); with the last waiter gone the try in flight is aborted and the timer cleared. */
   leave(id: string): void
   /** The machine was removed: every wait on it ends now and its late answer settles nobody. */
@@ -325,6 +326,12 @@ interface Entry {
   attaching: boolean // a run of attaches is open (attachRun): a tab's first attach, or the tabs of an answered look attaching in turn; at most one
   answer: { startedAt: number; endedAt: number; look: ReachLook } | null
   lastTryEnd: number
+  /**
+   * When the machine's last look of any kind began, or ended or was cut (whichever is later). A look that was aborted answers nobody and
+   * is no `lastTryEnd`, but the machine was asked: a card that joins (a look-only wait) is owed a look no sooner than REACH_EXTRA_GAP_MS
+   * after it, so a save that takes a card away and puts it back again and again makes no look for each.
+   */
+  lastLookAt: number
   helperRun: number
   lastUpAt: number | null
   upStep: number
@@ -408,7 +415,7 @@ export function createReach(deps: ReachDeps): Reach {
       sweep()
       e = {
         did, waiters: new Map(), mode: 'up', how: null, step: 0, stepLen: 0, nextAt: null, extraAt: null, flight: null,
-        attaching: false, answer: null, lastTryEnd: -Infinity, helperRun: 0, lastUpAt: null, upStep: 0, repeats: 0,
+        attaching: false, answer: null, lastTryEnd: -Infinity, lastLookAt: -Infinity, helperRun: 0, lastUpAt: null, upStep: 0, repeats: 0,
         quickSaid: false, minuteSaid: false, givenUpSaid: false, loggedHow: null,
       }
       entries.set(did, e)
@@ -420,7 +427,7 @@ export function createReach(deps: ReachDeps): Reach {
   function sweep(): void {
     const t = now()
     for (const [did, e] of entries) {
-      if (e.mode === 'up' && e.waiters.size === 0 && !e.flight && !e.attaching && (e.lastUpAt === null || t - e.lastUpAt >= REACH_LINK_HELD_MS) && (e.answer === null || t - e.answer.endedAt >= REACH_ANSWER_FRESH_MS)) entries.delete(did)
+      if (e.mode === 'up' && e.waiters.size === 0 && !e.flight && !e.attaching && (e.lastUpAt === null || t - e.lastUpAt >= REACH_LINK_HELD_MS) && (e.answer === null || t - e.answer.endedAt >= REACH_ANSWER_FRESH_MS) && t - e.lastLookAt >= REACH_EXTRA_GAP_MS) entries.delete(did)
     }
     // Room is made from the machines nothing waits on, oldest first: a wait is never ended to make room (its tab would stand in no
     // list, with no proof its session is over). Entries with a wait are as many as the tabs that wait, so none past that is kept.
@@ -684,6 +691,7 @@ export function createReach(deps: ReachDeps): Reach {
     const ac = new AbortController()
     const flight: Flight = { ac, startedAt, askers, dead: false, stale: false, look: null, done: Promise.resolve() }
     e.flight = flight
+    e.lastLookAt = startedAt
     flight.done = (async () => {
       let look: ReachLook | null
       try {
@@ -691,6 +699,7 @@ export function createReach(deps: ReachDeps): Reach {
       } catch (err) {
         look = { listing: { ok: false, why: (err as Error).message } }
       }
+      e.lastLookAt = now() // a look that was cut counts as one that was made: the machine was asked
       if (e.flight === flight) e.flight = null
       if (flight.dead || stopped) return
       flight.look = look // every asker that joined is answered by it, whatever became of the entry meanwhile
@@ -949,7 +958,7 @@ export function createReach(deps: ReachDeps): Reach {
 
   // ── the API ────────────────────────────────────────────────────────────────
 
-  function wait<C>(w: ReachWaiter<C>, o: { overBudget?: boolean } = {}): Promise<C> {
+  function wait<C>(w: ReachWaiter<C>, o: { overBudget?: boolean; pressed?: boolean } = {}): Promise<C> {
     if (stopped) return Promise.reject(new ReachLeft('the app is quitting'))
     const e = entryOf(w.did)
     return new Promise<C>((resolve, reject) => {
@@ -984,8 +993,19 @@ export function createReach(deps: ReachDeps): Reach {
         return
       }
       if (e.attaching) return // the run in flight comes to this tab in its turn, or owes it a look as it ends
-      // A look-only wait (a card) has no attempt to make first: the machine is owed a look now, and the look settles it.
-      if (w.lookOnly === true) { owe(e, now()); rearm(); return }
+      // A look-only wait (a card) has no attempt to make first, and it joins the machine's one look: an answer under 10 s old that lists its
+      // session settles it Ready (a card is never Ended from an old answer: only a look that began after the wait can say that); else a
+      // look is owed, but never sooner than 10 s after the machine's last look (one in flight now settles it itself, or owes the next).
+      if (w.lookOnly === true) {
+        if (o.pressed === true) { owe(e, now()); rearm(); return }
+        const a = e.answer
+        const l = a !== null && now() - a.endedAt < REACH_ANSWER_FRESH_MS ? a.look.listing : null
+        const rec = l !== null && l.ok ? l.sessions.find((s) => s.session === w.sid) : undefined
+        if (rec !== undefined && attachable(rec)) { resolveWait(e, wt, undefined); rearm(); return }
+        if (e.flight === null) owe(e, Math.max(now(), e.lastLookAt + REACH_EXTRA_GAP_MS))
+        rearm()
+        return
+      }
       firstTry(e, wt)
     })
   }

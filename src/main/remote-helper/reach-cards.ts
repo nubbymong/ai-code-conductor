@@ -159,7 +159,7 @@ export function createReachCards(deps: ReachCardsDeps): ReachCards {
   }
 
   /** The card waits on its machine's owner, whatever it was (a new look makes a Ready card Ended only if the machine no longer lists it). */
-  function register(rec: Rec): void {
+  function register(rec: Rec, pressed = false): void {
     if (!deps.machineAdded(rec.ref.did)) { rec.waiting = false; return }
     const token = ++seq
     rec.token = token
@@ -178,7 +178,7 @@ export function createReachCards(deps: ReachCardsDeps): ReachCards {
       gone: () => new CardEnded(),
       final: (how, cause) => (cause instanceof Error ? cause : new Error(`the card's machine needs a Check (${how})`)),
     }
-    deps.reach.wait(w).then(
+    deps.reach.wait(w, pressed ? { pressed: true } : {}).then(
       () => settled(rec, token, 'ready'),
       (err: unknown) => {
         if (err instanceof CardEnded) settled(rec, token, 'ended')
@@ -226,7 +226,7 @@ export function createReachCards(deps: ReachCardsDeps): ReachCards {
       // A card that does not wait itself (Ready, or not answered yet) waits again first: that makes it one of its machine's waits, so a
       // machine at Needs Check has one to go on for. Then the machine is pressed, as for a card that waits: the quick tries afresh, now,
       // whatever else (a tab) keeps the machine out. A machine that is up is looked at because the card waits again.
-      if (!rec.waiting) register(rec)
+      if (!rec.waiting) register(rec, true)
       deps.pressMachine(rec.ref.did)
       return 'started'
     },
