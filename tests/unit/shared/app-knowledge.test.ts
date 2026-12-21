@@ -3388,9 +3388,10 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(body('remote-sessions')).toContain("The first Codex session on a machine on each Codex account there (and on the machine's own Codex sign-in), and the first after an app update brings a new session helper there, opens on Codex's own Hooks need review screen, about those hooks: choose Trust all and continue. Codex records that trust per account, in the account's own folder there. Without that trust the session runs, but the attention mark does not light up when Codex asks for approval, its status line stays empty, and Restart and a restart of the app may not carry on with the conversation it was on.")
     // Review round 2 (finding 1): the pick opens Codex's own list there; a kept session has none.
     // 2.1.3-beta.34 (Restart session v2): the header's caret keeps Pick a conversation only.
-    expect(body('remote-sessions')).toContain("In a Codex session whose config has Persistent off, Pick a conversation opens Codex's own list of conversations on that machine; one with Persistent on has no such choice, because its machine keeps the session it is on.")
+    // 2.1.3-beta.42 (PARI42 PR 4, D40): the choice is there on a machine whether or not it keeps the session: Restart ends the assistant there first.
+    expect(body('remote-sessions')).toContain("In a Codex session on a machine, Pick a conversation opens Codex's own list of conversations there, whether or not its machine keeps the session (from 2.1.3-beta.42: Restart ends the one kept there first, so there is a list to open).")
     expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
-    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview), **Pick a conversation** opens Codex's own list there instead, and a session whose config has **Persistent** on has no such choice: its machine keeps the session it is on.")
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview), **Pick a conversation** opens Codex's own list there instead, whether or not its machine keeps the session: Restart ends the one kept there first. A Claude Code session on a machine has the same choice.")
     const k = issue('Codex on another machine (preview): ')!
     // 2.1.3-beta.25 plan phase 4: on its Codex account signed in there.
     expect(k).toContain("runs through the session helper only, on its Codex account signed in there (or the machine's own Codex sign-in, for a config with no account)")
@@ -5162,5 +5163,46 @@ describe('2.1.3-beta.40 (lane WINPS40): the known issue of a Windows machine wit
     expect(mine[0]).toContain('a step the app runs there in Windows PowerShell')
     expect(mine[0]).toContain('Once it has stayed open that long, steps there start in about a second')
     expect(mine[0]).not.toContain('lately')
+  })
+})
+
+// 2.1.3-beta.42 (PARI42 PR 4): a tab on a machine carries on by its conversation's id or the user's pick, never by being the newest in its
+// folder; the guides say so, and no sentence says the old thing.
+describe('a tab on a machine and its conversation (2.1.3-beta.42, PARI42 PR 4)', () => {
+  const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+  const guide = flattenGuide(fs.readFileSync(path.resolve(__dirname, '../../..', 'docs/USER_GUIDE.md'), 'utf8'))
+  function flattenGuide(t: string): string { return t.replace(/\r\n/g, '\n').replace(/\s*\n\s*/g, ' ') }
+
+  it('no sentence says a tab with no message sent carries on with the newest conversation in its folder', () => {
+    expect(all).not.toMatch(/carries on with the newest conversation in its folder/)
+    expect(guide).not.toMatch(/carries on with the newest conversation in its folder/)
+    expect(all).not.toMatch(/reconnecting resumes via --continue/)
+  })
+
+  it('says a tab with none of its own begins a new conversation and says Conversation not found, with Pick one', () => {
+    expect(all).toContain('never another tab\'s in the same folder and never just the newest one there: a tab with no conversation of its own to carry on with (no message sent, and none picked) begins a new conversation and says Conversation not found, with Pick one.')
+    expect(all).toContain('a tab with none of its own begins a new conversation and says Conversation not found, with Pick one (from 2.1.3-beta.42).')
+    expect(guide).toContain('begins a new conversation and says Conversation not found, with Pick one.')
+  })
+
+  it('says Pick one and Restart and pick a conversation work on a machine for both assistants, kept there or not', () => {
+    expect(all).toContain('A session on another machine offers the same choice for Claude Code and Codex alike, kept there or not (from 2.1.3-beta.42): Restart then ends the assistant there first and opens its own list there')
+    expect(all).toContain('Conversation not found is said by a Claude Code tab on this computer, or a tab running Claude Code or Codex on a machine (from 2.1.3-beta.42)')
+  })
+
+  it('says the dialogs name the SSH session a machine does not keep as one that picks up its conversation', () => {
+    expect(all).toContain('one its machine does not keep restarts and picks up its conversation, another SSH session restarts')
+  })
+
+  it('What\'s New of 2.1.3-beta.42 says the three changes, once each, in plain words', () => {
+    const lines = changelog.find((e) => e.version === '2.1.3-beta.42')!.changes.map((c) => c.description)
+    const mine = (re: RegExp) => lines.filter((l) => re.test(l))
+    expect(mine(/no longer carries on with the newest conversation in its folder/)).toHaveLength(1)
+    expect(mine(/Restart on a tab on another machine whose terminal is not running/)).toHaveLength(1)
+    expect(mine(/The update and quit dialogs now say that an SSH Persistent session its machine does not keep restarts and picks up its conversation/)).toHaveLength(1)
+    for (const l of [...mine(/newest conversation in its folder/), ...mine(/whose terminal is not running/), ...mine(/The update and quit dialogs now say that an SSH Persistent/)]) {
+      expect(l).not.toMatch(/\u2014|\u2013/)
+      expect(l.length).toBeGreaterThan(80)
+    }
   })
 })

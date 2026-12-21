@@ -345,7 +345,7 @@ describe('a tab through the session helper: its pills say what they read (text s
     mapped()
     render(sshNoIdentity({ accountEmail: 'remote@x.com' }))
     await settle()
-    expect(title('ssh-connection-pill')).toBe('Remote session over SSH; a dropped connection ends it and reconnecting resumes via --continue.')
+    expect(title('ssh-connection-pill')).toBe('Remote session over SSH; a dropped connection ends it.')
     act(() => { root.unmount() })
     root = createRoot(container)
     useAccountAuthStore.setState({ byProfile: { 'profile-ssh': { cliAuthed: true, web: 'active', loading: false, fetchedAt: 1 } } })
