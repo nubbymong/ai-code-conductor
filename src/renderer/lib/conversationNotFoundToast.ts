@@ -76,7 +76,9 @@ export function appConversationNotFoundDeps(): ConversationNotFoundDeps {
     getSession: (id) => useSessionStore.getState().getSession(id),
     notify: (tabId, notice) => { usePasteHintStore.getState().notify(tabId, notice) },
     pick: (tab) => {
-      // A tab on a machine: the Restart menu's door, with its pick (main ends the CLI there first; a refusal is said on the tab).
+      // A tab on a machine: the Restart menu's door, with its pick (main ends the CLI there first; a refusal is said on the tab). The
+      // word on such a tab is said only by a start through the session helper (main: remote-helper/conversation-word.ts), so its
+      // kind is `remote` by construction: the menu's own rule (restartTabKind) is given the helper's answer there, and not asked again.
       if (tab.sessionType === 'ssh') {
         const m = sessionMachine(tab, useHostAccountsStore.getState().machines)
         void runRestart({ sessionId: tab.id, kind: 'remote', update: null, machine: m ? machineLabel(m) : tab.sshConfig?.host ?? null, endsFirst: false, pick: true })

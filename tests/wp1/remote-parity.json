@@ -2799,7 +2799,7 @@
    "in": "pick",
    "asks": "tab.sessionType === 'ssh'",
    "entry": "D4",
-   "why": "Pick one on the Conversation not found word takes the Restart menu’s own door on a tab on another machine (main ends the CLI there first, a refusal is said), and the plain restart on a tab here: one rule for both, the restart kind of the tab (2.1.3-beta.42)."
+   "why": "Pick one on the Conversation not found word takes the Restart menu’s own door on a tab on another machine (main ends the CLI there first, a refusal is said), and the plain restart on a tab here (2.1.3-beta.42). It asks whether the tab is on a machine (its session type), not the menu’s own restartTabKind, because the word on a tab on a machine is said only by a start through the session helper (remote-helper/conversation-word.ts): its kind there is remote by construction, and the helper’s own answer is not read again."
   },
   {
    "file": "src/renderer/utils/closeDialogText.ts",
