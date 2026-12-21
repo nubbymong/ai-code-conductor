@@ -13,13 +13,13 @@ import { sayLinkNotOpened } from './linkNotOpened'
  * This only decides what the window asks of main and says why when it does not ask. Main's pane doors (ipc/webview-handlers.ts) read the
  * same rule against its own records and never rest on the window's word.
  */
-export function ownAddressOfAnotherMachine(tabId: string, url: unknown): boolean {
+export function tabOwnAddressOnAMachine(tabId: string, url: unknown): boolean {
   return isThisMachinesOwnAddress(url) && tabRunsOnAMachine(tabId)
 }
 
 /** The same, said once in the tab's toast ("On the other machine") when it holds; true when it does. */
 export function refuseOwnAddressOfAnotherMachine(tabId: string, url: unknown): boolean {
-  if (!ownAddressOfAnotherMachine(tabId, url)) return false
+  if (!tabOwnAddressOnAMachine(tabId, url)) return false
   sayLinkNotOpened(tabId, 'other-machine')
   return true
 }
