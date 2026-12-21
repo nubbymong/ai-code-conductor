@@ -235,19 +235,34 @@ export function linuxSleepOf(idle: string | undefined, masked: string | undefine
   return desktopSessionsOf(sessions) === 'no' ? 'fine' : 'not-read'
 }
 
+/** A count of running processes, as the script prints it: one to three digits, no zero first (zero is not a count that reads). */
+const RUNNING_COUNT = /^[1-9]\d{0,2}$/
+
 /**
  * A Windows PC's ssh start: the sshd service's `Start` value in the registry.
  * 2, Automatic (delayed or not): the PC starts it. 3, Manual, and 4,
  * Disabled: it is started only by someone, or never. 0 and 1 are a driver's
  * starts and mean nothing for a service: not read.
+ *
+ * The Start value is the service's, whichever ssh server answered the Check.
+ * It counts only when a process named sshd is running (`running`, the count
+ * the script prints): with none, or no count, the connection may be another
+ * server's (Disabled, or Manual and stopped, says nothing of it), so not read.
  */
-export function sshStartOf(start: string | undefined): SetupState {
+export function sshStartOf(start: string | undefined, running?: string | undefined): SetupState {
+  if (typeof running !== 'string' || !RUNNING_COUNT.test(running)) return 'not-read'
   if (start === '2') return 'fine'
   if (start === '3' || start === '4') return 'missing'
   return 'not-read'
 }
 
 const POWERCFG_FIVE = /^0x[0-9a-fA-F]{8}(?: 0x[0-9a-fA-F]{8}){4}$/
+
+/** The AC index of powercfg's five values (the fourth), in seconds, or none when the text is not exactly those five. */
+function acIndexOf(values: string | undefined): number | undefined {
+  if (typeof values !== 'string' || !POWERCFG_FIVE.test(values)) return undefined
+  return Number.parseInt(values.split(' ')[3], 16)
+}
 
 /**
  * A Windows PC's sleep: the five values that end the lines of
@@ -256,16 +271,25 @@ const POWERCFG_FIVE = /^0x[0-9a-fA-F]{8}(?: 0x[0-9a-fA-F]{8}){4}$/
  * setting may take, then its current value on AC power and on battery, in
  * seconds. The AC value 0 is never (the battery's is not a PC left on its
  * cable); any other is missing. Not exactly five values is not read.
+ *
+ * The row's place is "Screen, sleep, & hibernate timeouts", so the same five
+ * values of HIBERNATEIDLE (`hibernate`) are read: a PC that never sleeps but
+ * hibernates after a time on its cable is not fine. Whether hibernation is on
+ * is not read, so such a PC is not read (the timer may be inert), never fine
+ * and never missing; a PC that never sleeps with no hibernate answer is not
+ * read either. A PC that sleeps is missing whatever the hibernate timer says.
  */
-export function windowsSleepOf(values: string | undefined): SetupState {
-  if (typeof values !== 'string' || !POWERCFG_FIVE.test(values)) return 'not-read'
-  return Number.parseInt(values.split(' ')[3], 16) === 0 ? 'fine' : 'missing'
+export function windowsSleepOf(values: string | undefined, hibernate?: string | undefined): SetupState {
+  const sleep = acIndexOf(values)
+  if (sleep === undefined) return 'not-read'
+  if (sleep > 0) return 'missing'
+  return acIndexOf(hibernate) === 0 ? 'fine' : 'not-read'
 }
 
-/** The same values' AC index, in seconds: none for 0 (never), for values that are not read, and past a year. */
+/** The sleep timer's AC index, in seconds: none for 0 (never), for values that are not read, and past a year. */
 export function windowsSleepSecondsOf(values: string | undefined): number | undefined {
-  if (typeof values !== 'string' || !POWERCFG_FIVE.test(values)) return undefined
-  return keptSeconds(Number.parseInt(values.split(' ')[3], 16))
+  const sleep = acIndexOf(values)
+  return sleep === undefined ? undefined : keptSeconds(sleep)
 }
 
 /**

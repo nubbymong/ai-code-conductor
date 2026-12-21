@@ -462,8 +462,9 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // The review's fix: a state the engine cannot read is no-container (as the sh table's), checked by the read's exit.
       // 2.1.3-beta.39 (lane CPC39): one more fact line, `mac 0` (a Windows machine is never a Mac).
       container: ['2fd15a5d59d90d6a7aa3abc6e67ffbc922ba0ef8d177c7f73c71403b38ce3f71', '2fd15a5d59d90d6a7aa3abc6e67ffbc922ba0ef8d177c7f73c71403b38ce3f71'],
-      // 2.1.3-beta.42 (lane MACP41, stage 7): what the PC needs (the sshd service's start type, powercfg's sleep timeout); it starts no helper, so both forms are one text.
-      setup: ['8fe6b53f7a6b4d4dc919c97f529c2050fa3fd3085f277612403ddaa147557944', '8fe6b53f7a6b4d4dc919c97f529c2050fa3fd3085f277612403ddaa147557944'],
+      // 2.1.3-beta.42 (lane MACP41, stage 7): what the PC needs (the sshd service's start type and whether it runs, powercfg's sleep and hibernate timeouts); it starts no helper, so both forms are one text.
+      // Its review round: the sshd process count, the hibernate timer, and powercfg run by one function for both.
+      setup: ['463be0779cc27552ef268cccbda83483ff35e5fa858985963b8e59e4a1dad2ba', '463be0779cc27552ef268cccbda83483ff35e5fa858985963b8e59e4a1dad2ba'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {

@@ -60,9 +60,9 @@ describe('the Windows setup script', () => {
     expect(text()).toContain("[Environment]::SystemDirectory + '\\powercfg.exe'")
     expect(text()).toContain("'/query SCHEME_CURRENT 238c9fa8-0aad-41ed-83f4-97be242c8f20 ' + $g")
     expect((text().match(/powercfg/g) ?? []).length).toBe(1)
-    expect(text()).toContain("AiccOut 'setup-sleep' (AiccP '29f6c1db-86da-48c5-9fdb-f2b67b1f44da')")
-    expect(text()).toContain("AiccOut 'setup-hibernate' (AiccP '9d7815a6-7ee4-497e-8888-515a05f02364')")
-    expect((text().match(/AiccP '/g) ?? []).length).toBe(2)
+    expect(text()).toContain("AiccOut 'setup-sleep' (AiccPower '29f6c1db-86da-48c5-9fdb-f2b67b1f44da')")
+    expect(text()).toContain("AiccOut 'setup-hibernate' (AiccPower '9d7815a6-7ee4-497e-8888-515a05f02364')")
+    expect((text().match(/AiccPower '/g) ?? []).length).toBe(2)
   })
 
   it('names no variable that PowerShell would read as one of the script\'s own (N, D, I: variable names are not case sensitive)', () => {
@@ -105,7 +105,7 @@ describe('the Windows setup script', () => {
     const t = text()
     const at = t.indexOf('powercfg')
     expect(at).toBeGreaterThan(0)
-    expect(t.lastIndexOf('try {', at)).toBeGreaterThan(t.lastIndexOf('function AiccP', at))
+    expect(t.lastIndexOf('try {', at)).toBeGreaterThan(t.lastIndexOf('function AiccPower', at))
     expect(t).toMatch(/\} catch \{ \}; \$m -join ' ' \}/)
   })
 })
