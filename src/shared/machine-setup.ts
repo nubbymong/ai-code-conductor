@@ -157,6 +157,32 @@ export function sleepTargetsMaskedOf(text: string | undefined): boolean {
   return lines.length === 2 && lines.every((l) => l === 'masked')
 }
 
+/** The words `systemctl is-enabled` prints for a unit's file state (systemd's UnitFileState). */
+const UNIT_FILE_STATES: readonly string[] = ['enabled', 'enabled-runtime', 'linked', 'linked-runtime', 'alias', 'masked', 'masked-runtime', 'static', 'disabled', 'indirect', 'generated', 'transient', 'bad']
+
+export type SleepTargets = 'masked' | 'open' | 'absent' | 'unknown'
+
+/**
+ * What the sleep targets' read says: `systemctl is-enabled sleep.target suspend.target`, its words and its exit status.
+ *  - masked: both targets are (sleepTargetsMaskedOf);
+ *  - open: it answered both, one known unit state each, and they are not both masked: the targets can be started;
+ *  - absent: exit 127 and nothing printed: there is no systemctl on the machine (an elogind machine has loginctl and none),
+ *    so nothing masks the targets;
+ *  - unknown: anything else (no words, one word, a cut word, an error, an out-of-time exit of 124, no exit line): the read
+ *    failed, and a failed read is not an answer.
+ * The exit status says nothing of the words (a masked unit exits 1); it is used only for 127.
+ */
+export function sleepTargetsOf(text: string | undefined, exit: string | undefined): SleepTargets {
+  if (sleepTargetsMaskedOf(text)) return 'masked'
+  if (typeof text === 'string') {
+    const lines = text.split(/\r?\n/)
+    if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+    if (lines.length === 2 && lines.every((l) => UNIT_FILE_STATES.includes(l))) return 'open'
+  }
+  if (exit === '127' && (text === undefined || text === '')) return 'absent'
+  return 'unknown'
+}
+
 export type DesktopSessions = 'yes' | 'no' | 'unknown'
 const SESSION_TYPES: readonly string[] = ['unspecified', 'tty', 'x11', 'wayland', 'mir', 'web']
 const DESKTOP_TYPES: readonly string[] = ['x11', 'wayland', 'mir']
@@ -225,7 +251,9 @@ export function linuxSleepSecondsOf(idle: string | undefined): number | undefine
  *  - an idle action that ends the machine (power off, halt, reboot, kexec) is
  *    missing, whatever the targets are;
  *  - one that suspends or hibernates it is missing, unless both sleep targets
- *    are masked (then nothing can, and it is fine);
+ *    are masked (then nothing can, and it is fine); and not read when the
+ *    targets' read gave no answer (sleepTargetsOf: a systemctl that is not
+ *    there, as on an elogind machine, is an answer; one that failed is not);
  *  - an action of either kind with an IdleActionUSec of `0` or `infinity` is never taken by logind, and reads as ignore does (next);
  *  - ignore or lock is fine when the targets are masked, or when no desktop
  *    session is there to sleep the machine by its own setting (GNOME's
@@ -233,7 +261,7 @@ export function linuxSleepSecondsOf(idle: string | undefined): number | undefine
  *    answer about sessions, it is not read: fine would be a claim with no proof.
  * No idle action read, or a word this build does not know, is not read.
  */
-export function linuxSleepOf(idle: string | undefined, masked: string | undefined, sessions: string | undefined): SetupState {
+export function linuxSleepOf(idle: string | undefined, masked: string | undefined, sessions: string | undefined, more: { systemctl?: string | undefined } = {}): SetupState {
   const read = idleReadOf(idle)
   if (!read) return 'not-read'
   const w = read.action
@@ -242,9 +270,11 @@ export function linuxSleepOf(idle: string | undefined, masked: string | undefine
   if (!ends && !sleeps && !IDLE_NO_SLEEP.includes(w)) return 'not-read'
   // An action logind never takes (its wait is 0 or infinite) is as good as ignore: nothing of logind's sleeps or ends the machine.
   const acts = (ends || sleeps) && !idleNeverActs(read.after)
+  const targets = sleepTargetsOf(masked, more.systemctl)
   if (ends && acts) return 'missing'
-  if (sleepTargetsMaskedOf(masked)) return 'fine'
-  if (sleeps && acts) return 'missing'
+  if (targets === 'masked') return 'fine'
+  // A machine whose systemctl answered, or has none, can be slept by its targets; one whose systemctl gave no answer is not known to.
+  if (sleeps && acts) return targets === 'unknown' ? 'not-read' : 'missing'
   return desktopSessionsOf(sessions) === 'no' ? 'fine' : 'not-read'
 }
 

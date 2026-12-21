@@ -32,7 +32,7 @@ const START_MAX = 16
 
 /**
  * The readings of `system` from the script's answer: its result lines
- * (`setup-desktop`, `setup-pmset`, `setup-idle`, `setup-masked`, `setup-sessions`, `setup-start`,
+ * (`setup-desktop`, `setup-pmset`, `setup-idle`, `setup-masked`, `setup-maskexit`, `setup-sessions`, `setup-start`,
  * `setup-sshd`, `setup-sleep`, `setup-hibernate`),
  * or none (an exec that failed, was refused or was cut). Every reading the
  * system has is in the answer, each one not read where its line is missing or
@@ -51,7 +51,7 @@ export function setupFromAnswer(system: string | undefined, values: ReadonlyMap<
     else if (system === 'Darwin' && reading === 'sleep') sleep(macSleepOf(hex('setup-pmset', PMSET_MAX)), macSleepSecondsOf(hex('setup-pmset', PMSET_MAX)))
     else if (system === 'Linux' && reading === 'sleep') {
       const idle = hex('setup-idle', IDLE_MAX)
-      sleep(linuxSleepOf(idle, hex('setup-masked', MASKED_MAX), hex('setup-sessions', SESSIONS_MAX)), linuxSleepSecondsOf(idle))
+      sleep(linuxSleepOf(idle, hex('setup-masked', MASKED_MAX), hex('setup-sessions', SESSIONS_MAX), { systemctl: values?.get('setup-maskexit') }), linuxSleepSecondsOf(idle))
     } else if (system === 'Windows' && reading === 'sshStart') out.sshStart = sshStartOf(hex('setup-start', START_MAX), values?.get('setup-sshd'))
     else if (system === 'Windows' && reading === 'sleep') sleep(windowsSleepOf(values?.get('setup-sleep'), values?.get('setup-hibernate')), windowsSleepSecondsOf(values?.get('setup-sleep')))
   }

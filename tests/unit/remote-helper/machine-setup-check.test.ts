@@ -163,15 +163,15 @@ describe('a Linux machine\'s Check keeps its idle action as its sleep', () => {
 // gave no answer is a failed read, and a failed read is never missing.
 describe('a Linux machine\'s systemctl: not there is not an answer that failed', () => {
   it('suspend with no systemctl on the machine (exit 127, nothing printed): missing, as before', async () => {
-    const { record } = await added(LINUX, says({ ...LINUX_SAYS('suspend', { masked: '' }), 'setup-systemctl': '127' }))
+    const { record } = await added(LINUX, says({ ...LINUX_SAYS('suspend', { masked: '' }), 'setup-maskexit': '127' }))
     expect(record.setup).toEqual({ sleep: 'missing', sleepSeconds: 1800 })
   })
 
   it('suspend with a systemctl that gave no answer (out of time, an error, cut, or no line of its exit at all): not read, never missing', async () => {
     for (const lines of [
-      { ...LINUX_SAYS('suspend', { masked: '' }), 'setup-systemctl': '124' },
-      { ...LINUX_SAYS('suspend', { masked: '' }), 'setup-systemctl': '1' },
-      { ...LINUX_SAYS('suspend', { masked: hex('static\n') }), 'setup-systemctl': '0' },
+      { ...LINUX_SAYS('suspend', { masked: '' }), 'setup-maskexit': '124' },
+      { ...LINUX_SAYS('suspend', { masked: '' }), 'setup-maskexit': '1' },
+      { ...LINUX_SAYS('suspend', { masked: hex('static\n') }), 'setup-maskexit': '0' },
       LINUX_SAYS('suspend', { masked: '' }),
     ]) {
       const { record } = await added(LINUX, says(lines))
@@ -180,7 +180,7 @@ describe('a Linux machine\'s systemctl: not there is not an answer that failed',
   })
 
   it('the two targets masked and a suspend: fine, with the systemctl\'s own exit of 1', async () => {
-    const { record } = await added(LINUX, says({ ...LINUX_SAYS('suspend', { masked: 'masked\nmasked\n' }), 'setup-systemctl': '1' }))
+    const { record } = await added(LINUX, says({ ...LINUX_SAYS('suspend', { masked: 'masked\nmasked\n' }), 'setup-maskexit': '1' }))
     expect(record.setup).toEqual({ sleep: 'fine' })
   })
 })
@@ -396,9 +396,9 @@ describe('the setup script\'s own text: read-only, five commands, and the helper
 
   it('every host value is printed as hex or as an exit number, never as the text the machine printed', () => {
     const prints = [...text.matchAll(/r (setup-[a-z]+) ([^;]*)/g)].map((m) => [m[1], m[2]])
-    expect(prints.map((p) => p[0]).sort()).toEqual(['setup-desktop', 'setup-idle', 'setup-masked', 'setup-pmset', 'setup-sessions', 'setup-systemctl'])
+    expect(prints.map((p) => p[0]).sort()).toEqual(['setup-desktop', 'setup-idle', 'setup-masked', 'setup-maskexit', 'setup-pmset', 'setup-sessions'])
     // The exit statuses (digits) are the desktop's, and the systemctl's, which says only whether it was there (127) or not.
-    for (const [key, how] of prints) expect(how, key).toMatch(key === 'setup-desktop' ? /^\$\?$/ : key === 'setup-systemctl' ? /^\$e$/ : /\| hx\)"$/)
+    for (const [key, how] of prints) expect(how, key).toMatch(key === 'setup-desktop' ? /^\$\?$/ : key === 'setup-maskexit' ? /^\$e$/ : /\| hx\)"$/)
   })
 
   it('every read is run under a bound: `timeout 3` where there is a timeout (a Mac has none, and the exec\'s own limit ends it there)', () => {
