@@ -588,4 +588,25 @@ describe('a delete while the build runs', () => {
     expect(rowsOf(r5)).toBe(2)
     expect(titles()).toContain(LATER_PROMPT)
   })
+
+  it('a record with no mark is not lowered by a delete of rows: it stays taken whole, what is stored later on its file too', () => {
+    db.close()
+    const raw = new Database(dbPath)
+    try {
+      raw.exec(`
+        DROP TABLE build_deleted_files; DROP TABLE build_deleted_rows;
+        CREATE TABLE build_deleted_files (fileKey TEXT PRIMARY KEY);
+        CREATE TABLE build_deleted_rows (provider TEXT NOT NULL, projectKey TEXT NOT NULL, rkey TEXT NOT NULL, hash TEXT NOT NULL, isText INTEGER NOT NULL);
+      `)
+      raw.prepare('INSERT INTO build_deleted_files (fileKey) VALUES (?)').run(keyOf(FILE_A))
+    } finally { raw.close() }
+    db = openTranscriptsDb(dbPath)
+    db.buildStep(1, deps) // run 1 is taken whole: rows go, and the lowering of marks that follows leaves this record as it is
+    expect(rowsOf(sessions.r1)).toBe(0)
+    const late = seedRunOn('late', FILE_A, '/work/alpha', 5000, LATER)
+    finish()
+    expect(rowsOf(late)).toBe(0)
+    expect(rowsOf(sessions.r2)).toBe(0)
+    expect(rowsOf(sessions.r4)).toBe(2)
+  })
 })
