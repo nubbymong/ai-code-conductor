@@ -54,6 +54,7 @@ import { switchOrigin, forgetSwitchOrigin } from '../utils/switchOrigin'
 import SshFlowOverlay from './SshFlowOverlay'
 import { shouldUseResumePicker } from '../utils/resumePicker'
 import { takeFreshConversation } from '../utils/freshConversation'
+import { attachOnlyOption, takeAttachOnly } from '../utils/attachOnly'
 import { shouldGateAccountChoice, resumedSessionOwnAccount } from '../utils/sessionLaunch'
 import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, machineAccountLaunchRefusal, machineTabMayAttach, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
 import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
@@ -74,6 +75,7 @@ import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } 
 import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from '../stores/settingsStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { tabRunStamp, sessionRunStamp } from './TabToast'
+import { sayConversationResumed } from '../utils/conversationResumed'
 import { LAUNCH_NOTE_MS, TOAST_WORDS } from '../lib/tab-toast-words'
 import { sayStartedWithoutAppTools, startedWithoutAppTools } from '../utils/startedWithoutAppTools'
 import { installInputDiagnostics, describeBytes } from '../utils/inputDiagnostics'
@@ -494,6 +496,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // partner terminal's is not its tab's. Read from the push only: the
       // catch-up answer (below) may be an earlier start's.
       if (msg.nothing === true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, msg.unreached === true ? 'unreached' : 'refused')
+      // 2.1.3-beta.42 (REACH41 PR 4): a kept tab's start launched on its conversation (main's one push of it, never its catch-up answer): the tab's own toast says so.
+      if (msg.resumed === true && parentOfPartnerPtyId(sessionId) === null) sayConversationResumed(sessionId)
       // 2.1.3-beta.42 (PR 3): a tab that waited for its machine attached after all, or its refusal is a later one: the earlier reading goes.
       if (msg.clear === true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().clearNothing(sessionId)
       // 2.1.3-beta.19: a session the session helper keeps until it is ended: the tab is marked.
@@ -1397,6 +1401,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // restored tab's exact target, not the one main would carry on with
           // (the spawn option `freshConversation`; main's resumeUnlessFresh).
           const freshConversation = takeFreshConversation(sessionId) && !shellOnly
+          // 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach (a Re-attach, a press on a left-running card, the start after
+          // a helper update): spent here, as the fresh conversation's is; sent below only where the door takes it (utils/attachOnly.ts).
+          const attachOnlyMark = takeAttachOnly(sessionId)
           // P3.6: the account a launch ran on, by the footer's label rule,
           // for the line a Switch account's respawn may say.
           const launchAccountName = (accountId: string | undefined): string => {
@@ -1601,7 +1608,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             exitHold.begin()
             noteStartIssued(sessionId, spawnToken)
             window.electronAPI.pty
-              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account })
+              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), ...attachOnlyOption(attachOnlyMark, { keptOnMachine: !!ssh && session?.remoteVia === 'helper', shellOnly: !!shellOnly, signIn: !!remoteAccountSignIn || !!localAccountSignIn }), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account })
               .then((result) => {
                 const nothingStarted = !!result && typeof result === 'object' && result.started === false
                 // WP2: main refused the launch because its provider is off

@@ -160,6 +160,14 @@ export interface ReachWaiter<C> {
    * and nothing starts. Not set for a tab that is not kept, which ends as it always did.
    */
   readonly stays?: boolean
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 4): a kept waiter that is settled by ANY answer of its machine, a list or a helper that did not
+   * run, and not by what the list holds: its attempt runs once the machine answers (a helper update, which a machine whose helper
+   * does not run, or whose list no longer names the tab's session, needs all the same). The list never ends it (no `gone`), and a
+   * look that reached a helper that did not run does not skip it. It waits as a kept tab does (no quick tries to spend, a press goes
+   * on now). Set by the helper update of a tab its machine keeps (helper-update.ts) and by nothing else.
+   */
+  readonly byAnswer?: boolean
 }
 
 /** What a wait ends with when its tab leaves (closed, ended, restarted) or its machine is removed. */
@@ -778,10 +786,10 @@ export function createReach(deps: ReachDeps): Reach {
     let lookAgain = false
     for (;;) {
       if (stopped) return 'aborted'
-      const wt = ordered(e).find((x) => !tried.has(x) && (!notKeptOnly || !x.w.kept))
+      const wt = ordered(e).find((x) => !tried.has(x) && (!notKeptOnly || !x.w.kept || x.w.byAnswer === true))
       if (!wt) break
       tried.add(wt)
-      if (wt.w.kept && listing) {
+      if (wt.w.kept && wt.w.byAnswer !== true && listing) {
         const rec = listing.sessions.find((s) => s.session === wt.w.sid)
         if (!rec || !attachable(rec)) {
           // Not listed settles a wait only when the look began after the wait did and after its session was launched or last attached.

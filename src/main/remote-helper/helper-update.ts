@@ -32,11 +32,26 @@
  * The earlier helper copy a kept session still used stays (the sweep keeps
  * any copy a kept session's files name); the end of a session there sweeps
  * again (sweepEarlierSoon), so the copy goes once its last session ends.
+ *
+ * 2.1.3-beta.42 (lane REACH41, PR 4): a tab its machine keeps whose update did
+ * not reach the machine does not say Helper update failed with Retry (a press
+ * for a machine that was only out of reach): it waits for the machine on the
+ * one owner of the tries (reach.ts), as every kept tab does (it stands
+ * waiting, and a press goes on now). When the machine answers, the machine
+ * is updated once (one Check and install; each waiting tab's update after it,
+ * updateHelperOnce in its turn, finds this build's helper there), and the
+ * window hears 'updated' with attachOnly: the start that follows only attaches, since the
+ * user did not watch it start, and a launch is the tab's own Restart. A failed
+ * update the machine answered keeps Retry; a tab that is not kept keeps the
+ * failure and its Retry as before; the first round (the machine reached at
+ * once) is the user's own start, unless the spawn itself was attach-only (a
+ * card press, a Re-attach), which stays so.
  */
 import type { IEvent, IPty } from 'node-pty'
 import { IPC } from '../../shared/ipc-channels'
 import type { HelperUpdateNotice } from '../../shared/helper-update'
 import type { HelperUpdateResult, RemoteMachineRecord, RemoteMachines } from './machines'
+import { ReachLeft, type Reach, type ReachFailure } from './reach'
 
 /** The longest a tab waits for its machine's update: as long as the Check
  *  door gives a Check (ipc/remote-machines-handlers.ts REMOTE_ACTION_TIMEOUT_MS). */
@@ -177,6 +192,30 @@ export function forgetHelperUpdateTab(sessionId: string): void {
   retryNext.delete(sessionId)
 }
 
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 4): what a tab its machine keeps needs of main to wait for its machine on the owner of the tries
+ * (index.ts makes it for a marked tab on the machine itself; none for any other tab, which keeps today's failure and its Retry).
+ */
+export interface UpdateOwner {
+  reach: Reach
+  /** The helper's session id of the tab (what the machine's list names it by). */
+  sid: string
+  /** The tab stands waiting for its machine (for the window's words and Statuses), or no more. */
+  stand(s: 'waiting' | null): void
+  /** The header dot: the machine was not reached (red), or no more. */
+  dot?(how: 'unreached' | null): void
+}
+
+/** An update whose own ssh did not reach the machine, as the owner's attempt reads it: the machine was lost again. */
+class UpdateNotReached extends Error {
+  constructor() { super('the machine was not reached by the helper update'); this.name = 'UpdateNotReached' }
+}
+
+/** What the owner ends a wait with where it asks for a reason this wait does not use (it is settled by an answer, and it stays at a final one). */
+class UpdateStopped extends Error {
+  constructor(why: string) { super(why); this.name = 'UpdateStopped' }
+}
+
 /** Every timer and run forgotten (tests). */
 export function resetHelperUpdates(): void {
   running.clear()
@@ -197,6 +236,10 @@ export class HelperUpdateWait implements IPty {
   handleFlowControl = false
   private exits: Array<(e: { exitCode: number; signal?: number }) => unknown> = []
   private over = false
+  /** 2.1.3-beta.42 (REACH41 PR 4): what to do when the tab is closed or restarted while its update waits on the owner of the tries (it leaves the wait). */
+  readonly ends: Array<() => void> = []
+  /** 2.1.3-beta.42 (REACH41 PR 4): the machine this tab's update waits for on the owner of the tries, while it waits: a press on the tab (index.ts pressRemoteTab) goes on with it. */
+  waitDid: string | undefined
   constructor(public cols: number, public rows: number) {}
   /** It never shows anything: a listener is held by nothing. */
   get onData(): IEvent<string> { return () => ({ dispose: () => {} }) }
@@ -215,6 +258,9 @@ export class HelperUpdateWait implements IPty {
   kill(): void {
     if (this.over) return
     this.over = true
+    for (const end of this.ends.splice(0)) {
+      try { end() } catch { /* the owner's own */ }
+    }
     for (const l of this.exits.splice(0)) {
       try { l({ exitCode: 0 }) } catch { /* a listener's throw is its own */ }
     }
@@ -226,26 +272,94 @@ export class HelperUpdateWait implements IPty {
  * `updating` now, then `updated` (it restarts the tab) or `failed` (Helper
  * update failed, Retry). 2.1.3-beta.38 (the remote cutover): for every tab;
  * one that had the usual SSH path once took it after a failure.
+ *
+ * 2.1.3-beta.42 (lane REACH41, PR 4): with `owner` (a tab its machine keeps), an
+ * update that did not reach the machine is not a failure: the tab waits for the
+ * machine on the owner of the tries ('waiting'), the update runs when the machine
+ * answers, and 'updated' carries attachOnly (the start that follows only attaches).
+ * `attachOnly`: the spawn that asked for this wait was itself attach-only (a card
+ * press, a Re-attach), so 'updated' carries it whenever it comes.
  */
-export function waitForHelperUpdate(win: NoticeWindow, d: HelperUpdateDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number; readShell?: boolean }): HelperUpdateWait {
+export function waitForHelperUpdate(win: NoticeWindow, d: HelperUpdateDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number; readShell?: boolean; owner?: UpdateOwner; attachOnly?: boolean }): HelperUpdateWait {
   const wait = new HelperUpdateWait(opts.cols, opts.rows)
   const send = (n: HelperUpdateNotice): void => {
     if (!win.isDestroyed()) win.webContents.send(IPC.REMOTE_HELPER_UPDATE, n)
   }
   const reading = opts.readShell === true
-  d.log(`[remote-helper] ${sessionId}: waits while ${reading ? 'the Check of' : 'the session helper on'} ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) ${reading ? 'reads its ssh shell (the tab\'s post-connect command needs it)' : 'is updated to this build\'s'}`)
-  send({ sessionId, state: 'updating' })
-  void updateHelperOnce(d, m.did, UPDATE_WAIT_MS, opts.readShell === true).then((r) => {
-    if (wait.ended) return
-    if (r.ok) {
-      d.log(`[remote-helper] ${sessionId}: ${reading ? 'the Check there read its ssh shell' : 'the session helper there is this build\'s now'}; the tab starts again`)
-      send({ sessionId, state: 'updated' })
-      return
-    }
+  /** The update passed: the tab starts again. `carried`: the start that follows is no longer the one the user watched (it waited), so it only attaches. */
+  const updated = (carried: boolean): void => {
+    d.log(`[remote-helper] ${sessionId}: ${reading ? 'the Check there read its ssh shell' : 'the session helper there is this build\'s now'}; the tab starts again${carried || opts.attachOnly === true ? ', and only attaches' : ''}`)
+    send({ sessionId, state: 'updated', ...(carried || opts.attachOnly === true ? { attachOnly: true as const } : {}) })
+  }
+  /** The machine answered and the update did not pass (or it could not be reached for a tab that does not wait): the tab waits for Retry. */
+  const failed = (r: Extract<HelperUpdateResult, { ok: false }>): void => {
     const why = r.unreachable ? 'not reachable' : r.code ?? r.data ?? 'no reason read'
     d.log(`[remote-helper] ${sessionId}: the ${reading ? 'Check' : 'helper update'} there failed (${why}); the tab waits for Retry`)
     retryNext.add(sessionId)
     send({ sessionId, state: 'failed', ...(r.code ? { code: r.code } : {}), ...(r.data ? { data: r.data } : {}), ...(r.unreachable ? { unreachable: true as const } : {}) })
+  }
+  /** A tab its machine keeps, whose update did not reach it: waits on the owner of the tries, then updates and only attaches. */
+  const waitOnOwner = async (o: UpdateOwner): Promise<void> => {
+    d.log(`[remote-helper] ${sessionId}: the helper update did not reach ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}); the tab waits for the machine, and updates and only attaches when it answers`)
+    wait.waitDid = m.did
+    o.stand('waiting')
+    o.dot?.('unreached')
+    let over = false
+    const stop = (): void => {
+      if (over) return
+      over = true
+      wait.waitDid = undefined
+      o.stand(null)
+      o.dot?.(null)
+    }
+    // Closed or restarted while it waits: it leaves the wait at once, and nothing more is tried or said.
+    wait.ends.push(() => { stop(); o.reach.leave(sessionId) })
+    send({ sessionId, state: 'waiting' })
+    let r: HelperUpdateResult
+    try {
+      r = await o.reach.wait<HelperUpdateResult>({
+        id: sessionId,
+        did: m.did,
+        kept: true,
+        // Settled by any answer of the machine (a list, or a helper that does not run: what an update mends), never by its list.
+        byAnswer: true,
+        sid: o.sid,
+        launchedAt: () => 0,
+        attempt: async () => {
+          // The ask to read the machine's ssh shell is made again at each attempt: a Check of a tab before this one that passed read it for all
+          // (shellReadThisRun), so ten tabs waiting on one machine make one full Check and nine short ones, not ten full ones in a row.
+          const got = await updateHelperOnce(d, m.did, UPDATE_WAIT_MS, reading && !shellReadThisRun(m.did))
+          if (!got.ok && got.unreachable) throw new UpdateNotReached()
+          return got
+        },
+        // How far ssh got is not told: the update's answer says only that the machine was not reached (HelperUpdateResult.unreachable carries no
+        // reach state), so it reads as lost, with no detail word, until the owner's own looks say more.
+        classify: (err): ReachFailure => (err instanceof UpdateNotReached ? { kind: 'machine', how: 'lost' } : { kind: 'attach' }),
+        gone: () => new UpdateStopped('its machine does not hold the tab\'s session'),
+        final: (how, cause) => (cause instanceof Error ? cause : new UpdateStopped(`it stopped the tries (${how})`)),
+        // A final answer (a refused sign-in, a changed host key) parks the wait: Needs Check, and a press goes on from there.
+        stays: true,
+      })
+    } catch (err) {
+      stop()
+      // Closed or restarted (ReachLeft, said by the tab's own kill), replaced by a newer start, or the app quitting: nothing to say.
+      if (wait.ended || !(err instanceof ReachLeft) || !err.removed) return
+      // Its machine was removed while it waited: there is nothing to wait for; Retry starts the tab again, which says so.
+      failed({ ok: false, unreachable: true })
+      return
+    }
+    stop()
+    if (wait.ended) return
+    if (r.ok) updated(true)
+    else failed(r)
+  }
+  d.log(`[remote-helper] ${sessionId}: waits while ${reading ? 'the Check of' : 'the session helper on'} ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) ${reading ? 'reads its ssh shell (the tab\'s post-connect command needs it)' : 'is updated to this build\'s'}`)
+  send({ sessionId, state: 'updating' })
+  void updateHelperOnce(d, m.did, UPDATE_WAIT_MS, reading).then((r) => {
+    if (wait.ended) return
+    if (r.ok) { updated(false); return }
+    if (opts.owner && r.unreachable) { void waitOnOwner(opts.owner); return }
+    failed(r)
   })
   return wait
 }

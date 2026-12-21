@@ -4,6 +4,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { TerminalConfig } from '../stores/configStore'
 import { generateId } from '../utils/id'
 import { markSessionForResumePicker } from '../utils/resumePicker'
+import { markAttachOnly } from '../utils/attachOnly'
 import { isClaudeOff, useClaudeOff, CLAUDE_OFF_LAUNCH_REASON, CLAUDE_OFF_WORDS, PERSISTENT_CLAUDE_OFF } from '../lib/claudeOff'
 import { providerOffMessage, providerNotSetUpMessage, refusedTabText } from '../../shared/providers'
 import { isOneAtATimeBlocked, alreadyRunningCopy } from '../../shared/multi-spawn-rule'
@@ -196,7 +197,8 @@ export interface LaunchSessionOptions {
   reconnect?: boolean
   /** 2.1.3-beta.19 section 1.2: the session is kept by the session helper on
    *  this machine (a 'helper' entry's device id): the tab is marked, so its
-   *  spawn attaches to it and never takes the usual SSH path. */
+   *  spawn attaches to it and never takes the usual SSH path. 2.1.3-beta.42
+   *  (REACH41 PR 4): and it can only attach (utils/attachOnly.ts). */
   keptOn?: string
   /** The Logs page (LOGS40): the conversation this tab carries on, by the id of its newest file and the folder
    *  it ran in. Read by TerminalView at the first spawn only, as a restored tab's target is. */
@@ -319,6 +321,10 @@ export function useLaunchSessionAction(): (config: TerminalConfig, opts?: Launch
     if (!opts?.sessionId && !session.shellOnly && session.sessionType === 'local' && !session.resumeUuid && !session.askPrompt) {
       markSessionForResumePicker(session.id)
     }
+    // 2.1.3-beta.42 (lane REACH41, PR 4): a start that brings back a session its machine keeps (a Re-attach on the Machines page, a
+    // press on a left-running card: the only two that pass `keptOn`) can only attach: the spawn that follows carries `attachOnly`
+    // (utils/attachOnly.ts), so a machine that no longer holds the session says so and never starts a new one in its place.
+    if (opts?.keptOn && session.remoteVia === 'helper') markAttachOnly(session.id)
     addSession(session)
     return session.id
   }, [addSession])

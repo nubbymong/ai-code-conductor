@@ -91,7 +91,7 @@ import { listKept, machineSessions } from './kept'
 import { createReach, systemAddresses, systemReachClock, type Reach } from './reach'
 import { getActiveSessionId } from '../active-session'
 import { noteLinkGivenUp } from '../helper-health'
-import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate } from './helper-update'
+import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate, type UpdateOwner } from './helper-update'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
@@ -306,7 +306,8 @@ export function pressRemoteTab(sessionId: string): HeldReconnectAnswer {
   if (stand === 'notMade') return 'restart'
   const open = part?.open
   if (stand === 'waiting') {
-    const did = open?.hostDid ?? keptOn.get(sessionId)
+    // A tab whose helper update waits for its machine (helper-update.ts waitOnOwner) has no terminal of its own yet: its machine is the update's.
+    const did = open?.hostDid ?? keptOn.get(sessionId) ?? (part?.started instanceof HelperUpdateWait ? part.started.waitDid : undefined)
     if (!did) return 'gone'
     retryPressFor(did)
     return 'started'
@@ -863,7 +864,7 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
 type HelperHold = { anchored?: true; noReattach?: true }
 
 /** The flow state of a tab through the helper (src/preload/index.ts types it). */
-export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true } & HelperHold
+export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true } & HelperHold
 
 /** Keeps how the helper holds tab `sessionId`'s session now started (HelperHold). */
 function noteHeldAs(sessionId: string, hold: { anchored?: boolean; noReattach?: boolean }): void {
@@ -888,13 +889,23 @@ export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | nul
 /** 2.1.3-beta.32 (lane L15): tab `sessionId` waits for the
  *  update of machine `m`'s helper (helper-update.ts), through the helper as
  *  far as the app's other parts can tell, with nothing started yet. */
-function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number; readShell?: boolean }): IPty {
+function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number; readShell?: boolean; attachOnly?: boolean; waitsOnOwner?: boolean }): IPty {
   // An update that put this build's helper there reads the machine's
   // accounts again, as a Check that passed does (remote-machines-handlers.ts).
   const onInstalled = (did: string): void => {
     void readRemoteAccounts([did]).catch((err: Error) => d.log(`[remote-helper] ${did.slice(0, 8)}: the accounts after a helper update were not read (${err.message})`))
   }
-  const wait = waitForHelperUpdate(win, { machines: d.machines, bundledSha256: d.bundledSha256, log: d.log, onInstalled }, sessionId, m, opts)
+  // 2.1.3-beta.42 (lane REACH41, PR 4): a tab its machine keeps waits for its machine on the one owner of the tries when its update does not reach it
+  // (helper-update.ts), standing waiting for the window as every such tab does; any other tab keeps the failure and its Retry.
+  const owner: UpdateOwner | undefined = opts.waitsOnOwner === true && reach
+    ? { reach, sid: remoteSessionId(sessionId), stand: (s) => setStanding(sessionId, s), dot: nothingReporter(win, sessionId) }
+    : undefined
+  const wait = waitForHelperUpdate(win, { machines: d.machines, bundledSha256: d.bundledSha256, log: d.log, onInstalled }, sessionId, m, {
+    cols: opts.cols, rows: opts.rows,
+    ...(opts.readShell ? { readShell: true } : {}),
+    ...(opts.attachOnly ? { attachOnly: true } : {}),
+    ...(owner ? { owner } : {}),
+  })
   setTransport(sessionId, 'started', wait)
   const kill = wait.kill.bind(wait)
   wait.kill = () => {
@@ -1008,6 +1019,10 @@ export interface RemoteSpawnOptions {
    *  HOST_SIGN_IN_SPAWN_FIELD): a sign-in tab for `profileId` on the tab's
    *  machine. */
   remoteAccountSignIn?: boolean
+  /** 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach (ipc/pty-handlers.ts spawnOptionsSchema.attachOnly: a strict
+   *  true, with ssh and the kept mark). It is read as exactly `true` and nothing else, and taken only on the route of a tab its
+   *  machine keeps (startThroughHelper): it reaches the driver as RemoteSessionOptions.attachOnly, which never holds or launches. */
+  attachOnly?: true
 }
 
 /** 2.1.3-beta.20 section 3: the providers whose accounts sign in on hosts,
@@ -1192,7 +1207,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   const d = deps
   const ssh = options.ssh
   // 2.1.3-beta.20 section 3.1.4: a sign-in tab only ever goes through the helper.
-  if (ssh && options.remoteAccountSignIn === true) return signInPty(win, sessionId, options, ssh, cols, rows)
+  // 2.1.3-beta.42 (REACH41 PR 4): a start that can only attach starts nothing here: a sign-in tab runs a program, and the door refuses the pair too.
+  if (ssh && options.remoteAccountSignIn === true) return options.attachOnly === true ? machinesUnavailableNotStarted(win, sessionId, ATTACH_ONLY_REFUSED, cols, rows) : signInPty(win, sessionId, options, ssh, cols, rows)
   // The launch is the tab's provider's, asked through the registry by its id.
   const providerId = options.provider ?? DEFAULT_PROVIDER_ID
   const provider = tryGetProvider(providerId)
@@ -1320,6 +1336,14 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     return cannotTake(`the session helper's records could not be read (${(err as Error).message})`, HELPER_ONLY_STEP.launch)
   }
   if (route.via === 'nothing') return startsNothing(route)
+  // 2.1.3-beta.42 (lane REACH41, PR 4): the spawn flag `attachOnly` (a strict `true`, anything else is no flag) makes this start one
+  // that only attaches to the session its machine keeps for the tab, and says so when there is none: it never holds, launches or ends
+  // anything (session.ts RemoteDriver.attachOnly). It is taken only on the route of a tab its machine keeps, where a start can attach
+  // (keptRouteHere); any other route starts nothing with it and says why (the tab's own note: Launch not made for a tab with no kept mark),
+  // whatever the window sent: the window can only take a start's rights away.
+  const attachOnly = options.attachOnly === true
+  const keptHere = keptRouteHere(route, sessionId, marked)
+  if (attachOnly && !keptHere) return cannotTake(ATTACH_ONLY_REFUSED, MARKED_STEP.restart)
   // 2.1.3-beta.32 (lane L15): another helper file there. The
   // tab waits while the app installs this build's, with no user step, then
   // starts again by its own Restart (helper-update.ts), which attaches a kept
@@ -1334,7 +1358,9 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // the asking window, and a restored one asks nothing.
     if (retryPress) retryPressOn(d, route.machine)
     else if (!restoredTabs.has(sessionId) || ssh.reconnect === true) askingOn(d, route.machine)
-    return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows, ...(route.readShell ? { readShell: true } : {}) })
+    // 2.1.3-beta.42 (REACH41 PR 4): a start that can only attach stays so through the update; a tab its machine keeps (its kept mark, until it is ended,
+    // on the machine itself) waits on the owner of the tries where the update does not reach it, never for Retry.
+    return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows, ...(route.readShell ? { readShell: true } : {}), ...(attachOnly ? { attachOnly: true } : {}), ...(keptHere ? { waitsOnOwner: true } : {}) })
   }
   const m = route.machine
   // 2.1.3-beta.39 (containers under machines): a tab in a container is launched from a provisional record of
@@ -1448,12 +1474,14 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       ...(sudo ? { sudo } : {}),
       // Never attached to the session its CLI's Restart ended.
       ...(replacing ? { replaceKept: true } : {}),
+      // 2.1.3-beta.42 (lane REACH41, PR 4): the flag, on the route that keeps the session (above): the driver only attaches, from its first step.
+      ...(attachOnly ? { attachOnly: true as const } : {}),
       // 2.1.3-beta.42 (lane REACH41, PR 3): a restored tab's first start (never a later Restart: its mark is made at the end of this
       // start, lastPath) asks the machine's one owner of the tries for a look shared with the others of its machine; the app
       // knows a session of this tab ran there when it showed it this run, it is a Re-attach, or a conversation of it is saved; where
       // the tab stands for the window (waiting, taken, ended, launch not made) is told as it changes. A press on a session another
-      // connection took takes it back in place (the same terminal and holder) and makes no start; the driver's attachOnly is set in
-      // one place only, waitToAttach, when this start's first try did not reach its machine.
+      // connection took takes it back in place (the same terminal and holder) and makes no start; the driver's attachOnly is set by the
+      // spawn flag (above) from its first step, and by waitToAttach when this start's first try did not reach its machine.
       ...(restoredTabs.has(sessionId) && !lastPath.has(sessionId) ? { restored: true } : {}),
       ...(kind === 'until-ended' && (keptShown.has(sessionId) || ssh.reconnect === true || conversations.has(sessionId)) ? { ranBefore: true } : {}),
       ...(kind === 'until-ended' ? { onStanding: (s: DriverStanding | null) => setStanding(sessionId, s), onNothing: nothingReporter(win, sessionId) } : {}),
@@ -1625,6 +1653,14 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // typed there, once, by the run screen's rule; never on an attach to a
     // session kept for the tab, which launched nothing.
     if (firstCommand && options.shellOnly !== true && !pty.attachedToKept) typeFirstCommand(d, win, sessionId, pty, firstCommand)
+    // 2.1.3-beta.42 (lane REACH41, PR 4): a kept tab's start that LAUNCHED its program on the tab's conversation (its session was over) says so:
+    // one push of its own on the flow state, here at its first attach, never in the catch-up answer (remoteHelperFlowState), which a reloaded
+    // window asks for and would hear it again. Not an attach to the session its machine kept (nothing was launched), not a tab that is new,
+    // never a partner terminal's, and not the start after the status line's Restart of the program (`replacing`): the user asked for that one and
+    // watched it start, and a local tab's Restart says nothing either.
+    if (resumes && !replacing && pty.untilEnded && !pty.attachedToKept && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
+      win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { ...(remoteHelperFlowState(sessionId) ?? { state: SSH_THROUGH_HELPER, kept: { did: m.did } }), resumed: true as const } satisfies RemoteHelperFlow)
+    }
   })
   // The tab showed its session: a kept tab's, or (2.1.3-beta.25)
   // one with the away clock's, for its next start's --continue.
@@ -2041,6 +2077,19 @@ function savedConversation(resume: RemoteSpawnOptions['resume']): string | undef
  *  same words on every system from 2.1.3-beta.30, where the
  *  deps are plugged in on each. */
 const HELPER_NOT_READY = 'the session helper is not ready on this computer yet'
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 4): whether `route` is the route of a tab its machine keeps, on the machine itself: the tab's kept mark, a holder that
+ * runs until it is ended, no container, no step, no tmux, no away clock, and not a partner terminal. The one rule behind the spawn flag's gate and the
+ * helper update's wait on the owner of the tries, and RemoteDriver.waitsOnOwner's (session.ts) read off the route: a start the gate lets through is one
+ * the driver can be built for, with the flag.
+ */
+function keptRouteHere(route: Extract<Route, { via: 'helper' }>, sessionId: string, marked: boolean): boolean {
+  return marked && route.kind === 'until-ended' && route.container === undefined && route.step === undefined && route.tmux === undefined && route.noReattach !== true && !isPartnerPtyId(sessionId)
+}
+
+/** 2.1.3-beta.42 (lane REACH41, PR 4): why a start that can only attach (the spawn flag) was refused on a route that keeps no session of the tab to attach to. Its tab's state is Launch not made, and its own Restart starts it. */
+const ATTACH_ONLY_REFUSED = 'this start only attaches to a session its machine keeps for the tab, and this tab keeps none'
 
 /** A note that stands as a tab's terminal (NoticePty): what it says reaches
  *  the tab through the one output pipeline (session-output.ts), as a helper

@@ -39,8 +39,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { IPC } from '../../../src/shared/ipc-channels'
 import { readHelperUpdateNotice, helperUpdateReason, type HelperUpdateNotice } from '../../../src/shared/helper-update'
 import { HELPER_ONLY_STEP, routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
-import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
-import { HelperUpdateWait, UPDATE_FAILED_HOLD_MS, resetHelperUpdates, shellReadThisRun, sweepEarlierSoon, updateFailedLately, updateHelperOnce, type HelperUpdateDeps } from '../../../src/main/remote-helper/helper-update'
+import { forgetRemoteHelperTab, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { HelperUpdateWait, UPDATE_FAILED_HOLD_MS, resetHelperUpdates, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, updateHelperOnce, type HelperUpdateDeps } from '../../../src/main/remote-helper/helper-update'
 import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
 import { RemoteMachines, type HelperUpdateResult, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
@@ -227,14 +227,15 @@ describe('a tab on a machine with another helper: updated with no user step, the
     a!.kill(); b!.kill()
   })
 
-  it('a failed update: a kept tab says Helper update failed with a coded reason and waits for Retry; Retry (its Restart) runs the update again', async () => {
-    const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, unreachable: true }))
+  // 2.1.3-beta.42 (lane REACH41, PR 4): a kept tab whose update did not REACH its machine no longer says failed with Retry: it waits for the
+  // machine on the owner of the tries (helper-update-owner.test.ts), and an update the machine ANSWERED and failed is the one that keeps Retry.
+  it('a failed update the machine answered: a kept tab says Helper update failed with a coded reason and waits for Retry; Retry (its Restart) runs the update again', async () => {
+    const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, code: 'no-answer' }))
     plugIn(machines)
     const pty = open('fail-kept', { remoteVia: 'helper' })
     await flush()
     const failed = notices().find((n) => n.state === 'failed')
-    expect(failed).toEqual({ sessionId: 'fail-kept', state: 'failed', unreachable: true })
-    expect(helperUpdateReason(failed!)).toBe('Not reachable')
+    expect(failed).toEqual({ sessionId: 'fail-kept', state: 'failed', code: 'no-answer' })
     pty!.kill()
     // Retry: the tab's Restart starts it again, and the machine is tried again (no loop of its own).
     const again = open('fail-kept', { remoteVia: 'helper' })
@@ -248,6 +249,39 @@ describe('a tab on a machine with another helper: updated with no user step, the
   // 2.1.3-beta.38 (the remote cutover): a tab with the usual path started
   // again there after a failed update (once, saying why) until then; now it
   // says the failure with Retry, as a kept tab does, and never takes it.
+  it('a kept tab whose update did not reach its machine does not say failed: it waits for the machine (no Retry), and a press on it goes on with that machine', async () => {
+    const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, unreachable: true }))
+    plugIn(machines)
+    const pty = open('unr-kept-wait', { remoteVia: 'helper' })
+    await flush()
+    await flush()
+    expect(notices().map((n) => n.state)).toEqual(['updating', 'waiting'])
+    expect(takeRetryPress('unr-kept-wait')).toBe(false)
+    // It stands waiting for its machine, and a press on it (the status line's Reconnect, the toast's Check) is the update's machine's.
+    expect(pressRemoteTab('unr-kept-wait')).toBe('started')
+    expect(calls.update.length).toBeGreaterThanOrEqual(1)
+    // Closed: it leaves the wait, and nothing stands.
+    pty!.kill()
+    expect(pressRemoteTab('unr-kept-wait')).toBe('gone')
+  })
+
+  // 2.1.3-beta.42 (lane REACH41, PR 4, review): only a tab that has run there (its kept mark) waits on the owner. A NEW Persistent tab has no mark: the door
+  // takes attachOnly only with it, so the start that follows a wait could not be held to attaching, and a start the user did not watch must not become a
+  // launch. It keeps the failure and its Retry, as before.
+  it('a new Persistent tab (no kept mark yet) whose update did not reach its machine still says Helper update failed with Retry, and no press waits for its machine', async () => {
+    const { machines } = machinesWith(() => BETA31, async () => ({ ok: false, unreachable: true }))
+    plugIn(machines)
+    const pty = open('unr-new-tab', {})
+    expect(pty).toBeInstanceOf(HelperUpdateWait)
+    await flush()
+    await flush()
+    expect(notices()).toEqual([{ sessionId: 'unr-new-tab', state: 'updating' }, { sessionId: 'unr-new-tab', state: 'failed', unreachable: true }])
+    expect(takeRetryPress('unr-new-tab')).toBe(true)
+    // It stands nowhere for the owner: a press on it finds nothing to go on with.
+    expect(pressRemoteTab('unr-new-tab')).not.toBe('started')
+    pty!.kill()
+  })
+
   it('a failed update: a plain tab says Helper update failed with Retry, as a kept one does; Retry runs the update again; another tab soon after starts nothing until its Retry', async () => {
     const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, code: 'self-test-failed', data: 'frames' }))
     plugIn(machines)

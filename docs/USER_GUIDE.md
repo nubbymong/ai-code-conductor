@@ -426,7 +426,12 @@ are listed.
   itself when a tab next starts there: the tab's screen is held back while
   its status line says **Updating helper**, and a session the machine keeps
   for an SSH Persistent tab runs on through it. If the update fails, the tab
-  says **Helper update failed**, with **Retry**. Until a tab starts there,
+  says **Helper update failed**, with **Retry**. A tab that has run there, one
+  its machine keeps (from 2.1.3-beta.42), does not say that when the update
+  could not reach the machine at all: it waits for the machine like any tab
+  it keeps, the machine is updated when it answers, and the tab then only
+  attaches to its session (it starts nothing by itself). A new tab that has
+  not run there yet still says it, with **Retry**. Until a tab starts there,
   the machine reads **Needs Check**, and **Check** does the same install.
 - **Your saved SSH configs after an update** (from 2.1.3-beta.38). Once, at
   the first start after an update from 2.1.2 or an earlier beta, a

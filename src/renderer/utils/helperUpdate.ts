@@ -21,6 +21,14 @@
  *
  * 2.1.3-beta.40: `updating` is said on the run it was raised in (a Restart
  * of the tab that ends the wait takes it; main sends no word then).
+ *
+ * 2.1.3-beta.42 (lane REACH41, PR 4): `waiting`: the update did not reach the
+ * tab's machine, and the tab waits for it on main's one owner of the tries: the
+ * Updating helper word is let go of (the tab's own reach words, reachToast.ts,
+ * take over) and the screen stays held back. `updated` with `attachOnly`: the
+ * start after a wait the user did not watch can only attach (utils/attachOnly.ts);
+ * without it (the first round, the user's own start) the Restart is as it was.
+ * Retry is the user's own press and never carries it.
  */
 import type { HelperUpdateNotice } from '../../shared/helper-update'
 import { helperUpdateReason } from '../../shared/helper-update'
@@ -45,8 +53,8 @@ export const HELPER_UPDATE_ORIGIN = 'helper-update'
 
 export interface HelperUpdateDeps {
   getSession: (id: string) => Session | undefined
-  /** The tab's own Restart of its session terminal, keeping its partner. */
-  restartSession: (session: Session) => boolean
+  /** The tab's own Restart of its session terminal, keeping its partner. `attachOnly`: the start that follows can only attach. */
+  restartSession: (session: Session, o?: { attachOnly?: boolean }) => boolean
   /** The tab's own Restart of its partner terminal at `place`, alone. */
   restartPartner: (session: Session, place: PartnerPlace) => boolean
 }
@@ -54,17 +62,17 @@ export interface HelperUpdateDeps {
 function appDeps(): HelperUpdateDeps {
   return {
     getSession: (id) => useSessionStore.getState().getSession(id),
-    restartSession: (session) => restartSessionNow(session, undefined, { keepPartner: true }),
+    restartSession: (session, o) => restartSessionNow(session, undefined, { keepPartner: true, ...(o?.attachOnly ? { attachOnly: true } : {}) }),
     restartPartner: (session, place) => restartPartnerNow(session, undefined, { place }),
   }
 }
 
-/** Terminal `ptyId` (a tab's, or its partner's) starts again by its own Restart. */
-function startAgain(ptyId: string, deps: HelperUpdateDeps): boolean {
+/** Terminal `ptyId` (a tab's, or its partner's) starts again by its own Restart; `attachOnly` (main's word after a wait): the start can only attach. */
+function startAgain(ptyId: string, deps: HelperUpdateDeps, attachOnly = false): boolean {
   const parent = parentOfPartnerPtyId(ptyId)
   const tab = deps.getSession(parent ?? ptyId)
   if (!tab) return false
-  return parent ? deps.restartPartner(tab, partnerPlaceOfPtyId(ptyId) ?? 'session') : deps.restartSession(tab)
+  return parent ? deps.restartPartner(tab, partnerPlaceOfPtyId(ptyId) ?? 'session') : attachOnly ? deps.restartSession(tab, { attachOnly: true }) : deps.restartSession(tab)
 }
 
 /** Main's word on terminal `n.sessionId`'s update, acted on. */
@@ -82,6 +90,13 @@ export function helperUpdateNotice(n: HelperUpdateNotice, deps: HelperUpdateDeps
     // run (a partner terminal's restart leaves it standing); a partner terminal's is of the tab's whole run.
     const run = parentOfPartnerPtyId(n.sessionId) === null ? sessionRunStamp(tab) : tabRunStamp(tab)
     toast.notify(tabId, { text: HELPER_UPDATE_WORDS.updating, tone: 'info', ms: null, origin: HELPER_UPDATE_ORIGIN, run })
+    return
+  }
+  if (n.state === 'waiting') {
+    // The update did not reach the machine: the tab waits for it on main's owner of the tries. The Updating helper word goes (the tab's
+    // reach words say where it stands); the screen stays held back, as it is while a tab re-attaches.
+    toast.resolve(tabId, HELPER_UPDATE_ORIGIN)
+    link.set(n.sessionId, 'attaching')
     return
   }
   if (n.state === 'failed') {
@@ -117,7 +132,7 @@ export function helperUpdateNotice(n: HelperUpdateNotice, deps: HelperUpdateDeps
   // its Check's reading), so the machines every surface names are read again.
   if (n.state === 'updated') void Promise.resolve().then(() => useHostAccountsStore.getState().load({ force: true })).catch(() => {})
   link.set(n.sessionId, 'attaching')
-  if (!startAgain(n.sessionId, deps)) link.set(n.sessionId, null)
+  if (!startAgain(n.sessionId, deps, n.state === 'updated' && n.attachOnly === true)) link.set(n.sessionId, null)
 }
 
 let listening = false

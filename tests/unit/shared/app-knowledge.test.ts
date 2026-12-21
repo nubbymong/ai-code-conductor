@@ -5085,10 +5085,9 @@ describe('2.1.3-beta.40: the Feature Guide holds no word of the old SSH start', 
 describe('2.1.3-beta.40 (the release sweep): known issues with a workaround, and Keep for after a gap', () => {
   const issues = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n')
 
-  it('Indexing after a start with it off, a Reconnect that starts anew, Files of a Codex conversation, a browser left after a close', () => {
+  it('Indexing after a start with it off, Files of a Codex conversation, a browser left after a close', () => {
     for (const [start, way] of [
       ['Indexing turned on after the app was started with it off does nothing until the app restarts', 'Workaround: restart the app after you turn Indexing on.'],
-      ['Reconnect on a tab on another machine whose session is no longer kept there', 'Workaround: after a Reconnect, read the last lines in the tab'],
       ['Transcripts, a Codex conversation: Files reads 0', 'Workaround: press Tools to see what it ran'],
       ['On Windows, a browser that Vision was still starting when the app closed', 'Workaround: start the app again'],
     ]) {
@@ -5096,6 +5095,14 @@ describe('2.1.3-beta.40 (the release sweep): known issues with a workaround, and
       expect(own, start).toHaveLength(1)
       expect(own[0]).toContain(way)
     }
+  })
+
+  // 2.1.3-beta.42 (REACH41 PRs 3 and 4): Reconnect never starts a program, so the known issue that it did (beta.40) is gone, and what replaced it is
+  // said in the sessions paragraph: a session that is over reads Ended, Restart starts it on its conversation, and the tab says Conversation resumed.
+  it('no known issue says that Reconnect starts a program anew, and the sessions paragraph says Ended, Restart and Conversation resumed', () => {
+    expect(issues().filter((p) => /^Reconnect on a tab on another machine/.test(p))).toEqual([])
+    const sessions = APP_KNOWLEDGE_SECTIONS.find((s) => s.body.includes('Reconnect on a tab attaches it again to the session its machine keeps'))!.body
+    for (const must of ['it never starts a program', 'Conversation resumed', 'A press on a card in Remote Resumable, and Re-attach, only attach too', 'an update the machine answered and failed keeps Retry']) expect(sessions, must).toContain(must)
   })
 
   it('Keep for counts from when the app was last open, and a gap of more than 60 days waits again', () => {

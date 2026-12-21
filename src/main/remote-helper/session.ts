@@ -2110,6 +2110,15 @@ export interface RemoteSessionOptions {
    */
   restored?: boolean
   /**
+   * 2.1.3-beta.42 (lane REACH41, PR 4): this start only attaches, from its first step (the spawn flag `attachOnly`, read by index.ts,
+   * which takes it only on the route of a tab its machine keeps). It never holds, launches or ends a holder: the machine's list says
+   * whether it still holds this tab's session, which it attaches to, else says there is none (Ended where the app knows one ran
+   * there, `ranBefore`; else Launch not made), and the tab's own Restart is a new start without it. Only for a tab its machine keeps
+   * until it is ended (not a container tab, a step, a partner terminal or a tab under an away clock): the constructor refuses any
+   * other. The same state a start that waited for its machine reaches by waitToAttach.
+   */
+  attachOnly?: true
+  /**
    * 2.1.3-beta.42: the app knows a session of this tab ran on its machine before this start (the tab showed it this run, it is a
    * Re-attach, or a conversation of it is saved). Only that is proof: a machine that does not list its session then says Ended;
    * with no proof the tab never ran, and its launch was not made.
@@ -2374,6 +2383,13 @@ export class RemoteDriver implements HelperPtyDriver {
     // The machine a tab's link is to is the HOST's, a container tab's too (`o.machine` is replaced when its container opens).
     this.hostDid = o.machine.did
     this.reach = o.reach ?? ownReach(o)
+    // 2.1.3-beta.42 (REACH41 PR 4): a start the spawn flag made attach-only (index.ts read it, and refuses it on any route that keeps no
+    // session of the tab) only attaches from its first step: nothing holds, launches or ends. A kind or a route a session cannot be kept
+    // on is refused here too, rather than started: the flag takes a start's rights away, and a start that cannot honour it makes none.
+    if (o.attachOnly === true) {
+      if (!this.waitsOnOwner) throw new Error('a start that only attaches is for a tab its machine keeps until it is ended, on the machine itself')
+      this.attachOnly = true
+    }
   }
 
   /**
@@ -2389,7 +2405,9 @@ export class RemoteDriver implements HelperPtyDriver {
    * 2.1.3-beta.42 (lane REACH41, PR 3): this start only attaches. It is set, one way, when the tab's own try did not reach its
    * machine and the tab waits for it: from then on nothing starts a holder or launches a program for the tab; a start that finds
    * its session kept attaches to it, and one that finds none does not make one (attachKept). The user's own Restart makes a new
-   * start (a new driver), which is not this one. (A spawn flag that sets it from the first try is PR 4's.)
+   * start (a new driver), which is not this one. 2.1.3-beta.42 (PR 4): the spawn flag `attachOnly` sets it from the first step
+   * (RemoteSessionOptions.attachOnly, read at construction), for a start the window made that must never launch: a press on a
+   * left-running card, a Re-attach, and the start after a helper update.
    */
   attachOnly = false
   /** 2.1.3-beta.42: this start's link dropped and was attached again at least once (index.ts: the "start again" word is not sent for it). */

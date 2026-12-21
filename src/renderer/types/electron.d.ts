@@ -265,6 +265,8 @@ export interface ElectronAPI {
       remoteAccountSignIn?: true
       /** A sign-in tab on this computer: main starts the installed Claude Code in it, so the user only signs in, when it asks or with /login. */
       localAccountSignIn?: true
+      /** 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach to the session its machine keeps for this tab, never launching one (a strict `true`: the spawn door refuses any other value, and it needs ssh and the kept mark). */
+      attachOnly?: true
       ssh?: {
         host: string
         port: number
@@ -444,7 +446,7 @@ export interface ElectronAPI {
     launchClaude: (sessionId: string) => Promise<void | import('../../shared/providers').ProviderLaunchRefused>
     skip: (sessionId: string) => Promise<void>
     getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }>
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }) => void) => () => void
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true; anchored?: true; noReattach?: true }) => void) => () => void
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) => () => void
     /** END a remote session. A bare id for a LIVE one (main holds its spawn
      *  target); `{ sessionId, configId }` for a DETACHED one, which main
