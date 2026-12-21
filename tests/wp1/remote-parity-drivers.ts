@@ -334,57 +334,169 @@ const namesAnEnvironment = (n: N | undefined): boolean => /env$/i.test(writtenAs
  *  commandSecretEnvName: the family's first letters, then the button's id). */
 export const BUTTON_SECRET_FAMILY = `${(commandSecretEnvName('id') ?? '<no family>id').slice(0, -'id'.length)}*`
 
-/** What a key held by hand stands for, with the reason read from its code:
+/** What a key held by hand stands for, with the reason read from its code. Every hold is checked AT THE WRITE it holds: the key's
+ *  variable has exactly ONE binding in its function (every declarator, for-of or for-in variable, parameter, catch binding and
+ *  function or class name of that name counts), and that binding is the shape the hold names:
  *   - `name`: the one variable it is;
- *   - `family`: one family of variables, written by its first letters and a star, and the call the key is made by, which must be the
- *     key's own declaration in its function (`const name = commandSecretEnvName(id)`), so the hold covers no key made another way;
- *   - `copies`: the key is the variable of a loop over the names of the object named (`for (const k of Object.keys(env))`, or the
- *     first of `for (const [k, v] of Object.entries(env))`), which must be in its function: a copy writes names that object has
- *     already, each read where it is set, and adds none. */
+ *   - `family`: one family of variables, written by its first letters and a star: the one binding is `const name = <madeBy>(...)`,
+ *     the write is in the block of that binding, and `madeBy` is the one binding of its name in the program, imported by its own name
+ *     from the file `from` (so neither shadowed nor another function of the same name);
+ *   - `copies`: the one binding is the const variable of a loop over the names of the object named (`for (const k of
+ *     Object.keys(env))`, or the first of `for (const [k, v] of Object.entries(env))`), the write is in that loop's body, and the
+ *     object's root is what `from` says: a parameter of the function never set again, or `const root = <from>(...)`. A copy writes
+ *     names that object has already, each read where it is set, and adds none.
+ *  Anything else is reported as unreadable. */
 export type Held =
   | { readonly name: string; readonly why: string }
-  | { readonly family: string; readonly madeBy: string; readonly why: string }
-  | { readonly copies: string; readonly why: string }
+  | { readonly family: string; readonly madeBy: string; readonly from: string; readonly why: string }
+  | { readonly copies: string; readonly from: string; readonly why: string }
 
 /** Keys whose text the syntax tree does not give, each held for ONE variable of ONE function (`function:variable`), so a hold cannot
- *  cover another function or another key. A held family or copy whose condition does not hold in its function, and a key held for
- *  none, are reported as unreadable. */
+ *  cover another function or another key. A hold whose condition does not hold at the write, and a key held for none, are reported
+ *  as unreadable. */
 export const KEYS_HELD: Readonly<Record<string, Held>> = {
   'profileHomeLaunchBase:pathKey': { name: 'PATH', why: 'the spelling the environment already has for PATH (Path or PATH), under which the account\'s launch adds the redirected home\'s bin folder; both sides have PATH' },
-  'buildClaudeLocalSpawn:name': { family: BUTTON_SECRET_FAMILY, madeBy: 'commandSecretEnvName', why: 'one variable for each Button secret of a terminal tab, named from the button\'s id by commandSecretEnvName' },
-  'withFullyQualifiedProgramLookup:key': { copies: 'out', why: 'it rewrites the folders of the one name among its own whose upper case is PATH, in the spelling that name has' },
-  'withoutCurrentFolderLookup:k': { copies: 'env', why: 'it copies the environment it is handed, but for the lookup setting in another spelling, and then sets that setting in one' },
-  'askGitEnvironment:k': { copies: 'env', why: 'it copies the environment it is handed, but for the variables that name a repository, and then sets the git ceiling' },
-  'claudeDirectStart:name': { copies: 'direct.env', why: 'it copies the direct launch\'s own environment, which buildClaudeDirectLaunch sets and the driver reads' },
+  'buildClaudeLocalSpawn:name': { family: BUTTON_SECRET_FAMILY, madeBy: 'commandSecretEnvName', from: 'src/shared/command-secret.ts', why: 'one variable for each Button secret of a terminal tab, named from the button\'s id by commandSecretEnvName' },
+  'withFullyQualifiedProgramLookup:key': { copies: 'out', from: 'withoutCurrentFolderLookup', why: 'it rewrites the folders of the one name among its own whose upper case is PATH, in the spelling that name has' },
+  'withoutCurrentFolderLookup:k': { copies: 'env', from: 'parameter', why: 'it copies the environment it is handed, but for the lookup setting in another spelling, and then sets that setting in one' },
+  'askGitEnvironment:k': { copies: 'env', from: 'parameter', why: 'it copies the environment it is handed, but for the variables that name a repository, and then sets the git ceiling' },
+  'claudeDirectStart:name': { copies: 'direct.env', from: 'buildClaudeDirectLaunch', why: 'it copies the direct launch\'s own environment, which buildClaudeDirectLaunch sets and the driver reads' },
 }
 
-/** Whether `name` is, in `fn`, the variable of a loop over the names of `from`: `for (const name of Object.keys(from))`, or the
- *  first of `for (const [name, value] of Object.entries(from))`. */
-function loopsOverNamesOf(fn: N, name: string, from: string): boolean {
+/** The parents of the nodes of a tree read, built once by the architecture tests' walker for each tree. */
+const PARENTS = new WeakMap<N, Map<N, N | null>>()
+function parentsIn(root: N): Map<N, N | null> {
+  let parents = PARENTS.get(root)
+  if (parents === undefined) {
+    const made = new Map<N, N | null>()
+    walk(root, (n, parent) => { made.set(n, parent) })
+    PARENTS.set(root, (parents = made))
+  }
+  return parents
+}
+
+/** Whether `node` is `ancestor` or sits in it, by the parents of the tree both are in. */
+function sitsIn(node: N, ancestor: N, parents: Map<N, N | null>): boolean {
+  for (let at: N | null | undefined = node; at != null; at = parents.get(at)) if (at === ancestor) return true
+  return false
+}
+
+/** The identifiers a binding pattern binds (`x`, `[x, y]`, `{ a: x, ...y }`, `x = 1`, a constructor's `private x`). */
+function namesBound(pattern: N | null | undefined): N[] {
+  const p = pattern?.type === 'TSParameterProperty' ? pattern.parameter : pattern
+  if (p == null) return []
+  if (p.type === 'Identifier') return [p]
+  if (p.type === 'AssignmentPattern') return namesBound(p.left)
+  if (p.type === 'RestElement') return namesBound(p.argument)
+  if (p.type === 'ArrayPattern') return (p.elements as Array<N | null>).flatMap((e) => namesBound(e))
+  if (p.type === 'ObjectPattern') return (p.properties as N[]).flatMap((q) => namesBound(q.type === 'RestElement' ? q.argument : q.value))
+  return []
+}
+
+/** One binding of a name: how it is made (`const`, `let`, `var`, `parameter`, `catch`, `function`, `class`, `import`), the node that
+ *  makes it (a declarator, a function, a catch clause, an import's specifier), where its name is seen (the block, loop, function or
+ *  program), the loop whose variable it is, and an import's declaration. */
+interface Binding { readonly kind: string; readonly by: N; readonly scope: N; readonly loop?: N; readonly declaration?: N }
+
+const FUNCTION_NODE = /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression|ObjectMethod|ClassMethod|ClassPrivateMethod|TSDeclareFunction|TSDeclareMethod)$/
+
+/** Every binding of `name` in a tree (a function read, or its program): each declarator, loop variable, parameter, catch binding,
+ *  function or class name and import of that name, in any function nested in it too. */
+function bindingsIn(root: N, name: string): Binding[] {
+  const parents = parentsIn(root)
+  const out: Binding[] = []
+  const add = (pattern: N | null | undefined, binding: Binding): void => { for (const id of namesBound(pattern)) if (id.name === name) out.push(binding) }
+  walk(root, (n, parent) => {
+    if (n.type === 'VariableDeclarator' && parent !== null) {
+      const holder = parents.get(parent) ?? root
+      const scope = holder.type === 'ExportNamedDeclaration' ? (parents.get(holder) ?? root) : holder
+      add(n.id, { kind: parent.kind as string, by: n, scope, loop: /^For(?:Of|In)Statement$/.test(holder.type) && holder.left === parent ? holder : undefined })
+    } else if (FUNCTION_NODE.test(n.type)) {
+      for (const p of (n.params ?? []) as N[]) add(p, { kind: 'parameter', by: n, scope: n })
+      add(n.id, { kind: 'function', by: n, scope: n.type === 'FunctionDeclaration' ? (parents.get(n) ?? root) : n })
+    } else if (n.type === 'CatchClause') add(n.param, { kind: 'catch', by: n, scope: n })
+    else if (/^(?:ClassDeclaration|ClassExpression|TSEnumDeclaration)$/.test(n.type)) add(n.id, { kind: 'class', by: n, scope: parents.get(n) ?? root })
+    else if (/^Import(?:Default|Namespace)?Specifier$/.test(n.type)) add(n.local, { kind: 'import', by: n, scope: root, declaration: parent ?? undefined })
+  })
+  return out
+}
+
+/** Whether a variable named `name` is set again anywhere in a tree: an assignment to it (also in a pattern), `name++`, or a for-in or
+ *  for-of over it with no declaration. */
+function setAgain(root: N, name: string): boolean {
   let found = false
-  walk(fn, (n) => {
-    if (found || n.type !== 'ForOfStatement') return
-    const id = n.left?.declarations?.[0]?.id
-    const bound = id?.type === 'Identifier' ? id.name : id?.type === 'ArrayPattern' ? id.elements?.[0]?.name : undefined
-    const call = bare(n.right)
-    const over = call?.type === 'CallExpression' && /^Object\.(?:keys|entries)$/.test(writtenAs(call.callee)) ? writtenAs(call.arguments[0]) : undefined
-    if (bound === name && over === from) found = true
+  walk(root, (n) => {
+    if (found) return
+    const target = n.type === 'AssignmentExpression' ? n.left : n.type === 'UpdateExpression' ? n.argument : /^For(?:Of|In)Statement$/.test(n.type) && n.left?.type !== 'VariableDeclaration' ? n.left : undefined
+    if (target !== undefined && namesBound(bare(target)).some((id) => id.name === name)) found = true
   })
   return found
 }
 
-/** Whether `name` is declared in `fn` from a call of `callee` (`const name = callee(...)`). */
-function declaredFromCall(fn: N, name: string, callee: string): boolean {
-  let found = false
-  walk(fn, (n) => { if (n.type === 'VariableDeclarator' && n.id?.name === name && bare(n.init)?.type === 'CallExpression' && writtenAs(bare(n.init)!.callee) === callee) found = true })
-  return found
+/** The variable a member chain starts from (`direct` of `direct.env`). */
+const rootName = (node: N | undefined): string | undefined => {
+  const n = bare(node)
+  return n?.type === 'Identifier' ? (n.name as string) : n?.type === 'MemberExpression' || n?.type === 'OptionalMemberExpression' ? rootName(n.object) : undefined
 }
 
-/** What the one reader knows of the function it reads: its node and name, and the text of a constant a key names. */
+/** Whether `name` is, in the program read, one import of the function of that name from the file `from` and nothing else: its one
+ *  binding in the whole program (so no function, variable or parameter shadows it), a value's import, resolved from the program's
+ *  file. With no program or file to read, it is not proven. */
+function importedFrom(name: string, from: string, at: KeyContext): boolean {
+  if (at.program === undefined || at.file === undefined) return false
+  const bindings = bindingsIn(at.program, name)
+  if (bindings.length !== 1 || bindings[0].kind !== 'import') return false
+  const spec = bindings[0].by
+  const declaration = bindings[0].declaration
+  const source = String(declaration?.source?.value ?? '')
+  return spec.type === 'ImportSpecifier' && spec.importKind !== 'type' && declaration?.importKind !== 'type' && spec.imported !== undefined && keyName(spec.imported) === name &&
+    source.startsWith('.') && importedFile(at.file, source) === from
+}
+
+/** Whether the object a copy reads is what its hold says, by its root's ONE binding in the function: a parameter of the function
+ *  itself that is never set again (`from: 'parameter'`), or `const root = <from>(...)`. */
+function copiedAsHeld(object: N, from: string, at: KeyContext): boolean {
+  const root = rootName(object)
+  const bindings = root === undefined ? [] : bindingsIn(at.fn, root)
+  if (bindings.length !== 1) return false
+  const one = bindings[0]
+  if (from === 'parameter') return one.kind === 'parameter' && one.by === at.fn && !setAgain(at.fn, root as string)
+  const init = one.kind === 'const' && one.by.type === 'VariableDeclarator' && one.by.id?.type === 'Identifier' ? bare(one.by.init) : undefined
+  return init?.type === 'CallExpression' && writtenAs(init.callee) === from
+}
+
+/** What a key held by hand stands for at THIS write (`keyNode`, the key as the write holds it), or nothing when the hold's condition
+ *  does not hold here (Held says each condition). */
+function heldAt(held: Held, keyNode: N, name: string, at: KeyContext): string[] | undefined {
+  if ('name' in held) return [held.name]
+  const bindings = bindingsIn(at.fn, name)
+  if (bindings.length !== 1 || bindings[0].kind !== 'const') return undefined
+  const one = bindings[0]
+  const parents = parentsIn(at.fn)
+  if ('copies' in held) {
+    const loop = one.loop
+    if (loop?.type !== 'ForOfStatement' || !sitsIn(keyNode, loop.body, parents)) return undefined
+    const id = one.by.id as N
+    const call = bare(loop.right)
+    const over = call?.type === 'CallExpression' ? writtenAs(call.callee) : ''
+    const keysOf = over === 'Object.keys' && id.type === 'Identifier'
+    const firstOfEntries = over === 'Object.entries' && id.type === 'ArrayPattern' && id.elements?.[0]?.type === 'Identifier' && id.elements[0].name === name
+    if (!(keysOf || firstOfEntries) || call?.arguments?.length !== 1 || writtenAs(call.arguments[0]) !== held.copies) return undefined
+    return copiedAsHeld(call.arguments[0], held.from, at) ? [] : undefined
+  }
+  if (one.loop !== undefined || one.by.type !== 'VariableDeclarator' || one.by.id?.type !== 'Identifier' || !sitsIn(keyNode, one.scope, parents)) return undefined
+  const init = bare(one.by.init)
+  return init?.type === 'CallExpression' && init.callee?.type === 'Identifier' && init.callee.name === held.madeBy && importedFrom(held.madeBy, held.from, at) ? [held.family] : undefined
+}
+
+/** What the one reader knows of the function it reads: its node and name, the text of a constant a key names, and the program and
+ *  file it is in (for what a hold must prove there). */
 interface KeyContext {
   readonly fn: N
   readonly fnName: string
   readonly constant: (name: string) => string | undefined
+  readonly program?: N
+  readonly file?: string
 }
 
 /** What a computed key of a write onto an environment (`x[key] = ...`, `{ [key]: ... }`, a setter's name argument) stands for, the
@@ -406,10 +518,7 @@ function computedKeyNames(keyNode: N, object: N | undefined, at: KeyContext): st
   const text = at.constant(key.name as string)
   if (text !== undefined) return text === '' ? unreadable : [text]
   const held = KEYS_HELD[`${at.fnName}:${key.name as string}`]
-  if (held === undefined) return unreadable
-  if ('name' in held) return [held.name]
-  if ('family' in held) return declaredFromCall(at.fn, key.name as string, held.madeBy) ? [held.family] : unreadable
-  return loopsOverNamesOf(at.fn, key.name as string, held.copies) ? [] : unreadable
+  return (held === undefined ? undefined : heldAt(held, keyNode, key.name as string, at)) ?? unreadable
 }
 
 /** The setters of a program, the one reader's step for a call: each top-level function that writes onto an object a key it is handed
@@ -477,6 +586,8 @@ export function variablesSetBy(fn: N, reading: Reading = {}): string[] {
     fn,
     fnName: (fn.id?.name as string | undefined) ?? (fn.key === undefined ? undefined : keyName(fn.key)) ?? '<anonymous>',
     constant: (name) => own[name] ?? reading.constants?.[name] ?? (reading.program !== undefined && reading.file !== undefined ? importedConstant(reading.program, reading.file, name) : undefined),
+    program: reading.program,
+    file: reading.file,
   }
   const setters = settersOf(reading.program)
   walk(fn, (n, parent) => {
@@ -504,9 +615,10 @@ export function variablesSetBy(fn: N, reading: Reading = {}): string[] {
 
 /** The variables a package's own start function sets on the environment it spawns with, read by the one reader. `fnName` is the
  *  function of `program` that the package's local launch group names as its start; a key that names a constant is read through the
- *  program's own constants and `others` (the constants of the files it imports them from). */
-export function ownLaunchNamesOf(program: N, fnName: string, others: Readonly<Record<string, string>> = {}): string[] {
-  return variablesSetBy(functionNamed(program, fnName), { program, constants: others }).sort()
+ *  program's own constants and `others` (the constants of the files it imports them from); `file`, the program's place in the
+ *  repository, resolves what it imports. */
+export function ownLaunchNamesOf(program: N, fnName: string, others: Readonly<Record<string, string>> = {}, file?: string): string[] {
+  return variablesSetBy(functionNamed(program, fnName), { program, constants: others, file }).sort()
 }
 
 // ---- The call list of each local start ---------------------------------------------------------------------------------------

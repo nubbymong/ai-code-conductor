@@ -222,7 +222,7 @@ describe('the start function a package names is read for the variables it sets, 
 const LOOKS_AT_WRITES = new Set(['AssignmentExpression', 'ObjectProperty', 'ObjectExpression', 'CallExpression'])
 /** The one reader of variables, and its own steps: each step is used by the one reader and its steps only. */
 const ONE_READER = 'variablesSetBy'
-const ITS_STEPS = ['computedKeyNames', 'settersOf', 'isEnvironmentLiteral', 'loopsOverNamesOf', 'declaredFromCall', 'writtenAs', 'namesAnEnvironment', 'spelledAsVariable', 'bare']
+const ITS_STEPS = ['computedKeyNames', 'settersOf', 'isEnvironmentLiteral', 'heldAt', 'copiedAsHeld', 'importedFrom', 'bindingsIn', 'namesBound', 'setAgain', 'parentsIn', 'sitsIn', 'rootName', 'writtenAs', 'namesAnEnvironment', 'spelledAsVariable', 'bare']
 /** The other functions that look at writes, each reading names that are no variable, of the one object it names. */
 const OTHER_READERS: Readonly<Record<string, string>> = {
   claudeLocalStatusNames: 's',
