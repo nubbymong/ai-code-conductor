@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-21T07:02:22.256Z",
-  "head": "c5aabd0a6b6d6cf0be8d3af88d9904949a9c3543",
-  "tree": "7319dd5dd4153d456488597a875d1f282c45a1b2",
+  "generatedAt": "2026-12-21T08:43:50.504Z",
+  "head": "32f3988ab5802083c7846dbb7fd05f393a2c6f20",
+  "tree": "7cb533d4762e1227322ed6cc2e4123ac3759852d",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5955,
-  "excludedFileCount": 1099,
-  "scannedFileCount": 4856,
+  "trackedFileCount": 5966,
+  "excludedFileCount": 1100,
+  "scannedFileCount": 4866,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -4103,7 +4103,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 293
+      "lineCount": 291
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
