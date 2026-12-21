@@ -261,7 +261,8 @@ const QUICK_DAY = ['--day-minutes', '12', '--day-read-at', '2,6', '--day-rest', 
  *  then the part's plan. The probes run 1, 10 and 25 tabs (the fill at 25, no focus windows); the day is
  *  ten tabs for two hours. A quick check shortens each so the harness can be seen to run. */
 function matrixArgs({ part, quick = false, version, exe, label, out }) {
-  const plan = part === 'probes' ? ['--probes', '--n', '1,10,25', '--focus-at', 'none', ...(quick ? QUICK_PROBES : [])]
+  // The probes end with the restore reading (WAIT42 PR 7): twenty sessions saved and started again, read from outside the app.
+  const plan = part === 'probes' ? ['--probes', '--n', '1,10,25', '--focus-at', 'none', '--restore-at', '20', ...(quick ? QUICK_PROBES : [])]
     : part === 'day' ? ['--day', ...(quick ? QUICK_DAY : [])]
       : part === 'drawing' ? ['--drawing', ...(quick ? QUICK_DRAWING : [])]
         : null
