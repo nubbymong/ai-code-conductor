@@ -179,15 +179,14 @@ describe('the tips (beta.34)', () => {
   })
 
   // 2.1.3-beta.42 (#825): the notice names only what stopped; every other tab comes back behind the Restoring cover, so Start the rest is gone.
-  it('the notice tip says the stopped session in amber, and Dismiss; no Start the rest; the cover tip says Resume, the kept ones and No answer', () => {
+  it('the notice tip says the stopped session in amber, and Dismiss; no Start the rest; the same tip says Resume, the kept ones and No answer', () => {
     const t = tipText('tip.restore-notice')
     expect(t).toContain('Keep running')
     expect(t).toContain('Restoring')
     expect(t).toContain('Dismiss')
     expect(t).toContain('in amber')
     expect(t).not.toContain('Start the rest')
-    const c = tipText('tip.restoring-cover')
-    for (const w of ['Resume', 'Restoring', 'is kept and starts when you open its tab', 'asked once', 'No answer', 'release notes come after']) expect(c, w).toContain(w)
+    for (const w of ['Resume', 'Restoring', 'is kept and starts when you open its tab', 'asked once', 'No answer', 'release notes come after']) expect(t, w).toContain(w)
   })
 
   it('the session name tip says /rename and the next start', () => {

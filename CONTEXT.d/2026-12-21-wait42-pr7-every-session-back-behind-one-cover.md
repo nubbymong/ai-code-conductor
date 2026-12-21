@@ -33,7 +33,7 @@ before the cover, pinned), a reload runs again (the startup load finds the sessi
 **Removed.** `RestoreAfterUpdate.tsx` and its Start the rest; `update-handover.ts` and `UpdateHandoverNotice.tsx` are cut down to what ended (stopped, stopped
 after a crash, helper ended, resumes, go to, dismiss); the notice is told after the run, never before (the tabs have started by then).
 
-**The words.** What's New (beta.42, feature), the tips (`tip.restore-notice` rewritten, `tip.restoring-cover` added), the tour (two lines), the What's New
+**The words.** What's New (beta.42, feature), the tips (`tip.restore-notice` rewritten to say the cover, the kept ones, No answer and the order; no tip added, because the feature map's tips ceiling only goes down), the tour (two lines), the What's New
 row, the Feature Guide (three exact replacements in `app-knowledge.ts`; "Keep running", not the retired "Save sessions"; the machines section's sentence on
 the order is pinned in `app-knowledge.test.ts`). README: nothing untrue, nothing to add. Known issues: none; no live workaround ships with this.
 

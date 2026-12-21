@@ -2399,22 +2399,6 @@ export const TIPS_LIBRARY: Tip[] = [
     },
   },
 
-  // 2.1.3-beta.42 (#825): every session back behind one cover.
-  {
-    id: 'tip.restoring-cover',
-    category: 'sessions',
-    complexity: 'simple',
-    priority: 25,
-    variants: {
-      primary: {
-        shortText: 'Sessions come back together behind one cover',
-        title: 'Every Session Back Behind One Cover',
-        body: 'When you press **Resume**, or the app starts again after an update you chose **Keep running** for, or after a crash, every session comes back behind one **Restoring** cover that counts them: the one you were in first, then the rest, a few at a time. You do not open each tab to start it.\n\nA session that would ask you something (an account to choose, a sign-in to confirm) is kept and starts when you open its tab. A machine that does not answer is asked once, its other tabs are kept at once, and the cover says **No answer** beside each. The release notes come after the sessions are back.',
-        actionLabel: 'Got it',
-      },
-    },
-  },
-
   // 2.1.3-beta.34 (lane UH): the notice at the top right of the tabs after an update.
   {
     id: 'tip.restore-notice',
@@ -2425,7 +2409,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'After an update, a notice names a session that stopped',
         title: 'The Notice After an Update',
-        body: 'When you choose **Keep running** at an update, the sessions come back together behind one **Restoring** cover. If a session stopped in the update, because its session helper ended while the app was closed, a notice at the top right of the tabs names it, in amber, with why, and it restarts with its conversation. A notice appears only for a session that stopped: when every tab came back, nothing is said.\n\nPress a tab\'s name in it to go to that tab, and **Dismiss** puts the notice away.\n\nOn Windows the same notice comes after a crash, naming a held session that stopped while the app was closed.',
+        body: 'When you press **Resume**, choose **Keep running** at an update, or start the app again after a crash, every session comes back together behind one **Restoring** cover that counts them: the one you were in first, then the rest, a few at a time, so you do not open each tab to start it. A session that would ask you something (an account to choose, a sign-in to confirm) is kept and starts when you open its tab; a machine that does not answer is asked once, its other tabs are kept at once, and the cover says **No answer** beside each. The release notes come after the sessions are back.\n\nIf a session stopped in the update, because its session helper ended while the app was closed, a notice at the top right of the tabs names it, in amber, with why, and it restarts with its conversation. A notice appears only for a session that stopped: when every tab came back, nothing is said.\n\nPress a tab\'s name in it to go to that tab, and **Dismiss** puts the notice away.\n\nOn Windows the same notice comes after a crash, naming a held session that stopped while the app was closed.',
         actionLabel: 'Got it',
       },
     },
