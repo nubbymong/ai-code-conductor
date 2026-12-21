@@ -103,13 +103,13 @@ import { setupActiveListeners } from './stores/activeStore'
 import { setupSessionsAtWorkPush } from './lib/sessionsAtWork'
 import LoggingConsentPrompt from './components/LoggingConsentPrompt'
 import LogsWipeModal from './components/LogsWipeModal'
-import { bootChain, appReadyWord } from './utils/bootGates'
+import { bootChain, appReadyWord, type BootGate } from './utils/bootGates'
 import { useSplashUp, shownGate, launchDialogsHeld } from './lib/splash-hold'
 import { AppReady } from './components/AppReady'
 import ResumeSessionsPrompt from './components/ResumeSessionsPrompt'
 import { RestoringCover } from './components/RestoringCover'
 import { restoreRunner, useRestoreView } from './lib/restore-run-app'
-import { coverHoldMs } from './lib/restore-run'
+import { coverHoldMs, type RestoreView } from './lib/restore-run'
 import { setRestoreCoverUp } from './stores/restoreCoverStore'
 import { upgradeMoveDue } from './stores/upgradeMoveStore'
 import UpdateHandoverNotice from './components/UpdateHandoverNotice'
@@ -1529,16 +1529,9 @@ export default function App() {
   }
 
   // The cover stands a while after the run ends (0.5 s whole, 2 s with one kept; under the splash at least 0.8 s or until it is gone), then goes: the app is
-  // there, and the tab in front says it is shown (useTellFrontShown). A run that was never drawn leaves no cover to hold.
-  const restoreEndedAtRef = useRef<number | null>(null)
-  useEffect(() => {
-    if (!restoreRunOn || restoreView === null || restoreView.running) { restoreEndedAtRef.current = null; return }
-    restoreEndedAtRef.current ??= Date.now()
-    // The hold counts from the run's end; the splash going sooner shortens it to the time already held (splashUp is a dependency).
-    const hold = restoreView.drawn ? Math.max(0, coverHoldMs({ kept: restoreView.kept, splashUp }) - (Date.now() - restoreEndedAtRef.current)) : 0
-    const timer = setTimeout(() => { restoreEndedAtRef.current = null; restoreRunner.release(); setRestoreRunOn(false) }, hold)
-    return () => clearTimeout(timer)
-  }, [restoreRunOn, restoreView?.running, restoreView?.kept, restoreView?.drawn, splashUp])
+  // there, and the tab in front says it is shown (useTellFrontShown). A run that was never drawn leaves no cover to hold. That is RestoreCoverHold, at the
+  // end of this file: App returns early (loading, setup) and a hook of its own below those returns changes the order of its hooks between the loading
+  // render and the next, which React refuses; a child has its own.
 
   // 2.1.3-beta.38 (crash recovery phase 3): at the prompt's turn after a run
   // that did not quit, the live tabs are restored with nothing asked, each
@@ -1610,18 +1603,8 @@ export default function App() {
   // it; each comes at splash-gone. What runs on its own (a restore with nothing asked) keeps the turn that stands.
   const turnGate = boot.gate
   const bootGate = shownGate(turnGate, splashUp)
-  // The restoring turn stands: start the restore that asks nothing, once (it is behind every page that decides how a session starts).
-  useEffect(() => {
-    if (turnGate !== 'restoring' || restoreStartedRef.current || !pendingRestore) return
-    if (restoreAtOnce) {
-      restoreStartedRef.current = true
-      void resumeSaved(pendingRestore, true, 'update')
-    } else if (liveAtOnce) {
-      restoreStartedRef.current = true
-      void resumeLive(pendingRestore, liveAtOnce)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [turnGate, pendingRestore, restoreAtOnce, liveAtOnce])
+  // The restoring turn stands: start the restore that asks nothing, once (it is behind every page that decides how a session starts). RestoreStarter,
+  // at the end of this file, is where its effect lives (not a hook of App's: see RestoreCoverHold).
   // The onboarding pages (unless they stepped aside for a terminal they
   // opened), the Multi Spawn page and the introduction's takeover or replay
   // cover the whole window. Behind them the app is inert: no Tab stop, click
@@ -1639,6 +1622,8 @@ export default function App() {
             from its end: the cover stands a little longer). A restore decided and not yet landed counts as under way. */}
         <AppReady word={appReadyWord({ setupComplete, needsCliSetup, boot: bootGateState, restoring: restoreRunOn && (restoreView === null || restoreView.running) })} />
         {bootGate === 'restoring' && restoreView !== null && <RestoringCover view={restoreView} />}
+        <RestoreCoverHold restoreRunOn={restoreRunOn} restoreView={restoreView} splashUp={splashUp} setRestoreRunOn={setRestoreRunOn} />
+        <RestoreStarter turnGate={turnGate} pendingRestore={pendingRestore} restoreAtOnce={restoreAtOnce} liveAtOnce={liveAtOnce} restoreStartedRef={restoreStartedRef} resumeSaved={resumeSaved} resumeLive={resumeLive} />
         {bootGate === 'logsWipe' && logsWipeBytes !== null && (
           <LogsWipeModal totalBytes={logsWipeBytes} onComplete={() => setLogsWipeBytes(0)} />
         )}
@@ -1988,4 +1973,51 @@ export default function App() {
       </div>
     </ErrorBoundary>
   )
+}
+/**
+ * The cover's hold (2.1.3-beta.42, #825): after the run ends the cover stands 0.5 s whole, 2 s with a session kept (under the splash, at least 0.8 s or until
+ * it is gone), counted from the run's end, then goes. A child of App and not a hook in it: App returns early below its hooks, and a hook placed after those
+ * returns is called on the render that gets past them and not on the loading render before it, so React stops the window with "Rendered more hooks than
+ * during the previous render" (the first Restoring build did exactly that; every start of the built app stayed on its loading screen).
+ */
+function RestoreCoverHold({ restoreRunOn, restoreView, splashUp, setRestoreRunOn }: {
+  restoreRunOn: boolean
+  restoreView: RestoreView | null
+  splashUp: boolean
+  setRestoreRunOn: (on: boolean) => void
+}): null {
+  const restoreEndedAtRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!restoreRunOn || restoreView === null || restoreView.running) { restoreEndedAtRef.current = null; return }
+    restoreEndedAtRef.current ??= Date.now()
+    // The hold counts from the run's end; the splash going sooner shortens it to the time already held (splashUp is a dependency).
+    const hold = restoreView.drawn ? Math.max(0, coverHoldMs({ kept: restoreView.kept, splashUp }) - (Date.now() - restoreEndedAtRef.current)) : 0
+    const timer = setTimeout(() => { restoreEndedAtRef.current = null; restoreRunner.release(); setRestoreRunOn(false) }, hold)
+    return () => clearTimeout(timer)
+  }, [restoreRunOn, restoreView?.running, restoreView?.kept, restoreView?.drawn, splashUp])
+  return null
+}
+
+/** The restore that asks nothing, started once when the restoring turn stands (a child for the reason RestoreCoverHold is). */
+function RestoreStarter({ turnGate, pendingRestore, restoreAtOnce, liveAtOnce, restoreStartedRef, resumeSaved, resumeLive }: {
+  turnGate: BootGate | null
+  pendingRestore: SessionState | null
+  restoreAtOnce: boolean
+  liveAtOnce: ReadonlySet<string> | null
+  restoreStartedRef: { current: boolean }
+  resumeSaved: (saved: SessionState, afterUpdate: boolean, report?: 'update' | 'crash' | 'none') => unknown
+  resumeLive: (offer: SessionState, live: ReadonlySet<string>) => unknown
+}): null {
+  useEffect(() => {
+    if (turnGate !== 'restoring' || restoreStartedRef.current || !pendingRestore) return
+    if (restoreAtOnce) {
+      restoreStartedRef.current = true
+      void resumeSaved(pendingRestore, true, 'update')
+    } else if (liveAtOnce) {
+      restoreStartedRef.current = true
+      void resumeLive(pendingRestore, liveAtOnce)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turnGate, pendingRestore, restoreAtOnce, liveAtOnce])
+  return null
 }

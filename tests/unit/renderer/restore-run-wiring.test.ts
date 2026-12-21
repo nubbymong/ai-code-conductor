@@ -8,7 +8,9 @@
  *  - the cover is the restoring turn's: drawn under the splash, inert below, with the launch dialogs held;
  *  - app:ready says a restore is under way while the run is, and not a moment after it ends;
  *  - the cover stands 0.5 s after a whole run, 2 s with a kept one, counted from the run's end, then goes and the front tab says it is shown;
- *  - no second way to start a restored tab, and no wait for a click, is left (RestoreAfterUpdate, Start the rest).
+ *  - no second way to start a restored tab, and no wait for a click, is left (RestoreAfterUpdate, Start the rest);
+ *  - App's own hooks all stand above its early returns (loading, setup): the first build of this run put two below them, and every start of the built
+ *    app stopped on its loading screen with "Rendered more hooks than during the previous render" (the unit tests read the pieces, none rendered App).
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -30,14 +32,14 @@ describe('a restore begins the run and, once landed, runs it', () => {
   })
 
   it('the run is given the tabs the restore put in the store, in tab order, with the one in front; it begins nothing for a restore that did not land', () => {
-    const run = APP.slice(APP.indexOf('const runRestored = '), APP.indexOf('const restoreEndedAtRef'))
+    const run = APP.slice(APP.indexOf('const runRestored = '), APP.indexOf('// The cover stands a while after the run ends'))
     expect(flat(run)).toContain('const tabs = ok ? store.sessions.filter((s) => saved.has(s.id)).map((s) => s.id) : []')
     expect(flat(run)).toContain('if (tabs.length === 0) { setRestoreRunOn(false); return }')
     expect(flat(run)).toContain('await restoreRunner.run({ ids: tabs, front: store.activeSessionId })')
   })
 
   it('the notice is told what ended after the run has ended, never before; a crash\'s, the crash way', () => {
-    const run = APP.slice(APP.indexOf('const runRestored = '), APP.indexOf('const restoreEndedAtRef'))
+    const run = APP.slice(APP.indexOf('const runRestored = '), APP.indexOf('// The cover stands a while after the run ends'))
     expect(run.indexOf('await restoreRunner.run(')).toBeLessThan(run.indexOf('reportUpdateHandover('))
     expect(run).toContain("if (report === 'update') await reportUpdateHandover(useSessionStore.getState().sessions)")
     expect(run).toContain("else if (report === 'crash') await reportCrashRestore()")
@@ -82,6 +84,33 @@ describe('the cover\'s end', () => {
     expect(APP).toContain('useEffect(() => { setRestoreCoverUp(restoreRunOn) }, [restoreRunOn])')
     expect(APP).toContain('useTellFrontShown(activeSessionId)')
     expect(APP).toContain('const beginRestoreRun = () => {\n    setRestoreCoverUp(true)\n    setRestoreRunOn(true)')
+  })
+})
+
+describe('App\'s hooks', () => {
+  /** App's body: from its declaration to the first line that is a closing brace alone. */
+  const body = (): string => {
+    const at = APP.indexOf('export default function App() {')
+    expect(at, 'App is declared').toBeGreaterThan(-1)
+    return APP.slice(at, APP.indexOf('\n}\n', at))
+  }
+  /** Code only: line comments and JSX comments are not calls. */
+  const code = (s: string): string => s.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/([^:'"`])\/\/.*$/gm, '$1')
+
+  it('no hook is called below App\'s first early return: a hook there is missing from the loading render and counted in the next, and React stops the window', () => {
+    const b = body()
+    const early = b.indexOf('return <AppLoadingScreen />')
+    expect(early, 'the loading return').toBeGreaterThan(-1)
+    const below = code(b.slice(early))
+    const hooks = below.match(/\buse[A-Z][A-Za-z0-9]*\s*\(/g) ?? []
+    expect(hooks, 'hooks called below the early returns of App').toEqual([])
+  })
+
+  it('what the restore needs below those returns is a child component with its own hooks, mounted by the final return', () => {
+    expect(APP).toContain('function RestoreCoverHold(')
+    expect(APP).toContain('function RestoreStarter(')
+    expect(body()).toContain('<RestoreCoverHold restoreRunOn={restoreRunOn} restoreView={restoreView} splashUp={splashUp} setRestoreRunOn={setRestoreRunOn} />')
+    expect(body()).toContain('<RestoreStarter turnGate={turnGate} pendingRestore={pendingRestore} restoreAtOnce={restoreAtOnce} liveAtOnce={liveAtOnce}')
   })
 })
 
