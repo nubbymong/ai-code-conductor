@@ -484,8 +484,10 @@ export const CLAUDE_HOOK_KEEP: readonly string[] = [
   'transcript_path', 'agent_id', 'effort.level', 'error', 'reason', 'error_type', 'source',
 ]
 
-/** An effort level from a machine, bounded by its SHAPE: a short plain word, lower case, as the Codex mapping bounds its own
- *  (codex/remote-status.ts EFFORT_RE). Not by a list of the words known today: the local status line passes the level on unchanged and
+/** An effort level from a machine, bounded by its SHAPE: a short plain word, lower case: a letter, then letters, digits, `_` or `-`,
+ *  32 characters at most. The Codex mapping bounds its own effort word by another shape (codex/remote-status.ts EFFORT_RE: 1 to 16
+ *  letters, no digit, `_` or `-`), so there are two shapes for one kind of word; one shared bound is owed in PARI42 PR 7. Not by a
+ *  list of the words known today: the local status line passes the level on unchanged and
  *  effort-tracker.ts passes an unknown level on to the strip (a fixed set re-creates its documented restore crash), so a level Claude Code
  *  adds later must reach a tab on a machine as it reaches a local one, and the strip's pill shows an unknown word as it is. */
 const EFFORT_RE = /^[a-z][a-z0-9_-]{0,31}$/
