@@ -32,7 +32,8 @@ out and this computer's address towards it is no longer that one, it says Addres
   computer's own remote-machines.json only. The log line of a write names the machine and says the record keeps an address: never the address.
 - The hint shows only while the machine is out as silent, refused or ping, an address is remembered, and this one differs. It does NOT show when none is
   remembered, the address is the same, this computer's address could not be read, the machine answered (a refused sign-in is an answer), the name was not found,
-  or the machine is behind a jump host (its try reads `lost`, which is not one of the three). Each case has a test (reach-ping.test.ts).
+  or the machine is behind a jump host (its try reads `lost`, which is not one of the three). Each case has a test (reach-ping.test.ts). The gate on how (`machines()`) is proved by a case that starts silent, shows the hint, then reads a name not found, a lost link and a helper that did not run on a later try of the same
+  outage and must hide it, then shows it again at the next silent try with no new read; it fails with the gate removed (a mutant, run in review).
 - The window (shared/reach-view.ts, reach-push.ts, stores/reachStore.ts): the view's machine gains `changed: { was, now }`, read strictly (two address texts, or the whole view
   is refused, as for `how`). The Machines page's card (components/machines/Cards.tsx `RemoteCard`) reads it and shows, in a row under the state, how far the last try got
   (`machine-reach-how`) and Address changed (`machine-address-changed`, the page's own StateTag, so the screen's counted elements do not rise: Cards.tsx stays at 6 in

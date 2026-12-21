@@ -8,7 +8,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { createReach, type Reach, type ReachAddress, type ReachDeps } from '../../../src/main/remote-helper/reach'
-import { FakeClock, fakeLook, fakeWaiter, holder, listedWith, notReached, settle, type FakeMachine, type LookCounter } from './reach-fixtures'
+import { FakeClock, fakeLook, fakeWaiter, helperDidNotRun, holder, listedWith, notReached, settle, type FakeMachine, type LookCounter } from './reach-fixtures'
 
 const S = 1000
 const MIN = 60 * S
@@ -408,7 +408,7 @@ describe('this computer\'s address towards the machine, read at the same two mom
     expect(reach.machines().find((m) => m.did === 'm')?.changed).toBeUndefined()
   })
 
-  it('does not show it: the machine answered (a refused sign-in, a helper that did not run), a name not found, or a link that was lost', async () => {
+  it('does not show it: a first try that read a refused sign-in, a name not found or a lost link reads no address at all (a later one in a silent outage is the next test)', async () => {
     for (const first of [machineName, machineLostHow]) {
       const r = rig({ m: { answer: () => notReached(first.how), lookMs: 0 } })
       oneTab(r, 'm', first)
@@ -421,6 +421,34 @@ describe('this computer\'s address towards the machine, read at the same two mom
     void f.reach.wait(fakeWaiter(f.clock, { id: 't', did: 'm', script: [{ kind: 'final', how: 'sign-in' }] })).catch(() => {})
     await settle()
     expect(f.reach.machines().find((m) => m.did === 'm')?.changed).toBeUndefined()
+  })
+
+  it('is held back while a later try of the same outage reads a name not found, a lost link or a helper that did not run, and comes back with the next silent one', async () => {
+    const later: Array<{ what: string; answer: () => ReturnType<typeof notReached> }> = [
+      { what: 'name', answer: () => notReached('name') },
+      { what: 'lost', answer: () => notReached('lost') },
+      { what: 'helper', answer: () => helperDidNotRun() },
+    ]
+    for (const l of later) {
+      let word: 'silent' | 'later' = 'silent'
+      const r = rig({ m: { answer: () => (word === 'silent' ? notReached('silent') : l.answer()), lookMs: 0 } })
+      oneTab(r, 'm')
+      await settle()
+      // The outage's first silent try read this computer's address: it differs, and the hint shows.
+      expect(viewOf(r, 'm')?.changed, l.what).toEqual({ was: OLD, now: NEW })
+      expect(r.reads).toHaveLength(1)
+      // The next try says something else: its word has no hint to give (the machine may be out for another reason).
+      word = 'later'
+      await r.clock.advance(3 * S)
+      expect(viewOf(r, 'm')?.how, l.what).toBe(l.what)
+      expect(viewOf(r, 'm')?.changed, `${l.what}: held back`).toBeUndefined()
+      // And silent again: the same outage's read is shown again, with no new read or ping.
+      word = 'silent'
+      await r.clock.advance(10 * S)
+      expect(viewOf(r, 'm')?.changed, `${l.what}: back`).toEqual({ was: OLD, now: NEW })
+      expect(r.reads, l.what).toHaveLength(1)
+      expect(r.pings, l.what).toHaveLength(1)
+    }
   })
 
   it('goes at the next success: the machine is up and it is not listed with an address at all', async () => {
