@@ -38,7 +38,7 @@ const TIMERS: Readonly<Record<string, { count: number; why: string }>> = {
   'src/main/remote-helper/machines.ts': { count: 1, why: 'a consent token for an Add expiring (the user\'s own door)' },
   'src/main/remote-helper/reach.ts': { count: 1, why: 'THE OWNER\'S CLOCK (systemReachClock): the one timer that makes a try, armed in one place (rearm), unref\'d' },
   'src/main/remote-helper/session.ts': { count: 5, why: 'a notice terminal ending on its next turn; the bound on a tab\'s own end and on a read of its own; the tab\'s own sleep (its end\'s folder removal, bounded); a bound on one write owed to a tab: none of them attaches or starts anything' },
-  'src/main/remote-helper/signals.ts': { count: 1, why: 'a tab\'s one wait for a status line that shows anything (PARI42 PR 6, D35): it only tells the strip that no limits are coming, makes no try at a machine, is unref\'d, and is cancelled by a status, the tab\'s end and a stop' },
+  'src/main/remote-helper/signals.ts': { count: 1, why: 'a tab\'s one wait for a status line that shows anything (PARI42 PR 6, D35): it only tells the strip that no limits are coming, makes no try at a machine, is unref\'d, and is cancelled by a status line that shows anything, a hook event that names its conversation, the tab\'s end and a stop' },
   'src/main/remote-helper/sign-in-dialog.ts': { count: 1, why: 'the sign-in dialog\'s own wait for the user' },
   'src/main/remote-helper/ssh-exec.ts': { count: 3, why: 'the bound on one ssh run, the close of an exec left open, and the wait for an exit after the output: all inside the one run they bound' },
 }

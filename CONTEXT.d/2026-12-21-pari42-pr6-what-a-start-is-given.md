@@ -46,9 +46,9 @@ a plain test: per provider the one-sided fields are only the named ones.
 (`ProviderRemoteLaunch.noReadingAfterMs`, from `providers/codex/no-reading-deadline.ts`, the constant the local tail now uses); the
 tab's signals arm ONE unref'd one-shot timer per start, cancel it at the first status line that shows anything or the first hook event that names the conversation (the remote side of a claimed rollout, which keeps a local tab from being told), at the tab's end
 and on a stop, and never arm it for a tab that waits for a pick, whose launch keeps no status line, or whose package names no wait.
-`noteHelperNoReading` sends `{sessionId, usageUnavailable: 'no-reading'}`. FLAG FOR THE MAIN SESSION: the lane brief allowed no new
-timer beyond three named ones; this timer is the plan's own D35 and is on the named list of timers under `remote-helper` with its
-reason. The strip asks for the review count of a tab on a machine as for a local one (the old gate is gone).
+`noteHelperNoReading` sends `{sessionId, usageUnavailable: 'no-reading'}`. The lane brief allowed no new
+timer beyond three named ones; this timer is the plan's own D35, it was ruled accepted at the merge, and it is on the named list of
+timers under `remote-helper` with its reason, which names the same four cancellers. The strip asks for the review count of a tab on a machine as for a local one (the old gate is gone).
 
 **ADR-009 note (what this touches, what an attacker should try).** Touches: (1) the settings file a start on a machine is given: the
 three allow entries, now the same as a local start's (try a `permissions` value of another type, an allow list that already holds the
