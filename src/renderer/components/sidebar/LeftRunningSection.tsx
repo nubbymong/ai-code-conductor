@@ -288,10 +288,10 @@ export default function LeftRunningSection({ liveSessionIds, onRevealSession }: 
     if (state === 'checking') return
     if (state === 'unreachable' || state === 'needs-check') {
       // Main tries the machine now (the press door takes the card's id; it only looks and attaches). No tab opens: the card says what
-      // comes of it. A card main did not read (gone) opens the way a Ready one does; one it finds ended is continued.
+      // comes of it. A card main did not read (gone) opens the way a Ready one does. One main finds ended is not continued by this press,
+      // which was a try: main's view says Ended next, and Continue is the user's own press then (the mockup: Checking, then its state).
       void Promise.resolve(window.electronAPI?.pty?.reconnectHeld?.(entry.sessionId)).then((answer) => {
         if (answer === 'gone') resume(entry, config)
-        else if (answer === 'ended') continueEnded(entry, config)
       }, () => { /* main did not answer: the card stays, and a press tries again */ })
       return
     }
