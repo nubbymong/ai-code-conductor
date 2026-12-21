@@ -17,13 +17,16 @@
  * Red before the fix: every read was sent with all its paths, so the exists
  * read (14 paths) and the owner read (7 paths) each ran over 8191 even when
  * sent one to a call. Mutants this must catch: a read that holds more paths
- * than a command line takes; a read that leaves a path out; the live file
+ * than a command line takes; a read that leaves a path out; a split that
+ * keeps a path in two reads, loses the order, or leaves a batch shorter than
+ * it need be (each call is an ssh round trip of a second or more, in each of
+ * nine rounds); a path too long for a line sent anyway; the live file
  * building its reads itself again, or not sending one of them.
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { windowsCommand, windowsTools } from '../../live/host-tools'
+import { COMMAND_LINE_BUDGET, COMMAND_LINE_MOST, fitToCommandLine, windowsCommand, windowsTools } from '../../live/host-tools'
 import { pluginProofReads } from '../../live/plugin-proof'
 import { PLUGIN_FLAT_NAMES, PLUGIN_TREE } from '../../../src/main/canvas/canvas-plugin-text'
 
@@ -50,6 +53,16 @@ describe.each(SESSIONS)('the plugin proof on %s', (_name, session) => {
     for (const part of proof.reads) expect(windowsCommand(part.body).command.length, `${part.tool} of ${part.paths.length} paths`).toBeLessThanOrEqual(CMD_EXE_LINE)
   })
 
+  it('splits a tool\'s paths only where the next path would not fit the budget', () => {
+    for (const tool of ['text', 'exists', 'ownerAndAccess'] as const) {
+      const parts = proof.reads.filter((p) => p.tool === tool)
+      for (let i = 0; i + 1 < parts.length; i++) {
+        const next = parts[i + 1].paths[0]
+        expect(windowsCommand(TOOLS[tool]([...parts[i].paths, next])).command.length, `${tool} read ${i} could have held ${next}`).toBeGreaterThan(COMMAND_LINE_BUDGET)
+      }
+    }
+  })
+
   it('reads every file as text, and every folder, file and flat name for its kind, and the session and every folder for its owner, each once', () => {
     const pathsOf = (tool: string): string[] => proof.reads.filter((p) => p.tool === tool).flatMap((p) => [...p.paths])
     expect(pathsOf('text')).toEqual([...proof.files])
@@ -63,6 +76,44 @@ describe.each(SESSIONS)('the plugin proof on %s', (_name, session) => {
     expect(proof.files).toHaveLength(PLUGIN_TREE.length)
     expect(proof.flat).toEqual(PLUGIN_FLAT_NAMES.map((n) => `${session}\\${n}`))
     for (const f of proof.files) expect(proof.folders.some((d) => f.startsWith(`${d}\\`)), f).toBe(true)
+  })
+})
+
+describe('fitToCommandLine', () => {
+  const paths = Array.from({ length: 30 }, (_, i) => `C:\\Users\\someone\\AppData\\Local\\aicc\\folder\\${String(i).padStart(2, '0')}\\file.txt`)
+
+  it('is cmd.exe\'s line, and its budget leaves some in hand', () => {
+    expect(COMMAND_LINE_MOST).toBe(CMD_EXE_LINE)
+    expect(COMMAND_LINE_BUDGET).toBeLessThan(COMMAND_LINE_MOST)
+    expect(COMMAND_LINE_BUDGET).toBeGreaterThan(COMMAND_LINE_MOST - 500)
+  })
+
+  it('keeps every path once and in order, in batches none of which is empty or over the budget', () => {
+    const batches = fitToCommandLine(TOOLS.exists, paths)
+    expect(batches.length).toBeGreaterThan(1)
+    expect(batches.flat()).toEqual(paths)
+    for (const b of batches) {
+      expect(b.length).toBeGreaterThan(0)
+      expect(windowsCommand(TOOLS.exists(b)).command.length).toBeLessThanOrEqual(COMMAND_LINE_BUDGET)
+    }
+  })
+
+  it('holds a list that fits in one batch, and an empty list in none', () => {
+    expect(fitToCommandLine(TOOLS.exists, paths.slice(0, 2))).toEqual([paths.slice(0, 2)])
+    expect(fitToCommandLine(TOOLS.exists, [])).toEqual([])
+  })
+
+  it('takes a budget of the caller\'s: a smaller one gives more batches', () => {
+    const wide = fitToCommandLine(TOOLS.text, paths, COMMAND_LINE_BUDGET)
+    const narrow = fitToCommandLine(TOOLS.text, paths, 4000)
+    expect(narrow.length).toBeGreaterThan(wide.length)
+    expect(narrow.flat()).toEqual(paths)
+  })
+
+  it('refuses a path that does not fit alone, by name, whether first or later', () => {
+    const huge = `C:\\${'a'.repeat(4000)}`
+    expect(() => fitToCommandLine(TOOLS.exists, [huge])).toThrow(/does not hold even this one path: C:\\a+/)
+    expect(() => fitToCommandLine(TOOLS.exists, [paths[0], huge])).toThrow(/does not hold even this one path/)
   })
 })
 

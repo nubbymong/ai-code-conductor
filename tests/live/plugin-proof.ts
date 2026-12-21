@@ -18,7 +18,7 @@
  * properly encoded", its line cut).
  */
 import { PLUGIN_FLAT_NAMES, PLUGIN_TREE } from '../../src/main/canvas/canvas-plugin-text'
-import type { WindowsHostTools } from './host-tools'
+import { fitToCommandLine, type WindowsHostTools } from './host-tools'
 
 /** The tools the proof reads with. */
 export type ProofTool = 'text' | 'exists' | 'ownerAndAccess'
@@ -41,7 +41,7 @@ export interface PluginProof {
   readonly files: readonly string[]
   /** The flat names the session's files went by, which the plugin step moves. */
   readonly flat: readonly string[]
-  /** Everything to read, each its own ssh call. */
+  /** Everything to read, each its own ssh call, none longer than cmd.exe takes. */
   readonly reads: readonly ProofRead[]
 }
 
@@ -51,13 +51,14 @@ export function pluginProofReads(tools: WindowsHostTools, sessionFolder: string)
   const folders = ['plugin', ...new Set(PLUGIN_TREE.flatMap(([, rel]) => { const parts = rel.split('/').slice(0, -1); return parts.map((_, i) => `plugin/${parts.slice(0, i + 1).join('/')}`) }))].map(at)
   const files = PLUGIN_TREE.map(([, rel]) => at(`plugin/${rel}`))
   const flat = PLUGIN_FLAT_NAMES.map(at)
-  const read = (tool: ProofTool, paths: readonly string[]): ProofRead => ({ tool, paths, body: tools[tool](paths) })
+  // Each tool's paths in as few calls as fit a command line cmd.exe takes (fitToCommandLine).
+  const reads = (tool: ProofTool, paths: readonly string[]): ProofRead[] => fitToCommandLine((batch) => tools[tool](batch), paths).map((batch) => ({ tool, paths: batch, body: tools[tool](batch) }))
   return {
     session: sessionFolder,
     plugin: at('plugin'),
     folders,
     files,
     flat,
-    reads: [read('text', files), read('exists', [...folders, ...files, ...flat]), read('ownerAndAccess', [sessionFolder, ...folders])],
+    reads: [...reads('text', files), ...reads('exists', [...folders, ...files, ...flat]), ...reads('ownerAndAccess', [sessionFolder, ...folders])],
   }
 }
