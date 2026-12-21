@@ -64,7 +64,7 @@ function beforeCliArgs(o: RemoteSpawnOptions): string[] {
   if (extra) args.push(...extra.split(/\s+/))
   return args
 }
-function beforeCliEnv(settings: Record<string, unknown> | null, o: RemoteSpawnOptions, systemPrefersDark: () => boolean): Record<string, string> {
+function beforeCliEnv(settings: Record<string, unknown> | null, o: RemoteSpawnOptions, systemPrefersDark: () => boolean, sid: string): Record<string, string> {
   const env: Record<string, string> = {}
   if (o.disableAutoMemory) env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1'
   if (settings?.classicTerminalCopyPaste !== false) {
@@ -73,6 +73,8 @@ function beforeCliEnv(settings: Record<string, unknown> | null, o: RemoteSpawnOp
   }
   if (settings?.clickableQuestions !== true) env.CLAUDE_CODE_DISABLE_MOUSE_CLICKS = '1'
   if (settings?.disableBackgroundTasks !== false) env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = '1'
+  // 2.1.3-beta.42 (PARI42 PR 6, D46): the session's id, as a local launch sets it.
+  env.CLAUDE_MULTI_SESSION_ID = sid
   const theme = typeof settings?.theme === 'string' ? settings.theme : undefined
   env.COLORFGBG = colorFgBgValue(resolveHostColorScheme(theme, theme === 'system' ? systemPrefersDark() : true))
   return env
@@ -138,7 +140,7 @@ describe('the launch is the same, byte for byte (characterisation against d0be04
   ]
   const PATHS: Array<string | undefined> = [undefined, '~', '~/work', '/srv/app', 'rel/dir']
 
-  it('every row: argv, folder and environment equal, in the same order, but for the session files\' arguments first and the stand-in\'s bin/ first on PATH', () => {
+  it('every row: argv, folder and environment equal, in the same order, but for the session files\' arguments first, the session\'s id and the stand-in\'s bin/ first on PATH', () => {
     let rows = 0
     const differ: string[] = []
     const sid = remoteSessionId('tab-1')
@@ -149,7 +151,7 @@ describe('the launch is the same, byte for byte (characterisation against d0be04
       const folder = `${m.home.replace(/\/+$/, '')}/.aicc/${m.did}/sessions/${sid}`
       // 2.1.3-beta.42 (PARI42 PR 6, D45): and, while the app serves its tools, the plugin's tree in the same folder.
       const files = ['--settings', `${folder}/settings.json`, ...(tools ? ['--mcp-config', `${folder}/mcp.json`, '--plugin-dir', `${folder}/plugin`] : [])]
-      const before = withStandIn(beforeLaunchSpec(m, [...files, ...beforeCliArgs(options)], beforeCliEnv(settings, options, systemPrefersDark), options.ssh?.remotePath, 100, 30), m, `${folder}/bin`)
+      const before = withStandIn(beforeLaunchSpec(m, [...files, ...beforeCliArgs(options)], beforeCliEnv(settings, options, systemPrefersDark, sid), options.ssh?.remotePath, 100, 30), m, `${folder}/bin`)
       const after = remoteLaunchOf(claudeRemoteLaunch, m, options, settings, systemPrefersDark, sid, 100, 30, tools).spec
       rows++
       if (JSON.stringify(after) !== JSON.stringify(before)) differ.push(`${JSON.stringify({ m: m.claudePath, remotePath, options, settings, dark, tools })}\n  before ${JSON.stringify(before)}\n  after  ${JSON.stringify(after)}`)

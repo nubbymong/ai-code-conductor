@@ -171,6 +171,10 @@ export function claudeRemoteEnv(o: RemoteLaunchOptions): Record<string, string> 
 /** The variable that names Claude Code's config folder. */
 export const CLAUDE_CONFIG_VAR = 'CLAUDE_CONFIG_DIR'
 
+/** The variable that names the session to its hook and status commands, its tool server and the CLI's children (a local launch sets
+ *  it to the tab's id, providers/claude/spawn.ts). */
+export const CLAUDE_SESSION_ID_VAR = 'CLAUDE_MULTI_SESSION_ID'
+
 /** The settings files Claude Code reads for a session, whose hooks the
  *  session's settings file carries first: the user's, then the session
  *  folder's project and local settings, then the checkout root's local
@@ -613,7 +617,9 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine & { readonly claudeVersion?: string; readonly container?: unknown }, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => (o.signIn ? claudeSignInLaunch(o, m) : {
     program: claudeRemoteProgram(m),
     args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows', claudeRemoteProgram(m))],
-    env: claudeRemoteEnv(o),
+    // 2.1.3-beta.42 (PARI42 PR 6, D46): the session's id, as a local launch sets it: the helper's own for the tab, which its
+    // hook, status and tool commands name it by.
+    env: { ...claudeRemoteEnv(o), [CLAUDE_SESSION_ID_VAR]: helper.sid },
     files: [
       { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m), claudeRemoteSettingsApp(o)), null, 2)}\n` },
       ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }, ...pluginFlatFiles('text')] : []),

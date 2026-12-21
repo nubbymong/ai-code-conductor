@@ -443,16 +443,15 @@
   },
   {
    "id": "D46",
-   "what": "What the session is told about itself: its id, and a worktree of its own",
+   "what": "What the session is told about itself: a worktree of its own",
    "state": "missing",
    "issues": [
     829
    ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/claude/spawn.ts, src/main/pty-manager.ts, src/main/providers/codex/local-launch.ts. On a machine: src/main/remote-helper/session.ts and src/main/providers/claude/remote-launch.ts set neither. Closed by PARI42 PR 6: Send the id; the worktree only once there is one on the machine. The worktree variable is set by pty-manager.ts at the finish of Claude Code’s start and, for the second assistant, by its own local launch (src/main/providers/codex/local-launch.ts, where the session designates one), so scan B finds it where each sets it; the id variable is Claude Code’s here, and the second assistant’s own is listed under D84.",
+   "closes": "later",
+   "why": "Here: src/main/providers/claude/spawn.ts, src/main/pty-manager.ts, src/main/providers/codex/local-launch.ts. On a machine: src/main/remote-helper/session.ts and src/main/providers/claude/remote-launch.ts set no worktree variable. The session's id is sent since PARI42 PR 6 (src/main/providers/claude/remote-launch.ts sets CLAUDE_MULTI_SESSION_ID to the session helper's own id for the tab, which its hook, status and tool commands name it by). A worktree of the session's own is sent only once there is one on the machine: none is made there yet, so the worktree variable stays missing. Scan B finds it where each assistant sets it here (src/main/pty-manager.ts at the finish of Claude Code's start, the second assistant's own local launch where the session designates one).",
    "scans": [
     "B:claude:env:CCC_SESSION_WORKTREE",
-    "B:claude:env:CLAUDE_MULTI_SESSION_ID",
     "B:codex:env:CCC_SESSION_WORKTREE"
    ]
   },
