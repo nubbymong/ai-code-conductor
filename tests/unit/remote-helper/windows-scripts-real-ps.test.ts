@@ -33,6 +33,7 @@ import {
   windowsCommandOf, windowsLaunchHash, windowsLoadedExec, windowsLoadedHash, windowsLoadedText, windowsScriptCommand, windowsScriptSpec, windowsScriptText,
   windowsUploadLines, type WindowsScriptName,
 } from '../../../src/main/remote-helper/scripts-windows'
+import { PLUGIN_FLAT_NAMES, PLUGIN_TREE, pluginFlatFiles } from '../../../src/main/canvas/canvas-plugin-text'
 import { helperHookCommand, helperHookCommandForPowerShell, helperStatusCommand, type HelperHookTarget } from '../../../src/main/hooks/helper-hook-commands'
 
 const WIN = process.platform === 'win32'
@@ -157,6 +158,67 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       expect(results(folder, folder.n), said(folder)).toEqual(['end refused file-is-a-folder'])
       expect(statusOf(folder, folder.n), said(folder)).toBe(0)
     }, 120_000)
+  })
+
+  // ── plugin (2.1.3-beta.42, PARI42 PR 6, D45) ──────────────────────────────
+  describe('plugin: the session\'s plugin tree, from the files the files script wrote flat', () => {
+    const sessionDir = (): string => path.join(A, 'sessions', SESSION)
+    const ALL = PLUGIN_FLAT_NAMES.join(',')
+    const FILES: Array<[string, string]> = [['settings.json', '{}\n'], ...pluginFlatFiles('text').map((f): [string, string] => [f.name, f.content])]
+    const upload = (files: Array<[string, string]>): Promise<Ran & { n: string }> => {
+      const n = nonce()
+      const layout = files.map(([name, c]) => `${name}:${Buffer.byteLength(c)}`).join(',')
+      return ps('files', [n, DID, INSTALL, SESSION, layout], windowsUploadLines(Buffer.concat(files.map(([, c]) => Buffer.from(c, 'utf8'))))).then((r) => Object.assign(r, { n }))
+    }
+    const plugin = (names: string, sid = SESSION): Promise<Ran & { n: string }> => {
+      const n = nonce()
+      return ps('plugin', [n, DID, INSTALL, sid, names]).then((r) => Object.assign(r, { n }))
+    }
+
+    it('moves the four into plugin\\ with their text, the flat names gone; run again it replaces them; the session\'s end takes the tree with the folder', async () => {
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      const up = await upload(FILES)
+      expect(results(up, up.n), said(up)).toEqual(['end ok'])
+      const r = await plugin(ALL)
+      expect(results(r, r.n), said(r)).toEqual(['end ok'])
+      expect(statusOf(r, r.n), said(r)).toBe(0)
+      for (const [flat, rel] of PLUGIN_TREE) {
+        expect(fs.readFileSync(path.join(sessionDir(), 'plugin', ...rel.split('/')), 'utf8')).toBe(FILES.find(([n]) => n === flat)![1])
+        expect(fs.existsSync(path.join(sessionDir(), flat)), `${flat} is moved`).toBe(false)
+      }
+      expect(fs.readdirSync(sessionDir()).sort()).toEqual(['plugin', 'settings.json'])
+      const newer = FILES.map(([n, c]): [string, string] => (n === 'sk-plan.md' ? [n, `${c}more\n`] : [n, c]))
+      const again = await upload(newer)
+      expect(results(again, again.n), said(again)).toEqual(['end ok'])
+      const second = await plugin(ALL)
+      expect(results(second, second.n), said(second)).toEqual(['end ok'])
+      expect(fs.readFileSync(path.join(sessionDir(), 'plugin', 'skills', 'canvas-plan', 'SKILL.md'), 'utf8')).toBe(newer.find(([n]) => n === 'sk-plan.md')![1])
+      const n = nonce()
+      const end = await ps('unsession', [n, DID, INSTALL, SESSION])
+      expect(results(end, n), said(end)).toEqual(['end ok'])
+      expect(fs.existsSync(sessionDir())).toBe(false)
+    }, 180_000)
+
+    it('a name outside the closed four is refused by the script, and nothing is moved; a missing file, a folder in a file\'s place and no session folder are each said', async () => {
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      const up = await upload([...FILES, ['evil.md', 'x']])
+      expect(results(up, up.n), said(up)).toEqual(['end ok'])
+      for (const names of ['evil.md', 'plugin.json,evil.md', 'settings.json']) {
+        const r = await plugin(names)
+        expect(results(r, r.n), `${names}\n${said(r)}`).toEqual(['end refused bad-plugin-name'])
+      }
+      for (const flat of ['evil.md', 'settings.json', 'plugin.json']) expect(fs.existsSync(path.join(sessionDir(), flat)), flat).toBe(true)
+      expect(fs.existsSync(path.join(sessionDir(), 'plugin'))).toBe(false)
+      fs.rmSync(path.join(sessionDir(), 'sk-vision.md'))
+      const missing = await plugin('sk-vision.md')
+      expect(results(missing, missing.n), said(missing)).toEqual(['end refused plugin-file-missing'])
+      fs.mkdirSync(path.join(sessionDir(), 'plugin', '.claude-plugin', 'plugin.json'), { recursive: true })
+      const folder = await plugin('plugin.json')
+      expect(results(folder, folder.n), said(folder)).toEqual(['end refused file-is-a-folder'])
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      const none = await plugin(ALL)
+      expect(results(none, none.n), said(none)).toEqual(['end refused no-session-folder'])
+    }, 180_000)
   })
 
   // ── cliread ───────────────────────────────────────────────────────────────
