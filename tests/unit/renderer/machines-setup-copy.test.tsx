@@ -3,7 +3,7 @@
 // 2.1.3-beta.42 (lane MACP41, stage 8, #814): Copy command, through the real page. No row of the table that is drawn has a command as
 // its place (the Linux ones that do, Connect and Containers, are never drawn as a row), so this file gives one machine's row a command
 // in the words table, as a later table could, and shows the page copies exactly that text: nothing the machine printed is in it, the
-// Check is not called, and the toast says Copied (or No answer where the clipboard refuses).
+// Check is not called, and the toast says Copied (or Not copied where the clipboard refuses).
 //
 // PURE: the real page over a fake window.electronAPI.machines and a fake clipboard.
 import React from 'react'
@@ -56,23 +56,24 @@ describe('Copy command through the page', () => {
     expect(text).not.toMatch(/carol|build\.lan|1800|30 min/)
   })
 
-  it('a clipboard that refuses says No answer, and nothing else changes', async () => {
+  // Review of stage 8, NIT 7: a refusal has its own word; "No answer" is what a machine that did not answer says.
+  it('a clipboard that refuses says Not copied, and nothing else changes', async () => {
     const write = vi.fn(async () => { throw new Error('denied') })
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: write }, configurable: true })
     const f = install({ remote: remoteState([BOX]) })
     await mount(page())
     await open()
     await click(copyButton())
-    expect(visible($('machines-toast'))).toBe('No answer')
+    expect(visible($('machines-toast'))).toBe('Not copied')
     expect(f.remote.check).not.toHaveBeenCalled()
   })
 
-  it('a door with no clipboard says No answer too', async () => {
+  it('a door with no clipboard says Not copied too', async () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
     install({ remote: remoteState([BOX]) })
     await mount(page())
     await open()
     await click(copyButton())
-    expect(visible($('machines-toast'))).toBe('No answer')
+    expect(visible($('machines-toast'))).toBe('Not copied')
   })
 })

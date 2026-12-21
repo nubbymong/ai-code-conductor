@@ -177,7 +177,8 @@ describe('the count opens the bar at Setup', () => {
     const count = within(cardOf('mac-studio'), 'remote-machine-setup') as HTMLButtonElement
     expect(count.tagName).toBe('BUTTON')
     expect(count.getAttribute('type')).toBe('button')
-    expect(count.getAttribute('aria-label')).toBe('2 to set up, mac-studio')
+    // The approved mockup names it with its section first: "Setup: 2 to set up, mac-studio" (review of stage 8, NIT 7).
+    expect(count.getAttribute('aria-label')).toBe('Setup: 2 to set up, mac-studio')
     expect(cardOf('mac-studio').getAttribute('role')).toBe('button')
   })
 })
@@ -312,6 +313,41 @@ describe('the screen: the bar\'s 352 px, the one-column page under 600 px, both 
     }
     expect(acts.filter((a) => a.getAttribute('data-testid') === 'machines-bar-setup-check')).toHaveLength(2)
     expect(within($('machines-bar-setup'), 'machines-bar-setup-title')?.getAttribute('tabindex')).toBe('-1')
+  })
+
+  // Review of stage 8, NIT 7: the approved mockup keeps every step but the last on one line (white-space: nowrap), so a long path wraps
+  // between steps and the last step, the strong one, wraps as it needs.
+  it('a step before the last never wraps inside itself, and the last may', async () => {
+    install({ remote: remoteState([MAC]) })
+    await mount(page())
+    await click(cardOf('mac-studio'))
+    const paths = $$('machines-bar-setup-path')
+    expect(paths.length).toBeGreaterThanOrEqual(4)
+    for (const p of paths) {
+      const steps = [...p.querySelectorAll('[data-testid="machines-bar-setup-step"]')] as HTMLElement[]
+      steps.forEach((s, i) => {
+        if (i < steps.length - 1) expect(s.className, s.textContent ?? '').toMatch(/\bwhitespace-nowrap\b/)
+        else expect(s.className, s.textContent ?? '').not.toMatch(/whitespace-nowrap/)
+      })
+    }
+  })
+
+  // Review of stage 8, NIT 7: the two words a screen reader hears between steps and between names in Works come from the page's words
+  // table, not inline in the section.
+  it('the words a screen reader hears between steps and names are the page\'s words, not strings in the section', async () => {
+    const W = await import('../../../src/renderer/components/machines/words')
+    expect(W.MACHINES_PAGE_WORDS.afterStep).toBe(', then ')
+    expect(W.MACHINES_PAGE_WORDS.betweenNames).toBe(', ')
+    install({ remote: remoteState([MAC]) })
+    await mount(page())
+    await click(cardOf('mac-studio'))
+    const p = rowOf('mac.image-paste').querySelector('[data-testid="machines-bar-setup-path"]') as HTMLElement
+    expect(p.textContent).toBe(["Mac's own screen", 'Sign in'].join(W.MACHINES_PAGE_WORDS.afterStep))
+    expect($('machines-bar-setup-works')?.textContent).toBe(['Works', ['Connect', 'Status line and hooks'].join(W.MACHINES_PAGE_WORDS.betweenNames)].join(''))
+    const src = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/machines/SetupParts.tsx'), 'utf8').replace(/^\s*\/\/.*$/gm, '')
+    expect(src).not.toMatch(/sr-only">,/)
+    expect(src).toMatch(/MACHINES_PAGE_WORDS\.afterStep|W\.afterStep/)
+    expect(src).toMatch(/W\.betweenNames/)
   })
 
   it('each Check again names its row for a screen reader, and a path reads its steps in order', async () => {
