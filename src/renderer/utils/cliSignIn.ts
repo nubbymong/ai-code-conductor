@@ -32,7 +32,8 @@ export function claudeCodeMenuState(
   claudeOff: boolean,
   machines: CliSignInMachines,
 ): { codeSignedIn: boolean; codeNotChecked: { word: string; label: string; reason: string } | undefined } {
-  const cli = cliSignInOf(session, status?.cliAuthed === true ? 'signed-in' : 'signed-out', machines)
+  // The header's own derivation of this computer's state (claudeCliHere), so the menu and the header cannot differ.
+  const cli = cliSignInOf(session, claudeCliHere(status ?? undefined, claudeOff), machines)
   return {
     codeSignedIn: cli.kind === 'signed-in',
     codeNotChecked: cli.place === 'here' && status !== null ? claudeCodeNotChecked(status, claudeOff) ?? undefined : undefined,
