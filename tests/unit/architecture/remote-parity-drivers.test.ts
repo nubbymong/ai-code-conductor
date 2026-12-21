@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT, parseSource, walk } from './renderer-scan'
-import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, ownLaunchNamesOf, stringConstantsOf, variablesSetBy, callRowsMissing, namesSetAlong } from '../../wp1/remote-parity-drivers'
+import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, ownLaunchNamesOf, stringConstantsOf, variablesSetBy, callRowsMissing, namesSetAlong, type CallRow } from '../../wp1/remote-parity-drivers'
 import { commandSecretEnvName } from '../../../src/shared/command-secret'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 
@@ -359,10 +359,14 @@ describe('the one reader reads every name a start can set', () => {
     expect(lookup("for (let k of Object.keys(env)) { k = 'NEW'; out[k] = 'v' }"), 'a let loop variable can be set again').toEqual(['<unreadable out[k]>'])
     expect(lookup("for (const [k] of Object.keys(env)) out[k] = 'v';"), 'a pattern over the keys is a letter of a name').toEqual(['<unreadable out[k]>'])
     expect(lookup("env = extra; for (const [k, v] of Object.entries(env)) out[k] = v;", 'env, extra'), 'the parameter copied is set again').toEqual(['<unreadable out[k]>'])
-    const direct = (body: string): string[] => read('claudeDirectStart', `function claudeDirectStart(i) { const direct = buildClaudeDirectLaunch(i); let env = {}; ${body} return env }`)
+    // The direct start's file, with the direct launch a top-level function of it, as the hold names it.
+    const directFile = 'src/main/claude-direct-launch.ts'
+    const launch = 'function buildClaudeDirectLaunch(o) { return { file: o.bin } }'
+    const readDirect = (src: string): string[] => ownLaunchNamesOf(parseSource(`${launch} ${src}`, directFile), 'claudeDirectStart', {}, directFile)
+    const direct = (body: string): string[] => readDirect(`function claudeDirectStart(i) { const direct = buildClaudeDirectLaunch(i); let env = {}; ${body} return env }`)
     expect(direct("for (const [name, value] of Object.entries(direct.env)) { env[name] = value }"), 'the one loop over the direct launch\'s own environment').toEqual([])
     expect(direct("for (const [name, value] of Object.entries(direct.env)) { env[name] = value } for (const [name, value] of Object.entries(i.extra)) env[name] = value;"), 'P14: a second loop of the same variable over another object').toEqual(['<unreadable env[name]>'])
-    expect(read('claudeDirectStart', "function claudeDirectStart(i) { const direct = otherLaunch(i); let env = {}; for (const [name, value] of Object.entries(direct.env)) env[name] = value; return env }"), 'the object copied is made by another call than the hold names').toEqual(['<unreadable env[name]>'])
+    expect(readDirect("function claudeDirectStart(i) { const direct = otherLaunch(i); let env = {}; for (const [name, value] of Object.entries(direct.env)) env[name] = value; return env }"), 'the object copied is made by another call than the hold names').toEqual(['<unreadable env[name]>'])
   })
 
   it('a for-of variable named like a held family key is reported as unreadable, not a crash (its declarator has no initialiser)', () => {
@@ -453,6 +457,61 @@ describe('the one reader fails closed: every shortcut it takes is proven at the 
   it('an object literal with a key whose first letter is upper-case is an environment (Path, SystemRoot), handed back with no other sign; an options literal is not', () => {
     expect(variablesSetBy(parseSource("function f(x) { return { Path: x, SystemRoot: 'c' } }", 'made-up.ts')).sort()).toEqual(['Path', 'SystemRoot'])
     expect(variablesSetBy(parseSource("function f(x) { return { cmd: x, args: [], sessionId: 1 } }", 'made-up.ts'))).toEqual([])
+  })
+})
+
+// The seventh round: the one reader reads by an ALLOW-LIST. An object a function of a start writes, names as an environment, builds
+// empty or as an environment, or hands to Object or Reflect, is an environment, and so is what holds it. Every use of one, and every
+// use of a held key, is one of the forms the reader proves (a member, a spread, a key read, a test, handed back, handed to a setter,
+// to Object.keys or to Object.assign of what is proven, or to a function proven by its one binding: one on the start's call list,
+// one of its own, or a call held by hand), or it is a finding of its own, by name and line. A call the reader holds (a setter, the
+// call a copy is made from, a function of the call list) is proven by its ONE binding in the whole program, never by its text.
+describe('the one reader reads by an allow-list: a use it cannot prove is a finding by name and line', () => {
+  it('a write through a call of Reflect or Object is a finding, never skipped: Reflect.set, Reflect.defineProperty, Object.defineProperty, Object.defineProperties', () => {
+    const read = (body: string): string[] => variablesSetBy(parseSource(`function f(env, o) {\n${body}\n}`, 'made-up.ts'))
+    expect(read("Reflect.set(env, 'CCC_REFLECTED', '1')")).toEqual(['<unreadable env in Reflect.set() at line 2>'])
+    expect(read("Reflect.defineProperty(env, 'CCC_DEFINED', { value: '1' })")).toEqual(['<unreadable env in Reflect.defineProperty() at line 2>'])
+    expect(read("Object.defineProperty(env, 'CCC_DEFINED', { value: '1', enumerable: true })")).toEqual(['<unreadable env in Object.defineProperty() at line 2>'])
+    expect(read("Object.defineProperties(env, { windir: { value: '1' } })")).toEqual(['<unreadable env in Object.defineProperties() at line 2>'])
+    expect(read("Reflect.set(o, 'CCC_ON_ANY_OBJECT', '1')"), 'an object with no other sign of an environment').toEqual(['<unreadable o in Reflect.set() at line 2>'])
+  })
+
+  it('a form nobody had named: an environment handed to a function that is not proven, directly, in an options object, built empty, or through Object.assign of an unproven call', () => {
+    const read = (src: string): string[] => variablesSetBy(parseSource(src, 'made-up.ts')).sort()
+    expect(read("function f(env) { tagEnvironment(env); env.CCC_PLAIN = '1' }")).toEqual(['<unreadable env in tagEnvironment() at line 1>', 'CCC_PLAIN'])
+    expect(read("function f(env) { tagEnvironment({ env }) }"), 'in an options object').toEqual(['<unreadable env in tagEnvironment() at line 1>'])
+    expect(read("function f() { const out = {}; tagEnvironment(out); return { cmd: 'x', env: out } }"), 'built empty, then handed on').toEqual(['<unreadable out in tagEnvironment() at line 1>'])
+    expect(read("function f(env) { Object.assign(env, moreVariables()) }"), 'a source of Object.assign made by a function that is not proven').toEqual(['<unreadable moreVariables() in Object.assign() at line 1>'])
+    const handsOn = parseSource("function tagEnvironment(env) { env.CCC_HIDDEN = '1' } function setVar(env, name, value) { env[name] = value; tagEnvironment(env) } function build(env) { setVar(env, 'CCC_SET', '1') }", 'made-up.ts')
+    expect(ownLaunchNamesOf(handsOn, 'build'), 'a setter that hands its object on is not clean').toEqual(['<unreadable setVar()>'])
+  })
+
+  it('an environment handed to a function on the start\'s call list (by its one binding), to a function of its own, to Object.keys, to Object.assign of a literal, or handed back, is no finding', () => {
+    const program = parseSource("function build(env) { const own = (e) => { e.CCC_OWN = '1' }; own(env); withLookup(env); for (const k of Object.keys(env)) if (k === 'X') delete env[k]; Object.assign(env, { CCC_ASSIGNED: '1' }); return { cmd: 'x', env } } function withLookup(env) { return env }", 'made-up.ts')
+    const rows: CallRow[] = [{ file: 'made-up.ts', fn: 'build', read: 'all' }, { file: 'made-up.ts', fn: 'withLookup', read: 'no', why: 'a made-up function on the list, which hands the environment back' }]
+    expect(namesSetAlong(rows, () => program)).toEqual(['CCC_ASSIGNED', 'CCC_OWN'])
+    expect(namesSetAlong(rows.slice(0, 1), () => program), 'the same call, its function off the list').toEqual(['<unreadable env in withLookup() at line 1>', 'CCC_ASSIGNED', 'CCC_OWN'])
+  })
+
+  it('a call a hold or a setter names is proven by its one binding in the program, not by its text: the direct launch shadowed or made locally, the lookup shadowed by a parameter, a setter shadowed around the function', () => {
+    const directFile = 'src/main/claude-direct-launch.ts'
+    const readDirect = (src: string): string[] => ownLaunchNamesOf(parseSource(src, directFile), 'claudeDirectStart', {}, directFile)
+    const copy = 'const direct = buildClaudeDirectLaunch(i); let env = {}; for (const [name, value] of Object.entries(direct.env)) env[name] = value; return env'
+    const launch = 'function buildClaudeDirectLaunch(o) { return { file: o.bin } }'
+    expect(readDirect(`${launch} function claudeDirectStart(i) { ${copy} }`), 'the top-level function of the file the hold names').toEqual([])
+    expect(readDirect(`${launch} function claudeDirectStart(i) { const buildClaudeDirectLaunch = i.other; ${copy} }`), 'shadowed by a const').toEqual(['<unreadable env[name]>'])
+    expect(readDirect(`${launch} function claudeDirectStart(i, buildClaudeDirectLaunch) { ${copy} }`), 'shadowed by a parameter').toEqual(['<unreadable env[name]>'])
+    expect(readDirect(`function claudeDirectStart(i) { function buildClaudeDirectLaunch(o) { return { file: o.bin } } ${copy} }`), 'made in the function').toEqual(['<unreadable env[name]>'])
+    expect(readDirect(`function claudeDirectStart(i) { ${copy} }`), 'not in the program at all').toEqual(['<unreadable env[name]>'])
+    const lookups = 'src/main/windows-programs.ts'
+    const without = "function withoutCurrentFolderLookup(env) { const out = {}; for (const [k, v] of Object.entries(env)) out[k] = v; out.NoDefaultCurrentDirectoryInExePath = '1'; return out }"
+    const fq = (params: string): string => `function withFullyQualifiedProgramLookup(${params}) { const out = withoutCurrentFolderLookup(env); for (const key of Object.keys(out)) { if (key.toUpperCase() !== 'PATH') continue; out[key] = 'p' } return out }`
+    const rows: CallRow[] = [{ file: lookups, fn: 'withFullyQualifiedProgramLookup', read: 'all' }, { file: lookups, fn: 'withoutCurrentFolderLookup', read: 'all' }]
+    expect(namesSetAlong(rows, () => parseSource(`${without} ${fq('env')}`, lookups)), 'the lookup the hold names').toEqual(['NoDefaultCurrentDirectoryInExePath'])
+    expect(namesSetAlong(rows, () => parseSource(`${without} ${fq('env, withoutCurrentFolderLookup = (e) => e')}`, lookups)), 'the lookup shadowed by a parameter').toContain('<unreadable out[key]>')
+    const setter = 'function setVar(env, name, value) { env[name] = value }'
+    const around = parseSource(`${setter} function outer(setVar) { function build(env) { setVar(env, 'CCC_SET', '1') } return build }`, 'made-up.ts')
+    expect(ownLaunchNamesOf(around, 'build'), 'a setter shadowed by a parameter of a function around the one read').toEqual(['<unreadable setVar()>'])
   })
 })
 
