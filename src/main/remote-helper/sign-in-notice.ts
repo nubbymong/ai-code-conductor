@@ -53,8 +53,6 @@ export interface SignInTab {
   profileId: string | undefined
   /** The provider package's usage source for the account the tab moves to (RemoteSignals.account hands it with each start's read). */
   usage(): RemoteAccountUsage | undefined
-  /** The tab is still open: a notice that comes, or a read that answers, after it ended changes nothing. Absent: it is. */
-  open?(): boolean
 }
 
 export interface SignInDeps {
@@ -83,7 +81,7 @@ function accountOf(found: HostMachineAccounts, tab: Pick<SignInTab, 'accounts' |
 }
 
 /** One notice of one tab: hold its figures to agreement, read its machine once, and hand the tab the account found. */
-async function onNotice(appPtyId: string, signals: RemoteSignalDeps, tab: SignInTab, deps: SignInDeps): Promise<void> {
+async function onNotice(appPtyId: string, signals: RemoteSignalDeps, tab: SignInTab, deps: SignInDeps, over: () => boolean): Promise<void> {
   const before = filesOnAgreement(appPtyId)
   setFilesOnAgreement(appPtyId, true)
   const did = tab.machine.did
@@ -101,7 +99,7 @@ async function onNotice(appPtyId: string, signals: RemoteSignalDeps, tab: SignIn
     deps.log(`[remote-helper] ${appPtyId}: the accounts on its machine did not read after a sign-in in the session (${(err as Error).message})`)
     return
   }
-  if (tab.open && !tab.open()) return
+  if (over()) return
   const account = accountOf(found, tab)
   if (!account) {
     deps.log(`[remote-helper] ${appPtyId}: after a sign-in in the session, the machine's read names no account for the tab: it stays as it was, on agreement`)
@@ -111,22 +109,38 @@ async function onNotice(appPtyId: string, signals: RemoteSignalDeps, tab: SignIn
   if (how === 'same') setFilesOnAgreement(appPtyId, before)
 }
 
+/** What the start hands the watch of the tab it starts: the tab, or none for one that makes no read here. `apart`: the tab runs in a
+ *  container (its account is the container's, which a read of the machine's accounts does not see; PR 8's `limits.read` is its door,
+ *  and it joins this one's half of D8 there). `accounts`: its provider's accounts as they sign in on a host, none for a provider that has
+ *  none there. `usage` is asked at each move and gives the provider package's source for the launch the start made, as that start's
+ *  own account read was (RemoteSignals.account). */
+export function signInTabOf(o: { apart: boolean; machine: RemoteMachineRecord; accounts: RemoteAccounts | undefined; profileId: string | undefined; usage(): RemoteAccountUsage | undefined }): SignInTab | undefined {
+  if (o.apart || !o.accounts) return undefined
+  return { machine: o.machine, accounts: o.accounts, profileId: o.profileId, usage: o.usage }
+}
+
 /**
  * The tab's signals, watched for its provider's sign-in notice. `tab` is none for a tab that makes no read here (a tab in a
  * container, or a provider with no accounts on hosts): the signals come back as they are, and so for a provider that names no
- * notice.
+ * notice. The watch is of one run of the tab: once that run's signals hear `ended` (its session ended) or `letGo` (the tab closed,
+ * restarted or quit and let go of a session that runs on), a notice that comes or a read that answers after it changes nothing,
+ * since the tab's next run (the same tab id) has its own watch and its own account.
  */
 export function watchingSignIn(signals: RemoteSignalDeps, via: Pick<ProviderRemoteLaunch, 'signInDone'>, tab: SignInTab | undefined, deps: SignInDeps): RemoteSignalDeps {
   const done = via.signInDone
   if (!tab || typeof done !== 'function') return signals
+  let over = false
+  const isOver = (): boolean => over
   return {
     ...signals,
+    ...(signals.letGo ? { letGo: (appPtyId: string) => { over = true; signals.letGo?.(appPtyId) } } : {}),
+    ended: (appPtyId, runsOn) => { over = true; signals.ended(appPtyId, runsOn) },
     event: (appPtyId, e) => {
       signals.event(appPtyId, e)
       let notice = false
       try { notice = done.call(via, e) === true } catch { notice = false }
-      if (!notice || (tab.open && !tab.open())) return
-      void onNotice(appPtyId, signals, tab, deps).catch((err) => {
+      if (!notice || over) return
+      void onNotice(appPtyId, signals, tab, deps, isOver).catch((err) => {
         deps.log(`[remote-helper] ${appPtyId}: a sign-in in the session did not reach the tab (${(err as Error).message})`)
       })
     },
