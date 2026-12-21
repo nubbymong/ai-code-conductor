@@ -145,6 +145,28 @@
 //      beside variablesSetBy ..." with 'moreVariablesSet looks at writes and is not the one reader'.
 //  Mutant 14 now reaches the second assistant's setter through the one reader (setOwned is read at each call as a setter of its file),
 //  and 3, 15, 17, 18, 19, 20 and 21 were run again in the fifth round, each red with the name given.
+//  Sixth round (the one reader fails closed). 33 to 41 were run on the fifth round's reader too and stayed green there, each taken by
+//  a hold, a constant, a skip or a setter it did not prove at the write; 42 is a check that round did not have. Each is red now with a
+//  scan B finding "found a difference the list does not name" naming what is given, but 42.
+//  33  P12: `{ const name = String(opts.sessionId); env[name] = '1' }` after the auto memory's line in buildClaudeLocalSpawn: a second
+//      binding of the held family key: 'B:claude:env:<unreadable env[name]>', and the family itself is no longer read (the control).
+//  34  P13: `for (const [k, v] of Object.entries(extraLookup)) out[k] = v` after the lookup setting's line in withoutCurrentFolderLookup:
+//      'B:claude:env:<unreadable out[k]>'.
+//  35  P14: `for (const [name, value] of Object.entries(i.extra)) env[name] = value` after the Ask git line in claudeDirectStart
+//      (src/main/claude-direct-launch.ts): 'B:claude:env:<unreadable env[name]>'.
+//  36  the tab name's line in startClaudeLocalLaunch with `const SESSION_NAME_ENV = String(nameValue)` before the write, shadowing the
+//      constant: 'B:claude:env:<unreadable finalSpawnEnv[SESSION_NAME_ENV]>'.
+//  37  the PATH lookup in profileHomeLaunchBase (src/main/account-profiles.ts) ending `?? 'PATHS'`: 'B:claude:env:<unreadable next[pathKey]>'.
+//  38  `run.logLater = logSup` after the finish's `run.logSup = logSup` (a write no record names): 'B:claude:env:logLater'.
+//  39  `name = name.trim()` as the first line of the second assistant's setter, setOwned: 'B:<its id>:env:<unreadable setOwned()>'.
+//  40  P15: a top-level `const putVar = (env, name, value): void => { env[name] = value }` in the second assistant's spawn.ts, called
+//      after the git ceiling's line with 'CCC_NEW_ARROW': 'B:<its id>:env:CCC_NEW_ARROW'.
+//  41  `env = { ...env };` before the copy loop of askGitEnvironment (src/main/pty-manager.ts): 'B:claude:env:<unreadable out[k]>'.
+//  42  P17: Claude Code's terminalTabEnv row taken off its call list: the drivers' own test, "put the merge and each package's
+//      terminalTabEnv on the call list ..." naming 'src/main/providers/claude/index.ts terminalTabEnv'.
+//  3, 14, 17, 21, 30 and 31 were run again on the sixth round's reader, each red with the name given. Each proof step of the reader
+//  was also taken out by itself (twelve mutants of the drivers), and each but bare's null case turned its own made-up control in
+//  remote-parity-drivers.test.ts red; the for-of control bare's null case was written for is held by the hold's loop check too.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'

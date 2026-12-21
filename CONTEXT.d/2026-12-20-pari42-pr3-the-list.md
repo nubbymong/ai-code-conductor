@@ -105,7 +105,8 @@ That round's call list said the builders and the finish were read through the sh
 (the fifth round below). It named four local-only variables no driver read, left for a ruling; the fifth round lists them.
 
 **What the fifth review round changed.** The class four rounds had come back in (a place that sets a variable is not read, or is
-skipped without saying so) is closed in one place. The drivers have ONE reader of the variables a function sets, `variablesSetBy`,
+skipped without saying so) was gathered into one place (the sixth round found two of this round's holds still checked once for the
+whole function, and made the reader fail closed: below). The drivers have ONE reader of the variables a function sets, `variablesSetBy`,
 and every driver reads its start through it; `upperNamesSet` (the builders), `envMembersSet` (the finish) and `setOwnedNames` (the
 second assistant's setter) are gone. The drivers' own test fails on a second function that decides which variables a function sets
 (seen red on a made-up one), and every function a start passes its environment through is on the driver's call list (`calls`), read
@@ -113,8 +114,9 @@ or not read with its reason, each still in its file. The reader takes a name of 
 (Windows reads a name in any case); a constant from the function's file or the file it imports it from; a setter of the file at each
 call; an object literal that is an environment by its signs, not a call's options; every object a function of a start writes as an
 environment, but in the finish, which also writes the launch's own records and is held to objects written as environments and names
-spelled as variables. A key held by hand stays keyed by function and variable, and may now be one family (the Button secrets', only
-where the key is made by `commandSecretEnvName`) or a copy (only where the key is the variable of a loop over the names it copies).
+spelled as variables (the sixth round put the finish's four records in that place's stead). A key held by hand stays keyed by
+function and variable, and may now be one family (the Button secrets') or a copy; this round checked each once for the whole function,
+and the sixth round checks each at the write it holds.
 Claude Code's list now also reads `claudeProtectiveEnv`, `withAskModPluginDir`, `withFullyQualifiedProgramLookup`,
 `withoutCurrentFolderLookup`, `askGitEnvironment`, `claudeDirectStart` and `buildClaudeDirectLaunch`, which found the four names the
 fourth round left for a ruling. Ruled in, each is on the entry where its twin sits: CCC_CMD_SECRET_* on D70 beside CCC_ARG_SECRET (both
@@ -129,9 +131,11 @@ two in the small functions now read) and 32 (a second reader in the drivers) are
 The call list (R: read by the one reader; N: not read, its reason in the driver's list), from `spawnPtyResolved`:
 - Claude Code (row `claude-shell`). R: `buildClaudeLocalSpawn`, `claudeProtectiveEnv`, `withAskModPluginDir`,
   `withFullyQualifiedProgramLookup`, `withoutCurrentFolderLookup`, `withProfileHome`, `profileHomeLaunchBase`, `profileRealmSet`,
-  `sharedConfigPins`, the finish in `spawnPtyResolved` (held to environments), `askGitEnvironment`, `startClaudeLocalLaunch`,
+  `sharedConfigPins`, the finish in `spawnPtyResolved` (its four records named, from the sixth round), `askGitEnvironment`, `startClaudeLocalLaunch`,
   `claudeDirectStart`, `buildClaudeDirectLaunch`. N: the package's `buildSpawnCommand` and `claudeTerminalTabEnv` (they hand on what a
-  read function gives), `elevatedKeptVariables` (it reads four names for sudo's words), `realmEnvForProvider` and
+  read function gives), from the sixth round `terminalTabEnvOf` (it merges each registered package's `terminalTabEnv`, today only
+  Claude Code's) and the package's `terminalTabEnv` (it hands back `claudeTerminalTabEnv`, so `claudeProtectiveEnv`'s names, read),
+  `elevatedKeptVariables` (it reads four names for sudo's words), `realmEnvForProvider` and
   `applyRealmEnvPatch` (they set the patch profileRealmSet builds, read, and take the ambient authority variables away),
   `withProfileDifference` (the user's PowerShell profile's names, data; then the lookup rule again, read), `claudeShellLine` and
   `claudeShellLineTextRoom` (they read the environment for the typed line), `spawnAgentPty` and `spawnPlainPty` (node-pty or the local
@@ -151,6 +155,29 @@ nothing asks (their `walkWithin` is not exported). The check now reads that file
 and nowhere else in it, there is one loop in `walkUp`, and `walkUp`'s own comment says it is the one hand walker kept and why. Seen
 red on a made-up second hand walker in `remote-places.ts` and written back; the file's reader of folders (`readdirSync`) is held out
 as the parity test's is.
+
+**What the sixth review round changed.** Two of the fifth round's holds checked their condition once for the whole function, not at
+the write: a second key of the same variable name in the same function was folded into the Button secrets' family, or skipped as a
+copy, without a word (the review's P12 to P14). The one reader now FAILS CLOSED: a shortcut is taken only where its condition is
+proven at the write, and anything it cannot prove there is a finding of its own. A held key's variable must have ONE binding in its
+function (every declarator, loop variable, parameter, catch binding, function and class name of that name, nested functions
+included), of the shape the hold names, with the write in its reach: for PATH, the lookup of its spelling, node for node; for the
+family, `const name = commandSecretEnvName(...)`, that function imported from src/shared/command-secret.ts and shadowed nowhere; for a
+copy, the const variable of a loop over the names of the object it names, the write in that loop's body, the object a parameter never
+set again or made by the call the hold names. A constant key is its text only where nothing in the function or around it shadows the
+constant. The finish is no longer held to environments: its row names its four records by the exact text of their writes, each held
+only where no value its root takes names an environment, and a record no longer written is a finding. A setter (also a top-level const
+arrow or function expression) is read at a call only where it is proven to write the key it is handed and nothing else and is called
+by its own name; any other mention of it is a finding. Writes through a pattern, `++`, a loop's target and a private field are read; so
+are a literal's methods and its number and empty keys, and a key with an upper-case first letter makes a literal an environment. A
+function of a call list may be a top-level const arrow. `terminalTabEnvOf` and Claude Code's `terminalTabEnv` are on its call list
+(P17), and the drivers' test reads every registered package for that method. D84 says CCC_CLAUDE_BIN is set wherever the resume list
+runs: by the typed line, and on Windows also by a direct start. Mutants 33 to 42 are red; 33 to 41 stayed green on the fifth round's
+reader. 3, 14, 17, 21, 30 and 31 were run again, red. Each proof step of the reader, taken out alone, turns its own made-up control
+red. The list and the scans are the fifth round's: 116 entries; 56 scan findings (A 9, B 46: Claude Code 30, second assistant 16;
+C 1); 258 places in 98 files. Still not seen, and said in ADR-067: a lower-case key with no underscore in a literal with no sign of an
+environment (options look the same), the names a spread or an `Object.assign` of an object that is not a literal brings in (set where
+that object is built), and a setter of another file.
 
 **ADR-009 note.** PR 3 touches no ADR-009 path (no IPC, preload, MCP server, PTY argv, credential, updater or webPreferences
 code; it reads sources and writes tests and a list). What an attacker should try: a scan that passes on nothing (each has a
