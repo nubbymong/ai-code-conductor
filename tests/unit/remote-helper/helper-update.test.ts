@@ -265,6 +265,23 @@ describe('a tab on a machine with another helper: updated with no user step, the
     expect(pressRemoteTab('unr-kept-wait')).toBe('gone')
   })
 
+  // 2.1.3-beta.42 (lane REACH41, PR 4, review): only a tab that has run there (its kept mark) waits on the owner. A NEW Persistent tab has no mark: the door
+  // takes attachOnly only with it, so the start that follows a wait could not be held to attaching, and a start the user did not watch must not become a
+  // launch. It keeps the failure and its Retry, as before.
+  it('a new Persistent tab (no kept mark yet) whose update did not reach its machine still says Helper update failed with Retry, and no press waits for its machine', async () => {
+    const { machines } = machinesWith(() => BETA31, async () => ({ ok: false, unreachable: true }))
+    plugIn(machines)
+    const pty = open('unr-new-tab', {})
+    expect(pty).toBeInstanceOf(HelperUpdateWait)
+    await flush()
+    await flush()
+    expect(notices()).toEqual([{ sessionId: 'unr-new-tab', state: 'updating' }, { sessionId: 'unr-new-tab', state: 'failed', unreachable: true }])
+    expect(takeRetryPress('unr-new-tab')).toBe(true)
+    // It stands nowhere for the owner: a press on it finds nothing to go on with.
+    expect(pressRemoteTab('unr-new-tab')).not.toBe('started')
+    pty!.kill()
+  })
+
   it('a failed update: a plain tab says Helper update failed with Retry, as a kept one does; Retry runs the update again; another tab soon after starts nothing until its Retry', async () => {
     const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, code: 'self-test-failed', data: 'frames' }))
     plugIn(machines)
