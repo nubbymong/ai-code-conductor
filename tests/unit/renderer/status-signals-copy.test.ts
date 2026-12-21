@@ -72,7 +72,7 @@ describe('the lost machine, Not reporting and Copy report, said right on every s
   })
 
   it('the README says a lost machine once', () => {
-    expect(readme.split('A machine you added that is lost shows in the title bar').length - 1).toBe(1)
+    expect(readme.split('A machine you added that is unreachable shows in the title bar').length - 1).toBe(1)
     expect(readme).toContain('with its session, only while a tab is open on it. **Reconnect** shows while it is unreachable, and two or more machines are one part that says how many.')
   })
 })
@@ -101,7 +101,7 @@ describe('the Feature Guide, Ask Conductor, the tips, the tour card, the README 
   it('the freeze tip, the services tip and the Settings card say it too, and none says Froze', () => {
     expect(tipText('tip.freeze-report')).toContain('say **Slow**; press it to open **Freezes today**')
     expect(tipText('tip.freeze-report')).not.toContain('Froze 8 s')
-    expect(tipText('tip.services-panel')).toContain('A machine you added that is lost shows in the title bar')
+    expect(tipText('tip.services-panel')).toContain('A machine you added that is unreachable shows in the title bar')
     const settings = flat(JSON.stringify(trainingSteps.find((c) => c.id === 'settings')))
     expect(settings).toContain('a freeze that is slow now makes the part say **Slow**')
     expect(settings).not.toContain('**Froze**')

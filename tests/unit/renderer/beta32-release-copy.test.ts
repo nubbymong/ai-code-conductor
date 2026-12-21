@@ -376,14 +376,14 @@ describe('pass 2: the Services overlay v3', () => {
     expect(TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary.title).toBe('The Services Overlay')
     // 2.1.3-beta.33 (the surface sweep): v8 draws the Services part's dot, not a pill, amber.
     // Moved (STAT40, 2.1.3-beta.40): a lost machine shows in the title bar only while a tab is open on it; the dot no longer beats.
-    expect(tip).toContain('A machine you added that is lost shows in the title bar, with its session and **Reconnect**, only while a tab is open on it')
+    expect(tip).toContain('A machine you added that is unreachable shows in the title bar, with its session and **Reconnect**, only while a tab is open on it')
     expect(tip).not.toContain('beats a few times')
     expect(tip).toContain('A card\'s menu has **Open machine**')
     expect(tip).toContain('**Simple** or **Advanced** stays as you left it')
     expect(tips).not.toMatch(/Services panel|Services Panel/)
     expect(card('settings')).toContain('and a card for the session helper on every machine, with **Open machine** in its menu.')
-    // Moved (STAT40, 2.1.3-beta.40): the Settings card says the title bar's lost-machine part, not an amber dot.
-    expect(card('settings')).toContain('A machine you added that is lost shows in the title bar, with **Reconnect**, only while a tab is open on it')
+    // Moved (STAT40, 2.1.3-beta.40): the Settings card says the title bar's unreachable-machine part, not an amber dot.
+    expect(card('settings')).toContain('A machine you added that is unreachable shows in the title bar, with **Reconnect**, only while a tab is open on it')
     expect(card('settings')).not.toContain('Its dot turns amber')
     expect(card('settings')).not.toContain('session helper) with its real state')
     // 2.1.3-beta.33 (the surface sweep's review): Services is named the one way everywhere, a part of the title bar's first group.
@@ -403,7 +403,7 @@ describe('pass 2: the Services overlay v3', () => {
     expect(g).not.toContain('with its one action')
     const r = read('README.md')
     // Moved (STAT40, 2.1.3-beta.40): the README says the title bar's lost-machine part, not an amber dot.
-    expect(r).toContain('and a card for the session helper on every machine, with its sessions, CPU and memory as that helper reports them. A machine you added that is lost shows in the title bar, with its session, only while a tab is open on it.')
+    expect(r).toContain('and a card for the session helper on every machine, with its sessions, CPU and memory as that helper reports them. A machine you added that is unreachable shows in the title bar, with its session, only while a tab is open on it or a session you left running waits for it.')
     expect(r).not.toContain('has a card for each background service')
   })
 })

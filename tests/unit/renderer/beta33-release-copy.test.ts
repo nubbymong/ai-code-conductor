@@ -260,7 +260,7 @@ describe('the tips', () => {
     expect(tipText('tip.switch-account-helper-tab')).not.toContain('a notice offers')
     expect(tipText('tip.services-panel')).not.toContain('point at it for which')
     // Moved (STAT40, 2.1.3-beta.40): the tip says the title bar's lost-machine part in place of an amber dot.
-    expect(tipText('tip.services-panel')).toContain('A machine you added that is lost shows in the title bar')
+    expect(tipText('tip.services-panel')).toContain('A machine you added that is unreachable shows in the title bar')
     expect(tipText('tip.github.session-enable')).not.toContain('collapsed rail')
     expect(tipText('tip.github.session-enable')).toContain('**GitHub** group in its tab header')
   })
@@ -283,7 +283,7 @@ describe('the cards, the README and the strays', () => {
     expect(r).toMatch(/Electron \d+ with a frameless, sandboxed renderer/)
     expect(r).not.toContain('The pill turns amber')
     // Moved (STAT40, 2.1.3-beta.40): the README says the lost-machine part of the title bar in place of an amber dot.
-    expect(r).toContain('A machine you added that is lost shows in the title bar, with its session, only while a tab is open on it.')
+    expect(r).toContain('A machine you added that is unreachable shows in the title bar, with its session, only while a tab is open on it or a session you left running waits for it.')
     expect(r).toContain('opened from the GitHub group in each tab\'s header')
     expect(r).not.toContain('Full-text search runs across everything.')
     // The Accounts details as v2 draws them: a pie and whole hours, the 5-hour
