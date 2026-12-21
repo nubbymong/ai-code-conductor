@@ -464,12 +464,8 @@
   {
    "id": "D48",
    "what": "Canvas work carries the config, name and account",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/ipc/pty-handlers.ts. On a machine: Same lines, local only. Closed by PARI42 PR 6: Stamp the config, name and account; leave the folder out."
+   "state": "same",
+   "why": "Here: src/main/ipc/pty-handlers.ts stamps a session's work identity for the canvas (its config's name and id, its account, and for a local start its folder and conversation). On a machine, since PARI42 PR 6, the same stamp is made with the name, the id and the account, and the folder and the conversation left out (a path on another machine is no folder of this computer's). Tested through the real handler in tests/unit/main/canvas-spawn-stamp-remote.test.ts."
   },
   {
    "id": "D49",
@@ -1335,16 +1331,16 @@
   {
    "file": "src/main/ipc/pty-handlers.ts",
    "in": "spawnSession",
-   "asks": "!options?.ssh",
-   "nth": 4,
-   "entry": "D48",
-   "why": "Canvas continuity stamps the session’s work identity only for a local start, so remote canvas work carries no config, name or account. Listed as missing; PR 6 stamps them and leaves the folder out."
+   "asks": "options?.ssh",
+   "nth": 5,
+   "entry": "K14",
+   "why": "The canvas stamp of a start (config name and id, account) is the same for both; its folder and its conversation are left out of a remote start's, because a path on another machine is no folder of this computer's and the folder is what finds work an earlier local session of the same project left stranded."
   },
   {
    "file": "src/main/ipc/pty-handlers.ts",
    "in": "spawnSession",
    "asks": "!options?.ssh",
-   "nth": 5,
+   "nth": 4,
    "entry": "K14",
    "why": "The config’s last account is recorded for a local agent start with a config; a remote start records its account from the machine, as the account kind says."
   },

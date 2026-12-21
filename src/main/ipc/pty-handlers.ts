@@ -1742,16 +1742,19 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // `target.cwd`, i.e. transcript content, so registering it would have
       // laundered the same model-chosen path through a different file (second
       // pass, 2026-08-15). Only the configured directory may become a served root.
-      if (!options?.ssh) {
+      {
         // Canvas continuity: stamp this session's work identity so it can find
         // (and resume) work stranded by a previous session of the same
-        // conversation / project (the VM "repush" bug, 2026-08-14). LOCAL
-        // sessions only — an SSH session's cwd names a path on the REMOTE
-        // machine. These stamps LABEL a canvas (ordering, the resume list, the
-        // audit line); they never authorize a read.
+        // conversation / project (the VM "repush" bug, 2026-08-14). The folder
+        // and the conversation are LOCAL sessions' only — an SSH session's cwd
+        // names a path on the REMOTE machine, so it is left out (2.1.3-beta.42,
+        // PARI42 PR 6, D48: the rest — the config's name and id and the
+        // account — is stamped for both, so the canvas work of a session on
+        // another machine is named as a local one's is). These stamps LABEL a
+        // canvas (ordering, the resume list, the audit line); they never
+        // authorize a read.
         noteSessionSpawnForCanvas(sessionId, {
-          cwd: options?.resume?.cwd ?? options?.cwd,
-          resumeUuid: options?.resume?.uuid,
+          ...(options?.ssh ? {} : { cwd: options?.resume?.cwd ?? options?.cwd, resumeUuid: options?.resume?.uuid }),
           // The config's display name, for the Testing pack's generated title
           // (M3). A label like the two above it: it names a run for the user and
           // authorizes nothing.
