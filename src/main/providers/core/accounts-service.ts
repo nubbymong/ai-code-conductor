@@ -47,7 +47,7 @@ import type {
   ResolveConflictRequest, SetReviewerDefaultRequest, ReviewerChoice, ReviewRefusalView, ReviewReadinessView, ProviderLaunchRefusal,
   ProviderAccountUsageView, ProviderUsageStreamResult, AuthRealm, SignInAgainResult, SignInPhase, ProviderAccount, ProviderUsageAllowance,
 } from '../../../shared/providers'
-import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, InstalledCli, ExternalDefaultRealmSpec, RealmRef, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders } from './package'
+import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, InstalledCli, ExternalDefaultRealmSpec, RealmRef, TabUsageSession, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders } from './package'
 import type { AccountRegistryStore, StoreResult } from './account-registry-store'
 import type { ConsumerLeaseRegistry, AccountLease, LaunchLeaseKind } from './consumer-leases'
 import { LAUNCH_LEASE_KINDS } from './consumer-leases'
@@ -491,6 +491,10 @@ export class AccountsService {
    *  lease does not make its account "in use" to the next ask, which queues
    *  behind it instead (MP8 round 2, Q1). */
   private readonly usageReadLeases = new Map<string, number>()
+  /** 2.1.3-beta.42 (PARI42 PR 5, D36): the sessions on another machine that run on each account (openTabUsage), in memory. They hold
+   *  no lease (nothing here is running in the account's folder, so a sign-out or an archive here is not stopped by them), but they
+   *  make the account "in use" for its figure: what they reported is read back through the provider's `live`. */
+  private readonly tabUsage = new Map<string, number>()
   /** CXF38 (ADR-052): when each account's own model list was last asked for,
    *  in memory only (nothing about an account is kept with a list). */
   private readonly modelListAskedAt = new Map<string, number>()
@@ -2947,6 +2951,44 @@ export class AccountsService {
     return { ok: true, usage: await this.usageView(p, ready.doc, a, { reuse: false, read: opts?.read === true, ...(opts?.signal ? { signal: opts.signal } : {}) }) }
   }
 
+  /**
+   * 2.1.3-beta.42 (PARI42 PR 5, D36): a session on another machine (a tab through the session helper, in the account's own folder
+   * there) runs on this account. Its reports go into the account's live figure (the provider's `tabSession`), and the account is in
+   * use for its views until `close` is called (once; it also lets the figure go when it was the last source). Holds no lease and
+   * starts nothing. Refused for an account that is not here, archived, or of a provider with no such figure or that is off.
+   */
+  async openTabUsage(input: { accountId: string }): Promise<AccountsResult<{ tab: TabUsageSession }>> {
+    const id = input && typeof input === 'object' ? (input as { accountId?: unknown }).accountId : undefined
+    if (typeof id !== 'string' || !id) return failure('not-found')
+    const ready = this.ready()
+    if ('ok' in ready) return ready
+    const a = findAccount(ready.doc, id)
+    if (!a || a.lifecycle === 'archived') return failure('not-found')
+    const p = this.usagePackage(a.providerId)
+    if (!p || !p.usage.tabSession) return failure('unsupported')
+    if (this.launchRefusal(p.id)) return failure('provider-disabled')
+    const realm = findRealm(ready.doc, a.authRealmId)
+    if (!realm || realm.lifecycle !== 'active') return failure('realm-unavailable')
+    const session = await p.usage.tabSession({ authRealmId: realm.id })
+    if (!session) return failure('realm-unavailable')
+    this.tabUsage.set(a.id, (this.tabUsage.get(a.id) ?? 0) + 1)
+    let open = true
+    return {
+      ok: true,
+      tab: {
+        record: (reading) => { if (open) session.record(reading) },
+        close: () => {
+          if (!open) return
+          open = false
+          const left = (this.tabUsage.get(a.id) ?? 1) - 1
+          if (left > 0) this.tabUsage.set(a.id, left)
+          else this.tabUsage.delete(a.id)
+          session.close()
+        },
+      },
+    }
+  }
+
   /** Every listed account of a provider, one view each, sent as it is ready.
    *  Listed: not archived (an account whose realm is not active shows as an
    *  error, and nothing of it is read). Nothing is read or sent for a
@@ -3008,7 +3050,7 @@ export class AccountsService {
     const ref: RealmRef = { authRealmId: realm.id }
     // In use: a session, review, sign-in or other operation; a fresh read's
     // own lease aside (the next ask queues behind it).
-    const inUse = this.signIns.has(a.id) || this.deps.leases.count(a.id) - (this.usageReadLeases.get(a.id) ?? 0) > 0
+    const inUse = this.signIns.has(a.id) || this.deps.leases.count(a.id) - (this.usageReadLeases.get(a.id) ?? 0) > 0 || (this.tabUsage.get(a.id) ?? 0) > 0
     const shown = (r: UsageReading | null, source: ProviderAccountUsageView['source'] | undefined, status: ProviderAccountUsageView['status'] = 'ok'): ProviderAccountUsageView => {
       const view: ProviderAccountUsageView = { ...base, status, ...(r ? allowanceOfReading(r) : {}) }
       if (r) {

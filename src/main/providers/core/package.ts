@@ -14,7 +14,7 @@ import type {
   ProviderCapabilities, CapabilityPlatform, RealmEnvPatch, AuthMethod, KnownAuthState, DiscoveryState, Compatibility,
   SanitizedManagedSettings, ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm, ProviderUsageAllowance,
 } from '../../../shared/providers'
-import type { AllowanceCredits, UsageBucket } from '../../../shared/usage-types'
+import type { AllowanceCredits, AllowanceReading, UsageBucket } from '../../../shared/usage-types'
 import type { SentinelFinding } from '../../../shared/sentinel-types'
 import type { HarnessClaim, HarnessPriceBasis } from '../../../shared/providers/harness'
 import type { SessionProvider } from '../types'
@@ -665,6 +665,18 @@ export interface ProviderUsageOperations {
    *  last word (`mayStart`), after a usage read of that account. Absent: the
    *  provider has none. Never rejects. */
   readModels?(realm: RealmRef, opts?: UsageReadOptions): Promise<ModelListReadResult>
+  /** 2.1.3-beta.42 (PARI42 PR 5, D36): a session that runs on this account somewhere else (a tab on a machine, in the account's own
+   *  folder there) reports its allowance into the same in-memory figure an open session here does, so the account in use reads it
+   *  back through `live`. `record` merges the report into the figure held (a limit by model another session reported stays) and
+   *  `close` lets the session go (once), the figure with it when it was the last. Memory only: no file, no process. Null when the
+   *  realm is refused by the same check `live` makes. Never rejects. Absent: the provider keeps no such figure. */
+  tabSession?(realm: RealmRef): Promise<TabUsageSession | null>
+}
+
+/** One session's report of an account's allowance, from elsewhere (ProviderUsageOperations.tabSession). */
+export interface TabUsageSession {
+  record(reading: AllowanceReading): void
+  close(): void
 }
 
 /** A fresh model list read and the end of what it started (CXF38): `ended`

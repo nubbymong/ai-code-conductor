@@ -312,12 +312,8 @@
   {
    "id": "D36",
    "what": "A Codex session keeps its account's reading fresh",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 5",
-   "why": "Here: src/main/providers/codex/telemetry.ts. On a machine: src/main/providers/codex/remote-launch.ts hands no reading over; Claude's does (src/main/providers/claude/remote-launch.ts). Closed by PARI42 PR 5: Hand it over as Claude's does, with the same check of the account."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 5: the second assistant's usage source for a tab in an account's own folder on a machine (src/main/providers/codex/remote-launch.ts, tabSession and tabReading) opens the tab's session on the account through the accounts service (openTabUsage, which holds no lease: src/main/providers/core/accounts-service.ts) and files each frame's two windows into the package's own live figure of that account (src/main/providers/codex/usage.ts tabSession, merged into what is held so a local session's limit by model stays), so the account in use reads it back through readAccountUsage as it reads a local session's. A frame passes the same checks as Claude's (one function handed the held reading, src/main/usage/helper-frame-check.ts), with the held reading's windows mapped from Codex's keys onto the two the check compares; a tab on the machine's own sign-in has no source and files nothing, and Claude Code's maps and saved file are not touched."
   },
   {
    "id": "D37",
