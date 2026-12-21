@@ -2818,7 +2818,7 @@ export class RemoteDriver implements HelperPtyDriver {
     const clipboard = conn.hello.caps.includes(CLIPBOARD_CAP)
     const wayland = conn.hello.caps.includes(WAYLAND_CAP)
     this.pictureReady = conn.picture || clipboard || wayland
-    // A Linux holder kept from before (it offers `wayland`) serves a Codex tab through the socket its own launch made, a PNG only.
+    // A Linux holder kept from before (it offers `wayland`) serves a Codex session through the socket its own launch made, a PNG only.
     this.pngOnly = wayland && !conn.picture && !clipboard && plan.first.pictures === 'clipboard'
     const said = this.pictureWhy !== undefined
     // A launch that could not ask for the reader (its environment names a variable the holder sets) starts, with no picture.
