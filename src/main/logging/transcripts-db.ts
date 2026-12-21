@@ -2067,6 +2067,8 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       if (mark !== undefined) {
         if (part.length === 0) continue
         const end = part[part.length - 1].idx + 1
+        // what is taken is fingerprinted first, so a fork that replays this run too is found by the join rule's test
+        keepFingerprints(run.provider, configSafeKey(run.projectCwd), run.runId, part[0].idx, end - 1, mark, mark)
         part = takeStoredBy(part, mark)
         if (part.length === 0) {
           nextFrom = end
