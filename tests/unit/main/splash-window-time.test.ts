@@ -213,4 +213,11 @@ describe('the app window is shown at its own ready-to-show, not when the splash 
     expect(start).toBeGreaterThan(0)
     expect(src.slice(start, end).match(/setTimeout/)?.[0] ?? null).toBeNull()
   })
+
+  it('the least size of the app window is the one number the splash plan clamps to, not a copy of it', () => {
+    const src = readFileSync(join(__dirname, '../../../src/main/index.ts'), 'utf-8')
+    expect(src.match(/minWidth:\s*(\S+),/)?.[1]).toBe('APP_WINDOW_MIN_WIDTH')
+    expect(src.match(/minHeight:\s*(\S+),/)?.[1]).toBe('APP_WINDOW_MIN_HEIGHT')
+    expect(src).toMatch(/import \{[^}]*APP_WINDOW_MIN_WIDTH[^}]*APP_WINDOW_MIN_HEIGHT[^}]*\} from '.\/splash-plan'/)
+  })
 })
