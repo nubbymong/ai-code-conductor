@@ -124,7 +124,7 @@ import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../src/shared/remote-names'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { PLUGIN_TREE, pluginFlatFiles } from '../../src/main/canvas/canvas-plugin-text'
-import { pluginProofReads } from './plugin-proof'
+import { accountSidOf, notPrivateFolders, pluginProofReads } from './plugin-proof'
 import { HOST_HELPER_ROWS, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { makeWindowsBundle } from './windows-bundle'
 import { listKept } from '../../src/main/remote-helper/kept'
@@ -1415,9 +1415,11 @@ async function parityOn(r: Round): Promise<void> {
       const texts = new Map<string, string | null>()
       const kinds = new Map<string, 'file' | 'dir' | 'none'>()
       const owners = new Map<string, { readonly owner: string; readonly sddl: string }>()
+      let accountSid = ''
       for (const part of proof.reads) {
         const read = onHost(r.a, part.body)
         expect(read.status, `${part.tool}: ${read.err}`).toBe(0)
+        if (part.tool === 'account') accountSid = accountSidOf(read.out)
         for (const [k, v] of TOOLS.readText(read.out)) texts.set(k, v)
         for (const [k, v] of TOOLS.readExists(read.out)) kinds.set(k, v)
         for (const [k, v] of TOOLS.readOwnerAndAccess(read.out)) owners.set(k, v)
@@ -1426,6 +1428,8 @@ async function parityOn(r: Round): Promise<void> {
       const built = pluginFlatFiles('text')
       for (const [i, [flatName]] of PLUGIN_TREE.entries()) expect(texts.get(treeFiles[i]), treeFiles[i]).toBe(built.find((f) => f.name === flatName)!.content)
       for (const p of treeFolders) { expect(kinds.get(p), p).toBe('dir'); expect(owners.get(p)?.owner, p).toBe(owners.get(proof.session)?.owner) }
+      // Private as the script itself holds a folder of the tree to be (its two patterns over the list, the account's id taken as LA), not only owned as the session's folder is.
+      expect(notPrivateFolders(accountSid, owners, treeFolders), 'each folder of the tree is private: no one else is let in').toEqual([])
       for (const p of treeFiles) expect(kinds.get(p), p).toBe('file')
       for (const p of flat) expect(kinds.get(p), `${p} was moved`).toBe('none')
       t.pty.write('argv\r')
@@ -1512,6 +1516,7 @@ async function parityOn(r: Round): Promise<void> {
     await closeTab(t, id)
   }
   await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
+  await untilHost(`${id}'s folder to go`, () => existsThere(r.a, plan.helper.folder), (v) => v === 'none')
   ran('E8', r.name)
 }
 
