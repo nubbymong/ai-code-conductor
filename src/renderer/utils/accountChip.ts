@@ -113,6 +113,21 @@ export function sessionProviderAccount(
     : snapshot.accounts.find((a) => a.providerId === providerId && a.isProviderDefault && a.lifecycle !== 'archived')
 }
 
+/**
+ * 2.1.3-beta.42 (PARI42 PR 5, D37): the account a session is COUNTED under in the footer, one rule for the sessions of every
+ * account-attributed provider, here and on a machine. A session here runs under the account it names, else its provider's default
+ * (sessionProviderAccount). A session on another machine runs on the account its record names, in whose own folder there it runs
+ * (machineSessionAccount), as a Claude Code session there is counted under the account its email names; one that names none runs on
+ * the machine's own sign-in, which is no account of this computer, so it is counted under none (as a Claude Code session with no
+ * email), never the default's.
+ */
+export function sessionCountedAccount(
+  session: { provider?: ProviderId; providerAccountId?: string; sessionType?: 'local' | 'ssh' },
+  snapshot: AccountsSnapshot | null,
+): AccountView | undefined {
+  return session.sessionType === 'ssh' ? machineSessionAccount(session, snapshot) : sessionProviderAccount(session, snapshot)
+}
+
 /** What a chip for a registry account shows. */
 export interface ProviderAccountChip {
   accountId: string

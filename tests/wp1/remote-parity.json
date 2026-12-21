@@ -318,12 +318,8 @@
   {
    "id": "D37",
    "what": "Remote Codex sessions in the bottom bar",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 5",
-   "why": "Here: src/renderer/components/MultiAccountStatusline.tsx. On a machine: src/renderer/components/MultiAccountStatusline.tsx counts Claude's remote sessions only. Closed by PARI42 PR 5: Count them as Claude's are."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 5: one counting rule in the bottom bar, sessionCountedAccount (src/renderer/utils/accountChip.ts). A Claude Code session on a machine is counted under the account its email names; a second-assistant session on a machine is counted under the account its record names, in whose own folder there it runs, with its own buckets, and under none on the machine's own sign-in (as a Claude Code session with no email is), never the default's. A session here is counted as before."
   },
   {
    "id": "D38",
@@ -3051,6 +3047,13 @@
    "asks": "t.sessionType === 'local'",
    "entry": "D68",
    "why": "The place of a tab in words is Local for a local tab and the machine’s own name for another; the one place that words it."
+  },
+  {
+   "file": "src/renderer/utils/accountChip.ts",
+   "in": "sessionCountedAccount",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "D37",
+   "why": "The footer counts a session under the account it runs on: a session here under its registry account or its provider's default, a session on a machine under the account its record names (machineSessionAccount), never the default of this computer, which it does not run on."
   }
  ]
 }
