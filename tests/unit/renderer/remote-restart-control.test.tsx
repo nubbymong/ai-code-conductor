@@ -813,6 +813,30 @@ describe('Pick a conversation on a tab on another machine (D28, D40)', () => {
     }
   })
 
+  // Recheck of PARI42 PR 4: on a machine the descriptor's word decides for every harness, Codex included. The name check that lets a Codex tab
+  // on this computer pick (restartPicksConversation) must not let one through on a machine whatever its descriptor says.
+  it('a Codex tab on a machine whose descriptor does not list conversations has no choice there either, kept or not; on this computer it keeps its own', () => {
+    const d = getRendererProvider('codex') as { remoteConversationList?: true }
+    const was = d.remoteConversationList
+    expect(was, 'the Codex descriptor says it lists conversations on a machine').toBe(true)
+    delete d.remoteConversationList
+    try {
+      for (const sshConfig of [KEPT_ON, AWAY]) {
+        renderWith(makeSession({ provider: 'codex', sshConfig }), true)
+        act(() => { control().click() })
+        expect(warning()).not.toBeNull()
+        expect(pickChoice()).toBeNull()
+        press('restart-warning-cancel')
+      }
+      renderWith(makeSession({ provider: 'codex', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }), false)
+      act(() => { control().click() })
+      expect(pickChoice(), 'a Codex tab on this computer is offered its choice by its name check, as before').not.toBeNull()
+      press('restart-warning-cancel')
+    } finally {
+      d.remoteConversationList = was
+    }
+  })
+
   it('no choice where a Restart already resumes by id or there is nothing to resume: a Claude tab here, a shell-only tab and an Ask tab', () => {
     const cases: Array<[string, Partial<Session>, boolean]> = [
       ['a Claude tab here', { provider: 'claude', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }, false],
