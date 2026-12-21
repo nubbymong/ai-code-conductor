@@ -184,3 +184,18 @@ question, with its own clock, and it made a card disappear when a machine restar
   that saves in a loop makes no look for each save. A list from any asker (the Machines page, the start-up list, the update notice) that no longer holds a
   Ready card's session makes the card Ended at once. A press on a card that does not wait itself waits it again and presses its machine, so a machine a tab
   keeps out, or at Needs Check, is tried now.
+
+## Amendment (2.1.3-beta.42, PR 6): where a try stops, one ping, and this computer's address
+
+The owner says how far its last try got, and asks two more things of the world, each once and never on a timer: ONE echo to the machine's host, after an outage's first silent try and
+after this computer's network changes while it is out (a silent try whose echo came back reads Ping only; a later timed try does not undo it), and ONE read of this computer's address towards the machine at
+the same two moments (a UDP socket connected to it, which sends nothing). Both are hooks the owner is given (it may not import the ping or the socket: it is held to its own folder), both are cut
+with the outage (or a sleep, a removed machine, the app quitting), and an answer that comes late settles nothing.
+
+- **One reader of the ping, IPv4 and names only.** An answer counts only with a reply's TTL, by each system's measured text. IPv6 is not pinged: Windows prints a reply with no TTL and macOS's ping takes no
+  IPv6 host, so an answer could not be told from a router's refusal. One rule on every system, so a machine reached by IPv6 reads No answer where an IPv4 one could read Ping only.
+- **The remembered address is a hint, kept in this computer's record only.** `seenFrom` is written after a success and only when it differs (IPv6 by its first 64 bits), read strictly, kept by a
+  Check, and never in the shared resources folder. Address changed shows only while the machine is out as silent, refused or ping, an address is remembered and this one differs; it says nothing
+  of why, and its hover words a firewall rule on the machine as POSSIBLE.
+- **The addresses reach the app's own window and nothing else.** The view gains `changed: { was, now }`, strictly read; no log line carries an address, and no address is sent to any machine.
+- **A press on a card is never deferred.** A card that already waits waits again with the press, so the 10 seconds that follow a look never hold the user's own press.

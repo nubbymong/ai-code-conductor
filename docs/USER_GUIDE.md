@@ -416,6 +416,22 @@ are listed.
   helper's version and self-test, and for another machine the Claude Code and
   Codex versions its last Check found, and **Last seen**, with **Check**).
   **Remove** is in the bar's menu, and asks first.
+- **When a machine is out.** Under its state the card says how far the
+  app's last try got: **No answer** (nothing came back), **Name not found**,
+  **SSH refused**, or **Ping only** (SSH got no answer but one ping did).
+  Beside it, **Address changed** appears when the address this computer
+  reaches the machine from is not the one it had when the machine last
+  answered; point at it for both addresses and one thing it could be, a
+  firewall rule on the machine that allows only the old address (the app
+  cannot tell, so it says possible). The app reads this computer's address by
+  connecting a UDP socket towards the machine, which sends nothing, and keeps
+  it in this computer's own record of the machine; the shared resources
+  folder never holds it. After an outage's first silent try, and after this
+  computer's network changes while the machine is out, it sends one ping
+  (IPv4 and names only), never on a timed try. A machine you reach through a
+  jump host can read **Unreachable** with no word of how far it got, and
+  **Address changed** may be missing for it. A tab or a left-running card for
+  the machine says the same in its hover, words only.
 - **VMs and containers.** Whether each tool runs, and how many VMs,
   distributions or containers it has and runs. Only counts are read, never a
   name, and nothing is started. This computer's are read when the page comes
