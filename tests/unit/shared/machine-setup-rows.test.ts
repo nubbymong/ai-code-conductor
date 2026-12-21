@@ -82,7 +82,7 @@ describe('page kind reading, read as met: no row, and a name in Works', () => {
   it('a reading that is fine makes no row, and is named in Works beside a row that is missing', () => {
     const m = setupModelOf(mac({ desktop: 'missing', sleep: 'fine' }))
     expect(ids(m)).toEqual(['mac.image-paste'])
-    expect(works(m)).toContain('Stay awake')
+    expect(works(m)).toContain('No idle sleep')
     const w = setupModelOf(windows({ sshStart: 'fine', sleep: 'missing' }))
     expect(works(w)).toContain('Connect')
     expect(works(setupModelOf(mac({ desktop: 'fine', sleep: 'missing' })))).toContain('Image paste')
@@ -199,7 +199,7 @@ describe('NOT READ draws nothing at all', () => {
   it('a reading that is not read beside one that is missing: no row and no name in Works for it', () => {
     const m = setupModelOf(mac({ desktop: 'missing', sleep: 'not-read' }))
     expect(ids(m)).toEqual(['mac.image-paste'])
-    expect(works(m)).not.toContain('Stay awake')
+    expect(works(m)).not.toContain('No idle sleep')
     const n = setupModelOf(mac({ desktop: 'not-read', sleep: 'missing' }))
     expect(ids(n)).toEqual(['mac.stay-awake'])
     expect(works(n)).not.toContain('Image paste')

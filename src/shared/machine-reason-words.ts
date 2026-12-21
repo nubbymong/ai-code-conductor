@@ -382,6 +382,9 @@ export const MACHINE_ACTIONS = Object.freeze({
   removeAnyway: 'Remove anyway',
   signOut: 'Sign out',
   keepIt: 'Keep it',
+  /** 2.1.3-beta.42 (MACP41 stage 8): a Setup row's two actions. */
+  checkAgain: 'Check again',
+  copyCommand: 'Copy command',
 } as const)
 
 export const MACHINE_WORDS = Object.freeze({
@@ -404,7 +407,7 @@ export const MACHINE_WORDS = Object.freeze({
   /** A tool whose counts could not be read in time. */
   notVisible: 'Not visible',
   /** The notice after an action that worked: one word. */
-  done: Object.freeze({ check: 'Checked', remove: 'Removed', add: 'Added', end: 'Ended', signOut: 'Signed out', rename: 'Renamed' } as const),
+  done: Object.freeze({ check: 'Checked', remove: 'Removed', add: 'Added', end: 'Ended', signOut: 'Signed out', rename: 'Renamed', copy: 'Copied' } as const),
 } as const)
 
 /** "Last seen 08:15": a machine's Software row, with Check, and so its time
@@ -439,4 +442,124 @@ export function removeQuestion(name: string): string {
 }
 export function signOutQuestion(account: string): string {
   return `Sign out ${account}?`
+}
+
+/**
+ * 2.1.3-beta.42 (lane MACP41, stage 8, #814): what a machine needs, in the Setup
+ * section of its bar (the approved mockup "Machine setup and Left running" v1,
+ * its section 3). One entry for each need of the table (the 33 rows of
+ * shared/machine-setup-rows.ts SETUP_TABLE) that is ever drawn.
+ *
+ * - `name` is the label of its row, and its name in the quiet line Works while
+ *   it works; `worksName` is that name where what was read is not the whole
+ *   ability ("No idle sleep": the Check read the sleep setting, not that the
+ *   machine stays awake).
+ * - `state` is what the Check read, in the machine's terms; `stateTimed` is
+ *   the same with the time the machine said ({time} is filled by sleepTimeText),
+ *   used only where the Check kept the time. No state says what happens to a
+ *   session: that is NOT SHOWN.
+ * - A place is the exact spot on that machine, in that system's own words: a
+ *   path of steps (the last is drawn strong) or one command (drawn with Copy
+ *   command). `lead` says when the place applies; `hover` holds what does not
+ *   fit a line. Nothing here names a user, an address or anything a machine
+ *   printed.
+ * A new word goes in this table, never inline in the page.
+ */
+export type SetupNeedId =
+  | 'mac.connect' | 'mac.stay-awake' | 'mac.image-paste' | 'mac.hooks' | 'mac.containers'
+  | 'windows.connect' | 'windows.connect-key' | 'windows.keep' | 'windows.stay-awake' | 'windows.hooks' | 'windows.containers'
+  | 'linux.keep' | 'linux.stay-awake' | 'linux.containers'
+
+export interface SetupPlaceWords {
+  readonly lead?: string
+  readonly path?: readonly string[]
+  readonly command?: string
+  readonly hover?: string
+}
+
+export interface SetupWords {
+  readonly name: string
+  readonly hover?: string
+  readonly worksName?: string
+  readonly state?: string
+  readonly stateTimed?: string
+  readonly places?: readonly SetupPlaceWords[]
+}
+
+function frozenSetupWords(table: Record<SetupNeedId, SetupWords>): Readonly<Record<SetupNeedId, SetupWords>> {
+  for (const w of Object.values(table)) {
+    for (const p of w.places ?? []) { if (p.path) Object.freeze(p.path); Object.freeze(p) }
+    if (w.places) Object.freeze(w.places)
+    Object.freeze(w)
+  }
+  return Object.freeze(table)
+}
+
+export const MACHINE_SETUP_WORDS: Readonly<Record<SetupNeedId, SetupWords>> = frozenSetupWords({
+  // Mac. Connect names what is needed only when it works: a Mac that does not answer says its reason through the failure's own words.
+  'mac.connect': { name: 'Connect' },
+  'mac.stay-awake': {
+    name: 'Stay awake',
+    worksName: 'No idle sleep',
+    state: 'Sleeps when idle',
+    stateTimed: 'Sleeps after {time}',
+    places: [{
+      path: ['System Settings', 'Energy', 'Prevent automatic sleeping when the display is off'],
+      hover: 'On a laptop: System Settings, Battery, Options, "Prevent automatic sleeping on power adapter when the display is off"',
+    }],
+  },
+  'mac.image-paste': {
+    name: 'Image paste',
+    hover: 'Image paste and Snap',
+    state: 'Nobody signed in',
+    places: [
+      { path: ["Mac's own screen", 'Sign in'] },
+      { lead: 'After a restart', path: ['System Settings', 'Users & Groups', 'Automatically log in as'], hover: 'Not with FileVault on, on a managed Mac, or with an Apple Account password' },
+    ],
+  },
+  'mac.hooks': { name: 'Status line and hooks' },
+  'mac.containers': { name: 'Containers' },
+  // Windows.
+  'windows.connect': {
+    name: 'Connect',
+    state: 'Does not start itself',
+    places: [{ path: ['Services', 'OpenSSH SSH Server', 'Startup type', 'Automatic'] }],
+  },
+  'windows.connect-key': { name: 'Connect with a key' },
+  'windows.keep': { name: 'Session kept', hover: 'Keep the session after a disconnect' },
+  'windows.stay-awake': {
+    name: 'Stay awake',
+    worksName: 'No idle sleep',
+    state: 'Sleeps when idle',
+    stateTimed: 'Sleeps after {time}',
+    places: [{
+      path: ['Settings', 'System', 'Power & battery', 'Screen, sleep, & hibernate timeouts', 'Make my device sleep after'],
+      hover: 'The value for when it is plugged in',
+    }],
+  },
+  'windows.hooks': { name: 'Status line and hooks' },
+  'windows.containers': { name: 'Containers' },
+  // Linux.
+  'linux.keep': { name: 'Session kept', hover: 'Keep the session after a disconnect' },
+  'linux.stay-awake': {
+    name: 'Stay awake',
+    state: 'Suspends when idle',
+    stateTimed: 'Sleeps after {time}',
+    places: [
+      { path: ['/etc/systemd/logind.conf', 'IdleAction=ignore'] },
+      { lead: 'On a GNOME desktop', path: ['Power', 'Power Saving Options', 'Automatic Suspend'] },
+    ],
+  },
+  'linux.containers': { name: 'Containers' },
+})
+
+/**
+ * The time a Check read for a sleep, in the words a person sets it in: whole
+ * minutes ("10 min"), whole hours from two ("2 h"), else seconds ("45 s").
+ * Only a whole number of seconds the Check kept is given to it.
+ */
+export function sleepTimeText(seconds: number): string {
+  if (seconds % 3600 === 0 && seconds >= 7200) return `${seconds / 3600} h`
+  if (seconds % 60 === 0) return `${seconds / 60} min`
+  return `${seconds} s`
 }

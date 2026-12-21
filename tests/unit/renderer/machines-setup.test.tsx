@@ -161,7 +161,7 @@ describe('the count opens the bar at Setup', () => {
     const count = within(cardOf('mac-studio'), 'remote-machine-setup') as HTMLButtonElement
     expect(count.tagName).toBe('BUTTON')
     expect(count.getAttribute('type')).toBe('button')
-    expect(count.getAttribute('aria-label')).toBe('Setup: 2 to set up, mac-studio')
+    expect(count.getAttribute('aria-label')).toBe('2 to set up, mac-studio')
     expect(cardOf('mac-studio').getAttribute('role')).toBe('button')
   })
 })
