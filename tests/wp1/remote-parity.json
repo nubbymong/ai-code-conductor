@@ -152,15 +152,8 @@
   {
    "id": "D17",
    "what": "The setting that turns workflows off",
-   "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/claude/local-launch.ts and src/main/hooks/per-session-settings.ts apply it. On a machine: src/main/providers/claude/remote-launch.ts never read it. Closed by PARI42 PR 6: Write the same setting into the machine's session settings.",
-   "scans": [
-    "B:claude:settings:disableWorkflows"
-   ]
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 6: one function, hooks/session-settings.ts sessionSettings, builds the session settings of a local start and of a start on a machine, so the app's workflows switch (settings.disableClaudeWorkflows) writes disableWorkflows into the machine's file as it does here. The switch is read from the saved settings of the start, as the local launch reads it."
   },
   {
    "id": "D18",
@@ -439,18 +432,8 @@
   {
    "id": "D44",
    "what": "The canvas reading tools without a question",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/hooks/per-session-settings.ts, src/main/providers/claude/local-launch.ts. On a machine: Not in the machine's session settings (src/main/providers/claude/remote-launch.ts). Codex has them (src/main/providers/codex/remote-launch.ts). Closed by PARI42 PR 6: Write the same entries.",
-   "scans": [
-    "B:claude:allow:mcp__conductor__canvas_inbox",
-    "B:claude:allow:mcp__conductor__canvas_review",
-    "B:claude:allow:mcp__conductor__canvas_snapshot",
-    "B:claude:settings:permissions"
-   ]
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 6: the same function allows the three canvas read tools (canvas_snapshot, canvas_review, canvas_inbox) in the machine's session settings, only while the app serves its tools to the session, added to the user's own allow list and never to a malformed permissions value; canvas_render and Ask Conductor's entry are not allowed without a question on either side."
   },
   {
    "id": "D45",

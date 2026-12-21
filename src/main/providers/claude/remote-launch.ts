@@ -53,6 +53,7 @@
 // from that table, never raw bytes. A configDir outside the home folder is not
 // read: Ctrl+V, as when there is no file.
 import { concatHookMaps, helperHooksBlockFor, helperStatusCommand, hostHookLauncher, type HookLauncher } from '../../hooks/helper-hook-commands'
+import { CANVAS_TOOL_PERMISSIONS, sessionSettings } from '../../hooks/session-settings'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
 import { SHARED_DIR_NAMES, underHostHome } from '../../../shared/account-folder'
 import { DEFAULT_CLI_AUTH_METHOD, isCliAuthMethod } from '../../../shared/account-web-session'
@@ -358,8 +359,16 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
  *  section 3.1.7): the tab runs in an account's own folder, so the user's
  *  settings are its sanitised copy (claudeAccountSettingsText), as that
  *  folder's settings.json is: a --settings file must not carry back what the
- *  copy leaves out. */
-export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readonly RemoteHostFile[], account = false, claudeVersion?: string | null): Record<string, unknown> {
+ *  copy leaves out.
+ *
+ *  2.1.3-beta.42 (lane PARI42, PR 6; D17, D18, D44): the object is built by the one function a local session's file is
+ *  (hooks/session-settings.ts sessionSettings), so the three things the app sets over the user's own settings reach both:
+ *  workflows off, the app's status line (which the app's switch turns off, when the user's own stays: the helper's status mode is
+ *  then not set, and the tab loses the same things a local one does: the context, the cost, the model and the 5-hour and weekly
+ *  figures; its conversation comes from the hook events, which stay), and the three canvas read tools allowed without a question
+ *  (only while the app serves its tools to the session; Ask Conductor's extra entry is a local session's and never goes to a
+ *  machine). What differs is the status line's command and that list, handed in as values (`app`, claudeRemoteSettingsApp). */
+export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readonly RemoteHostFile[], account = false, claudeVersion?: string | null, app: ClaudeRemoteSettingsApp = {}): Record<string, unknown> {
   const target = { helperPath: helper.helperPath, store: helper.store, sid: helper.sid, launcher: claudeRemoteHookLauncher(helper) }
   const statusCommand = helperStatusCommand(target)
   // The nine events the app takes, as buildHelperHooksBlock gives a held session on this computer.
@@ -372,7 +381,29 @@ export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readon
   const userText = account ? claudeAccountSettingsText(reads) : reads.find((r) => r.from === home.from && r.path === home.path)?.content ?? null
   const user = { ...settingsOfText(userText) }
   delete user.mcpServers
-  return { ...user, statusLine: { type: 'command', command: statusCommand }, hooks }
+  const sesCfg = sessionSettings(user, {
+    workflowsOff: app.workflowsOff === true,
+    statusLine: app.statusLine === false ? undefined : { type: 'command', command: statusCommand },
+    allowTools: app.tools === true ? CANVAS_TOOL_PERMISSIONS : [],
+  })
+  return { ...sesCfg, hooks }
+}
+
+/** What of the app's own settings the machine's session settings take (D17, D18, D44), each as the local launch takes it. */
+export interface ClaudeRemoteSettingsApp {
+  /** The app's workflows switch is on (settings.disableClaudeWorkflows): the session's settings turn Claude Code's workflows off. */
+  readonly workflowsOff?: boolean
+  /** The app's status line is on (settings.statusLineEnabled, absent means on). False: the user's own status line stays. Absent: on. */
+  readonly statusLine?: boolean
+  /** The app serves its tools to the session (RemoteLaunchOptions.tools): the canvas read tools are allowed without a question. */
+  readonly tools?: boolean
+}
+
+/** The app's three settings from a launch's options, as the local launch reads them from the app's saved settings
+ *  (providers/claude/local-launch.ts): the workflows switch (truthy), the status line's switch (on unless it is false), and
+ *  whether the app serves its tools. */
+export function claudeRemoteSettingsApp(o: Pick<RemoteLaunchOptions, 'settings' | 'tools'>): ClaudeRemoteSettingsApp {
+  return { workflowsOff: !!o.settings?.disableClaudeWorkflows, statusLine: o.settings?.statusLineEnabled !== false, tools: o.tools }
 }
 
 /** The Claude Code version the host's record says, for a launch from a host's own
@@ -577,7 +608,7 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
     args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows', claudeRemoteProgram(m))],
     env: claudeRemoteEnv(o),
     files: [
-      { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m)), null, 2)}\n` },
+      { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m), claudeRemoteSettingsApp(o)), null, 2)}\n` },
       ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }] : []),
     ],
     statusKeep: CLAUDE_STATUS_KEEP,

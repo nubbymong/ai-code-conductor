@@ -33,6 +33,7 @@
 import { describe, it, expect } from 'vitest'
 
 import { claudeRemoteLaunch, REMOTE_SETTINGS_FILE } from '../../../src/main/providers/claude/remote-launch'
+import { CANVAS_TOOL_PERMISSIONS } from '../../../src/main/hooks/session-settings'
 import type { RemoteHostFile, RemoteLaunchOptions } from '../../../src/main/providers/types'
 
 const HOME = '/home/remote-user'
@@ -145,11 +146,21 @@ describe('a helper tab runs at the effort and model today\'s SSH tab runs at, fo
     }
   }
 
-  it('every key of the user\'s own settings today\'s file carries, the helper\'s carries with the same value (the app\'s statusLine and hooks aside)', () => {
+  it('every key of the user\'s own settings today\'s file carries, the helper\'s carries with the same value (the app\'s statusLine and hooks aside, and the three canvas read tools the app allows, PARI42 PR 6)', () => {
     for (const [, host] of HOST_SETTINGS) {
       const text = host === null ? null : JSON.stringify(host)
       const { statusLine: _a, hooks: _b, ...today } = usualSessionFile(text)
       const { statusLine: _c, hooks: _d, ...helper } = helperLaunch({}, text).file
+      // The app's own entries in permissions.allow are set aside: what is left of permissions is the user's own, as today's file has it.
+      const perms = helper.permissions as { allow?: string[] } | undefined
+      if (perms && Array.isArray(perms.allow)) {
+        expect(perms.allow.slice(-CANVAS_TOOL_PERMISSIONS.length), 'the three canvas read tools come last').toEqual([...CANVAS_TOOL_PERMISSIONS])
+        const left = perms.allow.slice(0, -CANVAS_TOOL_PERMISSIONS.length)
+        const rest = { ...perms, allow: left }
+        if (left.length === 0 && !(today.permissions as { allow?: unknown } | undefined)?.allow) delete (rest as { allow?: unknown }).allow
+        if (Object.keys(rest).length === 0) delete helper.permissions
+        else helper.permissions = rest
+      }
       expect(helper).toEqual(today)
     }
   })

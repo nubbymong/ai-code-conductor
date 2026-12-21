@@ -1309,7 +1309,9 @@ export function claudeRemoteStartLaunch(): ReturnType<typeof remoteLaunchOf> {
     sessionId: 'probe', provider: 'claude', model: 'a-model', effortLevel: 'high', permissionMode: 'plan', disableAutoMemory: true,
     ssh: { host: 'fixture.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: true, reconnect: true }, configLabel: 'a config',
   }
-  const settings = { classicTerminalCopyPaste: true, clickableQuestions: false, disableBackgroundTasks: true, theme: 'dark' }
+  // disableClaudeWorkflows and statusLineEnabled are the app's own two switches the session's settings take (PARI42 PR 6): on here,
+  // as every other app setting, so the file shows the keys they set.
+  const settings = { classicTerminalCopyPaste: true, clickableQuestions: false, disableBackgroundTasks: true, theme: 'dark', disableClaudeWorkflows: true, statusLineEnabled: true }
   return remoteLaunchOf(claudeRemoteLaunch, FIXTURE_MACHINE, options as never, settings, () => true, remoteSessionId('probe-tab'), 120, 40, true, false,
     { configDir: '/home/dev/.aicc/accounts/p1', conversation: CLAUDE_RECORDED_STATUS.session_id as string })
 }
