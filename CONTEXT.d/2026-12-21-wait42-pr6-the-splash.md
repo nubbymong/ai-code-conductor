@@ -26,11 +26,19 @@ and held a second and a third way because `showInactive()` alone does not hold o
 it and, on Windows (`ShowWindow(SW_SHOWMAXIMIZED)`, then Activate) and Linux, activates it, so for a window saved maximised the `showInactive()` after it
 changes nothing, and `showInactive()` is not supported on Wayland at all; `revealAppWindow` therefore gives the keyboard back to the splash window at once
 when the app window holds it after the pair (`isFocused()`); (b) in the window no terminal takes the focus on its own while `useSplashUp()` is true: one guard
-(`focusUnlessSplash`, in `splash-hold.ts`, reading the address, the latch and the 20 s backstop where nothing is drawn) stands at the terminal's attach, the ssh
-state, the window taking the keyboard, the command chip's hand-off and the active tab's own focus, and at the word `useActiveTabEffect` gives the front tab the
-keyboard it was kept from, a frame later and once, unless a modal is up. A click on the terminal is the user's and is not held. The user can still click into the
-app window under the splash (its buttons stay live): that is a choice, not a blind key. Not proved here: macOS's own behaviour (its `maximize()` shows without
-the keyboard, per Electron's documentation, so nothing is taken back there) and the Wayland compositor's focus rules; the guard in the window is what holds on both.
+(`focusUnlessSplash`, in `splash-hold.ts`, reading the address, the latch and the 20 s backstop where nothing is drawn; the backstop is on one clock, the page's
+load, for the guard and for every hook) stands at three sites in `TerminalView` (the terminal's attach, the ssh state, the window taking the keyboard) and at the
+active tab's own focus in `useActiveTabEffect`. At the word `useActiveTabEffect` gives the front tab the keyboard it was kept from, a frame later and once,
+unless a modal is up or the user is typing in an input by then (a tab being renamed, a text field clicked into under the splash: the terminal's own helper
+textarea does not count). What follows the user's own act is not held: a click on the terminal, and a command chip's hand-off (`ccc:focus-terminal`: every
+sender is a press or a menu choice and the command is already written into the session, so a keyboard left on the chip would send it again at the next Enter;
+its modal check at focus time stays). The user can still click into the app window under the splash (its buttons stay live): that is a choice, not a blind key.
+**Not proved here:** (1) macOS's own behaviour (its `maximize()` shows without the keyboard, per Electron's documentation, so nothing is taken back there);
+(2) the hand-back on Linux: on Wayland (`showInactive()` is not supported) and on X11 (a window manager activates a window some time after it is mapped, so
+`isFocused()` right after the pair is probably still false, the hand-back then does not fire, and the app window takes the keyboard a moment later) the
+hand-back is NOT relied on, and the test fake's instant activation on Linux is the Windows case, not X11's. The renderer's guard is what holds on Wayland, on X11
+and on macOS alike, and the changelog says only what that guard makes true (nothing the app asks of you takes a key), not that the window is shown without the
+keyboard.
 
 **Hand-over.** A true last word: main loads the same splash page with the fragment `#dock` (through the one `loadFile`; a hash change, no reload); the page
 glides the mark 450 ms to the cover's place (the empty 40 x 40 place of the line's block), then main fades the window (the existing 310 ms). A false word, the
@@ -69,7 +77,8 @@ in the app window can toggle true/false to keep the splash up until the 15 s bac
 "1", reads the build line with `textContent` only, has no preload, sandbox, strict CSP, no network, and its optional dynamic import is one fixed sibling file;
 (4) the app window's address `?splash=1` (a UI hold only: a page that fakes it holds draws and terminal focus for at most 20 s) and the new `splash-gone` step on `app:step`;
 (5) the app window's activation in main (`maximize()`, `showInactive()`, and `focus()` of the splash and then of the app window), which only moves the keyboard between
-two windows of this app; the second review round added no channel, no preload member and no address.
+two windows of this app; the second and the third review round added no channel, no preload member and no address (the third touched only the window's focus calls
+and one timer).
 What an attacker should try: a page loaded in the app window that sends `app:ready` from a sub-frame, a second window or a webview; a way to make the splash
 window navigate to anything but its bundled page (the query, the fragment, `will-navigate`, `window.open` from the splash page); a way to read the `build` or
 `still` values as markup; a send of `splash-gone` from the renderer side; a forged `?splash=1` that holds a gate forever.
@@ -81,8 +90,9 @@ window's own buttons must stay usable: the user can close during the splash, as 
 light is started on the clock (minus `Date.now() mod 1600` ms) in `splash-info.js`, the classic script that runs at parse time, not in the module
 `splash.js`, which waits for its three.js import and would start the light first and move it later.
 
-**Tests.** Red first (5 commits, then 3 more in the review round: the keyboard, the light's phase, the one pair of least-size constants, and 2 in the second round:
-a window saved maximised or shown where `showInactive()` is not supported, and the terminal's own focus under the splash), then green. New: `splash-window-time`, `splash-window-place`, `splash-gone`, `app-ready-channel`, `splash-readings`,
+**Tests.** Red first (5 commits, then 3 more in the review round: the keyboard, the light's phase, the one pair of least-size constants, 2 in the second round:
+a window saved maximised or shown where `showInactive()` is not supported, and the terminal's own focus under the splash, and 3 in the third round: an input
+the user is typing in at the word, the command chip's hand-off, and a hook mounted late), then green. New: `splash-window-time`, `splash-window-place`, `splash-gone`, `app-ready-channel`, `splash-readings`,
 `splash-page-line`, `splash-page-script`, `preload-app-ready`, `app-steps-splash`, `boot-gate-app-ready`, `splash-hold`, `splash-terminal-focus`, and the e2e spec `splash-forced.spec.ts`
 (the one place the splash is forced on; two steps in the Snap e2e job, its timeout 216 / 248 / 263). Changed because their pins moved: `preload-app-steps`,
 `shared/app-steps` (splash-gone is a step now), `app-lifecycle-wiring` (the resume gate split), `boot-overlay-wiring`, `hello-codex.acceptance` and
@@ -90,7 +100,9 @@ a window saved maximised or shown where `showInactive()` is not supported, and t
 (its red cases were mended in the green commit `294277ee6`; and in the review round its two pins of the window's show read `showInactive` now). Also changed in the
 review rounds: `splash-build-info` (the line's light on the clock: the light-phase cases), `splash-window-place` (the keyboard cases, and in the second round a window
 saved maximised on Windows and Linux, macOS, Wayland, a splash that will not take the keyboard back, and a maximised window's five ends), `splash-hold` (the
-guard's own cases and its source pins), and the fake window of `tests/helpers/fake-splash-electron.ts`, made honest in the second round (`maximize()` of a hidden
+guard's own cases and its source pins; in the third round the pin is 3 guarded sites in `TerminalView`, the chip's hand-off has a pin of its own, and the two
+clock cases find the page's start on the fake clock by bisecting the guard), `splash-terminal-focus` (the chip's hand-off now expects the focus, and the input
+cases), and the fake window of `tests/helpers/fake-splash-electron.ts`, made honest in the second round (`maximize()` of a hidden
 window shows it and, off macOS, activates it; one window holds the keyboard at a time; `world.showInactiveActivates` for Wayland).
 Commit order on this branch, for whoever bisects it: `17cc8623e` changed App.tsx and moved only the `app-lifecycle-wiring` pin, so `boot-overlay-wiring`,
 `hello-codex.acceptance` and `onboarding-focus-trap` stay red from there until `809fb7643`; the tip is green. The branch is pushed and is not rewritten; a later
@@ -99,7 +111,7 @@ Mutants (each red under its test): the second after ready put back; the centre o
 differs; the backstop ending the splash without splash-gone; the prompt for saved sessions drawn under the splash; the waiting block drawn under it; app:ready
 taken from any sender; no splash=1 in the address; splash-gone kept as a last step; the 0.3 s rule removed; a restore outranking a gate; the second round's: the
 hand-back to the splash left out, the word's focus left out of `useActiveTabEffect`, the window-focus site left without the guard, the backstop dropped from
-`splashStillUp`. Probes of altered source
+`splashStillUp`; the third round's: the input check left out of the word's focus, the chip's hand-off put back behind the guard, the hook's timer started at its mount. Probes of altered source
 ran with `--fsModuleCache=false`.
 
 **Hand-on to PR 7 (the Restoring cover).** (1) `appReadyWord` returns false whenever `pickBootGate` is not null; the restoring turn will be a boot gate

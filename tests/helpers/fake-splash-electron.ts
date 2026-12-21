@@ -170,7 +170,8 @@ export class FakeBrowserWindow {
 
   /**
    * As Electron's maximize() does for a window that is not shown: it SHOWS it, and on Windows (ShowWindow with SW_SHOWMAXIMIZED, then Activate)
-   * and Linux makes it the active window too. Only macOS shows it without the keyboard.
+   * and Linux makes it the active window too. Only macOS shows it without the keyboard. The activation here is instant, which is the Windows
+   * case; on X11 and Wayland a window manager activates a window some time after it is mapped, which this fake does not model.
    */
   maximize(): void {
     this.maximized = true

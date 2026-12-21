@@ -348,8 +348,10 @@ export function closeSplashWindow(): void {
  *
  * Showing it inactive is not enough on every system, so the keyboard is also given back to the splash when the app window holds it after the
  * show: Electron's maximize() of a window that is not shown SHOWS it and, on Windows (ShowWindow with SW_SHOWMAXIMIZED, then Activate) and
- * Linux, activates it too (the showInactive() after it then changes nothing), and showInactive() is not supported on Wayland. The renderer's
- * side holds the rest: a terminal does not take the focus while the splash is up (splash-hold.ts).
+ * Linux, activates it too (the showInactive() after it then changes nothing), and showInactive() is not supported on Wayland.
+ * That hand-back is proved for Windows by its own cases only; on Wayland and on X11 it is NOT proved: a window manager or a compositor activates a
+ * window some time after it is mapped, so isFocused() right after the pair may still be false, the check then does not fire, and the app window takes
+ * the keyboard a moment later. What holds there is the renderer's side: a terminal does not take the focus while the splash is up (splash-hold.ts).
  */
 export function revealAppWindow(main: BrowserWindow, opts: { maximize: boolean }): void {
   // Maximize BEFORE show to avoid flash of non-maximized window
