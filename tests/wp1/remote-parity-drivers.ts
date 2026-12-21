@@ -305,11 +305,11 @@ function importedConstant(program: N, file: string, name: string): string | unde
 // sets (remote-parity-drivers.test.ts holds that: a second one fails). Four rounds of review found a reader beside the shared one
 // that left a write out without saying so, one step further along each time; there is one reader now, and its steps below.
 
-/** A name a variable of an environment has by its spelling alone: upper-case (`PATH`, `CCC_X`, `X`), or lower-case with an underscore
- *  (`npm_config_userconfig`). It makes an object literal an environment, and, where a reading is held to environments, it counts a
- *  write onto any object. Any other name (`Path`, `NoDefaultCurrentDirectoryInExePath`) is a variable too where it is written onto
- *  an environment: Windows reads a name in any case. */
-const spelledAsVariable = (s: string): boolean => /^(?:[A-Z_][A-Z0-9_]*|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$/.test(s)
+/** A name a variable of an environment has by its spelling alone: a first letter in upper case or an underscore (`PATH`, `CCC_X`, `X`,
+ *  `Path`, `SystemRoot`, `NoDefaultCurrentDirectoryInExePath`), or lower-case with an underscore (`npm_config_userconfig`). It makes an
+ *  object literal an environment. Any other name (`windir`) is a variable too where it is written onto an object of a start: Windows
+ *  reads a name in any case. */
+const spelledAsVariable = (s: string): boolean => /^(?:[A-Z_][A-Za-z0-9_]*|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$/.test(s)
 
 /** A node without what is said of its type (`x as T`, `x!`, `x satisfies T`, `<T>x`); none for none (undefined, or the null of a
  *  declarator with no initialiser). */
@@ -322,6 +322,7 @@ function writtenAs(node: N | undefined): string {
   if (n.type === 'Identifier') return n.name as string
   if (n.type === 'StringLiteral') return JSON.stringify(n.value)
   if (n.type === 'ThisExpression') return 'this'
+  if (n.type === 'PrivateName') return `#${writtenAs(n.id)}`
   if (n.type === 'MemberExpression' || n.type === 'OptionalMemberExpression') return `${writtenAs(n.object)}${n.computed ? `[${writtenAs(n.property)}]` : `.${writtenAs(n.property)}`}`
   if (n.type === 'CallExpression' || n.type === 'OptionalCallExpression') return `${writtenAs(n.callee)}()`
   return n.type
@@ -337,7 +338,8 @@ export const BUTTON_SECRET_FAMILY = `${(commandSecretEnvName('id') ?? '<no famil
 /** What a key held by hand stands for, with the reason read from its code. Every hold is checked AT THE WRITE it holds: the key's
  *  variable has exactly ONE binding in its function (every declarator, for-of or for-in variable, parameter, catch binding and
  *  function or class name of that name counts), and that binding is the shape the hold names:
- *   - `name`: the one variable it is;
+ *   - `name`: the one variable it is: the one binding is `const key = <boundTo>`, that expression node for node (its source text,
+ *     parsed), and the write is in the block of that binding;
  *   - `family`: one family of variables, written by its first letters and a star: the one binding is `const name = <madeBy>(...)`,
  *     the write is in the block of that binding, and `madeBy` is the one binding of its name in the program, imported by its own name
  *     from the file `from` (so neither shadowed nor another function of the same name);
@@ -347,7 +349,7 @@ export const BUTTON_SECRET_FAMILY = `${(commandSecretEnvName('id') ?? '<no famil
  *     names that object has already, each read where it is set, and adds none.
  *  Anything else is reported as unreadable. */
 export type Held =
-  | { readonly name: string; readonly why: string }
+  | { readonly name: string; readonly boundTo: string; readonly why: string }
   | { readonly family: string; readonly madeBy: string; readonly from: string; readonly why: string }
   | { readonly copies: string; readonly from: string; readonly why: string }
 
@@ -355,7 +357,7 @@ export type Held =
  *  cover another function or another key. A hold whose condition does not hold at the write, and a key held for none, are reported
  *  as unreadable. */
 export const KEYS_HELD: Readonly<Record<string, Held>> = {
-  'profileHomeLaunchBase:pathKey': { name: 'PATH', why: 'the spelling the environment already has for PATH (Path or PATH), under which the account\'s launch adds the redirected home\'s bin folder; both sides have PATH' },
+  'profileHomeLaunchBase:pathKey': { name: 'PATH', boundTo: "Object.keys(next).find((k) => k.toLowerCase() === 'path') ?? 'PATH'", why: 'the spelling the environment already has for PATH (Path or PATH), under which the account\'s launch adds the redirected home\'s bin folder; both sides have PATH' },
   'buildClaudeLocalSpawn:name': { family: BUTTON_SECRET_FAMILY, madeBy: 'commandSecretEnvName', from: 'src/shared/command-secret.ts', why: 'one variable for each Button secret of a terminal tab, named from the button\'s id by commandSecretEnvName' },
   'withFullyQualifiedProgramLookup:key': { copies: 'out', from: 'withoutCurrentFolderLookup', why: 'it rewrites the folders of the one name among its own whose upper case is PATH, in the spelling that name has' },
   'withoutCurrentFolderLookup:k': { copies: 'env', from: 'parameter', why: 'it copies the environment it is handed, but for the lookup setting in another spelling, and then sets that setting in one' },
@@ -393,10 +395,10 @@ function namesBound(pattern: N | null | undefined): N[] {
   return []
 }
 
-/** One binding of a name: how it is made (`const`, `let`, `var`, `parameter`, `catch`, `function`, `class`, `import`), the node that
+/** One binding of a name: its identifier, how it is made (`const`, `let`, `var`, `parameter`, `catch`, `function`, `class`, `import`), the node that
  *  makes it (a declarator, a function, a catch clause, an import's specifier), where its name is seen (the block, loop, function or
  *  program), the loop whose variable it is, and an import's declaration. */
-interface Binding { readonly kind: string; readonly by: N; readonly scope: N; readonly loop?: N; readonly declaration?: N }
+interface Binding { readonly id: N; readonly kind: string; readonly by: N; readonly scope: N; readonly loop?: N; readonly declaration?: N }
 
 const FUNCTION_NODE = /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression|ObjectMethod|ClassMethod|ClassPrivateMethod|TSDeclareFunction|TSDeclareMethod)$/
 
@@ -405,7 +407,7 @@ const FUNCTION_NODE = /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionE
 function bindingsIn(root: N, name: string): Binding[] {
   const parents = parentsIn(root)
   const out: Binding[] = []
-  const add = (pattern: N | null | undefined, binding: Binding): void => { for (const id of namesBound(pattern)) if (id.name === name) out.push(binding) }
+  const add = (pattern: N | null | undefined, binding: Omit<Binding, 'id'>): void => { for (const id of namesBound(pattern)) if (id.name === name) out.push({ id, ...binding }) }
   walk(root, (n, parent) => {
     if (n.type === 'VariableDeclarator' && parent !== null) {
       const holder = parents.get(parent) ?? root
@@ -421,16 +423,79 @@ function bindingsIn(root: N, name: string): Binding[] {
   return out
 }
 
+/** What a node writes to, when it writes: the left of an assignment, the operand of `++` or `--`, the target of a for-in or for-of
+ *  that declares nothing. */
+const writeTarget = (n: N): N | undefined =>
+  n.type === 'AssignmentExpression' ? n.left : n.type === 'UpdateExpression' ? n.argument : /^For(?:Of|In)Statement$/.test(n.type) && n.left?.type !== 'VariableDeclaration' ? n.left : undefined
+
+/** The members a write's target sets: the member itself (`x.a`, `x[k]`), or each member in a pattern (`({ a: x.b } = o)`, `[x.c] = l`). */
+function membersWritten(target: N | null | undefined): N[] {
+  const t = bare(target)
+  if (t === undefined) return []
+  if (t.type === 'MemberExpression' || t.type === 'OptionalMemberExpression') return [t]
+  if (t.type === 'AssignmentPattern') return membersWritten(t.left)
+  if (t.type === 'RestElement') return membersWritten(t.argument)
+  if (t.type === 'ArrayPattern') return (t.elements as Array<N | null>).flatMap((e) => membersWritten(e))
+  if (t.type === 'ObjectPattern') return (t.properties as N[]).flatMap((q) => membersWritten(q.type === 'RestElement' ? q.argument : q.value))
+  return []
+}
+
 /** Whether a variable named `name` is set again anywhere in a tree: an assignment to it (also in a pattern), `name++`, or a for-in or
  *  for-of over it with no declaration. */
 function setAgain(root: N, name: string): boolean {
   let found = false
   walk(root, (n) => {
     if (found) return
-    const target = n.type === 'AssignmentExpression' ? n.left : n.type === 'UpdateExpression' ? n.argument : /^For(?:Of|In)Statement$/.test(n.type) && n.left?.type !== 'VariableDeclaration' ? n.left : undefined
+    const target = writeTarget(n)
     if (target !== undefined && namesBound(bare(target)).some((id) => id.name === name)) found = true
   })
   return found
+}
+
+/** A node's shape, its positions and source spellings left out (`'a'` and `"a"` are one shape), so two nodes compare node for node. */
+const shapeOf = (n: N): string => JSON.stringify(n, (k, v) => (/^(?:loc|start|end|extra|range|leadingComments|trailingComments|innerComments)$/.test(k) ? undefined : v))
+const SHAPES = new Map<string, string>()
+/** Whether a node is, node for node, the expression `text` is. */
+function sameShape(node: N, text: string): boolean {
+  let shape = SHAPES.get(text)
+  if (shape === undefined) SHAPES.set(text, (shape = shapeOf(parseSource(`(${text})`, 'held.ts').body[0].expression)))
+  return shapeOf(node) === shape
+}
+
+/** Whether an expression names an environment anywhere in it (an identifier or a field whose name ends in `env`, in any case). */
+function mentionsAnEnvironment(value: N): boolean {
+  let found = false
+  walk(value, (n) => { if (n.type === 'Identifier' && /env$/i.test(n.name as string)) found = true })
+  return found
+}
+
+/** Whether a write its call row holds as a record of the launch is one HERE: the root of its object is bound in the function, and no
+ *  value it is bound or set to (a declarator's, a loop's, a parameter's default, an assignment's) names an environment. */
+function recordAt(member: N, at: KeyContext): boolean {
+  const root = rootName(member.object)
+  const bindings = root === undefined ? [] : bindingsIn(at.fn, root)
+  if (bindings.length === 0) return false
+  const values: N[] = []
+  for (const b of bindings) {
+    if (b.by.type === 'VariableDeclarator' && b.by.init != null) values.push(b.by.init)
+    if (b.loop !== undefined) values.push(b.loop.right)
+    if (b.kind === 'parameter') for (const p of b.by.params as N[]) walk(p, (n) => { if (n.type === 'AssignmentPattern') values.push(n.right) })
+  }
+  walk(at.fn, (n) => {
+    const target = writeTarget(n)
+    if (n.type === 'AssignmentExpression' && target !== undefined && namesBound(bare(target)).some((id) => id.name === root)) values.push(n.right)
+  })
+  return values.every((v) => !mentionsAnEnvironment(v))
+}
+
+/** The name a key of an object literal that is an environment writes, when the key is written out: a name, a string, a number. */
+function literalKeyNames(p: N, at: KeyContext): string[] {
+  if (p.computed === true) return computedKeyNames(p.key, undefined, at)
+  const k = bare(p.key)
+  if (k?.type === 'Identifier') return [k.name as string]
+  if (k?.type === 'StringLiteral' && k.value !== '') return [k.value as string]
+  if (k?.type === 'NumericLiteral') return [String(k.value)]
+  return [`<unreadable {${writtenAs(k)}}>`]
 }
 
 /** The variable a member chain starts from (`direct` of `direct.env`). */
@@ -468,7 +533,6 @@ function copiedAsHeld(object: N, from: string, at: KeyContext): boolean {
 /** What a key held by hand stands for at THIS write (`keyNode`, the key as the write holds it), or nothing when the hold's condition
  *  does not hold here (Held says each condition). */
 function heldAt(held: Held, keyNode: N, name: string, at: KeyContext): string[] | undefined {
-  if ('name' in held) return [held.name]
   const bindings = bindingsIn(at.fn, name)
   if (bindings.length !== 1 || bindings[0].kind !== 'const') return undefined
   const one = bindings[0]
@@ -486,6 +550,7 @@ function heldAt(held: Held, keyNode: N, name: string, at: KeyContext): string[] 
   }
   if (one.loop !== undefined || one.by.type !== 'VariableDeclarator' || one.by.id?.type !== 'Identifier' || !sitsIn(keyNode, one.scope, parents)) return undefined
   const init = bare(one.by.init)
+  if ('name' in held) return init !== undefined && sameShape(init, held.boundTo) ? [held.name] : undefined
   return init?.type === 'CallExpression' && init.callee?.type === 'Identifier' && init.callee.name === held.madeBy && importedFrom(held.madeBy, held.from, at) ? [held.family] : undefined
 }
 
@@ -500,14 +565,15 @@ interface KeyContext {
 }
 
 /** What a computed key of a write onto an environment (`x[key] = ...`, `{ [key]: ... }`, a setter's name argument) stands for, the
- *  one reader's step for a key: a string gives its text; a template its text, or with holes a family (its text before the first hole
- *  and a star); a constant (of the file, of a file it imports it from, or given) its text; a key held by hand (KEYS_HELD) what it
- *  holds; an array index none. Every other key is a name the reader cannot read, and is reported as one, `<unreadable x[key]>`, which
- *  reaches scan B's findings like any variable the list does not name. */
+ *  one reader's step for a key: a string gives its text; a number its text; a template its text, or with holes a family (its text
+ *  before the first hole and a star); a constant (of the file, of a file it imports it from, or given) its text, where no binding in
+ *  the function or around it shadows it (every binding of the name in the program is a top-level const or an import); a key held by
+ *  hand (KEYS_HELD) what it holds, where its condition holds at this write (heldAt). Every other key is a name the reader cannot
+ *  read, and is reported as one, `<unreadable x[key]>`, which reaches scan B's findings like any variable the list does not name. */
 function computedKeyNames(keyNode: N, object: N | undefined, at: KeyContext): string[] {
   const key = bare(keyNode) as N
   const unreadable = [`<unreadable ${writtenAs(object)}[${writtenAs(key)}]>`]
-  if (key.type === 'NumericLiteral') return []
+  if (key.type === 'NumericLiteral') return [String(key.value)]
   if (key.type === 'StringLiteral') return key.value === '' ? unreadable : [key.value as string]
   if (key.type === 'TemplateLiteral') {
     const head = (key.quasis[0]?.value.cooked ?? '') as string
@@ -516,37 +582,52 @@ function computedKeyNames(keyNode: N, object: N | undefined, at: KeyContext): st
   }
   if (key.type !== 'Identifier') return unreadable
   const text = at.constant(key.name as string)
-  if (text !== undefined) return text === '' ? unreadable : [text]
+  if (text !== undefined && bindingsIn(at.program ?? at.fn, key.name as string).every((b) => (b.kind === 'const' || b.kind === 'import') && b.scope === at.program)) return text === '' ? unreadable : [text]
   const held = KEYS_HELD[`${at.fnName}:${key.name as string}`]
   return (held === undefined ? undefined : heldAt(held, keyNode, key.name as string, at)) ?? unreadable
 }
 
+/** A setter of a program: the place of the key it is handed and of the object it writes, and whether it is proven to write that key
+ *  and no other: the key's parameter is its one binding there and is never set again, and the function has no other write (no member
+ *  written another way, no object literal, no `Object.assign`). */
+interface Setter { readonly key: number; readonly object: number; readonly clean: boolean }
+
 /** The setters of a program, the one reader's step for a call: each top-level function that writes onto an object a key it is handed
- *  (`function setOwned(env, name, value) { env[name] = value }`), with the place of that argument. A call of one writes the key its
- *  caller hands it, which is read at the call like any computed key. */
-function settersOf(program: N | undefined): Readonly<Record<string, number>> {
-  const out: Record<string, number> = {}
+ *  (`function setOwned(env, name, value) { env[name] = value }`). A call of a clean one writes the key its caller hands it, which is
+ *  read at the call like any computed key; a call of one that is not clean is reported, `<unreadable setter()>`. */
+function settersOf(program: N | undefined): Readonly<Record<string, Setter>> {
+  const out: Record<string, Setter> = {}
   for (const s of (program?.body ?? []) as N[]) {
     const fn = s.type === 'ExportNamedDeclaration' ? s.declaration : s
-    if (fn?.type !== 'FunctionDeclaration' || fn.id === null || fn.id === undefined) continue
+    if (fn?.type !== 'FunctionDeclaration' || fn.id == null) continue
     const params = (fn.params as N[]).map((p) => (p.type === 'Identifier' ? (p.name as string) : ''))
+    let found: { key: number; object: number } | undefined
+    let others = 0
     walk(fn, (n) => {
-      if (n.type !== 'AssignmentExpression' || n.left?.type !== 'MemberExpression' || n.left.computed !== true) return
-      const key = bare(n.left.property)
-      const at = key?.type === 'Identifier' ? params.indexOf(key.name as string) : -1
-      if (at >= 0) out[fn.id.name as string] = at
+      const target = writeTarget(n)
+      for (const m of target === undefined ? [] : membersWritten(target)) {
+        const key = m.computed === true ? bare(m.property) : undefined
+        const at = key?.type === 'Identifier' ? params.indexOf(key.name as string) : -1
+        if (at >= 0 && (found === undefined || found.key === at)) found = { key: at, object: params.indexOf(rootName(m.object) ?? '') }
+        else others++
+      }
+      if (n.type === 'ObjectExpression' || (n.type === 'CallExpression' && /^(?:Object\.(?:assign|defineProperty|defineProperties)|Reflect\.set)$/.test(writtenAs(n.callee)))) others++
     })
+    if (found === undefined) continue
+    const keyParam = params[found.key]
+    out[fn.id.name as string] = { ...found, clean: others === 0 && bindingsIn(fn, keyParam).length === 1 && !setAgain(fn, keyParam) }
   }
   return out
 }
 
 /** Whether an object literal is an environment, the one reader's step for a literal: it has a computed key or a key spelled as a
- *  variable, it spreads an object written as an environment, or it stands where an environment goes (the value of a name or a field
- *  written as one, or a later argument of `Object.assign` onto one). The other literals of a start are the options of a call. */
+ *  variable (a property or a method), it spreads an object written as an environment, or it stands where an environment goes (the
+ *  value of a name or a field written as one, or a later argument of `Object.assign` onto one). The other literals of a start are the
+ *  options of a call. */
 function isEnvironmentLiteral(n: N, parent: N | null): boolean {
   for (const p of n.properties as N[]) {
     if (p.type === 'SpreadElement' && namesAnEnvironment(p.argument)) return true
-    if (p.type === 'ObjectProperty' && (p.computed === true || spelledAsVariable(keyName(p.key) ?? ''))) return true
+    if ((p.type === 'ObjectProperty' || p.type === 'ObjectMethod') && (p.computed === true || spelledAsVariable(keyName(p.key) ?? ''))) return true
   }
   if (parent?.type === 'VariableDeclarator') return parent.init === n && namesAnEnvironment(parent.id)
   if (parent?.type === 'AssignmentExpression') return parent.right === n && namesAnEnvironment(parent.left)
@@ -563,21 +644,25 @@ export interface Reading {
   readonly program?: N
   /** The program's file in the repository: the constants it imports from other files of the repository. */
   readonly file?: string
-  /** Held to environments (the finish, a long function that also writes the launch's own records): a written name counts only onto an
-   *  object written as an environment, or when it is spelled as a variable. Otherwise every object a function writes is one. */
-  readonly environmentsOnly?: boolean
+  /** The launch's own records the function writes beside its environment (the finish), by the exact text of the write (`run.logSup`)
+   *  and why it sets no variable: a write of exactly that text, whose root no environment gives (recordAt), is not read; a record the
+   *  function no longer writes is a finding, `<record x.y is not written>`. Every other write is read. */
+  readonly records?: Readonly<Record<string, string>>
 }
 
 /**
- * THE ONE READER: the names of the variables a function sets, however it spells them. A write onto an object (`x.NAME = ...`, and
- * `x[key] = ...` through computedKeyNames), a call of a setter of its program (settersOf: its name argument, read as a key), and the
- * keys of an object literal that is an environment (isEnvironmentLiteral: `{ NAME: ... }`, `{ [key]: ... }`). A name of any case and
- * any length counts; a key it cannot read is a finding, `<unreadable x[key]>`, never left out. Unless `environmentsOnly`, every object
- * a function writes is taken for an environment (in the functions of a start each one is), so a write onto another object is a finding
- * a person reads, not a name left out.
- * What it cannot see: a key of a literal that is no environment by those signs, whose name is not spelled as a variable (a
- * `{ Path: x }` handed back with no sign); under `environmentsOnly`, a name not spelled as a variable written onto an object not written
- * as an environment; a write in a function the call list does not read.
+ * THE ONE READER: the names of the variables a function sets, however it spells them. It FAILS CLOSED: whatever it cannot prove at the
+ * write is a finding of its own, never left out. What it reads: every member a write sets (an assignment, also through a pattern,
+ * `++`, the target of a for-in or for-of): `x.NAME` as its name, `x[key]` through computedKeyNames, a private field as unreadable; a call
+ * of a setter of its program (settersOf: its name argument, read as a key, where the setter is proven clean and is called by its own
+ * name; a setter named in any other way is reported, `<unreadable setter>`); and the keys of an object literal that is an environment
+ * (isEnvironmentLiteral), a property or a method, a number or a name as its text. A name of any case and any length counts. Every
+ * object a function writes is taken for an environment (in the functions of a start each one is), so a write onto another object is a
+ * finding a person reads, but for the records the reading names (the finish's), each proven at its write.
+ * What it cannot see: a key of a literal that is no environment by its signs, whose name starts with a lower-case letter and has no
+ * underscore (a `{ windir: x }` handed back with no sign: options look the same); the names an object brings in by a spread or an
+ * `Object.assign` of an object that is not a literal (they are set where that object is built, on the call list or inherited); a
+ * write in a function the call list does not read, or through a setter of another file.
  */
 export function variablesSetBy(fn: N, reading: Reading = {}): string[] {
   const names = new Set<string>()
@@ -590,26 +675,35 @@ export function variablesSetBy(fn: N, reading: Reading = {}): string[] {
     file: reading.file,
   }
   const setters = settersOf(reading.program)
+  const records = reading.records ?? {}
+  const recordsWritten = new Set<string>()
   walk(fn, (n, parent) => {
-    if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression') {
-      const p = n.left.property as N | undefined
-      if (p === undefined) return
-      if (n.left.computed === true) { for (const name of computedKeyNames(p, n.left.object, at)) names.add(name); return }
-      const name = p.type === 'Identifier' ? (p.name as string) : undefined
-      if (name !== undefined && (reading.environmentsOnly !== true || namesAnEnvironment(n.left.object) || spelledAsVariable(name))) names.add(name)
+    const target = writeTarget(n)
+    for (const member of target === undefined ? [] : membersWritten(target)) {
+      const p = member.property as N
+      if (member.computed === true) { for (const name of computedKeyNames(p, member.object, at)) names.add(name); continue }
+      const text = writtenAs(member)
+      if (Object.hasOwn(records, text)) { recordsWritten.add(text); if (recordAt(member, at)) continue }
+      names.add(p.type === 'Identifier' ? (p.name as string) : `<unreadable ${text}>`)
     }
-    if (n.type === 'CallExpression' && n.callee?.type === 'Identifier' && (n.callee.name as string) in setters) {
-      const key = n.arguments[setters[n.callee.name as string]] as N | undefined
-      for (const name of key === undefined ? [`<unreadable ${n.callee.name as string}()>`] : computedKeyNames(key, n.arguments[0], at)) names.add(name)
+    if (n.type === 'Identifier' && Object.hasOwn(setters, n.name as string)) {
+      const name = n.name as string
+      const called = parent?.type === 'CallExpression' && parent.callee === n
+      const notAReference = (parent?.type === 'MemberExpression' || parent?.type === 'OptionalMemberExpression') && parent.property === n && parent.computed !== true
+      const aKey = (parent?.type === 'ObjectProperty' || parent?.type === 'ObjectMethod') && parent.key === n && parent.computed !== true && parent.value !== n
+      const aBinding = bindingsIn(fn, name).some((b) => b.id === n)
+      if (called) {
+        const setter = setters[name]
+        const key = parent.arguments[setter.key] as N | undefined
+        const proven = setter.clean && bindingsIn(fn, name).length === 0 && key !== undefined && key.type !== 'SpreadElement'
+        for (const set of proven ? computedKeyNames(key, parent.arguments[setter.object], at) : [`<unreadable ${name}()>`]) names.add(set)
+      } else if (!notAReference && !aKey && !aBinding) names.add(`<unreadable ${name}>`)
     }
     if (n.type === 'ObjectExpression' && isEnvironmentLiteral(n, parent)) {
-      for (const p of n.properties as N[]) {
-        if (p.type !== 'ObjectProperty') continue
-        const keys = p.computed === true ? computedKeyNames(p.key, undefined, at) : [keyName(p.key)].filter((k): k is string => k !== undefined && k !== '')
-        for (const name of keys) names.add(name)
-      }
+      for (const p of n.properties as N[]) if (p.type === 'ObjectProperty' || p.type === 'ObjectMethod') for (const name of literalKeyNames(p, at)) names.add(name)
     }
   })
+  for (const text of Object.keys(records)) if (!recordsWritten.has(text)) names.add(`<record ${text} is not written>`)
   return [...names]
 }
 
@@ -624,10 +718,11 @@ export function ownLaunchNamesOf(program: N, fnName: string, others: Readonly<Re
 // ---- The call list of each local start ---------------------------------------------------------------------------------------
 
 /** One function a local start passes its environment through, from pty-manager's spawnPtyResolved down to the spawn: read by the one
- *  reader (`all`: every object it writes is an environment; `environments`: held to environments), or not (`no`), with the reason a
- *  reviewer can check in its code. The test holds that every function named here is still in its file. */
+ *  reader (`all`: every object it writes is an environment, but for the launch's own `records` the row names, each by the exact text
+ *  of its write and why it sets no variable), or not (`no`), with the reason a reviewer can check in its code. The test holds that
+ *  every function named here is still in its file. */
 export type CallRow =
-  | { readonly file: string; readonly fn: string; readonly read: 'all' | 'environments' }
+  | { readonly file: string; readonly fn: string; readonly read: 'all'; readonly records?: Readonly<Record<string, string>> }
   | { readonly file: string; readonly fn: string; readonly read: 'no'; readonly why: string }
 
 const CLAUDE_SPAWN = 'src/main/providers/claude/spawn.ts'
@@ -660,7 +755,15 @@ export const CLAUDE_LOCAL_START: readonly CallRow[] = [
   ...ACCOUNT_LAUNCH_FUNCTIONS.map((fn): CallRow => ({ file: ACCOUNT_PROFILES, fn, read: 'all' })),
   { file: 'src/main/providers/core/registry.ts', fn: 'realmEnvForProvider', read: 'no', why: 'it hands the base and the patch withProfileHome builds (profileRealmSet\'s names, read) to applyRealmEnvPatch, with the package\'s ambient and owned names; it writes nothing' },
   { file: 'src/shared/providers/realm-env.ts', fn: 'applyRealmEnvPatch', read: 'no', why: 'it copies the base, takes the package\'s ambient authority variables away and sets the names of the patch it is handed, which are read where the patch is built' },
-  { file: PTY_MANAGER, fn: 'spawnPtyResolved', read: 'environments' },
+  {
+    file: PTY_MANAGER, fn: 'spawnPtyResolved', read: 'all',
+    records: {
+      'input.launchPending': 'the run\'s held input (const input = run?.input): whether a write waits for the launch to finish',
+      'input.pending.length': 'the run\'s held input: its buffered writes, emptied once they are replayed or dropped',
+      'run.logSup': 'the run the session adopts (adoptRun): its logging supervisor, ended with the session',
+      'failed.sessionEnded': 'the caller\'s mark (a parameter) that the start failed and its session ended',
+    },
+  },
   { file: PTY_MANAGER, fn: 'askGitEnvironment', read: 'all' },
   { file: 'src/main/providers/claude/local-launch.ts', fn: 'startClaudeLocalLaunch', read: 'all' },
   { file: CLAUDE_DIRECT, fn: 'claudeDirectStart', read: 'all' },
@@ -680,7 +783,7 @@ export function namesSetAlong(rows: readonly CallRow[], load: (file: string) => 
   for (const row of rows) {
     if (row.read === 'no') continue
     const program = load(row.file)
-    for (const n of variablesSetBy(functionNamed(program, row.fn), { program, file: row.file, environmentsOnly: row.read === 'environments' })) names.add(n)
+    for (const n of variablesSetBy(functionNamed(program, row.fn), { program, file: row.file, records: row.records })) names.add(n)
   }
   return [...names].sort()
 }
