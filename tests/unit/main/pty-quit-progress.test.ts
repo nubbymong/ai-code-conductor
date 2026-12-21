@@ -113,6 +113,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () =
 
 
 const { spawnPty, killPty, gracefulExitAllPty } = await import('../../../src/main/pty-manager')
+const { keptRemoteSessions } = await import('../../../src/main/sessions/quit-count')
 const { registerProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { createClaudePackage } = await import('../../../src/main/providers/claude')
 
@@ -235,5 +236,25 @@ describe('gracefulExitAllPty tells the progress of a quit (2.1.3-beta.42, WAIT42
     const said: Progress[] = []
     await gracefulExitAllPty(5000, (p) => said.push({ ...p }))
     expect(said).toEqual([])
+  })
+})
+
+describe('the sessions their machine keeps, counted while they run (the cover of an update says them: WAIT42 PR 5, #823)', () => {
+  it('counts the sessions main holds now whose terminal reads kept, remote ones that a quit or an update lets go of, and no local session', () => {
+    launch('quit-prog-a')
+    expect(keptRemoteSessions(), 'a local session is never kept by a machine').toBe(0)
+    launch('quit-prog-b', { kept: true })
+    launch('quit-prog-c', { kept: true })
+    expect(keptRemoteSessions()).toBe(2)
+  })
+
+  it('is the number a close counts as kept: the same rule, so the cover of an update and the cover of a close agree', async () => {
+    launch('quit-prog-a')
+    launch('quit-prog-b', { kept: true })
+    const said: Progress[] = []
+    const done = gracefulExitAllPty(5000, (p) => said.push({ ...p }))
+    expect(said[0].kept).toBe(keptRemoteSessions())
+    await vi.advanceTimersByTimeAsync(5000)
+    await done
   })
 })

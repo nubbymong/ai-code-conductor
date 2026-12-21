@@ -25,6 +25,8 @@ const steps = vi.hoisted(() => ({
   progress: [] as Array<[number, number | null]>,
   /** The choice each count of what an update keeps was asked with, and the count it answers. */
   keptAsked: [] as unknown[], keptNow: 0,
+  /** The sessions their machine keeps (SSH Persistent tabs, tabs attached to a kept session), as main counts them while they run. */
+  keptRemote: 0,
 }))
 /** The update dialog's count, as the session helper's
  *  wiring answers it (what it was asked, and what it says or throws). */
@@ -202,6 +204,8 @@ vi.mock('../../../src/main/installer-arguments', () => ({
 vi.mock('../../../src/main/app-steps', () => ({
   sayStep: vi.fn((step: { step: string }) => { steps.order.push(`say ${step.step}`); steps.said.push(step); return true }),
 }))
+// The sessions a machine keeps, which an update lets go of on every system (sessions/quit-count.ts has its own suite).
+vi.mock('../../../src/main/sessions/quit-count', () => ({ keptRemoteSessions: vi.fn(() => steps.keptRemote) }))
 vi.mock('../../../src/main/pty-manager', () => ({ killAllPty: vi.fn(() => { steps.order.push('kill every PTY') }) }))
 /** QSTALL40 (issue 808, round 3): the wait for node-pty's exit calls of the killed terminals (sessions/process-gone.ts, its own suite). `wait` null: none is
  *  left to wait for, as in every case that does not set it; the step is written only when there is one. */
@@ -313,6 +317,7 @@ beforeEach(() => {
   steps.progress.length = 0
   steps.keptAsked.length = 0
   steps.keptNow = 0
+  steps.keptRemote = 0
   kept.asked.length = 0
   kept.answer = { agents: 0, terminals: 0 }
   kept.throws = false
@@ -967,6 +972,39 @@ describe('update:installAndRestart — the steps it tells the cover (2.1.3-beta.
       await expect(Promise.resolve(handlers.get('update:installAndRestart')!({ sender: {} }, { discarded: true }))).resolves.toBe(true)
       expect(steps.keptAsked).toEqual([{ discarded: true }])
       expect(steps.said).toContainEqual({ step: 'keeping', kept: 4 })
+    })
+  })
+
+  // The count the cover says is the count the update dialog just showed (KeepRunningDialog's keptCount): the sessions their machine keeps, which
+  // an update lets go of on every system and whichever way it is answered, plus the local ones this update hands to the session helper.
+  it('the sessions step counts the sessions their machine keeps as well as the local ones held: the number the update dialog showed', async () => {
+    await on('win32', async () => {
+      steps.keptNow = 3 // here
+      steps.keptRemote = 2 // SSH Persistent tabs
+      await expect(invoke()).resolves.toBe(true)
+      expect(steps.said).toContainEqual({ step: 'keeping', kept: 5 })
+    })
+  })
+
+  it('on macOS and Linux nothing local is let go of, but a session its machine keeps still is: its count is said', async () => {
+    for (const platform of ['darwin', 'linux'] as const) {
+      steps.said.length = 0
+      await on(platform, async () => {
+        gh.verified = { path: `/mock/dataDir/updates/ccc-upd-XYZ/${platform === 'darwin' ? 'CCC-2.1.1-mac.dmg' : 'CCC-2.1.1.AppImage'}`, sha256: 'a'.repeat(64) }
+        steps.keptNow = 7
+        steps.keptRemote = 2
+        await expect(invoke()).resolves.toBe(true)
+        expect(steps.said, platform).toContainEqual({ step: 'keeping', kept: 2 })
+      })
+    }
+  })
+
+  it('with Close sessions the local ones are ended (none kept here) and the sessions their machine keeps still stand: they are said', async () => {
+    await on('win32', async () => {
+      steps.keptNow = 0 // what the real count answers for { discarded: true }
+      steps.keptRemote = 2
+      await expect(Promise.resolve(handlers.get('update:installAndRestart')!({ sender: {} }, { discarded: true }))).resolves.toBe(true)
+      expect(steps.said).toContainEqual({ step: 'keeping', kept: 2 })
     })
   })
 
