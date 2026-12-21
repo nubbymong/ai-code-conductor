@@ -949,8 +949,8 @@ async function setFocus(want) {
 /**
  * The restore reading (--restore-at, 2.1.3-beta.42, WAIT42 PR 7; lib/restore.cjs): N sessions saved and the app started again. Main's restore
  * probe goes in at once (every pty:spawn call and each session's first output; a timer in main for its holds), the window's first show is
- * taken, Resume is pressed, and the restore is given RESTORE_START_WAIT_SEC to begin by itself (a build with the Restoring cover does); a
- * build that does not has each tab opened, one every RESTORE_STEP_MS, as a fast clicker opens them. The end is every session's first output
+ * taken, Resume is pressed, and the restore is given RESTORE_START_WAIT_SEC to begin more than the tab in front by itself (a build with the Restoring
+ * cover does); a build that does not has each tab opened, one every RESTORE_STEP_MS, as a fast clicker opens them. The end is every session's first output
  * (or its start answered) and, where a cover was seen, the cover gone. The level is read RESTORE_AFTER_SEC after the end, from the sampler's
  * rows every 2 s. Nothing here changes what the app does but the counters the probe wraps (README.md, "The restore reading").
  */
@@ -982,12 +982,14 @@ async function doRestore(run, stage) {
     const resumedAt = Date.now()
     const read = () => mainInspector.readRestoreProbe(INSPECT).catch(() => null)
     let probe = null
-    let startedBy = null
-    for (let i = 0; i < RESTORE_START_WAIT_SEC * 4 && !startedBy; i++) {
+    // The app begins the sessions by itself when it starts a second one (the tab in front always starts: a build that starts only that one waits
+    // for a click on the rest, and one start seen is not "by itself": the first run of this reading took it for that and opened nothing).
+    for (let i = 0; i < RESTORE_START_WAIT_SEC * 4; i++) {
       probe = await read()
-      if (probe && probe.spawns.length > 0) startedBy = 'app'
-      else await sleep(250)
+      if (probe && R.beganByItself(probe.spawns.length, run.n)) break
+      await sleep(250)
     }
+    let startedBy = probe && R.beganByItself(probe.spawns.length, run.n) ? 'app' : null
     if (!startedBy) {
       startedBy = 'clicks'
       runRec.opened = await cdp.openAllSessions(run.n, { stepMs: RESTORE_STEP_MS }, PORT).catch((e) => ({ error: e.message }))

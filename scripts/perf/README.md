@@ -272,8 +272,8 @@ into its own folder as `restore-restore-n20.json` and printed by `report.cjs` as
 
 The run: write N idle sessions, start the app, put main's restore probe in at once (`lib/page-probes.cjs` `installRestoreProbe`: the
 `pty:spawn` handler wrapped in ipcMain's table, a message on `pty:data:<id>` noted in `webContents.send`, and a 20 ms timer in main), take the
-window's first show, press Resume. The restore is given 8 s to begin the sessions by itself (a build with the Restoring cover does); a build
-that does not has each tab opened by the harness, one every 0.3 s, as a fast clicker opens them. The end is every session's first output (or
+window's first show, press Resume. The restore is given 8 s to begin more than the tab in front by itself (a build with the Restoring cover does;
+the tab in front always starts, so one start seen is not it); a build that does not has each tab opened by the harness, one every 0.3 s, as a fast clicker opens them. The end is every session's first output (or
 its start answered) and, where a cover was seen, the cover gone (`data-testid="restoring-overlay"`). The level is read 50 to 70 s after the end.
 
 | Figure | How | Target |

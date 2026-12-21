@@ -21,6 +21,7 @@ const R = req('./lib/restore.cjs') as {
   TARGETS: { startsInFlight: number; peakOverLevelPct: number; holdMs: number }
   LEVEL_AFTER_SEC: number
   LEVEL_UNTIL_SEC: number
+  beganByItself: (spawnCount: number, n: number) => boolean
   inFlight: (spawns: Spawn[], endAt: number, limit?: number) => { starts: number; max: number; overLimitMs: number; noEnd: number }
   holdsOf: (lag: unknown, from: number, to: number, limitMs?: number) => { measured: boolean; over: number | null; longestMs: number | null; all: unknown[] }
   appSeries: (rows: Array<Record<string, unknown>>, o?: Record<string, unknown>) => Array<{ t: number; bytes: number; count: number }>
@@ -43,6 +44,30 @@ const M = req('./run-matrix.cjs') as {
 
 const MB = 1024 * 1024
 const sp = (id: string, t0: number, first: number | null, t1: number | null = null): Spawn => ({ id, t0, t1, first })
+
+describe('whether the app began the sessions by itself', () => {
+  it('the tab in front starting alone is not it: a build that waits for a click on the rest is opened by the harness', () => {
+    expect(R.beganByItself(0, 20)).toBe(false)
+    expect(R.beganByItself(1, 20)).toBe(false)
+  })
+
+  it('a second start is: the cover starts them behind itself', () => {
+    expect(R.beganByItself(2, 20)).toBe(true)
+    expect(R.beganByItself(20, 20)).toBe(true)
+  })
+
+  it('with one session saved, its start is all there is to see; nothing seen is not it', () => {
+    expect(R.beganByItself(1, 1)).toBe(true)
+    expect(R.beganByItself(0, 1)).toBe(false)
+    expect(R.beganByItself(Number.NaN, 20)).toBe(false)
+  })
+
+  it('run-matrix asks it of the probe\'s count, not of any start seen', () => {
+    const src = readFileSync(join(PERF, 'run-matrix.cjs'), 'utf8')
+    expect(src).toContain('R.beganByItself(probe.spawns.length, run.n)')
+    expect(src).not.toContain('probe.spawns.length > 0) startedBy')
+  })
+})
 
 describe('the starts in flight', () => {
   it('counts a start from the call to its first output, and the most at once', () => {

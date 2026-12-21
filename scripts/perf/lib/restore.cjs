@@ -35,6 +35,15 @@ const round = (v, d = 1) => (v === null ? null : Math.round(v * 10 ** d) / 10 **
 const MB = 1024 * 1024
 
 /**
+ * Whether the app began the sessions by itself: it started more than the tab in front. That tab always starts (the first CI run of this reading took its
+ * one start for "by itself" on a build that waits for a click on the rest, opened nothing, and read one session of twenty). With one session saved, its
+ * start is all there is to see.
+ */
+function beganByItself(spawnCount, n) {
+  return Number.isFinite(spawnCount) && spawnCount >= Math.min(2, Math.max(1, n))
+}
+
+/**
  * The CLI or ssh starts in flight over time. A start is in flight from the call that began it (main's pty:spawn)
  * until its first output, else until the call answered, else (never answered) until `endAt`. `spawns` rows are
  * { id, t0, t1, first } in epoch ms, null where not seen. Returns the most at once, how long (ms) more than `limit`
@@ -188,4 +197,4 @@ function renderRestore(builds) {
   return md
 }
 
-module.exports = { TARGETS, LEVEL_AFTER_SEC, LEVEL_UNTIL_SEC, APP_ROLES, inFlight, holdsOf, appSeries, peakAndLevel, readRestore, judge, renderRestore }
+module.exports = { TARGETS, LEVEL_AFTER_SEC, LEVEL_UNTIL_SEC, APP_ROLES, beganByItself, inFlight, holdsOf, appSeries, peakAndLevel, readRestore, judge, renderRestore }
