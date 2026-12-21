@@ -57,9 +57,9 @@ describe('page kind reading, read as missing: one row, in the bar\'s own shape',
     expect(r?.places[0].path).toEqual(['Settings', 'System', 'Power & battery', 'Screen, sleep, & hibernate timeouts', 'Make my device sleep after'])
   })
 
-  it('a Linux machine that suspends when idle: Stay awake, plain, logind and then a GNOME desktop', () => {
+  it('a Linux machine whose idle action acts: Stay awake, plain, logind and then a GNOME desktop', () => {
     const r = setupModelOf(linux({ sleep: 'missing' }))?.rows[0]
-    expect(r).toMatchObject({ id: 'linux.stay-awake', name: 'Stay awake', state: 'Suspends when idle', tone: 'plain' })
+    expect(r).toMatchObject({ id: 'linux.stay-awake', name: 'Stay awake', state: 'Idle action on', tone: 'plain' })
     expect(r?.places).toEqual([
       { path: ['/etc/systemd/logind.conf', 'IdleAction=ignore'] },
       { lead: 'On a GNOME desktop', path: ['Power', 'Power Saving Options', 'Automatic Suspend'] },
@@ -224,9 +224,23 @@ describe('the count matches the rows', () => {
 })
 
 describe('sleep says minutes only when they were read', () => {
-  it('with the seconds the machine said: "Sleeps after 5 min" on a Windows PC and "Sleeps after 30 min" on a Linux machine', () => {
+  it('with the seconds the machine said: "Sleeps after 5 min" on a Windows PC and "Idle action: 30 min" on a Linux machine', () => {
     expect(setupModelOf(windows({ sleep: 'missing', sleepSeconds: 300 }))?.rows[0].state).toBe('Sleeps after 5 min')
-    expect(setupModelOf(linux({ sleep: 'missing', sleepSeconds: 1800 }))?.rows[0].state).toBe('Sleeps after 30 min')
+    expect(setupModelOf(linux({ sleep: 'missing', sleepSeconds: 1800 }))?.rows[0].state).toBe('Idle action: 30 min')
+  })
+
+  // Review of stage 8, MINOR 2: stage 7 reads a Linux machine as missing both when logind's idle action suspends it and when it
+  // powers it off, halts, reboots or kexecs it, and the view carries one state. So the row names logind's own term and no verb:
+  // never "suspends" or "sleeps", and the same words with and without a time.
+  it('a Linux row names the idle action and claims no verb the Check did not read, with or without a time', () => {
+    const without = setupModelOf(linux({ sleep: 'missing' }))?.rows[0].state ?? ''
+    const withTime = setupModelOf(linux({ sleep: 'missing', sleepSeconds: 1800 }))?.rows[0].state ?? ''
+    for (const t of [without, withTime]) {
+      expect(t).toMatch(/^Idle action/)
+      expect(t).not.toMatch(/suspend|sleep|power|halt|reboot/i)
+      expect(t.split(/\s+/).length).toBeLessThanOrEqual(4)
+    }
+    expect(withTime.startsWith(without.replace(/ on$/, ''))).toBe(true)
   })
 
   // Review of stage 8, MINOR 1: a Mac's `sleep` in pmset is the system's idle timer, which macOS keeps at 1 minute while the display
@@ -239,10 +253,10 @@ describe('sleep says minutes only when they were read', () => {
     expect(MACHINE_SETUP_WORDS['mac.stay-awake'].stateTimed).toBeUndefined()
   })
 
-  it('without them, what was read and nothing more: "Sleeps when idle" (Linux: "Suspends when idle")', () => {
+  it('without them, what was read and nothing more: "Sleeps when idle" (Linux: "Idle action on")', () => {
     expect(setupModelOf(mac({ sleep: 'missing' }))?.rows[0].state).toBe('Sleeps when idle')
     expect(setupModelOf(windows({ sleep: 'missing' }))?.rows[0].state).toBe('Sleeps when idle')
-    expect(setupModelOf(linux({ sleep: 'missing' }))?.rows[0].state).toBe('Suspends when idle')
+    expect(setupModelOf(linux({ sleep: 'missing' }))?.rows[0].state).toBe('Idle action on')
   })
 
   it('a number beside a sleep that is not missing, or one that is no whole second count, is never drawn', () => {

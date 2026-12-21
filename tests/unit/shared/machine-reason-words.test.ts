@@ -251,7 +251,9 @@ describe('the owner\'s UI text rule', () => {
     expect(MACHINE_SETUP_WORDS['windows.stay-awake'].stateTimed).toBe('Sleeps after {time}')
     // A Mac's sleep timer is not when it sleeps (review of stage 8, MINOR 1): its row carries no time.
     expect(MACHINE_SETUP_WORDS['mac.stay-awake'].stateTimed).toBeUndefined()
-    expect(MACHINE_SETUP_WORDS['linux.stay-awake'].state).toBe('Suspends when idle')
+    // A Linux row names logind's own term and no verb: the Check reads suspend and power off as one state (review of stage 8, MINOR 2).
+    expect(MACHINE_SETUP_WORDS['linux.stay-awake'].state).toBe('Idle action on')
+    expect(MACHINE_SETUP_WORDS['linux.stay-awake'].stateTimed).toBe('Idle action: {time}')
   })
 
   it('every action is one to three words', () => {
