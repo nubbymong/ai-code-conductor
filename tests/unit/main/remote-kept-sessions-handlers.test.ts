@@ -36,7 +36,7 @@ vi.mock('../../../src/main/remote-helper', async (importOriginal) => ({
   listRemoteSessions: async (dids?: readonly string[]) => { h.listed.push(dids); return (dids ?? ['f'.repeat(32)]).map((did) => ({ did, ok: true, sessions: [] })) },
   endRemoteSession: async (...a: unknown[]) => { h.ended.push(['session', ...a]); return { ok: true, message: 'Ended.' } },
   endRemoteTab: async (...a: unknown[]) => { h.ended.push(['tab', ...a]); return { ok: true, message: 'Ended.' } },
-  restartRemoteProgram: (id: string) => { h.restarts.push(id); return { ok: true, message: 'Restarting Claude Code on its machine.' } },
+  restartRemoteProgram: (id: string, mark = true) => { h.restarts.push(mark ? id : `${id} (take back)`); return { ok: true, message: 'Restarting Claude Code on its machine.' } },
 }))
 vi.mock('../../../src/main/remote-helper/machines', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/remote-helper/machines')>()),
@@ -142,6 +142,16 @@ describe("a restart of a tab's CLI on its machine", () => {
       expect(await call(IPC.MACHINES_REMOTE_RESTART_PROGRAM, bad)).toEqual({ ok: false, message: 'That is not a tab of this app.', messageCode: 'refused' })
     }
     expect(h.restarts).toEqual(['kept-1'])
+  })
+
+  // 2.1.3-beta.42 (PARI42 PR 4, D5): only the literal `false` takes the mark back; any other second argument is the action.
+  it('takes the mark back only for the literal false', async () => {
+    registerRemoteMachinesHandlers(() => win, 'win32')
+    await call(IPC.MACHINES_REMOTE_RESTART_PROGRAM, 'kept-1', false)
+    for (const other of ['false', 0, null, undefined, {}, [false], true]) await call(IPC.MACHINES_REMOTE_RESTART_PROGRAM, 'kept-1', other)
+    expect(h.restarts).toEqual(['kept-1 (take back)', ...Array(7).fill('kept-1')])
+    for (const bad of ['bad id!', '', 7, null]) await call(IPC.MACHINES_REMOTE_RESTART_PROGRAM, bad, false)
+    expect(h.restarts.length).toBe(8)
   })
 
   it('a stranger restarts nothing', async () => {

@@ -74,7 +74,7 @@ import type { SSHOptions } from '../ssh-options'
 import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, postConnectShell, routeSshTab, type ContainerRun, type ContainerStepRoute, type PersistentStanding, type Route, type RouteReason } from './route'
 import { ContainerRefusal, openContainer, provisionalRecord, type ContainerDeps } from './container'
 import { persistentTab } from '../../shared/ssh-persistent'
-import { NoticePty, RemoteDriver, type ContainerStart, type DriverStanding, RemoteHelperPty, WindowsStartRefused, machineStepLaunchSpec, newSudoToken, postConnectFilesOf, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, stepPtyId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteSessionOptions, type RemoteTabAccount, type SudoLaunch } from './session'
+import { NoticePty, RemoteDriver, type ContainerStart, type DriverStanding, RemoteHelperPty, WindowsStartRefused, machineStepLaunchSpec, newSudoToken, postConnectFilesOf, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionEnding, remoteSessionId, stepPtyId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteSessionOptions, type RemoteTabAccount, type SudoLaunch } from './session'
 import { tmuxMarkScanner, tmuxSidOf } from './tmux-reattach'
 import { endTmuxSession, safeSid } from '../upgrade/end-left-tmux'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
@@ -783,10 +783,30 @@ const programRestarts = new Set<string>()
  * attaching to the session that ran (replaceKept). Refused, with why, for a
  * tab not open through the helper now, a plain terminal or a sign-in tab,
  * and one whose CLI has not shown yet. Nothing is ended here.
+ *
+ * 2.1.3-beta.42 (PARI42 PR 4, D5): a tab with no link now (its terminal ended, or its start started nothing) that this app has
+ * started or restored takes the mark too: it has nothing open to end through, so the tab's next start ends a CLI still kept for it
+ * on its machine first (replaceKept) and launches one, as a live tab's Restart does; it no longer attaches to that CLI. A tab this
+ * app knows nothing of, and a sign-in tab, are refused as before. `mark` false takes the mark (and a live tab's end at its kill)
+ * back: the Restart did not go after this said ok, so a Reconnect or a plain Restart finds the session kept as it was.
  */
-export function restartRemoteProgram(sessionId: string): RemoteActionResult {
+export function restartRemoteProgram(sessionId: string, mark = true): RemoteActionResult {
+  if (!mark) {
+    programRestarts.delete(sessionId)
+    transportOf(sessionId)?.open?.keepAtRestart()
+    return { ok: true, message: 'Not restarting its CLI on its machine.' }
+  }
   const open = transportOf(sessionId)?.open
-  if (!open) return { ok: false, message: 'This tab is not running through the session helper now, so nothing on its machine can be restarted from it. Use Restart.' }
+  if (!open) {
+    if (signInTabs.has(sessionId) || !(lastPath.has(sessionId) || restoredTabs.has(sessionId) || transportOf(sessionId) !== null)) {
+      return { ok: false, message: 'This tab is not running through the session helper now, so nothing on its machine can be restarted from it. Use Restart.' }
+    }
+    // End asked, or a kill still waiting for a write owed to its session: the tab is going, and no mark is left on it.
+    if (remoteSessionEnding(remoteSessionId(sessionId))) return { ok: false, message: 'This tab is being ended on its machine, so its CLI cannot be restarted from it now.' }
+    programRestarts.add(sessionId)
+    deps?.log(`[remote-helper] ${sessionId}: its CLI is restarted on its machine at the user's ask (no link now: a session still kept there for it is ended first, and the CLI launched again on its conversation)`)
+    return { ok: true, message: 'Restarting its CLI on its machine.' }
+  }
   const name = open.program
   if (name === null) return { ok: false, message: 'This tab runs no Claude Code or Codex on its machine. Use Restart.' }
   if (!open.endAtRestart()) return { ok: false, message: `${name} has not started on its machine in this tab yet, or the tab is closing. Use Restart.` }
@@ -2800,7 +2820,11 @@ export async function endRemoteSession(did: string, sid: string): Promise<Remote
 export async function endRemoteTab(sessionId: string, did?: string): Promise<RemoteActionResult> {
   const open = transportOf(sessionId)?.open
   if (open) {
-    const r = await open.end()
+    // 2.1.3-beta.42 (PARI42 PR 4, D5): the tab's session is marked ending from the ask, not only from its terminal's exit, so a Restart
+    // asked of the tab meanwhile finds it going (restartRemoteProgram) and a start of the same id waits for the end, as it does for a close.
+    const ending = open.end()
+    waitBeforeNextStart(remoteSessionId(sessionId), ending.then(() => undefined, () => undefined))
+    const r = await ending
     try { reach?.stale(open.machineDid) } catch { /* the owner's own */ }
     return r.ok ? { ok: true, message: 'Ended.' } : { ok: false, message: `The session was not ended: ${r.why}.` }
   }

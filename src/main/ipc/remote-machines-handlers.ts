@@ -630,11 +630,12 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   // Restart Claude Code, or Codex, on its machine: the tab's
   // next Restart ends its CLI there and launches it again on its conversation.
   // Nothing is ended here; the renderer's Restart follows an ok.
-  ipcMain.handle(IPC.MACHINES_REMOTE_RESTART_PROGRAM, async (event, sessionId: unknown): Promise<RemoteActionResult> => {
+  // 2.1.3-beta.42 (PARI42 PR 4, D5): `mark` only as `false` takes the mark back (the Restart did not go); anything else is the action.
+  ipcMain.handle(IPC.MACHINES_REMOTE_RESTART_PROGRAM, async (event, sessionId: unknown, mark?: unknown): Promise<RemoteActionResult> => {
     if (!trusted(event)) { logWarn('[machines] remote restart refused: not the app window'); return refuse(MACHINES_NOT_APP) }
     if (!machines) return refuse(REMOTE_NOT_AVAILABLE)
     if (typeof sessionId !== 'string' || !APP_SESSION_ID_RE.test(sessionId)) return refuse(NOT_A_TAB)
-    return codedRemote(restartRemoteProgram(sessionId))
+    return codedRemote(restartRemoteProgram(sessionId, mark !== false))
   })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_REMOVE, async (event, did: unknown, opts: unknown): Promise<RemoteActionResult> => {

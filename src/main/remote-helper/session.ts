@@ -4249,6 +4249,16 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     return true
   }
 
+  /**
+   * 2.1.3-beta.42 (PARI42 PR 4, D5): the action's take-back: the Restart did not go (the tab's own refusal came after main's ok),
+   * so the next kill lets go of an until-ended session as a plain Restart's does, and Reconnect finds it kept. False after a kill.
+   */
+  keepAtRestart(): boolean {
+    if (this.driver.closed) return false
+    this.endOnKill = false
+    return true
+  }
+
   /** A close, a Restart, a quit or an update. A holder that runs until it is
    *  ended is let go of (no term.end); any other ends its session.
    *  After endAtRestart, it is ended whatever its kind. */
@@ -4368,6 +4378,12 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     if (found instanceof Error) return { ok: false, why: found.message }
     return this.driver.endKept(found.record)
   }
+}
+
+/** 2.1.3-beta.42 (PARI42 PR 4, D5): whether a remote tab's helper session (`sid`, remoteSessionId of its tab) is still ending (End asked,
+ *  or a kill waiting for a write owed to it): such a tab is no tab to restart (index.ts restartRemoteProgram). */
+export function remoteSessionEnding(sid: string): boolean {
+  return endings.has(sid)
 }
 
 /** beta.34 S2.1.2: whether a remote tab's helper

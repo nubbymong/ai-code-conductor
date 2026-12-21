@@ -20,7 +20,7 @@ import { usePasteHintStore } from '../../../src/renderer/stores/pasteHintStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 
 const { restartSessionNow } = vi.hoisted(() => ({ restartSessionNow: vi.fn(() => true) }))
-vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ restartSessionNow }))
+vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ restartSessionNow, refuseRestart: () => false }))
 
 const restartProgram = vi.fn()
 ;(globalThis as any).window.electronAPI = { ...(globalThis as any).window.electronAPI, machines: { remote: { restartProgram } } }
