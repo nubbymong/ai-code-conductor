@@ -27,19 +27,24 @@ const D = 'a'.repeat(32)
 const I = 'b'.repeat(32)
 const HAS_TIMEOUT = POSIX && spawnSync('/bin/sh', ['-c', 'command -v timeout'], { encoding: 'utf8' }).status === 0
 
-/** `pmset -g` as a Mac prints it (the documented lines), with the three other lines that hold the word sleep. */
-const PMSET_SLEEPS = [
-  'System-wide power settings:',
-  'Currently in use:',
-  ' standby              1',
+/**
+ * `pmset -g custom` as a Mac prints it: one block for each power source, the sleep line of each (the live job printed
+ * "AC Power:" and ` sleep                0` for a Mac with no battery). The other lines that hold the word sleep are there too.
+ */
+const POWER_BLOCK = (title: string, sleep: string): string[] => [
+  `${title}:`,
   ' Sleep On Power Button 1',
-  ' hibernatefile        /var/vm/sleepimage',
   ' disksleep            10',
-  ' sleep                1 (sleep prevented by powerd, sharingd)',
+  ` sleep                ${sleep}`,
   ' displaysleep         2',
   ' lowpowermode         0',
-].join('\n')
-const PMSET_NEVER = PMSET_SLEEPS.replace(/ sleep {16}1 \(.*\)/, ' sleep                0')
+]
+/** A desktop Mac: the AC block alone. */
+const desktop = (ac: string): string => POWER_BLOCK('AC Power', ac).join('\n')
+/** A laptop: the battery's block, then the adapter's. */
+const laptop = (battery: string, ac: string): string => [...POWER_BLOCK('Battery Power', battery), ...POWER_BLOCK('AC Power', ac)].join('\n')
+const PMSET_SLEEPS = desktop('1')
+const PMSET_NEVER = desktop('0')
 
 /**
  * The script's reads, without the home checks every script makes first (scripts.ts CHECKS): those refuse a home under /tmp, which
@@ -67,7 +72,7 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
     // uname: the case's system. launchctl: the case's exit and words, or held open. pmset: the case's text. loginctl: IdleAction only.
     fs.writeFileSync(path.join(bin, 'uname'), '#!/bin/sh\n[ "$1" = -s ] && { echo "$STUB_OS"; exit 0; }\nexec /usr/bin/uname "$@"\n', { mode: 0o755 })
     stub('launchctl', ['[ -z "$STUB_HANG" ] || exec sleep 60', 'printf "%s\\n" "$STUB_LAUNCHCTL_TEXT"', 'exit "${STUB_LAUNCHCTL_EXIT:-0}"'])
-    stub('pmset', ['[ -z "$STUB_HANG" ] || exec sleep 60', 'echo "Warning: Idle sleep timer is not set (stand-in)" >&2', 'printf "%s\\n" "$STUB_PMSET_TEXT"', 'exit "${STUB_PMSET_EXIT:-0}"'])
+    stub('pmset', ['[ "$*" = "-g custom" ] || exit 2', '[ -z "$STUB_HANG" ] || exec sleep 60', 'echo "Warning: Idle sleep timer is not set (stand-in)" >&2', 'printf "%s\\n" "$STUB_PMSET_TEXT"', 'exit "${STUB_PMSET_EXIT:-0}"'])
     stub('loginctl', ['[ "$*" = "show-session -p IdleAction --value" ] || exit 2', '[ -z "$STUB_HANG" ] || exec sleep 60', 'printf "%s\\n" "$STUB_IDLE"', 'exit "${STUB_IDLE_EXIT:-0}"'])
   })
   afterAll(() => { if (root.startsWith(path.join(os.tmpdir(), 'aicc-setup-sh-'))) fs.rmSync(root, { recursive: true, force: true }) })
@@ -84,11 +89,11 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
   }
   const MAC = { STUB_OS: 'Darwin', STUB_LAUNCHCTL_TEXT: 'gui/501 = {', STUB_LAUNCHCTL_EXIT: '0', STUB_PMSET_TEXT: PMSET_NEVER }
 
-  it('a Mac with its desktop signed in and sleep 0: asks launchctl for gui/<its uid> and pmset -g, and the app reads fine and fine', () => {
+  it('a Mac with its desktop signed in and sleep 0: asks launchctl for gui/<its uid> and pmset -g custom, and the app reads fine and fine', () => {
     const r = run(MAC)
     expect(r.code).toBe(0)
     expect(r.res?.ok, `${r.stdout}|${r.stderr}`).toBe(true)
-    expect(r.asked).toEqual([`launchctl print gui/${process.getuid?.()}`, 'pmset -g'])
+    expect(r.asked).toEqual([`launchctl print gui/${process.getuid?.()}`, 'pmset -g custom'])
     expect(setupFromAnswer('Darwin', r.res!.values)).toEqual({ desktop: 'fine', sleep: 'fine' })
   })
 
@@ -98,8 +103,24 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
   })
 
   it('the sleep line is the `sleep` line only: not displaysleep, not disksleep, not Sleep On Power Button', () => {
-    const r = run({ ...MAC, STUB_PMSET_TEXT: PMSET_SLEEPS.replace(' sleep                1 (sleep prevented by powerd, sharingd)', ' hibernatemode        3') })
+    const r = run({ ...MAC, STUB_PMSET_TEXT: PMSET_SLEEPS.replace(' sleep                1', ' hibernatemode        3') })
     expect(setupFromAnswer('Darwin', r.res!.values).sleep).toBe('not-read')
+  })
+
+  // Review of stage 7, finding 1: the sleep is the AC block's, not the power source in use now.
+  it('a laptop: the adapter\'s sleep is read, not the battery\'s (battery 1 minute and adapter never: fine; the other way round: missing)', () => {
+    expect(setupFromAnswer('Darwin', run({ ...MAC, STUB_PMSET_TEXT: laptop('1', '0') }).res!.values).sleep).toBe('fine')
+    expect(setupFromAnswer('Darwin', run({ ...MAC, STUB_PMSET_TEXT: laptop('0', '10') }).res!.values).sleep).toBe('missing')
+  })
+
+  it('a Mac whose output has no AC Power block (a battery block alone, or none): not read, never fine or missing', () => {
+    expect(setupFromAnswer('Darwin', run({ ...MAC, STUB_PMSET_TEXT: POWER_BLOCK('Battery Power', '0').join('\n') }).res!.values).sleep).toBe('not-read')
+    expect(setupFromAnswer('Darwin', run({ ...MAC, STUB_PMSET_TEXT: ' sleep                0' }).res!.values).sleep).toBe('not-read')
+  })
+
+  it('the AC block\'s own sleep line only: a sleep line of the block after it is not taken when the AC block has none', () => {
+    const text = ['AC Power:', ' displaysleep         10', 'Battery Power:', ' sleep                1'].join('\n')
+    expect(setupFromAnswer('Darwin', run({ ...MAC, STUB_PMSET_TEXT: text }).res!.values).sleep).toBe('not-read')
   })
 
   it('launchctl or pmset that fail with any other exit: not read, never missing', () => {

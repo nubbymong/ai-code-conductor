@@ -297,6 +297,18 @@ describe('the setup script\'s own text: read-only, five commands, and the helper
     expect(text).not.toMatch(/HandleLidSwitch|lid/i)
   })
 
+  // Review of stage 7, finding 1: `pmset -g` gives the settings of the power source in use right now, so a MacBook checked on its
+  // battery read the battery's sleep time, and the row's own place ("on power adapter") could not clear it. The reading is the AC
+  // block's `sleep` line of `pmset -g custom` (the live job printed "AC Power:" then ` sleep                0` on its runner).
+  it('the Mac\'s sleep is read from `pmset -g custom`, the AC Power block\'s `sleep` line only, and not from `pmset -g` (the source in use now)', () => {
+    expect(text).toContain('$W pmset -g custom')
+    expect(text).not.toMatch(/\$W pmset -g(?! custom)/)
+    expect(text).toContain('/^AC Power:/')
+    const line = text.split('; ').find((l) => l.includes('setup-pmset')) ?? ''
+    expect(line).toContain('grep "^ *sleep "')
+    expect(line.indexOf('/^AC Power:/'), 'the block is taken before the sleep line').toBeLessThan(line.indexOf('grep "^ *sleep "'))
+  })
+
   it('it changes nothing: no write, no setting, no kill of anything but its own timer', () => {
     expect(text).not.toMatch(/ > ?[^/&]|>>|\btee\b|\brm\b|\bmv\b|\bcp\b|\bchmod\b|\bmkdir\b|\btouch\b|--set|\bsetenv\b|(?<![-\w])pmset -[a-fh-z]|(?<![-\w])pmset (?!-g)|launchctl (?!print)|loginctl (?!show-session)|systemctl|\bsudo\b|\beval\b/)
   })
