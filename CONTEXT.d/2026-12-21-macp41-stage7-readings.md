@@ -39,8 +39,10 @@ Pictures, Linux paste and the other stages are not touched. The helper's version
     - `IdleActionUSec=infinity` is NOT "never" (third review round; the second round had read it so). The same function adds the wait to the
       time the manager went idle with plain unsigned `+`, and `USEC_INFINITY` is nowhere in that file: infinity is the largest number, the
       sum wraps to one less than the idle time, and the action is taken AT ONCE when the manager is idle (an idle desktop session, on every
-      version; nobody logged in, on systemd main). Only while a tty or unspecified session holds the machine is it never. The Check reads
-      neither the systemd version nor a desktop's idle hint, so it cannot tell which. So: infinity with an action that sleeps (`suspend`,
+      version; nobody logged in, on systemd main), and it may be never, for example while a text-login session is active and
+      `StopIdleSessionSec` is not set (systemd computes a tty session's idle wait as the smaller of `IdleActionUSec` and
+      `StopIdleSessionSec` when the latter is set). The Check reads neither the systemd version nor a desktop's idle hint, so it cannot
+      tell which. So: infinity with an action that sleeps (`suspend`,
       `hibernate`, `hybrid-sleep`, `suspend-then-hibernate`, `sleep`) is NOT READ, except with both sleep targets masked, which stays fine
       (nothing can sleep the machine); infinity with an action that ends the machine (`poweroff`, `halt`, `reboot`, `kexec`) is NOT READ
       always (masked sleep targets do not stop it). Never missing for infinity, and never fine but for the masked-sleep case. The record

@@ -240,8 +240,9 @@ export function systemdSecondsOf(text: string | undefined): number | undefined {
  * for ignore. Any other value, and none, is a wait that ends. NOT `infinity`: that function adds the wait to the
  * time the manager went idle with plain unsigned `+` (USEC_INFINITY is nowhere in that file), so infinity wraps
  * and the action is taken at once when the manager is idle (an idle desktop session, on every version; nobody
- * logged in, on systemd main), and never only while a tty or unspecified session holds the machine. See
- * idleWaitIsInfinite.
+ * logged in, on systemd main), and it may be never, for example while a text-login session is active and
+ * StopIdleSessionSec is not set (systemd computes a tty session's idle wait as the smaller of IdleActionUSec and
+ * StopIdleSessionSec when the latter is set). See idleWaitIsInfinite.
  */
 function idleNeverActs(after: string | undefined): boolean {
   return after === '0'

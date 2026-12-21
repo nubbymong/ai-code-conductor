@@ -452,7 +452,7 @@ describe('an idle action that logind never takes (IdleActionUSec 0)', () => {
     }
   })
 
-  it('only the two exact words count: 0s, 00, 0min, Infinity, 0.0, an empty value or none at all are not "never"', () => {
+  it('only the exact word 0 is never: 0s, 00, 0min, Infinity, 0.0, an empty value or none at all are not', () => {
     for (const after of ['0s', '00', '0min', 'Infinity', 'infinity ', '0.0', '', '-1']) {
       const state = linuxSleepOf(`IdleAction=suspend\nIdleActionUSec=${after}\n`, OPEN, TTY)
       expect(state, JSON.stringify(after)).toBe('missing')
@@ -465,8 +465,9 @@ describe('an idle action that logind never takes (IdleActionUSec 0)', () => {
 // manager_dispatch_idle_action (src/login/logind.c) returns early only for a value of 0 or less, and otherwise adds the value to the
 // time the manager went idle with plain unsigned `+` (USEC_INFINITY appears nowhere in that file): infinity is UINT64_MAX, so the sum
 // wraps to one less than the idle time and the action is taken AT ONCE when the manager is idle (a desktop session whose idle hint is
-// set, on every version; nobody logged in, on systemd main). A tty or unspecified session never reads idle, so then it is never. The
-// Check reads neither the version nor a desktop's idle hint, so it cannot tell which, and it says so:
+// set, on every version; nobody logged in, on systemd main), and it may be never, for example while a text-login session is active and
+// StopIdleSessionSec is not set (systemd computes a tty session's idle wait as the smaller of IdleActionUSec and StopIdleSessionSec
+// when the latter is set). The Check reads neither the version nor a desktop's idle hint, so it cannot tell which, and it says so:
 //  - an action that sleeps (suspend, hibernate, hybrid-sleep, suspend-then-hibernate, sleep): not read, except with both sleep targets
 //    masked, which stays fine (nothing can sleep it, taken at once or never);
 //  - an action that ends the machine (poweroff, halt, reboot, kexec): not read always (masked sleep targets do not stop it);
