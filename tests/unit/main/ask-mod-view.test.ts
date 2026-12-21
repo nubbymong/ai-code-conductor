@@ -126,6 +126,27 @@ describe('view: the /machines pane', () => {
     }
   })
 
+  it('a machine that does not answer reads Unreachable, in red, at every width (REACH41: one word for one state)', () => {
+    const state = view.stateOf({
+      machines: [
+        { name: 'build-box', here: false, state: 'not-reachable', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.338', sessions: [] },
+        { name: 'mac-studio', here: false, state: 'reachable', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.341', sessions: [] },
+      ],
+      accounts: [],
+    })
+    for (const cols of [106, 86, 77, 69]) {
+      const rows = view.machinesRows(state, cols)
+      const row = rows.find((r) => view.rowText(r).includes('build-box'))!
+      expect(view.rowText(row), String(cols)).toMatch(/^● build-box +Unreachable\b/)
+      expect(row[0], String(cols)).toEqual({ t: '●', c: view.RED })
+      expect(view.rowText(row), String(cols)).not.toMatch(/Needs Check|Not reachable/)
+    }
+    // The word is its own: a machine that answers keeps its green Reachable.
+    const ok = view.machinesRows(state, 106).find((r) => view.rowText(r).includes('mac-studio'))!
+    expect(view.rowText(ok)).toMatch(/^● mac-studio +Reachable\b/)
+    expect(ok[0]).toEqual({ t: '●', c: view.GREEN })
+  })
+
   it('no state yet, and no machines', () => {
     expect(text(view.machinesRows(null, 106))).toEqual(['Reading the app…'])
     expect(text(view.machinesRows(view.stateOf({ machines: [], accounts: [] }), 106))).toEqual(['No machines yet.'])
