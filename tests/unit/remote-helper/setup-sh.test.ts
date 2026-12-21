@@ -1,4 +1,4 @@
-// HOST QUARANTINE: starts real processes (/bin/sh running the setup script, with stand-in launchctl, pmset, loginctl, systemctl and uname first on PATH, one of them held open for a minute). [CI] [VM] only -- never run on the owner's machine.
+// HOST QUARANTINE: starts real processes (/bin/sh running the setup script, with stand-in launchctl, pmset, loginctl, systemctl, systemd-detect-virt and uname first on PATH, one of them held open for a minute). [CI] [VM] only -- never run on the owner's machine.
 /**
  * 2.1.3-beta.42 (lane MACP41, stage 7): the POSIX `setup` script on a real
  * /bin/sh, as the Check runs it (`/bin/sh -c '<text>' aicc <N> <D> <I>`), with
@@ -84,6 +84,8 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
       'esac',
       'exit 2',
     ])
+    // systemd-detect-virt: only `--container --quiet` is answered, with the case's exit (no container: 1, the real answer for none).
+    stub('systemd-detect-virt', ['[ "$*" = "--container --quiet" ] || exit 2', '[ -z "$STUB_HANG" ] || exec sleep 60', 'case " $STUB_HANG_ONLY " in (*" systemd-detect-virt "*) exec sleep 60;; esac', 'exit "${STUB_VIRT_EXIT:-1}"'])
     stub('systemctl', ['[ "$*" = "is-enabled sleep.target suspend.target" ] || exit 2', '[ -z "$STUB_HANG" ] || exec sleep 60', 'case " $STUB_HANG_ONLY " in (*" systemctl "*) exec sleep 60;; esac', 'printf "%s\\n" "$STUB_MASKED"', 'exit "${STUB_MASKED_EXIT:-0}"'])
   })
   afterAll(() => { if (root.startsWith(path.join(os.tmpdir(), 'aicc-setup-sh-'))) fs.rmSync(root, { recursive: true, force: true }) })
@@ -145,7 +147,7 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
     STUB_OS: 'Linux', STUB_IDLE: 'IdleAction=ignore\nIdleActionUSec=30min', STUB_MASKED: 'static\nstatic', STUB_MASKED_EXIT: '0',
     STUB_LIST: '      3 1000 runner     seat0 tty1', STUB_TYPES: 'Type=tty',
   }
-  const LINUX_ASKED = ['loginctl show-session -p IdleAction -p IdleActionUSec', 'systemctl is-enabled sleep.target suspend.target', 'loginctl list-sessions --no-legend', 'loginctl show-session 3 -p Type']
+  const LINUX_ASKED = ['loginctl show-session -p IdleAction -p IdleActionUSec', 'systemctl is-enabled sleep.target suspend.target', 'systemd-detect-virt --container --quiet', 'loginctl list-sessions --no-legend', 'loginctl show-session 3 -p Type']
 
   it('a Linux server: asks logind\'s two idle properties, the two sleep targets and the sessions, nothing of launchctl or pmset, and the app reads fine', () => {
     const a = run(SERVER)
@@ -195,6 +197,36 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
     expect(setupFromAnswer('Linux', r.res!.values)).toEqual({ sleep: 'not-read' })
   })
 
+  // Review of stage 7 recheck, MINOR 2: a container (a WSL distribution among them, where its systemd is its own) does not govern the sleep
+  // of the machine it runs on: one read, the exit status of `systemd-detect-virt --container --quiet`, printed as digits.
+  it('a Linux machine inside a container (the detect read exits 0): the script prints that exit, and the sleep is not read, whatever logind says', () => {
+    for (const idle of ['IdleAction=ignore\nIdleActionUSec=30min', 'IdleAction=suspend\nIdleActionUSec=30min', 'IdleAction=poweroff\nIdleActionUSec=30min']) {
+      const r = run({ ...SERVER, STUB_IDLE: idle, STUB_VIRT_EXIT: '0' })
+      expect(r.res?.values.get('setup-container'), idle).toBe('0')
+      expect(setupFromAnswer('Linux', r.res!.values), idle).toEqual({ sleep: 'not-read' })
+    }
+  })
+
+  it('no container (exit 1), no systemd-detect-virt (exit 127) or one that never answers (124): read as before, the readings not changed', () => {
+    for (const exit of ['1', '127', '124']) {
+      const r = run({ ...SERVER, STUB_VIRT_EXIT: exit })
+      expect(r.res?.values.get('setup-container'), exit).toBe(exit)
+      expect(setupFromAnswer('Linux', r.res!.values), exit).toEqual({ sleep: 'fine' })
+      expect(setupFromAnswer('Linux', run({ ...SERVER, STUB_IDLE: 'IdleAction=suspend\nIdleActionUSec=30min', STUB_VIRT_EXIT: exit }).res!.values), exit).toEqual({ sleep: 'missing', sleepSeconds: 1800 })
+    }
+  })
+
+  it('the detect read is made on a Linux machine only: a Mac asks nothing of it', () => {
+    expect(run(MAC).asked.join('\n')).not.toContain('systemd-detect-virt')
+  })
+
+  it.skipIf(!HAS_TIMEOUT)('a detect read that never ends is ended at timeout 3, prints 124, and changes nothing of the other readings', () => {
+    const r = run({ ...SERVER, STUB_HANG_ONLY: 'systemd-detect-virt' }, 40_000)
+    expect(r.ms).toBeLessThan(15_000)
+    expect(r.res?.values.get('setup-container')).toBe('124')
+    expect(setupFromAnswer('Linux', r.res!.values)).toEqual({ sleep: 'fine' })
+  })
+
   // Review of stage 7 recheck, MINOR 3: a list the script cannot ask about whole gives no `ok`, so the sessions are not known: with a list of
   // more than sixteen, or an id the filter would drop, "no desktop session" would be a claim from a part of the list.
   const sessionsList = (n: number): string => Array.from({ length: n }, (_, i) => `     ${i + 1} 1000 u seat0 tty1`).join('\n')
@@ -239,7 +271,7 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
   it('a machine with no session at all (the list is empty and exits 0): no desktop session, fine', () => {
     const r = run({ ...SERVER, STUB_LIST: '' })
     expect(setupFromAnswer('Linux', r.res!.values)).toEqual({ sleep: 'fine' })
-    expect(r.asked, 'no session, so no type is asked').toEqual(LINUX_ASKED.slice(0, 3))
+    expect(r.asked, 'no session, so no type is asked').toEqual(LINUX_ASKED.slice(0, 4))
   })
 
   // This case proves the whole text is a script that parses and ends, with its first checks in front. What a runner's own home does with
@@ -260,7 +292,7 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
   it('nothing the programs print reaches the output as text: every host value is hex or the exit number', () => {
     const r = run({ ...MAC, STUB_LAUNCHCTL_TEXT: 'SECRET-LAUNCHCTL-WORDS', STUB_PMSET_TEXT: ` sleep 1 (SECRET-PMSET-WORDS /Users/someone)` })
     expect(r.stdout).not.toMatch(/SECRET|someone|gui\//)
-    for (const line of r.stdout.split('\n').filter((l) => /^AICC-RESULT \S+ setup-/.test(l))) expect(line, line).toMatch(/^AICC-RESULT [0-9a-f]{32} setup-(desktop \d{1,3}|pmset [0-9a-f]*|idle [0-9a-f]*|masked [0-9a-f]*|maskexit \d{1,3}|sessions [0-9a-f]*)$/)
+    for (const line of r.stdout.split('\n').filter((l) => /^AICC-RESULT \S+ setup-/.test(l))) expect(line, line).toMatch(/^AICC-RESULT [0-9a-f]{32} setup-(desktop \d{1,3}|pmset [0-9a-f]*|idle [0-9a-f]*|masked [0-9a-f]*|maskexit \d{1,3}|container \d{1,3}|sessions [0-9a-f]*)$/)
     expect(r.stderr).toBe('')
   })
 

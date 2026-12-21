@@ -543,3 +543,42 @@ describe('the sessions\' answer is whole, or it is not known', () => {
     expect(linuxSleepOf('IdleAction=ignore\nIdleActionUSec=30min\n', OPEN, types(16))).toBe('fine')
   })
 })
+
+// Review of stage 7 recheck, MINOR 2: logind's answer is only the answer of the machine that has it. A WSL distribution added through its
+// own ssh server, and a container with its own systemd (LXC, nspawn), answer IdleAction=ignore and read fine, while the machine that
+// sleeps is the Windows host or the container's host. Such a machine reads sleep as not read, never fine and never missing. A detect read
+// that failed or is absent (no systemd-detect-virt, an out-of-time exit, any exit but 0) changes nothing: the machine is read as before.
+describe('a WSL distribution or a container does not govern its own sleep', () => {
+  const OPEN = 'static\nstatic\n'
+  const MASKED = 'masked\nmasked\n'
+  const TTY = 'ok\nType=tty\n'
+  const DESK = 'ok\nType=wayland\n'
+  const idles = ['ignore', 'lock', 'suspend', 'hibernate', 'hybrid-sleep', 'suspend-then-hibernate', 'sleep', 'poweroff', 'halt', 'reboot', 'kexec'].map((w) => `IdleAction=${w}\nIdleActionUSec=30min\n`)
+
+  it('a WSL distribution (the probe says it is reached by its own ssh server): not read for every idle action, whatever the targets and sessions say', () => {
+    for (const idle of idles) {
+      for (const [masked, sessions] of [[OPEN, TTY], [MASKED, TTY], [OPEN, DESK], [MASKED, DESK], ['', undefined]] as const) expect(linuxSleepOf(idle, masked, sessions, { systemctl: '0', wsl: true }), `${idle} ${masked}`).toBe('not-read')
+    }
+    expect(linuxSleepOf('IdleAction=suspend\nIdleActionUSec=infinity\n', OPEN, TTY, { wsl: true })).toBe('not-read')
+  })
+
+  it('a container (systemd-detect-virt --container exits 0): not read for every idle action, the same way', () => {
+    for (const idle of idles) {
+      for (const [masked, sessions] of [[OPEN, TTY], [MASKED, TTY], [OPEN, DESK], [MASKED, DESK], ['', undefined]] as const) expect(linuxSleepOf(idle, masked, sessions, { systemctl: '0', container: '0' }), `${idle} ${masked}`).toBe('not-read')
+    }
+  })
+
+  it('a detect read that failed or is absent changes nothing: exit 1 (no container), 127 (no systemd-detect-virt), 124 (out of time), none, or any other word', () => {
+    for (const container of ['1', '127', '124', '126', '', undefined, '00', '0 ', 'x', '2']) {
+      expect(linuxSleepOf('IdleAction=ignore\nIdleActionUSec=30min\n', OPEN, TTY, { container }), String(container)).toBe('fine')
+      expect(linuxSleepOf('IdleAction=suspend\nIdleActionUSec=30min\n', OPEN, TTY, { container }), String(container)).toBe('missing')
+      expect(linuxSleepOf('IdleAction=suspend\nIdleActionUSec=30min\n', MASKED, TTY, { container }), String(container)).toBe('fine')
+      expect(linuxSleepOf('IdleAction=ignore\nIdleActionUSec=30min\n', OPEN, DESK, { container }), String(container)).toBe('not-read')
+    }
+    expect(linuxSleepOf('IdleAction=ignore\nIdleActionUSec=30min\n', OPEN, TTY, { wsl: false })).toBe('fine')
+  })
+
+  it('no idle action read is not read in a container as everywhere else (nothing turns not read into a state)', () => {
+    for (const junk of [undefined, '', 'ignore\n', 'IdleAction=future\nIdleActionUSec=30min\n']) expect(linuxSleepOf(junk, OPEN, TTY, { container: '0' }), JSON.stringify(junk)).toBe('not-read')
+  })
+})

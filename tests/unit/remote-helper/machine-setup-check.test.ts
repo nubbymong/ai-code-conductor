@@ -185,6 +185,42 @@ describe('a Linux machine\'s systemctl: not there is not an answer that failed',
   })
 })
 
+// Review of stage 7 recheck, MINOR 2: a WSL distribution added through its own ssh server, and a container with its own systemd, do not govern
+// the sleep of the machine they run on: logind's answer there says nothing of it.
+describe('a Linux machine that does not govern its own sleep reads sleep as not read', () => {
+  const WSL = { ...LINUX, kernel: hex('5.15.167.4-microsoft-standard-WSL2'), 'ssh-connection': 'yes' }
+
+  it('a WSL distribution through its own ssh server, with logind ignoring idleness (what read fine), is not read; its record says it is one', async () => {
+    const { record } = await added(WSL, says(LINUX_SAYS('ignore')))
+    expect(record.wslOwnServer).toBe(true)
+    expect(record.setup).toEqual({ sleep: 'not-read' })
+  })
+
+  it('a WSL distribution set to suspend (what read missing), with the targets open or masked, is not read either', async () => {
+    expect((await added(WSL, says(LINUX_SAYS('suspend')))).record.setup).toEqual({ sleep: 'not-read' })
+    expect((await added(WSL, says(LINUX_SAYS('suspend', { masked: 'masked\nmasked\n' })))).record.setup).toEqual({ sleep: 'not-read' })
+  })
+
+  it('a machine that is not WSL reads as before (ignore: fine; suspend: missing), the same answers', async () => {
+    expect((await added(LINUX, says(LINUX_SAYS('ignore')))).record.setup).toEqual({ sleep: 'fine' })
+    expect((await added(LINUX, says(LINUX_SAYS('suspend')))).record.setup).toEqual({ sleep: 'missing', sleepSeconds: 1800 })
+  })
+
+  it('a container (the detect read exits 0) is not read; any other exit, or no line of it, changes nothing', async () => {
+    expect((await added(LINUX, says({ ...LINUX_SAYS('ignore'), 'setup-container': '0' }))).record.setup).toEqual({ sleep: 'not-read' })
+    expect((await added(LINUX, says({ ...LINUX_SAYS('suspend'), 'setup-container': '0' }))).record.setup).toEqual({ sleep: 'not-read' })
+    for (const exit of ['1', '127', '124']) expect((await added(LINUX, says({ ...LINUX_SAYS('ignore'), 'setup-container': exit }))).record.setup, exit).toEqual({ sleep: 'fine' })
+    expect((await added(LINUX, says(LINUX_SAYS('ignore')))).record.setup).toEqual({ sleep: 'fine' })
+  })
+
+  it('setupFromAnswer takes the probe\'s own word for WSL, and only for a Linux machine\'s sleep', () => {
+    const values = new Map(Object.entries(LINUX_SAYS('ignore')))
+    expect(setupFromAnswer('Linux', values)).toEqual({ sleep: 'fine' })
+    expect(setupFromAnswer('Linux', values, { wsl: true })).toEqual({ sleep: 'not-read' })
+    expect(setupFromAnswer('Darwin', new Map([['setup-desktop', '0'], ['setup-pmset', hex(' sleep 0')]]), { wsl: true })).toEqual({ desktop: 'fine', sleep: 'fine' })
+  })
+})
+
 describe('a read that fails is not read, and the Check still passes', () => {
   const cases: Array<[string, (c: ExecCall) => FakeAnswer]> = [
     ['the exec fails (exit 1, nothing printed)', () => ({ code: 1 })],
@@ -369,6 +405,8 @@ describe('the setup script\'s own text: read-only, five commands, and the helper
     expect(text).toContain('$W systemctl is-enabled sleep.target suspend.target')
     expect(text).toContain('$W loginctl list-sessions --no-legend')
     expect(text).toContain('$W loginctl show-session $ids -p Type')
+    // whether the machine is a container (WSL included, on a systemd that is its own): only the exit status of the one fixed question
+    expect(text).toContain('$W systemd-detect-virt --container --quiet >/dev/null 2>&1 </dev/null; r setup-container $?')
   })
 
   it('the session ids the script hands to loginctl are the host\'s own words kept to letters and digits, at most sixteen, and hold no other word', () => {
@@ -394,26 +432,27 @@ describe('the setup script\'s own text: read-only, five commands, and the helper
   })
 
   it('it changes nothing: no write, no setting, no kill of anything but its own timer', () => {
-    expect(text).not.toMatch(/ > ?[^/&]|>>|\btee\b|\brm\b|\bmv\b|\bcp\b|\bchmod\b|\bmkdir\b|\btouch\b|--set|\bsetenv\b|(?<![-\w])pmset -[a-fh-z]|(?<![-\w])pmset (?!-g custom)|launchctl (?!print)|loginctl (?!show-session|list-sessions)|systemctl (?!is-enabled sleep\.target suspend\.target)|\bsudo\b|\beval\b/)
+    expect(text).not.toMatch(/ > ?[^/&]|>>|\btee\b|\brm\b|\bmv\b|\bcp\b|\bchmod\b|\bmkdir\b|\btouch\b|--set|\bsetenv\b|(?<![-\w])pmset -[a-fh-z]|(?<![-\w])pmset (?!-g custom)|launchctl (?!print)|loginctl (?!show-session|list-sessions)|systemctl (?!is-enabled sleep\.target suspend\.target)|systemd-(?!detect-virt --container --quiet)|\bsudo\b|\beval\b/)
   })
 
   it('every host value is printed as hex or as an exit number, never as the text the machine printed', () => {
     const prints = [...text.matchAll(/r (setup-[a-z]+) ([^;]*)/g)].map((m) => [m[1], m[2]])
-    expect(prints.map((p) => p[0]).sort()).toEqual(['setup-desktop', 'setup-idle', 'setup-masked', 'setup-maskexit', 'setup-pmset', 'setup-sessions'])
+    expect(prints.map((p) => p[0]).sort()).toEqual(['setup-container', 'setup-desktop', 'setup-idle', 'setup-masked', 'setup-maskexit', 'setup-pmset', 'setup-sessions'])
     // The exit statuses (digits) are the desktop's, and the systemctl's, which says only whether it was there (127) or not.
-    for (const [key, how] of prints) expect(how, key).toMatch(key === 'setup-desktop' ? /^\$\?$/ : key === 'setup-maskexit' ? /^\$e$/ : /\| hx\)"$/)
+    for (const [key, how] of prints) expect(how, key).toMatch(key === 'setup-desktop' || key === 'setup-container' ? /^\$\?$/ : key === 'setup-maskexit' ? /^\$e$/ : /\| hx\)"$/)
   })
 
   it('every read is run under a bound: `timeout 3` where there is a timeout (a Mac has none, and the exec\'s own limit ends it there)', () => {
     expect(text).toContain('W=command; command -v timeout >/dev/null 2>&1 && W="timeout 3"')
-    for (const cmd of ['launchctl print', 'pmset -g custom', 'loginctl show-session', 'loginctl list-sessions', 'systemctl is-enabled']) expect(text, cmd).toContain(`$W ${cmd}`)
+    for (const cmd of ['launchctl print', 'pmset -g custom', 'loginctl show-session', 'loginctl list-sessions', 'systemctl is-enabled', 'systemd-detect-virt --container --quiet']) expect(text, cmd).toContain(`$W ${cmd}`)
     expect(text).not.toMatch(/\bkill\b|\bsleep [0-9]/)
   })
 
-  it('the reads one system makes, each at its bound, end inside the exec\'s limit: four on a Linux machine, two on a Mac', () => {
+  it('the reads one system makes, each at its bound, end inside the exec\'s limit: five on a Linux machine, two on a Mac', () => {
     const reads = (text.match(/\$W [a-z]/g) ?? []).length
-    expect(reads, 'launchctl and pmset (a Mac), four of loginctl and systemctl (Linux)').toBe(6)
-    expect(4 * 3_000).toBeLessThanOrEqual(REMOTE_SETUP_TIMEOUT_MS)
+    expect(reads, 'launchctl and pmset (a Mac), five of loginctl, systemctl and systemd-detect-virt (Linux)').toBe(7)
+    // five reads, each ended at 3 s where there is a timeout, and at least three more seconds for the ssh connection before them
+    expect(5 * 3_000 + 3_000).toBeLessThanOrEqual(REMOTE_SETUP_TIMEOUT_MS)
   })
 
   it('it makes the checks every script makes first (the home, the device folder), so it reads nothing for a machine whose home is not private', () => {
