@@ -721,7 +721,7 @@ export const CODEX_HARNESS: HarnessClaim = {
     weeklyUsage: { local: CODEX_USAGE, helperHere: CODEX_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
     tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },
     switchCarry: { local: CODEX_CARRY, helperHere: CODEX_CARRY, helperThere: { gap: 'journalsCarriedOnMachine' } },
-    resume: { local: CODEX_RESUME, helperHere: CODEX_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf'] } },
+    resume: { local: CODEX_RESUME, helperHere: CODEX_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf', 'session.remoteLaunch.resumeArgs'] } },
     sentinel: { local: CODEX_SENTINEL, helperHere: CODEX_SENTINEL, helperThere: { gap: 'versionOnMachine' } },
   },
 }

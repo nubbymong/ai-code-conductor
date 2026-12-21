@@ -1,6 +1,9 @@
 /**
  * 2.1.3-beta.42 (lane REACH41, PR 4): "Conversation resumed".
  *
+ * PARI42 PR 4 (D4): said only for a start that carried an id (the conversation the tab was on, by its id): a start meant to carry on with
+ * no id carries nothing, begins a new conversation and says Conversation not found instead (conversation-word-start.test.ts).
+ *
  * A tab its machine keeps whose start LAUNCHED its program on the tab's conversation (its kept session was over, so the start made a new
  * session that carries on the conversation: a restored tab, a start with reconnect (a Restart after the CLI ran, for example once the tab
  * reads Ended)) says so, in one flow-state
@@ -40,6 +43,8 @@ const MACHINE: RemoteMachineRecord = {
   logind: { kill: 'no', exclude: 'root', linger: 'no' },
 }
 const INSTALL = 'f'.repeat(32)
+/** The conversation a restored tab was saved on, which its start carries on by id. */
+const SAVED = { uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: '/home/dev/work' }
 /** A tab its machine keeps: its kept mark (`remoteVia: 'helper'`) with a destination that keeps its session. */
 const KEPT: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: true }
 
@@ -134,7 +139,7 @@ describe('a kept tab whose start launched on its conversation says Conversation 
     const fresh = new FakeHolder(remoteSessionId(id), id, store)
     machineOf(fresh)
     noteRestoredRemoteTabs([{ id }])
-    const pty = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    const pty = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper', resume: SAVED }, 100, 30)!
     await until('the attach', () => fresh.attached !== null)
     await until('the push', () => resumedOf(id).length > 0)
     expect(launches(fresh)).toBe(1)
@@ -151,7 +156,7 @@ describe('a kept tab whose start launched on its conversation says Conversation 
     const id = 'res-reconnect-gone'
     const holder = new FakeHolder(remoteSessionId(id), id, store)
     machineOf(holder)
-    const pty = remoteHelperPty(win, id, { ssh: { ...KEPT, reconnect: true }, remoteVia: 'helper' }, 100, 30)!
+    const pty = remoteHelperPty(win, id, { ssh: { ...KEPT, reconnect: true }, remoteVia: 'helper', resume: SAVED }, 100, 30)!
     await until('the attach', () => holder.attached !== null)
     await until('the push', () => resumedOf(id).length > 0)
     expect(launches(holder)).toBe(1)

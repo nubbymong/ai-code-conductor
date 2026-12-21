@@ -71,6 +71,7 @@ const { useProviderAccountsStore } = await import('../../../src/renderer/stores/
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resumePicker')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
+const { getRendererProvider } = await import('../../../src/renderer/providers/core')
 // The names and the update rule are each provider's own word (its renderer
 // descriptor), as the app composes them at load.
 composeRendererProviders()
@@ -496,8 +497,13 @@ describe('the warning, by keyboard and pointer (the approved mockup)', () => {
     expect(focused()).toBe('restart-warning-cancel')
     tab()
     expect(focused()).toBe('restart-warning-restart')
+    // 2.1.3-beta.42 (D28, D40): a tab on a machine offers Pick a conversation too, first in the warning: the ring takes it in.
+    tab()
+    expect(focused()).toBe('restart-warning-pick')
     tab()
     expect(focused()).toBe('restart-warning-tell')
+    tab(true)
+    expect(focused()).toBe('restart-warning-pick')
     tab(true)
     expect(focused()).toBe('restart-warning-restart')
   })
@@ -534,8 +540,9 @@ describe('the warning, by keyboard and pointer (the approved mockup)', () => {
   // "pick a conversation this is a divergence from what claude has"), and
   // "I would keep it": Pick a conversation is one choice inside a Codex
   // tab's warning. On, it is pressed and its Restart opens Codex's list;
-  // pressed again, it is off. A tab its machine keeps has nothing to pick.
-  // (The pressed choice is the one place a pick is said: one state, one place.)
+  // pressed again, it is off. (The pressed choice is the one place a pick is
+  // said: one state, one place.) A tab on another machine offers it too, for
+  // both assistants, kept or not (2.1.3-beta.42, D28 and D40: below).
   const pickChoice = () => document.body.querySelector('[data-testid="restart-warning-pick"]') as HTMLButtonElement | null
   it('a Codex tab\'s warning offers Pick a conversation: on, it is pressed (once, not also in the head) and its Restart opens the list', async () => {
     renderWith(makeSession({ provider: 'codex', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }), false)
@@ -566,10 +573,8 @@ describe('the warning, by keyboard and pointer (the approved mockup)', () => {
     expect(shouldUseResumePicker('rs1')).toBe(false)
   })
 
-  it('no choice on a Codex tab its machine keeps, a Claude tab or a shell-only tab', () => {
+  it('no choice on a Claude tab here or a shell-only tab', () => {
     const cases: Array<[string, Partial<Session>, boolean]> = [
-      ['kept on its machine', { provider: 'codex', sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: true } as Session['sshConfig'] }, true],
-      ['kept, by default', { provider: 'codex' }, true],
       ['a Claude tab here', { provider: 'claude', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }, false],
       ['a shell-only tab', { provider: 'codex', shellOnly: true, sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }, false],
     ]
@@ -640,91 +645,210 @@ describe('the screen rules each harness gives', () => {
 describe('restartProgramOnMachine', () => {
   it('a door that throws restarts nothing and says why', async () => {
     const restart = vi.fn(() => true)
-    const r = await restartProgramOnMachine(makeSession(), { ask: async () => { throw new Error('no answer') }, restart })
+    const r = await restartProgramOnMachine(makeSession(), { ask: async () => { throw new Error('no answer') }, restart, refuse: () => false })
     expect(r).toEqual({ ok: false, message: 'Claude Code was not restarted on its machine: no answer' })
     expect(restart).not.toHaveBeenCalled()
   })
 
   it('a Restart the tab refuses after main\'s ok says so', async () => {
-    const r = await restartProgramOnMachine(makeSession(), { ask: async () => ({ ok: true, message: 'Restarting.' }), restart: () => false })
+    const r = await restartProgramOnMachine(makeSession(), { ask: async () => ({ ok: true, message: 'Restarting.' }), restart: () => false, refuse: () => false })
     expect(r).toEqual({ ok: false, message: 'The tab could not be restarted now.' })
   })
 
   it('a pick is handed to the tab\'s Restart', async () => {
     const restart = vi.fn(() => true)
-    await restartProgramOnMachine(makeSession(), { ask: async () => ({ ok: true, message: 'Restarting.' }), restart }, { pickConversation: true })
+    await restartProgramOnMachine(makeSession(), { ask: async () => ({ ok: true, message: 'Restarting.' }), restart, refuse: () => false }, { pickConversation: true })
     expect(restart).toHaveBeenCalledWith(expect.objectContaining({ id: 'rs1' }), { pickConversation: true })
   })
 })
 
 /**
- * 2.1.3-beta.40 (issue 805): a far helper tab whose terminal is not running
- * any more (its exit let go of the tab's transport, so main would refuse "not
- * running through the session helper now ... Use Restart") has no CLI on its
- * machine for main to end: its Restart is the plain restart, keeping its
- * partner terminal, never asked of main. A tab that runs still asks main
- * first (the tests above).
+ * 2.1.3-beta.42 (PARI42 PR 4, D5; it was the plain restart of 2.1.3-beta.40, issue 805): a far helper tab whose terminal is not
+ * running any more (it ended, or its start started nothing) is restarted as a live one is. The plain restart attached to the CLI
+ * its machine may still keep for the tab and ended nothing, so the user's Restart did not restart the CLI. Now main is asked
+ * first, as for a live tab, and takes the tab's mark (with no link there is nothing to end yet: the tab's next start ends a CLI
+ * still kept for it first, then launches one), then the tab restarts, its partner terminal kept. The tab's own refusal (the Multi
+ * Spawn rule) is asked BEFORE main, so a refused restart leaves no mark behind for a Reconnect to run into; a restart that fails
+ * after main said ok takes the mark back.
+ *
+ * Mutants this must catch: the plain branch kept (main not asked for an ended tab); the tab's refusal asked after main (a mark
+ * left behind); a failed restart that leaves the mark; Updated withheld after an update on such a tab.
  */
-describe('Restart on a far helper tab that has ended', () => {
-  for (const [what, over] of [['ended (ptyExited)', { ptyExited: true }], ['one whose start started nothing (neverStarted)', { neverStarted: true }]] as const) {
-    it(`${what}: the warning's Restart restarts the tab plainly, keeping its partner, and asks main nothing`, async () => {
+describe('Restart on a far helper tab that has ended (D5)', () => {
+  const ENDED = [['ended (ptyExited)', { ptyExited: true }], ['one whose start started nothing (neverStarted)', { neverStarted: true }]] as const
+  for (const [what, over] of ENDED) {
+    it(`${what}: the warning's Restart asks main first, then restarts the tab, keeping its partner`, async () => {
       renderWith(makeSession(over))
       await restartFromWarning()
-      expect(restartProgram).not.toHaveBeenCalled()
+      expect(restartProgram).toHaveBeenCalledWith('rs1')
       expect(killSessionPty).toHaveBeenCalledTimes(1)
       expect(killSessionPty).toHaveBeenCalledWith('rs1', { restart: true, keepPartner: true })
+      expect(restartProgram.mock.invocationCallOrder[0]).toBeLessThan(killSessionPty.mock.invocationCallOrder[0])
       expect(useTabLinkStore.getState().links.rs1).toBe('restarting')
       expect(notice()?.text).not.toBe('Not restarted')
     })
+
+    it(`Restart to Update on a tab that is ${what}: the update installs, main is asked, and Updated is said once it restarted`, async () => {
+      screen = WITH_NOTICE
+      renderWith(makeSession(over))
+      await restartFromWarning()
+      expect(install).toHaveBeenCalledWith({ sessionId: 'rs1', providerId: 'claude' })
+      expect(restartProgram).toHaveBeenCalledWith('rs1')
+      expect(useTabLinkStore.getState().links.rs1).toBe('restarting')
+      act(() => { useTabLinkStore.getState().set('rs1', null) })
+      await settle()
+      expect(notice()?.text).toBe('Updated')
+    })
   }
 
-  it('a tab that runs still asks main first, though the flags are false', async () => {
+  it('a tab that runs asks main first too, though the flags are false', async () => {
     renderWith(makeSession({ ptyExited: false, neverStarted: false }))
     await restartFromWarning()
     expect(restartProgram).toHaveBeenCalledWith('rs1')
   })
 
-  /**
-   * Review MINOR 3 (round 2): an ended far tab's session may still be kept on
-   * its machine (it only lost its transport), and the plain restart's start
-   * then attaches to the CLI that runs there, which the update did not reach
-   * (main ends the CLI only for a tab that runs). Restart to Update installed
-   * the update and must not say Updated for a start that may attach. A tab
-   * that runs ends its CLI first, and still says it.
-   */
-  for (const [what, over] of [['ended (ptyExited)', { ptyExited: true }], ['one whose start started nothing (neverStarted)', { neverStarted: true }]] as const) {
-    it(`Restart to Update on a tab that is ${what}: the update installs, the tab restarts plainly, and Updated is not said`, async () => {
-      screen = WITH_NOTICE
-      renderWith(makeSession(over))
-      await restartFromWarning()
-      expect(install).toHaveBeenCalledWith({ sessionId: 'rs1', providerId: 'claude' })
-      expect(restartProgram).not.toHaveBeenCalled()
-      expect(useTabLinkStore.getState().links.rs1).toBe('restarting')
-      // The new start's first output: nothing says the update is applied.
-      act(() => { useTabLinkStore.getState().set('rs1', null) })
-      await settle()
-      expect(notice()?.text).not.toBe('Updated')
-      expect(notice()?.hint).not.toEqual(['Claude Code'])
-    })
-  }
-
-  it('Restart to Update on a tab that runs still says Updated once it restarted', async () => {
-    screen = WITH_NOTICE
-    renderWith(makeSession({ ptyExited: false }))
+  it('main refusing says Not restarted with its own words, and the tab restarts nothing', async () => {
+    restartProgram.mockResolvedValueOnce({ ok: false, message: 'This tab is not running through the session helper now.' })
+    renderWith(makeSession({ ptyExited: true }))
     await restartFromWarning()
-    expect(restartProgram).toHaveBeenCalledWith('rs1')
-    act(() => { useTabLinkStore.getState().set('rs1', null) })
-    expect(notice()?.text).toBe('Updated')
+    expect(killSessionPty).not.toHaveBeenCalled()
+    expect(notice()?.text).toBe('Not restarted')
+    expect(notice()?.title).toBe('This tab is not running through the session helper now.')
   })
 
-  it('restartProgramOnMachine itself: no door asked for an ended tab, the Restart handed the pick, and a refusal said', async () => {
-    const ask = vi.fn(async () => ({ ok: true as const, message: 'Restarting.' }))
-    const restart = vi.fn(() => true)
-    const r = await restartProgramOnMachine(makeSession({ ptyExited: true }), { ask, restart }, { pickConversation: true })
-    expect(ask).not.toHaveBeenCalled()
+  it('restartProgramOnMachine itself: the tab\'s own refusal is asked before main, and main is not asked when it refuses', async () => {
+    const order: string[] = []
+    const ask = vi.fn(async () => { order.push('main'); return { ok: true as const, message: 'Restarting.' } })
+    const restart = vi.fn(() => { order.push('restart'); return true })
+    const refuse = vi.fn(() => { order.push('refuse'); return false })
+    const r = await restartProgramOnMachine(makeSession({ ptyExited: true }), { ask, restart, refuse }, { pickConversation: true })
+    expect(order).toEqual(['refuse', 'main', 'restart'])
     expect(restart).toHaveBeenCalledWith(expect.objectContaining({ id: 'rs1' }), { pickConversation: true })
     expect(r.ok).toBe(true)
-    const refused = await restartProgramOnMachine(makeSession({ neverStarted: true }), { ask, restart: () => false })
+    order.length = 0
+    ask.mockClear()
+    const refused = await restartProgramOnMachine(makeSession({ neverStarted: true }), { ask, restart, refuse: () => true })
+    expect(ask).not.toHaveBeenCalled()
     expect(refused).toEqual({ ok: false, message: 'The tab could not be restarted now.' })
+  })
+
+  it('a restart that fails after main said ok takes the mark back: main is asked again, with no mark', async () => {
+    const ask = vi.fn(async (_id: string, _mark?: boolean) => ({ ok: true as const, message: 'Restarting.' }))
+    const refused = await restartProgramOnMachine(makeSession({ ptyExited: true }), { ask, restart: () => false, refuse: () => false })
+    expect(ask.mock.calls).toEqual([['rs1'], ['rs1', false]])
+    expect(refused).toEqual({ ok: false, message: 'The tab could not be restarted now.' })
+  })
+
+  it('the take-back that cannot be asked changes nothing else: the refusal is still the answer', async () => {
+    let calls = 0
+    const ask = vi.fn(async (_id: string, mark?: boolean) => { calls++; if (mark === false) throw new Error('gone'); return { ok: true as const, message: 'Restarting.' } })
+    const refused = await restartProgramOnMachine(makeSession({ ptyExited: true }), { ask, restart: () => false, refuse: () => false })
+    expect(calls).toBe(2)
+    expect(refused).toEqual({ ok: false, message: 'The tab could not be restarted now.' })
+  })
+})
+
+// 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): Restart and pick a conversation is offered on a tab on another machine, for both
+// assistants, kept there or not. A Restart there ends the CLI first and launches it again (the one door: main is asked first),
+// so there is a list to open and a conversation to pick; the choice used to be withheld on a tab its machine keeps, where a
+// Restart attached to the session kept. A plain Restart carries no pick (it resumes the conversation by id); only the pressed
+// choice does, and then the tab's restart marks the resume picker, which opens the CLI's own list.
+//
+// Mutants this must catch: the choice withheld for a kept tab, for Claude Code, or for a Codex tab on a machine; offered on a
+// tab on this computer whose Restart already resumes by id, on a shell-only or Ask tab; a plain Restart that carries the pick;
+// the pressed choice that does not reach the restart; main not asked first.
+describe('Pick a conversation on a tab on another machine (D28, D40)', () => {
+  const pickChoice = () => document.body.querySelector('[data-testid="restart-warning-pick"]') as HTMLButtonElement | null
+  const KEPT_ON = { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: true } as Session['sshConfig']
+  const AWAY = { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false } as Session['sshConfig']
+
+  for (const provider of ['claude', 'codex'] as const) {
+    for (const [what, sshConfig] of [['kept on its machine', KEPT_ON], ['with the away clock', AWAY]] as const) {
+      it(`a ${provider} tab ${what}: the warning offers the choice, and its Restart after it asks main first, then opens the CLI's own list`, async () => {
+        renderWith(makeSession({ provider, sshConfig }), true)
+        act(() => { control().click() })
+        expect(pickChoice()).not.toBeNull()
+        expect(pickChoice()!.textContent).toBe('Pick a conversation')
+        press('restart-warning-pick')
+        expect(pickChoice()!.getAttribute('aria-pressed')).toBe('true')
+        shouldUseResumePicker('rs1')
+        await act(async () => { (document.body.querySelector('[data-testid="restart-warning-restart"]') as HTMLButtonElement).click() })
+        await settle()
+        expect(restartProgram).toHaveBeenCalledWith('rs1')
+        expect(restartProgram.mock.invocationCallOrder[0]).toBeLessThan(killSessionPty.mock.invocationCallOrder[0])
+        expect(shouldUseResumePicker('rs1')).toBe(true)
+      })
+
+      it(`a ${provider} tab ${what}: a plain Restart carries no pick, so it resumes the conversation by id`, async () => {
+        renderWith(makeSession({ provider, sshConfig }), true)
+        shouldUseResumePicker('rs1')
+        await restartFromWarning()
+        expect(restartProgram).toHaveBeenCalledWith('rs1')
+        expect(killSessionPty).toHaveBeenCalledWith('rs1', expect.objectContaining({ restart: true }))
+        expect(shouldUseResumePicker('rs1')).toBe(false)
+      })
+    }
+  }
+
+  // The choice on a machine is the harness's own word, never its name: the descriptor's remoteConversationList says its launch there can
+  // open the CLI's own list (main's package says the same: tests/wp1/provider-conformance.test.ts). A harness that does not say so (a
+  // third assistant that has no such list) is offered nothing there. Mutant: the choice offered for every tab on a machine.
+  it('a harness whose descriptor does not list conversations on a machine has no choice there, kept or not', () => {
+    // Claude Code's plain Restart resumes by id and opens no list, so on a machine the choice is the descriptor's word alone (a Codex
+    // tab is offered it anyway, as on this computer: restartPicksConversation).
+    const d = getRendererProvider('claude') as { remoteConversationList?: true }
+    const was = d.remoteConversationList
+    expect(was, 'the Claude Code descriptor says it lists conversations on a machine').toBe(true)
+    delete d.remoteConversationList
+    try {
+      for (const sshConfig of [KEPT_ON, AWAY]) {
+        renderWith(makeSession({ provider: 'claude', sshConfig }), true)
+        act(() => { control().click() })
+        expect(warning()).not.toBeNull()
+        expect(pickChoice()).toBeNull()
+        press('restart-warning-cancel')
+      }
+    } finally {
+      d.remoteConversationList = was
+    }
+  })
+
+  // Recheck of PARI42 PR 4: on a machine the descriptor's word decides for every harness, Codex included. The name check that lets a Codex tab
+  // on this computer pick (restartPicksConversation) must not let one through on a machine whatever its descriptor says.
+  it('a Codex tab on a machine whose descriptor does not list conversations has no choice there either, kept or not; on this computer it keeps its own', () => {
+    const d = getRendererProvider('codex') as { remoteConversationList?: true }
+    const was = d.remoteConversationList
+    expect(was, 'the Codex descriptor says it lists conversations on a machine').toBe(true)
+    delete d.remoteConversationList
+    try {
+      for (const sshConfig of [KEPT_ON, AWAY]) {
+        renderWith(makeSession({ provider: 'codex', sshConfig }), true)
+        act(() => { control().click() })
+        expect(warning()).not.toBeNull()
+        expect(pickChoice()).toBeNull()
+        press('restart-warning-cancel')
+      }
+      renderWith(makeSession({ provider: 'codex', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }), false)
+      act(() => { control().click() })
+      expect(pickChoice(), 'a Codex tab on this computer is offered its choice by its name check, as before').not.toBeNull()
+      press('restart-warning-cancel')
+    } finally {
+      d.remoteConversationList = was
+    }
+  })
+
+  it('no choice where a Restart already resumes by id or there is nothing to resume: a Claude tab here, a shell-only tab and an Ask tab', () => {
+    const cases: Array<[string, Partial<Session>, boolean]> = [
+      ['a Claude tab here', { provider: 'claude', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }, false],
+      ['a shell-only tab on a machine', { shellOnly: true }, true],
+      ['an Ask tab on a machine', { kind: 'ask' } as Partial<Session>, true],
+    ]
+    for (const [what, over, viaHelper] of cases) {
+      renderWith(makeSession(over), viaHelper)
+      act(() => { control().click() })
+      expect(warning(), what).not.toBeNull()
+      expect(pickChoice(), what).toBeNull()
+      press('restart-warning-cancel')
+    }
   })
 })

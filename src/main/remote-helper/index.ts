@@ -74,7 +74,7 @@ import type { SSHOptions } from '../ssh-options'
 import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, postConnectShell, routeSshTab, type ContainerRun, type ContainerStepRoute, type PersistentStanding, type Route, type RouteReason } from './route'
 import { ContainerRefusal, openContainer, provisionalRecord, type ContainerDeps } from './container'
 import { persistentTab } from '../../shared/ssh-persistent'
-import { NoticePty, RemoteDriver, type ContainerStart, type DriverStanding, RemoteHelperPty, WindowsStartRefused, machineStepLaunchSpec, newSudoToken, postConnectFilesOf, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, stepPtyId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteSessionOptions, type RemoteTabAccount, type SudoLaunch } from './session'
+import { NoticePty, RemoteDriver, type ContainerStart, type DriverStanding, RemoteHelperPty, WindowsStartRefused, machineStepLaunchSpec, newSudoToken, postConnectFilesOf, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionEnding, remoteSessionId, stepPtyId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteSessionOptions, type RemoteTabAccount, type SudoLaunch } from './session'
 import { tmuxMarkScanner, tmuxSidOf } from './tmux-reattach'
 import { endTmuxSession, safeSid } from '../upgrade/end-left-tmux'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
@@ -104,6 +104,8 @@ import type { HostPair } from './manifest'
 import { registerRemoteReviewSession } from './review-sessions'
 import { sshTargetText, type MachineSystem } from '../../shared/remote-os'
 import { onFreshStart, resumeUnlessFresh, startsFresh } from '../fresh-conversation'
+import { sendStartNote } from '../start-notes'
+import { conversationWord } from './conversation-word'
 import { launchSessionName } from '../session-name-launch'
 import { RemoteJournalCarries, carryOnMachine } from './journals'
 import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
@@ -586,8 +588,10 @@ const keptShown = new Set<string>()
 /** 2.1.3-beta.25: the tabs with the away clock (whose
  *  Connection is SSH) whose terminal attached at least once this run, by app
  *  session id, until the tab is closed. A Restart ends such a tab's holder,
- *  so its next start launches again on its conversation (--continue); a tab
- *  whose first start failed starts fresh. */
+ *  so its next start launches again on its conversation (`--resume <id>`,
+ *  the one its own events and statuses named; with none known a new one,
+ *  said in the tab: never the newest); a tab whose first start failed
+ *  starts fresh. */
 const clockShown = new Set<string>()
 /** 2.1.3-beta.25 phase 2: the conversation each tab's CLI is on, by app
  *  session id, as its provider read it from the tab's newest hook event that
@@ -597,8 +601,19 @@ const clockShown = new Set<string>()
  *  tab's folder on its machine; until the tab is closed. A Restart keeps it, so the
  *  tab's next launch carries on with it, and each save of the app's tabs
  *  writes it to the tab's record (remoteTabResumeTarget), so a tab the next
- *  run restores carries on with it too. */
-const conversations = new Map<string, { id: string; cwd: string }>()
+ *  run restores carries on with it too. 2.1.3-beta.42 (PARI42 PR 4, D4): the tab's
+ *  status line names it too, once it shows tokens (ProviderRemoteLaunch.conversationOfStatus),
+ *  for a tab whose hook events were never heard; `did` is the machine it was learned on
+ *  (none for a restored tab's saved one: its config's own machine), and a start on another
+ *  machine lets it go rather than put it on that machine's launch line. The same record holds, as `empty`,
+ *  the conversation the tab's CLI has just begun and has no turn in yet (ProviderRemoteLaunch.emptyConversationOf:
+ *  Claude Code's SessionStart at a start or a /clear), until a turn or a status with tokens names a conversation
+ *  for the tab, the tab starts a new conversation on purpose, or it is closed (a Restart keeps it): a tab in it has
+ *  nothing to lose at its next start, so no word is said (conversation-word.ts), and a status that names it with a
+ *  stale figure is not taken for a conversation with a transcript. A record with an `empty` and no `id` is a tab
+ *  that has no conversation to carry on yet. */
+const conversations = new Map<string, TabConversation>()
+interface TabConversation { id: string | null; cwd: string; did?: string; empty?: string }
 /** L5.2; plan D32: the tabs that asked for a new conversation
  *  at main's spawn door (a Switch Account's "Start a new conversation",
  *  the spawn option `freshConversation`), by app session id, until a hook
@@ -607,11 +622,10 @@ const conversations = new Map<string, { id: string; cwd: string }>()
  *  refusal (fresh-conversation.ts). But a start that is refused (its
  *  provider is off, another copy of its config runs, its account is not
  *  signed in there) leaves the tab with no conversation of its own, and a
- *  later plain Restart would carry on with `--continue`, the newest
- *  conversation in its folder: the one the user chose not to carry on. So
- *  every start of the tab until it has one of its own begins a new
- *  conversation, as the asked one would have. It can only remove a
- *  resume, never add one. */
+ *  later plain Restart would carry on with the conversation the tab was on:
+ *  the one the user chose not to carry on. So every start of the tab until it
+ *  has one of its own begins a new conversation, as the asked one would have.
+ *  It can only remove a resume, never add one. */
 const freshAsked = new Set<string>()
 /** beta.33 lane V5: each tab's start's account, and the
  *  carry of its workflow journals a Switch Account that carried its
@@ -630,7 +644,7 @@ const SAVED_CONVERSATION_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-
 /** The conversation this app session's tab is on (see `conversations`);
  *  undefined when none is known. */
 export function remoteTabConversation(sessionId: string): string | undefined {
-  return conversations.get(sessionId)?.id
+  return conversations.get(sessionId)?.id ?? undefined
 }
 
 /** The same as a save's resume target (session-resume-enrich.ts
@@ -639,7 +653,7 @@ export function remoteTabConversation(sessionId: string): string | undefined {
  *  (RemoteSpawnOptions.resume); only its id is used there. */
 export function remoteTabResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined {
   const c = conversations.get(sessionId)
-  return c ? { uuid: c.id, cwd: c.cwd } : undefined
+  return c?.id ? { uuid: c.id, cwd: c.cwd } : undefined
 }
 
 /** How many open tabs go through the helper on machine `did` (Remove waits for none). */
@@ -817,16 +831,36 @@ const programRestarts = new Set<string>()
  * does (its kill, then its start): that kill ends the session there
  * whatever its kind (RemoteHelperPty.endAtRestart; an SSH Persistent tab's
  * Restart otherwise attaches to it again), and that start launches the CLI
- * again on the conversation the tab is on (`--resume <id>`, else
- * `--continue`, as a reconnect does: the tab showed its session, so its next
- * start resumes), with the tab's account, folder and options, never
+ * again on the conversation the tab is on (`--resume <id>`, the id its own
+ * events and statuses named; with none known a new conversation, said in the
+ * tab, never the newest one in the folder), with the tab's account, folder and options, never
  * attaching to the session that ran (replaceKept). Refused, with why, for a
  * tab not open through the helper now, a plain terminal or a sign-in tab,
  * and one whose CLI has not shown yet. Nothing is ended here.
+ *
+ * 2.1.3-beta.42 (PARI42 PR 4, D5): a tab with no link now (its terminal ended, or its start started nothing) that this app has
+ * started or restored takes the mark too: it has nothing open to end through, so the tab's next start ends a CLI still kept for it
+ * on its machine first (replaceKept) and launches one, as a live tab's Restart does; it no longer attaches to that CLI. A tab this
+ * app knows nothing of, and a sign-in tab, are refused as before. `mark` false takes the mark (and a live tab's end at its kill)
+ * back: the Restart did not go after this said ok, so a Reconnect or a plain Restart finds the session kept as it was.
  */
-export function restartRemoteProgram(sessionId: string): RemoteActionResult {
+export function restartRemoteProgram(sessionId: string, mark = true): RemoteActionResult {
+  if (!mark) {
+    programRestarts.delete(sessionId)
+    transportOf(sessionId)?.open?.keepAtRestart()
+    return { ok: true, message: 'Not restarting its CLI on its machine.' }
+  }
   const open = transportOf(sessionId)?.open
-  if (!open) return { ok: false, message: 'This tab is not running through the session helper now, so nothing on its machine can be restarted from it. Use Restart.' }
+  if (!open) {
+    if (signInTabs.has(sessionId) || !(lastPath.has(sessionId) || restoredTabs.has(sessionId) || transportOf(sessionId) !== null)) {
+      return { ok: false, message: 'This tab is not running through the session helper now, so nothing on its machine can be restarted from it. Use Restart.' }
+    }
+    // End asked, or a kill still waiting for a write owed to its session: the tab is going, and no mark is left on it.
+    if (remoteSessionEnding(remoteSessionId(sessionId))) return { ok: false, message: 'This tab is being ended on its machine, so its CLI cannot be restarted from it now.' }
+    programRestarts.add(sessionId)
+    deps?.log(`[remote-helper] ${sessionId}: its CLI is restarted on its machine at the user's ask (no link now: a session still kept there for it is ended first, and the CLI launched again on its conversation)`)
+    return { ok: true, message: 'Restarting its CLI on its machine.' }
+  }
   const name = open.program
   if (name === null) return { ok: false, message: 'This tab runs no Claude Code or Codex on its machine. Use Restart.' }
   if (!open.endAtRestart()) return { ok: false, message: `${name} has not started on its machine in this tab yet, or the tab is closing. Use Restart.` }
@@ -1313,10 +1347,10 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // first start this run, before anything decides whether the tab can start:
   // a start that starts nothing (a machine not checked, and the rest) keeps it for the next save and the next Restart, as one that
   // starts does, while no hook event of the tab has named another.
-  if (ssh && provider?.remoteLaunch?.conversationOf && !conversations.has(sessionId)) {
+  if (ssh && provider?.remoteLaunch?.conversationOf && !conversations.get(sessionId)?.id) {
     const saved = savedConversation(resumeUnlessFresh(options, options.resume))
     const savedCwd = options.resume?.cwd
-    if (saved && typeof savedCwd === 'string' && savedCwd !== '') conversations.set(sessionId, { id: saved, cwd: savedCwd })
+    if (saved && typeof savedCwd === 'string' && savedCwd !== '') conversations.set(sessionId, { ...conversations.get(sessionId), id: saved, cwd: savedCwd })
   }
   // 2.1.3-beta.38 fix round (the remote cutover, ADR-046): a run with no
   // remote machines starts no SSH tab on either path. Nothing starts, and the
@@ -1507,6 +1541,14 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   let firstCommand: string | undefined
   /** The account this start named (its provider's spawn option), if any. */
   let namedAccount: string | undefined
+  /** Whether the launch carries an id or the CLI's own list to carry on with (the package's resume arguments are not empty). */
+  let carriesOn = false
+  /** Whether what the launch carries is the CLI's own list (a pick), not an id. */
+  let opensList = false
+  /** Whether the tab's conversation had just begun, with no turn in it, BEFORE this start (its provider said so: emptyConversationOf).
+   *  Read before the launch: this start's own CLI sets the mark too, and its SessionStart can be heard before the first attach (a link
+   *  that dropped between the launch and the attach has its missed events replayed ahead of the answer), where it would hide the word. */
+  let emptyBefore = false
   try {
     // The app's tools go to the tab only while it serves them (asked once, at the start).
     let tools = false
@@ -1517,14 +1559,26 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // round 2: a Restart and pick a conversation opens its CLI's own list
     // there instead, never that one.
     const pick = !!remote.conversationOf && options.useResumePicker === true
-    const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, conversations.get(sessionId)) : undefined
+    const held = conversations.get(sessionId)
+    emptyBefore = held?.empty !== undefined
+    const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, held?.id ? { id: held.id, cwd: held.cwd, ...(held.did ? { did: held.did } : {}) } : undefined) : undefined
     // A provider that resumes by id only in
     // the folder the conversation ran in (Claude Code) is handed it only for
-    // a launch in that folder; a reconnect elsewhere carries on with the
-    // newest one there, as before.
+    // a launch in that folder; a reconnect elsewhere begins a new conversation
+    // there (2.1.3-beta.42: never the newest one in the folder).
     const sameFolder = !kept || remote.resumesInItsFolder !== true || kept.cwd === remoteCwd(sshHere.remotePath, mm.home)
     if (!sameFolder) d.log(`[remote-helper] ${sessionId}: its conversation ran in another folder on its machine, so this start does not resume it by id`)
-    const conversation = kept && sameFolder ? kept.id : undefined
+    // 2.1.3-beta.42 (PARI42 PR 4, D4): an id learned on another machine is never put on this one's launch line, and is let go.
+    const sameMachine = !kept?.did || kept.did === mm.did
+    if (!sameMachine) {
+      d.log(`[remote-helper] ${sessionId}: its conversation was learned on another machine, so this start does not resume it by id`)
+      // Its empty mark, if any, is the tab's own and stays.
+      const { empty } = held ?? {}
+      if (empty !== undefined && held) conversations.set(sessionId, { id: null, cwd: held.cwd, empty })
+      else conversations.delete(sessionId)
+    }
+    const conversation = kept && sameFolder && sameMachine ? kept.id : undefined
+    opensList = pick
     // 2.1.3-beta.26: one sudo token for this start, in both
     // launches a tab on an account may run.
     // None for a container config (its saved password is the engine's), on the container route and on the tmux route alike.
@@ -1540,6 +1594,11 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     const profileId = accounts ? tabAccountId(accounts, options) : undefined
     namedAccount = profileId
     const plan = accounts && profileId ? launchOn({ configDir: accountFolder(m, profileId) }) : launchOn()
+    // 2.1.3-beta.42 (PARI42 PR 4, D4): whether this start carries anything to carry on with (an id, or the CLI's own list), by the
+    // package's own rule asked with the options the launch itself got (the plan's: its `reconnect` is the ssh option or `resumes`), so the
+    // decision cannot drift from the arguments: a start meant to carry on that carries nothing begins a new conversation, never the
+    // newest one in the folder, and the tab says so (onRunning below).
+    carriesOn = (remote.resumeArgs?.({ conversation: plan.options.conversation, reconnect: plan.options.reconnect, pickConversation: plan.options.pickConversation }) ?? []).length > 0
     let account: RemoteTabAccount | undefined
     if (accounts && profileId) {
       const own = launchOn()
@@ -1560,7 +1619,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // account found, with the usage source of the launch the start made (the driver's current plan: a tab bound to the machine's own
       // sign-in started on that, not on its account folder's plan). None for a tab apart (a container: its account is the container's, which
       // that read does not see; PR 8's `limits.read` is its door), and none for a provider that names no notice or has no accounts on hosts.
-      ...(d.signals ? { signals: notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home)) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log })) } : {}),
+      ...(d.signals ? { signals: notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home), mm.did) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log })) } : {}),
       ...(account ? { account } : {}),
       ...(sudo ? { sudo } : {}),
       // Never attached to the session its CLI's Restart ended.
@@ -1574,7 +1633,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // connection took takes it back in place (the same terminal and holder) and makes no start; the driver's attachOnly is set by the
       // spawn flag (above) from its first step, and by waitToAttach when this start's first try did not reach its machine.
       ...(restoredTabs.has(sessionId) && !lastPath.has(sessionId) ? { restored: true } : {}),
-      ...(kind === 'until-ended' && (keptShown.has(sessionId) || ssh.reconnect === true || conversations.has(sessionId)) ? { ranBefore: true } : {}),
+      ...(kind === 'until-ended' && (keptShown.has(sessionId) || ssh.reconnect === true || !!conversations.get(sessionId)?.id) ? { ranBefore: true } : {}),
       ...(kind === 'until-ended' ? { onStanding: (s: DriverStanding | null) => setStanding(sessionId, s), onNothing: nothingReporter(win, sessionId) } : {}),
       log: d.log,
     })
@@ -1751,12 +1810,28 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // window asks for and would hear it again. Not an attach to the session its machine kept (nothing was launched), not a tab that is new,
     // never a partner terminal's, and not the start after the status line's Restart of the program (`replacing`): the user asked for that one and
     // watched it start, and a local tab's Restart says nothing either.
-    if (resumes && !replacing && pty.untilEnded && !pty.attachedToKept && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
+    // 2.1.3-beta.42 (PARI42 PR 4, D4): only a launch that carried an id: with none, nothing was resumed, and the word below says so instead.
+    if (resumes && carriesOn && !opensList && !replacing && pty.untilEnded && !pty.attachedToKept && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
       win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { ...(remoteHelperFlowState(sessionId) ?? { state: SSH_THROUGH_HELPER, kept: { did: m.did } }), resumed: true as const } satisfies RemoteHelperFlow)
     }
+    // 2.1.3-beta.42 (PARI42 PR 4, D4): a start meant to carry on that carries nothing begins a new conversation, never the newest one in
+    // the folder, and says so as a local start does: one word on the tab's start-note channel, at this start's first attach (also the
+    // start after the status line's Restart: a conversation that is nowhere is not found, whoever asked).
+    const word = conversationWord({
+      conversational: remote.conversationOf !== undefined,
+      meantToCarryOn: resumes,
+      carriesOn,
+      empty: emptyBefore,
+      // An attach to the tmux session an earlier build kept for the tab is no launch either: the conversation is in that session.
+      attached: pty.attachedToKept || tmuxName !== undefined,
+      partner: isPartnerPtyId(sessionId),
+      // The word offers Pick one only where the package's own launch can open a list for a pick (its resume arguments for one are not empty).
+      canPick: (remote.resumeArgs?.({ pickConversation: true, reconnect: true }) ?? []).length > 0,
+    })
+    if (word) sendStartNote(win, sessionId, word)
   })
   // The tab showed its session: a kept tab's, or (2.1.3-beta.25)
-  // one with the away clock's, for its next start's --continue.
+  // one with the away clock's, for its next start's resume.
   const noteShown = (): void => {
     if (!pty.everShown) return
     if (pty.untilEnded) keptShown.add(sessionId)
@@ -1974,18 +2049,39 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
 /** 2.1.3-beta.25 phase 2: a tab's signals, with the conversation each of its
  *  hook events names (the provider's conversationOf, on the event as cut to
  *  its launch's keep-list) kept for the tab while it is open, with its
- *  folder on its machine (`cwd`); a late event of a tab already closed keeps
- *  nothing. */
-function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunch, cwd: string): RemoteSignalDeps {
+ *  folder on its machine (`cwd`) and the machine (`did`); a late event of a
+ *  tab already closed keeps nothing. 2.1.3-beta.42 (PARI42 PR 4, D4): and the
+ *  conversation its status lines name once they show tokens. */
+function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunch, cwd: string, did: string): RemoteSignalDeps {
+  /** The tab has a conversation of its own now: not empty, and no new one asked for (freshAsked). */
+  const keep = (appPtyId: string, id: string): void => {
+    conversations.set(appPtyId, { id, cwd, did })
+    freshAsked.delete(appPtyId)
+  }
   return {
     ...signals,
+    // 2.1.3-beta.42 (PARI42 PR 4, D4): a status that shows tokens names its conversation too, for a tab whose hook events were never
+    // heard; never one that an event said has no turn yet (a stale figure after a /clear), never for a tab no longer open.
+    status: (appPtyId, line) => {
+      let id: string | null = null
+      try { id = via.conversationOfStatus?.(line) ?? null } catch { id = null }
+      if (id && lastPath.has(appPtyId) && conversations.get(appPtyId)?.empty !== id) keep(appPtyId, id)
+      signals.status(appPtyId, line)
+    },
     event: (appPtyId, e) => {
       let id: string | null = null
       try { id = via.conversationOf?.(e.payload) ?? null } catch { id = null }
+      if (!id && lastPath.has(appPtyId)) {
+        // A conversation just begun, with no turn yet: nothing of it to lose, and no id to resume.
+        let empty: string | null = null
+        try { empty = via.emptyConversationOf?.(e.payload) ?? null } catch { empty = null }
+        if (empty) {
+          const was = conversations.get(appPtyId)
+          conversations.set(appPtyId, { id: was?.id ?? null, cwd: was?.cwd ?? cwd, ...(was?.did ? { did: was.did } : {}), empty })
+        }
+      }
       if (id && lastPath.has(appPtyId)) {
-        conversations.set(appPtyId, { id, cwd })
-        // The tab has a conversation of its own now (freshAsked).
-        freshAsked.delete(appPtyId)
+        keep(appPtyId, id)
         // The id a switched start goes on under takes its
         // journals; a prompt on the carried id itself means the CLI stayed on
         // it. Never in the way of the tab's signal below.
@@ -2787,7 +2883,11 @@ export async function endRemoteSession(did: string, sid: string): Promise<Remote
 export async function endRemoteTab(sessionId: string, did?: string): Promise<RemoteActionResult> {
   const open = transportOf(sessionId)?.open
   if (open) {
-    const r = await open.end()
+    // 2.1.3-beta.42 (PARI42 PR 4, D5): the tab's session is marked ending from the ask, not only from its terminal's exit, so a Restart
+    // asked of the tab meanwhile finds it going (restartRemoteProgram) and a start of the same id waits for the end, as it does for a close.
+    const ending = open.end()
+    waitBeforeNextStart(remoteSessionId(sessionId), ending.then(() => undefined, () => undefined))
+    const r = await ending
     try { reach?.stale(open.machineDid) } catch { /* the owner's own */ }
     return r.ok ? { ok: true, message: 'Ended.' } : { ok: false, message: `The session was not ended: ${r.why}.` }
   }

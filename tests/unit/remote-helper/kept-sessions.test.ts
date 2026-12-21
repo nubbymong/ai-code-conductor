@@ -21,9 +21,10 @@
  *   for the end; an attach again that finds no holder says the session is over
  *   there; a link that only stays down is not given up on (reach-tab.test.ts:
  *   the machine's one owner of the tries attaches it again when it answers);
- * - a Restart launches with --continue only when the tab has a conversation
- *   to come back to (it showed its session, or a restore brought it back),
- *   never after a first start that failed;
+ * - a Restart launches on its conversation (--resume <id>) only when the tab
+ *   has a conversation to come back to (it showed its session, or a restore
+ *   brought it back), never after a first start that failed, and never the
+ *   newest one there (2.1.3-beta.42: no --continue);
  * - the two record shapes read, and every other mix is refused.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -61,6 +62,8 @@ const MACHINE: RemoteMachineRecord = {
 }
 /** A config that never chose a Connection: SSH Persistent. */
 const PERSISTENT: SSHOptions = { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work' }
+/** A conversation a restored tab was saved on, which the start keeps for its next launch (2.1.3-beta.42: a launch carries on by id, never by being the newest). */
+const SAVED = { uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: '/home/dev/work' }
 const INSTALL = 'f'.repeat(32)
 
 const provider = {
@@ -508,9 +511,9 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     expect(s.endings).toEqual([[id, false]])
   })
 
-  // Fix round 2: --continue only for a marked tab that has a conversation of
+  // Fix round 2: a resume only for a marked tab that has a conversation of
   // its own to come back to. A tab whose first start failed had none.
-  it('a marked tab whose first start failed starts fresh at its Restart: no --continue', async () => {
+  it('a marked tab whose first start failed starts fresh at its Restart: no --resume, no --continue', async () => {
     const id = 'kept-first-fail'
     forgetRemoteHelperTab(id)
     plugIn(signals().deps)
@@ -522,22 +525,23 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     // The host answers now; the Restart carries the tab's mark.
     const holder = holderFor(id)
     host(holder)
-    remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper' }, 100, 30)
+    remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper', resume: SAVED }, 100, 30)
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     expect((holder.launch as { argv: string[] }).argv).not.toContain('--continue')
+    expect((holder.launch as { argv: string[] }).argv).not.toContain('--resume')
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)
   })
 
-  it('a marked tab that showed its session, whose kept session then ended, launches again on its conversation: --continue', async () => {
+  it('a marked tab that showed its session, whose kept session then ended, launches again on its own conversation, by id', async () => {
     const id = 'kept-shown-gone'
     forgetRemoteHelperTab(id)
     plugIn(signals().deps)
     const first = holderFor(id)
     host(first)
-    const pty = remoteHelperPty(win, id, { ssh: PERSISTENT }, 100, 30)!
+    const pty = remoteHelperPty(win, id, { ssh: PERSISTENT, resume: SAVED }, 100, 30)!
     await until('attached', () => first.launch !== null && first.attached !== null)
-    expect((first.launch as { argv: string[] }).argv).not.toContain('--continue')
+    expect((first.launch as { argv: string[] }).argv).not.toContain('--resume')
     // A Restart lets go of it; meanwhile its holder ended on the machine.
     pty.kill()
     await until('let go', () => first.attached === null)
@@ -548,18 +552,19 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     host(second)
     remoteHelperPty(win, id, { ssh: PERSISTENT }, 100, 30)
     await until('the new launch', () => second.launch !== null && second.attached !== null)
-    expect((second.launch as { argv: string[] }).argv).toContain('--continue')
+    expect((second.launch as { argv: string[] }).argv).toContain(SAVED.uuid)
+    expect((second.launch as { argv: string[] }).argv).not.toContain('--continue')
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)
   })
 
-  it('a kept tab whose session ended on the machine while it showed it says so, and its Restart launches again on its conversation (--continue)', async () => {
+  it('a kept tab whose session ended on the machine while it showed it says so, and its Restart launches again on its own conversation, by id', async () => {
     const id = 'kept-over-restart'
     forgetRemoteHelperTab(id)
     plugIn(signals().deps)
     const first = holderFor(id)
     host(first)
-    const pty = remoteHelperPty(win, id, { ssh: PERSISTENT }, 100, 30)!
+    const pty = remoteHelperPty(win, id, { ssh: PERSISTENT, resume: SAVED }, 100, 30)!
     let out = ''
     pty.onData((d) => { out += d })
     await until('attached', () => first.launch !== null && first.attached !== null)
@@ -577,7 +582,8 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     host(second)
     remoteHelperPty(win, id, { ssh: PERSISTENT }, 100, 30)
     await until('the new launch', () => second.launch !== null && second.attached !== null)
-    expect((second.launch as { argv: string[] }).argv).toContain('--continue')
+    expect((second.launch as { argv: string[] }).argv).toContain(SAVED.uuid)
+    expect((second.launch as { argv: string[] }).argv).not.toContain('--continue')
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)
   })
@@ -585,16 +591,17 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
   // A tab the app restores after its kept session ended (the machine
   // restarted while the app was closed) has a conversation to come back to,
   // though it never showed its session this run.
-  it('a restored marked tab whose kept session is gone launches again on its conversation: --continue', async () => {
+  it('a restored marked tab whose kept session is gone launches again on its own conversation, by id', async () => {
     const id = 'kept-restored-gone'
     forgetRemoteHelperTab(id)
     plugIn(signals().deps)
     noteRestoredRemoteTabs([{ id }])
     const holder = holderFor(id)
     host(holder)
-    remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper' }, 100, 30)
+    remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper', resume: SAVED }, 100, 30)
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
-    expect((holder.launch as { argv: string[] }).argv).toContain('--continue')
+    expect((holder.launch as { argv: string[] }).argv).toContain(SAVED.uuid)
+    expect((holder.launch as { argv: string[] }).argv).not.toContain('--continue')
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)
   })

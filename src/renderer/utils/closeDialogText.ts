@@ -31,11 +31,23 @@ import { persistentTab } from '../../shared/ssh-persistent'
  *   up their conversations (the conversation the app saved for each: a
  *   Claude Code session's by session-resume-enrich.ts, a Codex session's by
  *   its kept conversation, pty-manager.ts keptCodexConversations).
+ * - an SSH Persistent tab through the session helper that its machine does
+ *   not keep (remoteNotKept), or whose holder ends with its connection
+ *   (remoteAnchored), and that is not under tmux (sshResumes): it
+ *   restarts and picks up its conversation, as a local tab does: its next
+ *   start carries on (remote-helper/index.ts `resumes`: a start of a tab that
+ *   was restored, by its own saved conversation id or the CLI's own list,
+ *   never the newest one in the folder, and a new conversation said in the
+ *   tab when none is known). 2.1.3-beta.42 (PARI42 PR 4, D29): this line said
+ *   only that it restarts. A tab not opened in this run is the notStarted
+ *   kind above, not this one.
  * - the rest of the SSH tabs that are not Terminal only: they restart, and
- *   nothing is promised of their conversation: on the usual SSH path the
- *   first start after a relaunch is not a reconnect, so its launch carries
- *   neither --continue nor --resume (pty-manager.ts claudeCmdWith; the mark
- *   it reads, sshReachedClaudeRunning, is never saved).
+ *   nothing is promised of their conversation: a Connection SSH tab begins a
+ *   new conversation at the next launch (its start carries on only within a
+ *   run: `clockShown`), and on the usual SSH path the first start after a
+ *   relaunch is not a reconnect, so its launch carries neither --continue nor
+ *   --resume (pty-manager.ts claudeCmdWith; the mark it reads,
+ *   sshReachedClaudeRunning, is never saved).
  * - the rest of the Terminal only tabs: each restarts as a new terminal.
  * - a tab the app opened to sign in on a machine you added (hostSignIn.ts)
  *   or to install or update a program (commandTerminal.ts): transient, never
@@ -78,6 +90,23 @@ export function sshKeepsRunning(t: CloseDialogTab): boolean {
   return persistentTab(t.sshConfig, t.shellOnly === true) && t.sshTmuxPersistent !== false
 }
 
+/**
+ * An SSH Persistent tab through the session helper whose session does not keep running on its machine (see sshKeepsRunning): its next
+ * start carries on its conversation (see the file's head). A Connection SSH tab and a tab on the usual path are not this kind.
+ *
+ * Read from the hold the helper's start reported, the shape the window really holds (utils/keptByHelper.ts noteHelperHold): `remoteNotKept`
+ * (its machine does not keep it) or `remoteAnchored` (its holder ends with its connection). Never from `remoteVia`: main marks only a session
+ * its machine keeps until it is ended (the `kept` it sends, remote-helper/index.ts keptOn), so a tab this kind is has none. A tab under tmux
+ * (sshTmuxPersistent) is held by the helper not kept too (the route's noReattach), but tmux keeps its session and its next start attaches to
+ * it: it keeps the plain line it had, and nothing is promised of it here.
+ */
+export function sshResumes(t: CloseDialogTab): boolean {
+  if (t.sessionType !== 'ssh' || !t.sshConfig || t.transient || t.neverStarted || t.shellOnly) return false
+  if (t.sshTmuxPersistent === true) return false
+  if (!persistentTab(t.sshConfig, false)) return false
+  return !sshKeepsRunning(t) && (t.remoteNotKept === true || t.remoteAnchored === true)
+}
+
 /** An agent session tab that started nothing (see the file's head). A
  *  Terminal only tab is never this kind, and a transient tab (a sign-in on a
  *  machine you added, an install) is counted as one before this is asked. */
@@ -106,6 +135,7 @@ export interface CloseDialogCounts {
   ssh: number
   notStarted: number
   resume: number
+  sshResume: number
   sshRestart: number
   fresh: number
   oneOff: number
@@ -122,6 +152,7 @@ export function closeDialogCounts(mode: 'close' | 'update', tabs: ReadonlyArray<
   let notStarted = 0
   let agents = 0
   let sshRestart = 0
+  let sshResume = 0
   let terminals = 0
   let oneOff = 0
   for (const t of tabs) {
@@ -129,6 +160,7 @@ export function closeDialogCounts(mode: 'close' | 'update', tabs: ReadonlyArray<
     else if (startedNothing(t)) notStarted++
     else if (sshKeepsRunning(t)) ssh++
     else if (t.shellOnly) terminals++
+    else if (sshResumes(t)) sshResume++
     else if (t.sessionType === 'ssh') sshRestart++
     else agents++
   }
@@ -138,6 +170,7 @@ export function closeDialogCounts(mode: 'close' | 'update', tabs: ReadonlyArray<
     ssh,
     notStarted,
     resume: agents - keptAgents,
+    sshResume,
     sshRestart,
     fresh: terminals - keptTerminals,
     oneOff,
@@ -181,6 +214,12 @@ const UPDATE_LINES = {
     it: 'It restarts and picks up its conversation.',
     all: 'All {n} restart and pick up their conversations.',
   },
+  sshResume: {
+    one: '1 SSH session restarts and picks up its conversation.',
+    many: '{n} SSH sessions restart and pick up their conversations.',
+    it: 'It restarts and picks up its conversation.',
+    all: 'All {n} SSH sessions restart and pick up their conversations.',
+  },
   sshRestart: {
     one: '1 SSH session restarts.',
     many: '{n} SSH sessions restart.',
@@ -213,6 +252,12 @@ const QUIT_LINES = {
     many: '{n} stop now and pick up their conversations at the next launch.',
     it: 'It stops now and picks up its conversation at the next launch.',
     all: 'All {n} stop now and pick up their conversations at the next launch.',
+  },
+  sshResume: {
+    one: '1 SSH session stops now and picks up its conversation at the next launch.',
+    many: '{n} SSH sessions stop now and pick up their conversations at the next launch.',
+    it: 'It stops now and picks up its conversation at the next launch.',
+    all: 'All {n} SSH sessions stop now and pick up their conversations at the next launch.',
   },
   sshRestart: {
     one: '1 SSH session stops now and starts again at the next launch.',
@@ -258,12 +303,14 @@ export function closeDialogText(mode: 'close' | 'update', tabs: ReadonlyArray<Cl
     say(c.kept, UPDATE_LINES.kept)
     say(c.ssh, UPDATE_LINES.ssh)
     say(c.resume, UPDATE_LINES.resume)
+    say(c.sshResume, UPDATE_LINES.sshResume)
     say(c.sshRestart, UPDATE_LINES.sshRestart)
     say(c.fresh, UPDATE_LINES.fresh)
     say(c.notStarted, UPDATE_LINES.notStarted)
   } else {
     say(c.ssh, QUIT_LINES.ssh)
     say(c.resume, QUIT_LINES.resume)
+    say(c.sshResume, QUIT_LINES.sshResume)
     say(c.sshRestart, QUIT_LINES.sshRestart)
     say(c.fresh, QUIT_LINES.fresh)
     say(c.notStarted, QUIT_LINES.notStarted)

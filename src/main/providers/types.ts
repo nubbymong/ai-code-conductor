@@ -569,6 +569,23 @@ export interface ProviderRemoteLaunch {
    *  be resumed yet (Claude Code: its SessionStart at a start or a /clear,
    *  before any transcript), so a tab keeps the one it can carry on. */
   conversationOf?(payload: Readonly<Record<string, unknown>>): string | null
+  /** 2.1.3-beta.42 (PARI42 PR 4, D4): the conversation one status of the tab names, as an id the provider's own resume takes, or null:
+   *  a second source for a tab whose hook events were never heard. Only when the status shows the conversation has a transcript to
+   *  find (Claude Code: tokens above 0), and only an id of the provider's own shape; the status was read by the provider's own
+   *  `statusLine` first. Untrusted input from the host. Core keeps it as it keeps a hook event's, but never an id that an event
+   *  named as one with no turn since (`emptyConversationOf`). Absent: the provider's statuses name none. */
+  conversationOfStatus?(line: Readonly<RemoteStatusLine>): string | null
+  /** 2.1.3-beta.42 (PARI42 PR 4, D4): the arguments the package's launch puts on the CLI's line to start in a conversation, from the
+   *  options core hands it: the CLI's own list when `pickConversation`, the id (`conversation`, of the package's own shape only)
+   *  when the start is a reconnect, nothing otherwise. Never the newest conversation in the folder. Core asks it, with the options
+   *  the launch gets, to know whether a start meant to carry on carries anything (remote-helper/conversation-word.ts), so the one
+   *  rule is the package's own and is never repeated in core. Absent: the package's launch resumes nothing. */
+  resumeArgs?(o: Pick<RemoteLaunchOptions, 'conversation' | 'reconnect' | 'pickConversation'>): readonly string[]
+  /** 2.1.3-beta.42 (PARI42 PR 4, D4): the conversation one hook event of the tab says has just begun and has no turn yet (Claude
+   *  Code: a SessionStart at a start or a /clear), as an id of the provider's own shape, or null. Core remembers it for the tab until a
+   *  turn names a conversation: a tab whose conversation is empty has nothing to lose at its Restart (no word is said), and a status
+   *  that names it with a stale figure is not taken for a conversation with a transcript. Untrusted input from the host. Absent: none. */
+  emptyConversationOf?(payload: Readonly<Record<string, unknown>>): string | null
   /** 2.1.3-beta.42 (PARI42 PR 5, D8): true when one hook event of the tab, as its launch's keep-list cut it, says that a sign-in
    *  finished inside the session (Claude Code's authentication-complete notification, which its /login ends with). Core then reads
    *  the tab's machine once, and the tab takes the account that read finds for it (remote-helper/sign-in-notice.ts). Untrusted input
@@ -578,9 +595,9 @@ export interface ProviderRemoteLaunch {
    *  conversation only from the folder it ran in (Claude Code keeps its
    *  conversations by project folder), so core hands its next launch the
    *  kept id only when the launch starts in the folder that conversation ran
-   *  in; otherwise none, and a reconnect carries on with the newest one in
-   *  the launch's folder. Absent or false: the id goes whatever the folder
-   *  (Codex finds a conversation by its id alone). */
+   *  in; otherwise none, and the launch begins a new conversation in that
+   *  folder (2.1.3-beta.42: never the newest one there). Absent or false: the
+   *  id goes whatever the folder (Codex finds a conversation by its id alone). */
   resumesInItsFolder?: boolean
   /** 2.1.3-beta.33: the CLI's own folder in the
    *  machine's home folder whose `projects/<project folder>/<conversation>/

@@ -22,23 +22,14 @@
   {
    "id": "D4",
    "what": "Restart or restore that cannot find the tab's own conversation",
-   "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 4",
-   "why": "Here: src/main/providers/claude/local-launch.ts and src/renderer/lib/conversationNotFoundToast.ts: starts a new one, says Conversation not found and offers Pick one. On a machine: src/main/remote-helper/index.ts and src/main/providers/claude/remote-launch.ts carry on with the newest conversation in the folder; src/main/providers/codex/remote-launch.ts resumes the last one. Only a log line says so. Closed by PARI42 PR 4: Say it in the tab as the local start does, with Pick one; start on the newest only when it is the tab's own."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 4: a conversation is carried on by its id, or the user picks it; never by being the newest. claudeRemoteResume and codexRemoteResume give no argument without the tab's own id (or the CLI's own list when the user picked), so --continue and resume --last are gone. A start meant to carry on that has no id begins a new conversation and says Conversation not found with Pick one, once, in the tab, as a local Claude Code start does (one sender, main/start-notes.ts, and one decision, remote-helper/conversation-word.ts); a conversation just begun with no turn, a new conversation on purpose, a pick, an attach and a partner terminal say nothing. The id is the tab's own: named by its hook events, by its status line once it shows tokens, or saved with the tab; one not of the CLI's own form, or learned on another machine, never reaches a launch line. Pick one on a tab on a machine takes the Restart menu's door (main ends the CLI there first). Three differences of the word itself stay listed: a Connection SSH tab restored after the app starts again begins a new conversation with no word (N3), a local Codex start says none while a Codex tab on a machine now does (N4), and a start with an id the tab knows whose transcript is gone on the machine says none, where a local start looks for the transcript first and says Conversation not found (N5)."
   },
   {
    "id": "D5",
    "what": "Restart on a tab whose session ended or lost its link",
-   "state": "different",
-   "issues": [
-    806,
-    829
-   ],
-   "closes": "PARI42 PR 4",
-   "why": "Here: src/renderer/hooks/useRestartSession.ts: ends the CLI and starts it again. On a machine: src/renderer/lib/remoteProgramRestart.ts: attaches to the CLI that is still kept there. Closed by PARI42 PR 4: End the kept CLI first, as the Restart of a live remote tab does."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 4: Restart on a far helper tab goes through main whether or not its terminal runs. With no link, main takes the tab's mark (restartRemoteProgram) and the tab's next start ends a CLI still kept for it first (replaceKept), then launches one on its conversation, so one CLI runs at the end; a holder that cannot be ended starts nothing and the tab says so. The tab's own refusal (the Multi Spawn rule) is asked before main, so a refused Restart leaves no mark for Reconnect to run into; a Restart that fails after main said ok takes the mark back. The plain restart for ended tabs, and the answer plain, are gone, so an update is applied there too (issues 806 and 829)."
   },
   {
    "id": "D6",
@@ -224,18 +215,14 @@
    "issues": [
     829
    ],
-   "closes": "PARI42 PR 4",
-   "why": "Here: src/renderer/hooks/useLaunchConfig.ts. On a machine: src/renderer/hooks/useLaunchConfig.ts and src/renderer/hooks/useRestartSession.ts: no list. Closed by PARI42 PR 4: Open the CLI's own list on the machine, as a Codex Restart there can."
+   "closes": "later",
+   "why": "Here: src/renderer/hooks/useLaunchConfig.ts. On a machine, after PARI42 PR 4: a Restart and pick a conversation is offered on a tab on a machine for both assistants (RestartControl), a restore or a Restart with none known says Conversation not found with Pick one, and the pick opens the CLI's own list there. What stays different: a new start from a config on a machine carries no pick, because whether the CLI's own list opens (--resume alone) in a folder with no conversation could not be checked here (it needs a real machine). Left to a later change, with its check first."
   },
   {
    "id": "D29",
    "what": "What quit and update say of the conversation, for a remote tab that its machine does not keep",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 4",
-   "why": "Here: src/renderer/utils/closeDialogText.ts: says that it picks up its conversation. On a machine: src/renderer/utils/closeDialogText.ts says only that it restarts, while src/main/remote-helper/index.ts resumes it. Closed by PARI42 PR 4: Say what the start does, with the exception of a tab not opened in this run."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 4: the update and quit dialogs say what the next start does. A tab through the session helper that its machine does not keep (the hold its start reported: remoteNotKept, or remoteAnchored where its holder ends with its connection; such a tab carries no remoteVia, main marks only a session kept until it is ended) and whose config is SSH Persistent restarts and picks up its conversation (its own kind, sshResumes). A tab under tmux, a Connection SSH tab, which begins a new conversation at the next launch, and a tab on the usual path keep the plain line that says only that they restart; a tab not opened in this run reads Not started, as before."
   },
   {
    "id": "D30",
@@ -332,12 +319,8 @@
   {
    "id": "D40",
    "what": "Codex Restart and pick a conversation",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 4",
-   "why": "Here: src/renderer/components/RestartControl.tsx. On a machine: Same lines hide it on a kept remote tab. Closed by PARI42 PR 4: Show it."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 4: Restart and pick a conversation is offered on a tab on another machine, for both assistants, kept there or not. Its Restart ends the CLI there first (main is asked, then the tab restarts), so there is a list to open. A plain Restart carries no pick and resumes by id."
   },
   {
    "id": "D41",
@@ -794,6 +777,36 @@
    ]
   },
   {
+   "id": "N3",
+   "what": "A Connection SSH tab restored after the app starts again begins a new conversation, with no word",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Found by the review of PARI42 PR 4, not in the comparison of 20 December: a local tab restored after the app starts again carries on with its conversation, by its saved id or by the word Conversation not found. On a machine, a tab whose config is Connection SSH (Persistent off) goes through the session helper on the away clock and carries on only within a run (src/main/remote-helper/index.ts, resumes: clockShown), so its first start after the app starts again begins a new conversation and says nothing, even where its id was saved with the tab. The workaround is Restart and pick a conversation, offered on a tab on a machine for both assistants, and the Feature Guide's known issues name it for 2.1.3-beta.42. Left to a later change, which decides whether a restored tab is always meant to carry on, and proves it on a real machine."
+  },
+  {
+   "id": "N4",
+   "what": "A local Codex start says nothing when its conversation is not found, a Codex tab on a machine now says Conversation not found",
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Found by the review of PARI42 PR 4, not in the comparison of 20 December: only a local Claude Code start sends the word (src/main/providers/claude/local-launch.ts, resumeNotFoundWord); a local Codex start that cannot find its conversation says nothing, while a Codex tab on a machine that is meant to carry on with none of its own begins a new conversation and says Conversation not found, with Pick one (one decision, src/main/remote-helper/conversation-word.ts, one sender, src/main/start-notes.ts). It is the local side that lacks the word, so it is left to a later change that asks the assistant's package, not its name."
+  },
+  {
+   "id": "N5",
+   "what": "A start with the conversation id the tab knows, when that conversation's transcript is gone on the machine",
+   "state": "missing",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Found by the recheck of PARI42 PR 4, not in the comparison of 20 December: a local start looks for the transcript first, and when it is gone it begins a new conversation and says Conversation not found with Pick one (src/main/providers/claude/local-launch.ts). A start on a machine would need a look at the machine before it, and there is none: with an id the tab knows, the launch carries --resume and that id (claudeRemoteResume, src/main/providers/claude/remote-launch.ts), so it counts as carrying on and says no word (src/main/remote-helper/conversation-word.ts), and for Claude Code the CLI finds no conversation under the id and ends (the package's own note on claudeRemoteConversation). The way out is Restart and pick a conversation, offered on a tab on a machine for both assistants (D28, D40). Left to a later change, which looks at the machine before the start."
+  },
+  {
    "id": "S1",
    "what": "Model name, context figures, auto-compact level, and Claude cost, duration and lines",
    "state": "same",
@@ -1008,7 +1021,10 @@
     "D28",
     "D29",
     "D40",
-    "D74"
+    "D74",
+    "N3",
+    "N4",
+    "N5"
    ],
    "why": "Restart, reconnect and resume find a conversation from this computer’s files for a local session and from the tab’s own events for a remote one, which is why they share a kind; it is the same only when none of them can pick a wrong conversation."
   },
@@ -1785,22 +1801,17 @@
    "file": "src/renderer/components/RestartControl.tsx",
    "in": "RestartControl",
    "asks": "kind === 'remote'",
+   "nth": 1,
    "entry": "K9",
    "why": "The machine’s own install of the program counts for a remote kind (or a checked machine), the local install for a local one."
   },
   {
    "file": "src/renderer/components/RestartControl.tsx",
    "in": "RestartControl",
-   "asks": "session.sessionType === 'ssh'",
-   "entry": "D4",
-   "why": "A session kept on a machine has its conversation on the machine, so the pick of a conversation is not offered; for any other session it is. D4 and D28 name the gap behind it."
-  },
-  {
-   "file": "src/renderer/components/RestartControl.tsx",
-   "in": "RestartControl",
-   "asks": "!!session.sshConfig",
-   "entry": "D4",
-   "why": "The same line needs the connection record and that it is not marked as not detachable, to say the machine keeps it."
+   "asks": "kind === 'remote'",
+   "nth": 2,
+   "entry": "D28",
+   "why": "The warning offers Pick a conversation on a tab on another machine, for both assistants, kept there or not (2.1.3-beta.42): its Restart ends the CLI there first (main is asked), so there is a list to open. A tab here offers it only where its plain Restart opens no list. Same restart kind as the one rule above (restartTabKind)."
   },
   {
    "file": "src/renderer/components/RestartControl.tsx",
@@ -2785,6 +2796,27 @@
    "asks": "cliSignInOf(session, claudeCliHere(status ?? undefined, claudeOff), machines)",
    "entry": "D7",
    "why": "The session menu’s Sign in to Claude Code reads Signed in by the same rule as the header: this computer’s state for a session here, the machine’s last read for one on a machine, and this computer’s Claude-off refusal only for a session here."
+  },
+  {
+   "file": "src/renderer/lib/conversationNotFoundToast.ts",
+   "in": "pick",
+   "asks": "tab.sessionType === 'ssh'",
+   "entry": "D4",
+   "why": "Pick one on the Conversation not found word takes the Restart menu’s own door on a tab on another machine (main ends the CLI there first, a refusal is said), and the plain restart on a tab here (2.1.3-beta.42). It asks whether the tab is on a machine (its session type), not the menu’s own restartTabKind, because the word on a tab on a machine is said only by a start through the session helper (remote-helper/conversation-word.ts): its kind there is remote by construction, and the helper’s own answer is not read again."
+  },
+  {
+   "file": "src/renderer/utils/closeDialogText.ts",
+   "in": "sshResumes",
+   "asks": "t.sessionType !== 'ssh'",
+   "entry": "D29",
+   "why": "Whether a tab on a machine starts again on its conversation at the next launch: only a remote tab through the session helper, with its config SSH Persistent, that its machine does not keep (it reads the hold the start reported, not the mark of a kept session), and not under tmux. A local tab resumes by its own line."
+  },
+  {
+   "file": "src/renderer/utils/closeDialogText.ts",
+   "in": "sshResumes",
+   "asks": "!t.sshConfig",
+   "entry": "D29",
+   "why": "The same rule needs the connection record; with none the tab is not this kind."
   },
   {
    "file": "src/renderer/utils/closeDialogText.ts",

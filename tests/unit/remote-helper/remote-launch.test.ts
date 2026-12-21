@@ -59,7 +59,9 @@ function beforeCliArgs(o: RemoteSpawnOptions): string[] {
   if (o.effortLevel) args.push('--effort', o.effortLevel)
   if (o.model) args.push('--model', o.model)
   if (o.permissionMode && o.permissionMode !== 'default') args.push('--permission-mode', o.permissionMode)
-  if (o.ssh?.reconnect) args.push('--continue')
+  // 2.1.3-beta.42 (PARI42 PR 4, D4): d0be048e pushed `--continue` here for a reconnect, the newest
+  // conversation in the folder. A launch now carries on by an id the tab named, or the user's pick, never by
+  // being the newest: no row below has an id, so a reconnect adds nothing (conversation-never-newest.test.ts).
   const extra = o.extraArgs?.trim()
   if (extra) args.push(...extra.split(/\s+/))
   return args

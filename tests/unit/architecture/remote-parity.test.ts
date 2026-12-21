@@ -312,6 +312,33 @@ describe('the list is well formed', () => {
     }
   })
 
+  it('PARI42 PR 4 leaves three differences of the conversation word listed, each under the Restart kind: a restored Connection SSH tab says none (N3), a start on this computer of the other assistant says none (N4), a known id whose transcript is gone is not looked for first on a machine (N5)', () => {
+    // The review of PR 4: D4 is the same only where both sides say the word. A Connection SSH tab through the helper that is restored
+    // begins a new conversation with no word (its start carries on only within a run), and only a local Claude Code start sends the
+    // word, so a tab of the other assistant on a machine says what its local start does not. The recheck of PR 4 added the third: a start
+    // with an id the tab knows whose transcript is gone on the machine (a local start looks for the file first and says the word; a start
+    // on a machine would need a look at the machine before it). None is closed here, and none may hide in D4's reason.
+    for (const id of ['N3', 'N4', 'N5']) {
+      const e = byId.get(id)
+      expect(e, `${id} is not on the list`).toBeDefined()
+      expect(e!.state, `${id} is a difference`).not.toBe('same')
+      expect(e!.issues, `${id} names issue 829`).toEqual([829])
+      expect(e!.closes, `${id} closes later`).toBe('later')
+      expect(byId.get('K9')!.covers, `K9 covers ${id}`).toContain(id)
+    }
+    expect(byId.get('N3')!.state).toBe('missing')
+    expect(byId.get('N3')!.why).toMatch(/Restart and pick a conversation/)
+    expect(byId.get('N4')!.why).toMatch(/only a local Claude Code start sends the word/)
+    expect(byId.get('D4')!.why, 'D4 compares with a local Claude Code start, and points at both').toMatch(/local Claude Code start.*N3.*N4|local Claude Code start.*N4.*N3/)
+    // N5: an id the tab knows whose transcript is gone on the machine. A start with it launches the CLI on --resume <id> and says no word
+    // (it carries something); a local start looks for the transcript first and says Conversation not found with Pick one. It is missing
+    // (a look at the machine before the start does not exist), named in D4's reason beside the other two, and its way out is on the list.
+    expect(byId.get('N5')!.state).toBe('missing')
+    expect(byId.get('N5')!.why).toMatch(/looks for the transcript first/)
+    expect(byId.get('N5')!.why).toMatch(/Restart and pick a conversation/)
+    expect(byId.get('D4')!.why, 'D4 names N5 beside N3 and N4').toMatch(/N3.*N4.*N5/)
+  })
+
   it('each kind says in its own words what it holds together, not one sentence for all', () => {
     const kinds = entries.filter((e) => /^K\d+$/.test(e.id))
     const seen = new Map<string, string>()

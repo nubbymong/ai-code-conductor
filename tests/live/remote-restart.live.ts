@@ -77,6 +77,10 @@
  *      plain Restart let go of it, as when the earlier end is not done): it
  *      is ended first and the CLI launched again (generation 3), never
  *      attached to.
+ *   4b. (2.1.3-beta.42, PARI42 PR 4) Two tabs in one folder, each with a conversation of its own (and the first tab's a
+ *      third in that folder): each is restarted on ITS OWN conversation by its id, never on the newest one in the folder
+ *      (the launch carries `--resume <its id>`, never the other's, never `--continue`), one holder of its session runs
+ *      after its start, and its first turn carries its own earlier one, not the other tab's.
  *   5. End and Remove.
  *   6. On windows-x64 (plan step L6.3, carried by lane L7 part 2e): for the
  *      space-name and non-ascii-profile accounts, and the apostrophe-profile
@@ -220,7 +224,11 @@ function useKey(role: string, file: string): void {
 let dropBundle: (() => void) | undefined
 /** The conversation the tab's hook events named (the package's conversationOf). */
 let conversation: string | null = null
+/** 2.1.3-beta.42 (PARI42 PR 4): each tab's own, by its app session id (the two tabs of leg 4b). */
+const conversationsByTab = new Map<string, string>()
 const tabs: RemoteHelperPty[] = []
+/** The tabs leg 4b starts: ended by it, and by the clean-up if it fails, and never the last of `tabs` that leg 5 ends. */
+const ownTabs: RemoteHelperPty[] = []
 
 let target: SshTarget
 let helper: BundledHostHelper
@@ -404,7 +412,13 @@ let statusLines = 0
 const signals: RemoteSignalDeps = {
   toolsServed: () => false,
   status: () => { statusLines++ },
-  event: (_id, e) => { kindsSeen.push(e.kind); const id = claudeRemoteConversation(e.payload); if (id) conversation = id },
+  event: (tab, e) => {
+    kindsSeen.push(e.kind)
+    const id = claudeRemoteConversation(e.payload)
+    if (!id) return
+    conversationsByTab.set(tab, id)
+    if (tab === TAB) conversation = id
+  },
   serve: () => false,
   ended: () => {},
 }
@@ -472,11 +486,14 @@ function codexVia(role: string): ProviderRemoteLaunch {
  *  conversation as the start after a Restart hands them), kept until it is
  *  ended, as the route says for this machine; `replaceKept` as the start
  *  after Restart Claude Code on its machine is given it. */
-function claudeTab(o: { resumes: boolean; conv?: string; replaceKept?: boolean }) {
+function claudeTab(o: { resumes: boolean; conv?: string; replaceKept?: boolean; tab?: string }) {
+  const id = o.tab ?? TAB
   const m: RemoteMachineRecord = { ...machine, claudePath: wrapper, check: { ...machine.check, at: Date.now(), ok: true } }
-  const plan = remoteLaunchOf(claudeVia, m, { ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') } }, null, () => true, SID, 120, 40, false, o.resumes, { configDir: inDir('config'), ...(o.conv ? { conversation: o.conv } : {}) })
-  const pty = new RemoteHelperPty({ appPtyId: TAB, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, kind: 'until-ended', ...(o.replaceKept ? { replaceKept: true } : {}), signals, log })
-  tabs.push(pty)
+  const plan = remoteLaunchOf(claudeVia, m, { ssh: { host: target.host, port: target.port, username: target.user, remotePath: inDir('project') } }, null, () => true, remoteSessionId(id), 120, 40, false, o.resumes, { configDir: inDir('config'), ...(o.conv ? { conversation: o.conv } : {}) })
+  const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, kind: 'until-ended', ...(o.replaceKept ? { replaceKept: true } : {}), signals, log })
+  // The tab of the file's own flow is the last of `tabs`; the tabs of leg 4b are kept apart.
+  if (id === TAB) tabs.push(pty)
+  else ownTabs.push(pty)
   const at = shown.push('') - 1
   const term = new Terminal({ cols: 120, rows: 40, scrollback: 0, allowProposedApi: true })
   drawn.set(pty, term)
@@ -631,7 +648,7 @@ beforeAll(async () => {
 }, 180_000)
 
 afterAll(async () => {
-  for (const pty of tabs) {
+  for (const pty of [...tabs, ...ownTabs]) {
     try { pty.kill(); await Promise.race([pty.ended, sleep(15_000)]) } catch { /* the readings say what is left */ }
   }
   if (machine) {
@@ -850,7 +867,74 @@ describe('Restart Claude Code on its machine, keeping the conversation', () => {
     note('generations-replace', gens)
     expect(gens.map((g) => g.gen)).toEqual([...before.map((g) => g.gen), 3])
     expect(stillRuns(cliBefore, 'claude')).toBe(false)
+    // 2.1.3-beta.42 (PARI42 PR 4, D5): a Restart on a tab with no link ends the CLI its machine kept first, so ONE holder of the session
+    // runs at the end (the kept one is gone, never two side by side).
+    expect((await holders()).filter((x) => x.session === SID), 'one holder of the tab\'s session after the replaced start').toHaveLength(1)
   }, 300_000)
+
+  // 2.1.3-beta.42 (PARI42 PR 4, D4): two tabs in one folder each come back on their own conversation. Before, a restart carried on with the
+  // newest conversation of the folder (`--continue`), so two tabs there swapped; the first tab's conversation is a third in this folder.
+  it('4b. two tabs in one folder: each restarted on its own conversation by its own id, never the newest in the folder, with one holder each', async () => {
+    const A = 'e2e-restart-two-a'
+    const B = 'e2e-restart-two-b'
+    const uuid = /^[0-9a-f-]{36}$/i
+    inUse = 1
+    let done = false
+    try {
+      const a = claudeTab({ resumes: false, tab: A })
+      await ready(a.pty, 'two tabs: the first one\'s first start')
+      await turn(a.pty, 'p11 probe restart-two-a-1', 'restart-two-a-1', 'the first of the two tabs to reach the model')
+      await until('a hook event to name the first tab\'s conversation', () => conversationsByTab.has(A), 60_000, 250)
+      const b = claudeTab({ resumes: false, tab: B })
+      await ready(b.pty, 'two tabs: the second one\'s first start')
+      await turn(b.pty, 'p11 probe restart-two-b-1', 'restart-two-b-1', 'the second of the two tabs to reach the model')
+      await until('a hook event to name the second tab\'s conversation', () => conversationsByTab.has(B), 60_000, 250)
+      const idA = conversationsByTab.get(A)!
+      const idB = conversationsByTab.get(B)!
+      note('two-tabs-conversations', { idA, idB, earlier: conversation })
+      expect(idA).toMatch(uuid)
+      expect(idB).toMatch(uuid)
+      expect(idA, 'two tabs, two conversations').not.toBe(idB)
+      expect(conversation, 'the file\'s first tab has a conversation of its own, a third in the folder').not.toBe(idA)
+      expect(conversation).not.toBe(idB)
+      // The second tab's turn was the later one: the newest conversation of the folder is the second tab's (or the file's first tab's
+      // still running), so a restart that took the newest would put the first tab on it, and the model would see another tab's turns.
+      const restart = async (tab: string, old: RemoteHelperPty, own: string, other: string, run: string): Promise<RemoteHelperPty> => {
+        // The app's door marks the tab, then its Restart kills it and starts it again with the conversation it knows, never attaching.
+        expect(old.endAtRestart()).toBe(true)
+        old.kill()
+        await Promise.race([old.ended, sleep(30_000)])
+        const { pty, plan } = claudeTab({ resumes: true, conv: own, replaceKept: true, tab })
+        if (WINDOWS) {
+          const line = plan.spec.line ?? ''
+          expect(line, `${tab}'s launch line`).toContain(`"--resume" "${own}"`)
+          expect(line).not.toContain(other)
+          expect(line).not.toContain('--continue')
+        } else {
+          const argv = plan.spec.argv
+          expect(argv.slice(argv.indexOf('--resume'), argv.indexOf('--resume') + 2), `${tab}'s launch`).toEqual(['--resume', own])
+          expect(argv).not.toContain(other)
+          expect(argv).not.toContain('--continue')
+        }
+        await ready(pty, `${tab} after its restart`)
+        expect(pty.attachedToKept).toBe(false)
+        expect((await holders()).filter((x) => x.session === remoteSessionId(tab)), `one holder of ${tab}'s session`).toHaveLength(1)
+        // Its first turn after the restart carries ITS earlier one (the model stand-in names a turn by the run its conversation began with).
+        await turn(pty, 'go on', run, `${tab}'s first turn after its restart to carry its own earlier turn`)
+        return pty
+      }
+      const a2 = await restart(A, a.pty, idA, idB, 'restart-two-a-1')
+      const b2 = await restart(B, b.pty, idB, idA, 'restart-two-b-1')
+      expect((await a2.end()).ok).toBe(true)
+      expect((await b2.end()).ok).toBe(true)
+      const left = (await holders()).filter((x) => x.session === remoteSessionId(A) || x.session === remoteSessionId(B))
+      expect(left, 'no holder of the two tabs is left').toEqual([])
+      done = true
+    } finally {
+      // A failed leg must not leave its two sessions kept on the machine for leg 5 to find.
+      if (!done) for (const t of ownTabs) await t.end().catch(() => undefined)
+    }
+  }, 600_000)
   }
 
   if (WINDOWS && !ONE_START) {

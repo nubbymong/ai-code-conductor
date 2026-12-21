@@ -2452,7 +2452,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 238
+      "lineCount": 239
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -4111,7 +4111,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 293
+      "lineCount": 295
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -8090,6 +8090,22 @@
       "lineCount": 49
     },
     {
+      "path": "tests/unit/remote-helper/conversation-from-status.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "tests/unit/remote-helper/conversation-never-newest.test.ts",
+      "predicates": [
+        "P07",
+        "P08",
+        "P13"
+      ],
+      "lineCount": 26
+    },
+    {
       "path": "tests/unit/remote-helper/host-accounts-codex.test.ts",
       "predicates": [
         "P01",
@@ -9367,7 +9383,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 66
+      "lineCount": 65
     },
     {
       "path": "tests/unit/renderer/remote-resumable-section.test.tsx",

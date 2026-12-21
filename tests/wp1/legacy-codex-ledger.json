@@ -12020,6 +12020,28 @@
       "note": "P01 and P13: the file name and lines naming the Codex package; created by PARI42 PR 5"
     },
     {
+      "path": "tests/unit/remote-helper/conversation-from-status.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 4 test (tests/unit/remote-helper/conversation-from-status.test.ts; D4): a status line that shows tokens names its tab's conversation through the provider package's own member (conversationOfStatus), for the assistant whose package gives one and for none that does not; an id of another shape, a status with no tokens, and the conversation a start just began name nothing (WP1.68)",
+      "note": "P13: lines name the Codex provider whose package gives no such member; created by PARI42 PR 4"
+    },
+    {
+      "path": "tests/unit/remote-helper/conversation-never-newest.test.ts",
+      "predicates": [
+        "P07",
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 4 test (tests/unit/remote-helper/conversation-never-newest.test.ts; D4): a start on another machine carries on by the id of its own conversation or the user's pick, never by being the newest, for both packages' resume members (Claude Code's --continue and Codex's resume --last are gone); an id not of the CLI's own form (the ADR-009 attack list) reaches no launch line (WP1.68)",
+      "note": "P07, P08 and P13: the file name, the Codex package import and lines naming the Codex package; created by PARI42 PR 4"
+    },
+    {
       "path": "tests/unit/remote-helper/host-accounts-codex.test.ts",
       "predicates": [
         "P01",

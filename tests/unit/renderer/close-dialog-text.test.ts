@@ -199,7 +199,7 @@ describe('a tab that has not started (neverStarted)', () => {
   it('is its own kind, local or over SSH: not resume, not kept, not SSH running, not an SSH restart', () => {
     const tabs = [idle(), sshPersistent({ neverStarted: true }), sshPlain({ neverStarted: true }), agent(), sshPlain()]
     expect(closeDialogCounts('update', tabs, { agents: 1, terminals: 0 })).toEqual({
-      total: 5, kept: 1, ssh: 0, notStarted: 3, resume: 0, sshRestart: 1, fresh: 0, oneOff: 0,
+      total: 5, kept: 1, ssh: 0, notStarted: 3, resume: 0, sshResume: 0, sshRestart: 1, fresh: 0, oneOff: 0,
     })
     expect(closeDialogCounts('close', tabs, none)).toMatchObject({ kept: 0, ssh: 0, notStarted: 3, resume: 1, sshRestart: 1 })
   })
@@ -362,5 +362,89 @@ describe('plain text', () => {
       }
       expect(text.lead).toMatch(/^[A-Z][^.]*:$/)
     }
+  })
+})
+
+// 2.1.3-beta.42 (PARI42 PR 4, D29): what a dialog says of a tab is what its next start does. A tab on a machine through the session helper
+// that its machine does not keep (the away clock or an anchored holder) and whose config is SSH Persistent starts again on its conversation
+// (remote-helper/index.ts: a start meant to carry on, with its saved id, never the newest). It said only "restarts". A tab whose Connection is
+// SSH starts a new conversation at the next launch, and a tab on the usual path says nothing of one, so those stay as they were; a tab not
+// opened in this run (neverStarted) is its own kind, as before.
+//
+// Mutants this must catch: the helper tab that is not kept said to only restart; a Connection SSH tab promised its conversation; a usual-path
+// tab promised one; the new line missing from the quit dialog, or placed after the plain restart line; a tab not started counted as resuming.
+//
+// The shapes are the ones the window really holds (fixes of the review of this PR): only a session the machine keeps until it is ended
+// is marked remoteVia 'helper' (main sends `kept` for an until-ended holder only: remote-helper/index.ts keptOn, the window's markKeptByHelper),
+// and a tab its machine does not keep says so with remoteNotKept, or remoteAnchored where its holder ends with its connection
+// (utils/keptByHelper.ts noteHelperHold), and has NO remoteVia. A table built from remoteVia 'helper' with remoteNotKept passed on a shape the
+// app never produces.
+describe('what the next start does, for every kind of tab (D29)', () => {
+  /** A tab its machine keeps until it is ended: the one shape that carries remoteVia. */
+  const helper = (extra: Partial<CloseDialogTab> = {}): CloseDialogTab => sshPersistent({ remoteVia: 'helper', ...extra })
+  /** A tab its machine does not keep, as the window holds it after the start: no remoteVia, remoteNotKept (and remoteAnchored where logind ends the login's processes). */
+  const away = (extra: Partial<CloseDialogTab> = {}): CloseDialogTab => sshPersistent({ remoteNotKept: true, ...extra })
+  const KINDS: Array<[string, CloseDialogTab, keyof ReturnType<typeof closeDialogCounts>]> = [
+    ['a local agent tab', agent(), 'resume'],
+    ['a local terminal', terminal(), 'fresh'],
+    ['a local tab that has not started', idle(), 'notStarted'],
+    ['a tab opened to sign in on a machine', signIn(), 'oneOff'],
+    ['SSH Persistent on the usual path (tmux keeps it)', sshPersistent(), 'ssh'],
+    ['SSH Persistent through the helper, kept by its machine', helper(), 'ssh'],
+    ['SSH Persistent through the helper, its machine does not keep it (no remoteVia)', away(), 'sshResume'],
+    ['SSH Persistent through the helper, ending with its connection (no remoteVia)', away({ remoteAnchored: true }), 'sshResume'],
+    ['SSH Persistent through the helper, anchored alone', sshPersistent({ remoteAnchored: true }), 'sshResume'],
+    ['SSH Persistent through the helper, marked kept by an earlier start and not kept now', helper({ remoteNotKept: true }), 'sshResume'],
+    ['SSH Persistent under tmux, held by the helper not kept (tmux keeps it: the plain line, as before)', away({ sshTmuxPersistent: true }), 'sshRestart'],
+    ['SSH Persistent on the usual path without tmux', sshPersistent({ sshTmuxPersistent: false }), 'sshRestart'],
+    ['Connection SSH on the usual path', sshPlain(), 'sshRestart'],
+    ['Connection SSH through the helper, anchored', sshPlain({ remoteAnchored: true }), 'sshRestart'],
+    ['Connection SSH through the helper, not anchored', sshPlain(), 'sshRestart'],
+    ['an SSH tab through the helper that has not started', away({ neverStarted: true }), 'notStarted'],
+    ['a sign-in tab on a machine, not kept', away({ transient: true }), 'oneOff'],
+    ['an SSH terminal', sshPersistent({ shellOnly: true }), 'fresh'],
+    ['an SSH terminal through the helper', helper({ shellOnly: true }), 'fresh'],
+  ]
+  for (const [what, tab, kind] of KINDS) {
+    it(`${what} is counted as ${kind}, alone`, () => {
+      const c = closeDialogCounts('update', [tab], none)
+      const wanted: Record<string, number> = { total: 1, kept: 0, ssh: 0, notStarted: 0, resume: 0, sshResume: 0, sshRestart: 0, fresh: 0, oneOff: 0 }
+      wanted[kind] = 1
+      expect(c).toEqual(wanted)
+    })
+  }
+
+  it('update dialog: one, many, It and All forms, between the conversations that resume and the plain SSH restart', () => {
+    const mix = [agent(), away(), sshPlain(), terminal()]
+    expect(closeDialogText('update', mix, none).lines).toEqual([
+      '1 restarts and picks up its conversation.',
+      '1 SSH session restarts and picks up its conversation.',
+      '1 SSH session restarts.',
+      '1 terminal restarts as a new terminal.',
+    ])
+    const two = [...many(2, () => away()), agent()]
+    expect(closeDialogText('update', two, none).lines).toEqual(['1 restarts and picks up its conversation.', '2 SSH sessions restart and pick up their conversations.'])
+    expect(closeDialogText('update', [away()], none).lines).toEqual(['It restarts and picks up its conversation.'])
+    expect(closeDialogText('update', many(3, () => away()), none).lines).toEqual(['All 3 SSH sessions restart and pick up their conversations.'])
+  })
+
+  it('quit dialog: the same, for the next launch', () => {
+    const mix = [agent(), away(), sshPlain()]
+    expect(closeDialogText('close', mix, none).lines).toEqual([
+      '1 stops now and picks up its conversation at the next launch.',
+      '1 SSH session stops now and picks up its conversation at the next launch.',
+      '1 SSH session stops now and starts again at the next launch.',
+    ])
+    expect(closeDialogText('close', [away()], none).lines).toEqual(['It stops now and picks up its conversation at the next launch.'])
+    expect(closeDialogText('close', many(2, () => away()).concat(agent()), none).lines).toEqual([
+      '1 stops now and picks up its conversation at the next launch.',
+      '2 SSH sessions stop now and pick up their conversations at the next launch.',
+    ])
+    expect(closeDialogText('close', many(2, () => away()), none).lines).toEqual(['All 2 SSH sessions stop now and pick up their conversations at the next launch.'])
+  })
+
+  it('Close sessions ends them: the new kind is in what ends, as the plain SSH restart is', () => {
+    const tabs = [away(), helper(), agent()]
+    expect(closeDialogText('close', tabs, none).close).toBe('Close sessions ends 2 and closes every tab; the SSH session keeps running on its host.')
   })
 })

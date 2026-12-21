@@ -337,7 +337,7 @@ function SshGroup({ session }: { session: Session }) {
       : throughHelper
         // Held by a connection kept open for it, or not kept.
         ? throughHelperTitle({ anchored: session.remoteAnchored === true, notKept: session.remoteNotKept === true })
-        : 'Remote session over SSH; a dropped connection ends it and reconnecting resumes via --continue.'
+        : 'Remote session over SSH; a dropped connection ends it.'
   const address = `${ssh.username}@${ssh.host}`
   const machine = machineName ?? ssh.host
   const group = (

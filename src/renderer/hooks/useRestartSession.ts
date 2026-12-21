@@ -49,7 +49,7 @@ export { takeFreshConversation } from '../utils/freshConversation'
  *  any launch (restartLaunchRefusal). Refused: nothing is killed or remounted,
  *  the tab stays Not started, and the view showing it says why
  *  (utils/spawnEndNotice). True when refused. */
-function refuseRestart(sessionId: string): boolean {
+export function refuseRestart(sessionId: string): boolean {
   const live = useSessionStore.getState().getSession(sessionId)
   const refusal = live ? restartLaunchRefusal(live, useConfigStore.getState().configs) : undefined
   if (refusal === undefined) return false

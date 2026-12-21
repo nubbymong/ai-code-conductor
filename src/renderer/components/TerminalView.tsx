@@ -2273,11 +2273,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       if ((ssh || !shellOnly) && typeof window.electronAPI.pty.onUsualPathNote === 'function') {
         unsubUsualPathNote = window.electronAPI.pty.onUsualPathNote(sessionId, (note) => {
           if (disposed) return
-          // A tab on this computer is told two things on this channel, in exact words (main: providers/claude/local-launch.ts): the conversation it was asked to resume is nowhere (two words: whether the resume list can start here), or it started without its opening text. Any other text is no note.
+          // A tab is told two things on this channel in exact words (main: start-notes.ts): the conversation it was asked to resume is nowhere (two words: whether the resume list can start; a tab on this computer from providers/claude/local-launch.ts, a tab on a machine since 2.1.3-beta.42 from remote-helper/index.ts), or it started without its opening text (a tab on this computer). Any other text on a tab on this computer is no note.
+          const word = readResumeNotFoundNote(note)
+          if (word) { sayConversationNotFound(sessionId, word); return }
           if (!ssh) {
-            const word = readResumeNotFoundNote(note)
-            if (word) sayConversationNotFound(sessionId, word)
-            else if (note === OPENING_TEXT_NOT_SENT_NOTE) sayStartNote(sessionId, TOAST_WORDS.textRefused)
+            if (note === OPENING_TEXT_NOT_SENT_NOTE) sayStartNote(sessionId, TOAST_WORDS.textRefused)
             return
           }
           // 2.1.3-beta.42 (lane REACH41, PR 1): a route note for a reason that

@@ -273,6 +273,8 @@ export const codexDescriptor: RendererProviderDescriptor = {
   // 2.1.3-beta.25 phase 2: on another machine, through the session helper
   // only, as the main package's remote launch says (helperOnly).
   remoteHelperOnly: true,
+  // 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): on another machine its launch opens its own list for a pick (main's package: resumeArgs).
+  remoteConversationList: true,
   // 2.1.3-beta.25 plan phase 4: its accounts sign in on a machine, each a
   // registry account, as main's package says (RemoteAccounts.accountOption).
   remoteAccounts: 'registry',
