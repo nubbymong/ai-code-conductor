@@ -535,6 +535,40 @@ describe('Restart on a tab whose link is gone and whose holder runs (D5)', () =>
     forgetRemoteHelperTab(id)
   })
 
+  // Recheck of PARI42 PR 4. The plan said an attach-only start refuses a marked tab. It does not: the start takes the mark first
+  // (`replacing = programRestarts.delete(...)`, before the attach-only check) and then attaches, because an attach-only start never launches
+  // or replaces anything (session.ts: attachOnly wins over replaceKept). Safe, since nothing is ended; pinned here so it stays so, and so a
+  // reader of the plan's sentence finds what the code does: it attaches, ends nothing and uses the mark up.
+  //
+  // Mutants this must catch: an attach-only start that ends the kept CLI because of the mark; one that refuses the tab; the mark left in
+  // place by it (the next ordinary start would then end the CLI it did not ask to end).
+  it('an attach-only start of a tab that carries the Restart mark attaches to the kept session, ends nothing, and uses the mark up', async () => {
+    const id = 'gone-marked-attach-only'
+    const { h, old } = await linkGone(id)
+    expect(restartRemoteProgram(id).ok).toBe(true)
+    forgetRemoteHelperTab(id, true)
+    const waiting = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper', attachOnly: true }, 100, 30)! as RemoteHelperPty
+    await until('attached', () => old.attached !== null)
+    expect(waiting.attachedToKept).toBe(true)
+    expect(old.endsAsked).toBe(0)
+    expect(old.ended).toBe(false)
+    expect(h.holders.length).toBe(1)
+    // The mark went with that start: the tab's next start is an ordinary one, and it attaches to the kept session too, ending nothing.
+    waiting.kill()
+    await until('let go', () => old.attached === null)
+    forgetRemoteHelperTab(id, true)
+    const next = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper' }, 100, 30)! as RemoteHelperPty
+    await until('attached again', () => old.attached !== null)
+    expect(next.attachedToKept).toBe(true)
+    expect(old.endsAsked).toBe(0)
+    expect(old.ended).toBe(false)
+    expect(h.holders.length).toBe(1)
+    next.kill()
+    await until('let go again', () => old.attached === null)
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+  })
+
   it('a mark taken back (the Restart was refused after main said ok, or never went): the next start attaches to the kept session, and ends nothing', async () => {
     const id = 'gone-takeback'
     const { h, old } = await linkGone(id)
