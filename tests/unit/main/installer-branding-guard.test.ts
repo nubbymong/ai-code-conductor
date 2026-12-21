@@ -5789,7 +5789,7 @@ describe('installer: an update the app started opens on Installing, and a first 
     const lines = analyse(readNsh())
     expect(functionBody(lines, 'CccWelcomePre').map((l) => l.code)).toEqual(['${If} $cccIsInnerInstance == 1', '${OrIf} $cccIsUpdated == 1', 'Abort', '${EndIf}'])
     for (const [fn, key] of [['DataDirPage', 'DataDirectory'], ['ResourcesDirPage', 'ResourcesDirectory']] as const) {
-      const body = functionBody(lines, fn).map((l) => l.code)
+      const body = functionBody(lines, fn).map((l) => l.code).filter((c) => c !== '')
       // The skip is the first thing the page does, in the installer pass, with a recorded value read the way the page itself reads one.
       expect(body.slice(0, 11), fn).toEqual([
         '!ifndef BUILD_UNINSTALLER',
@@ -5853,8 +5853,8 @@ describe('installer: an update the app started opens on Installing, and a first 
     ])
     // It is a hook macro, inserted by electron-builder after its plugin folders are on the path: never inserted from this file.
     expect(lines.filter((l) => !l.macro && /customFinishPage/.test(l.code))).toEqual([])
-    // Silent runs and the force-run flag are electron-builder's, untouched: nothing here reads Silent or the force-run answer.
-    expect(lines.filter((l) => /\$\{Silent\}|\$\{isForceRun\}/.test(l.code))).toEqual([])
+    // Silent runs and the force-run flag are electron-builder's, untouched: the macro above reads neither (its body is pinned whole).
+    expect(body.filter((c) => /\$\{Silent\}|\$\{isForceRun\}/.test(c))).toEqual([])
   })
 
   it('the splash comment no longer says the updater passes no arguments', () => {

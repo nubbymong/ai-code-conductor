@@ -1511,13 +1511,15 @@
     File "/oname=$PLUGINSDIR\ccc-emblem-7.bmp" "${CCC_ART_DIR}\emblem-7.bmp"
     File "/oname=$PLUGINSDIR\ccc-emblem.bmp" "${CCC_ART_DIR}\emblem.bmp"
 
-    ; The splash fade, on a FRESH install only. The in-app updater starts this
-    ; installer with no arguments (src/main/ipc/update-handlers.ts), so an
-    ; update is told apart by what is already on the machine: a recorded data
-    ; folder under any brand key (the test DataDirPage uses for its default),
-    ; or the app's executable where initMultiUser pointed $INSTDIR from the
-    ; previous install's record. Never in the elevated inner instance either:
-    ; the outer one has already shown it.
+    ; The splash fade, on a FRESH install only. An update the app starts
+    ; passes --updated (src/main/ipc/update-handlers.ts, installer-arguments.ts),
+    ; which preInit records as $cccIsUpdated: the first test below. An update
+    ; started by hand, or by an app older than the one that passes it, is told
+    ; apart by what is already on the machine instead: a recorded data folder
+    ; under any brand key (the test DataDirPage uses for its default), or the
+    ; app's executable where initMultiUser pointed $INSTDIR from the previous
+    ; install's record. Never in the elevated inner instance either: the outer
+    ; one has already shown it.
     ;
     ; The executable probe is a cosmetic freshness hint for the splash and
     ; nothing else. It is never an install-ownership test: whether a previous
@@ -1550,8 +1552,14 @@
   ; folder page, exactly as it did before this page existed. DataDirPage hides
   ; and disables its Back button there to match: Back from it would skip this
   ; page backwards and end Setup.
+  ;
+  ; An update the app started (--updated, $cccIsUpdated) skips it as well, and
+  ; so opens on Installing: the page tells a person what Setup is about to do,
+  ; and an update has just been asked for in the app. A person who runs Setup
+  ; gets it, whatever else they are installing over.
   Function CccWelcomePre
     ${If} $cccIsInnerInstance == 1
+    ${OrIf} $cccIsUpdated == 1
       Abort
     ${EndIf}
   FunctionEnd
@@ -1630,7 +1638,19 @@ Page custom DataDirPage DataDirPageLeave
 Page custom ResourcesDirPage ResourcesDirPageLeave
 
 ; --- Data Directory Page ---
+; Skipped by an update the app started (--updated, $cccIsUpdated) when a data
+; folder is recorded under any brand key, read the way the page reads its own
+; default: the page would only show that folder, and Next keeps it. With no
+; recorded folder, or with no update flag, the page is shown as it always was.
 Function DataDirPage
+  !ifndef BUILD_UNINSTALLER
+    ${If} $cccIsUpdated == 1
+      !insertmacro ReadUserPath "DataDirectory" $1
+      ${If} $1 != ""
+        Abort
+      ${EndIf}
+    ${EndIf}
+  !endif
   !insertmacro MUI_HEADER_TEXT "Data folder" "Where AI Code Conductor keeps sessions, logs and configuration data."
   nsDialogs::Create 1018
   Pop $0
@@ -1699,7 +1719,16 @@ Function DataDirPageLeave
 FunctionEnd
 
 ; --- Resources Directory Page ---
+; Skipped on the same terms as the Data folder page, for the resources folder.
 Function ResourcesDirPage
+  !ifndef BUILD_UNINSTALLER
+    ${If} $cccIsUpdated == 1
+      !insertmacro ReadUserPath "ResourcesDirectory" $1
+      ${If} $1 != ""
+        Abort
+      ${EndIf}
+    ${EndIf}
+  !endif
   !insertmacro MUI_HEADER_TEXT "Resources folder" "Shared insights, screenshots, skills and scripts."
   nsDialogs::Create 1018
   Pop $0
@@ -1754,6 +1783,44 @@ Function ResourcesDirPageLeave
   CreateDirectory "$0\skills"
   CreateDirectory "$0\scripts"
 FunctionEnd
+
+; ============================================================
+; THE LAST PAGE of an update the app started
+; ============================================================
+; electron-builder inserts this macro in place of its own finish page
+; (assistedInstaller.nsh: customFinishPage), after the pages above and after
+; its plugin folders are on the path, so ${StdUtils.ExecShellAsUser} compiles
+; here as it does there. The page is its own for a person who ran Setup: the
+; same StartApp, the same Run checkbox. For an update the app started
+; (--updated, $cccIsUpdated) the page is skipped and the app is started by the
+; same StartApp, so an update needs no press after Installing: Setup ends and
+; the app is back. electron-builder's --force-run does nothing in a Setup with
+; pages (installSection.nsh: only when silent), so the app does not pass it.
+; Shortcuts are not touched here: StartApp reads $launchLink as it always did.
+!macro customFinishPage
+  !ifndef HIDE_RUN_AFTER_FINISH
+    Function StartApp
+      ${if} ${isUpdated}
+        StrCpy $1 "--updated"
+      ${else}
+        StrCpy $1 ""
+      ${endif}
+      ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
+    FunctionEnd
+
+    Function CccFinishPre
+      ${If} $cccIsUpdated == 1
+        Call StartApp
+        Abort
+      ${EndIf}
+    FunctionEnd
+    !define MUI_PAGE_CUSTOMFUNCTION_PRE CccFinishPre
+
+    !define MUI_FINISHPAGE_RUN
+    !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
+  !endif
+  !insertmacro MUI_PAGE_FINISH
+!macroend
 
 ; ============================================================
 ; UNINSTALLER: the Welcome page and the Your data page
