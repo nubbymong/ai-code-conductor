@@ -2403,7 +2403,7 @@ export const TIPS_LIBRARY: Tip[] = [
   {
     id: 'tip.restoring-cover',
     category: 'sessions',
-    complexity: 'beginner',
+    complexity: 'simple',
     priority: 25,
     variants: {
       primary: {
