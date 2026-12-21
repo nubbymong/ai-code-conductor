@@ -544,21 +544,24 @@ function mentionsAnEnvironment(value: N): boolean {
   return found
 }
 
-/** Whether a write its call row holds as a record of the launch is one HERE: the root of its object is bound in the function, and no
- *  value it is bound or set to (a declarator's, a loop's, a parameter's default, an assignment's) names an environment. */
+/** Whether a write its call row holds as a record of the launch is one HERE, by the ONE binding its own write uses (bindingOf, never
+ *  every binding of the name): that binding is in the function, a const, let or var that is no loop's variable, or a parameter of the
+ *  function read itself (not of a function inside it, which is handed what its caller gives; a program read whole is read as its
+ *  top-level functions); and no value it is bound or set to (its declarator's, its default, an assignment's to that binding) names an
+ *  environment. */
 function recordAt(member: N, at: KeyContext): boolean {
-  const root = rootName(member.object)
-  const bindings = root === undefined ? [] : bindingsIn(at.fn, root)
-  if (bindings.length === 0) return false
+  const root = rootOf(member.object)
+  const b = root === undefined ? undefined : bindingOf(root, at)
+  if (b === undefined || !sitsIn(b.id, at.fn, parentsIn(at.program ?? at.fn))) return false
   const values: N[] = []
-  for (const b of bindings) {
-    if (b.by.type === 'VariableDeclarator' && b.by.init != null) values.push(b.by.init)
-    if (b.loop !== undefined) values.push(b.loop.right)
-    if (b.kind === 'parameter') for (const p of b.by.params as N[]) walk(p, (n) => { if (n.type === 'AssignmentPattern') values.push(n.right) })
-  }
+  if (b.kind === 'parameter') {
+    if (b.by !== at.fn && !(at.fn.type === 'Program' && [...topLevelFunctionsOf(at.fn).values()].includes(b.by))) return false
+    for (const p of b.by.params as N[]) walk(p, (n) => { if (n.type === 'AssignmentPattern' && namesBound(n.left).includes(b.id)) values.push(n.right) })
+  } else if (/^(?:const|let|var)$/.test(b.kind) && b.loop === undefined && b.by.type === 'VariableDeclarator') {
+    if (b.by.init != null) values.push(b.by.init)
+  } else return false
   walk(at.fn, (n) => {
-    const target = writeTarget(n)
-    if (n.type === 'AssignmentExpression' && target !== undefined && namesBound(bare(target)).some((id) => id.name === root)) values.push(n.right)
+    if (n.type === 'AssignmentExpression' && namesBound(bare(n.left)).some((id) => bindingOf(id, at) === b)) values.push(n.right)
   })
   return values.every((v) => !mentionsAnEnvironment(v))
 }
