@@ -243,23 +243,28 @@ describe('the card by its state', () => {
   it('Unreachable says when the next try is, in whole minutes rounded up, from the time main gives; Needs Check says none', async () => {
     useDetachedRemotesStore.setState({ entries: [helper()] })
     await mount()
-    const at = (ms: number | undefined, state: MachineState = 'unreachable'): Promise<void> => act(async () => {
-      applyReachView({ ...EMPTY_REACH_VIEW, machines: [{ did: DID, state, since: 1, ...(ms !== undefined ? { nextAt: Date.now() + ms } : {}) }] } as any)
-    })
-    const next = (): string | undefined => q('[data-testid="left-running-next"]')?.textContent ?? undefined
-    await at(4 * 60_000); expect(next()).toBe('Next try 4 min')
-    await at(3 * 60_000 + 1); expect(next()).toBe('Next try 4 min')
-    await at(3 * 60_000 - 1); expect(next()).toBe('Next try 3 min')
-    await at(61_000); expect(next()).toBe('Next try 2 min')
-    await at(1_000); expect(next()).toBe('Next try 1 min')
-    expect(cards()[0].getAttribute('aria-label')).toBe('Pi-Miner, pi.local, Unreachable, Next try 1 min')
-    // No time given, or one that is past: nothing is said that is not known.
-    await at(undefined); expect(next()).toBeUndefined()
-    await at(-5_000); expect(next()).toBeUndefined()
-    // The app has stopped trying: no next try to say.
-    await at(4 * 60_000, 'needs-check'); expect(next()).toBeUndefined()
-    // Not on any other state.
-    await at(4 * 60_000, 'checking'); expect(next()).toBeUndefined()
+    // The clock holds still (only Date is faked): the cases below sit one millisecond from a minute, and a real clock that moves on
+    // between the time the view is given and the time the card is drawn would make them pass only sometimes.
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
+    try {
+      const at = (ms: number | undefined, state: MachineState = 'unreachable'): Promise<void> => act(async () => {
+        applyReachView({ ...EMPTY_REACH_VIEW, machines: [{ did: DID, state, since: 1, ...(ms !== undefined ? { nextAt: Date.now() + ms } : {}) }] } as any)
+      })
+      const next = (): string | undefined => q('[data-testid="left-running-next"]')?.textContent ?? undefined
+      await at(4 * 60_000); expect(next()).toBe('Next try 4 min')
+      await at(3 * 60_000 + 1); expect(next()).toBe('Next try 4 min')
+      await at(3 * 60_000 - 1); expect(next()).toBe('Next try 3 min')
+      await at(61_000); expect(next()).toBe('Next try 2 min')
+      await at(1_000); expect(next()).toBe('Next try 1 min')
+      expect(cards()[0].getAttribute('aria-label')).toBe('Pi-Miner, pi.local, Unreachable, Next try 1 min')
+      // No time given, or one that is past: nothing is said that is not known.
+      await at(undefined); expect(next()).toBeUndefined()
+      await at(-5_000); expect(next()).toBeUndefined()
+      // The app has stopped trying: no next try to say.
+      await at(4 * 60_000, 'needs-check'); expect(next()).toBeUndefined()
+      // Not on any other state.
+      await at(4 * 60_000, 'checking'); expect(next()).toBeUndefined()
+    } finally { vi.useRealTimers() }
   })
 
   it('unreachable reads Unreachable in the danger tone; needs-check reads Needs Check in the warning tone', async () => {
