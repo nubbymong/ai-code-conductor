@@ -1448,22 +1448,22 @@ export default function App() {
     // install meets it in the full flow anyway; a new computer pointed at an
     // existing resources folder is an upgrader, who never sees the
     // assistants page.
-    return <><SetupDialog onComplete={(outcome) => finishSetup(outcome, {
+    return <SetupDialog onComplete={(outcome) => finishSetup(outcome, {
       loadConfig: loadAndHydrateConfig,
       handOffCodexSetup: () => setCodexSetupHandOff(true),
       stampSetupVersion: () => useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ }),
       close: () => { setSetupComplete(true); setNeedsCliSetup(false) },
-    })} /><AppReady word={false} /></>
+    })} />
   }
 
   // Show setup dialog on version change — CLI not trusted
   if (needsCliSetup) {
     if (splashUp) return <><AppLoadingScreen /><AppReady word={false} /></>
-    return <><SetupDialog initialStep={2} onComplete={(outcome) => finishSetup(outcome, {
+    return <SetupDialog initialStep={2} onComplete={(outcome) => finishSetup(outcome, {
       handOffCodexSetup: () => setCodexSetupHandOff(true),
       stampSetupVersion: () => useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ }),
       close: () => setNeedsCliSetup(false),
-    })} /><AppReady word={false} /></>
+    })} />
   }
 
   const handleTrainingClose = () => {
