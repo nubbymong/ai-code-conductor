@@ -165,7 +165,7 @@ describe('a Claude Code tab on its machine, started through the helper\'s one do
 })
 
 describe('the usage source the move is handed is the one the start resolved, from the same launch options', () => {
-  /** A package whose source depends on the launch (as Codex's does, by the folder it runs in): none without its options. */
+  /** A package whose source depends on the launch (as a package whose accounts go by the folder a session runs in does): none without its options. */
   const SOURCE = { profiles: async () => [], usage: async () => ({}) } as never
   it('a package whose accountUsage needs the start\'s options gives the move its source too', async () => {
     registerProvider({ ...provider, remoteLaunch: { ...claudeRemoteLaunch, accountUsage: (options?: unknown) => (options ? SOURCE : undefined) } } as unknown as SessionProvider)
