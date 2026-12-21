@@ -199,4 +199,14 @@ container on the hosted VM), `setup-maskexit 0` (both targets `static`), and one
 through the sshd: 152 ms (Linux), 309 (Mac), 476 and 745 (Windows x64 and Arm). Not shown on any runner: a container (exit 0), WSL, a systemctl
 that is not there (127), a wait of 0 or infinity, and more than sixteen sessions; those rest on the unit tests and on `setup-sh.test.ts`'s stand-ins.
 
+The third fix round (the `infinity` re-ruling and the `startx` sentence; no reading, script or screen changed beyond the one rule) was run once
+on its code tip 3a0592048, with every job kind selected: run 50803133892, completed, 36 jobs green and 22 skipped, none red. (Run 50783743034,
+on b8124eaea, the commit before the test guard arrived on the branch, was green as well.) The full suite passed on Ubuntu and macOS (2563
+files passed and 29 skipped each); `setup-sh.test.ts` ran 30 tests, all passed on Ubuntu, and on macOS 26 passed and the 4 hang cases that need
+a `timeout` program were skipped. Windows (parts 1 to 4, x64 and Arm), the four host-facts jobs, the helper jobs and the six remote-helper e2e
+jobs were green. Fact F25 read what it read in the second round on every runner (macOS: desktop fine, sleep fine; Ubuntu: sleep fine, with
+`IdleAction=ignore`, `30min`, both targets `static`, container exit 1 and one session of Type `unspecified`; both Windows: ssh start missing,
+sleep fine). The setup exec's median through the sshd: 175 ms (Linux), 211 (Mac), 539 and 765 (Windows x64 and Arm). A wait of `infinity` is
+not shown on any runner (a runner's logind answers `30min`); it rests on the unit cases, each red under its mutant.
+
 No user guide, tip or changelog line changes: a user can see nothing.
