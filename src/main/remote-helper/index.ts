@@ -864,7 +864,7 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
 type HelperHold = { anchored?: true; noReattach?: true }
 
 /** The flow state of a tab through the helper (src/preload/index.ts types it). */
-export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true } & HelperHold
+export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true } & HelperHold
 
 /** Keeps how the helper holds tab `sessionId`'s session now started (HelperHold). */
 function noteHeldAs(sessionId: string, hold: { anchored?: boolean; noReattach?: boolean }): void {
@@ -1655,6 +1655,13 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // typed there, once, by the run screen's rule; never on an attach to a
     // session kept for the tab, which launched nothing.
     if (firstCommand && options.shellOnly !== true && !pty.attachedToKept) typeFirstCommand(d, win, sessionId, pty, firstCommand)
+    // 2.1.3-beta.42 (lane REACH41, PR 4): a kept tab's start that LAUNCHED its program on the tab's conversation (its session was over) says so:
+    // one push of its own on the flow state, here at its first attach, never in the catch-up answer (remoteHelperFlowState), which a reloaded
+    // window asks for and would hear it again. Not an attach to the session its machine kept (nothing was launched), not a tab that is new,
+    // and never a partner terminal's.
+    if (resumes && pty.untilEnded && !pty.attachedToKept && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
+      win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { ...(remoteHelperFlowState(sessionId) ?? { state: SSH_THROUGH_HELPER, kept: { did: m.did } }), resumed: true as const } satisfies RemoteHelperFlow)
+    }
   })
   // The tab showed its session: a kept tab's, or (2.1.3-beta.25)
   // one with the away clock's, for its next start's --continue.

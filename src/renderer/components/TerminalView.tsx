@@ -75,6 +75,7 @@ import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } 
 import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from '../stores/settingsStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { tabRunStamp, sessionRunStamp } from './TabToast'
+import { sayConversationResumed } from '../utils/conversationResumed'
 import { LAUNCH_NOTE_MS, TOAST_WORDS } from '../lib/tab-toast-words'
 import { sayStartedWithoutAppTools, startedWithoutAppTools } from '../utils/startedWithoutAppTools'
 import { installInputDiagnostics, describeBytes } from '../utils/inputDiagnostics'
@@ -495,6 +496,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // partner terminal's is not its tab's. Read from the push only: the
       // catch-up answer (below) may be an earlier start's.
       if (msg.nothing === true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, msg.unreached === true ? 'unreached' : 'refused')
+      // 2.1.3-beta.42 (REACH41 PR 4): a kept tab's start launched on its conversation (main's one push of it, never its catch-up answer): the tab's own toast says so.
+      if (msg.resumed === true && parentOfPartnerPtyId(sessionId) === null) sayConversationResumed(sessionId)
       // 2.1.3-beta.42 (PR 3): a tab that waited for its machine attached after all, or its refusal is a later one: the earlier reading goes.
       if (msg.clear === true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().clearNothing(sessionId)
       // 2.1.3-beta.19: a session the session helper keeps until it is ended: the tab is marked.

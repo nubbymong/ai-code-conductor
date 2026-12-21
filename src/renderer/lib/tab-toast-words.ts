@@ -39,6 +39,8 @@ export const TOAST_WORDS = {
   /** 2.1.3-beta.42 (REACH41 PR 3): a kept tab whose session is over on its machine, or whose launch was never made (the approved "Machine setup and Left running" words). */
   ended: 'Ended',
   launchNotMade: 'Launch not made',
+  /** 2.1.3-beta.42 (REACH41 PR 4): a kept tab's start launched its program on the tab's conversation (its session was over): a state, and it goes by itself. */
+  conversationResumed: 'Conversation resumed',
   sendAgain: 'Send again',
   more: 'More',
   copyLine: 'Copy line',

@@ -130,7 +130,7 @@ describe('a kept tab whose start launched on its conversation says Conversation 
     holder.vanish()
     const fresh = new FakeHolder(remoteSessionId(id), id, store)
     machineOf(fresh)
-    noteRestoredRemoteTabs([id])
+    noteRestoredRemoteTabs([{ id }])
     const pty = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
     await until('the attach', () => fresh.attached !== null)
     await until('the push', () => resumedOf(id).length > 0)
@@ -164,7 +164,7 @@ describe('and says nothing where nothing was resumed', () => {
     const id = 'res-restored-kept'
     const holder = new FakeHolder(remoteSessionId(id), id, store)
     await startedThenLeft(id, holder)
-    noteRestoredRemoteTabs([id])
+    noteRestoredRemoteTabs([{ id }])
     const again = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30) as RemoteHelperPty
     await until('the attach to the kept session', () => holder.attached !== null)
     expect(again.attachedToKept).toBe(true)
@@ -221,7 +221,7 @@ describe('and says nothing where nothing was resumed', () => {
     holder.vanish()
     const fresh = new FakeHolder(remoteSessionId(id), id, store)
     machineOf(fresh)
-    noteRestoredRemoteTabs([id])
+    noteRestoredRemoteTabs([{ id }])
     const pty = remoteHelperPty(win, id, { ssh: { ...KEPT, reconnect: true }, remoteVia: 'helper', attachOnly: true }, 100, 30)!
     await new Promise((r) => setTimeout(r, 200))
     expect(launches(fresh)).toBe(0)
