@@ -25,12 +25,13 @@
 //     ways. A driver reads the code its own start passes through: each names its start's call list (`calls`), every function the
 //     start passes its environment through from pty-manager's spawnPtyResolved down to the spawn, and each function on it is read by
 //     the ONE reader of variables (variablesSetBy; the drivers' own test fails on a second one) or not read with a reason a reviewer can
-//     check in its code. The one reader takes a name of any case and any length written onto an environment; a key that names a
-//     constant (of the function's file, or of the file it imports it from) as the constant's text; a setter's name at each call; a key
-//     held by hand (one name, one family, or a copy, each for one variable of one function and checked against its code); any other key
-//     is a finding of its own, `<unreadable x[key]>`, never left out. Every object the functions of a start write is taken for an
-//     environment, but in the finish, which also writes the launch's own records and is held to objects written as environments and
-//     names spelled as variables. What differs between the starts is the row pty-manager gives them: Claude Code keeps its
+//     check in its code. The one reader FAILS CLOSED: a shortcut is taken only where its condition is proven at the write, and anything
+//     it cannot prove there is a finding of its own, `<unreadable x[key]>`, never left out. It takes a name of any case and any length
+//     written onto an object; a key that names a constant (of the function's file, or of the file it imports it from) as the constant's
+//     text where nothing shadows it; a setter's name at each call, where the setter is proven to write that key alone; a key held by
+//     hand (one name, one family, or a copy, each for one variable of one function, and each held only at a write where that variable
+//     has one binding in the function, of the shape the hold names, with the write in its reach). Every object the functions of a start
+//     write is taken for an environment, but the four records of the launch the finish's row names, each held at its write. What differs between the starts is the row pty-manager gives them: Claude Code keeps its
 //     `claude-shell` row, so pty-manager runs its prologue and its finish and then calls its package's start function, and its list has
 //     the builder, the account's launch (account-profiles.ts: the home it runs in, the stores moved with it, the git and npm pins; its
 //     two sides keep an account apart in different ways, which one entry says, N2), the finish, the start function and the direct start
@@ -45,10 +46,11 @@
 // a spread); what a start takes away (an account's start strips the ambient variables its package names, an inherited
 // CLAUDE_CONFIG_DIR among them) and the values it gives: scan B compares the names a start sets; a variable set by a function of a
 // start that its call list does not read (each such function is on the list with its reason, and the names it sets come from data,
-// from a function that is read, or from nowhere: ADR-067); a key of an object literal that shows no sign of an environment (no key
-// spelled as a variable, no spread of one, not where one goes) and is handed back, or, in the finish, a name not spelled as a
-// variable written onto an object not written as an environment; a key held by hand whose name is wrong (the six holds are each
-// for one variable of one function, and a family or a copy is checked against its code); what a program does once started, and
+// from a function that is read, or from nowhere: ADR-067), or set through a setter of another file; a key of an object literal that
+// shows no sign of an environment (no key spelled as a variable, an upper-case first letter included, no spread of one, not where one
+// goes) and is handed back (`{ windir: x }`); the names an object brings in by a spread or an Object.assign of an object that is not a
+// literal (set where that object is built); a key held by hand whose name or reason is wrong (the six holds are each for one variable
+// of one function, and each is checked at every write it holds); what a program does once started, and
 // what a machine answers; what is drawn; whether
 // a reason is right (it holds that one exists, is unique and is not a stub). Each of these is for the live checks and the review
 // of the pull request that adds the line.

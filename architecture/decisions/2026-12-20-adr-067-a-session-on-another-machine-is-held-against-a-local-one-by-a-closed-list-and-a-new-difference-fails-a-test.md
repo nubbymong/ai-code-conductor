@@ -53,17 +53,25 @@ the first new field.
      the start passes its environment through, from `spawnPtyResolved` down to the spawn, each either read by the one
      reader of variables (`variablesSetBy`) or not read, with a reason a reviewer can check in its code (the list is
      below, under what a driver does not read). The drivers have that one reader and no other: their own test fails on
-     a second function that decides which variables a function sets. It takes a name of any case and any length written
-     onto an environment (Windows reads a name in any case); a key that names a constant (of the function's file, or of
-     the file it imports it from) as the constant's text; a template with holes as a family (`GIT_CONFIG_KEY_*`); a
-     setter of the file (a function that writes the key it is handed) at each call; and a key held by hand, which is held
-     for one variable of one function and is one name, one family (only where the key is made by the call it names) or a
-     copy (only where the key is the variable of a loop over the names it copies, which adds no name). Any other key is
-     a finding of its own, `<unreadable x[key]>`, which the list must name like any variable. Every object a function of
+     a second function that decides which variables a function sets. It fails closed: every shortcut it takes is taken
+     only where its condition is proven at the write, and whatever it cannot prove there is a finding of its own,
+     `<unreadable x[key]>`, which the list must name like any variable. It takes a name of any case and any length
+     written onto an object (also through a pattern, `++` or a loop's target; Windows reads a name in any case); a key
+     that names a constant (of the function's file, or of the file it imports it from) as the constant's text, where no
+     binding in the function or around it shadows the constant; a template with holes as a family (`GIT_CONFIG_KEY_*`);
+     a number as its text; a setter of the file (a top-level function, const arrow or function expression that writes
+     the key it is handed) at each call, where the setter is proven to write that key and nothing else and is called by
+     its own name; and a key held by hand. A hold is for one variable of one function, and holds a write only where that
+     variable has ONE binding in the function, of the shape the hold names, with the write in its reach: one name (its
+     binding is the lookup the hold names, node for node), one family (its binding is `const name =
+     commandSecretEnvName(...)`, that function imported from the file the hold names) or a copy (its binding is the
+     const variable of a loop over the names of the object it copies, the write is in that loop's body, and that object
+     is a parameter never set again or made by the call the hold names; a copy adds no name). Every object a function of
      a start writes is taken for an environment, so a write onto another one is a finding a person reads; the finish
-     alone, which also writes the launch's own records, is held to objects written as environments and names spelled as
-     variables. An object literal counts when it is an environment by its signs (a key spelled as a variable, a spread of
-     an environment, or standing where one goes), not when it is a call's options. What differs between the starts is
+     alone also writes the launch's own records, and its row names its four, each by the exact text of its write, held
+     only where no value its root takes names an environment (a record no longer written is a finding). An object
+     literal counts when it is an environment by its signs (a key spelled as a variable, an upper-case first letter
+     included, a spread of an environment, or standing where one goes), not when it is a call's options. What differs between the starts is
      the row `pty-manager.ts` gives them. Claude Code keeps its `claude-shell` row: pty-manager runs its prologue and its
      finish and then calls the package's start with the finished environment, so its list holds the function that builds
      the environment, the account's launch (`account-profiles.ts`: the home it runs in, the stores moved with it, the git
@@ -115,28 +123,38 @@ than it is.
 - **What a start takes away.** An account's start strips the ambient variables its package names (an inherited
   `CLAUDE_CONFIG_DIR` among them) and gives values; scan B compares the names a start sets. A variable whose name
   is held in another variable is read when the variable is a constant and reported when it is not, but for six keys
-  held by hand, each for one variable of one function: the PATH the account's launch extends (a name both sides have),
-  the Button secrets' family in Claude Code's builder (made by `commandSecretEnvName`, checked), and four copies, each
-  checked to be the variable of a loop over the names it copies (`withFullyQualifiedProgramLookup`,
-  `withoutCurrentFolderLookup`, `askGitEnvironment`, `claudeDirectStart`). A hold whose name is wrong is not seen.
-- **A write with no sign of an environment.** A key of an object literal that has no key spelled as a variable, spreads
-  no environment and does not stand where one goes, handed back as an environment (`return { Path: x }`), is not
-  read; nor, in the finish, a name not spelled as a variable written onto an object not written as an environment.
+  held by hand, each for one variable of one function and checked at each write it holds: the PATH the account's
+  launch extends (a name both sides have; the key's one binding is the lookup of PATH's spelling, node for node), the
+  Button secrets' family in Claude Code's builder (the key's one binding is made by `commandSecretEnvName`, imported
+  from `src/shared/command-secret.ts`), and four copies, each write held only where the key's one binding is the const
+  variable of a loop over the names it copies and the write is in that loop's body (`withFullyQualifiedProgramLookup`,
+  `withoutCurrentFolderLookup`, `askGitEnvironment`, `claudeDirectStart`). A second key of the same variable name in
+  the same function is reported, and the held one with it. A hold whose name or reason is wrong is not seen.
+- **A write with no sign of an environment.** A key of an object literal that has no key spelled as a variable (an
+  upper-case first letter or an underscore counts), spreads no environment and does not stand where one goes, handed
+  back as an environment (`return { windir: x }`), is not read: options look the same. Nor are the names an object
+  brings in by a spread or an `Object.assign` of an object that is not a literal: they are set where that object is
+  built, which the call list reads, or they are the inherited environment.
 - **What a driver does not read.** Each driver's call list (`calls`, in tests/wp1/remote-parity-drivers.ts) names every
   function its assistant's local start passes its environment through, from `spawnPtyResolved` down to the spawn, as
   R (read by the one reader) or N (not read, with its reason in the list, which the drivers' test holds to be there and
-  every function on it to be in its file). A variable set in a function the list does not name is not seen, and a
-  function a later change adds to the start is not on the list until its author puts it there; a driver that reads too
-  little finds too little, and its control names what the scan must find. A third assistant brings its own list.
+  every function on it to be in its file). A variable set in a function the list does not name, or through a setter of
+  another file, is not seen, and a function a later change adds to the start is not on the list until its author puts
+  it there; a driver that reads too little finds too little, and its control names what the scan must find. A third
+  assistant brings its own list. A package that offers `terminalTabEnv` adds its row beside `terminalTabEnvOf` on the
+  list of the start whose builder takes a terminal tab's variables (Claude Code's, today): the drivers' test reads
+  every registered package for the method and fails when its row is missing.
   - Claude Code (row `claude-shell`), in its order. R: `buildClaudeLocalSpawn` (with the Button secrets' family,
     CCC_CMD_SECRET_*, on D70 beside CCC_ARG_SECRET: both are set for a terminal tab only, from the same builder),
     `claudeProtectiveEnv`, `withAskModPluginDir` (CLAUDE_CODE_PLUGIN_DIRS, an Ask launch with the mod; on D79 beside
     CCC_ASK_PROMPT), `withFullyQualifiedProgramLookup` and `withoutCurrentFolderLookup` (NoDefaultCurrentDirectoryInExePath
     on Windows; on D84 beside the second assistant's), `withProfileHome`, `profileHomeLaunchBase`, `profileRealmSet`,
-    `sharedConfigPins`, the finish in `spawnPtyResolved` (held to environments), `askGitEnvironment`,
+    `sharedConfigPins`, the finish in `spawnPtyResolved` (with its four records, each held at its write), `askGitEnvironment`,
     `startClaudeLocalLaunch`, `claudeDirectStart` and `buildClaudeDirectLaunch` (CCC_CLAUDE_BIN, the Claude Code the
     resume list starts; on D84 beside the second assistant's CCC_CODEX_EXECUTABLE). N: the package's
-    `buildSpawnCommand` and `claudeTerminalTabEnv` (they hand on what a read function gives), `elevatedKeptVariables`
+    `buildSpawnCommand` and `claudeTerminalTabEnv` (they hand on what a read function gives), `terminalTabEnvOf` (it
+    merges each registered package's `terminalTabEnv`, today only Claude Code's, and writes no name of its own) and the
+    package's `terminalTabEnv` (it hands back `claudeTerminalTabEnv`, so `claudeProtectiveEnv`'s names, read), `elevatedKeptVariables`
     (it reads four names for sudo's words), `realmEnvForProvider` and `applyRealmEnvPatch` (the patch they set is
     profileRealmSet's, read; they take the package's ambient authority variables away), `withProfileDifference` (the
     names the user's PowerShell profile changes: data and not code, so no list can name them; then the lookup rule
