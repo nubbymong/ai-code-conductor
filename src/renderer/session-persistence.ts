@@ -213,6 +213,9 @@ export function refreshRestoreOffer(
   return saved && offered.length > 0 ? { ...saved, sessions: offered } : prev
 }
 
+/** How long the save step of a close or an update waits for the conversations of all its tabs together (WAIT42 PR 5). */
+export const SAVE_RESUME_LIMIT_MS = 2000
+
 /**
  * T8b (bug #5): build the persisted session state AND enrich each live Claude
  * session with its exact-conversation resume target (resumeUuid/resumeCwd) so an
@@ -232,13 +235,20 @@ export async function buildSessionStateWithResumeTargets(): Promise<SessionState
   const state = buildSessionState()
   const api = window.electronAPI?.logsdb
   if (!api?.getResumeTarget) return state
-  await Promise.all(
+  // 2.1.3-beta.42 (WAIT42 PR 5): ONE limit for all tabs together. Main answers from the live binding and, without one, asks the
+  // logging process, whose own limit is 15 s: a process that does not answer would hold a close or an update that long behind a
+  // cover that says nothing. A tab that missed the limit leaves its conversation out: main's session:save gives it the one of its
+  // last bind, and the next start reads its stored record again (session-resume-enrich.ts, session-restore-newest.ts). An answer
+  // after the limit is dropped, so the state handed on does not change under whoever is saving it.
+  let open = true
+  let limit: ReturnType<typeof setTimeout> | undefined
+  const answers = Promise.all(
     state.sessions.map(async (saved) => {
       if (saved.shellOnly) return
       if ((saved.provider ?? 'claude') !== 'claude') return
       try {
         const target = await api.getResumeTarget(saved.id)
-        if (target && target.uuid && target.cwd) {
+        if (open && target && target.uuid && target.cwd) {
           saved.resumeUuid = target.uuid
           saved.resumeCwd = target.cwd
         }
@@ -247,6 +257,12 @@ export async function buildSessionStateWithResumeTargets(): Promise<SessionState
       }
     }),
   )
+  try {
+    await Promise.race([answers, new Promise<void>((resolve) => { limit = setTimeout(resolve, SAVE_RESUME_LIMIT_MS) })])
+  } finally {
+    open = false
+    if (limit !== undefined) clearTimeout(limit)
+  }
   return state
 }
 

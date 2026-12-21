@@ -1828,6 +1828,8 @@ button.grp-tw:hover { color: var(--text-primary); }
   color: var(--text-primary);
 }
 .wt--col, .wt--block { animation: wt-in 220ms var(--m-ease) backwards; }
+/* A step of a close or an update after the first is a part of its own, not a new cover: it does not fade in again. */
+.wt--block.wt--again { animation: none; }
 .wt--edge { display: contents; }
 .wt--edge > * { animation: wt-in 220ms var(--m-ease) backwards; }
 .wt-line { position: relative; display: block; width: 100%; height: 2px; border-radius: 1px; overflow: hidden; background: var(--wt-track); contain: strict; }

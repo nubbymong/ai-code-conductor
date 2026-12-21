@@ -14,6 +14,7 @@ import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarComman
 import type { WebviewNavState } from '../shared/browser-url'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
 import type { UpdateKeepCounts, UpdateKeepTabs } from '../shared/update-keep'
+import { appStepFrom, type AppStep } from '../shared/app-steps'
 import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
 import type { ModelRegistry } from '../shared/model-registry'
@@ -134,6 +135,13 @@ export interface ElectronAPI {
   appIsDev: () => Promise<boolean>
   /** Command buttons v1 (ADR-040): this computer's home folder, or null. */
   appHomeDir: () => Promise<string | null>
+  /** The step a close or an update is on (2.1.3-beta.42, WAIT42 PR 5): main tells it one way, before the step's work starts, and the
+   *  cover says it. `on` hands a subscriber the last step that parsed at once, then each new one; `forget` drops the kept one (a close
+   *  that ended with the app staying must not open the next cover on its last word). A step that does not parse is dropped here. */
+  steps: {
+    on: (cb: (step: AppStep) => void) => () => void
+    forget: () => void
+  }
   /** The Agent tools page (2.1.3-beta.38): for each of its rows, the ids of
    *  the sessions using it now; null when main does not answer. */
   agentTools: {
@@ -1252,9 +1260,33 @@ interface GitHubBridge {
   onAiUsageUpdate: (cb: (payload: unknown) => void) => () => void
 }
 
+// The steps of a close or an update (2.1.3-beta.42, WAIT42 PR 5): listened to from the preload's own start, so a step main sent before the
+// cover was drawn is not lost. Only the last one that parsed is kept; a step that does not parse is dropped here, as main never sends one.
+// Nothing goes back: this side never sends on the channel.
+let lastAppStep: AppStep | null = null
+const appStepListeners = new Set<(step: AppStep) => void>()
+ipcRenderer.on(IPC.APP_STEP, (_event: unknown, raw: unknown) => {
+  const step = appStepFrom(raw)
+  if (step === null) return
+  lastAppStep = step
+  for (const cb of [...appStepListeners]) {
+    try { cb(step) } catch { /* a page's own bug never keeps another subscriber from the step */ }
+  }
+})
+
 const electronAPI: ElectronAPI = {
   appIsDev: () => ipcRenderer.invoke(IPC.APP_IS_DEV),
   appHomeDir: () => ipcRenderer.invoke(IPC.APP_HOME_DIR),
+  steps: {
+    on: (cb) => {
+      appStepListeners.add(cb)
+      if (lastAppStep !== null) {
+        try { cb(lastAppStep) } catch { /* as above */ }
+      }
+      return () => { appStepListeners.delete(cb) }
+    },
+    forget: () => { lastAppStep = null },
+  },
   agentTools: {
     inUse: () => ipcRenderer.invoke(IPC.AGENT_TOOLS_IN_USE),
   },

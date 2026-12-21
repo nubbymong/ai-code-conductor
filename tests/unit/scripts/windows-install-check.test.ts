@@ -20,6 +20,9 @@ import {
   seedCopies,
   PROBE_SOURCE,
   UNINSTALLER,
+  UPDATER_ARGUMENTS,
+  installerArguments,
+  updaterLegProblems,
   appFileLists,
   bootLine,
   cleanEnv,
@@ -40,6 +43,7 @@ import {
   versionOfInstaller,
 } from '../../../scripts/ci/windows-install-check.mjs'
 import { packageOfAppDir } from '../../../scripts/verify-native-unpack.mjs'
+import { updaterInstallerArguments } from '../../../src/main/installer-arguments'
 
 /**
  * 2.1.3-beta.30 (plan steps L10.5 and L10.6, choice C13): the
@@ -310,12 +314,22 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
       { path: '2.1.2 x64 to x64, seeded', os: 'windows-2025', from: 'stable212', before: 'x64', arch: 'x64', seed: 'tests/fixtures/upgrade/stable-2.1.2' },
       { path: '2.1.2 x64 to arm64, seeded', os: 'windows-11-arm', from: 'stable212', before: 'x64', arch: 'arm64', seed: 'tests/fixtures/upgrade/stable-2.1.2' },
       { path: 'beta.37 x64 to x64, seeded', os: 'windows-2025', from: 'beta37', before: 'x64', arch: 'x64', seed: 'tests/fixtures/upgrade/beta-latest' },
+      // 2.1.3-beta.42 (WAIT42 PR 5): the new Setup started with the arguments the app's updater passes (--ccc-update, no kind), over an older install:
+      // per user and for all users, on x64 and on Windows on Arm. The update paths above stay as they are (a plain silent Setup).
+      { path: 'beta.29 x64 to x64, started as the app does, per user', os: 'windows-2025', from: 'beta29', before: 'x64', arch: 'x64', scope: 'per-user', updater: 'yes' },
+      { path: 'beta.29 x64 to x64, started as the app does, all users', os: 'windows-2025', from: 'beta29', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes' },
+      { path: 'beta.29 x64 to arm64, started as the app does, per user', os: 'windows-11-arm', from: 'beta29', before: 'x64', arch: 'arm64', scope: 'per-user', updater: 'yes' },
+      { path: 'arm64 to arm64, started as the app does, all users', os: 'windows-11-arm', from: 'new', before: 'arm64', arch: 'arm64', scope: 'per-machine', updater: 'yes' },
     ])
     const updRun = upd.steps.at(-1)!.run!
     expect(updRun).toContain(`/releases/download/v${BETA29.version}/${BETA29.file}`)
     expect(updRun).toContain(`$sum = '${BETA29.sha256}'`)
     expect(downloads(upd)).toEqual([{ name: 'windows-installer-${{ github.sha }}', path: 'installer' }, ciLists])
-    expect(updRun).toContain('node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH --files app-files/windows-app-files.json @seed')
+    expect(updRun).toContain('node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH --files app-files/windows-app-files.json @seed @mode')
+    // The scope of the install the old build makes, and whether the new Setup is started with the app's own arguments, come from the matrix and nothing else.
+    expect(upd.steps.at(-1)!.env).toMatchObject({ SCOPE: '${{ matrix.scope }}', UPDATER: '${{ matrix.updater }}' })
+    expect(updRun).toContain("if ($env:SCOPE) { $mode += @('--scope', $env:SCOPE) }")
+    expect(updRun).toContain("if ($env:UPDATER -eq 'yes') { $mode += '--updater' }")
     // The two older installers, downloaded from their releases and refused unless their SHA-256 is the pinned one.
     for (const old of [STABLE212, BETA37]) {
       expect(updRun).toContain(`/releases/download/v${old.version}/${old.file}`)
@@ -446,5 +460,67 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     const source = readFileSync(join(ROOT, 'scripts/ci/windows-install-check.mjs'), 'utf8')
     expect(source).toMatch(/if \(seeded\) \{\s*log\(MACHINES_PAGE_NOT_SHOWN\)/)
     expect(source).toMatch(/log\(settingsLine\(planted\.file, same, existsSync\(planted\.file\), seeded !== null\)\)/)
+  })
+})
+
+describe('windows-install-check: an update started as the app starts it (2.1.3-beta.42, WAIT42 PR 5, #823)', () => {
+  const lists = 'app-files/windows-app-files.json'
+  const sum = 'a'.repeat(64)
+  const update = ['update', '--from', 'old/AI-Code-Conductor-2.1.3-beta.29.exe', '--from-sha256', sum, '--to', 'AI-Code-Conductor-2.1.3-beta.42.exe', '--before', 'x64', '--arch', 'x64', '--files', lists]
+
+  it('update takes the scope of the old install and one flag, --updater, each once; install takes no flag', () => {
+    expect(parseArgs([...update, '--updater', '--scope', 'per-machine'])).toMatchObject({ command: 'update', updater: true, scope: 'per-machine' })
+    expect(parseArgs(update)).not.toHaveProperty('updater')
+    expect(parseArgs([...update, '--updater', '--updater'])).toHaveProperty('problem')
+    expect(parseArgs([...update, '--scope', 'everyone'])).toHaveProperty('problem')
+    expect(parseArgs([...update, '--scope', 'per-user', '--scope', 'per-user'])).toHaveProperty('problem')
+    expect(parseArgs(['install', '--installer', 'AI-Code-Conductor-2.1.3.exe', '--arch', 'x64', '--scope', 'per-user', '--files', lists, '--updater'])).toHaveProperty('problem')
+  })
+
+  it('the arguments of the update are the app\'s own, word for word: /S and what the updater passes, with no kind and no --updated', () => {
+    expect(UPDATER_ARGUMENTS).toEqual(updaterInstallerArguments('win32'))
+    expect(installerArguments('per-user', true)).toEqual(['/S', '--ccc-update'])
+    // Whichever kind the old install was: the app names none, Setup reads its records.
+    expect(installerArguments('per-machine', true)).toEqual(['/S', '--ccc-update'])
+    for (const a of [installerArguments('per-user', true), installerArguments('per-machine', true)]) {
+      for (const word of ['--updated', '/allusers', '/currentuser']) expect(a).not.toContain(word)
+    }
+    // The checks that are not the app's way keep their arguments.
+    expect(installerArguments('per-user', false)).toEqual(['/S'])
+    expect(installerArguments('per-machine', false)).toEqual(['/S', '/allusers'])
+  })
+
+  const same = {
+    before: { folder: 'C:\\Program Files\\AI Code Conductor' },
+    after: { folder: 'c:\\program files\\AI Code Conductor\\' },
+    records: 1,
+    valuesBefore: { DataDirectory: 'D:\\data', ResourcesDirectory: 'D:\\res' },
+    valuesAfter: { DataDirectory: 'D:\\data', ResourcesDirectory: 'D:\\res' },
+    foldersAfter: { DataDirectory: true, ResourcesDirectory: true },
+    shortcutsBefore: { 'C:\\Users\\Public\\Desktop\\AI Code Conductor.lnk': true, 'C:\\ProgramData\\Start\\AI Code Conductor.lnk': true },
+    shortcutsAfter: { 'C:\\Users\\Public\\Desktop\\AI Code Conductor.lnk': true, 'C:\\ProgramData\\Start\\AI Code Conductor.lnk': true },
+  }
+
+  it('passes an update that stayed in its folder, left one uninstall record, left the recorded data and resources folders and the shortcuts as they were', () => {
+    expect(updaterLegProblems(same)).toEqual([])
+    // A shortcut that was not there before is not asked for after.
+    expect(updaterLegProblems({ ...same, shortcutsBefore: { 'x.lnk': false }, shortcutsAfter: { 'x.lnk': false } })).toEqual([])
+  })
+
+  it('names each thing that went wrong: another folder, a second or no uninstall record, a folder value changed or its folder gone, a shortcut gone', () => {
+    expect(updaterLegProblems({ ...same, after: { folder: 'C:\\Users\\r\\AppData\\Local\\Programs\\AI Code Conductor' } }).join('\n')).toMatch(/not in the folder of the install it replaced/)
+    expect(updaterLegProblems({ ...same, after: { folder: null } }).join('\n')).toMatch(/not in the folder of the install it replaced/)
+    expect(updaterLegProblems({ ...same, records: 2 }).join('\n')).toMatch(/2 uninstall records/)
+    expect(updaterLegProblems({ ...same, records: 0 }).join('\n')).toMatch(/0 uninstall records/)
+    expect(updaterLegProblems({ ...same, valuesAfter: { ...same.valuesAfter, DataDirectory: 'C:\\other' } }).join('\n')).toMatch(/DataDirectory registry value was changed/)
+    expect(updaterLegProblems({ ...same, valuesAfter: { ...same.valuesAfter, ResourcesDirectory: null } }).join('\n')).toMatch(/ResourcesDirectory registry value was changed/)
+    expect(updaterLegProblems({ ...same, foldersAfter: { DataDirectory: false, ResourcesDirectory: true } }).join('\n')).toMatch(/DataDirectory folder .* is gone/)
+    expect(updaterLegProblems({ ...same, shortcutsAfter: { 'C:\\Users\\Public\\Desktop\\AI Code Conductor.lnk': false, 'C:\\ProgramData\\Start\\AI Code Conductor.lnk': true } }).join('\n')).toMatch(/Desktop\\AI Code Conductor.lnk was there before the update and is gone/)
+  })
+
+  it('the update reads the facts BEFORE the app is started and says what it did and did not show: the wizard is not drawn', () => {
+    const source = readFileSync(join(ROOT, 'scripts/ci/windows-install-check.mjs'), 'utf8')
+    expect(source).toContain('updaterLegProblems(')
+    expect(source).toMatch(/wizard: NOT DRAWN/)
   })
 })

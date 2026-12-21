@@ -1392,3 +1392,115 @@ describe('github-update', () => {
     })
   })
 })
+
+// ── The download says how far it is (2.1.3-beta.42, WAIT42 PR 5, #823) ───────────
+//
+// The cover of an update reads "Downloading, 76 of 152 MB": httpsDownload counts the bytes it reads already, and gains an optional progress
+// call, at most four a second, with the length the server gave or none, and no call after the download has ended. The manifest is no
+// download the user waits for: nothing is said for it. The clock is the test's own: each read of Date.now moves it by 100 ms.
+describe('the installer download tells how far it is (WAIT42 PR 5)', () => {
+  const ASSET = 'ClaudeCommandCenter-Beta-1.2.125.exe'
+  const URL = 'https://h/r/download/v1.2.125/' + ASSET
+  let clock = 0
+  const seen: Array<{ at: number; done: number; total: number | null }> = []
+  const record = (done: number, total: number | null): void => { seen.push({ at: clock, done, total }) }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    httpsState.nextResponse = { statusCode: 200, body: [] }
+    httpsState.responses = []
+    httpsState.callUrls = []
+    httpsState.destroyed = 0
+    mockExistsSync.mockReturnValue(true)
+    mockMkdtempSync.mockImplementation((prefix: string) => `${prefix}TEST`)
+    mockReaddirSync.mockReturnValue([])
+    mockStatSync.mockReturnValue({ size: 256 })
+    mockReadFileSync.mockReturnValue('')
+    writtenBytes.total = 0
+    fileBodies.clear()
+    clock = 1_000_000
+    seen.length = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => (clock += 100))
+  })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  const chunks = (n: number, size = 1000): Buffer[] => Array.from({ length: n }, () => Buffer.alloc(size, 0x61))
+
+  it('says nothing is read and the length the server gave, once the answer starts, then the bytes read so far', async () => {
+    httpsState.nextResponse = { statusCode: 200, headers: { 'content-length': '10000' }, bodyChunks: chunks(10) }
+    const path = await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, record)
+    expect(path).not.toBeNull()
+    expect(seen[0]).toMatchObject({ done: 0, total: 10000 })
+    expect(seen.length).toBeGreaterThan(2)
+    for (let i = 1; i < seen.length; i++) {
+      expect(seen[i].done).toBeGreaterThan(seen[i - 1].done)
+      expect(seen[i].done).toBeLessThanOrEqual(10000)
+      expect(seen[i].total).toBe(10000)
+    }
+  })
+
+  it('at most four a second: no two calls are less than 250 ms apart', async () => {
+    httpsState.nextResponse = { statusCode: 200, headers: { 'content-length': '40000' }, bodyChunks: chunks(40) }
+    await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, record)
+    expect(seen.length).toBeGreaterThan(3)
+    for (let i = 1; i < seen.length; i++) expect(seen[i].at - seen[i - 1].at, `call ${i}`).toBeGreaterThanOrEqual(250)
+    // 40 reads, 100 ms apart, make 4 s: at 4 a second that is 16 calls at the most (and the first one at the start)
+    expect(seen.length).toBeLessThanOrEqual(17)
+  })
+
+  it('no total where the server gave no length, or one that cannot be a length', async () => {
+    for (const header of [undefined, '0', '-5', 'abc', '', '1.5']) {
+      seen.length = 0
+      httpsState.nextResponse = { statusCode: 200, headers: header === undefined ? {} : { 'content-length': header }, bodyChunks: chunks(6) }
+      await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, record)
+      expect(seen.length, String(header)).toBeGreaterThan(0)
+      for (const x of seen) expect(x.total, String(header)).toBeNull()
+    }
+  })
+
+  it('nothing is said for an answer that is not a download (a status that is not 200, a length over the limit), and none after the end', async () => {
+    httpsState.nextResponse = { statusCode: 500 }
+    expect(await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, record)).toBeNull()
+    expect(seen).toEqual([])
+    httpsState.nextResponse = { statusCode: 200, headers: { 'content-length': '99999999999999999999' }, bodyChunks: chunks(3) }
+    expect(await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, record)).toBeNull()
+    expect(seen).toEqual([])
+    clock += 10_000
+    await new Promise((r) => setImmediate(r))
+    expect(seen).toEqual([])
+  })
+
+  it('a call that throws never fails the download', async () => {
+    httpsState.nextResponse = { statusCode: 200, headers: { 'content-length': '5000' }, bodyChunks: chunks(5) }
+    const path = await downloadInstallerFile('v1.2.125', ASSET, URL, undefined, () => { throw new Error('the window is gone') })
+    expect(path).not.toBeNull()
+  })
+
+  it('with no call given nothing changes: the download is what it was', async () => {
+    httpsState.nextResponse = { statusCode: 200, headers: { 'content-length': '5000' }, bodyChunks: chunks(5) }
+    expect(await downloadInstallerFile('v1.2.125', ASSET, URL)).not.toBeNull()
+  })
+
+  it('downloadGitHubRelease: the progress is the installer\'s alone (not the manifest\'s), and the check of the digest is said after the last of it, before the file is returned', async () => {
+    const body = Buffer.concat(chunks(6))
+    const digest = require('crypto').createHash('sha256').update(body).digest('hex')
+    const manifest = `${digest}  ${ASSET}\n`
+    mockReadFileSync.mockReturnValue(manifest)
+    mockStatSync.mockReturnValue({ size: manifest.length })
+    mockExistsSync.mockImplementation((p: string) => !String(p).endsWith('.part'))
+    httpsState.responses = [
+      { statusCode: 200, headers: { 'content-length': String(manifest.length) }, bodyBuffer: Buffer.from(manifest) },
+      { statusCode: 200, headers: { 'content-length': String(body.length) }, bodyChunks: chunks(6) },
+    ]
+    const order: string[] = []
+    const verified = await downloadGitHubRelease('v1.2.125', ASSET, URL, {
+      onProgress: (done, total) => { order.push(`progress ${done}/${total}`) },
+      onDigest: () => { order.push('digest') },
+    })
+    expect(verified?.sha256).toBe(digest)
+    expect(order[0]).toBe(`progress 0/${body.length}`)
+    expect(order.at(-1)).toBe('digest')
+    expect(order.filter((x) => x === 'digest')).toHaveLength(1)
+    expect(order.filter((x) => x.startsWith('progress')).every((x) => x.endsWith(`/${body.length}`))).toBe(true)
+  })
+})

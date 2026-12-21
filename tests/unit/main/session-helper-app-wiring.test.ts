@@ -105,7 +105,7 @@ vi.mock('../../../src/main/session-helper/manager', () => {
 
 import {
   QUIT_WAIT_MS, agentSessionsThroughHelperIn, applySessionHelperSettings, holdQuitForSessionHelper, initSessionHelper, loadOrHelperRecords, noteSessionHelperTabs, setClaudeVersionSource, noteSessionHelperWindow, plainTerminalsThroughHelperIn, savedStateFromHelperRecords,
-  UPDATE_END_WAIT_MS, reclaimReleasedTerminals, releaseHeldTerminalsForUpdate, sessionHelperServiceState, sessionsKeptThroughUpdate, shutdownSessionHelper,
+  UPDATE_END_WAIT_MS, keptThroughThisUpdate, reclaimReleasedTerminals, releaseHeldTerminalsForUpdate, sessionHelperServiceState, sessionsKeptThroughUpdate, shutdownSessionHelper,
 } from '../../../src/main/session-helper/app-wiring'
 
 /** 2.1.3-beta.38: the agent sessions' setting saved off past the one-time
@@ -356,6 +356,49 @@ describe("the update dialog's count", () => {
     ])
     expect(m.releaseForUpdate).not.toHaveBeenCalled()
     expect(h.savedStateReads).toBe(0)
+  })
+})
+
+describe("what THIS update keeps, said to the cover before the hand-over (2.1.3-beta.42, WAIT42 PR 5)", () => {
+  it('with no helper this run: none, and nothing is made or read', () => {
+    initSessionHelper(() => {})
+    h.savedState = { sessions: [{ id: 'abcdef0123456789abcdef01' }] }
+    expect(keptThroughThisUpdate()).toBe(0)
+    expect(h.made).toHaveLength(0)
+    expect(h.savedStateReads).toBe(0)
+  })
+
+  it("with the helper on: the tabs the saved file names are asked of the manager once, by the update's own rule, and it lets go of nothing", () => {
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
+    initSessionHelper(() => {})
+    const m = h.made[0]
+    h.savedState = { sessions: [{ id: 'abcdef0123456789abcdef01' }, { id: 'abcdef0123456789abcdef02' }, { id: 'abcdef0123456789abcdef11' }] }
+    expect(keptThroughThisUpdate({ discarded: false })).toBe(2)
+    expect(keptThroughThisUpdate()).toBe(2)
+    expect([...(m.tabsKeptThroughUpdate.mock.calls[0][0] as ReadonlySet<string>)].sort()).toEqual(['abcdef0123456789abcdef01', 'abcdef0123456789abcdef02', 'abcdef0123456789abcdef11'])
+    expect(m.releaseForUpdate).not.toHaveBeenCalled()
+  })
+
+  it('"Close sessions" (discarded) keeps nothing, whatever the saved file holds, and the manager is not asked', () => {
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
+    initSessionHelper(() => {})
+    const m = h.made[0]
+    h.savedState = { sessions: [{ id: 'abcdef0123456789abcdef01' }] }
+    expect(keptThroughThisUpdate({ discarded: true })).toBe(0)
+    expect(m.tabsKeptThroughUpdate).not.toHaveBeenCalled()
+  })
+
+  it('a file that does not read, or one with no tab, keeps none; a manager that throws answers none (a word on a cover never stops an update)', () => {
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
+    initSessionHelper(() => {})
+    const m = h.made[0]
+    h.savedState = new Error('session-state.json did not parse')
+    expect(keptThroughThisUpdate()).toBe(0)
+    h.savedState = null
+    expect(keptThroughThisUpdate()).toBe(0)
+    h.savedState = { sessions: [{ id: 'abcdef0123456789abcdef01' }] }
+    m.tabsKeptThroughUpdate.mockImplementationOnce(() => { throw new Error('the manager failed') })
+    expect(keptThroughThisUpdate()).toBe(0)
   })
 })
 

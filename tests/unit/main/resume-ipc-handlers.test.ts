@@ -88,6 +88,33 @@ describe('resume IPC handler (getResumeTarget)', () => {
     expect(out).toBeNull()
   })
 
+  // 2.1.3-beta.42 (WAIT42 PR 5): the save step of a close or an update must not wait on a logging process that is not answering. The supervisor
+  // (log-supervisor.ts, query(); its own test: "a question while it is silent fails at once, and posts nothing") refuses a silent process before it
+  // posts anything, so the durable lookup here fails at once and the handler answers null at once: no wait for the process's own 15 s limit.
+  it('a question the supervisor refuses (its answer while the logging process is silent) gives null at once, with no timer waited for', async () => {
+    vi.useFakeTimers()
+    try {
+      getExactResumeTargetSpy.mockReturnValue(null)
+      querySpy.mockRejectedValue(new Error('transcripts worker is not answering'))
+      let out: unknown = 'pending'
+      void Promise.resolve(invoke(IPC.LOGS_GET_RESUME_TARGET, 's1')).then((v) => { out = v })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(out).toBeNull()
+      expect(querySpy).toHaveBeenCalledTimes(1)
+      expect(resolveSpy).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a logging process that is not answering still gives a session its live exact bind (the answer main holds itself)', async () => {
+    getExactResumeTargetSpy.mockReturnValue('/home/.claude/projects/p/u.jsonl')
+    resolveSpy.mockReturnValue({ uuid: 'u', cwd: 'F:/wt' })
+    querySpy.mockRejectedValue(new Error('transcripts worker is not answering'))
+    await expect(invoke(IPC.LOGS_GET_RESUME_TARGET, 's1')).resolves.toEqual({ uuid: 'u', cwd: 'F:/wt' })
+    expect(querySpy).not.toHaveBeenCalled()
+  })
+
   it('hooks-off: falls back to the heuristic bind and still resolves', async () => {
     isExactBindSourceActiveSpy.mockReturnValue(false)
     getExactResumeTargetSpy.mockReturnValue(null)

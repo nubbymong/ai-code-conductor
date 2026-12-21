@@ -59,7 +59,7 @@ import { useDetachedRemotesStore } from './stores/detachedRemotesStore'
 import { pingAllDetachedHosts } from './stores/hostReachability'
 import { probeGoneSessions } from './stores/livenessStore'
 import { DialogOverlay, WINDOW_CLOSE_Z } from './components/ui/Dialog'
-import { WaitCover } from './components/ui/Waiting'
+import { ClosingCover } from './components/ClosingCover'
 import { useSessionStore, structuralSessionsEqual } from './stores/sessionStore'
 import { useStoreWithEqualityFn } from 'zustand/traditional'
 import { useConfigStore } from './stores/configStore'
@@ -175,6 +175,8 @@ export default function App() {
   const [needsCliSetup, setNeedsCliSetup] = useState(false)
   const [isClosing, setIsClosing] = useState(false)
   const [isUpdating, setIsUpdating] = useState(false)
+  // Whether the window itself saves the sessions first (Keep running, an update with sessions open): the cover then opens on Saving sessions.
+  const [closeSaves, setCloseSaves] = useState(false)
   const [closeDialog, setCloseDialog] = useState<'close' | 'update' | null>(null)
   /** Run the harness purely to deliver release notes: the user has already
    *  completed the flow, but has not seen the notes for the build now running.
@@ -973,6 +975,7 @@ export default function App() {
   const handleSaveAndClose = async () => {
     const isUpdate = closeDialog === 'update'
     setCloseDialog(null)
+    setCloseSaves(true)
     setIsClosing(true)
     if (isUpdate) setIsUpdating(true)
     try {
@@ -1025,6 +1028,7 @@ export default function App() {
   const handleCloseWithoutSaving = async () => {
     const isUpdate = closeDialog === 'update'
     setCloseDialog(null)
+    setCloseSaves(false)
     setIsClosing(true)
     if (isUpdate) setIsUpdating(true)
     // rc.15 review R6: the sessions are ENDED (gracefulExit) before the window is
@@ -1059,6 +1063,7 @@ export default function App() {
   const handleUpdateRequested = useCallback(() => {
     const state = useSessionStore.getState()
     if (state.sessions.length === 0) {
+      setCloseSaves(false)
       setIsClosing(true)
       setIsUpdating(true)
       window.electronAPI.update.installAndRestart().catch(() => { setIsClosing(false); setIsUpdating(false) })
@@ -1778,12 +1783,9 @@ export default function App() {
             the onboarding pages and the introduction too. */}
         {isClosing && (
           <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} dim={0.97} testId="closing-overlay">
-            {/* The window while it closes or updates: the waiting part's cover, there at once, on 97% of the scrim (the page behind must not read through its words). */}
-            <WaitCover
-              word={isUpdating ? 'Updating' : 'Closing'}
-              step={isUpdating ? 'Installing update and restarting' : 'Please wait'}
-              testId="closing-wait"
-            />
+            {/* The window while it closes or updates: the waiting part's cover, there at once, on 97% of the scrim (the page behind must not read
+                through its words). It says the steps main sends (app:step) and the window's own first one, Saving sessions. */}
+            <ClosingCover updating={isUpdating} saves={closeSaves} />
           </DialogOverlay>
         )}
         {/* The app behind the window-covering surfaces (appCovered): inert

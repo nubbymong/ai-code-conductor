@@ -12,7 +12,7 @@
  *     that draws it in its waiting state.
  *  2. The proof. That test file must exist and ONE test of it must name the place's test id and say its word; the render
  *     files beside this one (waiting-places-a, -c) and the tests of the places themselves do the drawing.
- *     The one place no test can draw (the cover of the whole app closing) is named, with the reason.
+ *     A place no test can draw is named with the reason (none is, since the cover of a close moved out of App into its own file).
  *  3. How each mount is held. What the place says about itself is checked against its props:
  *     drawn at once (`once`, with the kind of reason), a long late point where the user is the one who
  *     is doing the waiting (`user`), and the line that is the button's own (`own`: kept word or changed
@@ -87,7 +87,7 @@ export const PLACES: readonly Place[] = [
   // The screens that open on a wait
   P('The app\'s own Loading screen', C + 'AppLoadingScreen.tsx', 'cover', 'Loading', 'app-loading-wait', HERE),
   P('Setup, first look', C + 'SetupDialog.tsx', 'cover', 'Loading', 'setup-loading-wait', T + 'setup-window-controls.test.tsx'),
-  P('Closing or updating cover', 'src/renderer/App.tsx', 'cover', ['Updating', 'Closing'], 'closing-wait', { static: 'App is too large to draw in a unit test (app-loading-window-controls.test.tsx reads its source for the same reason); the net and this registry hold its mount, its test id and that it is a cover' }),
+  P('Closing or updating cover', C + 'ClosingCover.tsx', 'cover', ['Updating', 'Closing'], 'closing-wait', T + 'closing-cover.test.tsx'),
   P('SSH connect', C + 'SshFlowOverlay.tsx', 'cover', null, 'ssh-flow-wait', HERE),
   // Pages and panels
   P('Git panel, local git', C + 'github/sections/LocalGitSection.tsx', 'edge', 'Loading', 'local-git-wait', A),
@@ -412,9 +412,9 @@ describe('the proof: each place has a test that draws it, by its id and its word
     expect(soft).toEqual([])
   })
 
-  it('only the cover of the whole app closing is held without a drawing, and says why', () => {
+  it('every place is drawn by a test of its own: none is held without a drawing, and a place that is would say why', () => {
     const none = PLACES.filter((p) => typeof p.proof !== 'string')
-    expect(none.map((p) => p.testId)).toEqual(['closing-wait'])
+    expect(none.map((p) => p.testId)).toEqual([])
     for (const p of none) expect((p.proof as { static: string }).static.length).toBeGreaterThan(40)
   })
 })
