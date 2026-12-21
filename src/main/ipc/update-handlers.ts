@@ -241,12 +241,15 @@ export function registerUpdateHandlers(): void {
     // start has not answered (a second Setup). So the latch is let go of when the start is over (it answered, or its thread is gone),
     // which is at once for every start that answers, and only later for one that did not answer within its limit.
     let started: DetachedStart | null = null
+    const times = stepTimes()
     try {
       // Section B3: only "Close sessions" on the update dialog sends
       // { discarded: true }; anything else sent, or nothing, is Save.
       const discarded = typeof choice === 'object' && choice !== null && (choice as { discarded?: unknown }).discarded === true
-      return await runInstallAndRestart(discarded, (start) => { started = start })
+      return await runInstallAndRestart(discarded, (start) => { started = start }, times)
     } finally {
+      // An update that ended before the launch (the check, the download, the digest) logs its times here: the same one line, once.
+      times.log('failed')
       const start = started as DetachedStart | null
       if (start === null || start.isOver()) {
         updateInProgress = false
@@ -260,7 +263,25 @@ export function registerUpdateHandlers(): void {
     }
   })
 
-  async function runInstallAndRestart(discarded: boolean, holdLatch: (start: DetachedStart) => void): Promise<boolean> {
+  /** The time each step of an update took, logged as ONE line when the update ends (started, or failed), so the next real update gives the numbers. */
+  function stepTimes() {
+    const took: Record<'check' | 'download' | 'digest' | 'hand-over' | 'start', number> = { check: 0, download: 0, digest: 0, 'hand-over': 0, start: 0 }
+    let logged = false
+    return {
+      took,
+      timed: async <T>(name: keyof typeof took, run: () => Promise<T>): Promise<T> => {
+        const began = Date.now()
+        try { return await run() } finally { took[name] += Date.now() - began }
+      },
+      log: (outcome: string): void => {
+        if (logged) return
+        logged = true
+        logInfo(`[update] step times (${outcome}): ${(Object.keys(took) as Array<keyof typeof took>).map((k) => `${k} ${took[k]} ms`).join(', ')}`)
+      },
+    }
+  }
+
+  async function runInstallAndRestart(discarded: boolean, holdLatch: (start: DetachedStart) => void, times: ReturnType<typeof stepTimes>): Promise<boolean> {
     logInfo('[update] Starting update...')
 
     // 2.1.3-beta.42 (WAIT42 PR 5, #823): the cover of the window says each step of the update, and each step is said BEFORE its work starts, so
@@ -273,15 +294,10 @@ export function registerUpdateHandlers(): void {
       lastStep = key
       sayStep(step)
     }
-    // The time each step took, logged as ONE line when the update ends (started, or failed), so the next real update gives the numbers.
-    const took: Record<'check' | 'download' | 'digest' | 'hand-over' | 'start', number> = { check: 0, download: 0, digest: 0, 'hand-over': 0, start: 0 }
-    const timed = async <T>(name: keyof typeof took, run: () => Promise<T>): Promise<T> => {
-      const began = Date.now()
-      try { return await run() } finally { took[name] += Date.now() - began }
-    }
-    const logTimes = (outcome: string): void => {
-      logInfo(`[update] step times (${outcome}): ${(Object.keys(took) as Array<keyof typeof took>).map((k) => `${k} ${took[k]} ms`).join(', ')}`)
-    }
+    // The time each step took: stepTimes() above, made by the handler, which logs the one line when the update ends (here when it started, or
+    // in its finally for every other end).
+    const { took, timed } = times
+    const logTimes = times.log
 
     let installerPath: string | null = null
     // SHA-256 of the installer as verified at download time, kept so it can be
