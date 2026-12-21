@@ -59,17 +59,54 @@ vi.mock('electron', () => ({
 }))
 
 // ── spawn ──────────────────────────────────────────────────────────────
-type SpawnScript = { emit: 'spawn' | 'error' | 'nothing'; error?: Error; throwSync?: Error }
+// 2.1.3-beta.42 (WAIT42 PR 5): the installer is started by a worker thread (detached-start.ts), which is a stand-in here that does what the
+// script says: it takes the start (the program and its arguments are the ones main made it with), then answers started, an error, or nothing.
+// 'worker' says what the thread itself does: answers as scripted, fails before it took the start, or dies after.
+type SpawnScript = { emit: 'spawn' | 'error' | 'nothing'; error?: Error; throwSync?: Error; delayMs?: number }
 const spawnState = vi.hoisted(() => ({
-  calls: [] as Array<{ cmd: string; args: string[] }>,
+  calls: [] as Array<{ cmd: string; args: string[]; via: 'worker' | 'here' }>,
   script: { emit: 'spawn' } as SpawnScript,
+  worker: 'answers' as 'answers' | 'fails-first' | 'dies-after-taken',
   unrefs: 0,
+  /** Every worker made, so a case can answer for it later. */
+  workers: [] as Array<{ emit: (ev: string, a?: unknown) => void }>,
+  made: 0,
 }))
+vi.mock('node:worker_threads', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:worker_threads')>()
+  const { EventEmitter: Emitter } = await import('node:events')
+  class Worker extends Emitter {
+    constructor(_source: string, options: { workerData?: { file: string; args: string[] } }) {
+      super()
+      spawnState.made++
+      spawnState.workers.push({ emit: (ev, a) => { this.emit(ev, a) } })
+      const data = options.workerData as { file: string; args: string[] }
+      const script = spawnState.script
+      queueMicrotask(() => {
+        if (spawnState.worker === 'fails-first') { this.emit('error', new Error('the worker failed to load')); this.emit('exit', 1); return }
+        steps.order.push('launch')
+        spawnState.calls.push({ cmd: data.file, args: [...data.args], via: 'worker' })
+        this.emit('message', { at: 'taken' })
+        if (spawnState.worker === 'dies-after-taken') { this.emit('error', new Error('the thread crashed in the call')); this.emit('exit', 1); return }
+        const say = (): void => {
+          if (script.throwSync) this.emit('message', { at: 'error', message: script.throwSync.message })
+          else if (script.emit === 'spawn') this.emit('message', { at: 'started' })
+          else if (script.emit === 'error') this.emit('message', { at: 'error', message: script.error?.message ?? 'failed' })
+        }
+        if (script.delayMs) setTimeout(say, script.delayMs)
+        else say()
+      })
+    }
+    unref(): void {}
+    terminate(): Promise<number> { return Promise.resolve(0) }
+  }
+  return { ...real, Worker, default: { ...real, Worker } }
+})
 
 vi.mock('child_process', () => ({
   spawn: (cmd: string, args: string[]) => {
     steps.order.push('launch')
-    spawnState.calls.push({ cmd, args })
+    spawnState.calls.push({ cmd, args, via: 'here' })
     if (spawnState.script.throwSync) throw spawnState.script.throwSync
     const child = new EventEmitter() as EventEmitter & { unref: () => void }
     child.unref = () => { spawnState.unrefs += 1 }
@@ -250,6 +287,9 @@ beforeEach(() => {
   exitCalls.length = 0
   spawnState.calls.length = 0
   spawnState.script = { emit: 'spawn' }
+  spawnState.worker = 'answers'
+  spawnState.workers = []
+  spawnState.made = 0
   spawnState.unrefs = 0
   gh.verified = { path: INSTALLER, sha256: 'a'.repeat(64) }
   gh.downloadError = null
@@ -630,8 +670,10 @@ describe('update:installAndRestart — verification', () => {
     }
   })
 
-  it('unrefs the child so it outlives the app', async () => {
+  it('a start made here (the worker failed before it took it) unrefs the child so it outlives the app', async () => {
+    spawnState.worker = 'fails-first'
     await invoke()
+    expect(spawnState.calls.map((c) => c.via)).toEqual(['here'])
     expect(spawnState.unrefs).toBe(1)
   })
 
@@ -947,11 +989,147 @@ describe('update:installAndRestart — the steps it tells the cover (2.1.3-beta.
   })
 })
 
+describe('update:installAndRestart — the start of the installer is made by a worker thread, never without its answer (2.1.3-beta.42, WAIT42 PR 5, #823)', () => {
+  async function on(platform: NodeJS.Platform, run: () => Promise<void>): Promise<void> {
+    const original = process.platform
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+    try { await run() } finally { Object.defineProperty(process, 'platform', { value: original, configurable: true }) }
+  }
+  afterEach(() => { vi.useRealTimers() })
+
+  it('the program and its arguments are main\'s alone: the installer\'s path on Windows, open and the image on macOS, the AppImage itself on Linux, each by the worker', async () => {
+    await on('win32', async () => {
+      await expect(invoke()).resolves.toBe(true)
+      expect(spawnState.calls).toEqual([{ cmd: INSTALLER, args: [], via: 'worker' }])
+    })
+    spawnState.calls.length = 0
+    await on('darwin', async () => {
+      gh.verified = { path: '/mock/dataDir/updates/ccc-upd-XYZ/CCC-2.1.1-mac.dmg', sha256: 'a'.repeat(64) }
+      await expect(invoke()).resolves.toBe(true)
+      expect(spawnState.calls).toEqual([{ cmd: 'open', args: ['/mock/dataDir/updates/ccc-upd-XYZ/CCC-2.1.1-mac.dmg'], via: 'worker' }])
+    })
+    spawnState.calls.length = 0
+    await on('linux', async () => {
+      gh.verified = { path: '/mock/dataDir/updates/ccc-upd-XYZ/CCC-2.1.1.AppImage', sha256: 'a'.repeat(64) }
+      await expect(invoke()).resolves.toBe(true)
+      expect(spawnState.calls).toEqual([{ cmd: '/mock/dataDir/updates/ccc-upd-XYZ/CCC-2.1.1.AppImage', args: [], via: 'worker' }])
+    })
+  })
+
+  it('A WORKER THAT NEVER ANSWERS NEVER LEADS TO app.exit: at 30 s the app still waits (the last word Opening Setup), at 2 minutes the error box names the installer\'s path, what was let go of is taken back, and the app stays', async () => {
+    vi.useFakeTimers()
+    await on('win32', async () => {
+      spawnState.script = { emit: 'nothing' }
+      let outcome = 'pending'
+      const install = invoke()
+      install.then(() => { outcome = 'resolved' }, () => { outcome = 'rejected' })
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(outcome).toBe('pending')
+      expect(exitCalls).toEqual([])
+      expect(shownErrorBoxes).toEqual([])
+      expect(steps.order).not.toContain('reclaim released terminals')
+      expect(steps.said.at(-1)).toEqual({ step: 'opening-setup' })
+      await vi.advanceTimersByTimeAsync(89_999)
+      expect(outcome).toBe('pending')
+      await vi.advanceTimersByTimeAsync(1)
+      await expect(install).rejects.toThrow(/did not answer/i)
+      expect(exitCalls).toEqual([])
+      expect(shownErrorBoxes).toHaveLength(1)
+      expect(shownErrorBoxes[0][0]).toMatch(/could not be launched/i)
+      expect(shownErrorBoxes[0][1]).toContain(INSTALLER)
+      expect(steps.order.slice(-2)).toEqual(['reclaim released terminals', 'error box'])
+      expect(steps.order).not.toContain('end the vision browser')
+    })
+  })
+
+  it('a second press meanwhile is refused and nothing is started twice, not at 30 s and not after the box either, until the worker has answered or is gone', async () => {
+    vi.useFakeTimers()
+    await on('win32', async () => {
+      spawnState.script = { emit: 'nothing' }
+      const first = invoke()
+      first.catch(() => {})
+      await vi.advanceTimersByTimeAsync(30_000)
+      await expect(invoke()).rejects.toThrow(/already in progress/)
+      await vi.advanceTimersByTimeAsync(90_000)
+      await expect(first).rejects.toThrow()
+      // The box is shown and the first call is over, but its worker has not answered: a second start would be a second Setup.
+      await expect(invoke()).rejects.toThrow(/already in progress/)
+      expect(spawnState.made).toBe(1)
+      expect(spawnState.calls).toHaveLength(1)
+    })
+  })
+
+  it('a started that comes after the box is ONE log line and frees the latch: a later install runs, and the app is not exited by it', async () => {
+    vi.useFakeTimers()
+    await on('win32', async () => {
+      spawnState.script = { emit: 'nothing' }
+      const first = invoke()
+      first.catch(() => {})
+      await vi.advanceTimersByTimeAsync(120_000)
+      await expect(first).rejects.toThrow()
+      vi.mocked(logInfo).mockClear()
+      spawnState.workers[0].emit('message', { at: 'started' })
+      await vi.advanceTimersByTimeAsync(0)
+      const late = vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).filter((l) => /after the error box/i.test(l))
+      expect(late).toHaveLength(1)
+      expect(exitCalls).toEqual([])
+      // The latch is free: a later install is not refused (Setup then finds the app running and asks it to close).
+      spawnState.script = { emit: 'spawn' }
+      steps.order.length = 0
+      await expect(invoke()).resolves.toBe(true)
+    })
+  })
+
+  it('an error from the worker is a failed launch at once: the held sessions taken back, the error box, the app stays', async () => {
+    await on('win32', async () => {
+      spawnState.script = { emit: 'error', error: new Error('spawn EACCES') }
+      await expect(invoke()).rejects.toThrow(/EACCES/)
+      expect(steps.order.slice(-3)).toEqual(['launch', 'reclaim released terminals', 'error box'])
+      expect(exitCalls).toEqual([])
+    })
+  })
+
+  it('a worker that fails before it took the start: the start is made here, as it was, once, and the app exits only after it started', async () => {
+    await on('win32', async () => {
+      spawnState.worker = 'fails-first'
+      await expect(invoke()).resolves.toBe(true)
+      expect(spawnState.calls).toEqual([{ cmd: INSTALLER, args: [], via: 'here' }])
+      expect(steps.order.slice(-3)).toEqual(['launch', 'end the vision browser', 'exit'])
+    })
+  })
+
+  it('a worker that dies AFTER it took the start never has the start made again here: no second Setup; the app waits, and at 2 minutes it fails as with no answer', async () => {
+    vi.useFakeTimers()
+    await on('win32', async () => {
+      spawnState.worker = 'dies-after-taken'
+      const install = invoke()
+      install.catch(() => {})
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(spawnState.calls.map((c) => c.via)).toEqual(['worker'])
+      expect(exitCalls).toEqual([])
+      await vi.advanceTimersByTimeAsync(60_000)
+      await expect(install).rejects.toThrow(/did not answer/i)
+      expect(spawnState.calls.map((c) => c.via)).toEqual(['worker'])
+      expect(exitCalls).toEqual([])
+      expect(shownErrorBoxes).toHaveLength(1)
+    })
+  })
+
+  it('the update never starts a program itself: its file has no start of its own, so no call there can hold the main process', async () => {
+    const { readFileSync: read } = await vi.importActual<typeof import('node:fs')>('node:fs')
+    const { join: joined } = await vi.importActual<typeof import('node:path')>('node:path')
+    const text = read(joined(__dirname, '../../../src/main/ipc/update-handlers.ts'), 'utf8')
+    expect(text).not.toMatch(/\bspawn\s*\(/)
+    expect(text).not.toMatch(/from 'child_process'/)
+    expect(text).toMatch(/startDetached\s*\(/)
+  })
+})
+
 describe('update:installAndRestart — reentrancy', () => {
   it('refuses a second concurrent install', async () => {
     // Two concurrent runs each prune the staging root keeping only THEIR OWN
     // directory, so each deletes the other's in-flight installer.
-    spawnState.script = { emit: 'nothing' } // first call parks on the 3s timeout
+    spawnState.script = { emit: 'spawn', delayMs: 50 } // the first start answers a moment later
     const first = invoke()
     await expect(invoke()).rejects.toThrow(/already in progress/)
     await first
