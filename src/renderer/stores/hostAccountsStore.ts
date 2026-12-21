@@ -4,7 +4,7 @@ import type { RemoteMachineView, RemoteMachinesState } from '../../shared/remote
 import type { ProviderId } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { useSessionStore } from './sessionStore'
-import { hostElsewhere, hostLaunchable, machineLabel, type AdoptTab } from '../utils/hostAccounts'
+import { hostAccountsIn, hostElsewhere, hostLaunchable, machineLabel, type AdoptTab } from '../utils/hostAccounts'
 import { settleHostSignInTab } from '../utils/hostSignIn'
 
 /**
@@ -332,7 +332,7 @@ export function resetHostAccountsStore(): void {
 /** 2.1.3-beta.25 plan phase 4: machine `did`'s accounts of `provider`
  *  (absent: Claude Code's), as its last read found them. */
 export function hostAccountsOf(s: Pick<HostAccountsStore, 'byProvider'>, provider: ProviderId | undefined, did: string): HostMachineAccounts | undefined {
-  return s.byProvider[provider ?? DEFAULT_PROVIDER_ID]?.[did]
+  return hostAccountsIn(s.byProvider, provider, did)
 }
 
 /** The notice a launch refusal asks (frame 2), or null: a refusal for a

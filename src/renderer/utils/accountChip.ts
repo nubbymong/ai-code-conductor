@@ -29,6 +29,10 @@ import { isIdentityColourKey } from '../../shared/providers'
 import type { IdentityColorKey } from '../../shared/identity-colors'
 import type { AccountProfile } from '../../shared/account-types'
 import { canonicaliseEmail, resolveAccountColourKey } from '../../shared/account-chip-color'
+import type { HostMachineAccounts, HostSignInState } from '../../shared/host-accounts'
+import type { CapState, CapTone } from '../components/ui/Cap'
+import { hostAccountsIn, machineLabel, sessionMachine, type HostMachineRef } from './hostAccounts'
+import { sessionHostAccountId } from './hostProviderAccounts'
 
 /** What a chip's colour is read from. */
 export interface ChipSources {
@@ -172,4 +176,104 @@ export function chipColourKeyForProfile(
   const fromIdentity = profile ? claudeProfileIdentityColour(profile.id, sources.snapshot) : undefined
   if (fromIdentity) return fromIdentity
   return resolveAccountColourKey(profile?.accountEmail, sources.overrides, profile?.colourKey)
+}
+
+// -- Who is signed in, where the session runs (2.1.3-beta.42, PARI42 PR 5, D7, D16) ------------------------------------------
+//
+// The header's CLI part and the session menu say whether the session's CLI is signed in. A session here is judged by this
+// computer's own state of its account. A session on another machine is judged by THAT MACHINE's last read of its accounts (the
+// state the Machines and Accounts pages draw), never by this computer's: an account signed out here and signed in there is a
+// session that works, and the reverse is one that does not. One rule for both assistants, here and there, header and menu.
+
+/** What a session's CLI sign-in reads as. The first seven are this computer's own words (the account stores give them); the last
+ *  two are the machine's: the account's folder there is signed in as someone else, and a machine that was not read, did not
+ *  answer or is not known. */
+export type CliSignInKind =
+  | 'signed-in' | 'signed-out' | 'expired' | 'error' | 'unknown' | 'pending' | 'not-checked'
+  | 'other-account' | 'not-read'
+
+/** Where a state was read: on this computer, or on the machine the session runs on (named when it is known). */
+export interface CliSignIn {
+  kind: CliSignInKind
+  place: 'here' | 'machine'
+  /** The machine's short name, for a hover; absent for a state read here or for a machine this computer does not know. */
+  machine?: string
+}
+
+/** What a machine's read says of a sign-in, in the words of CliSignInKind. */
+const MACHINE_READ_KIND: Readonly<Record<HostSignInState, CliSignInKind>> = Object.freeze({
+  'signed-in-here': 'signed-in',
+  'machine-own': 'signed-in',
+  'not-signed-in': 'signed-out',
+  'someone-else': 'other-account',
+  'not-read': 'not-read',
+})
+
+/** The machines' state the rule reads: the added machines (hostAccountsStore.machines) and each one's last read of each provider's
+ *  accounts (hostAccountsStore.byProvider). */
+export interface CliSignInMachines {
+  machines: ReadonlyArray<HostMachineRef>
+  byProvider: Readonly<Record<string, Readonly<Record<string, HostMachineAccounts>>>>
+}
+
+/** What of a session the rule needs. */
+export interface CliSignInSession {
+  provider?: ProviderId
+  profileId?: string
+  providerAccountId?: string
+  sessionType?: 'local' | 'ssh'
+  sshConfig?: { host: string; port: number; username: string }
+  remoteDid?: string
+  /** The account the tab's start read on its machine; used only where the tab runs on the machine's own sign-in. */
+  accountEmail?: string
+}
+
+/** One machine's last read, for the account a tab is on (`accountId`, as its provider names it: sessionHostAccountId) or, with none
+ *  named, for the machine's own sign-in. A machine that did not answer reads Not read for everything. The machine's own sign-in is
+ *  signed in with credentials there; it names an account and holds none: signed out; nothing of it found is not proof of a sign-out
+ *  (a sign-in that names no one, an API key, reads as nothing), so it reads Not read. A tab that named an address, on the machine's
+ *  own sign-in that is signed in as another address now, is on Other account. */
+function machineKind(read: HostMachineAccounts | undefined, accountId: string | undefined, tabEmail: string | undefined): CliSignInKind {
+  if (!read || !read.ok) return 'not-read'
+  if (accountId !== undefined) {
+    const a = read.accounts.find((x) => x.profileId === accountId)
+    return a ? MACHINE_READ_KIND[a.state] : 'not-read'
+  }
+  const own = read.own
+  if (!own) return 'not-read'
+  if (!own.credentials) return 'signed-out'
+  if (tabEmail && own.identity && canonicaliseEmail(tabEmail) !== canonicaliseEmail(own.identity)) return 'other-account'
+  return 'signed-in'
+}
+
+/**
+ * Whether the session's CLI is signed in, where the session runs. `here` is what this computer's own account state says of it
+ * (the caller reads its store: Claude Code's account auth status, a registry account's last known state); it is the answer for a
+ * session on this computer and no part of the answer for one on another machine, which is read from `machines` alone. The
+ * machine's own words: Not read for a machine this computer does not know, one that was not read, one that did not answer, or
+ * an account its read does not list.
+ */
+export function cliSignInOf(session: CliSignInSession, here: CliSignInKind, machines: CliSignInMachines): CliSignIn {
+  if (session.sessionType !== 'ssh') return { kind: here, place: 'here' }
+  const machine = sessionMachine(session, machines.machines)
+  if (!machine) return { kind: 'not-read', place: 'machine' }
+  const read = hostAccountsIn(machines.byProvider, session.provider, machine.did)
+  const kind = machineKind(read, sessionHostAccountId(session), session.accountEmail)
+  return { kind, place: 'machine', machine: machineLabel(machine) }
+}
+
+/** How a kind is drawn by the header's CLI part: its dot, its tint and its one word (none for a good state). The word of
+ *  `not-checked` (the assistant is switched off here) is the caller's, from its own reason. The one mapping for both assistants. */
+export function cliSignInPart(kind: CliSignInKind): { s: CapState; tone?: CapTone; word?: string } {
+  switch (kind) {
+    case 'signed-in': return { s: 'ok' }
+    case 'signed-out': return { s: 'off', word: 'signed out' }
+    case 'expired': return { s: 'warn', tone: 'warn', word: 'expired' }
+    case 'error': return { s: 'down', tone: 'down', word: 'error' }
+    case 'unknown': return { s: 'wait', word: 'unknown' }
+    case 'pending': return { s: 'wait' }
+    case 'not-checked': return { s: 'off' }
+    case 'other-account': return { s: 'warn', tone: 'warn', word: 'other account' }
+    case 'not-read': return { s: 'off', word: 'not read' }
+  }
 }

@@ -2833,6 +2833,13 @@
    "why": "A second-assistant chip of a remote session reads the machine’s account (machineSessionAccount); a local one reads this computer’s registry. D16 and D38 are what that chip still lacks for a machine."
   },
   {
+   "file": "src/renderer/utils/accountChip.ts",
+   "in": "cliSignInOf",
+   "asks": "session.sessionType !== 'ssh'",
+   "entry": "D7",
+   "why": "Whether the CLI is signed in is this computer’s own state for a session here and the machine’s last read for a session on a machine: a machine session never takes this computer’s answer (D7)."
+  },
+  {
    "file": "src/renderer/utils/closeDialogText.ts",
    "in": "sshKeepsRunning",
    "asks": "t.sessionType !== 'ssh'",
