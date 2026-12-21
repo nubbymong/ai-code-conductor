@@ -603,6 +603,25 @@ impl Upload {
         Ok(got)
     }
 
+    /// As `finish`, for a system whose reader reads the stored file where it
+    /// is, so it is kept (Linux; `picture.rs` `KEEPS`): the first bytes are
+    /// checked against the name's type before anything is put in place
+    /// (`wrong-type`, and the partial file goes with the drop), then `finish`'s
+    /// own checks and rename. Nothing is delivered. Not taken for a picture of
+    /// a name that is none (`bad-field`: `file.put`'s own parse refused it
+    /// already).
+    pub fn finish_kept(self) -> Result<String, Refusal> {
+        let re = Some(self.id);
+        let kind = match picture_name(&self.name) {
+            Some((_, kind)) => kind,
+            None => return refuse(CODE_BAD_FIELD, re, "name must be paste-<n>.png or paste-<n>.jpg"),
+        };
+        if !self.head.starts_with(kind.signature()) {
+            return Err(picture::Delivery::WrongType.refusal(re));
+        }
+        self.finish()
+    }
+
     /// As `finish`, for a system whose writer reads the stored file by its
     /// name and the file is not kept (Windows; `picture.rs`, `hostclip.rs`):
     /// the SHA-256 checked (`bad-field`), the first bytes checked against the

@@ -1,11 +1,11 @@
 //! The Linux part of the one picture request (protocol section 15, capability
-//! `picture`; lane MACP41, stage 5, issue 813; ADR-032): the holder makes the
-//! session's stand-in scripts, `xclip` and `wl-paste`, in `bin` of the
+//! `picture`; lane MACP41, stages 5 and 6, issue 813; ADR-032): the holder makes
+//! the session's stand-in scripts, `xclip` and `wl-paste`, in `bin` of the
 //! session's own folder, from the launch's `pictures`, byte for byte what the
-//! app's `files` script writes today (helper/fixtures/standin.json), and for a
-//! clipboard reader the session's data-control socket. A Linux holder does not
-//! offer `picture` yet: nothing here changes what a tab does until the app
-//! stops writing the scripts itself.
+//! app's `files` script wrote until 2.1.3-beta.41 (helper/fixtures/standin.json),
+//! and for a clipboard reader the session's data-control socket. A Linux holder
+//! offers `picture` from stage 6: the app writes no script of its own, and a
+//! picture put by `file.put` stays in the session's `paste/` for them to read.
 //!
 //! What is claimed:
 //!
@@ -29,9 +29,10 @@
 //!   search path is passed over, and a folder name the scripts cannot hold
 //!   still lets a real holder start the program, with no scripts;
 //! - an old app's launch (no `pictures`) makes nothing and touches nothing, a
-//!   Linux holder offers `wayland` and not `picture`, and the scripts the
+//!   Linux holder offers `picture` and not `wayland`, and the scripts the
 //!   holder made serve the picture `file.put` brought, through the real
-//!   helper.
+//!   helper; the picture stays (a wrong type, or a `.jpg` for a session that
+//!   reads the clipboard itself, is refused before it is kept).
 //!
 //! Every test starts processes or writes files that are then run, one at a
 //! time.

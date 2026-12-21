@@ -978,13 +978,12 @@ fn the_picture_vectors_read_as_the_fixtures_say() {
 }
 
 // ── standin.json: the clipboard stand-in's two scripts, byte for byte (lane
-// MACP41, stage 5). The app's `files` script writes them today; the holder
-// writes them from `pictures`. The app reads the same file in
-// tests/unit/remote-helper/clip-stand-in-fixture.test.ts (its own text,
-// expanded) and clip-stand-in-sh.test.ts (the real script on a real sh) ──────
+// MACP41, stages 5 and 6). The holder writes them from `pictures`; until
+// 2.1.3-beta.41 the app's `files` script wrote the same bytes, and a session
+// kept from before has scripts of them ─────────────────────────────────────
 
 #[test]
-fn the_stand_in_scripts_are_the_bytes_the_apps_files_script_writes() {
+fn the_stand_in_scripts_are_the_bytes_the_fixture_names() {
     let doc = load("standin.json");
     assert_eq!(strings(&doc, "tools"), picture::STAND_IN_TOOLS.to_vec());
     let scripts = items(&doc, "scripts");
