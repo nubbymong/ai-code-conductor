@@ -60,18 +60,38 @@ the first new field.
      that names a constant (of the function's file, or of the file it imports it from) as the constant's text, where no
      binding in the function or around it shadows the constant; a template with holes as a family (`GIT_CONFIG_KEY_*`);
      a number as its text; a setter of the file (a top-level function, const arrow or function expression that writes
-     the key it is handed) at each call, where the setter is proven to write that key and nothing else and is called by
-     its own name; and a key held by hand. A hold is for one variable of one function, and holds a write only where that
-     variable has ONE binding in the function, of the shape the hold names, with the write in its reach: one name (its
-     binding is the lookup the hold names, node for node), one family (its binding is `const name =
-     commandSecretEnvName(...)`, that function imported from the file the hold names) or a copy (its binding is the
-     const variable of a loop over the names of the object it copies, the write is in that loop's body, and that object
-     is a parameter never set again or made by the call the hold names; a copy adds no name). Every object a function of
-     a start writes is taken for an environment, so a write onto another one is a finding a person reads; the finish
-     alone also writes the launch's own records, and its row names its four, each by the exact text of its write, held
-     only where no value its root takes names an environment (a record no longer written is a finding). An object
-     literal counts when it is an environment by its signs (a key spelled as a variable, an upper-case first letter
-     included, a spread of an environment, or standing where one goes), not when it is a call's options. What differs between the starts is
+     the key it is handed) at each call, where the setter is proven to write that key and nothing else (its object and
+     key are used in no other way, which the allow-list below proves strictly) and the callee is proven to be that
+     setter by its ONE binding in the whole program; and a key held by hand. A hold is for one variable of one function,
+     and holds a write only where that variable has ONE binding in the function, of the shape the hold names, with the
+     write in its reach: one name (its binding is the lookup the hold names, node for node), one family (its binding is
+     `const name = commandSecretEnvName(...)`, that function proven by its one binding in the program to be the one of
+     the file the hold names) or a copy (its binding is the const variable of a loop over the names of the object it
+     copies, the write is in that loop's body, and that object is a parameter never set again, or made by a call of the
+     function and file the hold names, proven by the callee's ONE binding in the whole program, never by its text; a copy
+     adds no name). Every object a function of a start writes is taken for an environment, so a write onto another one
+     is a finding a person reads; the finish alone also writes the launch's own records, and its row names its four,
+     each by the exact text of its write, held only where the one binding that write uses (by scope, never every binding
+     of the name) is a variable of the function, or a parameter of the function itself, and no value that binding takes
+     names an environment (a record no longer written is a finding). An object literal counts when it is an environment
+     by its signs (a key spelled as a variable, an upper-case first letter included, a spread of an environment, or
+     standing where one goes), or when a binding written as an environment is made of it; not when it is a call's
+     options. The reader reads by an ALLOW-LIST (seventh round): it does not list the ways a name can be written and
+     skip the rest. Every use of an environment of the function read (an object a member write sets, the object a
+     setter, Object or Reflect is handed, a binding named or made as one, and whatever carries it on: an alias, a field
+     of a literal, a parameter of the function's own, what that function hands back) and every use of a key held by
+     hand is one of the forms it proves, or a finding of its own, `<unreadable env in Reflect.set() at line N>`. The
+     forms are: a member read or written (not a method called on it), `delete`, a test, a comparison, a text, a loop
+     over it, a spread into a literal, handed back, a read of Object or Reflect (`Object.keys`), the target of
+     `Object.assign` with each source proven, or a call of a setter, of a function on the start's call list (proven by
+     its one binding in the program, following re-exports), of a function of its own, or of a call held by hand
+     (`CALLS_HELD`: a function handed in through an object, `provider.localLaunch.start` or `i.askGit`, each held for
+     one function and one callee text, standing for a function of the same list, with its root bound once and never set
+     again; the drivers' test holds that each is still called). What an environment is made of or set to (a
+     declarator, an assignment, a default, a source of `Object.assign`, a spread into one) is proven the same way: a call
+     there that is not proven, `new`, or a tagged template is a finding. So a write through `Reflect.set`,
+     `Reflect.defineProperty`, `Object.defineProperty` or `Object.defineProperties`, and an environment handed to a
+     function nobody named, are each reported, not skipped. What differs between the starts is
      the row `pty-manager.ts` gives them. Claude Code keeps its `claude-shell` row: pty-manager runs its prologue and its
      finish and then calls the package's start with the finished environment, so its list holds the function that builds
      the environment, the account's launch (`account-profiles.ts`: the home it runs in, the stores moved with it, the git
@@ -131,19 +151,24 @@ than it is.
   `withoutCurrentFolderLookup`, `askGitEnvironment`, `claudeDirectStart`). A second key of the same variable name in
   the same function is reported, and the held one with it. A hold whose name or reason is wrong is not seen.
 - **A write with no sign of an environment.** A key of an object literal that has no key spelled as a variable (an
-  upper-case first letter or an underscore counts), spreads no environment and does not stand where one goes, handed
-  back as an environment (`return { windir: x }`), is not read: options look the same. Nor are the names an object
-  brings in by a spread or an `Object.assign` of an object that is not a literal: they are set where that object is
-  built, which the call list reads, or they are the inherited environment.
+  upper-case first letter or an underscore counts), spreads no environment, does not stand where one goes and is not
+  what a binding written as an environment is made of, handed back as an environment (`return { windir: x }`), is not
+  read: options look the same. Nor are the names an object brings in by a spread, an `Object.assign` or a declarator
+  of a variable or a member (`{ ...env }`, `i.env`, `process.env`): they are set where that object is built, which the
+  call list reads, or they are the inherited environment. A call there must be proven, as anywhere.
 - **What a driver does not read.** Each driver's call list (`calls`, in tests/wp1/remote-parity-drivers.ts) names every
   function its assistant's local start passes its environment through, from `spawnPtyResolved` down to the spawn, as
   R (read by the one reader) or N (not read, with its reason in the list, which the drivers' test holds to be there and
-  every function on it to be in its file). A variable set in a function the list does not name, or through a setter of
-  another file, is not seen, and a function a later change adds to the start is not on the list until its author puts
-  it there; a driver that reads too little finds too little, and its control names what the scan must find. A third
-  assistant brings its own list. A package that offers `terminalTabEnv` adds its row beside `terminalTabEnvOf` on the
-  list of the start whose builder takes a terminal tab's variables (Claude Code's, today): the drivers' test reads
-  every registered package for the method and fails when its row is missing.
+  every function on it to be in its file). Since the seventh round an environment a read function hands to a function
+  the list does not name is a finding (the allow-list above), so a function a later change adds to the start shows
+  up the first time the environment is handed to it; what the list cannot see is a function marked N, which is
+  trusted by its reason, and one that writes a name with no environment handed to it (into shared state the start
+  later copies, which the scan sees as the inherited environment). A third assistant brings its own list. A package
+  that offers `terminalTabEnv` adds its row beside `terminalTabEnvOf` on the list of the start whose builder takes a
+  terminal tab's variables (Claude Code's, today): the drivers' test reads every registered package's index for the
+  member in any form a package can give it (a method or field of a class, a method or member of an object literal, a
+  property assigned), fails closed on an index that names it any other way or whose class inherits members it does
+  not show, and compares what it read with what the registered packages offer as they run (`providerMembers`).
   - Claude Code (row `claude-shell`), in its order. R: `buildClaudeLocalSpawn` (with the Button secrets' family,
     CCC_CMD_SECRET_*, on D70 beside CCC_ARG_SECRET: both are set for a terminal tab only, from the same builder),
     `claudeProtectiveEnv`, `withAskModPluginDir` (CLAUDE_CODE_PLUGIN_DIRS, an Ask launch with the mod; on D79 beside
@@ -162,15 +187,27 @@ than it is.
     names variables and sets none but the resume list's CCC_CLAUDE_BIN: the line sets it on every system where the list
     runs, and the driver finds that name where a direct start on Windows sets it, in `buildClaudeDirectLaunch`, read),
     `spawnAgentPty` and `spawnPlainPty` (node-pty or the local session helper's holder, which copies the environment
-    and, on a Unix computer, sets PWD and TERM as node-pty does), and `takeOverKeptLaunch` (it hands back a session
-    that is held already and builds no environment).
+    and, on a Unix computer, sets PWD and TERM as node-pty does), `takeOverKeptLaunch` (it hands back a session
+    that is held already and builds no environment), `recordManagedLaunchPreflight` (it records the preflight for the
+    managed-launch panel and is handed the environment read-only) and `pickerCandidateDirs` (it lists the resume list's
+    worktrees with git, run with a copy of the environment). Held calls: `provider.buildSpawnCommand` and
+    `provider.localLaunch.start` in the finish, `spawnAgentPty` and `askGitEnvironment` handed in to
+    `startClaudeLocalLaunch`, and `i.askGit` in `claudeDirectStart`.
   - The second assistant (no row), in its order. R: `startCodexLocalLaunch`, `buildCodexSpawn`, `buildCodexSpawnCommand`
     (its setter `setOwned` is read at each call). N: `prepareLaunch` of the accounts service (the realm environment;
     its patch sets the account folder, the driver's inherited name, which its remote launch sets too),
     `prepareCodexCanvasLaunch` (it gives the worktree, and the launch sets the variable, read there), the package's
     `buildSpawnCommand` (it hands on to the builder), `setOwned` (a setter, read at each call), `dropVariable` (it takes a
     name away), `codexCmdExeTarget`, `codexShellEnv` and `pickerNodeFor` (they read the environment and write none),
-    and `spawnAgentPty`.
+    and `spawnAgentPty` (a call held by hand: handed in through the launch core).
+- **The one reader's named limits.** The allow-list reads the variables of a function, by scope. It does not follow an
+  environment that is only ever a field of another object (`options.env`, `this.env`) where it is handed on, only
+  where it is written and where a variable takes it; it reads a `var` declared in a block as that block's; it does not
+  run what is dynamic (`eval`, `with`, `arguments`, a function made from text); a binding named in capitals
+  (`AGENTS_ENV`) is taken for the constant of a key, not an environment; a call held by hand stands for the function its
+  reason names, which a reviewer checks; and a function marked N is trusted by its reason. Since the review's seventh
+  round these limits are where anything a later review still names goes: it is added here, with what would close it,
+  not made another round of the reader.
 - **What a program does.** The assistant's own program, the helper on the other machine and the machine itself are not
   run. The scans build the same inputs for both sides and compare what the app produces; whether the machine then
   answers is for the live checks.

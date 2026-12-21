@@ -28,10 +28,15 @@
 //     check in its code. The one reader FAILS CLOSED: a shortcut is taken only where its condition is proven at the write, and anything
 //     it cannot prove there is a finding of its own, `<unreadable x[key]>`, never left out. It takes a name of any case and any length
 //     written onto an object; a key that names a constant (of the function's file, or of the file it imports it from) as the constant's
-//     text where nothing shadows it; a setter's name at each call, where the setter is proven to write that key alone; a key held by
-//     hand (one name, one family, or a copy, each for one variable of one function, and each held only at a write where that variable
-//     has one binding in the function, of the shape the hold names, with the write in its reach). Every object the functions of a start
-//     write is taken for an environment, but the four records of the launch the finish's row names, each held at its write. What differs between the starts is the row pty-manager gives them: Claude Code keeps its
+//     text where nothing shadows it; a setter's name at each call, where the setter is proven to write that key alone and the callee
+//     is proven to be that setter by its one binding in the program; a key held by hand (one name, one family, or a copy, each for one
+//     variable of one function, and each held only at a write where that variable has one binding in the function, of the shape the
+//     hold names, with the write in its reach; a call a hold names is proven by its one binding in the program, never by its text).
+//     Every object the functions of a start write is taken for an environment, but the four records of the launch the finish's row
+//     names, each held at the one binding its write uses. It reads by an ALLOW-LIST: every use of an environment of the function, and of
+//     a key held by hand, is a form it proves (a member, a spread, a test, handed back, a read of Object, Object.assign of what is
+//     proven, a call of a setter, of a function on the call list, of its own, or held by hand), or a finding of its own by name and
+//     line, `<unreadable env in Reflect.set() at line N>`; what an environment is made of is proven the same way. What differs between the starts is the row pty-manager gives them: Claude Code keeps its
 //     `claude-shell` row, so pty-manager runs its prologue and its finish and then calls its package's start function, and its list has
 //     the builder, the account's launch (account-profiles.ts: the home it runs in, the stores moved with it, the git and npm pins; its
 //     two sides keep an account apart in different ways, which one entry says, N2), the finish, the start function and the direct start
@@ -167,6 +172,31 @@
 //  3, 14, 17, 21, 30 and 31 were run again on the sixth round's reader, each red with the name given. Each proof step of the reader
 //  was also taken out by itself (twelve mutants of the drivers), and each but bare's null case turned its own made-up control in
 //  remote-parity-drivers.test.ts red; the for-of control bare's null case was written for is held by the hold's loop check too.
+//  Seventh round (the one reader reads by an allow-list, and proves a held call by its binding). 43 to 52 stayed green on the sixth
+//  round's reader (each a write it had no step for, or a call it proved by its text); each is red now with a scan B finding "found a
+//  difference the list does not name" naming what is given. The anchor is the auto memory's line in buildClaudeLocalSpawn
+//  (src/main/providers/claude/spawn.ts) unless another is named.
+//  43  `Object.defineProperty(env, 'CCC_DEFINED', { value: '1', enumerable: true })`: 'B:claude:env:<unreadable env in Object.defineProperty() at line N>'.
+//  44  `Reflect.set(env, 'CCC_REFLECTED', '1')`: 'B:claude:env:<unreadable env in Reflect.set() at line N>'.
+//  45  `Reflect.defineProperty(env, ...)` and `Object.defineProperties(env, ...)`, each alone: the same finding, by the call's name.
+//  46  `const buildClaudeDirectLaunch = (i as any).otherLaunch` before the direct launch's line in claudeDirectStart
+//      (src/main/claude-direct-launch.ts): 'B:claude:env:<unreadable env[name]>'.
+//  47  withFullyQualifiedProgramLookup (src/main/windows-programs.ts) given a second parameter named withoutCurrentFolderLookup:
+//      'B:claude:env:<unreadable out[key]>', with the hand-off and the source of `out` named.
+//  48  a function of spawn.ts on no list, `markLaunchEnv(e) { e.CCC_MARKED = '1' }`, called with the builder's env:
+//      'B:claude:env:<unreadable env in markLaunchEnv() at line N>'.
+//  49  `Object.assign(env, launchExtras())`, launchExtras a function of the file on no list: 'B:claude:env:<unreadable launchExtras() in Object.assign() at line N>'.
+//  50  `const extraEnv = Object.fromEntries([['CCC_FROM_ENTRIES', '1']]); Object.assign(env, extraEnv)`:
+//      'B:claude:env:<unreadable Object.fromEntries() in extraEnv at line N>'.
+//  51  after the finish's config folder line in spawnPtyResolved, `const tagRun = (run) => { run.logSup = 2 }; tagRun(finalSpawnEnv)`:
+//      'B:claude:env:logSup' (a record is held only at the one binding its write uses).
+//  52  the same line as `[finalSpawnEnv].forEach((run) => { run.logSup = 2 })`: 'B:claude:env:logSup', and the environment handed to
+//      the array's forEach named.
+//  33 to 41 were run again on the seventh round's reader, each red with the name given (38 now names, beside logLater, each use of
+//  the run it writes); and the control, a plain `env.CCC_PLAIN_CONTROL = '1'`, is red as before. Each new step of the reader was taken
+//  out by itself (twenty-one mutants of the drivers and of P17's reader), and each turned its own made-up control in
+//  remote-parity-drivers.test.ts red. Each call held by hand and each of the two new rows, taken out alone, turns scan B red on the
+//  real code, naming the hand-off.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'

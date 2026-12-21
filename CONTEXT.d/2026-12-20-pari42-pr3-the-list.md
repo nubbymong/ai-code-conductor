@@ -164,7 +164,7 @@ function (every declarator, loop variable, parameter, catch binding, function an
 included), of the shape the hold names, with the write in its reach: for PATH, the lookup of its spelling, node for node; for the
 family, `const name = commandSecretEnvName(...)`, that function imported from src/shared/command-secret.ts and shadowed nowhere; for a
 copy, the const variable of a loop over the names of the object it names, the write in that loop's body, the object a parameter never
-set again or made by the call the hold names. A constant key is its text only where nothing in the function or around it shadows the
+set again or made by the call the hold names (by its text: the seventh round proves that call by its binding). A constant key is its text only where nothing in the function or around it shadows the
 constant. The finish is no longer held to environments: its row names its four records by the exact text of their writes, each held
 only where no value its root takes names an environment, and a record no longer written is a finding. A setter (also a top-level const
 arrow or function expression) is read at a call only where it is proven to write the key it is handed and nothing else and is called
@@ -173,11 +173,33 @@ are a literal's methods and its number and empty keys, and a key with an upper-c
 function of a call list may be a top-level const arrow. `terminalTabEnvOf` and Claude Code's `terminalTabEnv` are on its call list
 (P17), and the drivers' test reads every registered package for that method. D84 says CCC_CLAUDE_BIN is set wherever the resume list
 runs: by the typed line, and on Windows also by a direct start. Mutants 33 to 42 are red; 33 to 41 stayed green on the fifth round's
-reader. 3, 14, 17, 21, 30 and 31 were run again, red. Each proof step of the reader, taken out alone, turns its own made-up control
-red. The list and the scans are the fifth round's: 116 entries; 56 scan findings (A 9, B 46: Claude Code 30, second assistant 16;
+reader. 3, 14, 17, 21, 30 and 31 were run again, red. Each proof step of the reader was taken out alone (twelve mutants): 11 of the 12
+turned their own made-up control red; the twelfth, bare's null case (R12), stayed green, and the case it was written for is caught
+by the copy hold's loop check, as the parity test's header says. The list and the scans are the fifth round's: 116 entries; 56 scan findings (A 9, B 46: Claude Code 30, second assistant 16;
 C 1); 258 places in 98 files. Still not seen, and said in ADR-067: a lower-case key with no underscore in a literal with no sign of an
 environment (options look the same), the names a spread or an `Object.assign` of an object that is not a literal brings in (set where
 that object is built), and a setter of another file.
+
+**What the seventh review round changed.** The recheck found the reader still listed the ways a name can be written and skipped
+the rest: a write through `Reflect.set`, `Reflect.defineProperty`, `Object.defineProperty` or `Object.defineProperties` was
+neither read nor reported, and the copy hold proved its source call by its text, so a shadowed or local direct launch, a lookup
+shadowed by a parameter, and a setter shadowed by a parameter around the function all passed. The reader now reads by an
+ALLOW-LIST (`handedOn`): every use of an environment of the function read (the object a member write sets, the object a setter,
+Object or Reflect is handed, a binding named or made as one, and what carries it on: an alias, a field of a literal, a parameter of
+a function of its own, what that function hands back) and of a key held by hand is one of the forms it proves, or a finding of its
+own by name and line, `<unreadable env in Reflect.set() at line N>`. An environment handed to a function is proven only where that
+function is on the start's call list (by its one binding in the program, following re-exports), is the function's own, is a setter,
+or is a call held by hand (`CALLS_HELD`, for a function handed in through an object, each held for one function and one callee text
+and checked to be still called). What an environment is made of or set to is proven the same way. A call the reader holds (a
+setter, the family's maker, a copy's source) is proven by its ONE binding in the whole program, never by its text; a setter is clean
+only where the allow-list proves its object and key strictly. Two functions the finish hands the environment to have rows now
+(`recordManagedLaunchPreflight`, `pickerCandidateDirs`). A record is held at the one binding its own write uses, so a parameter of
+a function inside the finish no longer holds it (NIT 3). P17 reads a package's `terminalTabEnv` in any form a package can give it,
+fails closed on an index it cannot read for it, and compares with the registered packages as they run (NIT 4). Ten real mutants
+that stayed green on the sixth round's reader (43 to 52, in the parity test's header) are red; 33 to 41 and the control run again,
+red; twenty-one mutants of the new steps each turned their own control red; each held call and new row taken out alone turns scan B
+red on the real code. The list and the scans are unchanged: 116 entries; A 9, B 46, C 1; 258 places in 98 files. What a later review
+still names goes into ADR-067's named limits of the one reader, with what would close it, not into another round.
 
 **ADR-009 note.** PR 3 touches no ADR-009 path (no IPC, preload, MCP server, PTY argv, credential, updater or webPreferences
 code; it reads sources and writes tests and a list). What an attacker should try: a scan that passes on nothing (each has a
