@@ -102,6 +102,35 @@ describe('a close', () => {
     expect(note()).toBe('2 kept')
   })
 
+  it('when every session is closed the part is done: its line whole and green, the number as it was (design: the line ends whole and green)', async () => {
+    await show(<ClosingCover updating={false} saves />)
+    await say({ step: 'sessions', closed: 2, kept: 1, total: 3 })
+    expect(cover().getAttribute('data-s')).toBe('work')
+    await say({ step: 'sessions', closed: 3, kept: 1, total: 3 })
+    expect(cover().getAttribute('data-s')).toBe('done')
+    expect(cover().querySelector<HTMLElement>('.wt-fill')!.style.getPropertyValue('--wt-f')).toBe('1')
+    expect(number()).toBe('3 of 3 closed')
+    expect(note()).toBe('1 kept')
+    // A window that stays, or comes back, after every session has ended shows it whole: it is still the same part.
+    expect(cover().querySelector('.wt-sec')).toBeNull()
+  })
+
+  it('sessions that are all kept have nothing left to close: the part is done at once; a count that has not reached its total never is', async () => {
+    await show(<ClosingCover updating={false} saves />)
+    await say({ step: 'sessions', closed: 0, kept: 2, total: 0 })
+    expect(cover().getAttribute('data-s')).toBe('done')
+    await say({ step: 'sessions', closed: 0, kept: 0, total: 3 })
+    expect(cover().getAttribute('data-s')).toBe('work')
+  })
+
+  it('no other step is ever done by itself: an update\'s Opening Setup and the download stay working until main says the next word', async () => {
+    await show(<ClosingCover updating saves />)
+    for (const step of [{ step: 'saving' }, { step: 'checking-release' }, { step: 'downloading', done: 1_000_000, total: 1_000_000 }, { step: 'checking-download' }, { step: 'keeping', kept: 3 }, { step: 'opening-setup' }] as AppStep[]) {
+      await say(step)
+      expect(cover().getAttribute('data-s'), step.step).not.toBe('done')
+    }
+  })
+
   it('no kept count is said when none is kept', async () => {
     await show(<ClosingCover updating={false} saves />)
     await say({ step: 'sessions', closed: 1, kept: 0, total: 2 })
