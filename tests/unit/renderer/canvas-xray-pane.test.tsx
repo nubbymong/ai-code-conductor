@@ -67,6 +67,7 @@ const { useCanvasStore } = await import('../../../src/renderer/stores/canvasStor
 const { useCanvasReviewStore } = await import('../../../src/renderer/stores/canvasReviewStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { resolveCanvasXrayMode } = await import('../../../src/renderer/canvas/xray-mode')
+const { waitDeadlinesLeft } = await import('../../../src/renderer/components/ui/Waiting')
 
 const SID = 'session-1'
 const STATE: CanvasState = {
@@ -205,6 +206,9 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  // A test that leaves a pane mounted leaves its waiting part's moments registered with the one timer (components/ui/Waiting.tsx), and
+  // the timer can fire after this file's page is gone: "window is not defined" (#836). Red here, at the test that left it.
+  expect(waitDeadlinesLeft(), 'a waiting part is still mounted after the test: its moments are still registered with the one timer').toBe(0)
 })
 
 describe('x-ray ON — what shipped', () => {
