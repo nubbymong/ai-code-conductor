@@ -734,7 +734,7 @@ A link to localhost, 127.0.0.1 or [::1] that a session on another machine prints
 
 A machine you reach through a jump host (a ProxyJump or ProxyCommand in your own ssh configuration) can read Unreachable with no word of how far the last try got, and Address changed may be missing for it: the app reads this computer's address towards the machine's own address, and the machine behind a jump host is not reached from this computer directly. Workaround: none needed to use it; the tabs still wait and attach when it answers. To see whether the machine is on, press Check on its card, or try the jump host by hand with ssh.
 
-A machine that is reached through an IPv6 address can say No answer where the same machine on IPv4 would say Ping only, because the app sends its one ping to IPv4 addresses and names only. Workaround: none needed; the app keeps trying either way. If you want the ping's answer, add the machine by its IPv4 address.`,
+A machine that is reached over IPv6, by its address or by a name that resolves to one, can say No answer where the same machine over IPv4 would say Ping only: a reply over IPv6 cannot be told from a refusal on every system (Windows prints no TTL for one, and macOS's ping takes no IPv6 address), so the app counts a ping's answer over IPv4 only. A Host name from your ssh configuration is pinged under that name, as this computer resolves it, which can be another address than the one ssh then uses (its HostName). Workaround: none needed; the app keeps trying either way. If you want the ping's answer, add the machine by its IPv4 address.`,
   },
 ]
 
