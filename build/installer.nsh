@@ -1586,10 +1586,12 @@
   ; and disables its Back button there to match: Back from it would skip this
   ; page backwards and end Setup.
   ;
-  ; An update the app started (--ccc-update, $cccIsUpdated) skips it as well, and
-  ; so opens on Installing: the page tells a person what Setup is about to do,
-  ; and an update has just been asked for in the app. A person who runs Setup
-  ; gets it, whatever else they are installing over.
+  ; An update the app started (--ccc-update, $cccIsUpdated) skips it as well: the
+  ; page tells a person what Setup is about to do, and an update has just been
+  ; asked for in the app. A person who runs Setup gets it, whatever else they are
+  ; installing over. The install-location page is not skipped here (only
+  ; electron-builder's own --updated skips it, and the app does not pass that), so
+  ; an update's Setup opens on that page, one press of Next, and then installs.
   Function CccWelcomePre
     ${If} $cccIsInnerInstance == 1
     ${OrIf} $cccIsUpdated == 1

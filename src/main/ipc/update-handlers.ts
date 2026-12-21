@@ -583,8 +583,8 @@ export function registerUpdateHandlers(): void {
         // Program Files" policies, and since #174 the user no longer has a file
         // in ~/Downloads to fall back on — so a blocked launch has to be
         // reported, not swallowed.
-        // On Windows Setup is told it is an update, by one flag of the app's own (installer-arguments.ts): it then opens on Installing and starts the
-        // app by itself at the end. The word is fixed there; nothing here adds to it.
+        // On Windows Setup is told it is an update, by one flag of the app's own (installer-arguments.ts): it then skips the Welcome page and the pages
+        // already answered, shows the install-location page once, installs, and starts the app by itself at the end. The word is fixed there; nothing here adds to it.
         await startOf(installerPath, updaterInstallerArguments(process.platform))
       }
       took.start = Date.now() - startBegan

@@ -65,8 +65,8 @@
 // this user or, with --scope per-machine, for every user. Before the app is started it proves the update (1) landed in the folder of the install
 // it replaced, (2) left one uninstall record, (3) left a data and a resources folder recorded under the app's registry key as they were (two
 // values this job plants before the update, and the folders they name), and (4) left each Start menu and desktop shortcut that was there before.
-// A silent Setup draws no wizard: that its Welcome page and the pages already answered are skipped, and that it opens on Installing and starts
-// the app by itself at the end, is read only in build/installer.nsh's guard test, and by the owner on the first real update after
+// A silent Setup draws no wizard: that its Welcome page, the question of who the install is for and the folder pages already answered are
+// skipped, that the install-location page shows once, and that the app starts by itself at the end, is read only in build/installer.nsh's guard test, and by the owner on the first real update after
 // 2.1.3-beta.42; the job's line says so (wizard: NOT DRAWN).
 // With --seed <folder> (2.1.3-beta.38, the upgrade migration), the old app is
 // started once on a data folder seeded from that folder, then the updated app
@@ -820,7 +820,7 @@ async function updateOnto(file, arch, listed, planted, log, seeded = null, mode 
     const shortcutsAfter = Object.fromEntries(Object.keys(mode.leg.shortcutsBefore).map((p) => [p, existsSync(p)]))
     const facts = { before: mode.leg.before, after: record, records: countInstallRecords(), valuesBefore: mode.leg.valuesBefore, valuesAfter: now.values, foldersAfter: now.folders, shortcutsBefore: mode.leg.shortcutsBefore, shortcutsAfter }
     log(`as the app starts it: setup was started with ${installerArguments(mode.scope, true).join(' ')}; folder ${record.folder} (before: ${mode.leg.before.folder}); ${facts.records} uninstall record(s); ${FOLDER_VALUES.map((k) => `${k} ${now.values[k] === mode.leg.valuesBefore[k] ? 'unchanged' : 'CHANGED'}`).join(', ')}; shortcuts there before: ${Object.entries(mode.leg.shortcutsBefore).map(([p, e]) => `${p} ${e ? 'yes' : 'no'}`).join(', ')}, after: ${Object.values(shortcutsAfter).map((e) => (e ? 'yes' : 'no')).join(', ')}`)
-    log('wizard: NOT DRAWN. A silent Setup shows no page, so that it opens on Installing, skips its Welcome page and the pages already answered, and starts the app by itself at the end, is held by the guard test of build/installer.nsh and is for the owner to see on the first real update after 2.1.3-beta.42.')
+    log('wizard: NOT DRAWN. A silent Setup shows no page, so that it skips its Welcome page, the question of who the install is for and the folder pages already answered, shows the install-location page once, and starts the app by itself at the end, is held by the guard test of build/installer.nsh and is for the owner to see on the first real update after 2.1.3-beta.42.')
     problems.push(...updaterLegProblems(facts))
   }
   problems.push(...checkComplete(record.folder, arch, listed, log))

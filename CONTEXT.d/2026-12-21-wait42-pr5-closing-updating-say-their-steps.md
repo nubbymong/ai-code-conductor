@@ -2,7 +2,8 @@
 
 The cover of a close and of an update now names the step it is on, with the numbers it has, and each step is said BEFORE its
 work starts. The start of the installer no longer holds the main process, and the app never exits without Setup having
-started. On Windows an update the app starts opens Setup on Installing. PR 4 (the logging process that does not answer) is in this
+started. On Windows an update the app starts opens Setup with no Welcome page, on the install-location page (one press of Next), then
+Installing, and the app starts by itself. PR 4 (the logging process that does not answer) is in this
 branch through a merge of the aggregate (conflicts only in the two changelog files, both entries kept); PR 6 to PR 8 are not started.
 
 **The channel.** One new one-way channel `app:step` (main to the app's own window, `src/main/app-steps.ts`): a closed union of
@@ -43,8 +44,8 @@ electron-builder's `--updated`, and no `/allusers` or `/currentuser` (the kind i
 when its folder is already recorded under any brand key, the data and the resources folder page are skipped by `$cccIsUpdated` and nothing
 else; the finish page of an update starts the app with electron-builder's own `StartApp` and ends with no press; a person who ran Setup gets
 the stock finish page with its Run checkbox. The kind of install is taken INSIDE Setup, in electron-builder's own `customInstallMode` hook,
-from Setup's own install records: when exactly one kind is recorded, Setup forces that one (so the install-location question the stock page
-asks is not asked again); with both recorded or none it asks as before. Nothing in the app reads the registry for this and no process is made.
+from Setup's own install records: when exactly one kind is recorded, Setup forces that one (so the install-MODE question, who the install
+is for, is not asked; the install-location page is still shown, see below); with both recorded or none it asks as before. Nothing in the app reads the registry for this and no process is made.
 macOS and Linux start as they did. It works from the update AFTER beta.42, because the version being replaced is the one that starts Setup;
 a beta.41 or older app starts Setup with no flag, as today.
 
@@ -52,15 +53,16 @@ a beta.41 or older app starts Setup with no flag, as today.
 sits there. (2) The plan said to pass `--updated` so Setup would open on Installing. That word is also read by electron-builder's own code to keep the
 shortcuts Setup finds instead of making them again (`setIsTryToKeepShortcuts`), and the shortcut fault (the taskbar pin) is decided with the
 rename in beta.46: nothing in this PR may change shortcut creation, deletion or names. So the app passes its own word and the template's
-folder page, whose skip is the stock `--updated`, still shows on an update (one press of Next, the folder already filled in). OPEN
+install-location page, whose skip is the stock `--updated`, still shows on an update (one press of Next, the folder already filled in). OPEN
 DECISION FOR THE OWNER: passing `--updated` as well would skip that page and keep shortcuts as they are; that is a shortcut-behaviour
 change, to be taken with the beta.46 rename. Shortcuts are made again by every update, as they always were.
 (3) The plan's "a spawn that blocks 2 s shows main's timers running" is a fake-clock case here: a real thread
 cannot be made in a unit test (the home guard refuses an eval worker), so the proof is that main's file calls no start of its own (read
 from source) and that `startDetached` leaves main's timers alone while it waits. (4) The test that the page skips and the finish page starts the app
 is static (the guard) plus CI's compile of both passes with `-WX`, its silent installs, and four new update legs (below); no automated run
-draws the wizard. THE OWNER'S DESKTOP CHECK: on the first update after beta.42, Setup opens on Installing (no Welcome, no data or resources
-question), shows the install-location page once, and the app starts at the end.
+draws the wizard. THE OWNER'S DESKTOP CHECK: on the first update after beta.42, Setup opens with no Welcome page and shows the install-location page
+once (one press of Next); it asks no question about who the install is for when one kind is recorded, and no data or resources folder
+when those are recorded; then it shows Installing, and the app starts by itself at the end.
 
 **CI legs.** `windows-install-check update --updater` starts the new Setup silently with exactly the app's arguments (`/S` and
 `--ccc-update`) over an older install made per user or for all users: before the app starts it checks the install landed in the same folder,
@@ -89,4 +91,5 @@ to feed).
 `resume-ipc-handlers.test.ts`); the 2 s limit of `SAVE_RESUME_LIMIT_MS` stays as the bound for a process that is slow rather than silent.
 
 **Still to come in this lane.** PR 6 adds one step to this union and reads `app:step`; PR 7 and PR 8 are not started here. The first
-real update to open on Installing is the one after this release; nothing runs it before.
+real update to run this way (no Welcome page, the install-location page once, then Installing, the app started by itself) is the one after
+this release; nothing runs it before.

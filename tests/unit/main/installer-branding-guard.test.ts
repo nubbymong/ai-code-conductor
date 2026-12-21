@@ -514,7 +514,7 @@ describe('installer branding: page order and interface settings', () => {
     // The inner-instance answer is $cccIsInnerInstance, recorded by preInit
     // (see 'installer branding: plugin calls' below).
     const lines = analyse(readNsh())
-    // An update the app started (--updated) opens on Installing too: the page
+    // An update the app started (--ccc-update) skips it too: the page
     // that says what Setup will do is for a person who ran it.
     expect(functionBody(lines, 'CccWelcomePre').map((l) => l.code)).toEqual(['${If} $cccIsInnerInstance == 1', '${OrIf} $cccIsUpdated == 1', 'Abort', '${EndIf}'])
     const pages = pageLines(lines)
@@ -861,7 +861,7 @@ describe('installer branding: plugin calls compile only after electron-builder a
     }
     // The splash guard, the Welcome page skip and the Data folder page's Back button.
     expect(readers('cccIsInnerInstance').map((l) => l.fn)).toEqual(['CccBrandGuiInit', 'CccWelcomePre', 'DataDirPage'])
-    // (and, since the app's update opens on Installing, the Welcome page and the two folder pages)
+    // (and, since the app's update skips what it has no need of, the Welcome page and the two folder pages)
     expect(readers('cccIsUpdated').map((l) => l.fn)).toEqual(['CccBrandGuiInit', 'CccWelcomePre', 'DataDirPage', 'ResourcesDirPage'])
 
     // preInit is the only writer, so nothing changes an answer after .onInit.
@@ -1001,7 +1001,7 @@ describe('installer branding: motion and splash stay where they belong', () => {
     }
     // The Welcome page is skipped in the elevated inner instance, as the
     // folder-page wizard there started before this change.
-    // An update the app started (--updated) opens on Installing too: the page
+    // An update the app started (--ccc-update) skips it too: the page
     // that says what Setup will do is for a person who ran it.
     expect(functionBody(lines, 'CccWelcomePre').map((l) => l.code)).toEqual(['${If} $cccIsInnerInstance == 1', '${OrIf} $cccIsUpdated == 1', 'Abort', '${EndIf}'])
   })
@@ -5681,7 +5681,7 @@ describe('installer: the uninstaller removes the program files as electron-build
   })
 })
 
-describe('installer: an update the app started opens on Installing, and a first install keeps every page (static)', () => {
+describe('installer: an update the app started skips the pages it has no need of, and a first install keeps every page (static)', () => {
   it('the app tells Setup an update with its own flag, never with the one electron-builder reads to keep shortcuts, and names no kind of install', () => {
     // The ruling: the update path changes no shortcut (creation, deletion, names): the taskbar-pin fault is decided with the rename.
     // electron-builder's --updated makes Setup keep the shortcuts it finds (setIsTryToKeepShortcuts, pinned below), so the app does not pass it.
