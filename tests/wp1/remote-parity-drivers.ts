@@ -1282,8 +1282,10 @@ function settingsKeysSet(writer: N): string[] {
 /** The local start of Claude Code, as its source names it: the settings file's keys and permissions, the variables of its call list
  *  (CLAUDE_LOCAL_START, read by the one reader), and the flags of its command builder and of its package's own start. */
 export function claudeLocalStartNames(): StartNames {
-  const settingsProgram = programOf('src/main/hooks/per-session-settings.ts')
-  const keys = new Set<string>(settingsKeysSet(functionNamed(settingsProgram, 'writeLocalSessionSettings')))
+  // The one function both launches build the settings file with (PARI42 PR 6: session-settings.ts sessionSettings): the local
+  // writer and the remote launch both call it, so its keys and the tools it allows are the ones a start is given.
+  const settingsProgram = programOf('src/main/hooks/session-settings.ts')
+  const keys = new Set<string>(settingsKeysSet(functionNamed(settingsProgram, 'sessionSettings')))
   // The hooks block is overlaid on this same file by the hook writer (session-hooks-writer.ts injectHooks) for every local session.
   keys.add('hooks')
   const allow = [...stringArrayConst(settingsProgram, 'CANVAS_TOOL_PERMISSIONS'), ...stringArrayConst(settingsProgram, 'ASK_TOOL_PERMISSIONS')]
