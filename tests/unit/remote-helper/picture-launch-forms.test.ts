@@ -168,6 +168,33 @@ describe('a folder the scripts cannot hold still starts the session, without the
 })
 
 describe('what the launch asks is the provider\'s, never the machine\'s system', () => {
+  // Stage 6 fix (review NIT): the search of picture-reads-no-system.test.ts is lexical; this is the behaviour it cannot see. A Mac
+  // record that differs from the Linux one in its system alone (os, arch) gets the same spec in every form: argv, folder, environment
+  // (the account's LANG given, so it is not the Mac's default) and `pictures`.
+  const MAC_ONLY_BY_SYSTEM: RemoteMachineRecord = { ...LINUX, lang: 'C.UTF-8', os: 'Darwin', arch: 'arm64' }
+  const LINUX_LANG: RemoteMachineRecord = { ...LINUX, lang: 'C.UTF-8' }
+  const READERS = [['Claude Code', PROGRAMS], ['Codex', { ...CLI, pictures: 'clipboard' }], ['no pictures', CLI]] as const
+  const SHELLS = [['sh family', {}], ['fish', { shell: '/usr/bin/fish', shellIsSh: false }], ['another login shell', { shell: '/usr/bin/nu', shellIsSh: false }]] as const
+  const FORMS = [
+    ['no command', undefined, undefined],
+    ['a post-connect command', COMMAND, undefined],
+    ['the shell the command opens', { command: 'nix develop', name: 'Claude Code' }, undefined],
+    ['no command, under tmux', undefined, 'tab-1'],
+    ['a post-connect command, under tmux', COMMAND, 'tab-1'],
+  ] as const
+
+  it.each(READERS.flatMap(([reader, cli]) => SHELLS.flatMap(([shell, over]) => FORMS.map(([form, command, tmux]) => [reader, shell, form, cli, over, command, tmux] as const))))(
+    'the same launch on a Linux and a Mac record is the same: %s, %s, %s',
+    (_reader, _shell, _form, cli, over, command, tmux) => {
+      // A form the launch refuses (fish or csh with a command that opens a shell) is refused for both, in the same words.
+      const made = (m: RemoteMachineRecord): unknown => { try { return launch(m, cli, FOLDER, command, tmux) } catch (e) { return { refused: (e as Error).message } } }
+      const linux = made({ ...LINUX_LANG, ...over })
+      const mac = made({ ...MAC_ONLY_BY_SYSTEM, ...over })
+      expect(mac).toEqual(linux)
+      expect((mac as { pictures?: string }).pictures).toBe((linux as { pictures?: string }).pictures)
+    },
+  )
+
   it('a Mac is given the same text: there the folder is not there, and the look says so', () => {
     expect(launch(MAC, PROGRAMS).argv).toEqual(['/bin/zsh', '-il', '-c', CLIP_STAND_IN_WRAPPER, CLI.program, BIN, '--model', 'opus', "it's"])
     expect((launch(MAC, PROGRAMS) as { pictures?: string }).pictures).toBe('programs')

@@ -12,6 +12,14 @@
  *
  * Mutants this must catch: a `m.os === 'Linux'` (or any system) put back on a line that names a picture, in any of those
  * places, beside the two key tables.
+ *
+ * WHAT THE SEARCH CANNOT SEE (stage 6 fix, review NIT). It is lexical and one line at a time: a system read on a line with no
+ * picture word, whose result a later line uses for a picture, passes it. The one such choice today is in
+ * `remoteLaunchSpec` (session.ts): `windows` is read from `hostFlavour(m)` on a line that names no picture, and `bin =
+ * windows === undefined ? pictureBinFolder(...) : null` then gives the session's `bin` to every POSIX machine, Linux and Mac
+ * alike, and to no Windows machine (a Windows machine's launch text has no POSIX form to put it in). That one is allowed, and
+ * pinned by behaviour, not by this search: picture-launch-forms.test.ts ('the same launch on a Linux and a Mac record'). A
+ * second choice of this kind would pass this search; it is for that row, and for review, to catch.
  */
 import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
