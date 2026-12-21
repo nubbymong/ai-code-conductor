@@ -22,16 +22,20 @@
 //     owner's folder with the permissions hardened and types into a terminal, which a unit test must not do. Claude Code's compares
 //     both ways round. The second assistant's local start names few flags itself (the rest come from builders both launches call), so
 //     it compares its flags one way (what the local start's own code gives and the remote one does not), and its variables both
-//     ways. A driver reads the code its own start passes through. Both packages have a local launch group, so each driver reads its
-//     package's own start function for the variables it sets on the environment it spawns with (a key that names a constant, of its
-//     file or of the two files it imports them from, is read as the constant's text; a key that names none is a finding of its own,
-//     `<unreadable x[key]>`, never left out). What differs is the row pty-manager gives them: Claude Code keeps its `claude-shell` row,
-//     so pty-manager runs its prologue and its finish and then calls that function, and its driver also reads the finish (the
-//     variables it sets there) and the variables its account's launch sets (account-profiles.ts: the home it runs in, the stores
-//     moved with it, the git and npm pins), because its two sides keep an account apart in different ways, which one entry says (N2).
-//     The second assistant has no row, so pty-manager calls its package's start first and does not finish the environment for it:
-//     its driver reads that start function (the worktree it designates) beside its builder. The functions a start passes its
-//     environment into that no driver reads are named, each with its reason, in ADR-067 (what a driver does not read).
+//     ways. A driver reads the code its own start passes through: each names its start's call list (`calls`), every function the
+//     start passes its environment through from pty-manager's spawnPtyResolved down to the spawn, and each function on it is read by
+//     the ONE reader of variables (variablesSetBy; the drivers' own test fails on a second one) or not read with a reason a reviewer can
+//     check in its code. The one reader takes a name of any case and any length written onto an environment; a key that names a
+//     constant (of the function's file, or of the file it imports it from) as the constant's text; a setter's name at each call; a key
+//     held by hand (one name, one family, or a copy, each for one variable of one function and checked against its code); any other key
+//     is a finding of its own, `<unreadable x[key]>`, never left out. Every object the functions of a start write is taken for an
+//     environment, but in the finish, which also writes the launch's own records and is held to objects written as environments and
+//     names spelled as variables. What differs between the starts is the row pty-manager gives them: Claude Code keeps its
+//     `claude-shell` row, so pty-manager runs its prologue and its finish and then calls its package's start function, and its list has
+//     the builder, the account's launch (account-profiles.ts: the home it runs in, the stores moved with it, the git and npm pins; its
+//     two sides keep an account apart in different ways, which one entry says, N2), the finish, the start function and the direct start
+//     on Windows. The second assistant has no row, so pty-manager calls its package's start first and does not finish the environment
+//     for it: its list has that start function (the worktree it designates) and its builders, not the finish.
 //  C  tools: every row of the remote tool list (the Conductor server's own and the review tools') whose servedToRemote is false.
 //  D  places: remote-places.ts, the finder of every question about where a session runs, by file, function, text and number.
 // WHAT THE TEST CANNOT SEE: a difference that asks nothing and has no field of its own (a feature built for a local session only,
@@ -39,10 +43,13 @@
 // through a name the finder does not know; a flag the second assistant's start gets from a builder both launches call, which neither
 // side names itself; a field put on the local status by another way than a named assignment (Object.assign,
 // a spread); what a start takes away (an account's start strips the ambient variables its package names, an inherited
-// CLAUDE_CONFIG_DIR among them) and the values it gives: scan B compares the names a start sets; a variable whose name is held
-// in another variable is read when it names a constant and reported as unreadable when it names none (the one key held by hand is
-// the PATH of the account's launch, which both sides have); a variable set by a function of a start that no driver reads (ADR-067
-// lists them); what a program does once started, and what a machine answers; what is drawn; whether
+// CLAUDE_CONFIG_DIR among them) and the values it gives: scan B compares the names a start sets; a variable set by a function of a
+// start that its call list does not read (each such function is on the list with its reason, and the names it sets come from data,
+// from a function that is read, or from nowhere: ADR-067); a key of an object literal that shows no sign of an environment (no key
+// spelled as a variable, no spread of one, not where one goes) and is handed back, or, in the finish, a name not spelled as a
+// variable written onto an object not written as an environment; a key held by hand whose name is wrong (the six holds are each
+// for one variable of one function, and a family or a copy is checked against its code); what a program does once started, and
+// what a machine answers; what is drawn; whether
 // a reason is right (it holds that one exists, is unique and is not a stub). Each of these is for the live checks and the review
 // of the pull request that adds the line.
 // MUTANTS (each applied by hand, seen red with the message given, taken back; every one was red when it was written):
@@ -106,10 +113,36 @@
 //      variables the scan must read". Before that function was read for variables, neither it nor the agent templates' variable
 //      (CCC_AGENTS, N1) was on the list, and a variable added there stayed green.
 //  20  a new variable set through a constant in the same function (`export const NEW_VARIABLE_ENV = 'CCC_NEW_COMPUTED_VARIABLE'` beside
-//      SESSION_NAME_ENV in src/main/session-name-launch.ts, and `finalSpawnEnv[NEW_VARIABLE_ENV] = 'x'` after the name's line):
-//      "scan B (start) found a difference the list does not name: ..." with 'B:claude:env:CCC_NEW_COMPUTED_VARIABLE'.
+//      SESSION_NAME_ENV in src/main/session-name-launch.ts, the name added to local-launch.ts's import of that file, and
+//      `finalSpawnEnv[NEW_VARIABLE_ENV] = 'x'` after the name's line): "scan B (start) found a difference the list does not name: ..."
+//      with 'B:claude:env:CCC_NEW_COMPUTED_VARIABLE'. Since the fifth round a constant is read from the file the function's file
+//      imports it from, found by its import, not from a list of files written here.
 //  21  a key that names no constant in the same function (`finalSpawnEnv[someOtherName] = 'x'`): the same message with
 //      'B:claude:env:<unreadable finalSpawnEnv[someOtherName]>'. A name the scan cannot read is a finding, not a gap.
+//  22 to 31 (the fifth round: the builders, the finish and the small functions of a start are read by the one reader, and a name of
+//      any case and length counts; before it, 22 to 31 were green, each found by the review in memory, P1 to P8): each line added after
+//      the named one, each "scan B (start) found a difference the list does not name: ..." with the name given.
+//  22  `env['CCC_NEW_BUILDER_LITERAL'] = '1'` after the auto memory's line in buildClaudeLocalSpawn (src/main/providers/claude/spawn.ts):
+//      'B:claude:env:CCC_NEW_BUILDER_LITERAL'.
+//  23  `export const NEW_BUILDER_ENV = 'CCC_NEW_BUILDER_CONSTANT'` beside PLUGIN_DIRS_ENV in the same file, and `env[NEW_BUILDER_ENV] =
+//      '1'` in the same place: 'B:claude:env:CCC_NEW_BUILDER_CONSTANT'.
+//  24  `env[someBuilderKey] = '1'` in the same place: 'B:claude:env:<unreadable env[someBuilderKey]>'.
+//  25  `finalSpawnEnv['CCC_NEW_FINISH_LITERAL'] = 'x'` after the config folder's line in the finish (src/main/pty-manager.ts):
+//      'B:claude:env:CCC_NEW_FINISH_LITERAL'.
+//  26  `finalSpawnEnv[someFinishKey] = 'x'` in the same place: 'B:claude:env:<unreadable finalSpawnEnv[someFinishKey]>'.
+//  27  `env['CCC_NEW_SECOND_BUILDER'] = 'x'` after the git ceiling's line in the second assistant's builder (spawn.ts of its folder):
+//      'B:<its id>:env:CCC_NEW_SECOND_BUILDER'.
+//  28  `env.npm_config_cache = '1'` after the auto memory's line in buildClaudeLocalSpawn: 'B:claude:env:npm_config_cache'.
+//  29  `env.CCCX = '1'` in the same place: 'B:claude:env:CCCX'.
+//  30  `out.CccNewLookup = '1'` after the lookup setting's line in withoutCurrentFolderLookup (src/main/windows-programs.ts), a
+//      function Claude Code's start passes its environment through on Windows: 'B:claude:env:CccNewLookup'.
+//  31  `ccc_new_direct: '1'` beside CLAUDE_BIN_ENV in the environment buildClaudeDirectLaunch gives (src/main/claude-direct-launch.ts):
+//      'B:claude:env:ccc_new_direct'.
+//  32  a second reader of variables in the drivers (`function moreVariablesSet(fn)` that walks for an assignment, appended to
+//      tests/wp1/remote-parity-drivers.ts): the drivers' own test, "a function of the drivers decides which variables a function sets
+//      beside variablesSetBy ..." with 'moreVariablesSet looks at writes and is not the one reader'.
+//  Mutant 14 now reaches the second assistant's setter through the one reader (setOwned is read at each call as a setter of its file),
+//  and 3, 15, 17, 18, 19, 20 and 21 were run again in the fifth round, each red with the name given.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'

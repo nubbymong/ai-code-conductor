@@ -553,7 +553,7 @@ export const CLAUDE_LOCAL_START: readonly CallRow[] = [
   { file: CLAUDE_DIRECT, fn: 'claudeDirectStart', read: 'all' },
   { file: CLAUDE_DIRECT, fn: 'buildClaudeDirectLaunch', read: 'all' },
   { file: 'src/main/login-env.ts', fn: 'withProfileDifference', read: 'no', why: 'it sets the names the user\'s PowerShell profile changes, read from that profile at the launch: data and not code, so no list can name them; then withFullyQualifiedProgramLookup (read) again' },
-  { file: CLAUDE_DIRECT, fn: 'claudeShellLine', read: 'no', why: 'it builds the line typed into the shell from the environment, which it reads; it writes none (the line names a variable and sets none)' },
+  { file: CLAUDE_DIRECT, fn: 'claudeShellLine', read: 'no', why: 'it builds the line typed into the shell from the environment, which it reads, and writes no environment; the line names variables, and for the resume list sets CCC_CLAUDE_BIN in the shell, the name buildClaudeDirectLaunch (read) sets' },
   { file: CLAUDE_DIRECT, fn: 'claudeShellLineTextRoom', read: 'no', why: 'it measures the opening text\'s room on the same line, reading the environment; it writes none' },
   ...SPAWN_ROWS,
   { file: SESSION_HELPER, fn: 'spawnPlainPty', read: 'no', why: 'a terminal or sign-in tab\'s spawn, which starts no provider: node-pty or the holder, as spawnAgentPty, with the environment buildClaudeLocalSpawn (read) gave' },

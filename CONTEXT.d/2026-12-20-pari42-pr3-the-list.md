@@ -27,13 +27,15 @@ question.
   control. Run time under 10 seconds.
 - ADR-067 (the rule, the three states, why it extends ADR-045 and ADR-050, what the test cannot see) and a line in CONTRIBUTING.
 
-**What the scans found at this base (52 findings, each on an entry).** A (9): effort level, fast mode, the account's email, extra
-usage and the model buckets (Claude Code); cost, credits, the model buckets and their age (the second assistant). B (42): for Claude
-Code the setting that turns workflows off, the canvas tools' permissions, the session id and the worktree, the Ask and secret
-variables, the plugin folder, agent templates (the flag, and the variable they travel in on Windows when the line is typed, N1), the
-tab name's variable (D84), the variables pty-manager finishes its start with and the nine that keep an account
-apart (N2); for the second assistant 16 variables and flags of its own start (the resume list's program, the hook forwarder's file,
-the tool server's token, Ask's limits, the worktree its own launch designates). C (1): the Ask tool alone is not served.
+**What the scans found at this base (56 findings, each on an entry).** A (9): effort level, fast mode, the account's email, extra
+usage and the model buckets (Claude Code); cost, credits, the model buckets and their age (the second assistant). B (46): for Claude
+Code (30) the setting that turns workflows off, the canvas tools' permissions, the session id and the worktree, the Ask and secret
+variables (the Ask mod's plugin folders, CLAUDE_CODE_PLUGIN_DIRS, on D79; the Button secrets' family, CCC_CMD_SECRET_*, on D70), the
+plugin folder, agent templates (the flag, and the variable they travel in on Windows when the line is typed, N1), the tab name's
+variable, the lookup setting on Windows and the resume list's Claude Code (NoDefaultCurrentDirectoryInExePath, CCC_CLAUDE_BIN; D84),
+the variables pty-manager finishes its start with and the nine that keep an account apart (N2); for the second assistant 16
+variables and flags of its own start (the resume list's program, the hook forwarder's file, the tool server's token, Ask's limits,
+the worktree its own launch designates). C (1): the Ask tool alone is not served.
 
 **Where it differs from the plan.** The base is newer than the plan's (it holds GITS42 PR 1, REACH41 PR 1 and 2, MACP41 stages
 1 to 3, ASKS41 PR 1 and WAIT42 PR 2): 258 places in 98 files, not about 245 in 89. The finder reads `ssh-tmux`, `where` and
@@ -88,38 +90,58 @@ second assistant has no row and is called first), not whether the package has a 
 read: the agent templates' variable (CCC_AGENTS, Windows, line typed; on N1 beside `--agents`) and the tab name's (CCC_SESSION_NAME;
 on D84, whose reason is read from the code: a typed line names the variable after `--name` so that no shell parses the name, and a
 direct start and a machine's launch pass the name as an argument). Scan B now reads that function for variables as well as flags,
-through one shared step for every reader of variables: a key that names a constant (of the program or of the two files the names
-are imported from) is read as its text, and a key that names none is a finding of its own (`<unreadable x[key]>`), never left out.
-The one key read by hand is the PATH of the account's launch (`pathKey`), which both sides have, so the account names now carry
-PATH. 116 entries; 52 scan findings (A 9, B 42: Claude Code 26, second assistant 16; C 1); 258 places in 98 files. Mutants 19 (the
+through the step the account's launch is read with: a key that names a constant (of the program or of the two files the names
+are imported from) is read as its text, and a key that names none is a finding of its own (`<unreadable x[key]>`). That held only
+for the readers built on that step (the account's launch and the two start functions): the builders and the finish still had
+readers of their own, which left a computed key, a lower-case and a short name out in silence (the fifth round found it and closed
+it). The one key read by hand is the PATH of the account's launch (`pathKey`), which both sides have, so the account names now carry
+PATH. 116 entries; 52 scan findings then (A 9, B 42: Claude Code 26, second assistant 16; C 1; 56 after the fifth round); 258
+places in 98 files. Mutants 19 (the
 name's line out of the function), 20 (a new variable through a constant) and 21 (a key naming no constant) are red; 15 to 18 stay
 red. What the drivers read before and after: byte-identical but for CCC_AGENTS, CCC_SESSION_NAME and PATH on Claude Code's local
 side, PATH on the account names, and the two scan names.
 
-The call list, so the next reader can check it once (R: read by scan B; N: not read, with its reason in ADR-067, "what a driver does
-not read"). From `spawnPtyResolved`:
-- Claude Code (row `claude-shell`, the last branch). (1) `buildClaudeLocalSpawn` makes the environment: R; inside it
-  `claudeProtectiveEnv`/`claudeTerminalTabEnv` (R, the same four names), `withAskModPluginDir` (N: an Ask launch only),
-  `withFullyQualifiedProgramLookup` (N: Windows' lookup setting), the Button secrets' variables of a terminal tab (N, a computed
-  key), `elevatedKeptVariables` (reads only). (2) `withProfileHome`, `profileHomeLaunchBase`, `profileRealmSet`,
-  `sharedConfigPins` (R); `realmEnvForProvider` and `applyRealmEnvPatch` set the patch already read and take names away (N).
-  (3) The finish in `spawnPtyResolved`: R; `askGitEnvironment` is a copy that takes names away (N). (4) `startClaudeLocalLaunch`
-  (`provider.localLaunch.start`): R, new in this round, for variables and flags; what it passes the environment into:
-  `claudeShellLine` and `claudeShellLineTextRoom` (read it only), `claudeDirectStart` (a Windows start of Claude Code itself: the
-  user's PowerShell profile's names, CCC_CLAUDE_BIN and the git ceiling again: N), `spawnAgentPty` (N: node-pty or the local session
-  helper's holder, which sets PWD and TERM).
-- The terminal and sign-in rows (`shellOnly`) start no provider: they run 1 to 3, then `spawnPlainPty` (N), and type a line that names a
-  variable and sets none. `takeOverKeptLaunch` hands back a held session and builds no environment.
-- The second assistant (no row; `localLaunch.local.start`, called first, so 1 to 3 do not run for it). `startCodexLocalLaunch`: R.
-  It starts from the account's realm environment (this computer's environment with its PATH narrowed, and the patch that sets CODEX_HOME
-  through `realmEnvForProvider`; CODEX_HOME is the driver's `inherited` name), builds it with `buildCodexSpawn`/
-  `buildCodexSpawnCommand` (R: `setOwned` through constants, members, keys, `-c` keys and flags; `dropVariable` takes away;
-  `codexCmdExeTarget` and `codexShellEnv` read the environment and write none; `pickerNodeFor` reads it; the resume list's copy of it
-  is read), asks `prepareCodexCanvasLaunch` for the worktree (it writes no environment; the launch sets the variable: R) and spawns
-  with `spawnAgentPty` (N).
-Names a driver does not read that are real differences, left for the owner to rule on (none is on the list): NoDefaultCurrentDirectoryInExePath
-and CCC_CLAUDE_BIN on Claude Code's local side (D84 would carry them), CLAUDE_CODE_PLUGIN_DIRS (D79, an Ask launch only) and the Button
-secrets' variables (D70).
+That round's call list said the builders and the finish were read through the shared step; they were read by readers of their own
+(the fifth round below). It named four local-only variables no driver read, left for a ruling; the fifth round lists them.
+
+**What the fifth review round changed.** The class four rounds had come back in (a place that sets a variable is not read, or is
+skipped without saying so) is closed in one place. The drivers have ONE reader of the variables a function sets, `variablesSetBy`,
+and every driver reads its start through it; `upperNamesSet` (the builders), `envMembersSet` (the finish) and `setOwnedNames` (the
+second assistant's setter) are gone. The drivers' own test fails on a second function that decides which variables a function sets
+(seen red on a made-up one), and every function a start passes its environment through is on the driver's call list (`calls`), read
+or not read with its reason, each still in its file. The reader takes a name of any case and any length written onto an environment
+(Windows reads a name in any case); a constant from the function's file or the file it imports it from; a setter of the file at each
+call; an object literal that is an environment by its signs, not a call's options; every object a function of a start writes as an
+environment, but in the finish, which also writes the launch's own records and is held to objects written as environments and names
+spelled as variables. A key held by hand stays keyed by function and variable, and may now be one family (the Button secrets', only
+where the key is made by `commandSecretEnvName`) or a copy (only where the key is the variable of a loop over the names it copies).
+Claude Code's list now also reads `claudeProtectiveEnv`, `withAskModPluginDir`, `withFullyQualifiedProgramLookup`,
+`withoutCurrentFolderLookup`, `askGitEnvironment`, `claudeDirectStart` and `buildClaudeDirectLaunch`, which found the four names the
+fourth round left for a ruling. Ruled in, each is on the entry where its twin sits: CCC_CMD_SECRET_* on D70 beside CCC_ARG_SECRET (both
+set for a terminal tab only, by the same builder: the earlier reason for leaving it out, that a terminal tab starts no provider, was
+wrong, since its sibling is read from that builder), CLAUDE_CODE_PLUGIN_DIRS on D79 beside CCC_ASK_PROMPT, NoDefaultCurrentDirectoryInExePath
+and CCC_CLAUDE_BIN on D84 beside the second assistant's, and Claude Code's control names the four. D84's last sentence now says what the
+code does with the tab's name on a Windows host (the machine's launch writes the argument into the one line Windows hands the program).
+116 entries; 56 scan findings (A 9, B 46: Claude Code 30, second assistant 16; C 1); 258 places in 98 files. What the drivers read
+before and after: the same names on every side but the four on Claude Code's local side. Mutants 22 to 31 (the review's P1 to P8, and
+two in the small functions now read) and 32 (a second reader in the drivers) are red; 3, 14, 15 and 17 to 21 were run again, red.
+
+The call list (R: read by the one reader; N: not read, its reason in the driver's list), from `spawnPtyResolved`:
+- Claude Code (row `claude-shell`). R: `buildClaudeLocalSpawn`, `claudeProtectiveEnv`, `withAskModPluginDir`,
+  `withFullyQualifiedProgramLookup`, `withoutCurrentFolderLookup`, `withProfileHome`, `profileHomeLaunchBase`, `profileRealmSet`,
+  `sharedConfigPins`, the finish in `spawnPtyResolved` (held to environments), `askGitEnvironment`, `startClaudeLocalLaunch`,
+  `claudeDirectStart`, `buildClaudeDirectLaunch`. N: the package's `buildSpawnCommand` and `claudeTerminalTabEnv` (they hand on what a
+  read function gives), `elevatedKeptVariables` (it reads four names for sudo's words), `realmEnvForProvider` and
+  `applyRealmEnvPatch` (they set the patch profileRealmSet builds, read, and take the ambient authority variables away),
+  `withProfileDifference` (the user's PowerShell profile's names, data; then the lookup rule again, read), `claudeShellLine` and
+  `claudeShellLineTextRoom` (they read the environment for the typed line), `spawnAgentPty` and `spawnPlainPty` (node-pty or the local
+  session helper's holder, which copies the environment and on a Unix computer sets PWD and TERM), `takeOverKeptLaunch` (it builds no
+  environment).
+- The second assistant (no row). R: `startCodexLocalLaunch`, `buildCodexSpawn`, `buildCodexSpawnCommand`. N: the accounts service's
+  `prepareLaunch` (the realm environment; its patch sets CODEX_HOME, the driver's inherited name), `prepareCodexCanvasLaunch` (it gives
+  the worktree; the launch sets the variable, read), the package's `buildSpawnCommand`, `setOwned` (a setter, read at each call),
+  `dropVariable` (it takes a name away), `codexCmdExeTarget`, `codexShellEnv` and `pickerNodeFor` (they read the environment),
+  `spawnAgentPty`.
 
 The same round, the walker check. The control that no reader walks a tree by hand read the drivers and the parity test and said every scan
 walks with the architecture tests' walker; scan D's finder (`remote-places.ts`) keeps its own recursion, `walkUp`, which the check did

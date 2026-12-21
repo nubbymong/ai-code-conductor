@@ -49,19 +49,29 @@ the first new field.
    - B: what a start is given, for each assistant (a driver by provider id; an assistant with no driver fails the test):
      the remote start is the real launch on a fixture machine with every option set; the local start is read from the
      source of the code its own start passes through, compared by the settings file's top-level keys, its allowed
-     permissions, the environment's names and the flags' names. Both packages have a local launch group, so each driver
-     reads its package's own start function for the variables it sets on the environment it spawns with. What differs
-     is the row `pty-manager.ts` gives them. Claude Code keeps its `claude-shell` row: pty-manager runs its prologue and
-     its finish and then calls the package's start with the finished environment, so its driver reads the function that
-     builds the environment, the finish (the config folder, the gate's folders, the worktree, the git ceiling of an Ask
-     session), the functions that set the variables of its account's launch (`account-profiles.ts`: the home it runs
-     in, the stores moved with it, the git and npm pins) and the package's start function (the agent templates'
-     variable, the tab name's). The second assistant has no row: pty-manager calls its package's start first and never
-     finishes the environment for it, so its driver reads its builder and that start function (it sets the worktree it
-     designates), and the finish is not counted for it. A key that names a constant (a string, a template family, a
-     constant of the file or of the two files its names are imported from, the one key the reader is told by hand) is
-     read as its name; a key that names none is a finding of its own, `<unreadable x[key]>`, which the list must name
-     like any variable, so no write is left out in silence. The second assistant's flags are
+     permissions, the environment's names and the flags' names. Each driver names its start's call list: every function
+     the start passes its environment through, from `spawnPtyResolved` down to the spawn, each either read by the one
+     reader of variables (`variablesSetBy`) or not read, with a reason a reviewer can check in its code (the list is
+     below, under what a driver does not read). The drivers have that one reader and no other: their own test fails on
+     a second function that decides which variables a function sets. It takes a name of any case and any length written
+     onto an environment (Windows reads a name in any case); a key that names a constant (of the function's file, or of
+     the file it imports it from) as the constant's text; a template with holes as a family (`GIT_CONFIG_KEY_*`); a
+     setter of the file (a function that writes the key it is handed) at each call; and a key held by hand, which is held
+     for one variable of one function and is one name, one family (only where the key is made by the call it names) or a
+     copy (only where the key is the variable of a loop over the names it copies, which adds no name). Any other key is
+     a finding of its own, `<unreadable x[key]>`, which the list must name like any variable. Every object a function of
+     a start writes is taken for an environment, so a write onto another one is a finding a person reads; the finish
+     alone, which also writes the launch's own records, is held to objects written as environments and names spelled as
+     variables. An object literal counts when it is an environment by its signs (a key spelled as a variable, a spread of
+     an environment, or standing where one goes), not when it is a call's options. What differs between the starts is
+     the row `pty-manager.ts` gives them. Claude Code keeps its `claude-shell` row: pty-manager runs its prologue and its
+     finish and then calls the package's start with the finished environment, so its list holds the function that builds
+     the environment, the account's launch (`account-profiles.ts`: the home it runs in, the stores moved with it, the git
+     and npm pins), the finish (the config folder, the gate's folders, the worktree, the git ceiling of an Ask session),
+     the package's start function (the agent templates' variable, the tab name's) and the direct start on Windows. The
+     second assistant has no row: pty-manager calls its package's start first and never finishes the environment for it,
+     so its list holds that start function (it sets the worktree it designates) and its builders, and not the finish. The
+     second assistant's flags are
      compared one way, because most of them come from builders both launches call. The two sides keep an account apart
      in different ways (this computer: a profile home with its stores and pins; a machine: its own folder, named by
      `CLAUDE_CONFIG_DIR`), and that is one natural entry (N2) under the account kind, with the true reason read from
@@ -104,32 +114,44 @@ than it is.
   seen only through the keys of the recorded status the scan builds.
 - **What a start takes away.** An account's start strips the ambient variables its package names (an inherited
   `CLAUDE_CONFIG_DIR` among them) and gives values; scan B compares the names a start sets. A variable whose name
-  is held in another variable is read when the variable is a constant and reported when it is not; the one such place
-  in the account's launch, the PATH it extends, is read by hand and is a variable both sides have.
-- **What a driver does not read.** Each driver names the functions its assistant's local start is built and finished by;
-  a variable set anywhere else is not seen. A third assistant's driver reads its own start function, not Claude Code's
-  finish, and a driver that reads too little finds too little: its control names what the scan must find. These are
-  the functions a local start passes its environment into (from `spawnPtyResolved`, down to the spawn) that no driver
-  reads, each with its reason; the others are read, and the whole call list is in the fragment of the pull request.
-  - Claude Code's builder calls `withAskModPluginDir` (CLAUDE_CODE_PLUGIN_DIRS, only for an Ask Conductor launch that
-    has its mod, and a remote session is never an Ask session, D79), `withFullyQualifiedProgramLookup` (the lookup
-    setting NoDefaultCurrentDirectoryInExePath and a PATH cut to full folders, on Windows: cmd.exe's lookup on this
-    computer, which D84 names for the second assistant, whose own code sets it) and, for a terminal tab only, one
-    variable for each Button secret (CCC_CMD_SECRET_ and the button's id, a computed key; a terminal tab starts no
-    provider, and D70 names its sibling CCC_ARG_SECRET).
-  - The account's launch calls `realmEnvForProvider` (`applyRealmEnvPatch`), which sets the patch the reader
-    already reads and takes the package's ambient authority variables away; the finish calls `askGitEnvironment`,
-    a copy without the git repository variables of which the finish deletes what it dropped. Both take away.
-  - A Windows start of Claude Code itself (`claudeDirectStart`, claude-direct-launch.ts) spawns with the finished
-    environment plus what the user's PowerShell profile changes (`withProfileDifference`: names from the profile, data
-    and not code, so no list can name them) and CCC_CLAUDE_BIN, the Claude Code the resume list starts (the list is
-    this computer's; D84 names its other variables and a machine has none).
-  - `spawnAgentPty` and `spawnPlainPty` (session-helper/manager.ts) spawn with node-pty or through the local session
-    helper's holder, which copies the environment and, on a Unix computer, sets PWD and TERM as node-pty does.
-  - The terminal and sign-in rows start no provider (they type a line, which names a variable and sets none), and
-    `takeOverKeptLaunch` hands back a session that is held already and builds no environment.
-  None of these names is on the list as a finding. A reader who wants one listed reads its function the way the
-  package's start function is read, and gives the name an entry.
+  is held in another variable is read when the variable is a constant and reported when it is not, but for six keys
+  held by hand, each for one variable of one function: the PATH the account's launch extends (a name both sides have),
+  the Button secrets' family in Claude Code's builder (made by `commandSecretEnvName`, checked), and four copies, each
+  checked to be the variable of a loop over the names it copies (`withFullyQualifiedProgramLookup`,
+  `withoutCurrentFolderLookup`, `askGitEnvironment`, `claudeDirectStart`). A hold whose name is wrong is not seen.
+- **A write with no sign of an environment.** A key of an object literal that has no key spelled as a variable, spreads
+  no environment and does not stand where one goes, handed back as an environment (`return { Path: x }`), is not
+  read; nor, in the finish, a name not spelled as a variable written onto an object not written as an environment.
+- **What a driver does not read.** Each driver's call list (`calls`, in tests/wp1/remote-parity-drivers.ts) names every
+  function its assistant's local start passes its environment through, from `spawnPtyResolved` down to the spawn, as
+  R (read by the one reader) or N (not read, with its reason in the list, which the drivers' test holds to be there and
+  every function on it to be in its file). A variable set in a function the list does not name is not seen, and a
+  function a later change adds to the start is not on the list until its author puts it there; a driver that reads too
+  little finds too little, and its control names what the scan must find. A third assistant brings its own list.
+  - Claude Code (row `claude-shell`), in its order. R: `buildClaudeLocalSpawn` (with the Button secrets' family,
+    CCC_CMD_SECRET_*, on D70 beside CCC_ARG_SECRET: both are set for a terminal tab only, from the same builder),
+    `claudeProtectiveEnv`, `withAskModPluginDir` (CLAUDE_CODE_PLUGIN_DIRS, an Ask launch with the mod; on D79 beside
+    CCC_ASK_PROMPT), `withFullyQualifiedProgramLookup` and `withoutCurrentFolderLookup` (NoDefaultCurrentDirectoryInExePath
+    on Windows; on D84 beside the second assistant's), `withProfileHome`, `profileHomeLaunchBase`, `profileRealmSet`,
+    `sharedConfigPins`, the finish in `spawnPtyResolved` (held to environments), `askGitEnvironment`,
+    `startClaudeLocalLaunch`, `claudeDirectStart` and `buildClaudeDirectLaunch` (CCC_CLAUDE_BIN, the Claude Code the
+    resume list starts; on D84 beside the second assistant's CCC_CODEX_EXECUTABLE). N: the package's
+    `buildSpawnCommand` and `claudeTerminalTabEnv` (they hand on what a read function gives), `elevatedKeptVariables`
+    (it reads four names for sudo's words), `realmEnvForProvider` and `applyRealmEnvPatch` (the patch they set is
+    profileRealmSet's, read; they take the package's ambient authority variables away), `withProfileDifference` (the
+    names the user's PowerShell profile changes: data and not code, so no list can name them; then the lookup rule
+    again, read), `claudeShellLine` and `claudeShellLineTextRoom` (they read the environment for the typed line, which
+    names a variable and sets none but the resume list's CCC_CLAUDE_BIN, read where the direct start sets it),
+    `spawnAgentPty` and `spawnPlainPty` (node-pty or the local session helper's holder, which copies the environment
+    and, on a Unix computer, sets PWD and TERM as node-pty does), and `takeOverKeptLaunch` (it hands back a session
+    that is held already and builds no environment).
+  - The second assistant (no row), in its order. R: `startCodexLocalLaunch`, `buildCodexSpawn`, `buildCodexSpawnCommand`
+    (its setter `setOwned` is read at each call). N: `prepareLaunch` of the accounts service (the realm environment;
+    its patch sets the account folder, the driver's inherited name, which its remote launch sets too),
+    `prepareCodexCanvasLaunch` (it gives the worktree, and the launch sets the variable, read there), the package's
+    `buildSpawnCommand` (it hands on to the builder), `setOwned` (a setter, read at each call), `dropVariable` (it takes a
+    name away), `codexCmdExeTarget`, `codexShellEnv` and `pickerNodeFor` (they read the environment and write none),
+    and `spawnAgentPty`.
 - **What a program does.** The assistant's own program, the helper on the other machine and the machine itself are not
   run. The scans build the same inputs for both sides and compare what the app produces; whether the machine then
   answers is for the live checks.
