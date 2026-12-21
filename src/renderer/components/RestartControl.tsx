@@ -193,10 +193,13 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   const brings = asIs ? null : update
   // CXF38 part 2 (2.1.3-beta.38): the warning's Pick a conversation choice,
   // where the header's caret was: a harness whose plain Restart opens no
-  // list, on a tab its machine does not keep (that Restart opens again the
-  // session the machine keeps, so there is nothing to pick).
-  const keptOnMachine = session.sessionType === 'ssh' && !!session.sshConfig && session.sshConfig.detachable !== false
-  const offerPick = harness && session.kind !== 'ask' && !restartPicksConversation(session.provider) && !keptOnMachine
+  // list. 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): and on a tab on another
+  // machine through the session helper, for both assistants, kept there or
+  // not: its Restart ends the CLI there first (main is asked, then the tab
+  // restarts: lib/remoteProgramRestart.ts), so even a tab its machine keeps
+  // has a list to open. The plain Restart carries no pick: it resumes the
+  // conversation by its id.
+  const offerPick = harness && session.kind !== 'ask' && (kind === 'remote' || !restartPicksConversation(session.provider))
   const btnRef = useRef<HTMLButtonElement>(null)
   const latestSession = useRef(session)
   latestSession.current = session

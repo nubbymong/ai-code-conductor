@@ -496,8 +496,13 @@ describe('the warning, by keyboard and pointer (the approved mockup)', () => {
     expect(focused()).toBe('restart-warning-cancel')
     tab()
     expect(focused()).toBe('restart-warning-restart')
+    // 2.1.3-beta.42 (D28, D40): a tab on a machine offers Pick a conversation too, first in the warning: the ring takes it in.
+    tab()
+    expect(focused()).toBe('restart-warning-pick')
     tab()
     expect(focused()).toBe('restart-warning-tell')
+    tab(true)
+    expect(focused()).toBe('restart-warning-pick')
     tab(true)
     expect(focused()).toBe('restart-warning-restart')
   })
@@ -534,8 +539,9 @@ describe('the warning, by keyboard and pointer (the approved mockup)', () => {
   // "pick a conversation this is a divergence from what claude has"), and
   // "I would keep it": Pick a conversation is one choice inside a Codex
   // tab's warning. On, it is pressed and its Restart opens Codex's list;
-  // pressed again, it is off. A tab its machine keeps has nothing to pick.
-  // (The pressed choice is the one place a pick is said: one state, one place.)
+  // pressed again, it is off. (The pressed choice is the one place a pick is
+  // said: one state, one place.) A tab on another machine offers it too, for
+  // both assistants, kept or not (2.1.3-beta.42, D28 and D40: below).
   const pickChoice = () => document.body.querySelector('[data-testid="restart-warning-pick"]') as HTMLButtonElement | null
   it('a Codex tab\'s warning offers Pick a conversation: on, it is pressed (once, not also in the head) and its Restart opens the list', async () => {
     renderWith(makeSession({ provider: 'codex', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }), false)
@@ -566,10 +572,8 @@ describe('the warning, by keyboard and pointer (the approved mockup)', () => {
     expect(shouldUseResumePicker('rs1')).toBe(false)
   })
 
-  it('no choice on a Codex tab its machine keeps, a Claude tab or a shell-only tab', () => {
+  it('no choice on a Claude tab here or a shell-only tab', () => {
     const cases: Array<[string, Partial<Session>, boolean]> = [
-      ['kept on its machine', { provider: 'codex', sshConfig: { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: true } as Session['sshConfig'] }, true],
-      ['kept, by default', { provider: 'codex' }, true],
       ['a Claude tab here', { provider: 'claude', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }, false],
       ['a shell-only tab', { provider: 'codex', shellOnly: true, sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }, false],
     ]
