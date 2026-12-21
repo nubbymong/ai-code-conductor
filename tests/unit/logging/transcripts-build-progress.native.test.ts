@@ -397,6 +397,39 @@ describe('a delete while the build runs', () => {
     expect(titles()).toEqual(['a separate topic about the caching layer please', 'a prompt stamped by a clock that is behind'])
   })
 
+  /** Every read of the kept fingerprints that a statement makes with `all`, while `stop` has not been called (better-sqlite3 gives
+   *  every statement the one prototype, so a spy there sees the statements the db prepared at open). */
+  const watchFingerprintReads = (): { reads: string[]; stop: () => void } => {
+    const probe = new Database(':memory:')
+    const proto = Object.getPrototypeOf(probe.prepare('SELECT 1')) as { all: (...args: unknown[]) => unknown }
+    probe.close()
+    const original = proto.all
+    const reads: string[] = []
+    proto.all = function (this: { source: string }, ...args: unknown[]): unknown {
+      if (this.source.includes('FROM build_deleted_rows')) reads.push(this.source)
+      return original.apply(this, args)
+    }
+    return { reads, stop: () => { proto.all = original } }
+  }
+
+  it('a build that has seen no delete never reads the kept fingerprints of a file it places', () => {
+    const watch = watchFingerprintReads()
+    try {
+      finish()
+      expect(watch.reads).toEqual([])
+    } finally { watch.stop() }
+  })
+
+  it('a build that has seen a delete reads them for each new file (so the count above is not an empty watch)', () => {
+    db.buildStep(1, deps)
+    expect(db.deleteConversation(idOfFile(FILE_A)!)).toMatchObject({ deleted: true })
+    const watch = watchFingerprintReads()
+    try {
+      finish()
+      expect(watch.reads.length).toBeGreaterThan(0)
+    } finally { watch.stop() }
+  })
+
   it('a later run that is taken from a kept file is kept as a fingerprint too: a fork that replays both runs is found, not listed again', () => {
     const FILE_E = `/home/dev/projects/gamma/${ID(105)}.jsonl`
     const FILE_F = `/home/dev/projects/gamma/${ID(106)}.jsonl`
