@@ -13,6 +13,7 @@ import { describeDetachedAge, filterLiveEntries, pairDetachedEntry } from '../..
 import { describeDestination, effectiveRuntimeOf } from '../../../shared/detached-destination'
 import { tmuxExactTarget } from '../../../shared/ssh-tmux-persistence'
 import { CARD_WORDS, cardStateOf, type CardState } from '../../utils/cardState'
+import { REACH_WORDS } from '../../../shared/machine-reach'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../../shared/identity-colors'
 import { resolveAccountNameByEmail } from '../../../shared/account-chip-color'
 import { chipColourKeyForEmail } from '../../utils/accountChip'
@@ -65,12 +66,17 @@ const PILL_STYLE: Record<'success' | 'muted' | 'danger' | 'warning', React.CSSPr
   warning: { background: 'color-mix(in srgb, var(--status-warning) 16%, transparent)', color: 'var(--status-warning)' },
 }
 
-/** What a press on a card with this state says to anyone who points at it (its hover and its aria-label). */
-function pressWords(state: CardState | null, label: string, who: string): { aria: string; title: string } {
+/**
+ * What a press on a card with this state says to anyone who points at it (its hover and its aria-label). `how` is how far the last
+ * try got, in the word the tab and the Machines page use (shared/machine-reach.ts REACH_WORDS), where the machine is in trouble and
+ * a word is said; it is on the hover and in the accessible name, never on the pill.
+ */
+function pressWords(state: CardState | null, label: string, who: string, how?: string): { aria: string; title: string } {
+  const said = how ? ` (${how})` : ''
   switch (state) {
-    case 'checking': return { aria: `${label} — checking with the host; press to try now`, title: `${label} — main is checking with ${who}. Click to try now · right-click: Resume / Remove` }
-    case 'unreachable': return { aria: `${label} — unreachable; press to try now`, title: `${label} — ${who} did not answer. Click to try now · right-click: Resume / Remove` }
-    case 'needs-check': return { aria: `${label} — needs a check; press to try now`, title: `${label} — the app has stopped trying ${who}. Click to try now · right-click: Resume / Remove` }
+    case 'checking': return { aria: `${label} — checking with the host${said}; press to try now`, title: `${label} — main is checking with ${who}${said}. Click to try now · right-click: Resume / Remove` }
+    case 'unreachable': return { aria: `${label} — unreachable${said}; press to try now`, title: `${label} — ${who} did not answer${said}. Click to try now · right-click: Resume / Remove` }
+    case 'needs-check': return { aria: `${label} — needs a check${said}; press to try now`, title: `${label} — the app has stopped trying ${who}${said}. Click to try now · right-click: Resume / Remove` }
     case 'ended': return { aria: `${label} — its session ended; carry on its conversation`, title: `${label} — its session ended on ${who}. Click to carry on its conversation in a new session · right-click: Resume / Remove` }
     default: return { aria: `Resume ${label} on ${who}`, title: `Click to resume on ${who} · right-click: Resume / Remove` }
   }
@@ -297,7 +303,9 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
           : null
         const hostLine = `${entry.username}@${entry.host} · left ${describeDetachedAge(entry.detachedAt, Date.now())}`
         const label = entry.label || entry.sessionId
-        const words = pressWords(state, label, `${entry.username}@${entry.host}`)
+        // How far the machine's last try got, where the card's state is the machine's (not Resumable, not Ended): REACH_WORDS says it, or nothing.
+        const howKey = state && state !== 'resumable' && state !== 'ended' ? view.machines.find((m) => m.did === entry.did)?.how : undefined
+        const words = pressWords(state, label, `${entry.username}@${entry.host}`, howKey !== undefined ? REACH_WORDS[howKey] ?? undefined : undefined)
 
         return (
           <button
