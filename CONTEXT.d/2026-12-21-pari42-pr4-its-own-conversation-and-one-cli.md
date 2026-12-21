@@ -33,7 +33,11 @@ with, that launched; not for a new tab, a new conversation on purpose, a pick, a
 partner terminal, or a tab whose conversation just began (read at the start's own attach: the empty mark the tab had BEFORE the start,
 not one its own CLI's SessionStart wrote while the start ran, so a start that carries nothing still says the word). The package says what its launch carries through a new descriptor member
 (`resumeArgs`), so core names no assistant. TerminalView reads the word first on a tab on a machine too (it was read only for a
-local tab). "Conversation resumed" is said only for a start that carried an id.
+local tab). "Conversation resumed" is said only for a start that carried an id. The word offers Pick one only where the package's own
+launch can open a list for a pick (its `resumeArgs({ pickConversation: true })` is not empty, asked by the start as the launch asks it):
+for a package that names its tabs' conversations but opens no list, the start sends the word without the action
+(`RESUME_NOT_FOUND_NO_LIST_NOTE`, `conversationWord`'s input `canPick`), since a press would only restart into another new conversation.
+Claude Code and Codex both list, so for them nothing changes; a unit start with a fake third package pins it.
 
 **Pick one on a machine (D4).** For a tab on a machine the toast's Pick one runs the Restart menu's own restart (`runRestart`,
 kind remote, with the pick): main is asked to end the CLI there first, the tab restarts only on its ok, with its list open and
@@ -42,14 +46,18 @@ its partner kept, and a refusal says Not restarted. A tab here is unchanged.
 **Restart and pick on a machine (D28, D40).** The warning's choice is offered on a tab on a machine for an assistant whose renderer
 descriptor says its launch lists conversations there (`remoteConversationList`, set by Claude Code and Codex; it is pinned equal
 to the package's own `resumeArgs({ pickConversation: true, reconnect: true })` in `provider-conformance.test.ts`, so `RestartControl`
-names no assistant), kept there or not; a plain Restart carries no pick and resumes by id. CHECKED FIRST for a new start from a
+names no assistant), kept there or not; on a tab on a machine that descriptor word alone decides (the name check that decides it on
+this computer, `restartPicksConversation`, lets no harness through there); a plain Restart carries no pick and resumes by id. CHECKED FIRST for a new start from a
 config (the plan's rule): whether `--resume` alone opens the CLI's list in a folder with no conversation could not be checked here
 (no real machine), so a new start on a machine carries no pick; D28 stays `missing` for that, closer `later`.
 
 **Restart with no link (D5, issues 806 and 829).** `restartRemoteProgram(sessionId, mark = true)`: a tab main has started or
 restored, with no open link, takes the mark (`programRestarts`); its next start ends a CLI still kept for it first (the start's own
 `replaceKept`), then launches one on its conversation, and a holder that cannot be ended starts nothing and says so (unchanged).
-A tab main knows nothing of, a sign-in tab, and a tab being ended are refused. End now marks the session ending from the ask
+A tab main knows nothing of, a sign-in tab, and a tab being ended are refused. How it differs from the plan's sentence that an attach-only
+start refuses a marked tab: it does not refuse; the start takes the mark first and then attaches to the kept session (an attach-only
+start never launches or replaces anything), ends nothing and uses the mark up. That is safe, since nothing is ended, and a unit test
+pins it. End now marks the session ending from the ask
 (`waitBeforeNextStart` in `endRemoteTab`), so a Restart asked meanwhile finds it going. The tab's own refusal (`refuseRestart`,
 now exported) is asked BEFORE main, so a refused Restart leaves no mark for Reconnect to run into; a Restart that fails after main's
 ok takes the mark back through the same door with a second argument that is only the literal `false`
