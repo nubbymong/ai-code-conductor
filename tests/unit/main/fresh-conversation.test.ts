@@ -146,7 +146,8 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
     expect(helper).toContain('if (fresh) conversations.delete(sessionId)')
     expect(helper).toContain('const saved = savedConversation(resumeUnlessFresh(options, options.resume))')
     expect(helper).toMatch(/const resumes = !fresh && \(marked \|\| route\.noReattach === true\s*\?/)
-    expect(helper).toContain('const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, conversations.get(sessionId)) : undefined')
+    // 2.1.3-beta.42 (PARI42 PR 4): the record holds an id or none (an empty one holds none), and only an id is handed on, with its machine.
+    expect(helper).toContain('const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, held?.id ? { id: held.id, cwd: held.cwd, ...(held.did ? { did: held.did } : {}) } : undefined) : undefined')
     expect(helper).not.toMatch(/conversations\.get\(sessionId\) : undefined/)
   })
 
@@ -177,7 +178,8 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
   it('a tab that asked and has no conversation of its own yet asks again at the session helper, until a hook event names one', () => {
     const helper = code('src/main/remote-helper/index.ts')
     expect(helper).toContain('if (freshAsked.has(sessionId) && !startsFresh(options)) options = { ...options, freshConversation: true } as RemoteSpawnOptions')
-    expect(helper).toMatch(/conversations\.set\(appPtyId, \{ id, cwd \}\)\s*freshAsked\.delete\(appPtyId\)/)
+    // 2.1.3-beta.42 (PARI42 PR 4): one place keeps it (id, folder and machine), and a conversation of its own ends the ask.
+    expect(helper).toMatch(/conversations\.set\(appPtyId, \{ id, cwd, did \}\)\s*freshAsked\.delete\(appPtyId\)/)
     expect(helper).toMatch(/if \(restart\) return[\s\S]*freshAsked\.delete\(sessionId\)/)
   })
 
