@@ -481,6 +481,8 @@ export interface SetupWords {
   readonly name: string
   readonly hover?: string
   readonly worksName?: string
+  /** The hover of its name in Works, where what was read is narrower than the name says ("No idle sleep": the plugged-in value); else `hover`. */
+  readonly worksHover?: string
   readonly state?: string
   readonly stateTimed?: string
   readonly places?: readonly SetupPlaceWords[]
@@ -495,6 +497,9 @@ function frozenSetupWords(table: Record<SetupNeedId, SetupWords>): Readonly<Reco
   return Object.freeze(table)
 }
 
+/** What the Check read of a Mac's and a Windows PC's sleep: the plugged-in value, not the battery's. */
+const PLUGGED_IN = 'The value for when it is plugged in'
+
 export const MACHINE_SETUP_WORDS: Readonly<Record<SetupNeedId, SetupWords>> = frozenSetupWords({
   // Mac. Connect names what is needed only when it works: a Mac that does not answer says its reason through the failure's own words.
   'mac.connect': { name: 'Connect' },
@@ -504,10 +509,14 @@ export const MACHINE_SETUP_WORDS: Readonly<Record<SetupNeedId, SetupWords>> = fr
     // No stateTimed: pmset's sleep is the system's idle timer, which macOS keeps at 1 minute while the display decides when the Mac
     // sleeps, so its number is not when the Mac sleeps (review of stage 8, MINOR 1). The row says what was read and never a time.
     state: 'Sleeps when idle',
-    places: [{
-      path: ['System Settings', 'Energy', 'Prevent automatic sleeping when the display is off'],
-      hover: 'On a laptop: System Settings, Battery, Options, "Prevent automatic sleeping on power adapter when the display is off"',
-    }],
+    // The Energy pane is a desktop Mac's; a laptop has the setting under Battery, Options. The record cannot tell them apart, so both
+    // places are drawn (as Image paste draws its two), and the switch's own name, over the 60-character line rule, is the laptop place's
+    // hover (review of stage 8, MINOR 3).
+    places: [
+      { path: ['System Settings', 'Energy', 'Prevent automatic sleeping when the display is off'] },
+      { lead: 'On a laptop', path: ['System Settings', 'Battery', 'Options'], hover: 'Prevent automatic sleeping on power adapter when the display is off' },
+    ],
+    worksHover: PLUGGED_IN,
   },
   'mac.image-paste': {
     name: 'Image paste',
@@ -535,8 +544,9 @@ export const MACHINE_SETUP_WORDS: Readonly<Record<SetupNeedId, SetupWords>> = fr
     stateTimed: 'Sleeps after {time}',
     places: [{
       path: ['Settings', 'System', 'Power & battery', 'Screen, sleep, & hibernate timeouts', 'Make my device sleep after'],
-      hover: 'The value for when it is plugged in',
+      hover: PLUGGED_IN,
     }],
+    worksHover: PLUGGED_IN,
   },
   'windows.hooks': { name: 'Status line and hooks' },
   'windows.containers': { name: 'Containers' },

@@ -39,7 +39,10 @@ and the Copied word are in the existing tables); the page's own words (Setup, Wo
 - `reading`, read as missing: a row. Mac Image paste (reading: desktop; Snap shares it, so one row; warning): "Nobody signed in", places
   "Mac's own screen > Sign in" and, after "After a restart", "System Settings > Users & Groups > Automatically log in as" (its hover:
   not with FileVault on, on a managed Mac, or with an Apple Account password). Mac Stay awake (sleep; plain): "Sleeps when idle" (never a time:
-  see "The sleep time"), "System Settings > Energy > Prevent automatic sleeping when the display is off". Windows Connect (ssh start;
+  see "The sleep time"), "System Settings > Energy > Prevent automatic sleeping when the display is off" and, after "On a laptop",
+  "System Settings > Battery > Options" (the switch's own name, "Prevent automatic sleeping on power adapter when the display is off",
+  is 67 characters, over the page's 60-character line rule, so it is that place's hover; the Energy pane is a desktop Mac's, and the
+  record cannot tell a laptop from a desktop, so both places are drawn). Windows Connect (ssh start;
   warning): "Does not start itself", "Services > OpenSSH SSH Server > Startup type > Automatic". Windows Stay awake (sleep; plain): the
   same two states, "Settings > System > Power & battery > Screen, sleep, & hibernate timeouts > Make my device sleep after". Linux Stay
   awake (sleep; plain): "Idle action on" or "Idle action: 30 min" (logind's own term, no verb: see "What is NOT shown"),
@@ -73,8 +76,7 @@ and the Copied word are in the existing tables); the page's own words (Setup, Wo
   power manager suspends the machine. The page never says a Linux machine stays awake (a Linux sleep that reads fine means there is
   nothing to show, and Works is drawn only inside Setup), so the page makes no claim there. No new read was added (ruling).
 - A Mac's and a Windows PC's sleep readings are of the adapter's and the plugged-in setting; a laptop's battery setting is not read.
-  The Mac place's laptop variant ("Battery > Options > Prevent automatic sleeping on power adapter when the display is off") is 67
-  characters in its last step, over the page's 60-character line rule, so it is in the path's hover only.
+  "No idle sleep" in Works says so in its hover ("The value for when it is plugged in"), for both.
 - The Windows Status line and hooks row has no signal in the record of its own; it is named in Works while the machine's Check passed.
 - A machine that does not answer keeps the rows of its last Check (a sleeping machine is the likeliest reason it is out), and Works
   names nothing that needs it to answer.

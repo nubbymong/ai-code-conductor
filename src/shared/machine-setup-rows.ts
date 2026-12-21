@@ -157,6 +157,12 @@ function stateOf(words: SetupWords, reading: SetupReading | undefined, setup: Ma
   return words.state ?? words.name
 }
 
+/** A need's name in Works: its works name, with the hover that says what was read where that is narrower than the name. */
+function workOf(w: SetupWords): SetupWork {
+  const hover = w.worksHover ?? w.hover
+  return { name: w.worksName ?? w.name, ...(hover !== undefined ? { hover } : {}) }
+}
+
 function worksNow(rule: SetupWorksRule | undefined, m: SetupInput, system: SetupSystem): boolean {
   const answers = m.checked === true && m.reachable === true
   switch (rule) {
@@ -206,11 +212,11 @@ export function setupModelOf(m: SetupInput, table: readonly SetupTableRow[] = SE
       if (state === 'missing') {
         missing.push({ id: r.need, name: w.name, ...(w.hover !== undefined ? { hover: w.hover } : {}), state: stateOf(w, r.reading, setup), tone: r.breaks ? 'warn' : 'plain', places: placesOf(w) })
       } else {
-        met.push({ name: w.worksName ?? w.name, ...(w.hover !== undefined ? { hover: w.hover } : {}) })
+        met.push(workOf(w))
       }
     } else if ((r.page === 'already' || r.page === 'failure-words') && worksNow(r.works, m, system)) {
       seen.add(r.need)
-      met.push({ name: w.worksName ?? w.name, ...(w.hover !== undefined ? { hover: w.hover } : {}) })
+      met.push(workOf(w))
     }
   }
   if (missing.length === 0) return null
