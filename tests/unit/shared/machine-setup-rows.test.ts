@@ -45,6 +45,17 @@ describe('page kind reading, read as missing: one row, in the bar\'s own shape',
     expect(r?.places[0].path).toEqual(['System Settings', 'Energy', 'Prevent automatic sleeping when the display is off'])
   })
 
+  // Review of stage 8, MINOR 3: the Energy pane exists only on a desktop Mac; a laptop has the setting under Battery, Options. The
+  // record cannot tell the two apart, so both are drawn places (as Image paste draws "After a restart"), and the path a laptop needs is
+  // in the row, not only in a hover. The switch's full name is over the 60-character line rule, so it is that place's hover.
+  it('a Mac Stay awake row has two places: the desktop Energy pane, and a laptop\'s Battery options with the switch named in its hover', () => {
+    const r = setupModelOf(mac({ desktop: 'fine', sleep: 'missing' }))?.rows[0]
+    expect(r?.places).toEqual([
+      { path: ['System Settings', 'Energy', 'Prevent automatic sleeping when the display is off'] },
+      { lead: 'On a laptop', path: ['System Settings', 'Battery', 'Options'], hover: 'Prevent automatic sleeping on power adapter when the display is off' },
+    ])
+  })
+
   it('a Windows PC whose ssh server does not start itself: Connect, in the warning tone, through Services', () => {
     const r = setupModelOf(windows({ sshStart: 'missing', sleep: 'fine' }))?.rows[0]
     expect(r).toMatchObject({ id: 'windows.connect', name: 'Connect', state: 'Does not start itself', tone: 'warn' })
@@ -86,6 +97,14 @@ describe('page kind reading, read as met: no row, and a name in Works', () => {
     const w = setupModelOf(windows({ sshStart: 'fine', sleep: 'missing' }))
     expect(works(w)).toContain('Connect')
     expect(works(setupModelOf(mac({ desktop: 'fine', sleep: 'missing' })))).toContain('Image paste')
+  })
+
+  // Review of stage 8, MINOR 3: the Check read the plugged-in setting of a Mac and of a Windows PC, not the battery's, so "No idle sleep"
+  // says which one it read.
+  it('No idle sleep is named in Works with a hover that says it is the plugged-in value', () => {
+    for (const m of [setupModelOf(mac({ desktop: 'missing', sleep: 'fine' })), setupModelOf(windows({ sshStart: 'missing', sleep: 'fine' }))]) {
+      expect(m?.works.find((w) => w.name === 'No idle sleep')?.hover).toBe('The value for when it is plugged in')
+    }
   })
 
   it('Image paste is named in Works once, with the hover that says it carries Snap', () => {

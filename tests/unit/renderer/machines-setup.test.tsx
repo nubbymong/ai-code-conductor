@@ -72,7 +72,22 @@ describe('a machine with something missing: its card says how many, its bar says
     const awake = rowOf('mac.stay-awake')
     // The Check kept 10 minutes for this Mac and the row does not say them: that timer is not when a Mac sleeps (review of stage 8, MINOR 1).
     expect(visible(within(awake, 'machines-bar-setup-state'))).toBe('Sleeps when idle')
-    expect(visible(awake.querySelector('[data-testid="machines-bar-setup-path"]'))).toBe('System Settings Energy Prevent automatic sleeping when the display is off')
+    // Both routes are drawn (review of stage 8, MINOR 3): the desktop's, and a laptop's with its own lead; the laptop's switch is named in
+    // its hover, and the desktop's path carries no hover about a laptop.
+    const awakePaths = [...awake.querySelectorAll('[data-testid="machines-bar-setup-path"]')]
+    expect(awakePaths.map((p) => visible(p))).toEqual(['System Settings Energy Prevent automatic sleeping when the display is off', 'System Settings Battery Options'])
+    expect(awakePaths[0].getAttribute('title')).toBeNull()
+    expect(awakePaths[1].getAttribute('title')).toBe('Prevent automatic sleeping on power adapter when the display is off')
+    expect(visible(within(awake, 'machines-bar-setup-lead'))).toBe('On a laptop')
+    expect(awake.querySelectorAll('[data-testid="machines-bar-setup-lead"]')).toHaveLength(1)
+  })
+
+  it('a Mac whose sleep reads fine names No idle sleep in Works, and its hover says it is the plugged-in value', async () => {
+    install({ remote: remoteState([machine({ ...MAC, did: 'p'.repeat(32), label: 'plugged-mac', setup: { system: 'mac', desktop: 'missing', sleep: 'fine' } } as never)]) })
+    await mount(page())
+    await click(cardOf('plugged-mac'))
+    const item = $$('machines-bar-setup-works-item').find((i) => i.textContent === 'No idle sleep')
+    expect(item?.getAttribute('title')).toBe('The value for when it is plugged in')
   })
 
   it('a state that stops the ability is in the warning tone, one that only narrows it is plain', async () => {
