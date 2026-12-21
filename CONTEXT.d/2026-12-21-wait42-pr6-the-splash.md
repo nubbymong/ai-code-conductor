@@ -61,8 +61,8 @@ GPU before the release, with the particle count the only knob.
 `splash-gone`, one more step on PR 5's `app:step` union, said when the splash's window is destroyed whatever ended it (hand-over, `did-fail-load`,
 `render-process-gone`, the backstop, the code), and again at the end of every page load while no splash is up (a reload keeps its address and a splash can end
 before the page is there). The preload keeps it as a latch (`electronAPI.splash.gone()/onGone`), apart from the steps of a close or an update, so a later cover
-is never given it as its last word. In the window, `useSplashUp` is up from the first render while the address says so and the latch is not set, with its own
-20 s backstop. Held under it: the loading cover's waiting block, both set-up screens (the ground is drawn instead), the boot chain's drawn turn (`shownGate`),
+is never given it as its last word. In the window, `useSplashUp` is up from the first render while the address says so and the latch is not set, with the
+20 s backstop of the page's load (the guard's clock). Held under it: the loading cover's waiting block, both set-up screens (the ground is drawn instead), the boot chain's drawn turn (`shownGate`),
 the launch dialogs, the tip card, the new-account prompt and the Codex introduction. Not held: a restore with nothing asked (the turn that stands, so it
 starts under the splash); only the prompt for saved sessions is the turn that is drawn. `appReadyWord` (beside `pickBootGate`) says null while loading, false
 for every screen that needs the user (first-run and command-line set-up included, and a gate that is only a timer away) and for nothing to restore, true only
@@ -117,5 +117,6 @@ ran with `--fsModuleCache=false`.
 **Hand-on to PR 7 (the Restoring cover).** (1) `appReadyWord` returns false whenever `pickBootGate` is not null; the restoring turn will be a boot gate
 once PR 7 adds it, so the function must be reshaped to let that one turn say true. (2) The cover's light must start the way the page's does, at minus
 `Date.now() mod 1600` ms (see `splash-info.js`), or the mark docks onto a light out of phase by up to 1.6 s; the `#dock` glide's target is the empty 40 x 40
-mark place of the page's line block. (3) While the splash stands the app window has no keyboard (see The keyboard): a cover or a window that takes the focus
-"at the word" gets it when the window is made active, right after `splash-gone`.
+mark place of the page's line block. (3) While the splash stands the app window is kept from the keyboard where a system allows it (see The keyboard): a cover or a window that takes the focus
+"at the word" gets it when the window is made active, right after `splash-gone`. On X11 and Wayland the window can hold the keyboard under the splash all the
+same, so the cover must not take the focus before the word: the renderer guard (`focusUnlessSplash`) is what holds there.

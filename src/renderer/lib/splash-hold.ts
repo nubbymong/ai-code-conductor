@@ -6,7 +6,7 @@
  * its buttons, the app, or the Restoring cover: nothing that waits for the user (no waiting block, no set-up screen, no page, no prompt, no Resume
  * window), so nothing is read, answered or focused behind a window the user cannot see into. Each comes at the word and takes the focus then.
  * A terminal is held the same way (focusUnlessSplash): the app window is shown under the splash without the keyboard, but where a system gives it the
- * keyboard all the same (a window saved maximised, Wayland), no terminal takes the focus on its own until the word, and the front tab takes it then
+ * keyboard all the same (a window saved maximised, X11, Wayland), no terminal takes the focus on its own until the word, and the front tab takes it then
  * (unless the user is typing in an input by then).
  *
  * A start with no splash has no splash=1 in its address: nothing here holds anything, and no word is waited for. The address is one flag compared with
