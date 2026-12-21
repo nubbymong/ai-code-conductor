@@ -292,6 +292,7 @@ export function ConversationList({ by, onBy, list, logging = 'unread', search, n
     body = (
       <>
         <WaitColumn
+          key={logging === 'restarting' ? 'restarting' : 'waiting'}
           word={logging === 'not-answering' ? 'Transcripts not answering' : logging === 'restarting' ? 'Restarting transcripts' : list.kind === 'ready' ? 'Building list' : 'Loading'}
           state={logging === 'not-answering' ? 'not-answering' : undefined}
           action={logging === 'not-answering' ? { label: 'Restart', onClick: restartLogging } : undefined}

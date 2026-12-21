@@ -228,6 +228,7 @@ export default function LogsPane({ sessionId }: Props) {
         <LogState className="lg-off" words="Could not load" action="Retry" onAction={() => { setConv(null); setTries((n) => n + 1) }} />
       ) : (
         <WaitColumn
+          key={logging === 'restarting' ? 'restarting' : 'waiting'}
           word={logging === 'not-answering' ? 'Transcripts not answering' : logging === 'restarting' ? 'Restarting transcripts' : 'Loading'}
           state={logging === 'not-answering' ? 'not-answering' : undefined}
           action={logging === 'not-answering' ? { label: 'Restart', onClick: restartLogging } : undefined}
