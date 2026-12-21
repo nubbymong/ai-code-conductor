@@ -343,9 +343,10 @@ instance of it. You can run many sessions from the same config.
   close it, quit the app or lose the connection, and its next start carries
   on with the conversation it was on, by that conversation's own id, never
   another tab's in the same folder and never just the newest one there; a
-  tab with no conversation of its own to carry on with (no message sent, and
-  none picked) begins a new conversation and says Conversation not found,
-  with Pick one. On such a machine every tab
+  tab with no conversation of its own to carry on with begins a new
+  conversation and says Conversation not found, with Pick one, except a tab
+  the app heard begin its conversation and that sent no message in it, which
+  starts anew with no word, since nothing is lost. On such a machine every tab
   through the helper lasts only as long as its connection, and a line in the
   tab says so when it ends that way. Turning linger on does not change this. To have such
   tabs kept, ask the machine's administrator to set `KillUserProcesses=no` in
