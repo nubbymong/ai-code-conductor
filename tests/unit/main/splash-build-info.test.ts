@@ -147,7 +147,7 @@ describe('resources/splash/splash-info.js starts the line\'s light on the clock'
     expect(lightOf().style.animationDelay).toBe('-123ms')
   })
 
-  it.each([[1_600_000, '-0ms'], [1_600_001, '-1ms'], [1_601_599, '-1599ms'], [123_456_789_012, `-${123_456_789_012 % 1600}ms`]])('at %s the delay is %s', (now, want) => {
+  it.each([[1_600_000, '0ms'], [1_600_001, '-1ms'], [1_601_599, '-1599ms'], [123_456_789_012, `-${123_456_789_012 % 1600}ms`]])('at %s the delay is %s', (now, want) => {
     runWith(now as number)
     expect(lightOf().style.animationDelay).toBe(want)
   })
