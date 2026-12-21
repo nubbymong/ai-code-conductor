@@ -102,6 +102,25 @@ describe('useSplashUp', () => {
     expect(probe()).toBe('false')
   })
 
+  it('a hook mounted late lets go at the same moment as the guard, 20 s from the page\'s load, not 20 s from its own mount', async () => {
+    // Nothing is drawn for 12 s (a front tab whose terminal mounts late), then the hook is.
+    await kit.tick(12_000)
+    expect(splashStillUp(), 'the guard at 12 s').toBe(true)
+    await kit.draw(React.createElement(Probe))
+    expect(probe()).toBe('true')
+    // 10 s later it is 22 s from the load (a little more, by what the fake clock started after the page's script): both have let go.
+    await kit.tick(SPLASH_HOLD_MAX_MS - 12_000 + 2_000)
+    expect(splashStillUp(), 'the guard at 22 s').toBe(false)
+    expect(probe(), 'the hook that mounted late is let go with it').toBe('false')
+  })
+
+  it('a hook mounted after the backstop has already passed is not up at all, and holds no timer', async () => {
+    await kit.tick(SPLASH_HOLD_MAX_MS + 1_000)
+    await kit.draw(React.createElement(Probe))
+    expect(probe()).toBe('false')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('takes its subscription back when it goes, and no timer is left', async () => {
     await kit.draw(React.createElement(Probe))
     expect(onGone.size).toBe(1)
