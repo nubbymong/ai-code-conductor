@@ -179,3 +179,8 @@ question, with its own clock, and it made a card disappear when a machine restar
   cards were last answered 5 minutes ago or more, and at nothing where no card waits.
 - **The view gains the cards** (`cards: { ready, ended }`, by card id, on change only, strictly read), and a card has its own state word (Resumable,
   Checking, Unreachable, Needs Check, Ended) worked out from that view and nothing else.
+- **A card joins the one look, and Ready is as of the machine's last look, whoever made it.** A card that joins takes Ready from an answer under 10 seconds
+  old that lists its session and is otherwise owed a look no sooner than 10 seconds after the machine's last (a press on it still looks now), so a window
+  that saves in a loop makes no look for each save. A list from any asker (the Machines page, the start-up list, the update notice) that no longer holds a
+  Ready card's session makes the card Ended at once. A press on a card that does not wait itself waits it again and presses its machine, so a machine a tab
+  keeps out, or at Needs Check, is tried now.
