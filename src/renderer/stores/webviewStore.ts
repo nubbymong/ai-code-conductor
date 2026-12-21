@@ -5,6 +5,7 @@ import type { AccountPaneStateView } from '../../shared/account-web-session'
 // rule is enforced HERE, at the two writes that open the pane, so no caller can
 // bypass it. Only ever called inside actions, never at module evaluation.
 import { closeOtherAltPanes } from './altPane'
+import { refuseOwnAddressOfAnotherMachine } from '../utils/ownAddress'
 
 /**
  * Per-session state for the browser pane (the "webview").
@@ -303,6 +304,9 @@ export const useWebviewStore = create<State & Actions>((set, get) => ({
     }))
   },
   navigate: (sessionId, url) => {
+    // D11 (PARI42 PR 7): an address of this computer's own is not the page of a tab on another machine; the tab's toast says so and the
+    // pane is not asked for it (main's doors refuse it too). Before anything is evicted or opened.
+    if (refuseOwnAddressOfAnotherMachine(sessionId, url)) return
     // One session surface at a time: opening the pane evicts the canvas and
     // logs. Done at the source so the agent-push open, a "page" command and any
     // future caller honour it without having to remember to. Before the read

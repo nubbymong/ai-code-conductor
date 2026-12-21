@@ -21,6 +21,7 @@ import { generateId } from '../utils/id'
 import { buildCommandLine, commandSecretResolver, commandSecretKeys } from '../../shared/command-secret'
 import { secretsGoWords, secretsRideWords, sectionSecretsRideWords, writeButtonSecrets } from '../lib/command-secret-save'
 import { isAllowedBrowserUrl } from '../../shared/browser-url'
+import { ownAddressOfAnotherMachine, refuseOwnAddressOfAnotherMachine } from '../utils/ownAddress'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { trackUsage } from '../stores/tipsStore'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -390,6 +391,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const markFailed = useWebviewStore((s) => s.markFailed)
 
   const startWebviewPolling = (url: string) => {
+    // D11 (PARI42 PR 7): the poll is a request from this computer, and the pane this computer's: an address of this computer's own is not the
+    // server a command on another machine started, so nothing is polled or opened, and the press says so once.
+    if (refuseOwnAddressOfAnotherMachine(webviewKey, url)) return
     const token = startActivation(webviewKey, url)
     pollUrlForContent(url).then((reachable) => {
       if (reachable) markAvailable(webviewKey, url, token)
@@ -397,7 +401,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     })
   }
 
-  const webviewUrls = visibleCommands.filter((c) => c.webView?.enabled && c.webView.url).map((c) => c.webView!.url)
+  // D11 (PARI42 PR 7): the same address is left out of the probe for a tab on another machine, in silence (nothing was pressed to say it to).
+  const webviewUrls = visibleCommands.filter((c) => c.webView?.enabled && c.webView.url).map((c) => c.webView!.url).filter((u) => !ownAddressOfAnotherMachine(webviewKey, u))
   const webviewUrlsKey = webviewUrls.join('|')
   useEffect(() => {
     if (webviewUrls.length === 0) return
@@ -1001,6 +1006,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const runCommand = (cmd: CustomCommand, withArgsAt?: DOMRect, shift = false) => {
     if (cmd.kind === 'page') {
       if (!isAllowedBrowserUrl(cmd.pageUrl)) { console.warn('[CommandBar] page command has no usable URL:', cmd.label); return }
+      // D11 (PARI42 PR 7): an address of this computer's own is not a page of a tab on another machine; the tab says so and no pane opens.
+      if (refuseOwnAddressOfAnotherMachine(webviewKey, cmd.pageUrl)) return
       trackUsage('webview.opened')
       useWebviewStore.getState().navigate(webviewKey, cmd.pageUrl) // opens the browser pane; the store evicts canvas/logs itself
       return

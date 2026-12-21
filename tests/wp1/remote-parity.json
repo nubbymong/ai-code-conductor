@@ -2438,10 +2438,10 @@
   },
   {
    "file": "src/renderer/hooks/useRunsOnAMachine.ts",
-   "in": "useRunsOnAMachine",
-   "asks": "s.sessions.find((x) => x.id === sessionId)?.sessionType === 'ssh'",
+   "in": "onAMachine",
+   "asks": "sessions.find((x) => x.id === sessionId)?.sessionType === 'ssh'",
    "entry": "D1",
-   "why": "The window's own question, from the type of the tab in the store: it holds a question back for a tab opened on a machine a second ago, which main's records do not hold yet. It never answers for main, whose guard decides every question that does arrive from its own records."
+   "why": "The window's own question, from the type of the tab in the store: it holds a question back for a tab opened on a machine a second ago, which main's records do not hold yet. It never answers for main, whose guard decides every question that does arrive from its own records. One rule for the hook and for the code that decides at a click (tabRunsOnAMachine: the browser pane's bar, navigate and page button, D11), so the two cannot read a tab two ways."
   },
   {
    "file": "src/renderer/hooks/useStatuslineSubscription.ts",
