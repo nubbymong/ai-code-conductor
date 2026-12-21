@@ -1662,6 +1662,13 @@
   },
   {
    "file": "src/renderer/components/CommandBar.tsx",
+   "in": "CommandBar",
+   "asks": "useRunsOnAMachine(webviewKey)",
+   "entry": "D11",
+   "why": "The bar's probe of the pages its commands watch leaves out an address that names this computer itself (localhost, 127.0.0.1, [::1], 0.0.0.0) for a tab whose own type says it runs on a machine: such an address there means that machine's server, which this computer's browser cannot reach, so probing it would show this computer's own page of that port. Closed in this base by PARI42 PR 7; a press says so in the tab's toast (refuseOwnAddressOfAnotherMachine), the probe says nothing."
+  },
+  {
+   "file": "src/renderer/components/CommandBar.tsx",
    "in": "syncDecision",
    "asks": "caps.runsOn(cmd.target || 'claude', place) === 'remote'",
    "entry": "D71",
