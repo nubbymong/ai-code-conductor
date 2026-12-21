@@ -4390,5 +4390,5 @@ export function remoteSessionEnding(sid: string): boolean {
  *  session (`sid`, remoteSessionId of its tab) is still ending (`endings`),
  *  for the teardown ledger only (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function remoteEndingForTest(sid: string): boolean {
-  return endings.has(sid)
+  return remoteSessionEnding(sid)
 }

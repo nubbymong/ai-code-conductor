@@ -1524,9 +1524,6 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       else conversations.delete(sessionId)
     }
     const conversation = kept && sameFolder && sameMachine ? kept.id : undefined
-    // 2.1.3-beta.42 (PARI42 PR 4, D4): whether this start carries anything to carry on with (an id, or the CLI's own list), by the
-    // package's own rule: a start meant to carry on that carries nothing begins a new conversation, and the tab says so (onRunning below).
-    carriesOn = (remote.resumeArgs?.({ conversation, reconnect: resumes, pickConversation: pick }) ?? []).length > 0
     opensList = pick
     // 2.1.3-beta.26: one sudo token for this start, in both
     // launches a tab on an account may run.
@@ -1543,6 +1540,11 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     const profileId = accounts ? tabAccountId(accounts, options) : undefined
     namedAccount = profileId
     const plan = accounts && profileId ? launchOn({ configDir: accountFolder(m, profileId) }) : launchOn()
+    // 2.1.3-beta.42 (PARI42 PR 4, D4): whether this start carries anything to carry on with (an id, or the CLI's own list), by the
+    // package's own rule asked with the options the launch itself got (the plan's: its `reconnect` is the ssh option or `resumes`), so the
+    // decision cannot drift from the arguments: a start meant to carry on that carries nothing begins a new conversation, never the
+    // newest one in the folder, and the tab says so (onRunning below).
+    carriesOn = (remote.resumeArgs?.({ conversation: plan.options.conversation, reconnect: plan.options.reconnect, pickConversation: plan.options.pickConversation }) ?? []).length > 0
     let account: RemoteTabAccount | undefined
     if (accounts && profileId) {
       const own = launchOn()
