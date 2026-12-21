@@ -2125,6 +2125,12 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       dataDir, repoRoot: WATCH_REPO_ROOT, record: note,
       attach: (name, body) => test.info().attach(name, { body, contentType: 'application/json' }),
     })
+    // 2.1.3-beta.42 (#825, every session back behind one cover): the Resume answer brings the tab back behind the Restoring cover and the app
+    // starts it itself, so its route is told before anyone opens it: the machine answers, and the tab re-attaches to the session it kept.
+    const behind = await routeOf(id, from)
+    note('E4-route-behind-the-cover', behind.line)
+    expect(behind.helperSid, 'the tab was not started behind the cover, on the session it had before the quit').toBe(sid)
+    await expect(page.getByTestId('restoring-overlay'), 'the Restoring cover did not go by itself').toHaveCount(0, { timeout: 45_000 })
     const again = await openSession(page, KEY.label)
     note('E4-tab', { sameId: again === id })
     const route = await routeOf(again, from)
@@ -2134,6 +2140,62 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await shows(page, again, 'echo: before-quit', 'E4-replay', 60_000)
     await type(page, again, 'after-quit\r')
     await shows(page, again, 'echo: after-quit', 'E4-after')
+  })
+
+  // E4b (2.1.3-beta.42, WAIT42 PR 7): the same quit with Save sessions, and the machine silent when the app opens: its sshd is stopped (the Linux
+  // entries, where the job gives the sshd's folder, as E3b). Resume brings the tab back behind the Restoring cover; the machine is asked once, the
+  // tab is kept, and the cover goes by itself (10 s a session and a short hold, never a wait on a machine that does not answer). The app is not
+  // stuck: no cover is left, the tab is in the list. Then the sshd is back and the tab attaches to the session it kept, as E4's did.
+  if (SSHD_DIR !== '') test('E4b: the machine silent when the saved tab is resumed: the cover goes by itself, the tab is kept, and it attaches to the same session once the machine is back', async () => {
+    test.setTimeout(480_000)
+    let page = pageOf()
+    const id = run.keyTab!
+    const sid = run.helperSid!
+    const app = live!.app
+    const exited = new Promise<number | null>((resolve) => app.process().once('exit', (code) => resolve(code)))
+    await app.evaluate(({ app: a }) => { setTimeout(() => a.quit(), 0) })
+    const save = page.locator('[data-testid="close-dialog-save"]')
+    await expect(save, 'the app did not ask before it quit').toBeVisible({ timeout: 20_000 })
+    await save.click()
+    const code = await Promise.race([exited, sleep(60_000).then(() => 'timeout' as const)])
+    if (code === 'timeout') { hardKill(app); throw new Error('the app did not quit within 60 s of Save sessions') }
+    live = null
+    const sshd = (script: string): number | null => spawnSync('bash', ['-c', script], { env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SSHD_DIR }, encoding: 'utf8', timeout: 30_000 }).status
+    const listening = (): boolean => spawnSync('bash', ['-c', 'nc -z 127.0.0.1 2222'], { timeout: 10_000 }).status === 0
+    let stopped = false
+    try {
+      expect(sshd('sudo -n kill "$(cat "$SSHD_DIR/sshd.pid")"'), 'the sshd was not stopped').toBe(0)
+      stopped = true
+      for (let i = 0; i < 40 && listening(); i++) await sleep(250)
+      expect(listening(), 'the sshd still listens').toBe(false)
+      live = await relaunch('3')
+      page = live.page
+      const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+      await expect(prompt, 'the app did not offer the saved tab again').toBeVisible({ timeout: 30_000 })
+      await clickKept(prompt.getByRole('button', { name: 'Resume', exact: true }), 'E4b-resume', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }), {
+        dataDir, repoRoot: WATCH_REPO_ROOT, record: note,
+        attach: (name, body) => test.info().attach(name, { body, contentType: 'application/json' }),
+      })
+      // No cover is left, and the tab is there: kept, with its own word for where it waits, or on its way once its machine is reached.
+      await expect(page.getByTestId('restoring-overlay'), 'the Restoring cover did not go by itself with the machine silent').toHaveCount(0, { timeout: 60_000 })
+      await expect(page.locator(`[data-session-id="${id}"]`), 'the tab is not in the list').toHaveCount(1, { timeout: 15_000 })
+      note('E4b-tab-word', await tabWord(page, id))
+    } finally {
+      if (stopped) {
+        sshd('sudo -n "$(command -v sshd)" -f "$SSHD_DIR/sshd_config" -E "$SSHD_DIR/sshd.log"')
+        for (let i = 0; i < 40 && !listening(); i++) await sleep(250)
+      }
+    }
+    expect(listening(), 'the sshd did not start again').toBe(true)
+    // The machine is back: the tab, opened, attaches to the session the machine kept, its output replayed (E4's own end).
+    const again = await openSession(page, KEY.label)
+    expect(again, 'the tab is the same one').toBe(id)
+    run.keyTab = again
+    // Its screen replays the session it had before the quit: the machine kept it, and the tab is on it (the same helper session `sid`).
+    await shows(page, again, 'echo: after-quit', 'E4b-replay', 240_000)
+    expect(heldOf(run.did!).some((p) => (IS_WIN ? hasWord(p.args, sid) : p.args.includes(` ${sid} `))), 'the kept session no longer runs on the machine').toBe(true)
+    await type(page, again, 'after-silence\r')
+    await shows(page, again, 'echo: after-silence', 'E4b-after')
   })
 
   // Command buttons v1, PR 2 (review fix round): the first press of a button set to This computer, on a partner never

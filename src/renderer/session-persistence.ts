@@ -373,7 +373,7 @@ export function markSavedForUpdate(state: SessionState, version: string): Sessio
  * was saved for an app update (markSavedForUpdate) by a version older than
  * this one (`currentVersion`): the start that follows that update reopens it
  * with no resume prompt, each tab on the account it was on (App's
- * RestoreAfterUpdate, restoreSavedSessions' `afterUpdate`). Anything else
+ * restoring turn, restoreSavedSessions' `afterUpdate`). Anything else
  * (a quit's save, a crash's autosave, the same version starting again, an
  * older one, a mark that does not read) is offered as before. `offer` never
  * carries the mark, and the start that reads it writes the offer back at

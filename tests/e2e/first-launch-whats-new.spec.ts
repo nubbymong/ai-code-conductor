@@ -158,6 +158,17 @@ test.afterAll(async () => {
   try { fs.rmSync(dataDir, { recursive: true, force: true }) } catch { /* ignore */ }
 })
 
+test('the resume prompt comes first and the notes wait behind it: sessions are decided before the notes are read', async () => {
+  // 2.1.3-beta.42 (#825, every session back behind one cover): the restore, and the prompt that asks for it, come BEFORE the release notes, so
+  // the sessions are back (or declined) by the time the notes are read. Only the pages that decide how a session starts stay ahead of the prompt
+  // (none is due in this seed). One surface at a time: with the prompt up the notes are not drawn at all. Don't open ends the prompt here so the
+  // notes that follow are the run every test below walks, and no session is started.
+  await expect(page.locator('#resume-sessions-heading')).toBeVisible({ timeout: 20000 })
+  await expect(page.locator('.ob-root')).toHaveCount(0)
+  await page.getByTestId('resume-sessions-dont-open').click()
+  await expect(page.locator('#resume-sessions-heading')).toHaveCount(0, { timeout: 15000 })
+})
+
 test('an upgrade opens the full-screen page, not the What\'s New modal', async () => {
   // .ob-root is the full-screen harness; the modal is a max-w-lg dialog with an
   // h2 of "What's New". Assert BOTH directions — the harness present AND the
@@ -191,7 +202,8 @@ test('the notes open on the summary page of the multi-page showcase', async () =
 test('the resume prompt does not paint over it', async () => {
   // THE REPORTED DEFECT. The resume prompt stood aside only for the onboarding
   // harness — and the release notes were a SEPARATE gate, so that guard never
-  // covered them. It is now a gate of its own, below the harness.
+  // covered them. It is now a gate of its own, and (2.1.3-beta.42) it is ahead
+  // of the notes: it was answered above, so it is gone while they are read.
   //
   // Sentinel is not asserted here on purpose: it renders nothing when there are
   // no findings, so an absence check would pass on a machine with the bug still
@@ -199,7 +211,7 @@ test('the resume prompt does not paint over it', async () => {
   await expect(page.locator('#resume-sessions-heading')).toHaveCount(0)
 })
 
-test('paging to the last showcase page, then the Title bar statuses page, ends the run and hands over to resume', async () => {
+test('paging to the last showcase page, then the Title bar statuses page, ends the run and hands over to the app', async () => {
   // Advance through the showcase with the footer CTA. On every inner page it
   // reads "Next →"; on the LAST page it says what follows. When the notes are
   // the only page of the run that label is "Continue" (the harness passes it
@@ -224,9 +236,6 @@ test('paging to the last showcase page, then the Title bar statuses page, ends t
   await expect(page.locator('[data-ux-id="statuses-heading"]')).toHaveText('Title bar statuses')
   await page.getByTestId('statuses-continue').click()
   await expect(page.locator('.ob-root')).toHaveCount(0, { timeout: 10000 })
-  // The saved session seeded above is now the pending decision — and this is
-  // also what proves the resume assertion above was not vacuous: the prompt DOES
-  // arrive, it was simply waiting its turn behind the notes.
-  await expect(page.locator('#resume-sessions-heading')).toBeVisible({ timeout: 10000 })
-  await expect(page.getByText('alpha')).toBeVisible()
+  // The saved session was decided at the prompt before the notes (Don't open), so nothing is left to ask: the prompt does not come back.
+  await expect(page.locator('#resume-sessions-heading')).toHaveCount(0)
 })

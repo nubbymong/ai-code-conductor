@@ -249,7 +249,7 @@ async function click(locator: Locator, label: string, effect: () => Promise<unkn
   })
 }
 
-/** Show each tab, so each starts (a restored tab starts, or takes its kept session over, once shown). */
+/** Show each tab. 2.1.3-beta.42 (#825): a restored tab starts, and takes its kept session over, by itself behind the Restoring cover, shown or not; showing is only the click. */
 async function showEach(page: Page, ids: string[]): Promise<void> {
   const running = page.locator('[data-testid="panel-tab-running"]')
   try {
@@ -645,10 +645,12 @@ test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)'
       const starts = cliStarts(run.log).length
       await crashAndWait(run.keepers)
       current.next = await launchAt(run.dataDir, 'next', run.env)
-      // Restored at once, with nothing asked: no prompt, both tabs there.
+      // Restored at once, with nothing asked: no prompt, both tabs there. 2.1.3-beta.42 (#825): each takes its session back behind the Restoring
+      // cover without being shown (the app starts them, the front one first), so the take-overs are read BEFORE any tab is clicked.
+      await until('both take-overs, with no tab shown', 90_000, () => tookOver(run.dataDir, TAB_A) && tookOver(run.dataDir, TAB_B))
       await showEach(current.next.page, [TAB_A, TAB_B])
       await expect(resumePrompt(current.next.page)).toHaveCount(0)
-      await until('both take-overs', 90_000, () => tookOver(run.dataDir, TAB_A) && tookOver(run.dataDir, TAB_B))
+      await expect(current.next.page.getByTestId('restoring-overlay')).toHaveCount(0, { timeout: 30_000 })
       const after = await keepersOf(run.dataDir, 30_000)
       record('after-restart', { keepers: after, cliStarts: cliStarts(run.log).length, lines: sessionLines(run.dataDir).slice(-40) })
       expect(after.map((k) => [k.tab, k.holderPid, k.account])).toEqual(run.keepers.map((k) => [k.tab, k.holderPid, k.account]))
@@ -670,8 +672,8 @@ test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)'
       const config = path.join(run.dataDir, 'resources', 'CONFIG')
       for (const f of ['session-state.json', 'session-state.json.bak']) fs.rmSync(path.join(config, f), { force: true })
       current.next = await launchAt(run.dataDir, 'next', run.env)
+      await until('both take-overs, with no tab shown', 90_000, () => tookOver(run.dataDir, TAB_A) && tookOver(run.dataDir, TAB_B))
       await showEach(current.next.page, [TAB_A, TAB_B])
-      await until('both take-overs', 90_000, () => tookOver(run.dataDir, TAB_A) && tookOver(run.dataDir, TAB_B))
       const lines = sessionLines(run.dataDir)
       record('saved-file-deleted', { lines: lines.slice(-40), cliStarts: cliStarts(run.log).length })
       expect(appLog(run.dataDir)).toContain('the saved tabs file is missing or did not read, so the session load answers the 2 tab(s)')
@@ -695,15 +697,16 @@ test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)'
       kill(gone.holderPid)
       await until('the ended holder to be gone', 30_000, () => !alive(gone.holderPid))
       current.next = await launchAt(run.dataDir, 'next', run.env)
-      // The prompt offers the ended one alone; the live one is restored behind it.
+      // The live one is restored first, behind the Restoring cover, and takes its session back by itself; the prompt offers the ended one alone
+      // after it (2.1.3-beta.42, #825: the restoring turn stands ahead of the prompt).
       const prompt = resumePrompt(current.next.page)
-      await expect(prompt).toBeVisible({ timeout: 30_000 })
+      await expect(prompt).toBeVisible({ timeout: 60_000 })
       await expect(prompt).toContainText(LABEL[gone.tab])
       await expect(prompt).not.toContainText(LABEL[live.tab])
-      // Don't open ends no live session: the live tab is still there, and takes its session back once shown.
+      await until('the live one\'s take-over, before the prompt is answered', 90_000, () => tookOver(run.dataDir, live.tab))
+      // Don't open ends no live session: the live tab is still there.
       await click(current.next.page.getByTestId('resume-sessions-dont-open'), 'resume-sessions-dont-open', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }))
       await showEach(current.next.page, [live.tab])
-      await until('the live one\'s take-over', 90_000, () => tookOver(run.dataDir, live.tab))
       record('one-ended', { live: live.tab, ended: gone.tab, lines: sessionLines(run.dataDir).slice(-40) })
       expect(alive(live.holderPid)).toBe(true)
       expect(tookOver(run.dataDir, gone.tab)).toBe(false)

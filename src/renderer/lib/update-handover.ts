@@ -169,7 +169,7 @@ export async function reportUpdateHandover(sessions: ReadonlyArray<HandoverSessi
  * is asked what came of each tab now open, and the restore notice says it: a
  * session the last run held that ended before this start reads stopped,
  * under the crash's title (no update was there). Asked after the live
- * restore (RestoreAfterUpdate's `onRestored`), and after Resume when the
+ * restore run has ended (App's runRestored), and after Resume when the
  * startup load named a tab stopped (App's resumeSaved). Never throws: an
  * answer that does not come shows nothing.
  */

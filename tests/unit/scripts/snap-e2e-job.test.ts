@@ -328,6 +328,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const splash = slots('tests/e2e/splash-forced.spec.ts')
     expect({ hooks: splash.hooks, tests: splash.tests, own: splash.own }, 'the forced splash spec: one test with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 1, own: [90_000] })
     expect(splash.ms / MIN).toBe(1.5)
+    // 2.1.3-beta.42, WAIT42 PR 7: the session restore check, which no job ran before: its start hook (120 s) and close hook (60 s), and four tests of 90 s
+    // (the hard crash's restore, a corrupt file recovered from its mirror, one with no mirror, and the update's way).
+    const sessionRestore = slots('tests/e2e/session-restore.spec.ts')
+    expect({ hooks: sessionRestore.hooks, tests: sessionRestore.tests, own: sessionRestore.own }, 'the session restore spec: its start hook, its close hook and four tests, each with a bound of its own').toEqual({ hooks: 2, tests: 4, own: [120_000, 60_000, 90_000, 90_000, 90_000, 90_000] })
+    expect(sessionRestore.ms / MIN).toBe(9)
 
     // Part three (the paste part) is read from snap-windows.spec.ts: its
     // constants, and the expressions that use them, which must still be there.
@@ -362,12 +367,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 2_810_000])
 
     const build = 45 * MIN
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms
-    expect(checks / MIN).toBe(170.5)
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms
+    expect(checks / MIN).toBe(179.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([216, 248, 263])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([225, 257, 272])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -1287,6 +1292,48 @@ describe('ci.yml: the Snap e2e dispatch also runs the crash keepers spec', () =>
   })
 })
 
+// 2.1.3-beta.42 (WAIT42 PR 7, every session back behind one cover): the session restore spec ran in no job; the same dispatch runs it against the
+// built app, after the crash keepers check, whatever the checks before it answered, with retries off, and fails on a retried or flaky test as they do.
+describe('ci.yml: the Snap e2e dispatch also runs the session restore spec', () => {
+  const SPEC_FILE = 'tests/e2e/session-restore.spec.ts'
+  const RUN = 'Run the session restore check'
+  const CHECK = 'Fail a session restore run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the crash keepers check, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${SPEC_FILE} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a crash keepers run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and its report is in the uploaded folder', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it, and the spec holds the update\'s way', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('session restore check')
+    const spec = read(SPEC_FILE)
+    expect(spec).toContain("savedForUpdate: { fromVersion: '2.0.0' }")
+    expect(spec).toContain("getByTestId('restoring-overlay')")
+  })
+})
+
 // Review of the motion step: every `playwright
 // test` run clears its output folder when it starts, test-results unless
 // --output names another (Playwright 1.63, runner/tasks: "clear output"), and
@@ -1296,7 +1343,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the crash keepers spec', () =>
 // test-results, and each run after it writes its own folder inside the
 // uploaded one.
 describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s files', () => {
-  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check', 'Run the crash keepers check', 'Run the Logs shots', 'Run the title bar statuses shots', 'Run the config editor shots', 'Run the Agent tools page shots', 'Run the strip layout check at 1280']
+  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check', 'Run the crash keepers check', 'Run the Logs shots', 'Run the title bar statuses shots', 'Run the config editor shots', 'Run the Agent tools page shots', 'Run the strip layout check at 1280', 'Run the session restore check']
   // The folder a run writes its Playwright files to: its --output, read
   // through the step's env (a shell line may not hold an expression), or the
   // default.
