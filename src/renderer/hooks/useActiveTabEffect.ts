@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useSessionStore } from '../stores/sessionStore'
 import { useSleepStore } from '../stores/sleepStore'
 import { focusUnlessSplash, useSplashUp } from '../lib/splash-hold'
+import { isOrdinaryEditable } from '../utils/terminalInput'
 import { Terminal } from '@xterm/xterm'
 
 /**
@@ -62,7 +63,8 @@ export function useActiveTabEffect(
   }, [isActive, sessionId])
 
   // The splash is gone: the active tab takes the keyboard it was kept from. A terminal that is not built yet takes it at its attach, which is
-  // no longer held. Nothing is asked of a tab that is not the active one, and a modal keeps its focus trap.
+  // no longer held. Nothing is asked of a tab that is not the active one, a modal keeps its focus trap, and an input the user clicked into under
+  // the splash (a tab being renamed, a text field) keeps the keyboard, as the window taking the keyboard leaves it (TerminalView's onWindowFocus).
   useEffect(() => {
     const wasUp = splashWas.current
     splashWas.current = splashUp
@@ -71,6 +73,7 @@ export function useActiveTabEffect(
     if (!term) return
     requestAnimationFrame(() => {
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      if (isOrdinaryEditable(document.activeElement as HTMLElement | null)) return
       try { term.focus() } catch { /* ignore */ }
     })
   }, [splashUp, isActive])
