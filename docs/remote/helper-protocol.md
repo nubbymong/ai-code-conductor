@@ -43,11 +43,34 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   but the user's own (in ~/.claude/settings.json it is a legacy effort some
   models take), a `--settings` file among them; over them, the status line is the status mode and hooks are the
   host's own, then the hook mode's nine, identical entries once) and, while
-  the app serves its tools, `mcp.json` (`conductor` is the relay) into
+  the app serves its tools, `mcp.json` (`conductor` is the relay) and, from
+  2.1.3-beta.42, the plugin's four files, flat (`plugin.json`, `sk-canvas.md`,
+  `sk-plan.md`, `sk-vision.md`), into
   `sessions/<sid>/` (folder 0700, files 0600), contents on standard input
   after a `<name>:<size>,...` layout value, each file staged, size-checked
   and moved over its name. Besides the host's own settings, they name the
-  helper's path, the store and the session id only. `unsession` removes
+  helper's path, the store and the session id only. From 2.1.3-beta.42, while
+  the app serves its tools, `settings.json` also allows its three canvas read
+  tools (`mcp__conductor__canvas_snapshot`, `canvas_review` and `canvas_inbox`)
+  without a question, and the fixed `plugin` script, run right after `files` at
+  the same launch, places the four flat files into the plugin's tree,
+  `sessions/<sid>/plugin/` (`.claude-plugin/plugin.json` and
+  `skills/<name>/SKILL.md` for `agent-canvas`, `canvas-plan` and
+  `conductor-vision`), which the session is started on with `--plugin-dir`.
+  Its one value besides the session's own is the comma list of the names to
+  place: any of those four flat names and no other (PLUGIN_NAMES_RE in
+  `src/main/remote-helper/scripts.ts`; the script's own `case` judges every name
+  before anything is made or moved, `bad-plugin-name`). Each folder is made 0700
+  and checked private one by one (`plugin-folder-not-private`), each file moved
+  with `mv -f` over the one a Restart of the tab left, and nothing is deleted:
+  the plugin folder goes with the session's folder, by `unsession` or `sweep`.
+  A name whose file is not a plain file of the session folder
+  (`plugin-file-missing`), a folder where a file goes (`file-is-a-folder`) and a
+  session folder that is not there or not private (`no-session-folder`,
+  `session-folder-not-private`) are each refused by name. A Windows host runs
+  the script's twin with the same value and the same names, each folder checked
+  private (no access given to another) and each file replaced or moved in one
+  step. `unsession` removes
   the folder once the holder's record is gone; at a Check, `sweep` removes
   any folder whose holder is gone, and names each (from 2.1.3-beta.25);
   nothing else but Remove removes one. Such a session's app connection acks
