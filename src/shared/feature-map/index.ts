@@ -202,7 +202,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/sidebar/MultiSpawnControl.tsx': 3,
     'src/renderer/components/sidebar/MultiSpawnPopover.tsx': 2,
     'src/renderer/components/sidebar/QuickStartPanel.tsx': 5,
-    'src/renderer/components/sidebar/RemoteResumableSection.tsx': 6,
+    'src/renderer/components/sidebar/LeftRunningSection.tsx': 5,
     'src/renderer/components/sidebar/SectionHeader.tsx': 1,
     'src/renderer/components/sidebar/SessionContextMenu.tsx': 1,
     'src/renderer/components/sidebar/SessionRow.tsx': 8,

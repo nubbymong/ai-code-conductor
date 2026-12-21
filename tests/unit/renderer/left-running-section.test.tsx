@@ -452,6 +452,7 @@ describe('Left running — context menu', () => {
     expect(q('[data-testid="left-running-menu-open"]')).toBeTruthy()
     await act(async () => { q('[data-testid="left-running-menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
     expect(q('[data-testid="left-running-menu"]')).toBeNull()
+    expect(document.activeElement).toBe(card)
     await act(async () => { card.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true })) })
     expect(q('[data-testid="left-running-menu"]')).toBeTruthy()
   })

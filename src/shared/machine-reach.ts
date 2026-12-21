@@ -107,6 +107,23 @@ export const REACH_HINT_WORDS = Object.freeze({
 })
 
 /**
+ * 2.1.3-beta.42 (lane REACH41, PR 7): the words the approved mockup (Machine setup and Left running v1) gives the group of sessions left
+ * running and its cards, in the one table that holds the lane's words (this module): the group's name, the card's word when its session
+ * is there, what a press on a card does (Open, Continue, Try now: the cap and the menu's first item say the same word) and the line that
+ * says when the next try is, in whole minutes. The other four states a card says are the app's words already (Checking, Unreachable and
+ * Needs Check are lib/linkRetry.ts MACHINE_STATE_WORDS, Ended is lib/tab-toast-words.ts TOAST_WORDS) and are not copied here.
+ */
+export const LEFT_RUNNING_WORDS = Object.freeze({
+  group: 'Left running',
+  ready: 'Ready',
+  open: 'Open',
+  continue: 'Continue',
+  tryNow: 'Try now',
+  /** "Next try 4 min": `minutes` is a whole number, 1 or more. */
+  nextTry: (minutes: number): string => `Next try ${minutes} min`,
+})
+
+/**
  * The hover of a tab's notice or a left-running card for a machine that is out: how far the last try got (REACH_WORDS), then
  * Address changed when it did. Words only: the addresses are on the Machines page's hover alone (reachChangedHover). undefined: nothing to say.
  */

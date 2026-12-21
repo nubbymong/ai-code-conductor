@@ -2235,7 +2235,7 @@
    "why": "The connection logo inside that pill is drawn for a connection that is not local."
   },
   {
-   "file": "src/renderer/components/sidebar/RemoteResumableSection.tsx",
+   "file": "src/renderer/components/sidebar/LeftRunningSection.tsx",
    "in": "describeConfigDestination",
    "asks": "config.sessionType === 'ssh'",
    "entry": "D85",
