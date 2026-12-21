@@ -311,14 +311,52 @@ describe('the one reader reads every name a start can set', () => {
 
   it('a family held by hand is read for its own function, and only where the key is made by the call it names', () => {
     const family = `${commandSecretEnvName('id')!.slice(0, -2)}*`
+    const file = 'src/main/providers/claude/made-up.ts'
     const program = parseSource(`
+      import { commandSecretEnvName } from '../../../shared/command-secret'
       function buildClaudeLocalSpawn(opts) { for (const [id] of Object.entries(opts.commandSecrets)) { const name = commandSecretEnvName(id); env[name] = 'x' } }
       function otherFunction(opts) { const name = commandSecretEnvName('a'); env[name] = 'x' }
-    `, 'made-up.ts')
-    expect(ownLaunchNamesOf(program, 'buildClaudeLocalSpawn')).toEqual([family])
-    expect(ownLaunchNamesOf(program, 'otherFunction')).toEqual(['<unreadable env[name]>'])
-    const madeOtherwise = parseSource("function buildClaudeLocalSpawn(opts) { const name = pick(opts); env[name] = 'x' }", 'made-up.ts')
-    expect(ownLaunchNamesOf(madeOtherwise, 'buildClaudeLocalSpawn'), 'the hold covers no key made another way').toEqual(['<unreadable env[name]>'])
+    `, file)
+    expect(ownLaunchNamesOf(program, 'buildClaudeLocalSpawn', {}, file)).toEqual([family])
+    expect(ownLaunchNamesOf(program, 'otherFunction', {}, file)).toEqual(['<unreadable env[name]>'])
+    const madeOtherwise = parseSource("function buildClaudeLocalSpawn(opts) { const name = pick(opts); env[name] = 'x' }", file)
+    expect(ownLaunchNamesOf(madeOtherwise, 'buildClaudeLocalSpawn', {}, file), 'the key\'s one binding is made by another call: not held').toEqual(['<unreadable env[name]>'])
+  })
+
+  // The sixth round: a family or a copy hold is checked AT THE WRITE, not once for the whole function. A second key of the same
+  // variable name in the same function (P12, P13, P14), a write outside the block or the loop of the one binding, a binding that can
+  // be set again, or a key made by a call that is not the one the hold names, is reported as unreadable.
+  it('a family hold holds a write only where the key\'s ONE binding in its function is `const name = <its call>(...)`, in whose block the write is (P12)', () => {
+    const family = `${commandSecretEnvName('id')!.slice(0, -2)}*`
+    const file = 'src/main/providers/claude/made-up.ts'
+    const imported = "import { commandSecretEnvName } from '../../../shared/command-secret'\n"
+    const read = (body: string, head = imported): string[] => ownLaunchNamesOf(parseSource(`${head}function buildClaudeLocalSpawn(opts) { ${body} }`, file), 'buildClaudeLocalSpawn', {}, file)
+    const real = "for (const [id, value] of Object.entries(opts.commandSecrets)) { const name = commandSecretEnvName(id); if (name) env[name] = value }"
+    expect(read(real), 'the one binding, made by the imported call: the family').toEqual([family])
+    expect(read(`${real} { const name = pickName(opts); env[name] = '1' }`), 'P12: a second key of the same name made another way').toEqual(['<unreadable env[name]>'])
+    expect(read(`${real} const f = (name) => { env[name] = '1' }`), 'a parameter of the same name is a second binding').toEqual(['<unreadable env[name]>'])
+    expect(read(`${real} try { go() } catch (name) { env[name] = '1' }`), 'a catch binding of the same name is a second binding').toEqual(['<unreadable env[name]>'])
+    expect(read(`${real} for (const name in opts) env[name] = '1'`), 'a for-in binding of the same name is a second binding').toEqual(['<unreadable env[name]>'])
+    expect(read("{ const name = commandSecretEnvName(opts.id) } env[name] = 'x'"), 'the write is outside the block of the one binding').toEqual(['<unreadable env[name]>'])
+    expect(read("let name = commandSecretEnvName(opts.id); name = pick(opts); env[name] = 'x'"), 'a let can be set again').toEqual(['<unreadable env[name]>'])
+    expect(read("const commandSecretEnvName = pick; const name = commandSecretEnvName(opts.id); env[name] = 'x'"), 'the call is shadowed in the function').toEqual(['<unreadable env[name]>'])
+    expect(read("const name = commandSecretEnvName(opts.id); env[name] = 'x'", ''), 'the call is not imported from the file the hold names').toEqual(['<unreadable env[name]>'])
+    expect(read("const name = commandSecretEnvName(opts.id); env[name] = 'x'", "import { commandSecretEnvName } from './elsewhere'\n"), 'imported from another file').toEqual(['<unreadable env[name]>'])
+  })
+
+  it('a copy hold holds a write only where the key\'s ONE binding is the const loop over the names of the object it names, and the write is in that loop\'s body (P13, P14)', () => {
+    const read = (fn: string, src: string): string[] => ownLaunchNamesOf(parseSource(src, 'made-up.ts'), fn)
+    const lookup = (body: string, params = 'env'): string[] => read('withoutCurrentFolderLookup', `function withoutCurrentFolderLookup(${params}) { const out = {}; ${body} return out }`)
+    expect(lookup("for (const [k, v] of Object.entries(env)) if (k !== 'X') out[k] = v; out.NoDefaultCurrentDirectoryInExePath = '1';"), 'the one loop over the object the hold names').toEqual(['NoDefaultCurrentDirectoryInExePath'])
+    expect(lookup("for (const [k, v] of Object.entries(env)) out[k] = v; out.NoDefaultCurrentDirectoryInExePath = '1'; for (const [k, v] of Object.entries(extraLookup)) out[k] = v;", 'env, extraLookup'), 'P13: a second loop of the same variable over another object').toEqual(['<unreadable out[k]>', 'NoDefaultCurrentDirectoryInExePath'])
+    expect(lookup("for (const k of Object.keys(env)) {} out[k] = 'v';"), 'the write is outside the loop\'s body').toEqual(['<unreadable out[k]>'])
+    expect(lookup("for (let k of Object.keys(env)) { k = 'NEW'; out[k] = 'v' }"), 'a let loop variable can be set again').toEqual(['<unreadable out[k]>'])
+    expect(lookup("for (const [k] of Object.keys(env)) out[k] = 'v';"), 'a pattern over the keys is a letter of a name').toEqual(['<unreadable out[k]>'])
+    expect(lookup("env = extra; for (const [k, v] of Object.entries(env)) out[k] = v;", 'env, extra'), 'the parameter copied is set again').toEqual(['<unreadable out[k]>'])
+    const direct = (body: string): string[] => read('claudeDirectStart', `function claudeDirectStart(i) { const direct = buildClaudeDirectLaunch(i); let env = {}; ${body} return env }`)
+    expect(direct("for (const [name, value] of Object.entries(direct.env)) { env[name] = value }"), 'the one loop over the direct launch\'s own environment').toEqual([])
+    expect(direct("for (const [name, value] of Object.entries(direct.env)) { env[name] = value } for (const [name, value] of Object.entries(i.extra)) env[name] = value;"), 'P14: a second loop of the same variable over another object').toEqual(['<unreadable env[name]>'])
+    expect(read('claudeDirectStart', "function claudeDirectStart(i) { const direct = otherLaunch(i); let env = {}; for (const [name, value] of Object.entries(direct.env)) env[name] = value; return env }"), 'the object copied is made by another call than the hold names').toEqual(['<unreadable env[name]>'])
   })
 
   it('a for-of variable named like a held family key is reported as unreadable, not a crash (its declarator has no initialiser)', () => {
