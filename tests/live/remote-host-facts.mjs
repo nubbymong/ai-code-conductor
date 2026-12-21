@@ -28,6 +28,7 @@
  *   REACH_HOSTS   reach: the hosts file of a runner's own sshd (the Windows set-up's windows-hosts.json, or the POSIX step's: host, port,
  *                 ssh, sshdPid, accounts with a `standard` one holding user and key); only the scenarios that sign in need it
  *   FACTS_PING_FILE  ping: where tests/live/remote-ping-facts.live.ts writes its readings
+ *   FACTS_SETUP_FILE setup: where tests/live/remote-setup-facts.live.ts writes its readings (fact F25, MACP41 stage 7)
  *
  * A fact is answered with what was seen, never with a pass: each journal line
  * says what came back and the detail it rests on, and one `FACT <id>` line per
@@ -1196,6 +1197,45 @@ function ping() {
   }
 }
 
+/**
+ * F25 (2.1.3-beta.42, lane MACP41, stage 7): what the Check's setup script reads on this system, run as the app runs it: as a process of
+ * the job and through the runner's own sshd, with the raw words of each tool beside the state the app reads from them, and the time of the
+ * probe and of the setup exec through the sshd. The vitest file asserts that the script ended ok and that no state is fine without its
+ * tool's words; this puts each reading in the journal, and fails the step when nothing was measured.
+ */
+function setup() {
+  const out = need('FACTS_OUT')
+  mkdirSync(out, { recursive: true })
+  const file = join(out, 'setup-facts.json')
+  const r = spawnSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--config', 'vitest.live.config.ts', 'tests/live/remote-setup-facts.live.ts', '--retry=0'], { env: { ...env, FACTS_SETUP_FILE: file }, encoding: 'utf8', timeout: 600_000, windowsHide: true })
+  const tail = `${r.stdout ?? ''}${r.stderr ?? ''}`.slice(-2500)
+  let got = null
+  try { got = JSON.parse(readFileSync(file, 'utf8')) } catch { got = null }
+  if (!got || !Array.isArray(got.readings) || got.readings.length === 0) {
+    record('F25', 'not measured', { status: r.status, tail })
+    console.log(tail)
+    process.exitCode = 1
+    return
+  }
+  for (const x of got.readings) {
+    const answer = x.exit === 'not made' ? `not made: ${x.stderr}` : `${x.log || 'no states'} (end ${x.end}, exit ${x.exit}, ${x.ms} ms)`
+    console.log(`AICC-SETUP ${JSON.stringify({ system: SYSTEM, ...x })}`)
+    record(`F25.${x.scenario}`, answer, { system: SYSTEM, ...x })
+  }
+  for (const e of got.evidence ?? []) {
+    const first = String(e.text).split(/\n/).map((l) => l.trim()).find((l) => l !== '') ?? 'no output'
+    console.log(`AICC-SETUP-TOOL ${JSON.stringify({ system: SYSTEM, ...e })}`)
+    record(`F25.tool.${String(e.what).slice(0, 40)}`, `exit ${e.exit}: ${first.slice(0, 200)}`, { system: SYSTEM, ...e })
+  }
+  const median = (name) => { const v = (got.times ?? []).filter((t) => t.exec === name).map((t) => t.ms).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null }
+  record('F25.time', `probe median ${median('probe')} ms, setup median ${median('setup')} ms (three of each, through the sshd)`, { system: SYSTEM, times: got.times ?? [] })
+  if (r.status !== 0) {
+    record('F25.assertions', `the live file ended with status ${r.status}`, { tail })
+    console.log(tail)
+    process.exitCode = 1
+  }
+}
+
 // ---------------------------------------------------------------- facts a job step reads
 
 /** F12's fourth part: under x64 Node on Windows on Arm, after the packages were installed with it, one unit file of the app's remote-helper code. */
@@ -1270,7 +1310,8 @@ else if (command === 'f12-node') f12Node()
 else if (command === 'f21') f21()
 else if (command === 'reach') await reach(process.argv[3])
 else if (command === 'ping') ping()
+else if (command === 'setup') setup()
 else {
-  console.error('usage: node tests/live/remote-host-facts.mjs <measure | note | summary | f12-node | f21 | reach <scenario> | ping>')
+  console.error('usage: node tests/live/remote-host-facts.mjs <measure | note | summary | f12-node | f21 | reach <scenario> | ping | setup>')
   process.exitCode = 2
 }
