@@ -33,10 +33,14 @@
 //     variable of one function, and each held only at a write where that variable has one binding in the function, of the shape the
 //     hold names, with the write in its reach; a call a hold names is proven by its one binding in the program, never by its text).
 //     Every object the functions of a start write is taken for an environment, but the four records of the launch the finish's row
-//     names, each held at the one binding its write uses. It reads by an ALLOW-LIST: every use of an environment of the function, and of
-//     a key held by hand, is a form it proves (a member, a spread, a test, handed back, a read of Object, Object.assign of what is
-//     proven, a call of a setter, of a function on the call list, of its own, or held by hand), or a finding of its own by name and
-//     line, `<unreadable env in Reflect.set() at line N>`; what an environment is made of is proven the same way. What differs between the starts is the row pty-manager gives them: Claude Code keeps its
+//     names, each held at the one binding its write uses. It reads by an ALLOW-LIST: every use of an environment the reader has counted
+//     (a binding of the function), and of a key held by hand, is a form it proves (a member, a spread, a test, handed back, a read of
+//     Object, Object.assign of what is proven, a call of a setter, of a function on the call list, of its own, or held by hand), or a
+//     finding of its own by name and line, `<unreadable env in Reflect.set() at line N>`; what a counted environment is made of is
+//     proven the same way. What it does not count it does not read: ADR-067 names four such ways, each with what would close it (a
+//     source of Object.assign or a spread into an environment literal that is a variable, followed only when its name ends in `env`;
+//     a binding declared outside the function; the variable of a for-of or for-in over an environment; an Object or Reflect write onto
+//     a field, `direct.env`). What differs between the starts is the row pty-manager gives them: Claude Code keeps its
 //     `claude-shell` row, so pty-manager runs its prologue and its finish and then calls its package's start function, and its list has
 //     the builder, the account's launch (account-profiles.ts: the home it runs in, the stores moved with it, the git and npm pins; its
 //     two sides keep an account apart in different ways, which one entry says, N2), the finish, the start function and the direct start
@@ -54,7 +58,10 @@
 // from a function that is read, or from nowhere: ADR-067), or set through a setter of another file; a key of an object literal that
 // shows no sign of an environment (no key spelled as a variable, an upper-case first letter included, no spread of one, not where one
 // goes) and is handed back (`{ windir: x }`); the names an object brings in by a spread or an Object.assign of an object that is not a
-// literal (set where that object is built); a key held by hand whose name or reason is wrong (the six holds are each for one variable
+// literal (set where that object is built; a call that builds such a variable is proven only when its name ends in `env`); the four
+// ways ADR-067 names under the one reader's limits (a binding declared outside the function that is set to an environment, the
+// variable of a for-of or for-in over an environment, an Object or Reflect write onto a field such as `direct.env`, and the source
+// just said); a key held by hand whose name or reason is wrong (the six holds are each for one variable
 // of one function, and each is checked at every write it holds); what a program does once started, and
 // what a machine answers; what is drawn; whether
 // a reason is right (it holds that one exists, is unique and is not a stub). Each of these is for the live checks and the review

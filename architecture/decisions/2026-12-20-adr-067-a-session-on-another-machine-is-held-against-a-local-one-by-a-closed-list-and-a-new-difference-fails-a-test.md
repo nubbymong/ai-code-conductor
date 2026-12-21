@@ -77,21 +77,28 @@ the first new field.
      by its signs (a key spelled as a variable, an upper-case first letter included, a spread of an environment, or
      standing where one goes), or when a binding written as an environment is made of it; not when it is a call's
      options. The reader reads by an ALLOW-LIST (seventh round): it does not list the ways a name can be written and
-     skip the rest. Every use of an environment of the function read (an object a member write sets, the object a
-     setter, Object or Reflect is handed, a binding named or made as one, and whatever carries it on: an alias, a field
-     of a literal, a parameter of the function's own, what that function hands back) and every use of a key held by
-     hand is one of the forms it proves, or a finding of its own, `<unreadable env in Reflect.set() at line N>`. The
-     forms are: a member read or written (not a method called on it), `delete`, a test, a comparison, a text, a loop
-     over it, a spread into a literal, handed back, a read of Object or Reflect (`Object.keys`), the target of
+     skip the rest. Every use of an environment the reader has counted as one (an object a member write sets, the
+     object a setter, Object or Reflect is handed, a binding of the function named or made as one, and whatever carries
+     it on: an alias, a field of a literal, a parameter of the function's own, what that function hands back) and every
+     use of a key held by hand is one of the forms it proves, or a finding of its own, `<unreadable env in
+     Reflect.set() at line N>`. What the reader does not count as an environment is not read at all; the four ways it
+     misses one are named under "The one reader's named limits" below. The forms are: a member read or written (not a
+     method called on it), `delete`, a test, a comparison, a text, a loop over it (the loop's own variable is not
+     followed), a spread into a literal, handed back, a read of Object or Reflect (`Object.keys`), the target of
      `Object.assign` with each source proven, or a call of a setter, of a function on the start's call list (proven by
      its one binding in the program, following re-exports), of a function of its own, or of a call held by hand
      (`CALLS_HELD`: a function handed in through an object, `provider.localLaunch.start` or `i.askGit`, each held for
      one function and one callee text, standing for a function of the same list, with its root bound once and never set
-     again; the drivers' test holds that each is still called). What an environment is made of or set to (a
-     declarator, an assignment, a default, a source of `Object.assign`, a spread into one) is proven the same way: a call
-     there that is not proven, `new`, or a tagged template is a finding. So a write through `Reflect.set`,
-     `Reflect.defineProperty`, `Object.defineProperty` or `Object.defineProperties`, and an environment handed to a
-     function nobody named, are each reported, not skipped. What differs between the starts is
+     again; the drivers' test holds that each is still called). What a counted environment is made of or set to (a
+     declarator, an assignment or a default of the binding) is proven the same way: a call there that is not proven,
+     `new`, or a tagged template is a finding. A source of `Object.assign` and a spread into an environment literal are
+     proven where the source is itself such a call, `new` or tagged template; a source that is a variable or a member
+     is followed only when it is itself counted (in practice, a variable whose name ends in `env`), and what an array holds is not
+     looked into. So a write
+     through `Reflect.set`, `Reflect.defineProperty`, `Object.defineProperty` or `Object.defineProperties` onto a
+     binding of the function that is an environment, and an environment handed to a function nobody named, are each
+     reported, not skipped; the same write onto a field of another object (`direct.env`, `i.env`) is not seen. What
+     differs between the starts is
      the row `pty-manager.ts` gives them. Claude Code keeps its `claude-shell` row: pty-manager runs its prologue and its
      finish and then calls the package's start with the finished environment, so its list holds the function that builds
      the environment, the account's launch (`account-profiles.ts`: the home it runs in, the stores moved with it, the git
@@ -155,7 +162,10 @@ than it is.
   what a binding written as an environment is made of, handed back as an environment (`return { windir: x }`), is not
   read: options look the same. Nor are the names an object brings in by a spread, an `Object.assign` or a declarator
   of a variable or a member (`{ ...env }`, `i.env`, `process.env`): they are set where that object is built, which the
-  call list reads, or they are the inherited environment. A call there must be proven, as anywhere.
+  call list reads, or they are the inherited environment. A call there is proven where it stands in the source itself
+  (`Object.assign(env, launchExtras())`, `{ ...launchExtras() }`); where the source is a variable, the call that built
+  the variable is proven only when the variable is counted as an environment (the first named limit of the one reader,
+  below).
 - **What a driver does not read.** Each driver's call list (`calls`, in tests/wp1/remote-parity-drivers.ts) names every
   function its assistant's local start passes its environment through, from `spawnPtyResolved` down to the spawn, as
   R (read by the one reader) or N (not read, with its reason in the list, which the drivers' test holds to be there and
@@ -200,9 +210,31 @@ than it is.
     `buildSpawnCommand` (it hands on to the builder), `setOwned` (a setter, read at each call), `dropVariable` (it takes a
     name away), `codexCmdExeTarget`, `codexShellEnv` and `pickerNodeFor` (they read the environment and write none),
     and `spawnAgentPty` (a call held by hand: handed in through the launch core).
-- **The one reader's named limits.** The allow-list reads the variables of a function, by scope. It does not follow an
-  environment that is only ever a field of another object (`options.env`, `this.env`) where it is handed on, only
-  where it is written and where a variable takes it; it reads a `var` declared in a block as that block's; it does not
+- **The one reader's named limits.** The allow-list reads the variables of a function, by scope, and only the bindings
+  it has counted as environments (the signs are listed in decision 2, scan B); a use of one it has not counted is not
+  read. Four ways it misses one, each with what would close it:
+  - A source that flows into an environment is proven only when its variable is itself counted. A source of
+    `Object.assign`, or a spread into an environment literal, that is a variable, or an array or spread that holds one,
+    is not followed to its declarator unless the variable's name ends in `env`: `const extra = launchExtras();
+    Object.assign(env, extra)` is not reported where the same with `extraEnv` is. Close it by counting the root binding
+    of every `Object.assign` source and of every spread into an environment literal, so its declarator goes through
+    the proof of sources, and by letting that proof look inside array elements and spread arguments.
+  - A binding declared outside the function that is set to an environment is not counted: the reader drops it without
+    a finding, so `shared = env` with `shared` declared at the top of the file, then `Reflect.set(shared, ...)`, is not
+    seen, where the same with `shared` declared in the function is reported. Close it by reporting such a binding as
+    `<unreadable env in shared at line N>` instead of dropping it.
+  - A loop over an environment, or over an array that holds one (`for (const e of [env]) tag(e)`), is taken as a read:
+    the loop's own variable is not counted, so what the loop hands the environment to is not read. Close it by
+    counting the loop's variable.
+  - A write through Object or Reflect onto a field environment (`Reflect.set(direct.env, ...)`, `Object.defineProperty(
+    i.env, ...)`) is not seen: only the root (`direct`, `i`) is counted, and the field is read as a member read. The
+    copy hold copies one such field (`direct.env`) into the environment, so a name written onto it that way is
+    carried by the copy unread. Close it by reporting an Object or Reflect write call whose first argument is a member
+    rather than a binding of the function.
+
+  Beside these: the reader does not follow an environment that is only ever a field of another object (`options.env`,
+  `this.env`) where it is handed on, only where a member of it is written and where a counted variable takes it; it
+  reads a `var` declared in a block as that block's; it does not
   run what is dynamic (`eval`, `with`, `arguments`, a function made from text); a binding named in capitals
   (`AGENTS_ENV`) is taken for the constant of a key, not an environment; a call held by hand stands for the function its
   reason names, which a reviewer checks; and a function marked N is trusted by its reason. Since the review's seventh

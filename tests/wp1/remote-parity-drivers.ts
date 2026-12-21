@@ -371,7 +371,9 @@ const SESSION_HELPER = 'src/main/session-helper/manager.ts'
  *     Object.keys(env))`, or the first of `for (const [k, v] of Object.entries(env))`), the write is in that loop's body, and the
  *     object's root is what `from` says: a parameter of the function never set again, or `const root = <fn>(...)` where `fn` is
  *     proven by its ONE binding in the whole program to be the function of that name in the file named, never by its text. A copy
- *     writes names that object has already, each read where it is set, and adds none.
+ *     writes names that object has already and adds none; each is read where the object is set, by a member write or a call the reader
+ *     proves, but not where it is set through Object or Reflect onto a field of the object that holds it (`Reflect.set(direct.env,
+ *     ...)`: a named limit of the one reader, ADR-067), so a name set that way is copied unread.
  *  Anything else is reported as unreadable. */
 export type Held =
   | { readonly name: string; readonly boundTo: string; readonly why: string }
@@ -838,7 +840,12 @@ interface HandedOn { readonly findings: string[]; readonly environments: Readonl
  * handed (but a read of it), a binding named as an environment (`env`, `spawnEnv`; a name in capitals, `AGENTS_ENV`, is the constant
  * of a key), one made `{}` or an environment literal, and what
  * one of them is handed on to (an alias, a field of a literal it is put in, a parameter of the function's own it is handed to). Every
- * use of one is one of these, or a finding of its own, `<unreadable name in where at line N>`, never skipped:
+ * use of one of these, once counted, is one of the forms below, or a finding of its own, `<unreadable name in where at line N>`. What is
+ * not counted is not read, and four ways to miss one are the named limits of the one reader in ADR-067: a source of Object.assign or a
+ * spread into an environment literal that is a variable (counted only when its name ends in `env`; an array is not looked into), a
+ * binding declared outside the function (track drops it, no finding), the variable of a for-of or for-in over an environment or over an
+ * array that holds one (a read), and an Object or Reflect write onto a field (`direct.env`: only the root is counted, and the field is
+ * read as a member). The forms:
  *  - a member of it read or written (not a method called on it), `delete`, a test, a comparison, a text, iterated, a key;
  *  - a spread into a literal; handed back (by the function read, or by a function of its own at a call the same check proves);
  *  - an argument of a read of Object or Reflect (Object.keys), the target of Object.assign (each source proven, unprovenSource), or a
@@ -846,7 +853,7 @@ interface HandedOn { readonly findings: string[]; readonly environments: Readonl
  *    function of its own (its parameter then carries it), or a call CALLS_HELD holds;
  *  - the value of a declarator, an assignment or a default (which then carries it), or of a member written (which is read);
  *  - set again.
- * What an environment binding is made of or set to is proven by unprovenSource; a literal it is made of, when the binding is written
+ * What a counted environment binding is made of or set to is proven by unprovenSource; a literal it is made of, when the binding is written
  * as one, is an environment (its keys are read). A key held by hand (KEYS_HELD) is used only as a key, read, compared or tested, or
  * handed to a setter. A setter's own object and key are read strictly (`strict`): no call but a read, no copy, no hand-off.
  */
@@ -1101,13 +1108,16 @@ export interface Reading {
  * keys of an object literal that is an environment (isEnvironmentLiteral), a property or a method, a number or a name as its text. A
  * name of any case and any length counts. Every object a function writes is taken for an environment (in the functions of a start each
  * one is), so a write onto another object is a finding a person reads, but for the records the reading names (the finish's), each
- * proven at its write. It reads by an ALLOW-LIST (handedOn): every use of an environment, and of a key held by hand, is one of the
- * forms it proves, or a finding of its own by name and line, so a write it has no step for (Reflect.set, Object.defineProperty, an
- * environment handed to a function that is not proven) is reported, never skipped.
+ * proven at its write. It reads by an ALLOW-LIST (handedOn): every use of an environment it has counted, and of a key held by hand, is
+ * one of the forms it proves, or a finding of its own by name and line, so a write it has no step for (Reflect.set or
+ * Object.defineProperty onto a binding of the function, an environment handed to a function that is not proven) is reported.
  * What it cannot see: a key of a literal that is no environment by its signs, whose name starts with a lower-case letter and has no
  * underscore, where no binding written as an environment is made of it (a `{ windir: x }` handed back with no sign: options look the
  * same); the names an object brings in by a spread or an `Object.assign` of a variable or a member (they are set where that object is
- * built, on the call list or inherited); a write in a function the call list names but does not read (`no`, with its reason).
+ * built, on the call list or inherited; a call that builds such a variable is proven only when its name ends in `env`); a write in a
+ * function the call list names but does not read (`no`, with its reason); and, by ADR-067's named limits of this reader, a binding
+ * declared outside the function that is set to an environment, the variable of a for-of or for-in over an environment (or an array
+ * that holds one), and an Object or Reflect write onto a field environment (`direct.env`).
  */
 export function variablesSetBy(fn: N, reading: Reading = {}): string[] {
   const names = new Set<string>()

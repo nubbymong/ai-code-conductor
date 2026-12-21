@@ -184,13 +184,14 @@ that object is built), and a setter of another file.
 the rest: a write through `Reflect.set`, `Reflect.defineProperty`, `Object.defineProperty` or `Object.defineProperties` was
 neither read nor reported, and the copy hold proved its source call by its text, so a shadowed or local direct launch, a lookup
 shadowed by a parameter, and a setter shadowed by a parameter around the function all passed. The reader now reads by an
-ALLOW-LIST (`handedOn`): every use of an environment of the function read (the object a member write sets, the object a setter,
-Object or Reflect is handed, a binding named or made as one, and what carries it on: an alias, a field of a literal, a parameter of
-a function of its own, what that function hands back) and of a key held by hand is one of the forms it proves, or a finding of its
-own by name and line, `<unreadable env in Reflect.set() at line N>`. An environment handed to a function is proven only where that
+ALLOW-LIST (`handedOn`): every use of an environment the reader has counted (the object a member write sets, the object a setter,
+Object or Reflect is handed, a binding of the function named or made as one, and what carries it on: an alias, a field of a literal, a
+parameter of a function of its own, what that function hands back) and of a key held by hand is one of the forms it proves, or a
+finding of its own by name and line, `<unreadable env in Reflect.set() at line N>`. An environment handed to a function is proven only where that
 function is on the start's call list (by its one binding in the program, following re-exports), is the function's own, is a setter,
 or is a call held by hand (`CALLS_HELD`, for a function handed in through an object, each held for one function and one callee text
-and checked to be still called). What an environment is made of or set to is proven the same way. A call the reader holds (a
+and checked to be still called). What a counted environment is made of or set to is proven the same way; what the reader does not
+count is not read (see the next paragraph). A call the reader holds (a
 setter, the family's maker, a copy's source) is proven by its ONE binding in the whole program, never by its text; a setter is clean
 only where the allow-list proves its object and key strictly. Two functions the finish hands the environment to have rows now
 (`recordManagedLaunchPreflight`, `pickerCandidateDirs`). A record is held at the one binding its own write uses, so a parameter of
@@ -200,6 +201,16 @@ that stayed green on the sixth round's reader (43 to 52, in the parity test's he
 red; twenty-one mutants of the new steps each turned their own control red; each held call and new row taken out alone turns scan B
 red on the real code. The list and the scans are unchanged: 116 entries; A 9, B 46, C 1; 258 places in 98 files. What a later review
 still names goes into ADR-067's named limits of the one reader, with what would close it, not into another round.
+
+**What the recheck of the seventh round named, folded as words (no change to the reader, a test or a mutant).** The reader counts an
+environment by its signs and proves each use of what it has counted; four ways an environment, or what one is made of, falls outside
+what it counts are now named limits in ADR-067, each with what would close it: a source of `Object.assign`, or a spread into an
+environment literal, that is a variable (followed to its declarator only when its name ends in `env`; an array is not looked into); a
+binding declared outside the function that is set to an environment (dropped, no finding); the variable of a for-of or for-in over an
+environment or over an array that holds one (taken as a read); and a write through Object or Reflect onto a field environment such as
+`direct.env`, which the copy hold copies (only the root is counted). The sentences that said every use, or what an environment is
+made of, is proven or reported, never skipped, now say what the reader does: in ADR-067 (the allow-list, the part on what a start
+takes away, and the limits), in the drivers' docs for the copy hold, `handedOn` and `variablesSetBy`, and in the parity test's header.
 
 **ADR-009 note.** PR 3 touches no ADR-009 path (no IPC, preload, MCP server, PTY argv, credential, updater or webPreferences
 code; it reads sources and writes tests and a list). What an attacker should try: a scan that passes on nothing (each has a
