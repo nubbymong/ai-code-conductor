@@ -2,10 +2,11 @@
  * 2.1.3-beta.42 (lane REACH41, PR 4): the spawn flag `attachOnly` in main's route (remote-helper/index.ts startThroughHelper).
  *
  * The flag is taken ONLY on the route of a tab its machine keeps (the tab's kept mark, a holder that runs until it is ended, on the
- * machine itself); on any other route the start makes nothing and says its state (Launch not made), whatever the window sent: a container
- * tab and its step, a Terminal only tab, a tab with no kept mark (a tab under tmux is one), a sign-in tab. The door's own schema refuses
- * most of these before main (tests/unit/main/spawn-attach-only.test.ts); main does not rely on it, because the door hands main the raw
- * options. A value that is not exactly `true` is no flag: the start is the user's own.
+ * machine itself, not a partner terminal); on any other route the start makes nothing and says why, whatever the window sent: a container
+ * tab and its step, a Terminal only tab, a partner terminal, a tab with no kept mark (a tab under tmux is one), a sign-in tab. What the tab
+ * says is its route's own: a tab with no kept mark says its state (Launch not made), a tab with one says the kept tab's note and its step.
+ * The door's own schema refuses most of these before main (tests/unit/main/spawn-attach-only.test.ts); main does not rely on it, because
+ * the door hands main the raw options. A value that is not exactly `true` is no flag: the start is the user's own.
  *
  * Against remoteHelperPty with a fake ssh: a refused start sends NO exec at all (nothing was asked of any machine).
  */
@@ -119,7 +120,7 @@ describe('main takes the spawn flag only on the route of a tab its machine keeps
     ['a sign-in tab', { remoteAccountSignIn: true, profileId: 'profile-x' }, () => {}],
   ]
   for (const [i, [what, over, prep]] of refused.entries()) {
-    it(`${what} starts nothing: no exec, a tab that says Launch not made`, async () => {
+    it(`${what} starts nothing and says why: no exec, a note on the tab`, async () => {
       const id = `aor-refused-${i}`
       prep()
       const pty = start(id, { attachOnly: true, ...over })
