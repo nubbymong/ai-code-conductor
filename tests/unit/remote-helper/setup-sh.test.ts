@@ -41,6 +41,19 @@ const PMSET_SLEEPS = [
 ].join('\n')
 const PMSET_NEVER = PMSET_SLEEPS.replace(/ sleep {16}1 \(.*\)/, ' sleep                0')
 
+/**
+ * The script's reads, without the home checks every script makes first (scripts.ts CHECKS): those refuse a home under /tmp, which
+ * any folder this file could make is, and run for real in the live job (F25). The text is the script's own from the `hx` function
+ * on, after the first definitions CHECKS makes (the three values, `set -f`, the user's id and `r`), which the text must start with.
+ */
+const CHECKS_HEAD = 'N=$1; D=$2; I=$3; set -f; u=$(id -u); r() { echo "AICC-RESULT $N $*"; }; '
+function readsText(): string {
+  const text = scriptText('setup')
+  const at = text.indexOf('hx() {')
+  if (!text.startsWith(CHECKS_HEAD) || at < 0) throw new Error('the setup script no longer starts as this file reads it')
+  return CHECKS_HEAD + text.slice(at)
+}
+
 describe.skipIf(!POSIX)('the setup script on a real sh', () => {
   let root = ''
   let bin = ''
@@ -59,10 +72,10 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
   })
   afterAll(() => { if (root.startsWith(path.join(os.tmpdir(), 'aicc-setup-sh-'))) fs.rmSync(root, { recursive: true, force: true }) })
 
-  function run(env: Record<string, string>, timeoutMs = 20_000) {
+  function run(env: Record<string, string>, timeoutMs = 20_000, whole = false) {
     fs.rmSync(log, { force: true })
     const t0 = Date.now()
-    const r = spawnSync('/bin/sh', ['-c', scriptText('setup'), 'aicc', N, D, I], {
+    const r = spawnSync('/bin/sh', ['-c', whole ? scriptText('setup') : readsText(), 'aicc', N, D, I], {
       encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'],
       env: { PATH: `${bin}:/usr/bin:/bin`, HOME: os.homedir(), STUB_LOG: log, ...env },
     })
@@ -74,7 +87,7 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
   it('a Mac with its desktop signed in and sleep 0: asks launchctl for gui/<its uid> and pmset -g, and the app reads fine and fine', () => {
     const r = run(MAC)
     expect(r.code).toBe(0)
-    expect(r.res?.ok).toBe(true)
+    expect(r.res?.ok, `${r.stdout}|${r.stderr}`).toBe(true)
     expect(r.asked).toEqual([`launchctl print gui/${process.getuid?.()}`, 'pmset -g'])
     expect(setupFromAnswer('Darwin', r.res!.values)).toEqual({ desktop: 'fine', sleep: 'fine' })
   })
@@ -91,7 +104,7 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
 
   it('launchctl or pmset that fail with any other exit: not read, never missing', () => {
     const r = run({ ...MAC, STUB_LAUNCHCTL_EXIT: '127', STUB_PMSET_EXIT: '1', STUB_PMSET_TEXT: PMSET_SLEEPS })
-    expect(r.res?.ok).toBe(true)
+    expect(r.res?.ok, `${r.stdout}|${r.stderr}`).toBe(true)
     expect(setupFromAnswer('Darwin', r.res!.values)).toEqual({ desktop: 'not-read', sleep: 'not-read' })
   })
 
@@ -108,10 +121,16 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
     expect(setupFromAnswer('Linux', run({ STUB_OS: 'Linux', STUB_IDLE: 'suspend', STUB_IDLE_EXIT: '1' }).res!.values)).toEqual({ sleep: 'not-read' })
   })
 
+  it('the whole script, with this runner\'s own home: it ends in an end line of its own (ok, or the refusal of its home checks, said)', () => {
+    const r = run(MAC, 20_000, true)
+    expect(r.res, `no end line; exit ${r.code}; stdout ${r.stdout}; stderr ${r.stderr}`).not.toBeNull()
+    expect(r.stdout, `end: ${r.stdout}`).toMatch(/AICC-RESULT [0-9a-f]{32} end (ok|refused [a-z-]+)\b/)
+  })
+
   it('another system (FreeBSD): nothing is asked, and the script still ends ok', () => {
     const r = run({ STUB_OS: 'FreeBSD' })
     expect(r.asked).toEqual([])
-    expect(r.res?.ok).toBe(true)
+    expect(r.res?.ok, `${r.stdout}|${r.stderr}`).toBe(true)
   })
 
   it('nothing the programs print reaches the output as text: every host value is hex or the exit number', () => {
@@ -124,7 +143,7 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
   it.skipIf(!HAS_TIMEOUT)('a read that never ends is ended at the script\'s own bound (timeout 5), and is not read, never missing', () => {
     const r = run({ ...MAC, STUB_HANG: '1' }, 40_000)
     expect(r.ms).toBeLessThan(20_000)
-    expect(r.res?.ok).toBe(true)
+    expect(r.res?.ok, `${r.stdout}|${r.stderr}`).toBe(true)
     expect(setupFromAnswer('Darwin', r.res!.values)).toEqual({ desktop: 'not-read', sleep: 'not-read' })
   })
 })

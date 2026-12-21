@@ -57,13 +57,16 @@ export function desktopOf(exitStatus: string | undefined): SetupState {
   return 'not-read'
 }
 
-const PMSET_SLEEP = /^[ \t]*sleep[ \t]+(\d{1,6})(?:[ \t].*)?$/
+const PMSET_SLEEP = /^[ \t]*sleep[ \t]+(\d{1,6})(?:[ \t][^\r\n]*)?(?:\r?\n)?$/
 
 /**
  * A Mac's sleep: the `sleep` line of `pmset -g`, minutes before the Mac
  * sleeps (` sleep                1 (sleep prevented by powerd)`: the number is
  * what counts, the note is not read). 0 is never. Not the display's sleep, the
- * disk's or the power button's, which are other lines.
+ * disk's or the power button's, which are other lines. The line may end with
+ * its own line end (one, and only at its end): the script takes the line with
+ * `head -n 1`, which keeps it, and a real Mac's answer came with it (the first
+ * reading of this build read that as not read).
  */
 export function macSleepOf(line: string | undefined): SetupState {
   const m = typeof line === 'string' ? PMSET_SLEEP.exec(line) : null
