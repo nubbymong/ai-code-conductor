@@ -42,8 +42,8 @@ and the Copied word are in the existing tables); the page's own words (Setup, Wo
   see "The sleep time"), "System Settings > Energy > Prevent automatic sleeping when the display is off". Windows Connect (ssh start;
   warning): "Does not start itself", "Services > OpenSSH SSH Server > Startup type > Automatic". Windows Stay awake (sleep; plain): the
   same two states, "Settings > System > Power & battery > Screen, sleep, & hibernate timeouts > Make my device sleep after". Linux Stay
-  awake (sleep; plain): "Suspends when idle" or "Sleeps after 30 min", "/etc/systemd/logind.conf > IdleAction=ignore", then, after "On a
-  GNOME desktop", "Power > Power Saving Options > Automatic Suspend".
+  awake (sleep; plain): "Idle action on" or "Idle action: 30 min" (logind's own term, no verb: see "What is NOT shown"),
+  "/etc/systemd/logind.conf > IdleAction=ignore", then, after "On a GNOME desktop", "Power > Power Saving Options > Automatic Suspend".
 - `reading`, read as met: no row, a name in Works: Mac and Windows Stay awake as "No idle sleep" (what was read: the Check read the sleep
   setting, not that the machine stays awake), Mac Image paste ("Image paste", hover "Image paste and Snap"), Windows Connect.
 - `already`: a name in Works where the machine's own record says it works, and never a row. Status line and hooks (Mac: the Check found
@@ -54,7 +54,7 @@ and the Copied word are in the existing tables); the page's own words (Setup, Wo
 - `wait` (Linux Connect), `never` and `none`: never drawn. NOT READ draws nothing at all: no row, no name, no count.
 - The sleep time: the row says only what was read. On a Windows PC and a Linux machine, where the Check kept the seconds (stage 7's
   `sleepSeconds`, whole minutes or hours or seconds as `sleepTimeText` says them) it says "Sleeps after N min"; where not, "Sleeps
-  when idle". A Mac's row never says a time (review of stage 8, MINOR 1): pmset's `sleep` is the system's idle timer, which macOS keeps
+  when idle", a Linux machine's "Idle action: 30 min" or "Idle action on". A Mac's row never says a time (review of stage 8, MINOR 1): pmset's `sleep` is the system's idle timer, which macOS keeps
   at 1 minute while the display decides when the Mac sleeps, so its number is not when the Mac sleeps. This takes the time off the
   approved mockup's Mac row ("Sleeps after 10 min"): the owner's rule that a row says only what was read wins; the record still keeps
   the number (stage 7), so a later stage that reads the display's own timer too could show the larger of the two. It never says what
@@ -66,7 +66,8 @@ and the Copied word are in the existing tables); the page's own words (Setup, Wo
 
 - What happens to a session when a machine sleeps (the table marks it NOT SHOWN for Stay awake): no row says it.
 - A Linux machine whose idle action powers it off reads as missing like one that suspends (the view carries one state, as stage 7 keeps
-  it), so its row says "Suspends when idle" and, with a time, "Sleeps after N min". The place it names (IdleAction=ignore) mends both.
+  it), so its row names logind's own term and no verb: "Idle action on" and, with a time, "Idle action: 30 min" (the same words either
+  way; review of stage 8, MINOR 2). The place it names (IdleAction=ignore) mends both.
 - A Linux machine with a desktop session, a container and a WSL distribution read sleep as NOT READ (stage 7), so they draw nothing. A
   desktop started by startx keeps logind Type tty, so it reads as no desktop and `ignore` can read fine there while that desktop's own
   power manager suspends the machine. The page never says a Linux machine stays awake (a Linux sleep that reads fine means there is

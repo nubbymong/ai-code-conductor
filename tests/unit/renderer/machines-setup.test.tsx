@@ -237,7 +237,7 @@ describe('Copy command hands the table\'s text, and only that, to the page', () 
     const { SetupSection } = await import('../../../src/renderer/components/machines/SetupParts')
     const onCopy = vi.fn()
     const onCheck = vi.fn()
-    const model = { count: 1, rows: [{ id: 'linux.stay-awake', name: 'Stay awake', state: 'Suspends when idle', tone: 'plain', places: [{ command: 'sudo systemctl mask sleep.target suspend.target' }] }], works: [] } as never
+    const model = { count: 1, rows: [{ id: 'linux.stay-awake', name: 'Stay awake', state: 'Idle action on', tone: 'plain', places: [{ command: 'sudo systemctl mask sleep.target suspend.target' }] }], works: [] } as never
     await mount(<SetupSection model={model} name="build-box" busy={false} checking={false} onCheck={onCheck} onCopy={onCopy} />)
     const row = rows()[0]
     expect(within(row, 'machines-bar-setup-check')).toBeNull()

@@ -544,8 +544,10 @@ export const MACHINE_SETUP_WORDS: Readonly<Record<SetupNeedId, SetupWords>> = fr
   'linux.keep': { name: 'Session kept', hover: 'Keep the session after a disconnect' },
   'linux.stay-awake': {
     name: 'Stay awake',
-    state: 'Suspends when idle',
-    stateTimed: 'Sleeps after {time}',
+    // logind's own term, with no verb: the Check reads an idle action that suspends and one that powers off, halts, reboots or kexecs the
+    // machine as the same state, so no word says which (review of stage 8, MINOR 2). The same words with and without a time.
+    state: 'Idle action on',
+    stateTimed: 'Idle action: {time}',
     places: [
       { path: ['/etc/systemd/logind.conf', 'IdleAction=ignore'] },
       { lead: 'On a GNOME desktop', path: ['Power', 'Power Saving Options', 'Automatic Suspend'] },
