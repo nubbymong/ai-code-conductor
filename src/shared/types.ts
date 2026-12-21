@@ -394,9 +394,8 @@ export interface SessionState {
 /**
  * SSH Persistent — liveness result for a set of candidate detached remotes.
  *
- * Returned by the `ssh:checkDetachedLive` IPC after a main-side list of the
- * session helper's kept sessions on the machine the SAVED config reaches (one
- * exec). A candidate the helper does not keep (a session an earlier build left
+ * What main's list of the session helper's kept sessions on a machine answers (remoteHelperLiveness, read by the update's handover; the
+ * window's own `ssh:checkDetachedLive` door is gone, 2.1.3-beta.42, REACH41 PR 5). A candidate the helper does not keep (a session an earlier build left
  * under tmux) is never asked after: it comes back in `liveSessionIds` of a
  * verified answer unchecked, and a question with none the helper keeps is
  * 'unverified' (2.1.3-beta.40, lane LEG39, PR 6). `outcome`:
@@ -440,23 +439,6 @@ export type SshEndRemoteOutcome = 'completed' | 'failed' | 'no-target' | 'contai
 export interface SshEndRemoteResult {
   outcome: SshEndRemoteOutcome
   container?: { engine: 'docker' | 'podman'; name: string; host?: string }
-}
-
-/**
- * SSH Persistent — TIER 1 reachability result for one HOST (`ssh:pingHost`).
- *
- * `reachable` means the box answered an ICMP echo, or accepted a TCP connection
- * on the SSH port when ICMP was filtered. It says NOTHING about any tmux session
- * running on it — only DetachedRemoteLiveness can, and only a tier-2 SSH verify
- * produces one. Consequently this result is used demote-only: consecutive
- * failures mark a host's entries unreachable, a success never marks one live.
- * `via` records which tier answered; `reason` is a short machine-readable why.
- */
-export interface HostPingResult {
-  host: string
-  reachable: boolean
-  via: 'icmp' | 'tcp' | 'none'
-  reason?: string
 }
 
 // ── Statusline ──

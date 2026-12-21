@@ -124,11 +124,8 @@ describe('the notice (handoverNotice)', () => {
     expect(handoverNotice(OUTCOMES, SESSIONS.filter((s) => s.id !== 's2'))!.ssh.map((r) => r.id)).toEqual(['s1'])
   })
 
-  it('a re-attached SSH tab whose session the restore\'s probe found gone waits for a click with Session ended', () => {
-    const n = handoverNotice([{ id: 'r1', outcome: 'reattach' }], [sshTab('r1', { sshRemoteReattachGone: true })])!
-    expect(n.title).toBe('1 tab back')
-    expect(n.ssh).toEqual([{ id: 'r1', name: 'r1', state: 'Session ended' }])
-    expect(n.kept).toBe(0)
+  it('a re-attached SSH tab is back: nothing probes it after the restore (2.1.3-beta.42), so no flag moves it to the tabs waiting', () => {
+    expect(handoverNotice([{ id: 'r1', outcome: 'reattach' }], [sshTab('r1', { sshRemoteReattachGone: true } as never)])).toBeNull()
   })
 
   it('a tab whose machine no longer holds its session (main\'s answer, a holder that ended while the app was closed) waits for a click with Session ended', () => {
@@ -317,14 +314,11 @@ describe('the notice on screen (UpdateHandoverNotice)', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('the restore\'s probe, landing after the notice, moves a re-attached tab to the SSH tabs waiting', () => {
+  it('a re-attached tab beside a kept one says nothing: both came back running', () => {
     useSessionStore.setState({ sessions: [tab('k1'), sshTab('r1')] as never })
     act(() => useHandoverNoticeStore.getState().show({ outcomes: [{ id: 'k1', outcome: 'kept' }, { id: 'r1', outcome: 'reattach' }], started: new Set() }))
     draw()
     expect(container.innerHTML).toBe('')
-    act(() => useSessionStore.getState().updateSession('r1', { sshRemoteReattachGone: true }))
-    expect(q('update-handover-title')!.textContent).toBe('2 tabs back')
-    expect(q('update-handover-ssh')!.textContent).toBe('r1Session ended')
   })
 })
 
@@ -450,7 +444,7 @@ describe('Start the rest: each tab starts behind the one shown, then hides again
     expect(app.slice(paneOpen, view)).toContain('className="relative flex-1 flex flex-col"')
     expect(app.slice(paneOpen, view)).toContain('style={terminalPaneStyle({ shown: !isShowingPartner && !altPaneShowing, startsBehind: mainStartsBehind })}')
     // 2.1.3-beta.38 fix round 1: with the saved order after a live restore, and the promise still the one returned.
-    expect(app).toContain('const landed = restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate, ...(savedOrderRef.current ? { order: savedOrderRef.current } : {}) })')
+    expect(app).toContain('const landed = restoreSavedSessions(saved, restoreUnsettledRef, { afterUpdate, ...(savedOrderRef.current ? { order: savedOrderRef.current } : {}) })')
     expect(app).toContain('return landed\n  }')
   })
 })

@@ -52,12 +52,9 @@ import ErrorBoundary from './components/ErrorBoundary'
 import KeepRunningDialog from './components/KeepRunningDialog'
 import SshCloseDialog from './components/SshCloseDialog'
 import SshEndNoticeDialog from './components/SshEndNoticeDialog'
-import ReattachGoneToast from './components/ReattachGoneToast'
 import { SwitchAccountTabHost } from './components/SwitchAccountChoice'
 import { PaneCornerStack } from './components/PaneCornerStack'
 import { useDetachedRemotesStore } from './stores/detachedRemotesStore'
-import { pingAllDetachedHosts } from './stores/hostReachability'
-import { probeGoneSessions } from './stores/livenessStore'
 import { DialogOverlay, WINDOW_CLOSE_Z } from './components/ui/Dialog'
 import { ClosingCover } from './components/ClosingCover'
 import { useSessionStore, structuralSessionsEqual } from './stores/sessionStore'
@@ -809,7 +806,6 @@ export default function App() {
         // (rc.14 review F9 did it only for the no-cards shape).
         const savedState = await loadSavedStateAtStartup({
           load: () => window.electronAPI.session.load() as Promise<SessionState | null>,
-          pingHosts: () => { void pingAllDetachedHosts() },
           reconcile: () => useCommandBarStore.getState().reconcile(useSessionStore.getState().sessions.map((s) => s.id)),
         })
         if (savedState) {
@@ -1301,13 +1297,6 @@ export default function App() {
                         provider={session.provider}
                         codexOptions={session.codexOptions}
                       />
-                      {/* SSH Persistent (resume liveness): the app-restart "remote
-                          session ended" notice. Self-subscribes by id and renders
-                          nothing until a probe confirms the reattach target is gone
-                          (the flag is not a structural field the shell re-renders
-                          on). The PaneFade is `relative`, so it parks top-right of
-                          the pane like the flow overlay. */}
-                      {session.sessionType === 'ssh' && <ReattachGoneToast sessionId={session.id} />}
                       {/* The pane's top-right corner is ONE column of cards
                           (PaneCornerStack): the Switch Account question's notes on
                           Claude Code's account prompt first, then the restore notice
@@ -1491,7 +1480,7 @@ export default function App() {
     // 2.1.3-beta.38 (fix round 1): in the saved order after a live restore;
     // and once it lands after a crash whose load found a session ended, the
     // restore notice says so (reportCrashRestore).
-    const landed = restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate, ...(savedOrderRef.current ? { order: savedOrderRef.current } : {}) })
+    const landed = restoreSavedSessions(saved, restoreUnsettledRef, { afterUpdate, ...(savedOrderRef.current ? { order: savedOrderRef.current } : {}) })
     if (crashStoppedRef.current) void landed.then((ok) => { if (ok) return reportCrashRestore() })
     return landed
   }
@@ -1512,7 +1501,7 @@ export default function App() {
     liveBackRef.current = parts.live.sessions
     restoreUnsettledRef.current = true
     setPendingRestore(parts.rest)
-    return restoreSavedSessions(parts.live, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate: true, order: savedOrderRef.current })
+    return restoreSavedSessions(parts.live, restoreUnsettledRef, { afterUpdate: true, order: savedOrderRef.current })
   }
 
   // First-launch gates each have an independent trigger (wipe detection IPC,
@@ -1696,8 +1685,6 @@ export default function App() {
               // in and before the count and the save, so the section offers it
               // and the file keeps it.
               closeDeclinedTabs(saved)
-              // The ping runs when the registry holds anything after that.
-              if (useDetachedRemotesStore.getState().entries.length > 0) void pingAllDetachedHosts()
               // Nothing more reopens: what this start brought back is the
               // live tabs restored before it (2.1.3-beta.38) and the
               // left-running remotes just kept.

@@ -9,26 +9,9 @@ import { markSessionForResumePicker } from './utils/resumePicker'
 import { shouldPredetermineRestoredAccount } from './utils/sessionLaunch'
 import { buildDetachedRemote } from './utils/detachedRemotes'
 import { isConfigLaunchBlocked } from './hooks/useLaunchConfig'
-import { isProviderId } from '../shared/providers/ids'
 import { keptOnMachine } from '../shared/ssh-persistent'
 import { compareVersions, releaseLine } from '../shared/version-order'
-import { tryGetRendererProvider } from './providers/core'
 import { handoverOutcomesFrom, type HandoverTab } from '../shared/update-handover'
-// Type-only: livenessStore imports persistSessionState from THIS module, so a
-// value import of either store here closes a renderer import cycle (benign
-// while nothing reads across it at module scope; a boot-time TDZ crash the day
-// something does). The caller injects both (code-quality review, 2.1.1).
-import type { probeGoneSessions } from './stores/livenessStore'
-import type { pingAllDetachedHosts } from './stores/hostReachability'
-
-/** 2.1.3-beta.25 phase 2: whether a saved tab's provider
- *  runs on another machine through the session helper only, so never on tmux
- *  (its renderer descriptor's remoteHelperOnly: Codex's). The provider
- *  registry is asked, not a name written here; a tab that names no provider,
- *  or one this app does not know, is not such a tab. */
-function runsOnHelperOnly(s: { readonly provider?: string }): boolean {
-  return isProviderId(s.provider) && tryGetRendererProvider(s.provider)?.remoteHelperOnly === true
-}
 
 // Serialize the current sessionStore into the shape the main process persists.
 // Previously lived inline in App.tsx but the GitHub per-session config save
@@ -361,11 +344,10 @@ export async function persistSessionProviderAccount(sessionId: string, providerA
  */
 export async function loadSavedStateAtStartup(deps: {
   load: () => Promise<SessionState | null>
-  pingHosts: () => void
   reconcile: () => void
 }): Promise<SessionState | null> {
   const savedState = await deps.load()
-  if (hydrateDetachedFromSavedState(savedState) > 0) deps.pingHosts()
+  hydrateDetachedFromSavedState(savedState)
   if (savedState && savedState.sessions.length > 0) return savedState
   // Nothing to restore: every per-session tool hide from the last run is for a
   // session that no longer exists. (The restore path sweeps after it knows
@@ -712,8 +694,6 @@ export async function discardAndClose(deps: {
 }
 
 export interface RestoreSavedSessionsDeps {
-  probeGoneSessions: typeof probeGoneSessions
-  pingAllDetachedHosts: typeof pingAllDetachedHosts
   /** The restore after an app update the user chose Save
    *  sessions for (restoreOfferAtStart's `atOnce`): every tab carries on on
    *  the account it was on, whatever Resuming sessions says. Main was told
@@ -858,13 +838,8 @@ export async function restoreSavedSessions(
     // 2.1.3-beta.39 only for the tab's own session id (a Re-attach, or a tab
     // that is in it: remote-helper/index.ts sessionLeftUnderTmux).
     useDetachedRemotesStore.getState().hydrate(savedState.detachedRemotes)
-    // SSH Persistent (resume liveness, tier 1): ONE initial reachability pass
-    // over the distinct hosts we just rehydrated, so a box that is off at
-    // launch is already demoted before the user looks. A single pass, not an
-    // armed timer — the ~90s ping clock only runs while the Running tab is
-    // visible (Phase 3 arms it via armHostPings/disarmHostPings). Fire and
-    // forget: never blocks restore, never throws.
-    void deps.pingAllDetachedHosts()
+    // 2.1.3-beta.42 (REACH41 PR 5): nothing is asked of any host here. Main reads the cards from its own saved state (the same file) and
+    // settles them with each machine's one owner of the tries; the window hears what it says (stores/reachStore.ts).
     // Per-session "hide this tool" entries key on session ids, which persist
     // across restarts; drop the ones whose session did not come back (ADR-018 M3).
     useCommandBarStore.getState().reconcile(useSessionStore.getState().sessions.map((s) => s.id))
@@ -879,33 +854,6 @@ export async function restoreSavedSessions(
     } catch {
       /* best-effort: the debounced autosave rewrites on the next session-set change */
     }
-
-    // SSH Persistent (resume liveness): app-restart auto-reattach is UNCHANGED
-    // (each persistent SSH session already re-spawned above and reattaches
-    // optimistically). Reconcile ASYNC — never blocking restore: ask whether each
-    // restored persistent SSH session is still kept on its machine (a left-running
-    // session the helper keeps, its list mode), and for any the host
-    // CONFIRMS is gone, flag it so the pane shows the "remote session ended"
-    // notice with Start new (rather than silently handing back a blank session
-    // that looks like the one left running). Unverified hosts flag nothing.
-    void (async () => {
-      // 2.1.3-beta.19: a tab kept by the session helper is not tmux's: its
-      // start attaches to its holder, and list mode answers for it. Nor is a
-      // tab whose provider runs there through the session helper only
-      // (runsOnHelperOnly: a Codex session), marked or not: it never runs on
-      // tmux, so no tmux question is asked for it.
-      const persistentSsh = restoredSessions.filter(
-        (s) => s.sessionType === 'ssh' && !runsOnHelperOnly(s) && !!s.sshConfig && s.sshConfig.detachable !== false && !!s.configId && s.remoteVia !== 'helper',
-      )
-      if (persistentSsh.length === 0) return
-      const gone = await deps.probeGoneSessions(persistentSsh.map((s) => ({ id: s.id, configId: s.configId })))
-      const store = useSessionStore.getState()
-      for (const id of gone) {
-        // Only flag a session still present (the user may have closed it in the
-        // window between restore and the probe returning).
-        if (store.getSession(id)) store.updateSession(id, { sshRemoteReattachGone: true })
-      }
-    })()
 
     if (sessionSummary.changed > 0) {
       const s = useSettingsStore.getState()

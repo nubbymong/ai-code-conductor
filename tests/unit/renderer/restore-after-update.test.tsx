@@ -96,7 +96,7 @@ describe('the start that reads the mark uses it up (dropUpdateMarkOnDisk)', () =
     return { disk, api }
   }
   const startWith = async (api: { load: () => Promise<SessionState | null> }, version: string) => {
-    const loaded = await loadSavedStateAtStartup({ load: api.load, pingHosts: () => {}, reconcile: () => {} })
+    const loaded = await loadSavedStateAtStartup({ load: api.load, reconcile: () => {} })
     return { loaded: loaded!, ...restoreOfferAtStart(loaded!, version) }
   }
   const quitBeforeTheRestore = () => closeWithNoSessions({ restorePromptPending: true, cancelAutosave: () => {}, flush: async () => {}, allowClose: () => {} })

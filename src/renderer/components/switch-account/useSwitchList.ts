@@ -32,7 +32,8 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
 import { hostAccountsOf, useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { useDetachedRemotesStore } from '../../stores/detachedRemotesStore'
-import { useDetachedLivenessStore } from '../../stores/livenessStore'
+import { useReachStore } from '../../stores/reachStore'
+import { cardEnded } from '../../utils/cardState'
 import { useClaudeOff } from '../../lib/claudeOff'
 import { sessionsOnAccounts } from '../../../shared/account-views'
 import type { SessionAccountEntry } from '../../../shared/account-types'
@@ -142,7 +143,7 @@ export function useSwitchList(session: Session | null | undefined, did?: string,
   const machines = useHostAccountsStore((s) => s.machines)
   const byProvider = useHostAccountsStore((s) => s.byProvider)
   const entries = useDetachedRemotesStore((s) => s.entries)
-  const liveness = useDetachedLivenessStore((s) => s.bySession)
+  const reachView = useReachStore((s) => s.view)
   const [reads, setReads] = useState<Reads>(() => ({ ...last }))
   const [settled, setSettled] = useState(false)
   // The sign-in a row started can land after the list has gone: what it
@@ -194,7 +195,7 @@ export function useSwitchList(session: Session | null | undefined, did?: string,
     const usage = mergeUsage(shown.usage, reads.known)
     const auth: Record<string, ProfileAuthInfo> = { ...shown.auth, ...(reads.auth ?? {}) }
     const { running, tabs } = accountTabs(profiles, sessions, snapshot)
-    const leftRunning = entries.filter((e) => liveness[e.sessionId] !== 'dead').map((e) => ({ sessionId: e.sessionId, label: e.label, did: e.did }))
+    const leftRunning = entries.filter((e) => !cardEnded(reachView, e.sessionId)).map((e) => ({ sessionId: e.sessionId, label: e.label, did: e.did }))
     const merged = sessionsOnAccounts({ tabs: tabsWithRecord(tabs, reads.record), held: reads.held, kept: accountsKeptSessions(), leftRunning, record: reads.record })
     if (starting) {
       for (const [key, list] of merged) {
@@ -246,5 +247,5 @@ export function useSwitchList(session: Session | null | undefined, did?: string,
     const source = ofRegistry ? 'registry' as const : 'profile' as const
     const rows = switchRows({ allowed, items, providerId, source, place, now })
     return { machineName, remote, did: machine?.did, providerId, source, rows, settled, signedIn, reloadKnown }
-  }, [session, did, starting, claudeOff, profiles, aliases, colourOverrides, snapshot, sessions, machines, byProvider, entries, liveness, reads, settled, signedIn, reloadKnown])
+  }, [session, did, starting, claudeOff, profiles, aliases, colourOverrides, snapshot, sessions, machines, byProvider, entries, reachView, reads, settled, signedIn, reloadKnown])
 }

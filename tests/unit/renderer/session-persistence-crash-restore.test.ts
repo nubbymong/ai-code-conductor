@@ -207,7 +207,7 @@ describe('a session ended before this start is said on screen (2.1.3-beta.38 fix
 
 describe('a restore in two steps keeps the saved order (2.1.3-beta.38 fix round 1)', () => {
   it('the live tabs restored first, then the rest: the store holds them in the saved order, a tab launched meanwhile after them', async () => {
-    const deps = { probeGoneSessions: vi.fn(async () => []), pingAllDetachedHosts: vi.fn(async () => {}) } as never
+    const deps = {} as never
     const order = [A, B, C]
     await restoreSavedSessions(state([tab(A), tab(C)]), { current: true }, { ...(deps as object), afterUpdate: true, order } as never)
     useSessionStore.getState().addSession({ id: 'abcdef0123456789abcdef59', label: 'New', workingDirectory: 'C:/work', color: '#89B4FA', sessionType: 'local', provider: 'claude', status: 'idle', createdAt: 3 } as never)
@@ -216,7 +216,7 @@ describe('a restore in two steps keeps the saved order (2.1.3-beta.38 fix round 
   })
 
   it('with no order (a one-step restore) the restored tabs come first, as before', async () => {
-    const deps = { probeGoneSessions: vi.fn(async () => []), pingAllDetachedHosts: vi.fn(async () => {}) } as never
+    const deps = {} as never
     await restoreSavedSessions(state([tab(A)]), { current: true }, deps)
     await restoreSavedSessions(state([tab(B)]), { current: true }, deps)
     expect(useSessionStore.getState().sessions.map((s) => s.id)).toEqual([B, A])

@@ -62,7 +62,7 @@ export const HANDOVER_REASON_WORDS: Readonly<Record<HandoverReason, string>> = O
 })
 
 /** What the notice reads of a tab (a sessionStore Session is one). */
-export type HandoverSession = Pick<Session, 'id' | 'label' | 'customName' | 'sessionType' | 'shellOnly' | 'configId' | 'provider' | 'remoteVia' | 'neverStarted' | 'transient' | 'kind' | 'sshRemoteReattachGone'>
+export type HandoverSession = Pick<Session, 'id' | 'label' | 'customName' | 'sessionType' | 'shellOnly' | 'configId' | 'provider' | 'remoteVia' | 'neverStarted' | 'transient' | 'kind'>
 
 /** The tabs main is asked about: every restored tab, but one that started
  *  nothing before the update (Not started: nothing ran in it to keep), a
@@ -110,9 +110,7 @@ function nameOf(s: Pick<Session, 'customName' | 'label'>): string {
 
 /**
  * The notice for these outcomes, read against the tabs open now: a tab closed
- * since is left out, and an SSH tab its machine kept whose session the
- * restore's probe found gone (sshRemoteReattachGone) starts on open with
- * Session ended. A tab that has started (`started`: the one on screen, which
+ * since is left out. A tab that has started (`started`: the one on screen, which
  * starts at once, and each one opened since, useHandoverNoticeStore.noteStarted)
  * is back and starts on no open; a session of it that stopped in the update is
  * still said. Null when there is nothing to say: every tab came back running,
@@ -134,9 +132,7 @@ export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, session
     if (!s) continue
     total++
     const now = started.has(s.id)
-    if (o.outcome === 'kept') {
-      kept++
-    } else if (o.outcome === 'reattach' && s.sshRemoteReattachGone !== true) {
+    if (o.outcome === 'kept' || o.outcome === 'reattach') {
       kept++
     } else if (o.outcome === 'stopped') {
       stopped.push({ id: s.id, name: nameOf(s), state: HANDOVER_WORDS.resumes })
@@ -144,8 +140,8 @@ export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, session
       if (!now) rest.push(s.id)
     } else if (now) {
       // Started already: back, and nothing waits for it.
-    } else if (o.outcome === 'reattach' || o.outcome === 'sshWaits') {
-      ssh.push({ id: s.id, name: nameOf(s), state: HANDOVER_REASON_WORDS[o.outcome === 'sshWaits' ? o.reason : 'sessionEnded'] })
+    } else if (o.outcome === 'sshWaits') {
+      ssh.push({ id: s.id, name: nameOf(s), state: HANDOVER_REASON_WORDS[o.reason] })
       rest.push(s.id)
     } else if (o.outcome === 'terminal') {
       terminals++

@@ -52,7 +52,6 @@ const {
 const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { default: KeepRunningDialog, KEEP_RUNNING_WORDS, CHIPS_MAX } = await import('../../../src/renderer/components/KeepRunningDialog')
-const { sayReattachGone, REATTACH_GONE_WORDS, reattachGoneToldCount } = await import('../../../src/renderer/components/ReattachGoneToast')
 const { PARTNER_PTY_SUFFIX } = await import('../../../src/shared/multi-spawn-rule')
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -534,37 +533,15 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
   })
 })
 
-describe('a re-attach whose session was gone: the tab\'s toast', () => {
-  it('Remote session ended, with Start new, once per run of the tab; no panel of sentences', () => {
-    useSessionStore.setState({ sessions: [{ ...(TAB as object), sshRemoteReattachGone: true }] } as never)
-    expect(sayReattachGone('tab-1')).toBe(true)
-    expect(toastOf()).toMatchObject({ text: 'Remote session ended' })
-    expect(toastOf().action?.label).toBe('Start new')
-    expect(sayReattachGone('tab-1')).toBe(false)
-    act(() => toastOf().action!.run())
-    expect(restart.session).toHaveBeenCalledWith(expect.objectContaining({ id: 'tab-1' }), { sshReachedClaudeRunning: false, sshRemoteReattachGone: undefined })
-    expect(sentenceProblems(Object.values(REATTACH_GONE_WORDS))).toEqual([])
+describe('a re-attach whose session was gone: nothing probes a restored tab any more', () => {
+  it('the toast, its flag and the restore probe are gone (2.1.3-beta.42): a tab whose machine does not hold its session says so itself, as the start that finds none', () => {
     const app = src('src/renderer/App.tsx')
-    expect(app).toMatch(/<ReattachGoneToast sessionId=\{session\.id\} \/>/)
-    expect(app).not.toMatch(/SshReattachGoneNotice/)
-    useSessionStore.setState({ sessions: [] } as never)
-  })
-})
-
-describe('a re-attach whose session was gone: the told runs of closed tabs are dropped', () => {
-  it('a closed tab is forgotten at the next say, so the set holds only open tabs', () => {
-    const one = { ...(TAB as object), id: 'gone-1', sshRemoteReattachGone: true }
-    const two = { ...(TAB as object), id: 'gone-2', sshRemoteReattachGone: true }
-    useSessionStore.setState({ sessions: [one, two] } as never)
-    expect(sayReattachGone('gone-1')).toBe(true)
-    expect(sayReattachGone('gone-2')).toBe(true)
-    // Only these two tabs are open: every earlier run is dropped.
-    expect(reattachGoneToldCount()).toBe(2)
-    useSessionStore.setState({ sessions: [two] } as never)
-    // gone-2 was told already (said once per run); gone-1 closed, and its run is dropped.
-    expect(sayReattachGone('gone-2')).toBe(false)
-    expect(reattachGoneToldCount()).toBe(1)
-    useSessionStore.setState({ sessions: [] } as never)
+    expect(app).not.toMatch(/ReattachGoneToast/)
+    expect(fs.existsSync(path.join(ROOT, 'src/renderer/components/ReattachGoneToast.tsx'))).toBe(false)
+    for (const file of ['src/renderer/session-persistence.ts', 'src/renderer/stores/sessionStore.ts', 'src/renderer/utils/closeDialogText.ts', 'src/renderer/lib/update-handover.ts']) {
+      expect(src(file), file).not.toMatch(/sshRemoteReattachGone/)
+    }
+    expect(src('src/renderer/session-persistence.ts')).not.toMatch(/probeGoneSessions|pingAllDetachedHosts/)
   })
 })
 

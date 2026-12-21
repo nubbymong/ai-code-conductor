@@ -233,7 +233,6 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       const setPendingRestore = vi.fn()
       const setRestoreAtOnce = vi.fn()
       const setRestoreTally = vi.fn()
-      const pingAllDetachedHosts = vi.fn()
       const reconcile = vi.fn()
       // What this start offers, and whether at once, is
       // the plan's answer for the saved set and this version (restoreOfferAtStart's;
@@ -250,13 +249,13 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       const restoreUnsettledRef = { current: true } // as the component initialises it
       const fn = run<() => Promise<void>>(`async () => { ${stmt} }`, {
         loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, crashStoppedRef, __APP_VERSION__: '2.1.3-beta.28',
-        setRestoreTally, pingAllDetachedHosts, restoreUnsettledRef, console,
+        setRestoreTally, restoreUnsettledRef, console,
         useCommandBarStore: { getState: () => ({ reconcile }) }, useSessionStore: { getState: () => ({ sessions: [] }) },
         useDetachedRemotesStore: { getState: () => ({ entries: REGISTRY }) },
         window: { electronAPI: { session: { load } } },
       })
       await fn()
-      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, setRestoreTally, pingAllDetachedHosts, reconcile, restoreUnsettledRef, crashStoppedRef }
+      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, setRestoreTally, reconcile, restoreUnsettledRef, crashStoppedRef }
     }
     const REGISTRY = [{ sessionId: 'left-1' }]
     const saved = { sessions: [{ id: 'a' }], activeSessionId: 'a', savedAt: 1 }
@@ -290,8 +289,9 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // (restorePlanAtStart, awaited here before any page of the boot chain).
     expect(atOnce.restorePlanAtStart).toHaveBeenCalledTimes(1)
     expect(withCards.restoreUnsettledRef.current, 'cleared once the load resolved with cards').toBe(false)
-    const deps = withCards.loadSavedStateAtStartup.mock.calls[0][0] as { pingHosts: () => void; reconcile: () => void }
-    deps.pingHosts(); expect(withCards.pingAllDetachedHosts).toHaveBeenCalledTimes(1)
+    // 2.1.3-beta.42 (REACH41 PR 5): the start pings nothing: the load's deps are the load and the reconcile.
+    const deps = withCards.loadSavedStateAtStartup.mock.calls[0][0] as { reconcile: () => void }
+    expect(Object.keys(deps).sort()).toEqual(['load', 'reconcile'])
     deps.reconcile(); expect(withCards.reconcile).toHaveBeenCalledWith([])
     // Walk fix N5: the restore-time tally is taken where the restore is
     // decided. With cards, that is the prompt's answer (below); with none,
@@ -350,7 +350,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(depsList).toContain('isClosing')
   })
 
-  it("Don't open keeps the remotes (hydrate, close and add, ping, count, persist) after cancelling the autosave, and clears the prompt", () => {
+  it("Don't open keeps the remotes (hydrate, close and add, count, persist) after cancelling the autosave, and clears the prompt", () => {
     const order: string[] = []
     const saved = { sessions: [{ id: 'a' }], activeSessionId: 'a', savedAt: 1, detachedRemotes: [{ sessionId: 'r' }] }
     const handler = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
@@ -363,7 +363,6 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       useSessionStore: { getState: () => ({ sessions: [] }) },
       cancelSessionAutosave: () => { order.push('cancelAutosave') },
       hydrateDetachedFromSavedState: (s: unknown) => { order.push(`hydrate:${s === saved}`); return 1 },
-      pingAllDetachedHosts: () => { order.push('ping') },
       // 2.1.3-beta.38: the tabs open now are saved, not cleared with the
       // rest (session-persistence.ts persistAfterDontOpen; its cases are in
       // session-persistence-crash-restore.test.ts), and the tally counts the
@@ -378,8 +377,8 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     handler()
     // 2.1.3-beta.42 (lane WAIT42, PR 1): the saved registry is hydrated, the
     // declined tabs are closed and their remotes added (closeDeclinedTabs),
-    // the ping reads the registry after that, then the count and the save.
-    expect(order).toEqual(['setPendingRestore:null', 'unanswered:null', 'reconcile', 'cancelAutosave', 'hydrate:true', 'close:true', 'ping', 'tally:0:1', 'persist'])
+    // then the count and the save. 2.1.3-beta.42 (REACH41 PR 5): no ping: nothing is asked of a host here.
+    expect(order).toEqual(['setPendingRestore:null', 'unanswered:null', 'reconcile', 'cancelAutosave', 'hydrate:true', 'close:true', 'tally:0:1', 'persist'])
     order.length = 0
     const afterLive = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
       pendingRestore: saved, setPendingRestore: () => {}, setUnansweredRestore: () => {},
@@ -387,17 +386,17 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       useDetachedRemotesStore: { getState: () => ({ entries: [] }) },
       useCommandBarStore: { getState: () => ({ reconcile: () => {} }) },
       useSessionStore: { getState: () => ({ sessions: [] }) },
-      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => 0, pingAllDetachedHosts: () => {},
+      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => 0,
       persistAfterDontOpen: async () => { order.push('persist'); return 'saved' },
       liveBackRef: { current: [{ id: 'live-1' }, { id: 'live-2' }] },
       closeDeclinedTabs: () => { order.push('close') },
     })
     afterLive()
     expect(order).toEqual(['close', 'tally:2:0', 'persist'])
-    // 2.1.3-beta.42: the registry the ping and the count read is the one AFTER
+    // 2.1.3-beta.42: the registry the count reads is the one AFTER
     // the adding. The saved file has no registry (nothing hydrated), and a
     // declined remote tab its machine keeps is added by closeDeclinedTabs:
-    // the ping runs, and the count holds it, before the save.
+    // the count holds it, before the save.
     order.length = 0
     const entries: Array<{ sessionId: string }> = []
     const afterAdding = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
@@ -406,14 +405,14 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       useDetachedRemotesStore: { getState: () => ({ entries }) },
       useCommandBarStore: { getState: () => ({ reconcile: () => {} }) },
       useSessionStore: { getState: () => ({ sessions: [] }) },
-      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => { order.push('hydrate'); return 0 }, pingAllDetachedHosts: () => { order.push(`ping:${entries.length}`) },
+      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => { order.push('hydrate'); return 0 },
       persistAfterDontOpen: async () => { order.push(`persist:${entries.length}`); return 'saved' },
       liveBackRef: { current: [] },
       closeDeclinedTabs: () => { order.push('close'); entries.push({ sessionId: 'kept-remote' }) },
     })
     afterAdding()
-    expect(order).toEqual(['hydrate', 'close', 'ping:1', 'tally:0:1', 'persist:1'])
-    // With nothing in the registry after the adding, nothing is pinged.
+    expect(order).toEqual(['hydrate', 'close', 'tally:0:1', 'persist:1'])
+    // With nothing in the registry after the adding, there is nothing to count or keep.
     order.length = 0
     entries.length = 0
     const nothingKept = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
@@ -422,7 +421,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       useDetachedRemotesStore: { getState: () => ({ entries }) },
       useCommandBarStore: { getState: () => ({ reconcile: () => {} }) },
       useSessionStore: { getState: () => ({ sessions: [] }) },
-      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => 0, pingAllDetachedHosts: () => { order.push('ping') },
+      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => 0,
       persistAfterDontOpen: async () => { order.push('persist'); return 'saved' },
       liveBackRef: { current: [] },
       closeDeclinedTabs: () => { order.push('close') },
@@ -439,12 +438,8 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // reopens as Not started and keeps its conversation); nothing is dropped.
     const saved = { sessions: [{ id: 'a' }, { id: 'x', provider: 'codex' }], activeSessionId: 'a', savedAt: 1 }
     const restoreUnsettledRef = { current: false }
-    // 2.1.1 (ADR-021): App injects the two liveness helpers -- session-persistence
-    // must not import the stores that import it back -- so the call site hands
-    // them over as deps. This pins the WIRING (both named bindings reach the
-    // call, unrenamed); that they are the stores' exports is App's import list.
-    const probeGoneSessions = async () => []
-    const pingAllDetachedHosts = () => {}
+    // 2.1.3-beta.42 (REACH41 PR 5): App hands the restore no liveness helper any more (no probe of a restored tab, no ping): the
+    // deps are the restore's own words and nothing else.
     let tally: unknown
     // The prompt's Resume and the restore after an update
     // are one named restore, resumeSaved(saved, afterUpdate).
@@ -454,16 +449,14 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       setPendingRestore: (v: unknown) => { order.push(`setPendingRestore:${v}`) },
       setUnansweredRestore: (v: unknown) => { order.push(`unanswered:${v}`) },
       setRestoreTally: (t: unknown) => { tally = t; order.push('tally') },
-      restoreSavedSessions: async (s: unknown, _ref: unknown, deps: { probeGoneSessions: unknown; pingAllDetachedHosts: unknown; afterUpdate?: unknown; order?: unknown }) => {
+      restoreSavedSessions: async (s: unknown, _ref: unknown, deps: { afterUpdate?: unknown; order?: unknown }) => {
         order.push(`restore:${s === saved}`)
-        order.push(`deps:${deps.probeGoneSessions === probeGoneSessions && deps.pingAllDetachedHosts === pingAllDetachedHosts}`)
+        order.push(`deps:${Object.keys(deps).every((k) => k === 'afterUpdate' || k === 'order')}`)
         order.push(`afterUpdate:${deps.afterUpdate}`)
         if ('order' in deps) order.push(`order:${(deps.order as string[]).join()}`)
         return true
       },
       restoreUnsettledRef,
-      probeGoneSessions,
-      pingAllDetachedHosts,
       // 2.1.3-beta.38: none restored live before the prompt here.
       liveBackRef: { current: [] },
       savedOrderRef,
@@ -509,7 +502,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       setPendingRestore: (v: { sessions: Array<{ id: string }> }) => { order.push(`pending:${v.sessions.map((s) => s.id).join()}`) },
       resumeSaved: (s: { sessions: Array<{ id: string }> }, afterUpdate: boolean) => { order.push(`resumeSaved:${s.sessions.map((x) => x.id).join()}:${afterUpdate}`) },
       restoreSavedSessions: async (s: { sessions: Array<{ id: string }> }, _ref: unknown, deps: { afterUpdate?: boolean; order?: string[] }) => { order.push(`restore:${s.sessions.map((x) => x.id).join()}:${deps.afterUpdate}:${deps.order?.join('/')}`) },
-      restoreUnsettledRef, liveBackRef, probeGoneSessions: async () => [], pingAllDetachedHosts: () => {},
+      restoreUnsettledRef, liveBackRef,
       savedOrderRef,
     })
     handler(offer, new Set(['a', 'c']))

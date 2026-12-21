@@ -60,11 +60,9 @@ describe('sshKeepsRunning: the SSH Persistent rule', () => {
     expect(closeDialogCounts('update', [sshPersistent({ neverStarted: true }), sshPersistent()], none).ssh).toBe(1)
     expect(closeDialogCounts('close', [sshPersistent({ neverStarted: true })], none).ssh).toBe(0)
   })
-  it('a restored tab whose remote session the probe confirmed gone runs nothing there until it starts again; started again inside tmux, it is a new session there, which keeps running', () => {
-    expect(sshKeepsRunning(sshPersistent({ sshRemoteReattachGone: true }))).toBe(false)
-    expect(sshKeepsRunning(sshPersistent({ sshRemoteReattachGone: true, sshTmuxPersistent: false }))).toBe(false)
-    expect(sshKeepsRunning(sshPersistent({ sshRemoteReattachGone: true, sshTmuxPersistent: true }))).toBe(true)
-    expect(closeDialogCounts('update', [sshPersistent({ sshRemoteReattachGone: true }), sshPersistent()], none).ssh).toBe(1)
+  it('nothing probes a restored tab any more (2.1.3-beta.42): no flag of a session found gone changes whether a tab keeps running', () => {
+    expect(sshKeepsRunning(sshPersistent({ sshRemoteReattachGone: true } as never))).toBe(true)
+    expect(closeDialogCounts('update', [sshPersistent({ sshRemoteReattachGone: true } as never), sshPersistent()], none).ssh).toBe(2)
   })
   it("the config part is main's own rule (shared/ssh-persistent.ts persistentTab), not a copy of it", () => {
     for (const config of [{}, { detachable: true }, { detachable: false }]) {

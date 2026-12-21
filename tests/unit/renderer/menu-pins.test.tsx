@@ -1002,7 +1002,7 @@ const PINS: Pin[] = [
     states: (['its config there', 'its config deleted', 'its config changed'] as const).map((state) => ({
       state,
       open: async () => {
-        ;(window as any).electronAPI = { ssh: { checkDetachedLive: vi.fn(async () => ({ configId: 'cfg-1', results: [] })), pingHost: vi.fn(async () => ({ host: 'pi.local', reachable: true, via: 'icmp' })), endRemote: vi.fn(async () => {}) }, session: { save: vi.fn() } }
+        ;(window as any).electronAPI = { ssh: { endRemote: vi.fn(async () => {}) }, session: { save: vi.fn() } }
         const ssh = { host: state === 'its config changed' ? 'other.local' : 'pi.local', port: 22, username: 'dev', remotePath: '~/work' }
         useConfigStore.setState({ configs: state === 'its config deleted' ? [] : [sideCfg('cfg-1', { sessionType: 'ssh', sshConfig: ssh })] } as never)
         useDetachedRemotesStore.setState({ entries: [{ sessionId: 'det-1', configId: 'cfg-1', host: 'pi.local', username: 'dev', remotePath: '~/work', mux: 'tmux', label: 'Pi-Miner', detachedAt: Date.now() - 60_000 }] } as never)

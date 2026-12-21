@@ -35,8 +35,8 @@ import { act } from 'react'
 const CONFIG: any = { configs: [], groups: [], updateConfig: vi.fn() }
 const SESSIONS: any = { sessions: [] }
 const DETACHED: any = { entries: [] }
-const LIVENESS: any = { bySession: {} }
-const HOSTS: any = { byHost: {} }
+const EMPTY_VIEW = { machines: [], waiting: [], taken: [], ended: [], notMade: [] }
+const REACH: any = { view: EMPTY_VIEW }
 const APP_META: any = {
   meta: {} as Record<string, unknown>,
   update: vi.fn((u: Record<string, unknown>) => { APP_META.meta = { ...APP_META.meta, ...u } }),
@@ -51,8 +51,7 @@ const store = (state: any) => {
 vi.mock('../../../src/renderer/stores/configStore', () => ({ useConfigStore: store(CONFIG) }))
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({ useSessionStore: store(SESSIONS) }))
 vi.mock('../../../src/renderer/stores/detachedRemotesStore', () => ({ useDetachedRemotesStore: store(DETACHED) }))
-vi.mock('../../../src/renderer/stores/livenessStore', () => ({ useDetachedLivenessStore: store(LIVENESS) }))
-vi.mock('../../../src/renderer/stores/hostReachability', () => ({ useHostReachabilityStore: store(HOSTS) }))
+vi.mock('../../../src/renderer/stores/reachStore', () => ({ useReachStore: store(REACH) }))
 vi.mock('../../../src/renderer/stores/appMetaStore', () => ({ useAppMetaStore: store(APP_META) }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
@@ -315,8 +314,7 @@ describe('MultiSpawnStartupPage — the real page', () => {
     CONFIG.updateConfig = vi.fn()
     SESSIONS.sessions = []
     DETACHED.entries = []
-    LIVENESS.bySession = {}
-    HOSTS.byHost = {}
+    REACH.view = EMPTY_VIEW
     APP_META.meta = {}
     APP_META.update = vi.fn((u: Record<string, unknown>) => { APP_META.meta = { ...APP_META.meta, ...u } })
     onDone = vi.fn()
@@ -482,8 +480,9 @@ describe('MultiSpawnStartupPage — the real page', () => {
 
   it('reuses the sidebar\'s badges so a config is recognisable by eye', () => {
     CONFIG.configs = [sshCfg('pi', { allowMultiSpawn: true })]
-    DETACHED.entries = [remote('det-1', 'pi')]
-    LIVENESS.bySession = { 'det-1': 'live' }
+    DETACHED.entries = [remote('det-1', 'pi', { mux: 'helper', did: '0123456789abcdef0123456789abcdef' })]
+    // 2.1.3-beta.42 (REACH41 PR 5): the count is what main says: the session was there at the last look.
+    REACH.view = { ...EMPTY_VIEW, cards: { ready: ['det-1'], ended: [] } }
     render()
     const row = rowEl('pi')
     expect(row.querySelector('[data-testid="type-badge-claude"]')).toBeTruthy()
