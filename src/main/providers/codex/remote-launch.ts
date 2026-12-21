@@ -442,7 +442,8 @@ export function codexAccountUsage(o?: RemoteLaunchOptions): RemoteAccountUsage |
   if (!account) return undefined
   let source = CODEX_ACCOUNT_USAGE.get(account)
   if (!source) {
-    source = Object.freeze({ account, profiles: codexHostProfiles, usage: codexAccountUsageRead })
+    // 2.1.3-beta.42 (PARI42 PR 5, D36): not built yet; the tests of codex-remote-usage-store.test.ts fail on these.
+    source = Object.freeze({ account, profiles: codexHostProfiles, usage: codexAccountUsageRead, tabSession: async () => {}, tabReading: async () => {} })
     CODEX_ACCOUNT_USAGE.set(account, source)
   }
   return source
