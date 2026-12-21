@@ -21,7 +21,7 @@ The known-issues entry in `app-knowledge.ts` names all four places and keeps its
 
 **Index transcripts (D19), Insights header (D23), cloud agent configs (D60).** The Codex config's Index transcripts row is shown for a
 config on this computer only (the app never indexes a session on a machine); the Insights header says This computer in the Tokenomics
-words (`TK_SCOPE`); the New cloud agent list of saved configs is headed This computer only (`CLOUD_AGENT_CONFIGS_SCOPE`), and with none on this computer its one choice says No saved config on this computer (`CLOUD_AGENT_NO_CONFIGS`).
+words (`TK_SCOPE`); the New cloud agent list of saved configs is headed This computer only (`CLOUD_AGENT_CONFIGS_SCOPE`), and the heading stays over the list when none is on this computer, so the first choice keeps its words (Select a config...).
 
 **canvas_render of a file from a machine (D20).** The tool's text for a session on a machine says first that the page goes as `html`;
 a path is refused before anything is read, in words that name `html`. A session on this computer reads the text it always did

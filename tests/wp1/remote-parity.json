@@ -544,7 +544,7 @@
    "what": "New cloud agent from a saved config (found by the checker)",
    "state": "different",
    "natural": true,
-   "why": "Natural, by reason: A cloud agent runs on this computer, in a folder of this computer, so only the configs of this computer can start one. Here: src/renderer/components/NewAgentDialog.tsx lists the saved configs of this computer. On a machine, since PARI42 PR 7: a config for a machine is not offered and the list says This computer only, as a heading over its options, or No saved config on this computer when none is left to list. Tested in tests/unit/renderer/cloud-agent-config-list-this-computer.test.tsx."
+   "why": "Natural, by reason: A cloud agent runs on this computer, in a folder of this computer, so only the configs of this computer can start one. Here: src/renderer/components/NewAgentDialog.tsx lists the saved configs of this computer. On a machine, since PARI42 PR 7: a config for a machine is not offered and the list says This computer only, as a heading over its options, and the heading stays when none is left to list. Tested in tests/unit/renderer/cloud-agent-config-list-this-computer.test.tsx."
   },
   {
    "id": "D61",
