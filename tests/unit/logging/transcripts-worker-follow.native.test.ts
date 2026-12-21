@@ -96,7 +96,9 @@ describe('transcripts-worker follow (LG1)', () => {
     it('opened with no open runs it has no timer once its one-time clean-up and build have run, and posts no health in 30 minutes', () => {
       const h = makeWorker()
       h.send({ type: 'open', dbPath })
-      expect(h.out.at(-1)).toEqual({ type: 'ready' })
+      // (the open is a job the process tells: ready, then its done)
+      expect(h.out.at(-2)).toEqual({ type: 'ready' })
+      expect(h.out.at(-1)).toEqual({ type: 'done', job: 'open' })
       pass(13_000) // the clean-up step (10 s after ready) and the conversation build (12 s) run and end on a new file
       expect(vi.getTimerCount()).toBe(0)
       const atStart = h.beats.length
