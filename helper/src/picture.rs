@@ -737,6 +737,17 @@ mod flock {
         pub kind: LockKind,
     }
 
+    #[cfg(test)]
+    impl Lock {
+        /// A second descriptor on the open file description that holds the
+        /// lock: what a child forked by another thread of this process
+        /// carries between its fork and its exec (the descriptor is
+        /// close-on-exec, so only until the exec).
+        pub(super) fn copy_as_a_forked_child_holds_it(&self) -> io::Result<File> {
+            self._file.try_clone()
+        }
+    }
+
     /// How many times the folder is tried when it could not be opened or is
     /// not the one that was locked.
     const FOLDER_TRIES: usize = 2;
@@ -1020,6 +1031,12 @@ impl Turn {
     /// Which place the lock is in, while held.
     pub fn lock_kind(&self) -> Option<LockKind> {
         locked(&self.state).lock.as_ref().map(|l| l.kind)
+    }
+
+    /// The lock's descriptor as a forked child holds it, while held (a test).
+    #[cfg(all(test, unix))]
+    fn lock_as_a_forked_child_holds_it(&self) -> Option<std::fs::File> {
+        locked(&self.state).lock.as_ref().and_then(|l| l.copy_as_a_forked_child_holds_it().ok())
     }
 
     /// A writer this holder starts is alive while the guard is: the turn is
@@ -1800,6 +1817,29 @@ mod tests {
             let taken = take_with(&nest.run, How::FileOnly, &hook);
             assert!(swapped.get(), "the hook never ran");
             assert!(matches!(taken, Err(crate::picture::Grab::Io)), "the lock file was kept although the folder had been put aside");
+        }
+
+        /// `held()` is false once the turn is let go, and from then on a next
+        /// `take` must have it. A child forked by another thread of the holder
+        /// (a session start, `pty/unix.rs`) holds a copy of every descriptor of
+        /// the process until its exec: the lock is tied to the open file
+        /// description, so closing the holder's own descriptor frees nothing
+        /// while that copy lives. The copy here stands for that child, kept open
+        /// across the release, so the order is the same every time and not a
+        /// race with whatever the other tests of the process spawn.
+        #[test]
+        fn a_turn_let_go_is_free_for_the_next_take_while_a_forked_child_still_holds_the_descriptor() {
+            for (how, name) in [(How::Auto, "fork-folder"), (How::FileOnly, "fork-file")] {
+                let run = Run::new(name);
+                let a = Turn::with(run.0.clone(), how);
+                let t = a.take(6, 8).unwrap();
+                let child = a.lock_as_a_forked_child_holds_it().expect("the lock is held");
+                drop(t);
+                assert!(!a.held(), "{how:?}: the turn was not let go");
+                let c = Turn::with(run.0.clone(), how);
+                assert!(c.take(6, 8).is_ok(), "{how:?}: a new holder was told busy after the turn was let go, while a forked child still held the descriptor");
+                drop(child);
+            }
         }
 
         #[test]
