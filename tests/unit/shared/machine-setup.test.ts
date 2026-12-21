@@ -225,3 +225,21 @@ describe('what is logged of a reading: the three states and nothing else', () =>
     for (const system of ['Darwin', 'Windows', 'Linux']) expect(setupLogText({}, system)).toMatch(allowed)
   })
 })
+
+describe('a Mac\'s sleep line as the script prints it: the line end `head -n 1` keeps is the line\'s, not the text\'s', () => {
+  // Measured on a macOS 15 runner of the live job (F25, run 50741198477): `pmset -g` printed
+  // ` sleep                0 (sleep prevented by powerd, addonsd)`, and the script's answer, decoded, is that line with its line end.
+  // The first reading of this build read it as not read: the line end sat before the end of the text.
+  it('the runner\'s own line, with its line end: fine', () => {
+    expect(macSleepOf(' sleep                0 (sleep prevented by powerd, addonsd)\n')).toBe('fine')
+  })
+
+  it('a line end as a Windows host prints it, with a number above 0: missing', () => {
+    expect(macSleepOf(' sleep                1 (sleep prevented by powerd)\r\n')).toBe('missing')
+    expect(macSleepOf(' sleep                10\n')).toBe('missing')
+  })
+
+  it('only one line end, and only at the end: two, or a second line, or one in the middle, is not read', () => {
+    for (const text of [' sleep                0\n\n', ' sleep                0\n sleep 5', '\n sleep                0', ' sleep \n 0', ' sleep                0\r\r\n']) expect(macSleepOf(text), JSON.stringify(text)).toBe('not-read')
+  })
+})

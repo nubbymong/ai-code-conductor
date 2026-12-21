@@ -21,7 +21,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
-import { REMOTE_SETUP_TIMEOUT_MS } from '../../../src/main/remote-helper/setup-reads'
+import { REMOTE_SETUP_TIMEOUT_MS, setupFromAnswer } from '../../../src/main/remote-helper/setup-reads'
 import { scriptText } from '../../../src/main/remote-helper/scripts'
 import { setupStateOf } from '../../../src/shared/machine-setup'
 import { FakeSsh, result, type ExecCall, type FakeAnswer, type FakeHost } from './fake-ssh'
@@ -316,5 +316,33 @@ describe('the setup script\'s own text: read-only, five commands, and the helper
   it('it makes the checks every script makes first (the home, the device folder), so it reads nothing for a machine whose home is not private', () => {
     expect(text).toContain('A=$HOME/.aicc/$D')
     expect(text).toContain('no home-not-yours')
+  })
+})
+
+// What a real runner printed. The live job (F25, run 50741198477) ran the script on a Mac, a Windows PC and an Ubuntu machine; these are the
+// answers of its result lines, as the script printed them, and what this build reads from them. The Mac's `pmset -g` printed
+// ` sleep                0 (sleep prevented by powerd, addonsd)` with its line end, which this build first read as not read.
+describe('the answers the runners printed, read as the app reads them', () => {
+  const RUNNER = (lines: Record<string, string>): ReadonlyMap<string, string> => new Map(Object.entries(lines))
+
+  it('a macOS 15 runner: a desktop signed in (exit 0) and sleep 0: fine and fine', () => {
+    const line = ` sleep                0 (sleep prevented by powerd, addonsd)\n`
+    expect(hex(line)).toBe('20736c65657020202020202020202020202020202020302028736c6565702070726576656e74656420627920706f776572642c206164646f6e7364290a')
+    expect(setupFromAnswer('Darwin', RUNNER({ 'setup-desktop': '0', 'setup-pmset': hex(line) }))).toEqual({ desktop: 'fine', sleep: 'fine' })
+  })
+
+  it('an Ubuntu runner: IdleAction ignore: fine', () => {
+    expect(setupFromAnswer('Linux', RUNNER({ 'setup-idle': '69676e6f7265' }))).toEqual({ sleep: 'fine' })
+  })
+
+  it('a Windows 2025 runner: the sshd service\'s start 3 (Manual) and powercfg\'s five values with the AC index 0: missing and fine', () => {
+    expect(setupFromAnswer('Windows', RUNNER({ 'setup-start': '33', 'setup-sleep': '0x00000000 0xffffffff 0x00000001 0x00000000 0x00000000' }))).toEqual({ sshStart: 'missing', sleep: 'fine' })
+  })
+
+  it('an answer that is not there reads as not read, for each system', () => {
+    expect(setupFromAnswer('Darwin', undefined)).toEqual({ desktop: 'not-read', sleep: 'not-read' })
+    expect(setupFromAnswer('Windows', RUNNER({}))).toEqual({ sshStart: 'not-read', sleep: 'not-read' })
+    expect(setupFromAnswer('Linux', RUNNER({ 'setup-idle': 'zz' }))).toEqual({ sleep: 'not-read' })
+    expect(setupFromAnswer('FreeBSD', RUNNER({ 'setup-idle': '69676e6f7265' }))).toEqual({})
   })
 })
