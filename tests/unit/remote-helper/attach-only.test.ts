@@ -12,7 +12,7 @@
  *
  * Against a fake ssh and a fake holder. Nothing waits for real: the owner's time is a fake clock.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -41,7 +41,7 @@ const INSTALL = 'f'.repeat(32)
 let store = ''
 let logs: string[] = []
 beforeEach(() => { store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-attach-only-')); logs = [] })
-afterEach(() => { setLinkRetryNotice(undefined); setHeldLinkNotice(undefined); fs.rmSync(store, { recursive: true, force: true }) })
+afterEach(() => { vi.restoreAllMocks(); setLinkRetryNotice(undefined); setHeldLinkNotice(undefined); fs.rmSync(store, { recursive: true, force: true }) })
 
 function signals() {
   const deps: RemoteSignalDeps = {
@@ -130,6 +130,36 @@ const launches = (h: FakeHolder) => h.requests.filter((r) => r.t === 'term.launc
 const count = (w: ReturnType<typeof world>, script: string) => w.ssh.calls.filter((c) => c.script === script).length
 const last = (t: Tab) => t.standing.at(-1) ?? null
 
+/** What a start that only attaches stands as when the machine holds no session of the tab: `ended` where one ran there, else `notMade`. */
+const standingOf = (session: Session): DriverStanding => (session === 'ended' ? 'ended' : 'notMade')
+
+/**
+ * A start that ends with nothing started: the tab stands `ended` or `notMade` and its exit follows.
+ */
+async function endsWithStanding(t: Tab, session: Session): Promise<void> {
+  await until('stands', () => last(t) === standingOf(session))
+  expect(t.seen.exit).not.toBeNull()
+}
+
+/**
+ * The exit of a start that ends with nothing started is the notice terminal's own timer (session.ts NoticePty: setTimeout(…, 0)),
+ * made in the same task as the standing (RemoteHelperPty.noSession) and run in a LATER one. This holds back every zero-delay timer
+ * made once `stands()` says the tab stands, until `release()`: the exit, held on purpose, so the order the product keeps (the
+ * standing first, the exit after) is the order a test sees every time, not only on a slow runner where its poll falls between them.
+ */
+function holdTheExitAfterTheStanding(stands: () => boolean): { release: () => void; held: () => number } {
+  const real = globalThis.setTimeout
+  const held: Array<() => void> = []
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    if (ms === 0 && stands()) {
+      held.push(() => fn(...args))
+      return 0 as unknown as ReturnType<typeof setTimeout>
+    }
+    return real(fn, ms, ...args)
+  }) as typeof setTimeout)
+  return { release: () => { for (const f of held.splice(0)) f() }, held: () => held.length }
+}
+
 type Session = 'runs' | 'ended' | 'never launched'
 
 const HELPERS: Array<{ name: string; machine: RemoteMachineRecord; file: HelperFile; holderHelper?: string }> = [
@@ -142,6 +172,21 @@ const HELPERS: Array<{ name: string; machine: RemoteMachineRecord; file: HelperF
 ]
 const SESSIONS: Session[] = ['runs', 'ended', 'never launched']
 
+/** What the machine holds of the tab before an attach-only start: a session that ran there (and was let go of, or has ended) or a holder never launched in. */
+async function leaveSession(w: ReturnType<typeof world>, id: string, reach: ReturnType<typeof testReach>, machine: RemoteMachineRecord, session: Session): Promise<void> {
+  if (session !== 'never launched') {
+    // A session that ran on the machine and was let go of (a quit): its holder and its launch stay there.
+    const first = tab(w, id, reach, machine)
+    await until('the first start attaches', () => w.holder().attached !== null)
+    first.pty.kill()
+    await new Promise((r) => setTimeout(r, 100))
+    if (session === 'ended') w.state.gone = true
+  } else {
+    // A holder made for the tab by a hold whose link was lost, with nothing launched in it.
+    w.state.stray = true
+  }
+}
+
 describe('proof (d): a start that only attaches never holds, launches or ends anything, whatever the machine\'s helper and the tab\'s session are', () => {
   for (const h of HELPERS) {
     for (const session of SESSIONS) {
@@ -149,17 +194,7 @@ describe('proof (d): a start that only attaches never holds, launches or ends an
         const id = `ao-${HELPERS.indexOf(h)}-${SESSIONS.indexOf(session)}`
         const w = world(id, h.machine.helper.sha256, h.holderHelper)
         const reach = testReach({ runner: w.ssh, machine: h.machine, installId: INSTALL, clock: new FakeClock(), log: (m) => logs.push(m) })
-        if (session !== 'never launched') {
-          // A session that ran on the machine and was let go of (a quit): its holder and its launch stay there.
-          const first = tab(w, id, reach, h.machine)
-          await until('the first start attaches', () => w.holder().attached !== null)
-          first.pty.kill()
-          await new Promise((r) => setTimeout(r, 100))
-          if (session === 'ended') w.state.gone = true
-        } else {
-          // A holder made for the tab by a hold whose link was lost, with nothing launched in it.
-          w.state.stray = true
-        }
+        await leaveSession(w, id, reach, h.machine, session)
         w.state.helper = h.file
         const before = { holds: count(w, 'hold'), launches: launches(w.holder()), ends: w.holder().endsAsked, attached: w.holder().attached }
         const t = tab(w, id, reach, h.machine, { attachOnly: true, ranBefore: session !== 'never launched' })
@@ -169,8 +204,7 @@ describe('proof (d): a start that only attaches never holds, launches or ends an
         } else if (session === 'runs') {
           await until('attached', () => w.holder().attached !== null && w.holder().attached !== before.attached)
         } else {
-          await until('stands', () => last(t) === (session === 'ended' ? 'ended' : 'notMade'))
-          expect(t.seen.exit).not.toBeNull()
+          await endsWithStanding(t, session)
         }
         expect(count(w, 'hold') - before.holds, 'hold execs').toBe(0)
         expect(launches(w.holder()) - before.launches, 'term.launch').toBe(0)
@@ -191,6 +225,31 @@ describe('proof (d): a start that only attaches never holds, launches or ends an
     expect(count(w, 'hold')).toBeGreaterThan(0)
     t.pty.kill()
   })
+})
+
+describe('a start that ends with nothing started stands first and its tab\'s exit comes after, as the product keeps it', () => {
+  for (const session of ['ended', 'never launched'] as const) {
+    it(`session: ${session}: the exit held back, the proof waits for it`, async () => {
+      const id = `ao-order-${session === 'ended' ? 0 : 1}`
+      const w = world(id, SHA)
+      const reach = testReach({ runner: w.ssh, machine: MACHINE, installId: INSTALL, clock: new FakeClock(), log: (m) => logs.push(m) })
+      await leaveSession(w, id, reach, MACHINE, session)
+      let t: Tab | undefined
+      const hold = holdTheExitAfterTheStanding(() => t !== undefined && last(t) === standingOf(session))
+      t = tab(w, id, reach, MACHINE, { attachOnly: true, ranBefore: session !== 'never launched' })
+      const proof = endsWithStanding(t, session).then(() => null, (e: unknown) => e)
+      await until('stands', () => last(t!) === standingOf(session))
+      // The order: when the standing is out the exit is not there, and it is held until the test lets it go.
+      expect(t.seen.exit, 'the exit is a later task of the notice terminal than the standing').toBeNull()
+      expect(hold.held(), 'the exit is held').toBe(1)
+      hold.release()
+      const failed = await proof
+      if (failed) throw failed
+      expect(t.seen.exit).not.toBeNull()
+      expect(last(t)).toBe(standingOf(session))
+      t.pty.kill()
+    })
+  }
 })
 
 describe('the flag is for a tab its machine keeps, and is refused for any other when the start is made', () => {
