@@ -230,15 +230,14 @@ describe('Check again calls the existing Check once and changes nothing', () => 
   })
 })
 
-describe('Copy command copies exactly the table\'s text', () => {
-  it('a row whose place is a command offers Copy command in place of Check again, and copies that text and nothing else', async () => {
-    const write = vi.fn(async () => {})
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText: write }, configurable: true })
+describe('Copy command hands the table\'s text, and only that, to the page', () => {
+  // Through the page itself (the clipboard, the toast): machines-setup-copy.test.tsx.
+  it('a row whose place is a command offers Copy command in place of Check again, and gives that text and nothing else', async () => {
     const { SetupSection } = await import('../../../src/renderer/components/machines/SetupParts')
     const onCopy = vi.fn()
     const onCheck = vi.fn()
     const model = { count: 1, rows: [{ id: 'linux.stay-awake', name: 'Stay awake', state: 'Suspends when idle', tone: 'plain', places: [{ command: 'sudo systemctl mask sleep.target suspend.target' }] }], works: [] } as never
-    await mount(<SetupSection model={model} name="build-box" busy={false} checking={false} onCheck={onCheck} onCopy={(t: string) => { onCopy(t); void navigator.clipboard.writeText(t) }} />)
+    await mount(<SetupSection model={model} name="build-box" busy={false} checking={false} onCheck={onCheck} onCopy={onCopy} />)
     const row = rows()[0]
     expect(within(row, 'machines-bar-setup-check')).toBeNull()
     expect(visible(within(row, 'machines-bar-setup-copy'))).toBe('Copy command')
@@ -246,17 +245,7 @@ describe('Copy command copies exactly the table\'s text', () => {
     await click(within(row, 'machines-bar-setup-copy'))
     expect(onCopy).toHaveBeenCalledTimes(1)
     expect(onCopy).toHaveBeenCalledWith('sudo systemctl mask sleep.target suspend.target')
-    expect(write).toHaveBeenCalledWith('sudo systemctl mask sleep.target suspend.target')
     expect(onCheck).not.toHaveBeenCalled()
-  })
-
-  it('the page copies through the clipboard and says Copied; a clipboard that refuses says Refused', async () => {
-    const { SetupSection } = await import('../../../src/renderer/components/machines/SetupParts')
-    const model = { count: 1, rows: [{ id: 'linux.stay-awake', name: 'Stay awake', state: 'Suspends when idle', tone: 'plain', places: [{ command: 'x --y' }] }], works: [] } as never
-    const seen: string[] = []
-    await mount(<SetupSection model={model} name="build-box" busy={false} checking={false} onCheck={() => {}} onCopy={(t: string) => { seen.push(t) }} />)
-    await click(within(rows()[0], 'machines-bar-setup-copy'))
-    expect(seen).toEqual(['x --y'])
   })
 })
 
