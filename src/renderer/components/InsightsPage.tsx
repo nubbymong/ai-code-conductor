@@ -11,6 +11,7 @@ import { resolveAccountNameByEmail, resolveAccountName } from '../../shared/acco
 import KpiSidebar from './KpiSidebar'
 import type { CrossAccountInsights, InsightsData } from '../types/electron'
 import PageFrame from './PageFrame'
+import { TK_SCOPE } from './tokenomics/tk-labels'
 import { WaitColumn, WaitEdge } from './ui/Waiting'
 import { parseInsightsReport, parseCodexInsightsReport, type ParsedInsights } from './insights/parseInsightsReport'
 import { InsightsSections } from './insights/InsightsSections'
@@ -438,7 +439,8 @@ export default function InsightsPage({ onNavigateToSessions }: InsightsPageProps
             </div>
             <div>
               <h1 className="text-base font-semibold text-text">Insights</h1>
-              <p className="text-[11px] text-overlay0 mt-0.5">AI-generated analysis of your workflow</p>
+              {/* D23 (PARI42 PR 7): the scope first, in the words the Tokenomics header uses (insights read this computer's sessions only). */}
+              <p className="text-[11px] text-overlay0 mt-0.5">{TK_SCOPE} {String.fromCharCode(0xb7)} AI-generated analysis of your workflow</p>
             </div>
           </div>
         </div>
@@ -604,7 +606,7 @@ export default function InsightsPage({ onNavigateToSessions }: InsightsPageProps
   )
 
   const insightsContext = (
-    <>{completedRuns.length} report{completedRuns.length !== 1 ? 's' : ''} generated</>
+    <>{TK_SCOPE} {String.fromCharCode(0xb7)} {completedRuns.length} report{completedRuns.length !== 1 ? 's' : ''} generated</>
   )
 
   // P4.7: a roll-up's columns carry their assistant's mark (D7), read from
