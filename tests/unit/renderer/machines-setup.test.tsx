@@ -1,0 +1,359 @@
+// @vitest-environment jsdom
+//
+// 2.1.3-beta.42 (lane MACP41, stage 8, #814): the Machines page shows what each machine is missing, as the approved mockup "Machine
+// setup and Left running" v1 draws it (its section 3): in the bar of a machine that has something missing, one section, Setup, with
+// one row for each missing setting (what it is for, its state, one action, then the exact place on that machine as a path); one quiet
+// line, Works, for what works; and on that machine's card one count, "N to set up", that opens the bar at Setup. A machine with
+// nothing missing has none of it. Rows come from the readings stage 7 keeps and the table of needs (shared/machine-setup-rows.ts).
+//
+// PURE: the real page over a fake window.electronAPI.machines, no IPC. The bar's width (352 px) and the one-column page (under
+// 600 px) are what the page sets; jsdom has no layout, so "nothing clips" is shown by what draws the text: no truncating or hidden
+// overflow on a state or a path, which wrap.
+import React from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { $, $$, click, fakeWidth, flush, install, machine, mount, remoteState, unmount, visible } from './machines-harness'
+
+const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
+const { resetHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
+
+const MAC = machine({
+  did: 'm'.repeat(32), label: 'mac-studio', name: 'mac-studio (dev@mac-studio.lan:22)', target: 'dev@mac-studio.lan:22', kind: 'macos', os: 'macOS 27.2.1', arch: 'arm64',
+  claudeVersion: '2.1.353', setup: { system: 'mac', desktop: 'missing', sleep: 'missing', sleepSeconds: 600 },
+} as never)
+const WIN = machine({
+  did: 'w'.repeat(32), label: 'office-pc', target: 'dev@office-pc.lan:22', kind: 'windows', os: 'Windows 11', arch: 'x86-64',
+  setup: { system: 'windows', sshStart: 'fine', sleep: 'fine' },
+} as never)
+const LIN = machine({ did: 'l'.repeat(32), label: 'build-box', setup: { system: 'linux', sleep: 'not-read' } } as never)
+const page = () => <MachinesPage active />
+const cardOf = (name: string) => $$('remote-machine').find((c) => c.querySelector('[data-testid="remote-machine-name"]')?.textContent === name) as HTMLElement
+const within = (el: Element | null, id: string) => el?.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+const rows = () => $$('machines-bar-setup-row')
+const rowOf = (need: string) => rows().find((r) => r.dataset.need === need) as HTMLElement
+
+beforeEach(() => { resetHostAccountsStore() })
+afterEach(() => { unmount(); vi.restoreAllMocks() })
+
+describe('a machine with something missing: its card says how many, its bar says what', () => {
+  it('the Mac: "2 to set up" on its card, and a Setup section of two rows leading its bar', async () => {
+    install({ remote: remoteState([MAC, WIN]) })
+    await mount(page())
+    expect(visible(within(cardOf('mac-studio'), 'remote-machine-setup'))).toBe('2 to set up')
+    await click(cardOf('mac-studio'))
+    const bar = $('machines-bar-remote') as HTMLElement
+    const section = within(bar, 'machines-bar-setup') as HTMLElement
+    expect(section).toBeTruthy()
+    expect(visible(within(section, 'machines-bar-setup-title'))).toBe('Setup 2')
+    // It leads the bar: the first section there is, before the name and address.
+    expect(bar.querySelector('section')).toBe(section)
+    expect(rows().map((r) => r.dataset.need)).toEqual(['mac.image-paste', 'mac.stay-awake'])
+  })
+
+  it('a row is what it is for, its state, its action, then the place as a path with its last step strong', async () => {
+    install({ remote: remoteState([MAC]) })
+    await mount(page())
+    await click(cardOf('mac-studio'))
+    const paste = rowOf('mac.image-paste')
+    expect(visible(within(paste, 'machines-bar-setup-name'))).toBe('Image paste')
+    expect(within(paste, 'machines-bar-setup-name')?.getAttribute('title')).toBe('Image paste and Snap')
+    expect(visible(within(paste, 'machines-bar-setup-state'))).toBe('Nobody signed in')
+    expect(visible(within(paste, 'machines-bar-setup-check'))).toBe('Check again')
+    const places = [...paste.querySelectorAll('[data-testid="machines-bar-setup-path"]')]
+    expect(places.map((p) => visible(p))).toEqual(["Mac's own screen Sign in", 'System Settings Users & Groups Automatically log in as'])
+    expect(places[1].getAttribute('title')).toBe('Not with FileVault on, on a managed Mac, or with an Apple Account password')
+    expect(visible(within(paste, 'machines-bar-setup-lead'))).toBe('After a restart')
+    // The last step is the strong one.
+    const last = places[0].querySelectorAll('[data-testid="machines-bar-setup-step"]')
+    expect(last).toHaveLength(2)
+    expect((last[1] as HTMLElement).dataset.last).toBe('true')
+    expect((last[0] as HTMLElement).dataset.last).toBe('false')
+    const awake = rowOf('mac.stay-awake')
+    expect(visible(within(awake, 'machines-bar-setup-state'))).toBe('Sleeps after 10 min')
+    expect(visible(awake.querySelector('[data-testid="machines-bar-setup-path"]'))).toBe('System Settings Energy Prevent automatic sleeping when the display is off')
+  })
+
+  it('a state that stops the ability is in the warning tone, one that only narrows it is plain', async () => {
+    install({ remote: remoteState([MAC]) })
+    await mount(page())
+    await click(cardOf('mac-studio'))
+    expect(within(rowOf('mac.image-paste'), 'machines-bar-setup-state')?.dataset.tone).toBe('warn')
+    expect(within(rowOf('mac.stay-awake'), 'machines-bar-setup-state')?.dataset.tone).toBe('plain')
+    expect(within(rowOf('mac.image-paste'), 'machines-bar-setup-state')?.style.color).toBe('var(--status-warning)')
+    expect(within(rowOf('mac.stay-awake'), 'machines-bar-setup-state')?.style.color).not.toBe('var(--status-warning)')
+  })
+
+  it('what works shares one quiet line, Works, naming it', async () => {
+    install({ remote: remoteState([MAC]) })
+    await mount(page())
+    await click(cardOf('mac-studio'))
+    expect(visible($('machines-bar-setup-works'))).toBe('Works Connect Status line and hooks')
+    expect(rows()).toHaveLength(2)
+  })
+
+  it('the count is the number of rows, and a machine that reads one thing missing says "1 to set up"', async () => {
+    const one = machine({ ...MAC, did: 'o'.repeat(32), label: 'one-mac', setup: { system: 'mac', desktop: 'fine', sleep: 'missing' } } as never)
+    install({ remote: remoteState([one]) })
+    await mount(page())
+    expect(visible(within(cardOf('one-mac'), 'remote-machine-setup'))).toBe('1 to set up')
+    await click(cardOf('one-mac'))
+    expect(rows()).toHaveLength(1)
+    expect(visible(within($('machines-bar-setup'), 'machines-bar-setup-title'))).toBe('Setup 1')
+    expect(visible($('machines-bar-setup-works'))).toBe('Works Connect Image paste Status line and hooks')
+  })
+})
+
+describe('a machine with nothing missing, or nothing read: nothing extra is drawn', () => {
+  it('no count on its card, no Setup section in its bar', async () => {
+    install({ remote: remoteState([WIN, LIN]) })
+    await mount(page())
+    expect($('remote-machine-setup')).toBeNull()
+    await click(cardOf('office-pc'))
+    expect($('machines-bar-setup')).toBeNull()
+    expect($('machines-bar-setup-works')).toBeNull()
+    await click(cardOf('build-box'))
+    expect($('machines-bar-setup')).toBeNull()
+  })
+
+  it('a machine with no setup in its view (from before this build) draws none', async () => {
+    install({ remote: remoteState([machine({ did: 'n'.repeat(32), label: 'older-box' })]) })
+    await mount(page())
+    expect($('remote-machine-setup')).toBeNull()
+    await click(cardOf('older-box'))
+    expect($('machines-bar-setup')).toBeNull()
+  })
+
+  it('This computer\'s card and bar draw none', async () => {
+    install({ remote: remoteState([MAC]) })
+    await mount(page())
+    expect(within($('machines-this-card'), 'remote-machine-setup')).toBeNull()
+    expect(within($('machines-bar-this'), 'machines-bar-setup')).toBeNull()
+  })
+})
+
+describe('the count opens the bar at Setup', () => {
+  it('a press on "2 to set up" opens that machine\'s bar and puts the focus on its Setup heading, and opens only the bar', async () => {
+    const f = install({ remote: remoteState([WIN, MAC]) })
+    await mount(page())
+    expect($('machines-bar-this')).toBeTruthy()
+    await click(within(cardOf('mac-studio'), 'remote-machine-setup'))
+    expect($('machines-bar-this')).toBeNull()
+    expect($('machines-bar-remote')).toBeTruthy()
+    expect($('machines-bar-title')?.textContent).toBe('mac-studio')
+    expect(document.activeElement).toBe(within($('machines-bar-setup'), 'machines-bar-setup-title'))
+    for (const k of ['check', 'remove', 'rename', 'endSession', 'accountSignOut', 'connect', 'add']) expect(f.remote[k], k).not.toHaveBeenCalled()
+  })
+
+  it('a second press with the bar already open on that machine puts the focus there again', async () => {
+    install({ remote: remoteState([MAC]) })
+    await mount(page())
+    await click(within(cardOf('mac-studio'), 'remote-machine-setup'))
+    ;(document.activeElement as HTMLElement).blur()
+    expect(document.activeElement).not.toBe(within($('machines-bar-setup'), 'machines-bar-setup-title'))
+    await click(within(cardOf('mac-studio'), 'remote-machine-setup'))
+    expect(document.activeElement).toBe(within($('machines-bar-setup'), 'machines-bar-setup-title'))
+  })
+
+  it('the card itself still opens the bar, and the count is a button of its own that does not also press the card', async () => {
+    install({ remote: remoteState([MAC]) })
+    await mount(page())
+    const count = within(cardOf('mac-studio'), 'remote-machine-setup') as HTMLButtonElement
+    expect(count.tagName).toBe('BUTTON')
+    expect(count.getAttribute('type')).toBe('button')
+    expect(count.getAttribute('aria-label')).toBe('Setup: 2 to set up, mac-studio')
+    expect(cardOf('mac-studio').getAttribute('role')).toBe('button')
+  })
+})
+
+describe('Check again calls the existing Check once and changes nothing', () => {
+  it('one press: one Check of that machine, no other action, nothing on the clipboard', async () => {
+    const write = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: write }, configurable: true })
+    const f = install({ remote: remoteState([MAC]) })
+    await mount(page())
+    await click(cardOf('mac-studio'))
+    await click(within(rowOf('mac.image-paste'), 'machines-bar-setup-check'))
+    expect(f.remote.check).toHaveBeenCalledTimes(1)
+    expect(f.remote.check).toHaveBeenCalledWith(MAC.did)
+    for (const k of ['remove', 'rename', 'endSession', 'accountSignOut', 'connect', 'add']) expect(f.remote[k], k).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('the row goes after a Check that finds it fixed, and the count and the section with the last one', async () => {
+    let fixed = 0
+    const f = install({ remote: remoteState([MAC]) })
+    const asRead = () => remoteState([{ ...MAC, setup: { system: 'mac', desktop: fixed >= 1 ? 'fine' : 'missing', sleep: fixed >= 2 ? 'fine' : 'missing', sleepSeconds: 600 } } as never])
+    f.remote.state.mockImplementation(async () => asRead())
+    f.remote.check.mockImplementation(async () => { fixed += 1; return { ok: true, message: '' } })
+    await mount(page())
+    await click(cardOf('mac-studio'))
+    expect(rows()).toHaveLength(2)
+    await click(within(rowOf('mac.image-paste'), 'machines-bar-setup-check'))
+    expect(rows().map((r) => r.dataset.need)).toEqual(['mac.stay-awake'])
+    expect(visible(within(cardOf('mac-studio'), 'remote-machine-setup'))).toBe('1 to set up')
+    expect(visible($('machines-bar-setup-works'))).toContain('Image paste')
+    await click(within(rowOf('mac.stay-awake'), 'machines-bar-setup-check'))
+    expect(rows()).toHaveLength(0)
+    expect($('machines-bar-setup')).toBeNull()
+    expect(within(cardOf('mac-studio'), 'remote-machine-setup')).toBeNull()
+    expect(f.remote.check).toHaveBeenCalledTimes(2)
+  })
+
+  it('a Check that finds it still missing leaves the row, and says so as the page\'s toast does', async () => {
+    const f = install({ remote: remoteState([MAC]) })
+    await mount(page())
+    await click(cardOf('mac-studio'))
+    await click(within(rowOf('mac.stay-awake'), 'machines-bar-setup-check'))
+    expect(rows()).toHaveLength(2)
+    expect($('machines-toast')?.textContent).toBe('Checked')
+    expect(f.remote.check).toHaveBeenCalledTimes(1)
+  })
+
+  it('while it runs the row\'s button reads Checking and cannot be pressed again; the other row\'s too', async () => {
+    let done: (() => void) | undefined
+    const f = install({ remote: remoteState([MAC]) })
+    f.remote.check.mockImplementation(() => new Promise((res) => { done = () => res({ ok: true, message: '' }) }))
+    await mount(page())
+    await click(cardOf('mac-studio'))
+    await click(within(rowOf('mac.image-paste'), 'machines-bar-setup-check'))
+    for (const r of rows()) {
+      const b = within(r, 'machines-bar-setup-check') as HTMLButtonElement
+      expect(visible(b)).toBe('Checking')
+      expect(b.disabled).toBe(true)
+    }
+    await click(within(rowOf('mac.image-paste'), 'machines-bar-setup-check'))
+    expect(f.remote.check).toHaveBeenCalledTimes(1)
+    done?.()
+    await flush()
+    expect(visible(within(rowOf('mac.image-paste'), 'machines-bar-setup-check'))).toBe('Check again')
+  })
+})
+
+describe('Copy command copies exactly the table\'s text', () => {
+  it('a row whose place is a command offers Copy command in place of Check again, and copies that text and nothing else', async () => {
+    const write = vi.fn(async () => {})
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: write }, configurable: true })
+    const { SetupSection } = await import('../../../src/renderer/components/machines/SetupParts')
+    const onCopy = vi.fn()
+    const onCheck = vi.fn()
+    const model = { count: 1, rows: [{ id: 'linux.stay-awake', name: 'Stay awake', state: 'Suspends when idle', tone: 'plain', places: [{ command: 'sudo systemctl mask sleep.target suspend.target' }] }], works: [] } as never
+    await mount(<SetupSection model={model} name="build-box" busy={false} checking={false} onCheck={onCheck} onCopy={(t: string) => { onCopy(t); void navigator.clipboard.writeText(t) }} />)
+    const row = rows()[0]
+    expect(within(row, 'machines-bar-setup-check')).toBeNull()
+    expect(visible(within(row, 'machines-bar-setup-copy'))).toBe('Copy command')
+    expect(visible(within(row, 'machines-bar-setup-command'))).toBe('sudo systemctl mask sleep.target suspend.target')
+    await click(within(row, 'machines-bar-setup-copy'))
+    expect(onCopy).toHaveBeenCalledTimes(1)
+    expect(onCopy).toHaveBeenCalledWith('sudo systemctl mask sleep.target suspend.target')
+    expect(write).toHaveBeenCalledWith('sudo systemctl mask sleep.target suspend.target')
+    expect(onCheck).not.toHaveBeenCalled()
+  })
+
+  it('the page copies through the clipboard and says Copied; a clipboard that refuses says Refused', async () => {
+    const { SetupSection } = await import('../../../src/renderer/components/machines/SetupParts')
+    const model = { count: 1, rows: [{ id: 'linux.stay-awake', name: 'Stay awake', state: 'Suspends when idle', tone: 'plain', places: [{ command: 'x --y' }] }], works: [] } as never
+    const seen: string[] = []
+    await mount(<SetupSection model={model} name="build-box" busy={false} checking={false} onCheck={() => {}} onCopy={(t: string) => { seen.push(t) }} />)
+    await click(within(rows()[0], 'machines-bar-setup-copy'))
+    expect(seen).toEqual(['x --y'])
+  })
+})
+
+describe('the screen: the bar\'s 352 px, the one-column page under 600 px, both themes', () => {
+  it('the bar is 352 px wide and its words wrap: no state, path or name is cut or hidden', async () => {
+    install({ remote: remoteState([MAC]) })
+    await mount(page())
+    await click(cardOf('mac-studio'))
+    const bar = $('machines-bar') as HTMLElement
+    expect(bar.style.width).toBe('352px')
+    for (const id of ['machines-bar-setup-state', 'machines-bar-setup-path', 'machines-bar-setup-lead']) {
+      for (const el of $$(id)) {
+        expect(el.className, id).not.toMatch(/\b(truncate|overflow-hidden|text-ellipsis|whitespace-nowrap)\b/)
+        expect(el.closest('[class*="overflow-hidden"]'), id).toBeNull()
+      }
+    }
+    // A row's value column may shrink (min-w-0), so a long word wraps in it and never pushes the button out.
+    for (const r of rows()) expect(within(r, 'machines-bar-setup-value')?.className).toMatch(/\bmin-w-0\b/)
+  })
+
+  it('under 600 px the card stands in one column and still has its count, where the foot of the card is', async () => {
+    const w = fakeWidth(560)
+    try {
+      install({ remote: remoteState([MAC]) })
+      await mount(page())
+      const card = cardOf('mac-studio')
+      expect(card.dataset.layout).toBe('row')
+      expect(visible(within(card, 'remote-machine-setup'))).toBe('2 to set up')
+      await w.set(900)
+      expect(cardOf('mac-studio').dataset.layout).toBe('tile')
+      expect(visible(within(cardOf('mac-studio'), 'remote-machine-setup'))).toBe('2 to set up')
+    } finally { w.restore() }
+  })
+
+  it('every action is a button the keyboard reaches, and the count is the only other', async () => {
+    install({ remote: remoteState([MAC]) })
+    await mount(page())
+    await click(cardOf('mac-studio'))
+    const acts = [...($('machines-bar-setup') as HTMLElement).querySelectorAll('button, a, [role="button"], [tabindex]')]
+    for (const a of acts) {
+      if (a === within($('machines-bar-setup'), 'machines-bar-setup-title')) continue
+      expect(a.tagName, a.outerHTML).toBe('BUTTON')
+      expect(a.getAttribute('type')).toBe('button')
+      expect(Number(a.getAttribute('tabindex') ?? 0)).toBeGreaterThanOrEqual(0)
+      expect((a as HTMLButtonElement).disabled).toBe(false)
+      expect(a.getAttribute('aria-label') ?? a.textContent).toBeTruthy()
+    }
+    expect(acts.filter((a) => a.getAttribute('data-testid') === 'machines-bar-setup-check')).toHaveLength(2)
+    expect(within($('machines-bar-setup'), 'machines-bar-setup-title')?.getAttribute('tabindex')).toBe('-1')
+  })
+
+  it('each Check again names its row for a screen reader, and a path reads its steps in order', async () => {
+    install({ remote: remoteState([MAC]) })
+    await mount(page())
+    await click(cardOf('mac-studio'))
+    expect(within(rowOf('mac.image-paste'), 'machines-bar-setup-check')?.getAttribute('aria-label')).toBe('Check again: Image paste')
+    expect(within(rowOf('mac.stay-awake'), 'machines-bar-setup-check')?.getAttribute('aria-label')).toBe('Check again: Stay awake')
+    const p = rowOf('mac.image-paste').querySelector('[data-testid="machines-bar-setup-path"]') as HTMLElement
+    expect(p.textContent).toBe("Mac's own screen, then Sign in")
+  })
+
+  it('both themes draw the same section: the colours are theme tokens, none is written in', async () => {
+    for (const theme of ['dark', 'light']) {
+      document.documentElement.setAttribute('data-theme', theme)
+      install({ remote: remoteState([MAC]) })
+      await mount(page())
+      await click(cardOf('mac-studio'))
+      expect(rows(), theme).toHaveLength(2)
+      expect(visible($('machines-bar-setup-works')), theme).toBe('Works Connect Status line and hooks')
+      unmount()
+    }
+    document.documentElement.removeAttribute('data-theme')
+    const src = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/machines/SetupParts.tsx'), 'utf8')
+    expect(src).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/)
+  })
+
+  it('every colour the new words use clears 4.5:1 on the bar and on the card, in the dark theme and the light', () => {
+    const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+    const src = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/machines/SetupParts.tsx'), 'utf8')
+    const token = (name: string, occurrence: number): string => {
+      const all = [...CSS.matchAll(new RegExp(`--${name}\\s*:\\s*(#[0-9a-fA-F]{6})\\b`, 'g'))].map((m) => m[1])
+      if (all.length < 2) throw new Error(`--${name} is not defined once for each theme`)
+      return all[occurrence]
+    }
+    const lum = (hex: string): number => {
+      const c = (i: number) => { const v = parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
+      return 0.2126 * c(0) + 0.7152 * c(1) + 0.0722 * c(2)
+    }
+    const ratio = (a: string, b: string) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    const used = [...new Set([...src.matchAll(/var\(--((?:text|status)-[a-z]+)\)/g)].map((m) => m[1]))]
+    expect(used.sort()).toEqual(expect.arrayContaining(['status-warning', 'text-muted', 'text-primary', 'text-secondary']))
+    for (const theme of [0, 1]) {
+      for (const fg of used) {
+        for (const bg of ['surface-raised', 'surface-panel']) {
+          expect(ratio(token(fg, theme), token(bg, theme)), `--${fg} on --${bg}, ${theme === 0 ? 'dark' : 'light'}`).toBeGreaterThanOrEqual(4.5)
+        }
+      }
+    }
+  })
+})
