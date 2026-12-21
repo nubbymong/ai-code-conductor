@@ -18,6 +18,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawnSync } from 'child_process'
 import * as fs from 'fs'
+import * as os from 'os'
 import * as path from 'path'
 import { scriptText } from '../../../src/main/remote-helper/scripts'
 import { PLUGIN_FLAT_NAMES, PLUGIN_TREE, pluginFlatFiles } from '../../../src/main/canvas/canvas-plugin-text'
@@ -90,7 +91,9 @@ describe.skipIf(!POSIX || !BASE)('the session\'s plugin tree on a real sh', () =
   it('a name outside the closed four is refused by the script, and nothing of it is moved; a missing file is refused', () => {
     const h = home('refuses')
     expect(h.files([...FILES, { name: 'evil.md', content: 'x' }]).out).toBe(ok)
-    for (const names of ['evil.md', 'plugin.json,evil.md', '../settings.json', 'settings.json']) {
+    // A path is judged as any other name. It is written absolute and in the isolated temp folder: the test run's guard refuses a relative
+    // path in an argument (it would resolve in the runner's real home), and that is its rule, not this script's.
+    for (const names of ['evil.md', 'plugin.json,evil.md', path.join(os.tmpdir(), 'settings.json'), 'settings.json']) {
       const r = h.plugin(names)
       expect(r.out, `${names}: ${r.err}`).toContain('end refused bad-plugin-name')
     }
