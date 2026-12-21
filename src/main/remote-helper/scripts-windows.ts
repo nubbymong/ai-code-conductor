@@ -1023,6 +1023,41 @@ const WINDOWS_SPECS = {
     ],
   },
   /**
+   * 2.1.3-beta.42 (lane MACP41, stage 7): what the PC needs, read by a Check
+   * whose self-test passed (machines.ts readSetup; src/shared/machine-setup.ts
+   * says what each answer means). Its own script, not two more lines of the
+   * probe, whose command has 19 characters of room under WINDOWS_SCRIPT_MAX.
+   *   - `setup-start`: the sshd service's `Start` value from the registry
+   *     (2 Automatic, 3 Manual, 4 Disabled), as hex; a read-only registry read.
+   *   - `setup-sshd`: how many processes named sshd are running, as a number
+   *     (an empty value when the read threw). The Start value is about the sshd
+   *     service whichever ssh server answered, so the app counts it only when
+   *     the service is running (review of stage 7).
+   *   - `setup-sleep` and `setup-hibernate`: the values of eight hex digits that
+   *     end the lines of `powercfg /query SCHEME_CURRENT <SUB_SLEEP> <setting>`
+   *     for STANDBYIDLE and HIBERNATEIDLE (the labels are the PC's language and
+   *     are not kept): the lowest, highest and step of the setting, then its AC
+   *     and DC values in seconds. powercfg is started by its full path in the
+   *     system folder, no shell, no window, its input closed, waited for 3
+   *     seconds at most and then ended; any failure leaves the line empty. Each
+   *     run is the function `AiccPower`. Nothing is changed: no /change, no
+   *     registry write, no service control. (Variable names are not case
+   *     sensitive in PowerShell: none here is n, d or i, which are the script's
+   *     own N, D and I.)
+   */
+  setup: {
+    values: [],
+    body: [
+      ...WINDOWS_OUT_HELPERS,
+      "AiccOut 'setup-start' (AiccHex ([Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\sshd', 'Start', '')))",
+      String.raw`function AiccPower([string] $g) { $m = @(); try { $s = [Diagnostics.ProcessStartInfo]::new([Environment]::SystemDirectory + '\powercfg.exe', '/query SCHEME_CURRENT 238c9fa8-0aad-41ed-83f4-97be242c8f20 ' + $g); $s.UseShellExecute = $false; $s.CreateNoWindow = $true; $s.RedirectStandardInput = $true; $s.RedirectStandardOutput = $true; $s.RedirectStandardError = $true; $x = [Diagnostics.Process]::Start($s); $x.StandardInput.Close(); $e = $x.StandardError.ReadToEndAsync(); $o = $x.StandardOutput.ReadToEndAsync(); if ($x.WaitForExit(3000) -and $o.Wait(1000)) { foreach ($h in [regex]::Matches($o.Result, '0x[0-9a-fA-F]{8}(?=\r?$)', [Text.RegularExpressions.RegexOptions]::Multiline)) { $m += $h.Value } } else { try { $x.Kill() } catch { } } } catch { }; $m -join ' ' }`,
+      "$q = ''; try { $q = [string] [Diagnostics.Process]::GetProcessesByName('sshd').Length } catch { }; AiccOut 'setup-sshd' $q",
+      "AiccOut 'setup-sleep' (AiccPower '29f6c1db-86da-48c5-9fdb-f2b67b1f44da')",
+      "AiccOut 'setup-hibernate' (AiccPower '9d7815a6-7ee4-497e-8888-515a05f02364')",
+      'AiccOut end ok',
+    ],
+  },
+  /**
    * Plan step L5.3, the upload: one exec for each of the row's three files
    * (`E`, its name), each `Z` bytes as base64 lines on standard input
    * (W_READER), into the staging folder `helper\.new-<K>\` (`K`, the first

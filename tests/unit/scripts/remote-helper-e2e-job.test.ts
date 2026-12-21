@@ -1866,8 +1866,8 @@ const FACTS_OUT = '${{ runner.temp }}/remote-host-facts'
 const FIRST_HOUR_WINDOWS = ['F1', 'F2', 'F3', 'F4', 'F5.1', 'F6', 'F7', 'F8', 'F9', 'F14', 'F15', 'F16', 'F17', 'F18', 'F19', 'F20.signatures', 'F22']
 /** F12's first-hour parts, on windows-11-arm only: the native build and tests, the x64 helper under emulation, x64 Node. */
 const F12_PARTS = ['F12.build', 'F12.test', 'F12.x64-helper', 'F12.x64-node']
-/** The steps of REACH41 PR 1: one F23 scenario each, and the one F24 ping step. */
-const REACH_STEP = /^F2[34]\b/
+/** The steps of REACH41 PR 1: one F23 scenario each, and the one F24 ping step; and (MACP41 stage 7) the one F25 setup step, which has a limit of its own too. */
+const REACH_STEP = /^F2[345]\b/
 const factsLegs = (): Entry[] => facts?.strategy?.matrix?.include ?? []
 const factsStep = (j: Job, start: string): Step => {
   const s = j.steps.find((x) => String(x.name ?? '').startsWith(start))
@@ -2067,6 +2067,27 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
     expect(factsStep(factsLinux, 'Sum up the facts journal').env?.FACTS_EXPECT).toBe('F21')
     expect(factsStep(factsMac, 'Sum up the facts journal').env?.FACTS_EXPECT).toBeUndefined()
     expect(driver).toContain("answer: `not made: ${r.notMade}`")
+  })
+
+  // 2.1.3-beta.42, lane MACP41, stage 7: fact F25, what the Check's setup script reads on each system (src/shared/machine-setup.ts), run as the app
+  // runs it on the runner itself. Evidence for what each runner read, never a gate: a leg is not told it must answer it.
+  it('F25: each of the three jobs runs the setup step once, whatever happened, with a limit of its own, before its summary; no leg must answer it', () => {
+    const driver = read(FACTS_DRIVER)
+    expect(driver).toContain("else if (command === 'setup') setup()")
+    expect(driver).toContain("'tests/live/remote-setup-facts.live.ts'")
+    expect(read('tests/live/remote-setup-facts.live.ts')).toContain('FACTS_SETUP_FILE')
+    for (const [id, j] of [['remote-host-facts', facts], ['remote-host-facts-linux', factsLinux], ['remote-host-facts-macos', factsMac]] as const) {
+      const steps = j.steps.filter((s) => String(s.run ?? '').includes(`${FACTS_DRIVER} setup`))
+      expect(steps.length, `${id}: its setup step`).toBe(1)
+      expect(steps[0].if, id).toBe('!cancelled()')
+      expect(typeof (steps[0] as { 'timeout-minutes'?: unknown })['timeout-minutes'], id).toBe('number')
+      expect(j.steps.indexOf(steps[0]), id).toBeLessThan(j.steps.indexOf(factsStep(j, 'Sum up the facts journal')))
+    }
+    for (const e of factsLegs()) expect(e.facts, e.leg).not.toMatch(/F25/)
+    expect(factsStep(factsLinux, 'Sum up the facts journal').env?.FACTS_EXPECT).toBe('F21')
+    // It changes nothing on the runner: the live file runs the app's script and reads each tool; no write, no service control, no power setting.
+    const live = read('tests/live/remote-setup-facts.live.ts')
+    expect(live).not.toMatch(/Set-Service|Start-Service|Stop-Service|\/change|\/setacvalueindex|\/setdcvalueindex|pmset -a|pmset -b|pmset -c|launchctl (load|unload|bootstrap|bootout|kickstart|enable|disable)|systemctl(?! is-enabled sleep\.target suspend\.target)|sudo/)
   })
 
   it('F23 and F24 reach no machine that is not the runner itself: the loopback, its own sshd, or an address reserved for documentation', () => {

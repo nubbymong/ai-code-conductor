@@ -209,7 +209,7 @@ describe('Connect makes the first connection and only looks (D38)', () => {
     const lookDid = ssh.calls[0].values[1]
     const done = await m.add(a.ask.token)
     expect(done).toEqual({ ok: true, did: lookDid, message: 'Added node (dev@node.lan:22). Its self-test passed.' })
-    expect(ssh.scripts()).toEqual(['probe', 'probe', 'install', 'commit', 'version', 'selftest'])
+    expect(ssh.scripts()).toEqual(['probe', 'probe', 'install', 'commit', 'version', 'selftest', 'setup'])
     const rec = m.list()[0]
     expect(rec).toMatchObject({ did: lookDid, label: 'node', hostName: 'node', hostKeys: [KEY_A.fingerprint], signIn: 'key' })
     expect(m.views(() => SHA)[0]).toMatchObject({ signIn: 'key', hostName: 'node' })

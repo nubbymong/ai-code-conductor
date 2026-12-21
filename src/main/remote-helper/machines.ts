@@ -82,6 +82,8 @@ import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelp
 import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, isWindowsOuterShell, type HostFlavour, type WindowsJobReading, type WindowsOuterShell } from './host-flavour'
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
+import { readSetup, setupLogText, setupReadingsOf, type MachineSetup } from '../../shared/machine-setup'
+import { REMOTE_SETUP_TIMEOUT_MS, setupFromAnswer } from './setup-reads'
 import type { MachineToolsReading } from '../../shared/machine-tools'
 import { REMOTE_MEMORY_TIMEOUT_MS, readMemoryLine } from '../memory-remote'
 import type { RemoteMemoryAnswer } from '../../shared/memory-map'
@@ -192,6 +194,11 @@ export interface RemoteMachineRecord {
    *  not read) and its KillExcludeUsers (user names). Absent on a record no
    *  Check of this build wrote: read as not known (logoutCleanUp). */
   logind?: { kill: string; exclude: string; linger: string }
+  /** 2.1.3-beta.42 (lane MACP41, stage 7): what the machine needs, as its last
+   *  Check that passed read it (src/shared/machine-setup.ts): fine, missing or
+   *  not read, for the readings its system has. Absent on a record no Check of
+   *  this build wrote: every reading reads as not read. Shown nowhere yet. */
+  setup?: MachineSetup
   /** 2.1.3-beta.21: where `codex` is there, from the
    *  same `-il` lookup as Claude Code's (else the exec's PATH), its version
    *  (`codex --version`; null when it did not read), and the models its own
@@ -731,6 +738,7 @@ function readRecord(v: unknown, log?: (line: string) => void): RemoteMachineReco
     ...(typeof r.earlierKept === 'number' && Number.isInteger(r.earlierKept) && r.earlierKept > 0 && r.earlierKept <= EARLIER_COPIES_MAX ? { earlierKept: r.earlierKept } : {}),
     ...readSystemFields(r, check.at, check.ok),
     ...(r.logind && typeof r.logind === 'object' ? { logind: readLogind((r.logind as Record<string, unknown>).kill, (r.logind as Record<string, unknown>).exclude, (r.logind as Record<string, unknown>).linger) } : {}),
+    ...((): Pick<RemoteMachineRecord, 'setup'> => { const t = readSetup(r.setup, os); return t ? { setup: t } : {} })(),
     ...readReviewFields(r, flavour),
     ...readContainersField(r, log),
     ...own,
@@ -2735,11 +2743,14 @@ export class RemoteMachines {
       const winKeys = readHostKeys(w.values)
       // 2.1.3-beta.32 (plan D34): its tools reading, once its self-test passed.
       const winTools = checked.ok ? await this.readTools(target, did, install, helper, launch, WINDOWS_SYSTEM, host) : null
+      // 2.1.3-beta.42 (lane MACP41, stage 7): what the PC needs, once its self-test passed; a Check that did not pass keeps the earlier reading.
+      const winSetup = checked.ok ? await this.readSetup(target, did, install, WINDOWS_SYSTEM, host) : null
       const record: RemoteMachineRecord = {
         did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
         ...(winHostName ? { hostName: winHostName } : {}),
         ...(winKeys.length > 0 ? { hostKeys: winKeys } : {}),
         ...(winTools ? { tools: winTools } : {}),
+        ...(winSetup ? { setup: winSetup } : !checked.ok && known?.setup ? { setup: known.setup } : {}),
         os: WINDOWS_SYSTEM, arch, home: p.home,
         // The shell every script and launch there runs in (C1), under any outer shell.
         shell: `${p.systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, shellIsSh: false, claudePath,
@@ -2892,11 +2903,14 @@ export class RemoteMachines {
     const hostKeys = readHostKeys(probe.values)
     // 2.1.3-beta.32 (plan D34): its tools reading, once its self-test passed.
     const tools = checked.ok ? await this.readTools(target, did, install, helper, helper.sha256, os) : null
+    // 2.1.3-beta.42 (lane MACP41, stage 7): what the machine needs, once its self-test passed; a Check that did not pass keeps the earlier reading.
+    const setup = checked.ok ? await this.readSetup(target, did, install, os, undefined, wsl) : null
     const record: RemoteMachineRecord = {
       did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
       ...(hostName ? { hostName } : {}),
       ...(hostKeys.length > 0 ? { hostKeys } : {}),
       ...(tools ? { tools } : {}),
+      ...(setup ? { setup } : !checked.ok && a.known?.setup ? { setup: a.known.setup } : {}),
       os, arch, home, shell, shellIsSh, claudePath,
       ...(claudeVersion ? { claudeVersion } : {}),
       ...(seen.release ? { release: seen.release } : {}), seenAt: seen.at,
@@ -3138,6 +3152,34 @@ export class RemoteMachines {
       if (cut) this.deps.log(`[remote-helper] ${target.host}: ${cut}`)
     }
     return { copies: { removed: copies.removed, kept: copies.kept }, ended: { removed: ended.removed, kept: ended.kept }, ...(res?.ok ? { answered: true as const } : {}) }
+  }
+
+  /**
+   * 2.1.3-beta.42 (lane MACP41, stage 7): what the machine needs (src/shared/
+   * machine-setup.ts), by the `setup` script, as the last exec of a Check
+   * whose self-test passed. It only asks (scripts.ts SETUP_READS, scripts-
+   * windows.ts setup) and changes nothing there. Its time is bounded by
+   * REMOTE_SETUP_TIMEOUT_MS. Null for a system with no readings. A read that
+   * did not run, ran out of time, was refused or printed no answer reads as
+   * not read: the Check passes either way. One log line, of the three states
+   * and the first eight characters of the machine's id, and nothing the
+   * machine printed (no host, user, path or id of its own). Never throws.
+   * `wsl` is the probe's word that the machine is a WSL distribution reached
+   * by its own ssh server: its Linux sleep is not read (the PC that sleeps is
+   * the Windows host).
+   */
+  private async readSetup(target: SshTarget, did: string, install: string, os: string, host?: ScriptHost, wsl = false): Promise<MachineSetup | null> {
+    if (setupReadingsOf(os).length === 0) return null
+    const nonce = newNonce()
+    let values: ReadonlyMap<string, string> | undefined
+    try {
+      const r = await runScript(this.deps.runner, target, 'setup', [nonce, did, install], { timeoutMs: REMOTE_SETUP_TIMEOUT_MS, ...(host ? { host } : {}) })
+      const res = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
+      if (res?.ok) values = res.values
+    } catch { /* an ssh that did not start: not read */ }
+    const setup = setupFromAnswer(os, values, { wsl })
+    this.deps.log(`[remote-helper] setup ${did.slice(0, 8)}: ${setupLogText(setup, os)}`)
+    return setup
   }
 
   /**

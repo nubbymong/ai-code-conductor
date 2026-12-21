@@ -89,6 +89,8 @@ const REVIEW_Q = windowsInputValue('C:\\work\\proj\npaths\nsrc/a.ts\nREADME.md\n
 /** Each table script's values: sample ones, and its longest. */
 const VALUES: Record<WindowsScriptName, string[]> = {
   probe: [N, D, I, 'claude,tool'],
+  // 2.1.3-beta.42 (lane MACP41, stage 7): what the PC needs, three values only.
+  setup: [N, D, I],
   install: [N, D, I, '1024', 'aicc-helper.exe', K], commit: [N, D, I, F, K], discard: [N, D, I, K],
   version: [N, D, I, F, H], selftest: [N, D, I, F, H], remove: [N, D, I], list: [N, D, I, F, H],
   // 2.1.3-beta.32 (plan D34): the tools mode, through the launcher.
@@ -114,6 +116,7 @@ const VALUES: Record<WindowsScriptName, string[]> = {
 }
 const LONGEST: Record<WindowsScriptName, string[]> = {
   probe: [N, D, I, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'x'.repeat(15)}`).join(',')],
+  setup: [N, D, I],
   install: [N, D, I, '999999999', 'OpenConsole.exe', K], commit: [N, D, I, LONG_F, K], discard: [N, D, I, K],
   version: [N, D, I, LONG_F, H], selftest: [N, D, I, LONG_F, H], remove: [N, D, I], list: [N, D, I, LONG_F, H],
   tools: [N, D, I, LONG_F, H],
@@ -465,6 +468,9 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // The review's fix: a state the engine cannot read is no-container (as the sh table's), checked by the read's exit.
       // 2.1.3-beta.39 (lane CPC39): one more fact line, `mac 0` (a Windows machine is never a Mac).
       container: ['2fd15a5d59d90d6a7aa3abc6e67ffbc922ba0ef8d177c7f73c71403b38ce3f71', '2fd15a5d59d90d6a7aa3abc6e67ffbc922ba0ef8d177c7f73c71403b38ce3f71'],
+      // 2.1.3-beta.42 (lane MACP41, stage 7): what the PC needs (the sshd service's start type and whether it runs, powercfg's sleep and hibernate timeouts); it starts no helper, so both forms are one text.
+      // Its review round: the sshd process count, the hibernate timer, and powercfg run by one function for both.
+      setup: ['463be0779cc27552ef268cccbda83483ff35e5fa858985963b8e59e4a1dad2ba', '463be0779cc27552ef268cccbda83483ff35e5fa858985963b8e59e4a1dad2ba'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {

@@ -274,7 +274,7 @@ describe('C4 and C8: which system, and which row', () => {
     const m = machines(ssh, store)
     const { asked, done } = await addFrom(m, 'windows')
     expect(done).toEqual({ ok: true, did: m.list()[0].did, message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
-    expect(ssh.scripts()).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
+    expect(ssh.scripts()).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest', 'w:setup'])
     expect(ssh.calls[0].values[3]).toBe(WINDOWS_PROBE_CLIS)
     expect(CLAUDE).toBe('claude')
     // Lane L8 part 2 (item G4): and git, by the same lookup.
@@ -461,7 +461,7 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
     // The question asked again: the Windows probe goes first now, and the machine is added.
     const second = await m.add(done.again!.token)
     expect(second.ok).toBe(true)
-    expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
+    expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest', 'w:setup'])
     // Its token is used once.
     expect((await m.add(done.again!.token)).ok).toBe(false)
   })
@@ -482,7 +482,7 @@ describe('C12 and S4: the question is for one system, and asked again for the ot
       expect(m.list()).toEqual([])
       const second = await m.add(done.again!.token)
       expect(second, JSON.stringify(shStderr)).toEqual({ ok: true, did: expect.stringMatching(/^[0-9a-f]{32}$/), message: 'Added render-box (dev@render.lan:22). Its self-test passed.' })
-      expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest'])
+      expect(ssh.scripts().slice(2)).toEqual(['w:probe', 'w:install', 'w:install', 'w:install', 'w:commit', 'w:version', 'w:selftest', 'w:setup'])
       expect(m.list()[0]).toMatchObject({ flavour: 'windows', outerShell: 'cmd' })
     }
   })
@@ -1129,5 +1129,117 @@ describe('the Windows Check finds git and reads its version (lane L8 part 2, ite
     const none = await check(read('git version 2.47.1'), null)
     expect(none.rec.git).toBeUndefined()
     expect(none.ssh.scripts()).not.toContain('w:cliread')
+  })
+})
+
+// 2.1.3-beta.42 (lane MACP41, stage 7): a Windows PC's Check reads whether its
+// ssh server starts by itself and whether the PC sleeps (src/shared/machine-
+// setup.ts), as one more exec after the self-test, and keeps each as fine,
+// missing or not read. Shown nowhere yet. The exec is its own script because
+// the Windows probe's command has 19 characters of room left (WINDOWS_SCRIPT_MAX).
+describe('a Windows PC\'s Check keeps its ssh start and its sleep (MACP41 stage 7)', () => {
+  // Measured on a Windows 2025 runner: the sshd service's Start was 3 (Manual); powercfg's five values were these.
+  const NEVER = '0x00000000 0xffffffff 0x00000001 0x00000000 0x00000000'
+  const AFTER_30_MIN = '0x00000000 0xffffffff 0x00000001 0x00000708 0x00000384'
+  const hexOf = (s: string) => Buffer.from(s, 'utf8').toString('hex')
+  const says = (lines: Record<string, string>) => (c: Call): Answer => ({ stdout: result(c.values[0], lines) })
+  /** What the setup script prints of a PC whose sshd service is running (one process of that name) and whose hibernate timer is off. */
+  const PRINTS = (start: string, sleep: string, extra: Record<string, string> = {}): Record<string, string> => ({ 'setup-start': hexOf(start), 'setup-sshd': '1', 'setup-sleep': sleep, 'setup-hibernate': NEVER, ...extra })
+
+  async function addedWindows(setup?: (c: Call) => Answer) {
+    logs = []
+    const ssh = new Ssh(windowsHost(WIN, setup ? { setup } : {}))
+    const m = machines(ssh)
+    const { done } = await addFrom(m, 'windows')
+    expect(done.ok).toBe(true)
+    return { ssh, m, rec: m.list()[0] }
+  }
+
+  it('a manual start (3) and a PC that never sleeps: missing and fine', async () => {
+    const { rec } = await addedWindows(says(PRINTS('3', NEVER)))
+    expect(rec.setup).toEqual({ sshStart: 'missing', sleep: 'fine' })
+  })
+
+  it('an automatic start (2) and a PC that sleeps after 30 minutes: fine and missing', async () => {
+    const { rec } = await addedWindows(says(PRINTS('2', AFTER_30_MIN)))
+    expect(rec.setup).toEqual({ sshStart: 'fine', sleep: 'missing', sleepSeconds: 1800 })
+  })
+
+  it('each reading is its own: a start that did not read does not hide a sleep that did', async () => {
+    const { rec } = await addedWindows(says({ ...PRINTS('2', AFTER_30_MIN), 'setup-start': '' }))
+    expect(rec.setup).toEqual({ sshStart: 'not-read', sleep: 'missing', sleepSeconds: 1800 })
+  })
+
+  it('the exec is the last of the Check, in the Windows table, with its three values and its first form', async () => {
+    const { ssh } = await addedWindows(says(PRINTS('2', NEVER)))
+    expect(ssh.scripts().slice(-2)).toEqual(['w:selftest', 'w:setup'])
+    const call = ssh.calls[ssh.calls.length - 1]
+    expect(call.values).toHaveLength(3)
+    expect(call.form).toBe(1)
+  })
+
+  it('an exec that fails, one that is refused and one with no end line: not read, never missing, and the Check passes', async () => {
+    for (const answer of [(): Answer => ({ code: 1 }), (c: Call): Answer => ({ stdout: `AICC-RESULT ${c.values[0]} end refused bad-home\n` }), (c: Call): Answer => ({ stdout: `AICC-RESULT ${c.values[0]} setup-start ${hexOf('3')}\n` })]) {
+      const { rec } = await addedWindows(answer)
+      expect(rec.check.ok).toBe(true)
+      expect(rec.setup).toEqual({ sshStart: 'not-read', sleep: 'not-read' })
+    }
+  })
+
+  it('an answer of the wrong shape (a powercfg text that is not five values, a start that is not a number) is not read', async () => {
+    const { rec } = await addedWindows(says(PRINTS('Automatic', 'Current AC Power Setting Index: 0x00000000')))
+    expect(rec.setup).toEqual({ sshStart: 'not-read', sleep: 'not-read' })
+  })
+
+  // Review of stage 7, NIT: the sshd service is read whichever ssh server answered. A PC with OpenSSH installed but not running, while another
+  // server takes the connection, read missing about a server that is not in use. The reading counts only with an sshd process there.
+  it('an sshd service that is not running (no process of that name, or none read): the start is not read, whatever it says', async () => {
+    for (const none of ['0', '', 'x', '-1', '01']) {
+      for (const start of ['2', '3', '4']) {
+        const { rec } = await addedWindows(says(PRINTS(start, NEVER, { 'setup-sshd': none })))
+        expect(rec.setup, `${start} / ${none}`).toEqual({ sshStart: 'not-read', sleep: 'fine' })
+      }
+    }
+  })
+
+  it('a disabled start (4) with the service running is missing, and a manual one (3) with it running is missing', async () => {
+    expect((await addedWindows(says(PRINTS('4', NEVER)))).rec.setup).toEqual({ sshStart: 'missing', sleep: 'fine' })
+    expect((await addedWindows(says(PRINTS('3', NEVER, { 'setup-sshd': '2' })))).rec.setup).toEqual({ sshStart: 'missing', sleep: 'fine' })
+  })
+
+  // Review of stage 7, NIT: a PC set never to sleep but to hibernate after N minutes read fine, though its place is "Screen, sleep, & hibernate
+  // timeouts". The hibernate timer is read the same way; a PC that never sleeps but hibernates later is not read (hibernation may be off).
+  it('a PC that never sleeps but hibernates after 30 minutes on its cable: the sleep is not read, not fine', async () => {
+    const { rec } = await addedWindows(says(PRINTS('2', NEVER, { 'setup-hibernate': AFTER_30_MIN })))
+    expect(rec.setup).toEqual({ sshStart: 'fine', sleep: 'not-read' })
+  })
+
+  it('a PC whose hibernate timer did not read: never sleeps is not read, sleeps after 30 minutes is still missing', async () => {
+    for (const bad of ['', 'Current AC Power Setting Index: 0x00000000']) {
+      expect((await addedWindows(says(PRINTS('2', NEVER, { 'setup-hibernate': bad })))).rec.setup, bad).toEqual({ sshStart: 'fine', sleep: 'not-read' })
+      expect((await addedWindows(says(PRINTS('2', AFTER_30_MIN, { 'setup-hibernate': bad })))).rec.setup, bad).toEqual({ sshStart: 'fine', sleep: 'missing', sleepSeconds: 1800 })
+    }
+  })
+
+  it('a desktop in the answer is not kept for a Windows PC', async () => {
+    const { rec } = await addedWindows(says(PRINTS('2', NEVER, { 'setup-desktop': '0' })))
+    expect(rec.setup).toEqual({ sshStart: 'fine', sleep: 'fine' })
+  })
+
+  it('one log line of the states, and nothing the PC printed', async () => {
+    const { rec } = await addedWindows(says(PRINTS('3', NEVER)))
+    expect(logs.filter((l) => /setup/.test(l))).toEqual([`[remote-helper] setup ${rec.did.slice(0, 8)}: ssh start missing, sleep fine`])
+    for (const l of logs) expect(l).not.toContain('0xffffffff')
+  })
+
+  it('a Check whose self-test did not pass runs no setup exec, and the earlier reading stays', async () => {
+    const { m } = await addedWindows(says(PRINTS('2', NEVER)))
+    const broken = new Ssh(windowsHost(WIN, { selftest: (c) => ({ stdout: `AICC-HASH ${c.values[0]} ok ${c.values[4]}\nAICC-RESULT ${c.values[0]} {"ok":false,"helper":"0.1.0","checks":[{"name":"frames","ok":false}]}\n` }), setup: says(PRINTS('4', AFTER_30_MIN)) }))
+    const store = (m as unknown as { deps: { store: MachineStore } }).deps.store
+    const again = machines(broken, store)
+    const r = await again.check(again.list()[0].did)
+    expect(r.ok).toBe(false)
+    expect(broken.scripts()).not.toContain('w:setup')
+    expect(again.list()[0].setup).toEqual({ sshStart: 'fine', sleep: 'fine' })
   })
 })

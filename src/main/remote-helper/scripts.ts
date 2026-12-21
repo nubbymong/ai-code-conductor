@@ -581,6 +581,45 @@ export const LOGIND_READS: readonly string[] = [
   'r linger "$(loginctl show-user "$(id -un)" -p Linger --value </dev/null 2>/dev/null)"',
 ]
 
+/**
+ * 2.1.3-beta.42 (lane MACP41, stage 7): the setup script's reads, each only
+ * an ask (`launchctl print`, `pmset -g custom`, `loginctl show-session`): nothing is
+ * set, started, stopped or written. Each runs under `timeout 3` where there is
+ * a `timeout` (a Mac has none; the exec's own limit, REMOTE_SETUP_TIMEOUT_MS,
+ * ends a read that hangs there). A read that exits non-zero gives no value, so
+ * what it printed with that exit is not used. The host's words never reach the
+ * output as text: the desktop is its exit status (digits), the others are hex
+ * of one line, cut at 200, 128 and 64 bytes, or only the words `ok` and `Type=`
+ * and a type kept to the session types. `u` is the user's id (CHECKS). A Linux
+ * laptop's lid setting is not read. A Linux machine's reads (five, 15 seconds
+ * at the most, inside the exec's 20) are logind's two idle properties, whether
+ * both sleep targets are masked (`systemctl is-enabled`, which prints masked
+ * with an exit of 1, so its exit says nothing of the words; it is printed as
+ * digits only to tell a systemctl that is not there, 127, from one that gave no
+ * answer), whether the machine is a container (`systemd-detect-virt --container
+ * --quiet`: only its exit status, as digits; a container's logind says nothing
+ * of the machine it runs on) and the types of the sessions. A list the script
+ * cannot ask about whole gives no `ok` (the sessions are then not known, not
+ * none): more than sixteen ids, or one that is not letters and digits (such an
+ * id is never handed to a command; the list is read as far as a seventeenth
+ * line). What a host printed is passed on by `pt` (printf "%s" and a bare echo for the
+ * line end), never by echo of the text itself: an echo that reads backslash
+ * escapes would cut or split a user name such as `CORP\carol`, and this text
+ * holds no backslash for a printf format to carry the line end.
+ */
+export const SETUP_READS: readonly string[] = [
+  'W=command; command -v timeout >/dev/null 2>&1 && W="timeout 3"',
+  'pt() { printf "%s" "$1"; echo; }',
+  'os=$(uname -s)',
+  '[ "$os" = Darwin ] && { $W launchctl print "gui/$u" >/dev/null 2>&1 </dev/null; r setup-desktop $?; }',
+  '[ "$os" = Darwin ] && { p=$($W pmset -g custom 2>/dev/null </dev/null) || p=; r setup-pmset "$(pt "$p" | sed -n "/^AC Power:/,/^[^ ]/p" | grep "^ *sleep " | head -n 1 | head -c 200 | hx)"; }',
+  '[ "$os" = Linux ] && { i=$($W loginctl show-session -p IdleAction -p IdleActionUSec 2>/dev/null </dev/null) || i=; r setup-idle "$(printf "%s" "$i" | head -n 2 | head -c 128 | hx)"; }',
+  '[ "$os" = Linux ] && { m=$($W systemctl is-enabled sleep.target suspend.target 2>/dev/null </dev/null); e=$?; r setup-masked "$(printf "%s" "$m" | head -n 2 | head -c 64 | hx)"; r setup-maskexit $e; }',
+  '[ "$os" = Linux ] && { $W systemd-detect-virt --container --quiet >/dev/null 2>&1 </dev/null; r setup-container $?; }',
+  'gs() { l=$($W loginctl list-sessions --no-legend 2>/dev/null </dev/null) || return 1; ids=$(pt "$l" | head -n 17 | while read -r a b; do case "$a" in ("") ;; (*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*) printf "! ";; (*) printf "%s " "$a";; esac; done); case "$ids" in (*!*) return 1;; esac; set -- $ids; [ $# -le 16 ] || return 1; if [ $# -gt 0 ]; then t=$($W loginctl show-session $ids -p Type 2>/dev/null </dev/null) || return 1; fi; echo ok; pt "$t" | grep "^Type="; return 0; }',
+  '[ "$os" = Linux ] && r setup-sessions "$(gs | head -n 17 | head -c 300 | hx)"',
+]
+
 /** `hx`: standard input as one run of lower-case hex (the probe's system
  *  reads below, and the review's git, REVIEW_GIT). */
 const HEX = 'hx() { od -A n -v -t x1 | tr -d "[:space:]"; }'
@@ -846,6 +885,27 @@ const SPECS = {
       // `$` alone, so the PATH and the lookup expand in the login shell, not here.
       'v="$"',
       'case "${S##*/}" in bash|zsh|sh|dash|ksh|mksh|ash|yash) "$S" -ilc "echo AICC-RESULT $N il-path ${v}PATH; ' + ilCliReads('claude') + '; ' + ilCliReads('codex') + '" </dev/null 2>/dev/null;; esac',
+      'r end ok',
+    ]),
+  },
+  /**
+   * 2.1.3-beta.42 (lane MACP41, stage 7): what the machine needs, read by a
+   * Check whose self-test passed (machines.ts readSetup; src/shared/machine-
+   * setup.ts says what each answer means): on a Mac, whether a desktop is
+   * signed in (the exit status of `launchctl print gui/<uid>`) and its sleep
+   * (the `sleep` line of the AC Power block of `pmset -g custom`: the adapter's, which is the
+   * setting the row's place names, not the power source in use now); on a Linux machine, logind's idle action.
+   * Read-only (SETUP_READS), as the probe's logind reads are, and its own exec
+   * so that a read that hangs ends this exec and not the probe. Only the
+   * Check's own user's reads, with the checks every script makes first.
+   */
+  setup: {
+    values: [],
+    text: join([
+      'N=$1; D=$2; I=$3',
+      ...CHECKS,
+      HEX,
+      ...SETUP_READS,
       'r end ok',
     ]),
   },
