@@ -195,7 +195,7 @@ describe('a Codex status line from another machine', () => {
   it('a field too long, of another type, or a path shows none of it', () => {
     const hostile = codexRemoteStatusLine(status({
       model: '/home/dev/.codex/auth.json',
-      effort: 'x'.repeat(17),
+      effort: 'x'.repeat(33),
       window: '200000',
       tokens: { input: -1, output: 1.5, total: Number.MAX_SAFE_INTEGER + 2 },
       limits: { id: '../x', primary: { used: 'all' }, secondary: { used: Infinity } },
