@@ -78,8 +78,9 @@ their reasons (the worker's names the one start by name, macOS `open`). The real
 without started, a second start after a worker that died, a page skipped without `$cccIsUpdated`, progress unthrottled.
 
 **ADR-009.** Touches the updater (the start of the verified installer moves to a worker thread; one constant argument on Windows), one new
-one-way channel with its preload surface, and the installer script, so the adversarial pass applies before a merge is recommended. It is
-run by the session that orchestrates, never by the builder or the fixer of this PR, and this PR carries no verdict of it. An attacker should
+one-way channel with its preload surface, and the installer script. This is the ADR-009 note: the adversarial pass is held to the
+release-candidate round before stable (the owner's ruling for 2.1.3), not a before-merge gate for this beta, so this PR carries no verdict
+of it. When it runs, it is run by the session that orchestrates, never by the builder or the fixer of this PR. An attacker should
 try: a path or an argument that does not come from main (the worker has no message listener and reads only its worker data; a test reads
 its source for both); a step message used to show a false word (a closed union, parsed on both sides, only main sends, only the app's own
 window gets it); an installer swapped between its digest check and its start (the order is unchanged: the check is still first, and nothing
