@@ -589,8 +589,10 @@ export const LOGIND_READS: readonly string[] = [
  * both sleep targets are masked (`systemctl is-enabled`, which prints masked
  * with an exit of 1, so its exit says nothing of the words; it is printed as
  * digits only to tell a systemctl that is not there, 127, from one that gave no
- * answer) and the types of the sessions
- * (their ids kept to letters and digits, sixteen at the most).
+ * answer) and the types of the sessions. A list the script cannot ask about
+ * whole gives no `ok` (the sessions are then not known, not none): more than
+ * sixteen ids, or one that is not letters and digits (such an id is never
+ * handed to a command; the list is read as far as a seventeenth line).
  */
 export const SETUP_READS: readonly string[] = [
   'W=command; command -v timeout >/dev/null 2>&1 && W="timeout 3"',
@@ -599,7 +601,7 @@ export const SETUP_READS: readonly string[] = [
   '[ "$os" = Darwin ] && { p=$($W pmset -g custom 2>/dev/null </dev/null) || p=; r setup-pmset "$(echo "$p" | sed -n "/^AC Power:/,/^[^ ]/p" | grep "^ *sleep " | head -n 1 | head -c 200 | hx)"; }',
   '[ "$os" = Linux ] && { i=$($W loginctl show-session -p IdleAction -p IdleActionUSec 2>/dev/null </dev/null) || i=; r setup-idle "$(printf "%s" "$i" | head -n 2 | head -c 128 | hx)"; }',
   '[ "$os" = Linux ] && { m=$($W systemctl is-enabled sleep.target suspend.target 2>/dev/null </dev/null); e=$?; r setup-masked "$(printf "%s" "$m" | head -n 2 | head -c 64 | hx)"; r setup-maskexit $e; }',
-  'gs() { l=$($W loginctl list-sessions --no-legend 2>/dev/null </dev/null) || return 1; ids=$(echo "$l" | head -n 16 | while read -r a b; do case "$a" in (""|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*) ;; (*) printf "%s " "$a";; esac; done); if [ -n "$ids" ]; then t=$($W loginctl show-session $ids -p Type 2>/dev/null </dev/null) || return 1; fi; echo ok; echo "$t" | grep "^Type="; return 0; }',
+  'gs() { l=$($W loginctl list-sessions --no-legend 2>/dev/null </dev/null) || return 1; ids=$(echo "$l" | head -n 17 | while read -r a b; do case "$a" in ("") ;; (*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*) printf "! ";; (*) printf "%s " "$a";; esac; done); case "$ids" in (*!*) return 1;; esac; set -- $ids; [ $# -le 16 ] || return 1; if [ $# -gt 0 ]; then t=$($W loginctl show-session $ids -p Type 2>/dev/null </dev/null) || return 1; fi; echo ok; echo "$t" | grep "^Type="; return 0; }',
   '[ "$os" = Linux ] && r setup-sessions "$(gs | head -n 17 | head -c 300 | hx)"',
 ]
 

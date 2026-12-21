@@ -184,13 +184,16 @@ export function sleepTargetsOf(text: string | undefined, exit: string | undefine
 }
 
 export type DesktopSessions = 'yes' | 'no' | 'unknown'
+/** The most sessions the script asks the type of (scripts.ts SETUP_READS): with more, it gives no answer. */
+export const SESSIONS_ASKED_MAX = 16
 const SESSION_TYPES: readonly string[] = ['unspecified', 'tty', 'x11', 'wayland', 'mir', 'web']
 const DESKTOP_TYPES: readonly string[] = ['x11', 'wayland', 'mir']
 
 /**
  * Whether the machine has a desktop session (logind's `Type` of any of its
  * sessions is x11, wayland or mir: a person's, or a login screen's). The script
- * prints `ok` when it could list the sessions and read every one's type, then
+ * prints `ok` when it could list the sessions, the list was no more than sixteen
+ * ids and each was letters and digits, and it could read every one's type, then
  * one `Type=<word>` line for each, every line ended by its line end. Anything
  * else (no `ok`, a type this build does not know, a line cut short, another
  * line) is unknown, not none: a machine that could not be asked has no
@@ -200,6 +203,8 @@ export function desktopSessionsOf(text: string | undefined): DesktopSessions {
   if (typeof text !== 'string' || !text.endsWith('\n')) return 'unknown'
   const lines = text.slice(0, -1).split('\n')
   if (lines[0] !== 'ok') return 'unknown'
+  // The script asks about sixteen sessions at the most and prints no `ok` for more: a longer answer is not the script's, so not known.
+  if (lines.length > 1 + SESSIONS_ASKED_MAX) return 'unknown'
   let desktop = false
   for (const line of lines.slice(1)) {
     const m = /^Type=(.*)$/.exec(line)
