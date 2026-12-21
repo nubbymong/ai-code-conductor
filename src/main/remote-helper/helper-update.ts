@@ -325,10 +325,14 @@ export function waitForHelperUpdate(win: NoticeWindow, d: HelperUpdateDeps, sess
         sid: o.sid,
         launchedAt: () => 0,
         attempt: async () => {
-          const got = await updateHelperOnce(d, m.did, UPDATE_WAIT_MS, reading)
+          // The ask to read the machine's ssh shell is made again at each attempt: a Check of a tab before this one that passed read it for all
+          // (shellReadThisRun), so ten tabs waiting on one machine make one full Check and nine short ones, not ten full ones in a row.
+          const got = await updateHelperOnce(d, m.did, UPDATE_WAIT_MS, reading && !shellReadThisRun(m.did))
           if (!got.ok && got.unreachable) throw new UpdateNotReached()
           return got
         },
+        // How far ssh got is not told: the update's answer says only that the machine was not reached (HelperUpdateResult.unreachable carries no
+        // reach state), so it reads as lost, with no detail word, until the owner's own looks say more.
         classify: (err): ReachFailure => (err instanceof UpdateNotReached ? { kind: 'machine', how: 'lost' } : { kind: 'attach' }),
         gone: () => new UpdateStopped('its machine does not hold the tab\'s session'),
         final: (how, cause) => (cause instanceof Error ? cause : new UpdateStopped(`it stopped the tries (${how})`)),
