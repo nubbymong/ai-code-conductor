@@ -22,7 +22,7 @@
 import { execFile as nodeExecFile } from 'child_process'
 import { systemTool } from './windows-programs'
 
-/** Wall-clock budget for one reachability attempt (each tier), ms. */
+/** Wall-clock budget of the one ping's own wait, ms (the ping's argument, in whole seconds or milliseconds by system). */
 export const HOST_PING_TIMEOUT_MS = 3000
 
 /** Longest host we will even look at, before charset validation. */
