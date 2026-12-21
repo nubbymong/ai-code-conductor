@@ -17,7 +17,15 @@ const handlers = new Map<string, (...args: unknown[]) => unknown>()
 const shownErrorBoxes: Array<[string, string]> = []
 const exitCalls: number[] = []
 /** The install path's steps, in the order they ran (plan section B2). */
-const steps = vi.hoisted(() => ({ order: [] as string[], releaseThrows: false, releaseDelayMs: 0, choices: [] as unknown[], handOverNotedAt: [] as number[] }))
+const steps = vi.hoisted(() => ({
+  order: [] as string[], releaseThrows: false, releaseDelayMs: 0, choices: [] as unknown[], handOverNotedAt: [] as number[],
+  /** What the cover was told (2.1.3-beta.42, WAIT42 PR 5), whole, in order; its names are in `order` as "say <step>". */
+  said: [] as unknown[],
+  /** What the progress of the download says, in order, as (done, total) pairs the stand-in hands to the update's hook. */
+  progress: [] as Array<[number, number | null]>,
+  /** The choice each count of what an update keeps was asked with, and the count it answers. */
+  keptAsked: [] as unknown[], keptNow: 0,
+}))
 /** The update dialog's count, as the session helper's
  *  wiring answers it (what it was asked, and what it says or throws). */
 const kept = vi.hoisted(() => ({ asked: [] as unknown[], answer: { agents: 0, terminals: 0 } as unknown, throws: false }))
@@ -93,16 +101,23 @@ const { FakeIntegrityError } = vi.hoisted(() => ({
 }))
 
 vi.mock('../../../src/main/github-update', () => ({
-  checkGitHubRelease: async () => gh.release,
-  downloadGitHubRelease: async () => {
+  checkGitHubRelease: async () => { steps.order.push('check release'); return gh.release },
+  downloadGitHubRelease: async (_tag: string, _asset: string, _url: unknown, hooks?: { onProgress?: (done: number, total: number | null) => void; onDigest?: () => void }) => {
+    steps.order.push('download')
+    for (const [done, total] of steps.progress) hooks?.onProgress?.(done, total)
     if (gh.downloadError) throw gh.downloadError
+    // The download's own check of its digest, which the update says before it starts.
+    hooks?.onDigest?.()
     return gh.verified
   },
+  // The digest check of the update records itself: the order of an update is held through it.
   stillMatchesDigest: async (p: string) => {
+    steps.order.push('digest check')
     gh.stillMatchesCalls.push(p)
     return gh.stillMatches.length ? gh.stillMatches.shift()! : true
   },
   prepareLinuxAppImageUpdate: async (p: string, _cur: string | undefined, verify?: (c: string) => Promise<boolean>) => {
+    steps.order.push('prepare the AppImage')
     gh.appImageVerifiers.push(verify)
     return gh.appImageResult ?? p
   },
@@ -142,6 +157,10 @@ vi.mock('../../../src/main/update-watcher', () => ({
   isStoreBuild: () => storeState.isStoreBuild,
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
+// 2.1.3-beta.42 (WAIT42 PR 5): what the cover is told, as steps of the order (main's own sender, app-steps.ts, is held on its own).
+vi.mock('../../../src/main/app-steps', () => ({
+  sayStep: vi.fn((step: { step: string }) => { steps.order.push(`say ${step.step}`); steps.said.push(step); return true }),
+}))
 vi.mock('../../../src/main/pty-manager', () => ({ killAllPty: vi.fn(() => { steps.order.push('kill every PTY') }) }))
 /** QSTALL40 (issue 808, round 3): the wait for node-pty's exit calls of the killed terminals (sessions/process-gone.ts, its own suite). `wait` null: none is
  *  left to wait for, as in every case that does not set it; the step is written only when there is one. */
@@ -163,6 +182,8 @@ vi.mock('../../../src/main/session-helper/app-wiring', () => ({
     return 2
   }),
   reclaimReleasedTerminals: vi.fn(() => { steps.order.push('reclaim released terminals') }),
+  // What the update keeps, read before the hand-over starts (the cover says it before the work).
+  keptThroughThisUpdate: vi.fn((choice?: unknown) => { steps.keptAsked.push(choice); return steps.keptNow }),
   sessionsKeptThroughUpdate: vi.fn((tabs: unknown) => {
     kept.asked.push(tabs)
     if (kept.throws) throw new Error('the helper is not there')
@@ -209,6 +230,14 @@ import { registerUpdateHandlers } from '../../../src/main/ipc/update-handlers'
 
 const INSTALLER = '/mock/dataDir/updates/ccc-upd-XYZ/CCC-2.1.1.exe'
 
+/**
+ * What an update does and says before it ends anything (2.1.3-beta.42, WAIT42 PR 5): each step is said BEFORE its work, so a main process that is
+ * then held still has the right word on the cover; the digest check of the downloaded installer stays before the hand-over of the sessions.
+ */
+const UP_TO_THE_DIGEST = ['say checking-release', 'check release', 'say downloading', 'download', 'say checking-download', 'digest check']
+/** The same, to the word that opens the end of the sessions. */
+const AHEAD = [...UP_TO_THE_DIGEST, 'say keeping']
+
 function invoke(): Promise<unknown> {
   const fn = handlers.get('update:installAndRestart')
   if (!fn) throw new Error('handler not registered')
@@ -236,6 +265,10 @@ beforeEach(() => {
   steps.releaseDelayMs = 0
   steps.choices.length = 0
   steps.handOverNotedAt.length = 0
+  steps.said.length = 0
+  steps.progress.length = 0
+  steps.keptAsked.length = 0
+  steps.keptNow = 0
   kept.asked.length = 0
   kept.answer = { agents: 0, terminals: 0 }
   kept.throws = false
@@ -628,15 +661,15 @@ describe('update:installAndRestart — held terminals keep running through an up
     await on('win32', async () => {
       steps.releaseDelayMs = 20 // a release that takes a while: the kill still waits for it
       await expect(invoke()).resolves.toBe(true)
-      expect(steps.order).toEqual(['harden /mock/CONFIG ahead', 'release held terminals', 'released', 'kill every PTY', 'launch', 'end the vision browser', 'exit'])
+      expect(steps.order).toEqual([...AHEAD, 'harden /mock/CONFIG ahead', 'release held terminals', 'released', 'kill every PTY', 'say opening-setup', 'launch', 'end the vision browser', 'exit'])
     })
   })
 
   it('the MCP server notes the sessions it hands over once, after the let-go and just before every PTY is killed (vm:B1f)', async () => {
     await on('win32', async () => {
       await expect(invoke()).resolves.toBe(true)
-      expect(steps.order.indexOf('kill every PTY')).toBe(3)
-      expect(steps.handOverNotedAt).toEqual([3])
+      expect(steps.order.indexOf('kill every PTY')).toBe(AHEAD.length + 3)
+      expect(steps.handOverNotedAt).toEqual([AHEAD.length + 3])
     })
   })
 
@@ -644,13 +677,14 @@ describe('update:installAndRestart — held terminals keep running through an up
     await on('darwin', async () => {
       gh.verified = { path: '/mock/dataDir/updates/ccc-upd-XYZ/CCC-2.1.1-mac.dmg', sha256: 'a'.repeat(64) }
       await expect(invoke()).resolves.toBe(true)
-      expect(steps.order).toEqual(['harden /mock/CONFIG ahead', 'kill every PTY', 'launch', 'end the vision browser', 'exit'])
+      expect(steps.order).toEqual([...AHEAD, 'harden /mock/CONFIG ahead', 'kill every PTY', 'say opening-setup', 'launch', 'end the vision browser', 'exit'])
     })
     steps.order.length = 0
     await on('linux', async () => {
       gh.verified = { path: '/mock/dataDir/updates/ccc-upd-XYZ/CCC-2.1.1.AppImage', sha256: 'a'.repeat(64) }
       await expect(invoke()).resolves.toBe(true)
-      expect(steps.order).toEqual(['harden /mock/CONFIG ahead', 'kill every PTY', 'launch', 'end the vision browser', 'exit'])
+      // On Linux the AppImage is prepared (and its copy checked) after the digest check and before anything is ended.
+      expect(steps.order).toEqual([...UP_TO_THE_DIGEST, 'prepare the AppImage', 'say keeping', 'harden /mock/CONFIG ahead', 'kill every PTY', 'say opening-setup', 'launch', 'end the vision browser', 'exit'])
     })
   })
 
@@ -659,7 +693,7 @@ describe('update:installAndRestart — held terminals keep running through an up
       steps.releaseDelayMs = 20 // a release that takes a while: the kill still waits for it
       spawnState.script = { emit: 'error', error: new Error('spawn EACCES') }
       await expect(invoke()).rejects.toThrow(/EACCES/)
-      expect(steps.order).toEqual(['harden /mock/CONFIG ahead', 'release held terminals', 'released', 'kill every PTY', 'launch', 'reclaim released terminals', 'error box'])
+      expect(steps.order).toEqual([...AHEAD, 'harden /mock/CONFIG ahead', 'release held terminals', 'released', 'kill every PTY', 'say opening-setup', 'launch', 'reclaim released terminals', 'error box'])
       expect(exitCalls).toEqual([])
       expect(shownErrorBoxes).toHaveLength(1)
       expect(shownErrorBoxes[0][0]).toMatch(/could not be launched/i)
@@ -674,7 +708,8 @@ describe('update:installAndRestart — held terminals keep running through an up
         gh.verified = { path: `/mock/dataDir/updates/ccc-upd-XYZ/${file}`, sha256: 'a'.repeat(64) }
         spawnState.script = { emit: 'error', error: new Error('spawn EACCES') }
         await expect(invoke()).rejects.toThrow(/EACCES/)
-        expect(steps.order).toEqual(['harden /mock/CONFIG ahead', 'kill every PTY', 'launch', 'error box'])
+        const prepared = platform === 'linux' ? ['prepare the AppImage'] : []
+        expect(steps.order).toEqual([...UP_TO_THE_DIGEST, ...prepared, 'say keeping', 'harden /mock/CONFIG ahead', 'kill every PTY', 'say opening-setup', 'launch', 'error box'])
       })
     }
   })
@@ -683,7 +718,7 @@ describe('update:installAndRestart — held terminals keep running through an up
     await on('win32', async () => {
       steps.releaseThrows = true
       await expect(invoke()).resolves.toBe(true)
-      expect(steps.order).toEqual(['harden /mock/CONFIG ahead', 'release held terminals', 'kill every PTY', 'launch', 'end the vision browser', 'exit'])
+      expect(steps.order).toEqual([...AHEAD, 'harden /mock/CONFIG ahead', 'release held terminals', 'kill every PTY', 'say opening-setup', 'launch', 'end the vision browser', 'exit'])
       expect(shownErrorBoxes).toHaveLength(0)
     })
   })
@@ -712,7 +747,9 @@ describe('update:installAndRestart — held terminals keep running through an up
     await on('win32', async () => {
       gh.stillMatches = [false]
       await expect(invoke()).rejects.toThrow(/changed on disk/)
-      expect(steps.order).toEqual(['error box'])
+      // The digest check stands BEFORE anything is ended: a file that is refused is refused with every session still running, so there is no
+      // word of the sessions, no hardening, no release, no kill and no start after it.
+      expect(steps.order).toEqual([...UP_TO_THE_DIGEST, 'error box'])
     })
   })
 })
@@ -769,7 +806,8 @@ describe('update:installAndRestart — the new version starts once the terminals
     ['linux', 'CCC-2.1.1.AppImage'],
   ])('%s: after the kill and before the new version is started; nothing waits between its start and the exit', async (platform, file) => {
     const release = platform === 'win32' ? ['release held terminals', 'released'] : []
-    const upTo = ['harden /mock/CONFIG ahead', ...release, 'kill every PTY', 'wait for the killed terminals']
+    const prepared = platform === 'linux' ? ['prepare the AppImage'] : []
+    const upTo = [...UP_TO_THE_DIGEST, ...prepared, 'say keeping', 'harden /mock/CONFIG ahead', ...release, 'kill every PTY', 'wait for the killed terminals']
     let ended!: () => void
     killed.wait = () => new Promise<void>((resolve) => { ended = resolve })
     gh.verified = { path: `/mock/dataDir/updates/ccc-upd-XYZ/${file}`, sha256: 'a'.repeat(64) }
@@ -782,7 +820,7 @@ describe('update:installAndRestart — the new version starts once the terminals
       expect(exitCalls).toEqual([])
       ended()
       await expect(install).resolves.toBe(true)
-      expect(steps.order).toEqual([...upTo, 'launch', 'end the vision browser', 'exit'])
+      expect(steps.order).toEqual([...upTo, 'say opening-setup', 'launch', 'end the vision browser', 'exit'])
       expect(exitCalls).toEqual([0])
     } finally {
       Object.defineProperty(process, 'platform', { value: platformNow, configurable: true })
@@ -796,7 +834,7 @@ describe('update:installAndRestart — the new version starts once the terminals
       shownErrorBoxes.length = 0
       killed.wait = wait
       await expect(invoke()).resolves.toBe(true)
-      expect(steps.order.slice(-4)).toEqual(['wait for the killed terminals', 'launch', 'end the vision browser', 'exit'])
+      expect(steps.order.slice(-5)).toEqual(['wait for the killed terminals', 'say opening-setup', 'launch', 'end the vision browser', 'exit'])
       expect(exitCalls).toEqual([0])
       expect(shownErrorBoxes).toEqual([])
     }
@@ -810,6 +848,102 @@ describe('update:installAndRestart — the new version starts once the terminals
     expect(order.indexOf('wait for the killed terminals')).toBeLessThan(order.indexOf('launch'))
     expect(order.at(-1)).toBe('error box')
     expect(exitCalls).toEqual([])
+  })
+})
+
+describe('update:installAndRestart — the steps it tells the cover (2.1.3-beta.42, WAIT42 PR 5, #823)', () => {
+  async function on(platform: NodeJS.Platform, run: () => Promise<void>): Promise<void> {
+    const original = process.platform
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+    try { await run() } finally { Object.defineProperty(process, 'platform', { value: original, configurable: true }) }
+  }
+
+  it('says the steps in their order, each BEFORE the work it names: the re-check, the download, the check of it, the sessions, the start', async () => {
+    await on('win32', async () => {
+      steps.keptNow = 5
+      await expect(invoke()).resolves.toBe(true)
+      expect(steps.said).toEqual([
+        { step: 'checking-release' },
+        { step: 'downloading', done: 0, total: null },
+        { step: 'checking-download' },
+        { step: 'keeping', kept: 5 },
+        { step: 'opening-setup' },
+      ])
+      // Before, never after: the word of a step stands ahead of the marker of its own work.
+      const at = (m: string): number => steps.order.indexOf(m)
+      expect(at('say checking-release')).toBeLessThan(at('check release'))
+      expect(at('say downloading')).toBeLessThan(at('download'))
+      expect(at('say checking-download')).toBeLessThan(at('digest check'))
+      expect(at('say keeping')).toBeLessThan(at('harden /mock/CONFIG ahead'))
+      expect(at('say opening-setup')).toBeLessThan(at('launch'))
+    })
+  })
+
+  it('what the download reads is said as it comes (the whole bytes, the length the server gave), and a length that cannot be right is no length', async () => {
+    steps.progress = [[10_000_000, 152_000_000], [76_000_000, 152_000_000], [90_000_000, null], [200_000_000, 152_000_000], [5, 0]]
+    await expect(invoke()).resolves.toBe(true)
+    const down = steps.said.filter((x) => (x as { step: string }).step === 'downloading')
+    expect(down).toEqual([
+      { step: 'downloading', done: 0, total: null },
+      { step: 'downloading', done: 10_000_000, total: 152_000_000 },
+      { step: 'downloading', done: 76_000_000, total: 152_000_000 },
+      { step: 'downloading', done: 90_000_000, total: null },
+      // More read than the server said: no length, never a number the window would drop
+      { step: 'downloading', done: 200_000_000, total: null },
+      { step: 'downloading', done: 5, total: null },
+    ])
+  })
+
+  it('the sessions step carries what the update keeps, read before the hand-over starts, and none on macOS and Linux', async () => {
+    await on('win32', async () => {
+      steps.keptNow = 3
+      await expect(invoke()).resolves.toBe(true)
+      expect(steps.said).toContainEqual({ step: 'keeping', kept: 3 })
+      expect(steps.keptAsked).toEqual([{ discarded: false }])
+      expect(steps.order.indexOf('say keeping')).toBeLessThan(steps.order.indexOf('release held terminals'))
+    })
+    for (const platform of ['darwin', 'linux'] as const) {
+      steps.said.length = 0
+      steps.keptAsked.length = 0
+      await on(platform, async () => {
+        gh.verified = { path: `/mock/dataDir/updates/ccc-upd-XYZ/${platform === 'darwin' ? 'CCC-2.1.1-mac.dmg' : 'CCC-2.1.1.AppImage'}`, sha256: 'a'.repeat(64) }
+        steps.keptNow = 7
+        await expect(invoke()).resolves.toBe(true)
+        expect(steps.said, platform).toContainEqual({ step: 'keeping', kept: 0 })
+        expect(steps.keptAsked, platform).toEqual([])
+      })
+    }
+  })
+
+  it('"Close sessions" at the update (discarded) keeps nothing: the step says 0 kept', async () => {
+    await on('win32', async () => {
+      steps.keptNow = 4
+      await expect(Promise.resolve(handlers.get('update:installAndRestart')!({ sender: {} }, { discarded: true }))).resolves.toBe(true)
+      expect(steps.keptAsked).toEqual([{ discarded: true }])
+      expect(steps.said).toContainEqual({ step: 'keeping', kept: 4 })
+    })
+  })
+
+  it('a download that fails says no word of the sessions or of Setup, and ends nothing', async () => {
+    gh.downloadError = new Error('network down')
+    await expect(invoke()).rejects.toThrow(/network down/)
+    expect(steps.said).toEqual([{ step: 'checking-release' }, { step: 'downloading', done: 0, total: null }])
+    expect(steps.order).not.toContain('kill every PTY')
+  })
+
+  it('a launch that fails leaves the last word as it was said (Opening Setup) and the error box follows: the window drops the cover with the app staying', async () => {
+    spawnState.script = { emit: 'error', error: new Error('spawn EACCES') }
+    await expect(invoke()).rejects.toThrow(/EACCES/)
+    expect(steps.said.at(-1)).toEqual({ step: 'opening-setup' })
+    expect(exitCalls).toEqual([])
+  })
+
+  it('logs ONE line with the time of each step, so the next real update gives the numbers', async () => {
+    vi.mocked(logInfo).mockClear()
+    await expect(invoke()).resolves.toBe(true)
+    const lines = vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('[update] step times'))
+    expect(lines).toHaveLength(1)
+    for (const name of ['check', 'download', 'digest', 'hand-over', 'start']) expect(lines[0], name).toMatch(new RegExp(`${name} \\d+ ms`))
   })
 })
 
