@@ -1491,6 +1491,10 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   let carriesOn = false
   /** Whether what the launch carries is the CLI's own list (a pick), not an id. */
   let opensList = false
+  /** Whether the tab's conversation had just begun, with no turn in it, BEFORE this start (its provider said so: emptyConversationOf).
+   *  Read before the launch: this start's own CLI sets the mark too, and its SessionStart can be heard before the first attach (a link
+   *  that dropped between the launch and the attach has its missed events replayed ahead of the answer), where it would hide the word. */
+  let emptyBefore = false
   try {
     // The app's tools go to the tab only while it serves them (asked once, at the start).
     let tools = false
@@ -1502,6 +1506,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // there instead, never that one.
     const pick = !!remote.conversationOf && options.useResumePicker === true
     const held = conversations.get(sessionId)
+    emptyBefore = held?.empty !== undefined
     const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, held?.id ? { id: held.id, cwd: held.cwd, ...(held.did ? { did: held.did } : {}) } : undefined) : undefined
     // A provider that resumes by id only in
     // the folder the conversation ran in (Claude Code) is handed it only for
@@ -1760,7 +1765,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       conversational: remote.conversationOf !== undefined,
       meantToCarryOn: resumes,
       carriesOn,
-      empty: conversations.get(sessionId)?.empty !== undefined,
+      empty: emptyBefore,
       // An attach to the tmux session an earlier build kept for the tab is no launch either: the conversation is in that session.
       attached: pty.attachedToKept || tmuxName !== undefined,
       partner: isPartnerPtyId(sessionId),
