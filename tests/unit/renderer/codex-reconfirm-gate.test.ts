@@ -10,8 +10,8 @@
  *     once answered; the marker is the answer (codexAnswered), never "shown";
  *   - due while armed and unanswered, read live; once on screen only its own
  *     answer closes it (the store says answered before the page is done);
- *   - after the release notes and the upgrade harness (the *Due waits), and
- *     before logging consent, resume, the Multi Spawn page and Hello Codex;
+ *   - after the first-run harness, and (2.1.3-beta.42, #825: a Codex question decides how a session starts) AHEAD of the release notes and their
+ *     *Due waits; before logging consent, resume, the Multi Spawn page and Hello Codex;
  *   - the settings load drops `codexEnabled` saved without `codexAnswered`,
  *     so nothing carries over; an answered one, or none, is left alone.
  */
@@ -87,9 +87,9 @@ describe('its turn in the boot chain', () => {
     expect(pickBootGate(state({ codexReconfirmDue: true }))).toBe('codexReconfirm')
   })
 
-  it('after the release notes and the upgrade harness: it waits while they are due, and they outrank it when up', () => {
+  it('ahead of the release notes (a Codex question decides how a session starts): their waits do not hold it, and the harness and the training outrank it when up', () => {
     for (const over of [{ whatsNewDue: true }, { githubOnboardingDue: true }] as Partial<BootGateState>[]) {
-      expect(pickBootGate(state({ codexReconfirmDue: true, ...over })), JSON.stringify(over)).toBeNull()
+      expect(pickBootGate(state({ codexReconfirmDue: true, ...over })), JSON.stringify(over)).toBe('codexReconfirm')
     }
     expect(pickBootGate(state({ codexReconfirmDue: true, onboardingDue: true }))).toBe('onboarding')
     expect(pickBootGate(state({ codexReconfirmDue: true, showTraining: true }))).toBe('training')
