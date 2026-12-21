@@ -372,9 +372,12 @@ describe('the setup script\'s own text: read-only, five commands, and the helper
   })
 
   it('the session ids the script hands to loginctl are the host\'s own words kept to letters and digits, at most sixteen, and hold no other word', () => {
-    expect(text).toContain('head -n 16')
+    // At most sixteen: the list is read as far as a seventeenth line and, with more than sixteen ids or an id dropped, the script gives no `ok` (return 1).
+    expect(text).toContain('head -n 17 | while read -r a b')
+    expect(text).toContain('set -- $ids; [ $# -le 16 ] || return 1')
     // Written out, not as a range (a range follows the host's locale: scripts-locale-ranges.test.ts), and with the ( bash 3.2 needs inside a command substitution.
-    expect(text).toContain('(""|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*) ;; (*) printf "%s " "$a";; esac')
+    expect(text).toContain('("") ;; (*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*) printf "! ";; (*) printf "%s " "$a";; esac')
+    expect(text).toContain('case "$ids" in (*!*) return 1;; esac')
     expect(text).toContain('grep "^Type="')
   })
 

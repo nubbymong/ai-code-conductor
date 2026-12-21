@@ -195,12 +195,38 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
     expect(setupFromAnswer('Linux', r.res!.values)).toEqual({ sleep: 'not-read' })
   })
 
-  it('a session id that is not letters and digits is not handed to loginctl, and at most sixteen are', () => {
-    const many = Array.from({ length: 20 }, (_, i) => `     ${i + 1} 1000 u seat0 tty1`).join('\n')
-    const r = run({ ...SERVER, STUB_LIST: `  3;touch-x 1000 u seat0 tty1\n  \`id\` 1000 u seat0 tty1\n${many}` })
-    const asked = r.asked.find((l) => l.startsWith('loginctl show-session ') && l.endsWith(' -p Type')) ?? ''
-    expect(asked).toBe(`loginctl show-session ${Array.from({ length: 16 }, (_, i) => i + 1).slice(0, 14).join(' ')} -p Type`)
-    expect(asked).not.toMatch(/touch|\`|;/)
+  // Review of stage 7 recheck, MINOR 3: a list the script cannot ask about whole gives no `ok`, so the sessions are not known: with a list of
+  // more than sixteen, or an id the filter would drop, "no desktop session" would be a claim from a part of the list.
+  const sessionsList = (n: number): string => Array.from({ length: n }, (_, i) => `     ${i + 1} 1000 u seat0 tty1`).join('\n')
+  const typesList = (n: number): string => Array.from({ length: n }, () => 'Type=tty').join('\n\n')
+  const askedTypes = (r: { asked: string[] }): string => r.asked.find((l) => l.startsWith('loginctl show-session ') && l.endsWith(' -p Type')) ?? ''
+
+  it('exactly sixteen sessions are all asked about, and read: no desktop among them is fine', () => {
+    const r = run({ ...SERVER, STUB_LIST: sessionsList(16), STUB_TYPES: typesList(16) })
+    expect(askedTypes(r)).toBe(`loginctl show-session ${Array.from({ length: 16 }, (_, i) => i + 1).join(' ')} -p Type`)
+    expect(setupFromAnswer('Linux', r.res!.values)).toEqual({ sleep: 'fine' })
+  })
+
+  it('seventeen sessions, a wayland one the seventeenth: no `ok`, no type is asked of any, and the sleep is not read (never fine from a part of the list)', () => {
+    const r = run({ ...SERVER, STUB_LIST: sessionsList(17), STUB_TYPES: `${typesList(16)}\n\nType=wayland` })
+    expect(askedTypes(r), 'no type is asked when the list is more than the script asks about').toBe('')
+    expect(r.res?.values.get('setup-sessions')).toBe('')
+    expect(setupFromAnswer('Linux', r.res!.values)).toEqual({ sleep: 'not-read' })
+  })
+
+  it('twenty-two sessions (a machine that has had many tabs): not read, with the other readings unaffected (a suspend with its targets masked is still fine)', () => {
+    const many = { ...SERVER, STUB_LIST: sessionsList(22), STUB_TYPES: typesList(22) }
+    expect(setupFromAnswer('Linux', run(many).res!.values)).toEqual({ sleep: 'not-read' })
+    expect(setupFromAnswer('Linux', run({ ...many, STUB_IDLE: 'IdleAction=suspend\nIdleActionUSec=30min', STUB_MASKED: 'masked\nmasked', STUB_MASKED_EXIT: '1' }).res!.values)).toEqual({ sleep: 'fine' })
+  })
+
+  it('a session id that is not letters and digits is not handed to loginctl, and the sessions are then not known: not read', () => {
+    for (const bad of ['3;touch-x', '`id`', '$(id)', '-p', 'a/b', '\u00e9']) {
+      const r = run({ ...SERVER, STUB_LIST: `  ${bad} 1000 u seat0 tty1\n${sessionsList(2)}` })
+      expect(askedTypes(r), bad).toBe('')
+      expect(r.asked.join('\n'), bad).not.toMatch(/touch|`|;|\$\(/)
+      expect(setupFromAnswer('Linux', r.res!.values), bad).toEqual({ sleep: 'not-read' })
+    }
   })
 
   it('no logind answer (an empty reply, an exit of 1 that still printed a word, a list or a type read that fails): not read, never fine or missing', () => {

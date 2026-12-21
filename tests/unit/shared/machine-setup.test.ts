@@ -521,3 +521,25 @@ describe('the sleep targets\' answer: masked, open, no systemctl there, or no an
     expect(linuxSleepOf(SUSP, '', TTY)).toBe('not-read')
   })
 })
+
+// Review of stage 7 recheck, MINOR 3: the script asks about sixteen sessions at the most and prints no `ok` for a longer list, so the app
+// never reads "no desktop session" from a part of the list. A longer answer, if one ever came, is not known either.
+describe('the sessions\' answer is whole, or it is not known', () => {
+  const OPEN = 'static\nstatic\n'
+  const types = (n: number, last = 'tty'): string => `ok\n${Array.from({ length: n }, (_, i) => `Type=${i === n - 1 ? last : 'tty'}\n`).join('')}`
+
+  it('sixteen types are read; more than sixteen are not known, whatever they are', () => {
+    expect(desktopSessionsOf(types(16))).toBe('no')
+    expect(desktopSessionsOf(types(16, 'wayland'))).toBe('yes')
+    expect(desktopSessionsOf(types(17))).toBe('unknown')
+    expect(desktopSessionsOf(types(17, 'wayland'))).toBe('unknown')
+    expect(desktopSessionsOf(types(40))).toBe('unknown')
+  })
+
+  it('the answer the script prints for a list it cannot ask about whole is nothing: the sleep is not read, with an idle action of ignore', () => {
+    for (const none of ['', undefined]) expect(desktopSessionsOf(none)).toBe('unknown')
+    expect(linuxSleepOf('IdleAction=ignore\nIdleActionUSec=30min\n', OPEN, '')).toBe('not-read')
+    expect(linuxSleepOf('IdleAction=ignore\nIdleActionUSec=30min\n', OPEN, types(17))).toBe('not-read')
+    expect(linuxSleepOf('IdleAction=ignore\nIdleActionUSec=30min\n', OPEN, types(16))).toBe('fine')
+  })
+})
