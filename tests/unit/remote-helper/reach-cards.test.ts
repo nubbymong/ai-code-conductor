@@ -380,19 +380,26 @@ describe('a card joins the owner\'s one look (no second look inside the 10 secon
     expect(r.reach.snapshot()).toMatchObject({ waiters: 0, timers: 0 })
   })
 
-  it('an answer under 10 s old that does not list a card never makes it Ended: the owner looks again, 10 s after the last look ended, once', async () => {
-    const r = rig({ [A]: { answer: () => listedWith([holder('sid-c2')]), lookMs: 0 } })
-    await r.reach.ask(A)
+  it('an answer under 10 s old that does not list a card never makes it Ended: the owner looks again, 10 s after the last look ended (not began), once', async () => {
+    // The look takes 3 s, so the 10 s run from its end (t = 3 s) and not from its start: the second look is at 13 s, not at 10 s.
+    const r = rig({ [A]: { answer: () => listedWith([holder('sid-c2')]), lookMs: 3 * S } })
+    const first = r.reach.ask(A)
+    await r.clock.advance(3 * S)
+    await first
+    expect(r.counter.starts).toHaveLength(1)
     await r.clock.advance(2 * S)
     r.cards.set(refsOf('c1', 'c2'))
     await r.clock.advance(0)
     // c2 is Ready by the answer; c1 is not listed there, which an old answer never settles: no state yet, no look yet.
     expect(r.cards.view()).toEqual({ ready: ['c2'], ended: [] })
     expect(r.counter.starts).toHaveLength(1)
+    // 12 s after the first look began and 9 s after it ended: not yet.
     await r.clock.advance(7 * S)
     expect(r.counter.starts).toHaveLength(1)
+    // 13 s after it began, 10 s after it ended: the look, which takes its 3 s to say c1 is gone.
     await r.clock.advance(1 * S)
     expect(r.counter.starts).toHaveLength(2)
+    await r.clock.advance(3 * S)
     expect(r.cards.view()).toEqual({ ready: ['c2'], ended: ['c1'] })
     await r.clock.advance(HOUR)
     expect(r.counter.starts).toHaveLength(2)
