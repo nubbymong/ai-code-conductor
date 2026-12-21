@@ -386,7 +386,7 @@ export function sessionFilesExec(m: RemoteMachineRecord, head: readonly [string,
  * the four flat names of the plugin's files, which the `files` exec wrote into the session's folder, comma-joined. The same on
  * both flavours: each table's `plugin` script moves them into the folder's own plugin/ tree.
  */
-export function pluginFilesExec(_m: Pick<RemoteMachineRecord, 'os'>, head: readonly [string, string, string, string]): string[] {
+export function pluginFilesExec(head: readonly [string, string, string, string]): string[] {
   return [...head, PLUGIN_FLAT_NAMES.join(',')]
 }
 
@@ -3142,7 +3142,7 @@ export class RemoteDriver implements HelperPtyDriver {
       // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's files, written flat above, go into the session folder's own plugin/ tree.
       if (why === null && launch.pluginFiles === true) {
         const pluginNonce = newNonce()
-        const moved = await runScript(this.o.runner, this.target, 'plugin', pluginFilesExec(this.o.machine, [pluginNonce, this.o.machine.did, this.o.installId, sid]), { host: this.scriptHost })
+        const moved = await runScript(this.o.runner, this.target, 'plugin', pluginFilesExec([pluginNonce, this.o.machine.did, this.o.installId, sid]), { host: this.scriptHost })
         if (moved.notStarted) this.o.log(notStartedLogLine(host, moved.stderr))
         const movedFailed = sshFailure(moved)
         const movedResult = movedFailed ? null : readScriptResult(moved.stdout, pluginNonce)

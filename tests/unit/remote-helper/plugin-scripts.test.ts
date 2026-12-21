@@ -85,7 +85,7 @@ describe('the exec core makes: the session and the four names, the same on both 
   }) as unknown as RemoteMachineRecord
   it('the values after the head are the four flat names, comma-joined', () => {
     for (const os of ['Linux', 'Windows'] as const) {
-      expect(pluginFilesExec(m(os), [N, D, I, X]), os).toEqual([N, D, I, X, ALL])
+      expect(pluginFilesExec([N, D, I, X]), os).toEqual([N, D, I, X, ALL])
       expect(remoteHelperCommands(m(os), X).folder).toContain(X)
     }
   })
