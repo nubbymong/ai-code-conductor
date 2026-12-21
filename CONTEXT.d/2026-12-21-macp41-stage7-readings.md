@@ -89,6 +89,8 @@ card) and stage 9 (what to do about each) have something true to show. The lengt
 whether a Windows start of 2 is delayed, a Linux desktop's own automatic suspend (a Linux machine with a desktop session reads as not
 read, never as fine), and whether Windows hibernation is on. A suspend with an `IdleActionUSec` of `0` is not missing (logind never takes it): it reads as `ignore` does, with no number. With `infinity` it is not read (logind may take it at once or never), fine only with both sleep targets masked. A WSL distribution or a container reads sleep as not read.
 
+A desktop started by `startx` from a text login keeps its logind session Type of `tty`, so it reads as no desktop session, and `ignore` with open sleep targets reads fine there while that desktop's own power manager can still suspend the machine.
+
 ### ADR-009 note (the adversarial pass is held for the release candidate; this lists what it must attack)
 
 The probe scripts run commands on the user's machine, so this is a path ADR-009 names. Each command added is a READ; none changes
