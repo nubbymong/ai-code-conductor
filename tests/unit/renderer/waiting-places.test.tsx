@@ -81,6 +81,8 @@ export const PLACES: readonly Place[] = [
   P('Logs: the one-time reset', C + 'LogsWipeModal.tsx', 'edge', 'Deleting', 'logs-wipe-wait', A, { once: 'press', own: 'changed' }),
   P('Settings, Transcripts export', C + 'settings/LogsSettings.tsx', 'edge', 'Exporting', 'settings-logs-export-wait', T + 'settings-logs.test.tsx', { once: 'press', own: 'kept' }),
   P('Settings, Transcripts reclaim', C + 'settings/LogsSettings.tsx', 'edge', 'Reclaiming', 'settings-logs-reclaim-wait', T + 'settings-logs.test.tsx', { once: 'press' }),
+  // The Services row of a process that is restarting: the row's own pill is the word, the part draws the line alone (WAIT42 PR 4)
+  P('Services, a row restarting', C + 'services/ServicesParts.tsx', 'edge', 'restarting', 'services-restart-wait', T + 'services-not-answering.test.tsx', { once: 'status', own: 'changed' }),
   // The screens that open on a wait
   P('The app\'s own Loading screen', C + 'AppLoadingScreen.tsx', 'cover', 'Loading', 'app-loading-wait', HERE),
   P('Setup, first look', C + 'SetupDialog.tsx', 'cover', 'Loading', 'setup-loading-wait', T + 'setup-window-controls.test.tsx'),
@@ -256,12 +258,12 @@ function proofGaps(p: Place, body: string): string[] {
 }
 
 describe('the places that wait: each mount of the part is one place, held by its id', () => {
-  it('names every one of the 58 mounts in 36 files, once (a mount nobody registered, or one that is gone, fails)', () => {
+  it('names every one of the 59 mounts in 37 files, once (a mount nobody registered, or one that is gone, fails)', () => {
     const mounts = allMounts()
-    expect(mounts.length).toBe(58)
-    expect(new Set(mounts.map((m) => m.file)).size).toBe(36)
-    expect(PLACES.length).toBe(58)
-    expect(new Set(PLACES.map((p) => p.file)).size).toBe(36)
+    expect(mounts.length).toBe(59)
+    expect(new Set(mounts.map((m) => m.file)).size).toBe(37)
+    expect(PLACES.length).toBe(59)
+    expect(new Set(PLACES.map((p) => p.file)).size).toBe(37)
     const problems: string[] = []
     for (const m of mounts) {
       if (m.testIds.length !== 1) problems.push(`${m.file}: a ${m.form} of the part with ${m.testIds.length} test ids (each mount names itself, once): ${m.words.join(' / ')}`)
@@ -332,7 +334,7 @@ describe('how each place is held: at once, a long late point for the user\'s own
     // The reasons are the three of the plan's rule, and the presses are the most of them.
     const by = { press: 0, status: 0, step: 0 }
     for (const p of PLACES) if (p.once) by[p.once]++
-    expect(by).toEqual({ press: 20, status: 6, step: 3 })
+    expect(by).toEqual({ press: 20, status: 7, step: 3 })
   })
 
   it('a wait the user is doing is late after a minute, not five seconds, and no other place sets its own late point', () => {

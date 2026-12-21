@@ -131,6 +131,8 @@ export function serviceState(s: ServiceHealth): ItemState {
     case 'starting': return { tone: 'busy', word: 'starting' }
     case 'restarting': return { tone: 'busy', word: 'restarting' }
     case 'degraded': return { tone: 'needs', word: 'degraded' }
+    // WAIT42 PR 4: a process that is up and says nothing (it hangs). Not down: it is still there, and Restart fixes it.
+    case 'not-answering': return { tone: 'needs', word: 'not answering' }
     case 'crashed': return { tone: 'needs', word: 'down' }
     case 'stopped':
       if (s.onDemand === true) return { tone: 'off', word: 'asleep' }
@@ -226,6 +228,8 @@ export function serviceReason(s: ServiceHealth): string | null {
   // 2.1.3-beta.34): how many times its process exited before it gave up on
   // it, the first start and each restart.
   if (isHooksFallback(s)) return hooksFallbackReason(s.restartCount)
+  // WAIT42 PR 4: a silent process: when it last said anything (never a crash's last error, which is not why this row needs you).
+  if (s.state === 'not-answering') return typeof s.silentSince === 'number' && Number.isFinite(s.silentSince) ? `No answer since ${clockText(s.silentSince)}` : null
   return s.lastError ? reasonDataText(s.lastError.message) : null
 }
 
