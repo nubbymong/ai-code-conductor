@@ -231,7 +231,8 @@
       "liveUsageBySession",
       "remoteProfileCache",
       "remoteNotFiledLogged",
-      "helperRefusalLogged"
+      "helperRefusalLogged",
+      "statusSeenOnMachine"
     ],
     "src/main/vision-manager.ts": [
       "VisionManager.sessions",
@@ -313,7 +314,7 @@
       }
     }
   },
-  "notHeld": 118,
+  "notHeld": 119,
   "teardown": {
     "ptyKillAfterClose": [
       "forgetRemoteHelperTab",
