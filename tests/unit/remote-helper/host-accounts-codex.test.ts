@@ -239,8 +239,10 @@ describe('a Codex tab\'s account on its machine', () => {
     forgetRemoteHelperTab(id)
   })
 
-  it('a config with no account runs on the machine\'s own Codex sign-in, and reads nothing for accounts', async () => {
+  it('a config with no account runs on the machine\'s own Codex sign-in, and reads nothing for accounts once the start-up list has read the machine', async () => {
     const id = 'codex-own'
+    await readRemoteAccounts()
+    ssh.calls.length = 0
     const pty = start(id)
     await until(() => launchOf() !== null)
     expect(ssh.scripts()).not.toContain('accounts')
@@ -268,7 +270,7 @@ describe('a Codex tab\'s account on its machine', () => {
     forgetRemoteHelperTab(id)
   })
 
-  it('a second tab of that provider on the machine reads nothing more, and a provider this computer holds accounts of is read at start-up, not at its tab\'s start', async () => {
+  it('a second tab of that provider on the machine reads nothing more, and a machine the start-up list read is not read again at its tab\'s start', async () => {
     codexHeld = []
     const first = 'codex-own-none-held-1'
     const one = start(first)
@@ -283,10 +285,12 @@ describe('a Codex tab\'s account on its machine', () => {
     expect(ssh.scripts().filter((s) => s === 'accounts')).toHaveLength(1)
     two.kill()
     forgetRemoteHelperTab(second)
-    // With accounts held, the start-up list reads the machine (readRemoteAccounts), and the tab's start makes no read of its own.
-    ssh.calls.length = 0
+    // With accounts held, the start-up list reads the machine (readRemoteAccounts), and the tab's start, finding it read, makes none of its own.
     _resetHostAccountsForTest()
     codexHeld = CODEX_PROFILES
+    await readRemoteAccounts()
+    expect(machineAccounts(MACHINE.did, [], 'codex').readAt, 'the start-up list read the provider: accounts held').not.toBeNull()
+    ssh.calls.length = 0
     const third = 'codex-own-held'
     const three = start(third)
     await until(() => launchOf() !== null)

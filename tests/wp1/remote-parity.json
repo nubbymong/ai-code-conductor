@@ -129,7 +129,7 @@
    "id": "D16",
    "what": "The Codex part of the header on the machine's own sign-in",
    "state": "same",
-   "why": "Closed in this base by PARI42 PR 5: the Codex CLI part reads the same rule, on an account the machine's read of that account and on the machine's own sign-in that sign-in's facts (credentials: signed in; an account folder with none: signed out; nothing found: Not read, since an API key names no one), where it used to draw waiting with no way out; for a provider this computer holds no account of, which start-up and a Check do not read, the tab's own start reads the machine once this run (readOwnSignInOnce, src/main/remote-helper/index.ts: one exec of the accounts script, no timer), and when that read fails the part says Not read until a Check. It has no refresh on a machine, as Claude Code's has none."
+   "why": "Closed in this base by PARI42 PR 5: the Codex CLI part reads the same rule, on an account the machine's read of that account and on the machine's own sign-in that sign-in's facts (credentials: signed in; an account folder with none: signed out; nothing found: Not read, since an API key names no one), where it used to draw waiting with no way out; for a provider that start-up and a Check have not read for that machine (this computer held no account of it then, or its first was added while the app runs), the tab's own start reads the machine once this run (readOwnSignInOnce, src/main/remote-helper/index.ts: one exec of the accounts script, no timer), and when that read fails the part says Not read until a Check. It has no refresh on a machine, as Claude Code's has none."
   },
   {
    "id": "D17",

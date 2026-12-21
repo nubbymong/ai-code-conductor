@@ -2205,11 +2205,13 @@ const ownReadsOut = new Set<string>()
 /**
  * 2.1.3-beta.42 (PARI42 PR 5, D16): a tab on a machine's own sign-in is judged by that machine's own read (renderer cliSignInOf: the
  * header's CLI part, the same for both assistants). A provider other than the default is read at start-up and after a Check only while
- * this computer holds an account of it (readRemoteAccounts: nothing of it to list), so for a user who holds none the tab's part would
- * say Not read for ever. Its start reads the machine for it ONCE, this run: one exec of the accounts script the other reads make
- * (no new script, no capability of the helper, no timer), only when this computer holds none and the machine has never been read
- * for that provider (a read that failed is a read: it is not asked again; Check is the way). One that holds accounts is read as it
- * was (start-up, a Check, a launch on one of them), and the default provider's accounts are always read at start-up.
+ * this computer holds an account of it (readRemoteAccounts: nothing of it to list), so for a user who held none then, or who adds
+ * their first while the app runs, the tab's part would say Not read until a Check or the next app start. Its start reads the machine
+ * for it ONCE, this run: one exec of the accounts script the other reads make (no new script, no capability of the helper, no timer),
+ * only when the machine has never been read for that provider this run (a read that failed is a read: it is not asked again; Check is
+ * the way) and none is in flight from a start of its own. A machine the start-up list or a Check already read is not read again (a
+ * start-up read still in flight is not seen: a tab that starts then costs one more exec), and the default provider's accounts are always
+ * read at start-up.
  * Never throws; the answer reaches the app as every read's does (the listener).
  */
 async function readOwnSignInOnce(d: RemoteHelperDeps, m: RemoteMachineRecord, via: RemoteAccounts): Promise<void> {
@@ -2218,9 +2220,7 @@ async function readOwnSignInOnce(d: RemoteHelperDeps, m: RemoteMachineRecord, vi
   if (ownReadsOut.has(key) || machineAccounts(m.did, [], via.provider).readAt !== null) return
   ownReadsOut.add(key)
   try {
-    let held = 0
-    try { held = (await via.profiles()).length } catch { held = 0 }
-    if (held === 0 && machineAccounts(m.did, [], via.provider).readAt === null) await readMachineAccounts(accountsCtx(d), m, via)
+    await readMachineAccounts(accountsCtx(d), m, via)
   } catch { /* the read never throws; nothing here may fail a start */ } finally {
     ownReadsOut.delete(key)
   }
