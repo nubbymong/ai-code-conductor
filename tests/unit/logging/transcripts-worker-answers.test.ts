@@ -642,10 +642,26 @@ describe('the hold the e2e check asks for', () => {
     expect(times.endedAt - times.startedAt).toBeGreaterThanOrEqual(30)
   })
 
-  it('a hold is never longer than its cap', async () => {
+  it('a hold is never longer than its cap: an oversized ask is clamped by the worker itself', async () => {
     vi.stubEnv('CCC_E2E_WATCHDOG', '1')
     vi.stubEnv('CCC_E2E_DATA_DIR', 'X:/e2e-data')
     const { HOLD_FOR_TEST_MAX_MS } = await import('../../../src/main/logging/log-worker-transport')
     expect(HOLD_FOR_TEST_MAX_MS).toBe(60_000)
+    const { out, send } = boot()
+    // A clock that moves 1 s each time the hold's loop reads it, so the 60 s of the cap pass in a few dozen reads, not in a minute.
+    // Without the worker's own clamp the ten minutes asked would take six hundred reads and the call would read ten times as long.
+    let reads = 0
+    const base = 1_700_000_000_000
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => base + reads++ * 1000)
+    try {
+      send({ type: 'query', id: 94, kind: 'hold-for-test', args: { ms: 10 * 60_000 } })
+      await turn()
+      expect(jobsOf(out).filter((j) => j.job === 'hold-for-test').map((j) => j.type)).toEqual(['busy', 'done'])
+    } finally { clock.mockRestore() }
+    send({ type: 'query', id: 95, kind: 'hold-for-test', args: { read: true } })
+    const held = (answer(out, 95) as { rows: Array<{ startedAt: number; endedAt: number }> }).rows[0]
+    // the loop ends at the first read that is the cap past the start; the call's own end is the read after that one
+    expect(held.endedAt - held.startedAt).toBeGreaterThanOrEqual(HOLD_FOR_TEST_MAX_MS)
+    expect(held.endedAt - held.startedAt).toBeLessThanOrEqual(HOLD_FOR_TEST_MAX_MS + 5_000)
   })
 })
