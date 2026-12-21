@@ -187,6 +187,46 @@ describe('one ping after the outage\'s first silent try', () => {
   })
 })
 
+describe('a press out of Needs Check', () => {
+  it('into an outage owes the ping and the read of the address like the first silent try of any outage, once', async () => {
+    const r = rig({ m: silentMachine() })
+    // A refused sign-in stops the machine at Needs Check; a tab that stays is parked on it.
+    void r.reach.wait(fakeWaiter(r.clock, { id: 'tab-m', did: 'm', stays: true, script: [{ kind: 'final', how: 'sign-in' }] })).catch(() => {})
+    await settle()
+    expect(viewOf(r, 'm')?.mode).toBe('needs-check')
+    expect(r.pings).toHaveLength(0)
+    expect(r.reads).toHaveLength(0)
+    // The user presses: the machine is out again, and it is silent.
+    r.reach.press('m')
+    await r.clock.advance(30 * S)
+    expect(viewOf(r, 'm')?.mode).toBe('out')
+    expect(r.pings.map((p) => p.did)).toEqual(['m'])
+    expect(r.reads.map((x) => x.did)).toEqual(['m'])
+    expect(viewOf(r, 'm')?.how).toBe('ping')
+    expect(viewOf(r, 'm')?.changed).toEqual({ was: OLD, now: NEW })
+    // The timed tries after it ask no more.
+    await r.clock.advance(10 * MIN)
+    expect(r.pings).toHaveLength(1)
+    expect(r.reads).toHaveLength(1)
+  })
+
+  it('and out again after a second Needs Check owes them once more, as a new outage does', async () => {
+    let word: 'sign-in' | 'silent' = 'silent'
+    const r = rig({ m: { answer: () => notReached(word), lookMs: 0 } })
+    void r.reach.wait(fakeWaiter(r.clock, { id: 'tab-m', did: 'm', stays: true, script: [machineSilent, { kind: 'final', how: 'sign-in' }] })).catch(() => {})
+    await settle()
+    expect(r.pings).toHaveLength(1)
+    word = 'sign-in'
+    await r.clock.advance(5 * S)
+    expect(viewOf(r, 'm')?.mode).toBe('needs-check')
+    word = 'silent'
+    r.reach.press('m')
+    await r.clock.advance(30 * S)
+    expect(r.pings, 'one for the first outage, one for the one after the press').toHaveLength(2)
+    expect(r.reads).toHaveLength(2)
+  })
+})
+
 describe('one ping after a change of this computer\'s network, while the machine is out', () => {
   it('makes one more, after the one try the change asks for, and not for a change that comes while the machine is up', async () => {
     const r = rig({ m: silentMachine() })
