@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "9db26db36bac3dbc265ba8fa9017d2664889b9c3158c8ed6f68121cecda9292c",
-  "manifestHead": "6d5abdf33aa4e7c371a54952f9322aa026212abc",
+  "manifestPathDigest": "c2ef8f038492b0766fe20b7c2f62f79289199a6eae5fc3693789f491123695fb",
+  "manifestHead": "f7a82960456f1eb6f965a00b0259cdd63a002d34",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -134,8 +134,8 @@
     },
     {
       "path": "tests/unit/main/check-detached-live-destination.test.ts",
-      "disposition": "replace",
-      "evidence": "2.1.3-beta.40 (WP1.33 mapping, not a WP1 change): one case renamed, a session the registry does not know is unverified and nothing is probed; tests/unit/main/check-detached-live-destination.test.ts, tests/unit/main/check-detached-live-helper.test.ts"
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.40 (WP1.33 mapping, not a WP1 change): one case renamed, a session the registry does not know is unverified and nothing is probed; 2.1.3-beta.42 (REACH41 PR 5) deleted this test with the window's ssh:checkDetachedLive door, which it read; the deleted doors are held by tests/unit/main/reach-cards-doors-gone.test.ts and the card's states and presses by tests/unit/renderer/remote-resumable-cards.test.tsx"
     },
     {
       "path": "tests/unit/main/claude-cli-probe.test.ts",
@@ -180,12 +180,12 @@
     {
       "path": "tests/unit/main/ssh-liveness-tmux-candidates.test.ts",
       "disposition": "delete",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the tmux liveness probe; whether a left session still runs is asked of the session helper only, held by tests/unit/main/check-detached-live-helper.test.ts"
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the tmux liveness probe; whether a left session still runs is asked of the session helper only; 2.1.3-beta.42 (REACH41 PR 5): whether a left session still runs is asked of the machine's one owner of tries only (its look, in list mode), and the window asks nothing; held by tests/unit/remote-helper/reach-cards.test.ts, and the deleted doors by tests/unit/main/reach-cards-doors-gone.test.ts"
     },
     {
       "path": "tests/unit/main/ssh-liveness.test.ts",
       "disposition": "delete",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the tmux liveness probe; whether a left session still runs is asked of the session helper only, held by tests/unit/main/check-detached-live-helper.test.ts"
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the tmux liveness probe; whether a left session still runs is asked of the session helper only; 2.1.3-beta.42 (REACH41 PR 5): whether a left session still runs is asked of the machine's one owner of tries only (its look, in list mode), and the window asks nothing; held by tests/unit/remote-helper/reach-cards.test.ts, and the deleted doors by tests/unit/main/reach-cards-doors-gone.test.ts"
     },
     {
       "path": "tests/unit/main/ssh-ping-host-scope.test.ts",
@@ -10583,7 +10583,7 @@
       ],
       "category": "TEST",
       "disposition": "delete",
-      "evidence": "WP1.33 mapping: 2.1.3-beta.40 deleted this baseline test with the tmux liveness probe (src/main/ssh-liveness.ts) it ran under a real sh; whether a left session still runs is asked of the session helper only, and a session the helper does not keep is never read as gone, held by tests/unit/main/check-detached-live-helper.test.ts; the window's reading of an unverified answer is held by tests/unit/renderer/detached-remotes-liveness.test.ts",
+      "evidence": "WP1.33 mapping: 2.1.3-beta.40 deleted this baseline test with the tmux liveness probe (src/main/ssh-liveness.ts) it ran under a real sh; whether a left session still runs is asked of the session helper only, and a session the helper does not keep is never read as gone; 2.1.3-beta.42 (REACH41 PR 5): whether a left session still runs is asked of the machine's one owner of tries only (its look, in list mode), and the window asks nothing; held by tests/unit/remote-helper/reach-cards.test.ts, and the deleted doors by tests/unit/main/reach-cards-doors-gone.test.ts",
       "note": "re-dispositioned in 2.1.3-beta.40 (was retain): the file is deleted"
     },
     {
@@ -14866,17 +14866,6 @@
       "note": "created by 2.1.3-beta.10 section C5; pure rows, nothing started"
     },
     {
-      "path": "tests/unit/shared/codex-screen-title.test.ts",
-      "predicates": [
-        "P01",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "new 2.1.3-beta.13 section B2 test (tests/unit/shared/codex-screen-title.test.ts): a title starting with a braille spinner (U+2800 to U+28FF) and a space reads busy and nothing else does; the reader reads a ready or warning-count screen busy under it, keeps a draft's text, and a prompt, Codex starting or no composer read as before; the typed-text readers refuse under it (WP1.68)",
-      "note": "created by 2.1.3-beta.13 section B2; pure rows, nothing started"
-    },
-    {
       "path": "tests/unit/shared/codex-screen-title-stale.test.ts",
       "predicates": [
         "P01",
@@ -14886,6 +14875,17 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.42 lane MACP41 stage 3 (issue 813): the unit test of codexTitleStanding, the title the Codex reader is given (src/shared/codex-screen.ts), on the stream of window titles that run 50587885101 recorded on a Windows machine; no legacy Codex code path (WP1.68); tests/unit/shared/codex-screen-title-stale.test.ts",
       "note": "P01 and P13: the file name and its lines name the Codex reader and its screens"
+    },
+    {
+      "path": "tests/unit/shared/codex-screen-title.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.13 section B2 test (tests/unit/shared/codex-screen-title.test.ts): a title starting with a braille spinner (U+2800 to U+28FF) and a space reads busy and nothing else does; the reader reads a ready or warning-count screen busy under it, keeps a draft's text, and a prompt, Codex starting or no composer read as before; the typed-text readers refuse under it (WP1.68)",
+      "note": "created by 2.1.3-beta.13 section B2; pure rows, nothing started"
     },
     {
       "path": "tests/unit/shared/codex-screen-warning-row.test.ts",
