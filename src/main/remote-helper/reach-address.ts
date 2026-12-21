@@ -81,7 +81,8 @@ export async function addressToward(host: unknown, port: unknown, signal?: Abort
   try {
     const bare = (host as string).replace(/^\[(.*)\]$/, '$1')
     let target: string
-    if (isIpAddressText(bare)) {
+    // (Not the type guard itself: its false branch would narrow a string to never.)
+    if (plainAddress(bare) === bare) {
       target = bare
     } else {
       // A name (an IPv6 address has a colon, a name never does): one lookup, whose answer is read as strictly as a record's.
