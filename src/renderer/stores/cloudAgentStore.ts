@@ -32,6 +32,9 @@ export const CODEX_AGENT_NOT_SET_UP = providerNotSetUpMessage('Codex')
 export const CODEX_AUTO_LABEL = 'Auto: workspace writes, no prompts, for this run'
 /** Shown with that choice on Windows (the Feature Guide's known issue). */
 export const CODEX_AGENT_WINDOWS_NOTE = 'On Windows, the run takes the sandbox the app picks for this Codex account; with the non-admin sandbox, edits and commands can fail (PowerShell does not start there).'
+/** The heading over the New agent dialog's list of saved configs (2.1.3-beta.42, PARI42 PR 7, D60): a cloud agent runs on this computer, in a
+ *  folder of this computer, so only the configs of this computer are offered. A state, said as the app says one, not a sentence. */
+export const CLOUD_AGENT_CONFIGS_SCOPE = 'This computer only'
 /** Dispatch waits for the per-run confirmation of an unverified sign-in. */
 export const CONFIRM_SIGN_IN = 'Confirm the sign-in for this run to continue.'
 
