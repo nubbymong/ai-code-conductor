@@ -2362,6 +2362,10 @@ export class RemoteDriver implements HelperPtyDriver {
   private accountsUnreached: ReachState | undefined
   /** The launch this start runs (section 3.1.7): its spec is what the CLI starts with. */
   get spec(): LaunchSpec { return this.current.spec }
+  /** 2.1.3-beta.42 (PARI42 PR 5, D8): the options of the launch this start made, as its own account read was handed them: the account
+   *  folder's plan for a tab bound to its folder, the machine's own sign-in's for one bound to that (bindAccount moves `current`). None
+   *  for a start with no plan. */
+  get launchOptions(): RemoteLaunchPlan['options'] | undefined { return this.current.plan?.options }
 
   /** 2.1.3-beta.26: the sudo answer still to give
    *  (RemoteSessionOptions.sudo), until it is given, its CLI's first hook
@@ -4099,6 +4103,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   get linkPid(): number | undefined { return this.driver.linkPid }
   /** The anchored hold's exec's ssh process, while it is open. */
   get anchorPid(): number | undefined { return this.driver.anchorPid }
+  /** The options of the launch the start made (RemoteDriver.launchOptions). */
+  get launchOptions(): RemoteLaunchPlan['options'] | undefined { return this.driver.launchOptions }
   /** Settles once the session is over, or let go of. */
   get ended(): Promise<void> { return this.endedP }
   get throughHelper(): boolean { return this.inner?.throughHelper ?? true }
