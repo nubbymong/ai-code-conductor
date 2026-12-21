@@ -172,7 +172,7 @@ describe('showcase-pages — the curated set', () => {
     // session alive by wrapping the remote claude command, and the only agent
     // an SSH session runs in this release is Claude Code, so both go with the
     // remote resume page.
-    const REMOTE_ITEMS = ['SSH Persistent.', 'Remote Resumable.', 'Remote scrolling.']
+    const REMOTE_ITEMS = ['SSH Persistent.', 'Left running.', 'Remote scrolling.']
     // P4.7 lifted the Insights line (Insights runs for Codex accounts too).
     const CLAUDE_ONLY_ITEMS = ['claude.ai in the app.', 'Claude reviews Codex too.', 'Claude 5.5 models.', ...REMOTE_ITEMS]
     // Claude Code on: everything, as before.
@@ -314,7 +314,7 @@ describe('showcase-pages — the curated set', () => {
       // WP2 PR 4, P4.1: the Agent Canvas line stays (the canvas works in Codex sessions).
       expect(container.textContent).toContain('Agent Canvas.')
       expect(container.textContent).not.toContain('SSH Persistent.')
-      expect(container.textContent).not.toContain('Remote Resumable.')
+      expect(container.textContent).not.toContain('Left running.')
     } finally {
       resetProviderChoiceForTests()
     }
@@ -657,7 +657,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Sessions / One row.': '2.1.0-rc.1',
     'Sessions / Two-mode panel.': '2.1.0-rc.3',
     'Sessions / Multi Spawn.': '2.1.0-rc.12',
-    'Sessions / Remote Resumable.': '2.1.0-rc.12',
+    'Sessions / Left running.': '2.1.0-rc.12',
     'Sessions / Marks you can read.': '2.1.0-rc.12',
     'Working with Claude / Agent Canvas.': '2.1.0-beta.16',
     'Working with Claude / Session Watchdog.': '2.1.0-rc.1',

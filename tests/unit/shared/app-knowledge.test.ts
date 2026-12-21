@@ -5115,7 +5115,31 @@ describe('2.1.3-beta.40 (the release sweep): known issues with a workaround, and
   it('no known issue says that Reconnect starts a program anew, and the sessions paragraph says Ended, Restart and Conversation resumed', () => {
     expect(issues().filter((p) => /^Reconnect on a tab on another machine/.test(p))).toEqual([])
     const sessions = APP_KNOWLEDGE_SECTIONS.find((s) => s.body.includes('Reconnect on a tab attaches it again to the session its machine keeps'))!.body
-    for (const must of ['it never starts a program', 'Conversation resumed', 'A press on a card in Remote Resumable, and Re-attach, only attach too', 'an update the machine answered and failed keeps Retry']) expect(sessions, must).toContain(must)
+    for (const must of ['it never starts a program', 'Conversation resumed', 'A press on a card in Left running, and Re-attach, only attach too', 'an update the machine answered and failed keeps Retry']) expect(sessions, must).toContain(must)
+  })
+
+  // 2.1.3-beta.42 (REACH41 PR 7): the group is Left running, and the Feature Guide says it as the approved mockup draws it: a session card with one
+  // status, its machine, its button and its menu, with no user name and no age; Remote Resumable and Not reachable are not said as a machine's words.
+  it('the sessions paragraph says the Left running group as it is drawn, and the known issues carry its three new lines', () => {
+    const sessions = APP_KNOWLEDGE_SECTIONS.find((s) => s.body.includes('Reconnect on a tab attaches it again to the session its machine keeps'))!.body
+    for (const must of [
+      'Left running section docked at the foot of the Running tab',
+      'Ready (the session was there', 'Checking (the app is trying the machine now', 'Unreachable (the machine did not answer', 'Next try 4 min', 'Needs Check (the app has stopped trying', 'Ended (the machine answered and no longer holds the session',
+      'the card\'s button says Open', 'the card\'s button says Continue',
+      'A click on a card that reads Checking does nothing', 'Shift+F10', 'Try now',
+    ]) expect(sessions, must).toContain(must)
+    expect(sessions).not.toMatch(/Remote Resumable/i)
+    expect(sessions).not.toContain('a pill that reads')
+    expect(sessions).not.toContain('how long ago')
+    const known = issues()
+    expect(known.filter((p) => /^A card in Left running from before 2\.1\.3-beta\.19/.test(p))).toHaveLength(1)
+    expect(known.filter((p) => /^A machine whose sign-in asks each time/.test(p))).toHaveLength(1)
+    expect(known.filter((p) => /^A session whose program ended on its machine reads Ended/.test(p))).toHaveLength(1)
+    // The two the plan names that earlier PRs of the lane already carry, one each.
+    expect(known.filter((p) => /^A machine you reach through a jump host/.test(p))).toHaveLength(1)
+    expect(known.filter((p) => /^A machine that is reached over IPv6/.test(p))).toHaveLength(1)
+    // Nothing says a left-running card can disappear, or that a dropped tab needs Reconnect pressed.
+    expect(known.filter((p) => /left-running card.{0,40}(disappear|vanish)|(disappear|vanish).{0,40}left-running card/i.test(p))).toEqual([])
   })
 
   // The Machines page section says what a tab does when a helper update could not reach the machine, as the sessions paragraph and the User guide do:
