@@ -37,7 +37,7 @@ attached both ask it. `serve(..., opts)` gained `toolsChanged`.
 the conversation left out for a machine (they name a path there). This replaces the old condition.
 
 **Status fields (D14, D42, D33).** The Claude mapping keeps `effort.level` and `fast_mode` and maps them as the local line does (a
-word the app knows, else dropped; a boolean only). The Codex mapping adds `costUsd` from `computeCodexCostUsd` over the counts that
+short plain word, else dropped, so a level the app does not know yet passes on as it does locally; a boolean only). The Codex mapping adds `costUsd` from `computeCodexCostUsd` over the counts that
 arrive (whole numbers, a known model; a missing cached count is none cached). A new test (`remote-status-fields.test.ts`) is scan A as
 a plain test: per provider the one-sided fields are only the named ones.
 
@@ -57,5 +57,5 @@ scripts: a new `plugin` script in each table with a closed five-value pattern fo
 a name with a control character, a run before the session folder exists, a link in the folder); (4) the tool server's serve option
 `toolsChanged` (try a stream given back to a run that did not attach, a second connection, a package that does not list again);
 (5) status input from a machine: `effort.level` and `fast_mode` and the Codex counts are untrusted (try an object, a huge
-number, a negative count, a word that is not an effort level). Not done here, for later PRs: PR 7, PR 8 and PR 9 of this lane, and
+number, a negative count, a word that is not a short plain lower-case word). Not done here, for later PRs: PR 7, PR 8 and PR 9 of this lane, and
 the second assistant's half of D45. No adversarial pass is run here; it is held to the RC round.

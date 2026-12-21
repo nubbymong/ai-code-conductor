@@ -120,7 +120,7 @@
    "id": "D14",
    "what": "Claude effort level",
    "state": "same",
-   "why": "Here: src/main/providers/claude/statusline.ts gives the effort level from every status. On a machine, since PARI42 PR 6, it is kept from every status (CLAUDE_STATUS_KEEP in src/main/providers/claude/remote-launch.ts) and mapped as one of the words the app knows, anything else dropped, so a /effort made in the session reaches the strip at the next status; hook events carry it too (src/main/effort-tracker.ts). Tested in tests/unit/remote-helper/claude-remote-status-effort.test.ts."
+   "why": "Here: src/main/providers/claude/statusline.ts gives the effort level from every status. On a machine, since PARI42 PR 6, it is kept from every status (CLAUDE_STATUS_KEEP in src/main/providers/claude/remote-launch.ts) and mapped as a short plain lower-case word (a level the app does not know yet is passed on, as the local line passes it on; anything that is not a word is dropped), so a /effort made in the session reaches the strip at the next status; hook events carry it too (src/main/effort-tracker.ts). Tested in tests/unit/remote-helper/claude-remote-status-effort.test.ts."
   },
   {
    "id": "D15",

@@ -484,9 +484,11 @@ export const CLAUDE_HOOK_KEEP: readonly string[] = [
   'transcript_path', 'agent_id', 'effort.level', 'error', 'reason', 'error_type', 'source',
 ]
 
-/** The effort levels the app knows (the strip's pill and a config's choice, shared/types.ts): a status's effort is kept as one of them or
- *  not at all. */
-const EFFORT_WORDS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'])
+/** An effort level from a machine, bounded by its SHAPE: a short plain word, lower case, as the Codex mapping bounds its own
+ *  (codex/remote-status.ts EFFORT_RE). Not by a list of the words known today: the local status line passes the level on unchanged and
+ *  effort-tracker.ts passes an unknown level on to the strip (a fixed set re-creates its documented restore crash), so a level Claude Code
+ *  adds later must reach a tab on a machine as it reaches a local one, and the strip's pill shows an unknown word as it is. */
+const EFFORT_RE = /^[a-z][a-z0-9_-]{0,31}$/
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined)
@@ -526,8 +528,8 @@ export function claudeRemoteStatusLine(payload: Readonly<Record<string, unknown>
   const s: RemoteStatusLine = {
     model: str(m.display_name) ?? str(m.id),
     modelId: str(m.id),
-    // 2.1.3-beta.42 (PARI42 PR 6, D14, D42): as the local line takes them (statusline.ts), from untrusted input: a known word, a boolean.
-    effortLevel: typeof effort.level === 'string' && EFFORT_WORDS.has(effort.level) ? effort.level : undefined,
+    // 2.1.3-beta.42 (PARI42 PR 6, D14, D42): as the local line takes them (statusline.ts), from untrusted input: a short plain word, a boolean.
+    effortLevel: typeof effort.level === 'string' && EFFORT_RE.test(effort.level) ? effort.level : undefined,
     fastMode: typeof payload.fast_mode === 'boolean' ? payload.fast_mode : undefined,
     contextUsedPercent: num(cw.used_percentage),
     contextRemainingPercent: num(cw.remaining_percentage),
