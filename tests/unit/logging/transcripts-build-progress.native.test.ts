@@ -216,3 +216,127 @@ describe('the list while the build runs', () => {
     } finally { worker.stop() }
   })
 })
+
+/**
+ * WAIT42 PR 4 (#823), a delete while the list builds. Since the list opens while the one-time build runs, a conversation can
+ * be deleted before the build has taken in every run that belongs to it: a later run on the same file, and a file that carries
+ * it on (a resumed copy that replays its rows). The delete has to stick: what the build reaches afterwards of that conversation
+ * is deleted too, exactly as a delete after the build would have taken it, and the list never shows it again. A delete after the
+ * build leaves no record, and a running session is never taken. Real SQLite, under Electron as Node.
+ */
+describe('a delete while the build runs', () => {
+  let dir: string
+  let dbPath: string
+  let db: TranscriptsDb
+  const sessions: Record<string, number> = {}
+
+  const FILE_A = `/home/dev/projects/alpha/${ID(101)}.jsonl`
+  const FILE_B = `/home/dev/projects/alpha/${ID(102)}.jsonl`
+  const FILE_C = `/home/dev/projects/beta/${ID(103)}.jsonl`
+  type Row = [number, string, string] // [ts after T, role, content]
+  const PROMPT = 'Please add a login form to the settings page now'
+  const RUN1: Row[] = [[10, 'user', PROMPT], [20, 'assistant', 'Sure, I will add it'], [30, 'user', 'ok thanks'], [40, 'assistant', 'welcome']]
+  const RUN2: Row[] = [[2010, 'user', 'now add tests for it please thanks'], [2020, 'assistant', 'added the tests']]
+  // the carried-on file replays every row of run 1 at its own times, then adds two of its own
+  const RUN3: Row[] = [...RUN1, [3010, 'user', 'continue with the docs for the form component'], [3020, 'assistant', 'docs written']]
+  const RUN4: Row[] = [[4010, 'user', 'a separate topic about the caching layer please'], [4020, 'assistant', 'ok caching']]
+
+  /** One run on one file, as an older build stored it (no conversation yet). */
+  function seedRunOn(name: string, file: string, cwd: string, startedAt: number, list: Row[], status = 'exited'): number {
+    const sessionId = `s-${name}`
+    const runId = db.insertRun({ sessionId, configLabel: 'C', projectCwd: cwd, provider: 'a-provider', startedAt: T + startedAt })
+    db.bindTranscript(runId, file, { confidence: 'exact', parserVersion: 2 })
+    db.appendMessages(runId, list.map(([ts, role, content], idx) => ({ idx, ts: T + ts, role, kind: 'message', content })))
+    if (status !== 'running') db.closeRun(sessionId, T + startedAt + 900, status)
+    sessions[name] = runId
+    return runId
+  }
+  const inspect = <V>(fn: (raw: InstanceType<typeof Database>) => V): V => {
+    const raw = new Database(dbPath)
+    try { return fn(raw) } finally { raw.close() }
+  }
+  const rowsOf = (runId: number): number => inspect((raw) => (raw.prepare('SELECT COUNT(*) AS c FROM messages WHERE runId = ?').get(runId) as { c: number }).c)
+  /** What the build keeps of a delete made while it runs (a file with no such table keeps none). */
+  const record = (): { files: number; rows: number } => inspect((raw) => {
+    const count = (table: string): number => {
+      try { return (raw.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c: number }).c } catch { return 0 }
+    }
+    return { files: count('build_deleted_files'), rows: count('build_deleted_rows') }
+  })
+  const finish = (): void => {
+    let last = db.buildStep(1, deps)
+    for (let i = 0; i < 40 && last.state !== 'done'; i++) last = db.buildStep(1, deps)
+    expect(last.state).toBe('done')
+  }
+  const groupCounts = (): Array<[string, number]> => db.conversationGroups('recent').map((g) => [g.key, g.count])
+  const idOfFile = (file: string): number | undefined => inspect((raw) => (raw.prepare('SELECT convId FROM conversation_files WHERE fileKey = ?').get(keyOf(file)) as { convId: number } | undefined)?.convId)
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'build-delete-'))
+    dbPath = join(dir, 'transcripts.db')
+    db = openTranscriptsDb(dbPath)
+    seedRunOn('r1', FILE_A, '/work/alpha', 100, RUN1)
+    seedRunOn('r2', FILE_A, '/work/alpha', 2000, RUN2)
+    seedRunOn('r3', FILE_B, '/work/alpha', 3000, RUN3)
+    seedRunOn('r4', FILE_C, '/work/beta', 4000, RUN4)
+  })
+  afterEach(() => {
+    try { db.close() } catch { /* closed by the test */ }
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('a conversation deleted mid-build stays deleted: a later run on its file and a file that carries it on do not bring it back', () => {
+    db.buildStep(1, deps)
+    const shown = db.conversationGroups('recent')
+    expect(shown.map((g) => g.count)).toEqual([1])
+    const convId = idOfFile(FILE_A)!
+    expect(db.deleteConversation(convId)).toMatchObject({ deleted: true })
+    expect(groupCounts()).toEqual([])
+    // the build goes on to the later run on the same file, to the file that replays it, and to a conversation of its own
+    finish()
+    expect(groupCounts()).toEqual([['earlier', 1]])
+    expect(db.conversations({ by: 'recent', key: 'earlier', limit: 10 }).map((r) => r.title)).toEqual(['a separate topic about the caching layer please'])
+    expect(idOfFile(FILE_A)).toBeUndefined()
+    expect(idOfFile(FILE_B)).toBeUndefined()
+    expect(idOfFile(FILE_C)).toBeDefined()
+    // what it had left is deleted as the delete would have taken it: the rows, and the runs they leave empty
+    for (const name of ['r1', 'r2', 'r3']) expect(rowsOf(sessions[name]), name).toBe(0)
+    expect(rowsOf(sessions.r4)).toBe(2)
+  })
+
+  it('the delete holds across a reopen of the file in the middle of the build, and the record is gone when the build is done', () => {
+    db.buildStep(1, deps)
+    expect(db.deleteConversation(idOfFile(FILE_A)!)).toMatchObject({ deleted: true })
+    expect(record().files).toBeGreaterThan(0)
+    expect(record().rows).toBeGreaterThan(0)
+    db.close()
+    db = openTranscriptsDb(dbPath)
+    db.buildStep(1, deps)
+    expect(groupCounts()).toEqual([])
+    finish()
+    expect(groupCounts()).toEqual([['earlier', 1]])
+    expect(record()).toEqual({ files: 0, rows: 0 })
+  })
+
+  it('a delete after the build leaves no record', () => {
+    finish()
+    const before = db.conversationGroups('recent')
+    expect(before.map((g) => g.count)).toEqual([2])
+    const convId = idOfFile(FILE_A)!
+    expect(db.deleteConversation(convId)).toMatchObject({ deleted: true })
+    expect(record()).toEqual({ files: 0, rows: 0 })
+    expect(groupCounts()).toEqual([['earlier', 1]])
+  })
+
+  it('a session that is running is never taken by the record of its file', () => {
+    db.buildStep(1, deps)
+    expect(db.deleteConversation(idOfFile(FILE_A)!)).toMatchObject({ deleted: true })
+    // a second run on the deleted file is still being written: the build keeps it
+    const live = seedRunOn('live', FILE_A, '/work/alpha', 5000, [[5010, 'user', 'a prompt of a session that is still going'], [5020, 'assistant', 'and its reply so far']], 'running')
+    finish()
+    expect(rowsOf(live)).toBe(2)
+    expect(idOfFile(FILE_A)).toBeDefined()
+    // the running session is a group of its own (the live ones first), the other conversation is the one that was not deleted
+    expect(groupCounts().reduce((sum, [, count]) => sum + count, 0)).toBe(2)
+  })
+})
