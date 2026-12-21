@@ -223,6 +223,24 @@ describe('Left running — presence', () => {
     expect(q('[data-testid="left-running-machine"]')?.textContent).toBe('The Pi in the shed')
   })
 
+  it('a card of a machine the Machines page does not name (its list not read yet, or the machine removed) says no machine: never the ssh host it was left on', async () => {
+    const DID = '0123456789abcdef0123456789abcdef'
+    useDetachedRemotesStore.setState({ entries: [entry({ sessionId: 'kept-1', mux: 'helper', did: DID, host: 'pi.local' })] })
+    // Not read yet: a name that is then replaced by the page's own would show one machine under two names.
+    useHostAccountsStore.setState({ loaded: false, machines: [] })
+    await mount()
+    expect(q('[data-testid="left-running-machine"]')).toBeNull()
+    expect(cards()[0].textContent).not.toContain('pi.local')
+    expect(cards()[0].getAttribute('aria-label')).not.toContain('pi.local')
+    // Read, and the machine is not on it (removed): the page names no such machine, so the card does not.
+    await act(async () => { useHostAccountsStore.setState({ loaded: true, machines: [{ did: 'ffffffffffffffffffffffffffffffff', label: 'other', hostName: 'other', customName: false } as any] }) })
+    expect(q('[data-testid="left-running-machine"]')).toBeNull()
+    expect(cards()[0].getAttribute('aria-label')).not.toContain('pi.local')
+    // And when the page does name it, the card says that name, not the host.
+    await act(async () => { useHostAccountsStore.setState({ machines: [{ did: DID, label: 'The Pi in the shed', hostName: 'raspberrypi', customName: true } as any] }) })
+    expect(q('[data-testid="left-running-machine"]')?.textContent).toBe('The Pi in the shed')
+  })
+
   it('shows no address where the machine has no name: an address is never the name on a card', async () => {
     useDetachedRemotesStore.setState({ entries: [entry({ host: '192.0.2.44' })] })
     await mount()
