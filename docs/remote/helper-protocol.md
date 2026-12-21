@@ -443,6 +443,29 @@ text: it decodes them bounded, keeps four os-release keys each checked
 against its own alphabet and the model as one plain line, and shows them only
 as text on the machine's card
 (`src/main/remote-helper/os-release.ts`).
+`setup` (2.1.3-beta.42, a script of its own, no helper): the last exec of a
+Check whose self-test passed, which also runs for the Check an automatic helper
+update makes at a tab's start. It takes the three values every script takes,
+makes the folder checks every fixed script makes first (section 13), and only reads. It is its own script
+because the Windows probe's command has no room left under its length limit and
+a Mac has no `timeout`, so a read that hung inside the probe would end the whole
+probe. On a Mac it prints the exit status of `launchctl print gui/<uid>` (digits)
+and the `sleep` line of the AC Power block of `pmset -g custom` (hex, at most 200
+bytes). On a Linux machine it prints logind's `IdleAction` and `IdleActionUSec`
+(`loginctl show-session -p IdleAction -p IdleActionUSec`, hex, at most 128 bytes),
+whether `sleep.target` and `suspend.target` are both masked (`systemctl is-enabled`,
+hex, at most 64 bytes) and the `Type` of each of at most sixteen sessions
+(`loginctl list-sessions`, then `show-session <ids> -p Type`; an id is kept only
+if it is letters and digits, and only an `ok` line and `Type=` lines are kept).
+On Windows it prints the sshd service's `Start` value (registry, hex), the number
+of processes named sshd, and the values of eight hex digits that end the lines
+of `powercfg /query` for the sleep timeout and for the hibernate timeout
+(powercfg started by its full path in the system folder, ended after 3 s). Each
+POSIX read runs under `timeout 3` where `timeout` exists, the exec is ended at
+15 s, and nothing is written or changed. Nothing the machine printed reaches
+the app as text: only hex, digits and a count, and the app takes only the exact
+forms it knows (`src/shared/machine-setup.ts`). A read that fails, hangs or prints
+another form is *not read*, never *missing*.
 `sweep`: after list mode, each `helper/<version>-<hash12>` folder but this
 build's (its name checked against the helper folder pattern by `grep -E -x`, a
 real folder holding only its `aicc-helper`) goes, its file then the emptied
