@@ -17,12 +17,11 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import type { RemoteStatusLine } from '../../../src/main/providers/types'
-import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
+import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId, type DriverStanding } from '../../../src/main/remote-helper/session'
 import { setHeldLinkNotice, setLinkRetryNotice } from '../../../src/main/session-helper/helper-pty'
 import type { RemoteSignalDeps } from '../../../src/main/remote-helper'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { HookEventFrame } from '../../../src/main/session-helper/protocol'
-import type { TabStanding } from '../../../src/shared/reach-view'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result } from './fake-ssh'
 import { FakeClock, testReach } from './reach-fixtures'
@@ -103,11 +102,11 @@ function world(id: string, sha: string, holderHelper?: string) {
   return { holder: () => holder, state, ssh }
 }
 
-interface Tab { pty: RemoteHelperPty; seen: { exit: number | null; shown: string }; standing: Array<TabStanding | null> }
+interface Tab { pty: RemoteHelperPty; seen: { exit: number | null; shown: string }; standing: Array<DriverStanding | null> }
 
 function tab(w: ReturnType<typeof world>, id: string, reach: ReturnType<typeof testReach>, machine: RemoteMachineRecord, o: { attachOnly?: boolean; ranBefore?: boolean } = {}): Tab {
   const spec = remoteLaunchSpec(machine, { program: machine.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
-  const standing: Array<TabStanding | null> = []
+  const standing: Array<DriverStanding | null> = []
   const pty = new RemoteHelperPty({
     appPtyId: id, machine, installId: INSTALL, runner: w.ssh, spec, kind: 'until-ended', signals: signals(), log: (m) => logs.push(m), reach,
     ...(o.attachOnly ? { attachOnly: true as const } : {}), ...(o.ranBefore ? { ranBefore: true } : {}),

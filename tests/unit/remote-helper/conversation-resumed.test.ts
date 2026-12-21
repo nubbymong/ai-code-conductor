@@ -22,7 +22,7 @@ vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => (
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { endRemoteTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperPty, restartRemoteProgram, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { endRemoteTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperPty, restartRemoteProgram, setRemoteHelperDeps, type RemoteSpawnOptions } from '../../../src/main/remote-helper'
 import type { RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -201,7 +201,7 @@ describe('and says nothing where nothing was resumed', () => {
     const fresh = new FakeHolder(remoteSessionId(id), id, store)
     machineOf(fresh)
     noteRestoredRemoteTabs([{ id }])
-    const pty = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper', freshConversation: true }, 100, 30)!
+    const pty = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper', freshConversation: true } as RemoteSpawnOptions & { freshConversation: true }, 100, 30)!
     await until('the attach', () => fresh.attached !== null)
     await new Promise((r) => setTimeout(r, 100))
     expect(launches(fresh)).toBe(1)
