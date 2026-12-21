@@ -87,7 +87,7 @@
 //   7  the old condition of the canvas stamp, `if (!options?.ssh)`, in a function with no line: the same message ("!options?.ssh").
 //   8  an entry removed (D46, which is still open; before PARI42 PR 6 it was D14): "D46 is not on the list", "K14 covers D46, which is
 //      not on the list" and "scan B (start) found a difference the list does not name: ..." with [ 'B:claude:env:CCC_SESSION_WORKTREE',
-//      'B:codex:env:CCC_SESSION_WORKTREE' ].
+//      'B:<its id>:env:CCC_SESSION_WORKTREE' ] (the second assistant's own, by its provider id).
 //   9  an entry left after its difference is gone (D14 given back its state `different`, its issue, its closer and its scan
 //      `A:claude:effortLevel`, which PARI42 PR 6 closed by keeping and mapping the effort level on the remote side): "the list names a
 //      difference no scan A finds any more: take it out of its entry ... [ 'A:claude:effortLevel' ]".

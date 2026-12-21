@@ -3,7 +3,7 @@
  * fast mode the CLI posts, as the local line does (providers/claude/statusline.ts). The effort word shows on the strip's pill and
  * the fast mode as the sidebar card's bolt, both on every status, so a /effort or a fast-mode change made in the session reaches the
  * tab at the next status and not only at a hook event. The status is untrusted input from a machine, so it is bounded by its shape and
- * not by a list: the effort is kept when it is a short plain word (as the local line passes it on, and as the Codex mapping bounds
+ * not by a list: the effort is kept when it is a short plain word (as the local line passes it on, and as the second assistant's mapping bounds
  * its own), so a level Claude Code adds later shows on a tab on a machine as on a local one; the fast mode only when it is true or
  * false. Anything else is dropped, and the field stays out. (A hard-coded list of the words known today was the first version of this
  * file: the review of the pull request found that it dropped, on a machine only, a level a local tab shows, and that
