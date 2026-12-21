@@ -153,12 +153,30 @@ describe('a machine that only left-running cards wait on', () => {
     expect(reconnectHeld.mock.calls.map((c) => c[0]).sort()).toEqual(['c1', 'c2'])
   })
 
-  it('the session text of an entry that holds only cards is not a button that opens a tab', () => {
+  it('the session text of an entry that holds only cards is the one session element, switched off: it opens no tab', () => {
     useDetachedRemotesStore.setState({ entries: [card('c1')] })
     say('unreachable')
     mount()
-    const text = host.querySelector('[data-testid="status-out-session-name"]') as HTMLElement
+    const all = host.querySelectorAll('[data-testid="status-out-session-name"]')
+    expect(all).toHaveLength(1)
+    const text = all[0] as HTMLElement
     expect(text.textContent).toBe('card c1')
-    expect(text.tagName).not.toBe('BUTTON')
+    // One intrinsic button in both cases, so the feature map counts the element it always counted (the count never rises).
+    expect(text.tagName).toBe('BUTTON')
+    expect(text.getAttribute('aria-disabled')).toBe('true')
+    expect(text.getAttribute('tabindex')).toBe('-1')
+    expect(text.getAttribute('title')).toBe('card c1')
+    act(() => { text.click() })
+    expect(useSessionStore.getState().activeSessionId).toBeNull()
+  })
+
+  it('the session text of an entry with a tab is the same element, on, and it opens that tab', () => {
+    useSessionStore.setState({ sessions: [tab('t1')], activeSessionId: null })
+    say('unreachable', { waiting: ['t1'] })
+    mount()
+    const text = host.querySelector('[data-testid="status-out-session-name"]') as HTMLElement
+    expect(text.tagName).toBe('BUTTON')
+    expect(text.hasAttribute('aria-disabled')).toBe(false)
+    expect(text.getAttribute('title')).toBe('Open tab t1')
   })
 })
