@@ -469,3 +469,40 @@ describe('a restored tab whose look listed its session, and whose holder is gone
     forgetRemoteHelperTab(id)
   }, 30_000)
 })
+
+describe('a restored tab whose look listed its session, and whose holder is ending at its first attach: Ended, as the two above', () => {
+  it('the holder answers the first attach not-found (it is ending) while it is still listed: Ended with the words of a session that is over, the press answers ended, and nothing is held or launched', async () => {
+    const id = 'stays-restored-ending'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id)
+    host([holder])
+    // The tab ran there (its session was shown once) and was let go of: its session stays, kept.
+    const first = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    await shows(first, holder)
+    first.kill()
+    forgetRemoteHelperTab(id)
+    await pause(100)
+    const holdsBefore = holds()
+    noteRestoredRemoteTabs([{ id }])
+    // The machine's list still names the session; by the tab's first attach its holder is ending (its away clock ran out), so it
+    // answers the attach not-found.
+    holder.endingNow = true
+    const pty = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    let exit: unknown = null
+    let shown = ''
+    pty.onData((d: string) => { shown += d })
+    pty.onExit((e: unknown) => { exit = e })
+    await until('it exited', () => exit !== null, 10_000)
+    // Ended, in the words of a session that is over there; not the note of a start the machine did not answer.
+    expect(remoteReachView().ended).toContain(id)
+    expect(shown).toContain('is over')
+    expect(shown).not.toContain('it did not answer')
+    expect(shown).not.toContain('Press Check on the Machines page')
+    // The press answers ended, and no CLI is started.
+    expect(pressRemoteTab(id)).toBe('ended')
+    expect(holds()).toBe(holdsBefore)
+    expect(launches(holder)).toBe(1)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  }, 30_000)
+})
