@@ -41,8 +41,10 @@ export const SLEEP_SECONDS_MAX = 31_536_000
  * long the machine waits before it sleeps, in whole seconds, kept only beside
  * a sleep that reads missing and only when the machine said it: a Mac's
  * minutes, a Windows PC's AC seconds, a Linux machine's IdleActionUSec. The
- * page (stage 8) words it as what was read ("Sleeps after 10 min"), and
- * leaves the number out where there is none.
+ * page (stage 8) words it as what was read ("Sleeps after 10 min") for a
+ * Windows PC and a Linux machine, and leaves the number out where there is
+ * none and for a Mac (its pmset sleep is the system's idle timer, which macOS
+ * keeps at 1 minute while the display decides, so it is not when the Mac sleeps).
  */
 export type MachineSetup = Partial<Record<SetupReading, SetupState>> & { sleepSeconds?: number }
 

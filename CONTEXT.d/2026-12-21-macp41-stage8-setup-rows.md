@@ -38,8 +38,8 @@ and the Copied word are in the existing tables); the page's own words (Setup, Wo
 
 - `reading`, read as missing: a row. Mac Image paste (reading: desktop; Snap shares it, so one row; warning): "Nobody signed in", places
   "Mac's own screen > Sign in" and, after "After a restart", "System Settings > Users & Groups > Automatically log in as" (its hover:
-  not with FileVault on, on a managed Mac, or with an Apple Account password). Mac Stay awake (sleep; plain): "Sleeps when idle" or
-  "Sleeps after 10 min", "System Settings > Energy > Prevent automatic sleeping when the display is off". Windows Connect (ssh start;
+  not with FileVault on, on a managed Mac, or with an Apple Account password). Mac Stay awake (sleep; plain): "Sleeps when idle" (never a time:
+  see "The sleep time"), "System Settings > Energy > Prevent automatic sleeping when the display is off". Windows Connect (ssh start;
   warning): "Does not start itself", "Services > OpenSSH SSH Server > Startup type > Automatic". Windows Stay awake (sleep; plain): the
   same two states, "Settings > System > Power & battery > Screen, sleep, & hibernate timeouts > Make my device sleep after". Linux Stay
   awake (sleep; plain): "Suspends when idle" or "Sleeps after 30 min", "/etc/systemd/logind.conf > IdleAction=ignore", then, after "On a
@@ -52,9 +52,13 @@ and the Copied word are in the existing tables); the page's own words (Setup, Wo
 - `failure-words`: named in Works while it works (Connect on a Mac while the machine answers; Connect with a key on a Windows PC that
   signs in by key and answers), otherwise only the built refusal words, which are stage 9's.
 - `wait` (Linux Connect), `never` and `none`: never drawn. NOT READ draws nothing at all: no row, no name, no count.
-- The sleep time: the row says only what was read. Where the Check kept the seconds (stage 7's `sleepSeconds`, whole minutes or hours
-  or seconds as `sleepTimeText` says them) it says "Sleeps after N min"; where not, "Sleeps when idle" (Linux: "Suspends when idle").
-  It never says what happens to a session on a machine that sleeps: that is NOT SHOWN.
+- The sleep time: the row says only what was read. On a Windows PC and a Linux machine, where the Check kept the seconds (stage 7's
+  `sleepSeconds`, whole minutes or hours or seconds as `sleepTimeText` says them) it says "Sleeps after N min"; where not, "Sleeps
+  when idle". A Mac's row never says a time (review of stage 8, MINOR 1): pmset's `sleep` is the system's idle timer, which macOS keeps
+  at 1 minute while the display decides when the Mac sleeps, so its number is not when the Mac sleeps. This takes the time off the
+  approved mockup's Mac row ("Sleeps after 10 min"): the owner's rule that a row says only what was read wins; the record still keeps
+  the number (stage 7), so a later stage that reads the display's own timer too could show the larger of the two. It never says what
+  happens to a session on a machine that sleeps: that is NOT SHOWN.
 - Nothing a machine printed is on the page: the model is built from three states per reading, one bounded number, a few flags of the
   record, and the words table. No user name, address or machine text reaches a row, a name or a command.
 

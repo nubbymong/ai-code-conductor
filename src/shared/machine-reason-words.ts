@@ -501,8 +501,9 @@ export const MACHINE_SETUP_WORDS: Readonly<Record<SetupNeedId, SetupWords>> = fr
   'mac.stay-awake': {
     name: 'Stay awake',
     worksName: 'No idle sleep',
+    // No stateTimed: pmset's sleep is the system's idle timer, which macOS keeps at 1 minute while the display decides when the Mac
+    // sleeps, so its number is not when the Mac sleeps (review of stage 8, MINOR 1). The row says what was read and never a time.
     state: 'Sleeps when idle',
-    stateTimed: 'Sleeps after {time}',
     places: [{
       path: ['System Settings', 'Energy', 'Prevent automatic sleeping when the display is off'],
       hover: 'On a laptop: System Settings, Battery, Options, "Prevent automatic sleeping on power adapter when the display is off"',

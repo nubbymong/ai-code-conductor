@@ -204,8 +204,8 @@ describe('the walker: every text the page draws, in each state', () => {
 // 2.1.3-beta.42 (lane MACP41, stage 8): the Setup section and the card's count, on a Mac, a Windows PC and a Linux machine, with the
 // longest state (a time in hours) and a Windows machine that signs in by key and keeps its sessions.
 describe('the walker: the Setup section of each system, and the count on the card', () => {
-  const MAC = machine({ did: '4'.repeat(32), label: 'mac-studio', kind: 'macos', os: 'macOS 27.2.1', setup: { system: 'mac', desktop: 'missing', sleep: 'missing', sleepSeconds: 18_000 } } as never)
-  const WIN = machine({ did: '5'.repeat(32), label: 'office-pc', kind: 'windows', os: 'Windows 11', signIn: 'key', persistentCode: 'persistent-kept', persistentNote: 'x', persistentTone: 'none', setup: { system: 'windows', sshStart: 'missing', sleep: 'missing' }, tools: { at: 1, tools: [tool({ tool: 'docker-desktop', count: 2, runningCount: 1 })] } } as never)
+  const MAC = machine({ did: '4'.repeat(32), label: 'mac-studio', kind: 'macos', os: 'macOS 27.2.1', setup: { system: 'mac', desktop: 'missing', sleep: 'missing' } } as never)
+  const WIN = machine({ did: '5'.repeat(32), label: 'office-pc', kind: 'windows', os: 'Windows 11', signIn: 'key', persistentCode: 'persistent-kept', persistentNote: 'x', persistentTone: 'none', setup: { system: 'windows', sshStart: 'missing', sleep: 'missing', sleepSeconds: 18_000 }, tools: { at: 1, tools: [tool({ tool: 'docker-desktop', count: 2, runningCount: 1 })] } } as never)
   const LIN = machine({ did: '6'.repeat(32), label: 'rack-7', setup: { system: 'linux', sleep: 'missing', sleepSeconds: 90 } } as never)
 
   it('the cards with their counts, each bar with its rows and Works, a Check again that is running, and its toast', async () => {
