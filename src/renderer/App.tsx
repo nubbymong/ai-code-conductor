@@ -117,6 +117,7 @@ import type { SessionState } from './types/electron'
 import { buildSessionState, buildSessionStateWithResumeTargets, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restorePlanAtStart, splitRestoreOffer, dropUpdateMarkOnDisk, persistAfterDontOpen, closeDeclinedTabs } from './session-persistence'
 import { reportCrashRestore } from './lib/update-handover'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
+import { useTellFrontShown } from './hooks/useTellFrontShown'
 import { listenGoToSession } from './lib/goToSession'
 import { loggingConsentDue } from './utils/logging-consent'
 import { saveConfigSecrets, tellSecretsNotSaved } from './utils/configSecrets'
@@ -438,6 +439,8 @@ export default function App() {
   // the restore set it is asking about).
   const requestCodexSession = useHeldCodexSessionStart(pendingRestore !== null, startCodexSession)
   const activeSessionId = useSessionStore((s) => s.activeSessionId)
+  // The tab in front says it is shown when the Restoring cover goes (#825), so main's limit for a session kept for it starts then.
+  useTellFrontShown(activeSessionId)
   // Subscribe to sessions through a STRUCTURAL equality so the root shell does
   // NOT re-render on the statusline bridge's ~1-3×/s telemetry ticks (which only
   // touch contextPercent / cost / tokens / rate-limit / status). Telemetry is

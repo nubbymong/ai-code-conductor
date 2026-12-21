@@ -103,6 +103,7 @@ import { isConfigLaunchBlocked, useLaunchGateSettings, restartLaunchRefusal } fr
 import { useConfigStore } from '../stores/configStore'
 import { generateId } from '../utils/id'
 import { useTerminalSizeWaitStore, noteShownSize, lastShownSize } from './terminal/coveredPane'
+import { isRestoreCoverUp } from '../stores/restoreCoverStore'
 
 // Re-export for consumers
 export { killSessionPty } from '../ptyTracker'
@@ -1356,8 +1357,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (!hasSpawned(sessionId) && !adoptedStartEnded) {
           // Shown and starting now (or asking which account
           // first): a session an update kept for this tab waits from here
-          // within main's time limit.
-          try { window.electronAPI.pty.tabShown?.(sessionId) } catch { /* main keeps no limit for it then */ }
+          // within main's time limit. Only when the tab is on screen with no
+          // cover over it (2.1.3-beta.42, #825): the restore run starts the
+          // saved tabs behind its cover, and a start there says nothing. The
+          // tab in front says it when the cover goes (useTellFrontShown), a
+          // kept one nobody started at the user's first look, here.
+          if (isActiveRef.current && !isRestoreCoverUp()) {
+            try { window.electronAPI.pty.tabShown?.(sessionId) } catch { /* main keeps no limit for it then */ }
+          }
           const gate = useAccountGateStore.getState()
           // Re-entry guard: a gate modal is already up for this session, so a
           // re-run of this effect must not open a second one or double-spawn.
