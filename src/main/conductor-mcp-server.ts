@@ -1405,6 +1405,9 @@ export async function startMcpServer(
     // have the tools the skill names.
     if (toolsMaster) {
       registerCanvasTools(server, z, () => boundSessionId, {
+        // 2.1.3-beta.42 (PARI42 PR 7, D20): where the session runs, by main's own record, asked afresh and failing closed (remoteToolSession): a
+        // file a session on another machine wrote there is not read here, so htmlPath is refused for it and the tool's text says to send html.
+        onAnotherMachine: (sessionId: string) => remoteToolSession(sessionId),
         getCanvasState: (sessionId: string) => getCanvasStateForSession(sessionId),
         // canvas_snapshot only: follows the agent's drafting canvas while a
         // subject-change draft is in flight (#366); every other tool stays on

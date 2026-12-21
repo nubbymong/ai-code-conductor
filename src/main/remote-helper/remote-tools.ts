@@ -70,7 +70,7 @@ export const REMOTE_TOOLS: readonly RemoteToolRow[] = Object.freeze([
   // offerAppStateTool), which runs on this computer: no remote session has it.
   { name: 'app_state', class: 'local', servedToRemote: false, args: 'none; the bound session must be the Ask Conductor session' },
   { name: 'canvas_snapshot', class: 'canvas', servedToRemote: true, args: 'canvasId, versionId and scope, optional: only a canvas the bound session owns' },
-  { name: 'canvas_render', class: 'canvas', servedToRemote: true, args: 'mode (design, plan or uat); html inline, or htmlPath inside the bound session\'s own project folder; the bound session\'s own canvas' },
+  { name: 'canvas_render', class: 'canvas', servedToRemote: true, args: 'mode (design or plan); the page as html inline (htmlPath is refused: a file the session wrote on its machine is not read here, and uat serves a built directory of this computer only); the bound session\'s own canvas' },
   { name: 'canvas_review', class: 'canvas', servedToRemote: true, args: 'a review of the bound session\'s own canvas, by its id' },
   { name: 'canvas_resolve', class: 'canvas', servedToRemote: true, args: 'notes of a review of the bound session\'s own canvas, by their ids' },
   { name: 'canvas_verdict', class: 'canvas', servedToRemote: true, args: 'a review of the bound session\'s own canvas, by its id, and the verdict' },
