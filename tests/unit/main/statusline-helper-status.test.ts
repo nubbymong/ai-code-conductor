@@ -31,7 +31,7 @@ vi.mock('../../../src/main/providers', () => {
 })
 vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
 
-const { dispatchHelperStatus } = await import('../../../src/main/session-signals/helper-status')
+const { dispatchHelperStatus, noteHelperNoReading } = await import('../../../src/main/session-signals/helper-status')
 const { startStatuslineWatcher } = await import('../../../src/main/session-signals/status-file')
 const { setTranscriptPathSink, setStatuslineUsageSink } = await import('../../../src/main/session-signals/status')
 
@@ -49,6 +49,21 @@ beforeEach(() => {
 })
 afterEach(() => { stopWatcher?.(); stopWatcher = null })
 afterAll(() => { try { require('node:fs').rmSync(h.dir, { recursive: true, force: true }) } catch { /* best effort */ } })
+
+// 2.1.3-beta.42 (PARI42 PR 6, D35): the word a local Codex tab is sent when nothing will report its allowance, for a tab on a machine.
+describe('the word that no limits are coming, for a helper tab (noteHelperNoReading)', () => {
+  it('reaches the strip as the local tail sends it: the tab\'s id and the one word, nothing else', () => {
+    noteHelperNoReading('tab-remote')
+    expect(sent).toEqual([{ sessionId: 'tab-remote', usageUnavailable: 'no-reading' }])
+  })
+
+  it('a reading that arrives after it is delivered as any status is (the strip clears the word on a reading)', () => {
+    noteHelperNoReading('tab-remote')
+    dispatchHelperStatus('tab-remote', { rateLimitCurrent: 42, rateLimitCurrentResets: '2026-11-25T10:00:00.000Z' })
+    expect(sent.map((s) => s.usageUnavailable)).toEqual(['no-reading', undefined])
+    expect(sent[1]).toMatchObject({ sessionId: 'tab-remote', rateLimitCurrent: 42 })
+  })
+})
 
 describe('a helper tab\'s status line (dispatchHelperStatus)', () => {
   it('reaches the strip once, as the tab\'s own', () => {
