@@ -455,6 +455,15 @@ describe('the setup script\'s own text: read-only, five commands, and the helper
     expect(5 * 3_000 + 3_000).toBeLessThanOrEqual(REMOTE_SETUP_TIMEOUT_MS)
   })
 
+  // A script's text holds no backslash (scriptTextProblem), so printf cannot be given a \n; an echo of the host's own text would read its
+  // backslashes in a sh whose echo does (dash, macOS's sh): a user name `CORP\carol` would end a list at `\c`. The text is printed by printf %s.
+  it('no text the host printed goes through echo: it is printed by printf "%s" (an echo may read the backslashes in it)', () => {
+    expect(text).not.toMatch(/echo "\$/)
+    expect(text).toContain('{ printf "%s" "$l"; echo; } | head -n 17')
+    expect(text).toContain('{ printf "%s" "$p"; echo; } | sed -n')
+    expect(text).toContain('{ printf "%s" "$t"; echo; } | grep "^Type="')
+  })
+
   it('it makes the checks every script makes first (the home, the device folder), so it reads nothing for a machine whose home is not private', () => {
     expect(text).toContain('A=$HOME/.aicc/$D')
     expect(text).toContain('no home-not-yours')

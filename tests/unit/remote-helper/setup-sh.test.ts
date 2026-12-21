@@ -252,6 +252,15 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
     expect(setupFromAnswer('Linux', run({ ...many, STUB_IDLE: 'IdleAction=suspend\nIdleActionUSec=30min', STUB_MASKED: 'masked\nmasked', STUB_MASKED_EXIT: '1' }).res!.values)).toEqual({ sleep: 'fine' })
   })
 
+  // A list line is the host's text: a user name of a directory service is `DOMAIN\user`, and an echo that reads backslash escapes (dash's, and
+  // macOS's sh) would end the list at `\c`, or break a line at `\n`, before the script has read it. The whole list is asked about, as printed.
+  it('a user column that holds a backslash (CORP\\carol, CORP\\nick) does not end or split the list: every id on it is asked about', () => {
+    const list = ['  3 1000 CORP\\carol seat0 tty1', '  4 1001 CORP\\nick seat0 tty1', '  5 1002 plain seat0 tty1', '  6 1003 CORP\\tom seat0 tty1'].join('\n')
+    const r = run({ ...SERVER, STUB_LIST: list, STUB_TYPES: 'Type=tty\n\nType=tty\n\nType=wayland\n\nType=tty' })
+    expect(askedTypes(r)).toBe('loginctl show-session 3 4 5 6 -p Type')
+    expect(setupFromAnswer('Linux', r.res!.values)).toEqual({ sleep: 'not-read' })
+  })
+
   it('a session id that is not letters and digits is not handed to loginctl, and the sessions are then not known: not read', () => {
     for (const bad of ['3;touch-x', '`id`', '$(id)', '-p', 'a/b', '\u00e9']) {
       const r = run({ ...SERVER, STUB_LIST: `  ${bad} 1000 u seat0 tty1\n${sessionsList(2)}` })
