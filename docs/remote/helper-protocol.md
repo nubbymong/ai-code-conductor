@@ -1443,8 +1443,10 @@ CLAUDE_STATUS_KEEP and CLAUDE_HOOK_KEEP), `status` keeps `model.id`,
 `workspace.current_dir` and `workspace.project_dir`, `session_name` (from
 2.1.3-beta.34: the session's name, whose first 128 characters reach the tab as
 `sessionName`, where a /rename there renames the tab), `effort.level` and
-`fast_mode` (from 2.1.3-beta.42: the effort word, kept only when it is one the app
-knows, and the fast mode, kept only as true or false, reach the tab as
+`fast_mode` (from 2.1.3-beta.42: the effort word, kept only as a short plain
+lower-case word, a letter, then letters, digits, `_` or `-`, 32 characters at
+most, so a level the app does not know yet passes on as the local status line
+passes it on, and the fast mode, kept only as true or false, reach the tab as
 `effortLevel` and `fastMode`), and `used_percentage`
 and `resets_at` of `rate_limits.five_hour` and `rate_limits.seven_day`.
 `event` keeps `hook_event_name`, `session_id`, `message`,
