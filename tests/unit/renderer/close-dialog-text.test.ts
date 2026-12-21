@@ -199,7 +199,7 @@ describe('a tab that has not started (neverStarted)', () => {
   it('is its own kind, local or over SSH: not resume, not kept, not SSH running, not an SSH restart', () => {
     const tabs = [idle(), sshPersistent({ neverStarted: true }), sshPlain({ neverStarted: true }), agent(), sshPlain()]
     expect(closeDialogCounts('update', tabs, { agents: 1, terminals: 0 })).toEqual({
-      total: 5, kept: 1, ssh: 0, notStarted: 3, resume: 0, sshRestart: 1, fresh: 0, oneOff: 0,
+      total: 5, kept: 1, ssh: 0, notStarted: 3, resume: 0, sshResume: 0, sshRestart: 1, fresh: 0, oneOff: 0,
     })
     expect(closeDialogCounts('close', tabs, none)).toMatchObject({ kept: 0, ssh: 0, notStarted: 3, resume: 1, sshRestart: 1 })
   })
