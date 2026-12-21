@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes (/bin/sh running the files, plugin and unsession scripts) and sets file modes in a temporary home. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * 2.1.3-beta.42 (lane PARI42, PR 6, D45): the session's plugin tree on a real /bin/sh, as a Linux or Mac machine runs it. The `files`
  * script writes the session's files flat, the `plugin` script then moves the four plugin files into the session folder's own
@@ -15,7 +16,7 @@
  * test makes them (clip-stand-in-sh.test.ts): the scripts refuse a home under a folder others may write. On CI without RUNNER_TEMP
  * the file fails; elsewhere without it, it is skipped, and where there is no /bin/sh (Windows).
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
