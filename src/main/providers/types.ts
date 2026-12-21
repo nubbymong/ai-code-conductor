@@ -640,6 +640,11 @@ export interface ProviderRemoteLaunch {
    *  attached to a session kept for it serves the first connection's tool streams with `toolsChanged` for such a CLI, which listed the
    *  app's tools from the run before. Asked of the package, never of a name. Absent: never told. */
   listsToolsAgain?: boolean
+  /** 2.1.3-beta.42 (PARI42 PR 6, D35): how long after a start of a tab on a machine, with no status line that shows anything, the tab is
+   *  told that no limits are coming (`usageUnavailable: 'no-reading'`), as a local tab is when its rollout is not claimed by then
+   *  (the same number, one rule). One one-shot wait per start (remote-helper/signals.ts RemoteSignals), never for a tab that waits for
+   *  the user to pick a conversation or whose launch keeps no status line. Asked of the package, never of a name. Absent: never told. */
+  noReadingAfterMs?: number
   /** The tab's status line from one status the CLI posted, already cut to
    *  the launch's `statusKeep` (2.1.3-beta.18 section 3.2). Untrusted input;
    *  a remote path in it is display text only, never a transcript path.

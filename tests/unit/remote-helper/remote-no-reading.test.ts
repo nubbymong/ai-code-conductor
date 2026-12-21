@@ -9,11 +9,14 @@
  * Time is a fake clock.
  */
 import { EventEmitter } from 'events'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { RemoteSignals, type RemoteSignalDeps, type RemoteSignalsOptions } from '../../../src/main/remote-helper/signals'
 import { codexRemoteLaunch, } from '../../../src/main/providers/codex/remote-launch'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CODEX_REMOTE_STATUS_KEEP } from '../../../src/main/providers/codex/remote-status'
+import { CODEX_NO_CLAIM_DEADLINE_MS } from '../../../src/main/providers/codex/no-reading-deadline'
 import type { HolderConnection } from '../../../src/main/session-helper/connection'
 import type { ProviderRemoteLaunch } from '../../../src/main/providers/types'
 
@@ -146,6 +149,23 @@ describe('D35: the word that no limits are coming, on a tab on a machine', () =>
     expect(() => vi.advanceTimersByTime(60_000)).not.toThrow()
     expect(bad.told).toEqual(['tab-1'])
     expect(bad.logs.some((l) => l.includes('tab-1'))).toBe(true)
+  })
+
+  // Mutation to prove these can fail: give the local tail its own 30_000 again (telemetry.ts), or take the stop out of one of the driver's
+  // ends (session.ts): the first says the numbers are two, the second leaves a wait running after the tab's end.
+  it('one rule: the wait is the local tail\'s own constant, the package names it, and the tail uses no number of its own', () => {
+    expect(CODEX_NO_CLAIM_DEADLINE_MS).toBe(30_000)
+    expect(codexRemoteLaunch.noReadingAfterMs).toBe(CODEX_NO_CLAIM_DEADLINE_MS)
+    const tail = readFileSync(resolve(__dirname, '../../../src/main/providers/codex/telemetry.ts'), 'utf8')
+    expect(tail.includes('CODEX_NO_CLAIM_DEADLINE_MS')).toBe(true)
+    expect(/\}, 30_000\)/.test(tail)).toBe(false)
+  })
+
+  it('each place the driver tells the app that the tab ended stops the wait first', () => {
+    const driver = readFileSync(resolve(__dirname, '../../../src/main/remote-helper/session.ts'), 'utf8')
+    const tells = driver.split('this.o.signals?.ended(')
+    expect(tells.length - 1).toBe(2)
+    for (const before of tells.slice(0, -1)) expect(before.slice(-120).includes('this.signals?.stop()'), before.slice(-120)).toBe(true)
   })
 
   it('the timer never holds the app up: it does not keep the process alive', () => {

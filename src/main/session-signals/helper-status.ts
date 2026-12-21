@@ -163,6 +163,16 @@ function settleHeldFrames(appPtyId: string, st: HelperAccount, kind: 'launch' | 
   if (pending) newFrame(appPtyId, pending.data, helperFrameBuckets(pending.data), pending.key, pending.at)
 }
 
+/** 2.1.3-beta.42 (PARI42 PR 6, D35): nothing will report the allowance of a tab on a machine whose package waited for a status line
+ *  (ProviderRemoteLaunch.noReadingAfterMs) and none came: the strip is sent the one word a local tab is sent at its deadline
+ *  (providers/codex/telemetry.ts), for the tab's own id and nothing else. A reading that comes later is delivered as any status is
+ *  and clears the word in the renderer. */
+export function noteHelperNoReading(appPtyId: string): void {
+  const win = getStatusWindow()
+  if (!win) return
+  deliverStatus({ sessionId: appPtyId, usageUnavailable: 'no-reading' }, win, { usageIsThisComputers: true })
+}
+
 /** A link of the tab's that came back (remote-helper/signals.ts), told just
  *  before the first status on it that the tab has not had: the status its
  *  holder kept while the link was down, which may be hours old whatever its

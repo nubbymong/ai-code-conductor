@@ -2376,7 +2376,7 @@ export class RemoteDriver implements HelperPtyDriver {
     this.sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
     const plan = o.plan
     if (plan && o.signals) {
-      this.signals = new RemoteSignals({ appPtyId: o.appPtyId, provider: plan.provider, via: plan.via, launch: plan.first, tools: plan.options.tools, machineId: o.machine.did, deps: o.signals, log: o.log })
+      this.signals = new RemoteSignals({ appPtyId: o.appPtyId, provider: plan.provider, via: plan.via, launch: plan.first, tools: plan.options.tools, machineId: o.machine.did, waitsForUser: plan.options.pickConversation === true, deps: o.signals, log: o.log })
     }
     this.untilEnded = o.kind === 'until-ended'
     // A session kept until it is ended outlives every connection; an anchored one ends with its exec.
@@ -3429,6 +3429,7 @@ export class RemoteDriver implements HelperPtyDriver {
       conn?.close()
     }
     await this.removeFolder(record.session, true)
+    this.signals?.stop()
     try { this.o.signals?.ended(this.o.appPtyId) } catch { /* the app's own */ }
     return { ok: true }
   }
@@ -3744,7 +3745,7 @@ export class RemoteDriver implements HelperPtyDriver {
     // A kept session only let go of runs on, and the tab's Reconnect attaches
     // to it again: the app is told so (the account its launch was on stays kept).
     const whole = done.catch(() => { /* ended either way */ })
-      .then(() => { try { this.o.signals?.ended(this.o.appPtyId, this.keepsRunning() && !this.keptGone) } catch { /* the app's own */ } })
+      .then(() => { this.signals?.stop(); try { this.o.signals?.ended(this.o.appPtyId, this.keepsRunning() && !this.keptGone) } catch { /* the app's own */ } })
       .then(() => (this.filesSent && !this.keepsRunning() ? this.removeFolder(sid) : undefined))
       .finally(() => { this.closeAnchor(); this.dropContainer() })
     endings.set(sid, whole)

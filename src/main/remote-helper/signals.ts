@@ -90,6 +90,10 @@ export interface RemoteSignalDeps {
    *  (session-signals/helper-status.ts noteHelperRelinked). A kept status
    *  with a seq already seen is dropped and nothing is told. Absent: not told. */
   relinked?(appPtyId: string): void
+  /** 2.1.3-beta.42 (PARI42 PR 6, D35): no status line that shows anything came within the wait the provider package names
+   *  (ProviderRemoteLaunch.noReadingAfterMs), so nothing will report this tab's allowance: the strip is told once, as a local
+   *  tab's is (session-signals/helper-status.ts noteHelperNoReading). Absent: not told. */
+  noReading?(appPtyId: string): void
   /** The tab's session is over and its holder ended: its hook state goes
    *  (session-signals/hooks.ts endHelperHooks: the mark that an event was
    *  heard from it, and its lost-event mark). Once per run, before a Restart's run starts.
@@ -116,6 +120,9 @@ export interface RemoteSignalsOptions {
   tools: boolean
   /** The machine the tab runs on (its did), for `started`. */
   machineId?: string
+  /** The tab waits for the user to pick a conversation in the CLI's own list: no status line is due until they have, so the wait for
+   *  one (noReadingAfterMs) is not armed (a local tab that waits for a pick has no deadline either). */
+  waitsForUser?: boolean
   deps: RemoteSignalDeps
   log: (message: string) => void
 }
@@ -130,6 +137,10 @@ export class RemoteSignals {
   /** How this start went, once its holder answered (`started`): the first connection of one that attached is given tool streams that
    *  an earlier run served (D47). Not told: a start of the usual kind. */
   private kind: 'launch' | 'attach' | null = null
+  /** A status line that showed something came in this run: the wait for one is over (D35). */
+  private shown = false
+  /** The wait of one start for a status line, while it runs (D35). */
+  private wait: ReturnType<typeof setTimeout> | null = null
 
   constructor(private readonly o: RemoteSignalsOptions) {
     this.launch = o.launch
@@ -170,6 +181,7 @@ export class RemoteSignals {
    *  kept for it (`attach`), as its holder answered; told once per start. */
   started(kind: 'launch' | 'attach'): void {
     this.kind = kind
+    this.awaitStatus()
     const machineId = this.o.machineId
     if (!machineId) return
     try {
@@ -177,6 +189,37 @@ export class RemoteSignals {
     } catch (err) {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: the start's kind did not reach the tab (${(err as Error).message})`)
     }
+  }
+
+  /** D35: one one-shot wait per start, for the first status line that shows anything. When none came in the time the provider package
+   *  names (noReadingAfterMs), the app's side is told once that no limits are coming, as the local tail tells a local tab at its own
+   *  deadline (the same number). Not armed when the package names no wait, the launch keeps no status line, the tab waits for the user
+   *  to pick a conversation, the app's side takes no such word, or a line already showed in this run. The timer does not keep the
+   *  process alive. */
+  private awaitStatus(): void {
+    this.stopWaiting()
+    const ms = this.o.via.noReadingAfterMs
+    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return
+    if (this.shown || this.o.waitsForUser === true || !this.asks.status || typeof this.o.deps.noReading !== 'function') return
+    const timer = setTimeout(() => {
+      if (this.wait !== timer) return
+      this.wait = null
+      try { this.o.deps.noReading?.(this.o.appPtyId) } catch (err) { this.o.log(`[remote-helper] ${this.o.appPtyId}: the word that no limits are coming did not reach the tab (${(err as Error).message})`) }
+    }, ms)
+    timer.unref?.()
+    this.wait = timer
+  }
+
+  private stopWaiting(): void {
+    if (this.wait) clearTimeout(this.wait)
+    this.wait = null
+  }
+
+  /** The tab's run is over (its end, or it let go of a session that runs on): no wait is left, and the next start is a run nothing
+   *  was heard from. */
+  stop(): void {
+    this.stopWaiting()
+    this.shown = false
   }
 
   /** One hook event's payload as the tab keeps it: cut to the launch's
@@ -216,6 +259,8 @@ export class RemoteSignals {
         this.o.log(`[remote-helper] ${appPtyId}: a status line did not read (${(err as Error).message})`)
       }
       if (!line) return
+      this.shown = true
+      this.stopWaiting()
       if (kept) {
         try { deps.relinked?.(appPtyId) } catch (err) { this.o.log(`[remote-helper] ${appPtyId}: a link that came back did not reach the tab (${(err as Error).message})`) }
       }

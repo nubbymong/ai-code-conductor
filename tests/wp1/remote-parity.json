@@ -321,12 +321,8 @@
   {
    "id": "D35",
    "what": "Codex says that no limits are coming",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/codex/telemetry.ts: after 30 s. On a machine: Nothing remote sends that state (src/main/providers/codex/remote-status.ts). Closed by PARI42 PR 6: App only: the same deadline for a remote tab."
+   "state": "same",
+   "why": "Here: src/main/providers/codex/telemetry.ts tells a tab that no limits are coming after 30 seconds without a claimed rollout. On a machine, since PARI42 PR 6, the tab's signals (src/main/remote-helper/signals.ts) tell it once after the same wait when no status line has shown anything: the provider package names the wait (ProviderRemoteLaunch.noReadingAfterMs, from src/main/providers/codex/no-reading-deadline.ts, the constant the local tail uses), and src/main/session-signals/helper-status.ts sends the one word. Not for a tab that waits for the user to pick a conversation, as a local one has no deadline then. Tested in tests/unit/remote-helper/remote-no-reading.test.ts."
   },
   {
    "id": "D36",
