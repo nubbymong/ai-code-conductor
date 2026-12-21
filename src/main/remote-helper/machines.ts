@@ -171,7 +171,7 @@ export interface RemoteMachineRecord {
   /** The last Add or Check: when, whether it passed, why not, and (from
    *  2.1.3-beta.23) `unreachable` when its ssh could not
    *  reach the machine at all (no answer, no route, refused, a name not
-   *  found, a connection lost): the card reads Not reachable. A sign-in it
+   *  found, a connection lost): the card reads Unreachable. A sign-in it
    *  refused, a stop at the user's own ssh configuration, or a probe that
    *  answered, is not that. */
   check: { at: number; ok: boolean; detail?: string; unreachable?: true }
@@ -2619,7 +2619,7 @@ export class RemoteMachines {
     // words the outcome.
     // A probe's own ssh failure (but an unexplained one), said as itself. Its
     // ssh reached nothing (no answer, no route, refused, a name not found,
-    // a connection lost): the card reads Not reachable. One this computer
+    // a connection lost): the card reads Unreachable. One this computer
     // could not start, a sign-in or host key the machine refused, or a file
     // of this computer's own ssh configuration that stopped ssh, had an
     // answer or none to have.

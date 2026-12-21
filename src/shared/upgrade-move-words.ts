@@ -30,7 +30,7 @@ export const MOVE_ROW_STATES: Readonly<Record<Exclude<MoveRowState, 'refused'>, 
   needsHelper: { state: REMOTE_ROUTE_STATES.notAdded.state, actions: ['install', 'skip'] },
   installing: { state: 'Installing', actions: [] },
   added: { state: MACHINE_WORDS.done.add, actions: [] },
-  notReached: { state: MACHINE_STATE_WORDS.notReachable, actions: ['retry', 'skip'] },
+  notReached: { state: MACHINE_STATE_WORDS.unreachable, actions: ['retry', 'skip'] },
   skipped: { state: 'Skipped', actions: [] },
 })
 
@@ -47,7 +47,7 @@ export const MOVE_LEFT_STATES: Readonly<Record<MoveLeftState, Readonly<{ state: 
   underTmux: { state: 'Under tmux', actions: ['end'] },
   ending: { state: 'Under tmux', actions: [] },
   ended: { state: MACHINE_WORDS.done.end, actions: [] },
-  notReached: { state: MACHINE_STATE_WORDS.notReachable, actions: ['end'] },
+  notReached: { state: MACHINE_STATE_WORDS.unreachable, actions: ['end'] },
   needsSudo: { state: 'Needs sudo', actions: [] },
   unavailable: { state: refusedState(undefined), actions: [] },
 })

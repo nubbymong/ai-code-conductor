@@ -364,10 +364,10 @@ export const MACHINE_STATE_WORDS = Object.freeze({
   ready: 'Ready',
   reachable: 'Reachable',
   needsCheck: 'Needs Check',
-  notReachable: 'Not reachable',
+  unreachable: 'Unreachable',
 } as const)
 
-export const MACHINE_CONTEXT_WORDS: readonly string[] = Object.freeze(['All', 'Reachable', 'Needs Check', 'Not reachable'])
+export const MACHINE_CONTEXT_WORDS: readonly string[] = Object.freeze(['All', 'Reachable', 'Needs Check', 'Unreachable'])
 
 /** The page's actions, each one to three words. */
 export const MACHINE_ACTIONS = Object.freeze({
@@ -398,7 +398,7 @@ export const MACHINE_WORDS = Object.freeze({
   /** No other machines (with Add a machine). */
   noMachines: 'No other machines',
   /** Removing a machine that does not answer: its one reason line. */
-  removeNotReachable: 'Not reachable: its helper stays there',
+  removeUnreachable: 'Unreachable: its helper stays there',
   /** A tool that is installed and not running. */
   notRunning: 'Not running',
   /** A tool whose counts could not be read in time. */
@@ -408,7 +408,7 @@ export const MACHINE_WORDS = Object.freeze({
 } as const)
 
 /** "Last seen 08:15": a machine's Software row, with Check, and so its time
- *  under Not reachable (the time as the page formats it). The time is when
+ *  under Unreachable (the time as the page formats it). The time is when
  *  the machine last answered (RemoteMachineView.lastSeen). Step L0.1 (D4):
  *  the approved Accounts and Machines mockup v3 draws "Last seen" where the
  *  plan wrote "Last Check"; the function keeps the plan's name. */

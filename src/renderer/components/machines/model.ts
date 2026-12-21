@@ -28,7 +28,7 @@ export const REMOTE_STATE_WORDS: Readonly<Record<RemoteState, string>> = Object.
   reachable: MACHINE_STATE_WORDS.reachable,
   checking: MACHINES_PAGE_WORDS.checking,
   check: MACHINE_STATE_WORDS.needsCheck,
-  down: MACHINE_STATE_WORDS.notReachable,
+  down: MACHINE_STATE_WORDS.unreachable,
 })
 
 export const REMOTE_STATE_TONES: Readonly<Record<RemoteState, DotTone>> = Object.freeze({
@@ -57,7 +57,7 @@ export type OwnerReading = Pick<ReachViewMachine, 'state' | 'how'>
  *  reachable but not checked by this build (another helper file there, a
  *  Check that failed); or reachable and checked. A Check that runs now,
  *  or a try of the owner's that runs now, reads Checking over all of them;
- *  a machine the owner lists as out reads Not reachable. */
+ *  a machine the owner lists as out reads Unreachable. */
 export function remoteState(m: Pick<RemoteMachineView, 'reachable' | 'checked'>, checking = false, owner?: OwnerReading): RemoteState {
   if (checking || owner?.state === 'checking') return 'checking'
   if (owner?.state === 'reconnecting' || owner?.state === 'unreachable') return 'down'
