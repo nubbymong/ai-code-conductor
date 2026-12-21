@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { splashBuildQuery, SPLASH_BUILD_QUERY_KEY } from '../../../src/main/splash-info'
@@ -121,5 +121,46 @@ describe('resources/splash/splash-info.js (#384)', () => {
     window.history.replaceState(null, '', '/index.html?build=x')
     // eslint-disable-next-line no-new-func
     expect(() => new Function(infoScript)()).not.toThrow()
+  })
+})
+
+// The line's light runs on the clock (WAIT42 PR 6, design 8.2). Both pages, this one and the Restoring cover's, start their light at minus
+// (Date.now() mod 1600) ms with no message between them, so the two are at the same place of the travel when the mark docks. The page sets it in
+// the classic script, which runs at parse time, before the first frame and without waiting for three.js (or surviving it: a card with no WebGL
+// still gets its light in step).
+describe('resources/splash/splash-info.js starts the line\'s light on the clock', () => {
+  const lightOf = (): HTMLElement => document.querySelector('.wt-light') as HTMLElement
+  function runWith(now: number, markup = '<span class="wt-line"><span class="wt-light"></span></span><div id="buildinfo" hidden></div>'): void {
+    document.body.innerHTML = markup
+    window.history.replaceState(null, '', '/index.html?build=x')
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      // eslint-disable-next-line no-new-func
+      new Function(infoScript)()
+    } finally {
+      spy.mockRestore()
+    }
+  }
+
+  it('minus the clock modulo the light\'s cycle, in milliseconds', () => {
+    runWith(5_000_123)
+    expect(lightOf().style.animationDelay).toBe('-123ms')
+  })
+
+  it.each([[1_600_000, '-0ms'], [1_600_001, '-1ms'], [1_601_599, '-1599ms'], [123_456_789_012, `-${123_456_789_012 % 1600}ms`]])('at %s the delay is %s', (now, want) => {
+    runWith(now as number)
+    expect(lightOf().style.animationDelay).toBe(want)
+  })
+
+  it('is the cycle the page\'s CSS gives the light: 1.6 s', () => {
+    const rule = html.match(/\.wt-light\{[^}]*\}/)?.[0] ?? ''
+    expect(rule).toMatch(/animation:wt-run 1\.6s linear infinite/)
+  })
+
+  it('is set although the build line\'s slot is missing, and the build line is still printed when the light is missing', () => {
+    runWith(5_000_123, '<span class="wt-light"></span>')
+    expect(lightOf().style.animationDelay).toBe('-123ms')
+    runWith(5_000_123, '<div id="buildinfo" hidden></div>')
+    expect(document.getElementById('buildinfo')!.textContent).toBe('x')
   })
 })
