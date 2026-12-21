@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-21T12:48:56.778Z",
-  "head": "f87ce9ab01b32c7dfbcf381d2feeb618e568779e",
-  "tree": "815bc7f5597d4f7dfb93ba0281719fa402e0f859",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-21T14:29:47.631Z",
+  "head": "84f957b45444b5b9f65ef21760a127be67185317",
+  "tree": "a936e431d711f6fe3f861f1f2c1b780900720e90",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5992,
-  "excludedFileCount": 1103,
-  "scannedFileCount": 4889,
+  "trackedFileCount": 6003,
+  "excludedFileCount": 1104,
+  "scannedFileCount": 4899,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1290,
-  "pathDigest": "72011627d9e06a91199dd5b0dd45f5772b80a1bbefa14689bb002b828ae3f000",
+  "matchedPathCount": 1295,
+  "pathDigest": "5993e1134dc3efc824dc2e8dcee57f59b7d5d4c1fa592d78eac9c4cb8baac471",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2422,7 +2422,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 23
+      "lineCount": 30
     },
     {
       "path": "src/main/providers/codex/realm-folders.ts",
@@ -2452,7 +2452,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 224
+      "lineCount": 238
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -3151,7 +3151,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 43
+      "lineCount": 45
     },
     {
       "path": "src/renderer/components/SessionStatusStrip.tsx",
@@ -3183,7 +3183,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 19
+      "lineCount": 18
     },
     {
       "path": "src/renderer/components/TerminalView.tsx",
@@ -4020,6 +4020,13 @@
         "P11"
       ],
       "lineCount": 29
+    },
+    {
+      "path": "src/renderer/utils/cliSignIn.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 3
     },
     {
       "path": "src/renderer/utils/closeDialogText.ts",
@@ -8067,6 +8074,14 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/remote-helper/codex-remote-usage-store.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 49
+    },
+    {
       "path": "tests/unit/remote-helper/host-accounts-codex.test.ts",
       "predicates": [
         "P01",
@@ -8256,6 +8271,13 @@
       "path": "tests/unit/remote-helper/route-unreachable-check.test.ts",
       "predicates": [
         "P08",
+        "P13"
+      ],
+      "lineCount": 5
+    },
+    {
+      "path": "tests/unit/remote-helper/sign-in-notice.test.ts",
+      "predicates": [
         "P13"
       ],
       "lineCount": 5
@@ -8538,6 +8560,13 @@
         "P13"
       ],
       "lineCount": 27
+    },
+    {
+      "path": "tests/unit/renderer/cli-sign-in-of.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 13
     },
     {
       "path": "tests/unit/renderer/cloud-agent-codex.test.tsx",
@@ -8836,7 +8865,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 103
+      "lineCount": 110
     },
     {
       "path": "tests/unit/renderer/guided-tour-provider-copy.test.tsx",
@@ -8845,6 +8874,15 @@
         "P13"
       ],
       "lineCount": 47
+    },
+    {
+      "path": "tests/unit/renderer/header-cli-sign-in.test.tsx",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 24
     },
     {
       "path": "tests/unit/renderer/held-terminal-lost.test.ts",
