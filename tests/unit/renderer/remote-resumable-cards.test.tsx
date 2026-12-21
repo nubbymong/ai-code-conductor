@@ -232,6 +232,24 @@ describe('the card by its state', () => {
     for (const w of NO_WORD) expect(cards()[0].title).not.toContain(w)
   })
 
+  it('the hover and the accessible name say no inside word and none the mockup still decides: not "main", not "try now"; they say the card can check again', async () => {
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    await mount()
+    for (const m of ['checking', 'reconnecting', 'unreachable', 'needs-check'] as const) {
+      await act(async () => { say({ machine: m, how: 'silent' }) })
+      const texts = [cards()[0].title, cards()[0].getAttribute('aria-label') ?? '']
+      for (const t of texts) {
+        expect(t, m).not.toMatch(/\bmain\b/i)
+        expect(t, m).not.toMatch(/try now/i)
+        expect(t, m).toMatch(/check again/i)
+        expect(t, m).toContain('Pi-Miner')
+      }
+      expect(cards()[0].title, m).toContain('dev@pi.local')
+    }
+    // The pill and the host line carry the one word only, as before.
+    expect(cards()[0].textContent).not.toMatch(/check again/i)
+  })
+
   it('Ended wins over everything and STAYS: the machine back, a ready list naming it, a machine in trouble: still Ended, until Remove', async () => {
     useDetachedRemotesStore.setState({ entries: [helper()] })
     say({ ended: ['det-1'] })
