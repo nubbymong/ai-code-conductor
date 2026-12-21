@@ -243,6 +243,33 @@ describe('Restart Claude Code on its machine', () => {
     forgetRemoteHelperTab(id)
   })
 
+  // 2.1.3-beta.42 (PARI42 PR 4, D4): Pick one (the Conversation not found toast) and Restart and pick a conversation go through this door.
+  it('an SSH Persistent tab\'s Restart and pick a conversation: the kept session is ended, and the new launch carries the CLI\'s own list (--resume alone, no id), never attaching to it', async () => {
+    const id = 'restart-kept-pick'
+    forgetRemoteHelperTab(id)
+    const s = signals()
+    plugIn(s)
+    const h = host(id, true)
+    const first = remoteHelperPty(win, id, { ssh: PERSISTENT }, 100, 30)!
+    await until('attached', () => h.current().launch !== null && h.current().attached !== null)
+    const old = h.current()
+    old.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: CONVERSATION })
+    await until('the hook event', () => s.events.length === 1)
+    expect(restartRemoteProgram(id).ok).toBe(true)
+    restart(id, first)
+    await until('the session ended there', () => old.ended)
+    expect(old.endsAsked).toBe(1)
+    const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper', useResumePicker: true }, 100, 30)! as RemoteHelperPty
+    await until('the new launch', () => h.holders.length === 2 && h.current().launch !== null && h.current().attached !== null)
+    expect(second.attachedToKept).toBe(false)
+    const args = argv(h.current())
+    expect(args).toContain('--resume')
+    expect(args).not.toContain(CONVERSATION)
+    expect(args).not.toContain('--continue')
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+  })
+
   it('a tab with the away clock (Connection SSH): its Restart ends the holder and launches the CLI again on its conversation', async () => {
     const id = 'restart-clock'
     forgetRemoteHelperTab(id)
