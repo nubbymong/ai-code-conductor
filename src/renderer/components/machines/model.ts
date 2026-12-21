@@ -42,9 +42,10 @@ export const REMOTE_STATE_TONES: Readonly<Record<RemoteState, DotTone>> = Object
  * What main's owner of the tries says of a machine it lists (shared/reach-view.ts, stores/reachStore.ts): the machine does not answer
  * now (`reconnecting`, `unreachable`) or a try runs now (`checking`). 2.1.3-beta.42 (REACH41 PR 6, review round): while it lists the
  * machine as out its word decides the page's, over the record's last Check, so a machine that passed a Check before this computer's
- * address changed does not read Reachable beside No answer and Address changed. `needs-check` is left to the record: the owner's
- * reasons (a refused sign-in, a changed host key) have no words of their own until the words sweep (PR 7), and the bar's line for
- * Needs Check names the record's reason.
+ * address changed does not read Reachable beside No answer and Address changed. `needs-check` is the owner's too (PR 7): a machine it
+ * stopped at Needs Check (a refused sign-in, a changed host key, this computer's own ssh, a helper that would not run three times) reads
+ * Needs Check on the page whatever its record's last Check said, as its tabs and its cards do, and the bar names the owner's reason
+ * (shared/machine-reach.ts REACH_FINAL_WORDS), not the record's.
  *
  * `how` says whether the owner holds the machine as out: an out machine always has one (the last try's word); a machine that answers,
  * and an entry held only so that Checking can be seen, have none. The owner says Checking for any machine with a wait on it while a
@@ -60,6 +61,7 @@ export type OwnerReading = Pick<ReachViewMachine, 'state' | 'how'>
 export function remoteState(m: Pick<RemoteMachineView, 'reachable' | 'checked'>, checking = false, owner?: OwnerReading): RemoteState {
   if (checking || owner?.state === 'checking') return 'checking'
   if (owner?.state === 'reconnecting' || owner?.state === 'unreachable') return 'down'
+  if (owner?.state === 'needs-check') return 'check'
   if (!m.reachable) return 'down'
   if (!m.checked) return 'check'
   return 'reachable'

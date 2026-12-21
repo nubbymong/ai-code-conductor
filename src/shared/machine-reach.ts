@@ -64,9 +64,8 @@ export function startedNothingAs(state: ReachState | undefined): 'unreached' | '
 /**
  * The word for how far a try got, where one is said (the Machines page's row,
  * the hover elsewhere). `lost` has none: it says Unreachable alone. The final
- * states have none either: they are Needs Check, a state of their own, and a
- * word for each is for the PR that puts them on screen. Nothing reads this on
- * screen before then.
+ * states have none here either: they are Needs Check, a state of their own, and
+ * their words are REACH_FINAL_WORDS below.
  */
 export const REACH_WORDS: Readonly<Record<ReachState, string | null>> = {
   name: 'Name not found',
@@ -79,6 +78,20 @@ export const REACH_WORDS: Readonly<Record<ReachState, string | null>> = {
   'this-pc': null,
   helper: null,
 }
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 7): the owner's own word for what it stopped at, where a machine reads Needs Check. The Machines
+ * page's bar names it in place of the record's last Check's reason, so the page, a tab and a card that say Needs Check say it for the
+ * same cause. A state that is not final has no word here (it is REACH_WORDS's), and a Needs Check whose `how` is not one of these
+ * (an older view, a state this build does not know) leaves the record's reason as it is. Each is one to three words, no full stop.
+ * Like REACH_WORDS these say how far it got and what stopped it, never why: the app does not claim to know the cause.
+ */
+export const REACH_FINAL_WORDS: Readonly<Partial<Record<ReachState, string>>> = Object.freeze({
+  'sign-in': 'Sign-in refused',
+  'host-key': 'Host key changed',
+  'this-pc': 'SSH on this computer',
+  helper: 'Helper refused',
+})
 
 /**
  * 2.1.3-beta.42 (lane REACH41, PR 6): the words of the hint that this computer's address towards a machine that is out is not the one

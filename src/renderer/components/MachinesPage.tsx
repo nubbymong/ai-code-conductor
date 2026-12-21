@@ -488,7 +488,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
         <RemoteBar
           name={name}
           address={addressText(m.target)}
-          needsCheck={needsCheckOf(m, st, m.lastSeen !== undefined ? seenText(m.lastSeen, remote.now) : null)}
+          needsCheck={needsCheckOf(m, st, m.lastSeen !== undefined ? seenText(m.lastSeen, remote.now) : null, shownRemote.owner)}
           rows={rows}
           tools={m.tools}
           toolsAge={m.tools && notToday(m.tools.at, remote.now) ? seenText(m.tools.at, remote.now) : null}

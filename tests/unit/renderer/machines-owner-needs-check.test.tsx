@@ -40,7 +40,8 @@ describe('the owner\'s Needs Check decides the page\'s state', () => {
     expect(stateOf('build-box')).toBe('reachable')
     await say([needsCheck(did('a'), 'sign-in')])
     expect(stateOf('build-box')).toBe('check')
-    expect(visible(card('build-box').querySelector('[data-testid="remote-machine-state"]'))).toBe('Needs Check')
+    // A card that needs a Check draws the Check button (its accessible name says the state), not a state word.
+    expect(card('build-box').querySelector('[data-testid="remote-machine-check"]')?.getAttribute('aria-label')).toBe('Needs Check: check it')
     await say([])
     expect(stateOf('build-box')).toBe('reachable')
   })
