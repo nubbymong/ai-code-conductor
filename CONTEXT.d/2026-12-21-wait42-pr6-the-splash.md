@@ -101,7 +101,7 @@ the user is typing in at the word, the command chip's hand-off, and a hook mount
 review rounds: `splash-build-info` (the line's light on the clock: the light-phase cases), `splash-window-place` (the keyboard cases, and in the second round a window
 saved maximised on Windows and Linux, macOS, Wayland, a splash that will not take the keyboard back, and a maximised window's five ends), `splash-hold` (the
 guard's own cases and its source pins; in the third round the pin is 3 guarded sites in `TerminalView`, the chip's hand-off has a pin of its own, and the two
-clock cases find the page's start on the fake clock by bisecting the guard), `splash-terminal-focus` (the chip's hand-off now expects the focus, and the input
+clock cases find the page's start on the fake clock by bisecting the guard, and in the fold, a case that pins the window's backstop past main's 15 s, and the bisected start anchored between two clock readings around the file's imports), `splash-terminal-focus` (the chip's hand-off now expects the focus, and the input
 cases), and the fake window of `tests/helpers/fake-splash-electron.ts`, made honest in the second round (`maximize()` of a hidden
 window shows it and, off macOS, activates it; one window holds the keyboard at a time; `world.showInactiveActivates` for Wayland).
 Commit order on this branch, for whoever bisects it: `17cc8623e` changed App.tsx and moved only the `app-lifecycle-wiring` pin, so `boot-overlay-wiring`,
@@ -111,7 +111,7 @@ Mutants (each red under its test): the second after ready put back; the centre o
 differs; the backstop ending the splash without splash-gone; the prompt for saved sessions drawn under the splash; the waiting block drawn under it; app:ready
 taken from any sender; no splash=1 in the address; splash-gone kept as a last step; the 0.3 s rule removed; a restore outranking a gate; the second round's: the
 hand-back to the splash left out, the word's focus left out of `useActiveTabEffect`, the window-focus site left without the guard, the backstop dropped from
-`splashStillUp`; the third round's: the input check left out of the word's focus, the chip's hand-off put back behind the guard, the hook's timer started at its mount. Probes of altered source
+`splashStillUp`; the third round's: the input check left out of the word's focus, the chip's hand-off put back behind the guard, the hook's timer started at its mount; the fold's: the backstop lowered to 10 s, the guard's threshold halved. Probes of altered source
 ran with `--fsModuleCache=false`.
 
 **Hand-on to PR 7 (the Restoring cover).** (1) `appReadyWord` returns false whenever `pickBootGate` is not null; the restoring turn will be a boot gate
