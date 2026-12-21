@@ -34,6 +34,7 @@ import {
   setupStateOf,
   SLEEP_SECONDS_MAX,
   sleepTargetsMaskedOf,
+  sleepTargetsOf,
   sshStartOf,
   systemdSecondsOf,
   windowsSleepOf,
@@ -236,7 +237,8 @@ describe('a Linux machine\'s sleep: logind\'s idle action, the sleep targets, an
       const idle = `IdleAction=${w}\nIdleActionUSec=30min\n`
       expect(linuxSleepOf(idle, OPEN, TTY), w).toBe('missing')
       expect(linuxSleepOf(idle, OPEN, DESK), w).toBe('missing')
-      expect(linuxSleepOf(idle, '', undefined), w).toBe('missing')
+      // no systemctl there (exit 127: an elogind machine) is a machine whose targets cannot be masked; a systemctl that gave no answer is not read (below)
+      expect(linuxSleepOf(idle, '', undefined, { systemctl: '127' }), w).toBe('missing')
       expect(linuxSleepOf(idle, MASKED, DESK), w).toBe('fine')
     }
   })
@@ -456,5 +458,66 @@ describe('an idle action that logind never takes (IdleActionUSec 0 or infinity)'
       expect(state, JSON.stringify(after)).toBe('missing')
     }
     expect(linuxSleepOf('IdleAction=suspend\n', OPEN, TTY)).toBe('missing')
+  })
+})
+
+// Review of stage 7 recheck, NIT 6: a Linux machine's `systemctl is-enabled` that is not there (an elogind machine has loginctl and no
+// systemctl) is a machine that cannot have its sleep targets masked, so a suspend there is missing. A systemctl that is there and gave no
+// answer (cut, out of time, an error, a bus it could not reach) is a read that failed: the targets are not known, so a suspend is not read.
+describe('the sleep targets\' answer: masked, open, no systemctl there, or no answer', () => {
+  const OPEN = 'static\nstatic\n'
+  const MASKED = 'masked\nmasked\n'
+  const TTY = 'ok\nType=tty\n'
+  const SUSP = 'IdleAction=suspend\nIdleActionUSec=30min\n'
+
+  it('two words of the unit states systemd prints: open, whatever the exit; both masked: masked', () => {
+    expect(sleepTargetsOf(MASKED, '1')).toBe('masked')
+    expect(sleepTargetsOf('masked\nmasked', undefined)).toBe('masked')
+    for (const text of [OPEN, 'enabled\nstatic', 'static\nmasked\n', 'masked\nstatic\n', 'masked-runtime\nmasked-runtime\n', 'disabled\nindirect\n', 'enabled-runtime\nlinked\n', 'alias\ngenerated\n']) {
+      for (const exit of ['0', '1', '4', undefined]) expect(sleepTargetsOf(text, exit), `${JSON.stringify(text)} ${exit}`).toBe('open')
+    }
+  })
+
+  it('exit 127 with nothing printed is no systemctl there (an elogind machine)', () => {
+    expect(sleepTargetsOf('', '127')).toBe('absent')
+    expect(sleepTargetsOf(undefined, '127')).toBe('absent')
+  })
+
+  it('every other no-answer is unknown: no words, one word, a cut word, an error line, an exit that is not 127, no exit', () => {
+    const cases: Array<[string | undefined, string | undefined]> = [
+      ['', '0'], ['', '1'], ['', '124'], ['', '126'], ['', undefined], [undefined, undefined], [undefined, '1'], [undefined, '124'], ['', '12'], ['', '127 '], ['', 'x'],
+      ['static', '0'], ['static\n', '124'], ['masked', '1'], ['sta', '124'], ['static\nsta', '124'], ['static\nstatic\nstatic', '0'], ['Failed to connect to bus', '1'],
+      ['Static\nStatic', '0'], ['static static', '0'], ['static\n\nstatic', '0'], ['static\n\n', '0'], ['static\nmasked-runtim', '0'],
+      ['masked', '127'], ['static', '127'],
+    ]
+    for (const [text, exit] of cases) expect(sleepTargetsOf(text, exit), `${JSON.stringify(text)} ${exit}`).toBe('unknown')
+  })
+
+  it('an idle action that sleeps the machine: missing with the targets open, or with no systemctl there; not read with a systemctl that gave no answer; fine when both are masked', () => {
+    for (const w of ['suspend', 'hibernate', 'hybrid-sleep', 'suspend-then-hibernate', 'sleep']) {
+      const idle = `IdleAction=${w}\nIdleActionUSec=30min\n`
+      expect(linuxSleepOf(idle, OPEN, TTY), w).toBe('missing')
+      expect(linuxSleepOf(idle, '', undefined, { systemctl: '127' }), w).toBe('missing')
+      expect(linuxSleepOf(idle, undefined, undefined, { systemctl: '127' }), w).toBe('missing')
+      expect(linuxSleepOf(idle, MASKED, undefined, { systemctl: '1' }), w).toBe('fine')
+      for (const [text, exit] of [['', '0'], ['', '1'], ['', '124'], ['', undefined], [undefined, undefined], ['static', '0'], ['sta', '124'], ['Failed to connect to bus', '1']] as const) {
+        expect(linuxSleepOf(idle, text, TTY, { systemctl: exit }), `${w} ${JSON.stringify(text)} ${exit}`).toBe('not-read')
+        expect(linuxSleepOf(idle, text, undefined, { systemctl: exit }), `${w} ${JSON.stringify(text)} ${exit}`).toBe('not-read')
+      }
+    }
+  })
+
+  it('an idle action that ends the machine is missing whatever the systemctl answer is, and ignore needs no answer when no desktop session is there', () => {
+    for (const w of ['poweroff', 'halt', 'reboot', 'kexec']) for (const exit of ['127', '124', '1', undefined]) expect(linuxSleepOf(`IdleAction=${w}\nIdleActionUSec=30min\n`, '', TTY, { systemctl: exit }), `${w} ${exit}`).toBe('missing')
+    for (const exit of ['127', '124', '1', undefined]) expect(linuxSleepOf('IdleAction=ignore\nIdleActionUSec=30min\n', '', TTY, { systemctl: exit }), String(exit)).toBe('fine')
+    // with a desktop session, ignore needs the targets masked, and with none to show it is not read, as before
+    expect(linuxSleepOf('IdleAction=ignore\nIdleActionUSec=30min\n', '', 'ok\nType=wayland\n', { systemctl: '127' })).toBe('not-read')
+    expect(linuxSleepOf('IdleAction=ignore\nIdleActionUSec=30min\n', MASKED, 'ok\nType=wayland\n', { systemctl: '1' })).toBe('fine')
+  })
+
+  it('the word of an old call (no options): the answer\'s words alone say it, as before', () => {
+    expect(linuxSleepOf(SUSP, OPEN, TTY)).toBe('missing')
+    expect(linuxSleepOf(SUSP, MASKED, TTY)).toBe('fine')
+    expect(linuxSleepOf(SUSP, '', TTY)).toBe('not-read')
   })
 })

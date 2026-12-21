@@ -84,7 +84,7 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
       'esac',
       'exit 2',
     ])
-    stub('systemctl', ['[ "$*" = "is-enabled sleep.target suspend.target" ] || exit 2', '[ -z "$STUB_HANG" ] || exec sleep 60', 'printf "%s\\n" "$STUB_MASKED"', 'exit "${STUB_MASKED_EXIT:-0}"'])
+    stub('systemctl', ['[ "$*" = "is-enabled sleep.target suspend.target" ] || exit 2', '[ -z "$STUB_HANG" ] || exec sleep 60', 'case " $STUB_HANG_ONLY " in (*" systemctl "*) exec sleep 60;; esac', 'printf "%s\\n" "$STUB_MASKED"', 'exit "${STUB_MASKED_EXIT:-0}"'])
   })
   afterAll(() => { if (root.startsWith(path.join(os.tmpdir(), 'aicc-setup-sh-'))) fs.rmSync(root, { recursive: true, force: true }) })
 
@@ -166,6 +166,35 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
     expect(setupFromAnswer('Linux', run({ ...susp, STUB_MASKED: 'masked\nmasked', STUB_MASKED_EXIT: '1' }).res!.values)).toEqual({ sleep: 'fine' })
   })
 
+  // Review of stage 7 recheck, NIT 6: no systemctl (exit 127) is not a systemctl that gave no answer.
+  const SUSPEND = { ...SERVER, STUB_IDLE: 'IdleAction=suspend\nIdleActionUSec=30min' }
+
+  it('a machine with no systemctl (it exits 127, and prints nothing) set to suspend: missing, as before', () => {
+    const r = run({ ...SUSPEND, STUB_MASKED: '', STUB_MASKED_EXIT: '127' })
+    expect(r.res?.values.get('setup-systemctl')).toBe('127')
+    expect(setupFromAnswer('Linux', r.res!.values)).toEqual({ sleep: 'missing', sleepSeconds: 1800 })
+  })
+
+  it('a systemctl that gave no answer (nothing printed, or one word, with its exit) set to suspend: not read, never missing', () => {
+    for (const env of [{ STUB_MASKED: '', STUB_MASKED_EXIT: '1' }, { STUB_MASKED: '', STUB_MASKED_EXIT: '0' }, { STUB_MASKED: 'static', STUB_MASKED_EXIT: '0' }, { STUB_MASKED: 'Failed to connect to bus', STUB_MASKED_EXIT: '1' }]) {
+      const r = run({ ...SUSPEND, ...env })
+      expect(setupFromAnswer('Linux', r.res!.values), JSON.stringify(env)).toEqual({ sleep: 'not-read' })
+    }
+  })
+
+  it('the script prints the systemctl\'s exit as digits beside its words, and the two targets masked (exit 1) are still fine', () => {
+    const r = run({ ...SUSPEND, STUB_MASKED: 'masked\nmasked', STUB_MASKED_EXIT: '1' })
+    expect(r.res?.values.get('setup-systemctl')).toBe('1')
+    expect(setupFromAnswer('Linux', r.res!.values)).toEqual({ sleep: 'fine' })
+  })
+
+  it.skipIf(!HAS_TIMEOUT)('a systemctl that never answers (ended at timeout 3) set to suspend: not read, never missing, and the other reads are not held up', () => {
+    const r = run({ ...SUSPEND, STUB_HANG_ONLY: 'systemctl' }, 40_000)
+    expect(r.ms).toBeLessThan(15_000)
+    expect(r.res?.values.get('setup-systemctl')).toBe('124')
+    expect(setupFromAnswer('Linux', r.res!.values)).toEqual({ sleep: 'not-read' })
+  })
+
   it('a session id that is not letters and digits is not handed to loginctl, and at most sixteen are', () => {
     const many = Array.from({ length: 20 }, (_, i) => `     ${i + 1} 1000 u seat0 tty1`).join('\n')
     const r = run({ ...SERVER, STUB_LIST: `  3;touch-x 1000 u seat0 tty1\n  \`id\` 1000 u seat0 tty1\n${many}` })
@@ -205,7 +234,7 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
   it('nothing the programs print reaches the output as text: every host value is hex or the exit number', () => {
     const r = run({ ...MAC, STUB_LAUNCHCTL_TEXT: 'SECRET-LAUNCHCTL-WORDS', STUB_PMSET_TEXT: ` sleep 1 (SECRET-PMSET-WORDS /Users/someone)` })
     expect(r.stdout).not.toMatch(/SECRET|someone|gui\//)
-    for (const line of r.stdout.split('\n').filter((l) => /^AICC-RESULT \S+ setup-/.test(l))) expect(line, line).toMatch(/^AICC-RESULT [0-9a-f]{32} setup-(desktop \d{1,3}|pmset [0-9a-f]*|idle [0-9a-f]*|masked [0-9a-f]*|sessions [0-9a-f]*)$/)
+    for (const line of r.stdout.split('\n').filter((l) => /^AICC-RESULT \S+ setup-/.test(l))) expect(line, line).toMatch(/^AICC-RESULT [0-9a-f]{32} setup-(desktop \d{1,3}|pmset [0-9a-f]*|idle [0-9a-f]*|masked [0-9a-f]*|systemctl \d{1,3}|sessions [0-9a-f]*)$/)
     expect(r.stderr).toBe('')
   })
 
