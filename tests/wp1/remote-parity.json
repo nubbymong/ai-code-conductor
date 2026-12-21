@@ -381,12 +381,8 @@
   {
    "id": "D41",
    "what": "The count of Codex reviews on a Claude tab",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/renderer/components/SessionStatusStrip.tsx. On a machine: Counted (src/main/codex-review-remote.ts) but not drawn for a remote tab (src/renderer/components/SessionStatusStrip.tsx). Closed by PARI42 PR 6: App only: draw it."
+   "state": "same",
+   "why": "Here: src/renderer/components/SessionStatusStrip.tsx asks for the count of Codex reviews a Claude tab has made and draws it. On a machine, since PARI42 PR 6, the strip asks for it by the same rule as a local tab's (no gate on the kind of session), and main counts a remote tab's reviews by the tab's own id (src/main/codex-review-remote.ts). Tested in tests/unit/renderer/status-strip-review-count-remote.test.tsx."
   },
   {
    "id": "D42",
@@ -1927,13 +1923,6 @@
    "asks": "session.sshConfig",
    "entry": "K13",
    "why": "The connection group needs the connection record to draw anything; with none it is left out."
-  },
-  {
-   "file": "src/renderer/components/SessionStatusStrip.tsx",
-   "in": "SessionStatusStripBand",
-   "asks": "session?.sessionType !== 'ssh'",
-   "entry": "D41",
-   "why": "The count of reviews by the second assistant on a Claude tab is read only for a local session (D41, missing for a remote one; PR 6)."
   },
   {
    "file": "src/renderer/components/SessionStatusStrip.tsx",
