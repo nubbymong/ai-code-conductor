@@ -1530,13 +1530,14 @@ export default function App() {
 
   // The cover stands a while after the run ends (0.5 s whole, 2 s with one kept; under the splash at least 0.8 s or until it is gone), then goes: the app is
   // there, and the tab in front says it is shown (useTellFrontShown). A run that was never drawn leaves no cover to hold.
+  const restoreEndedAtRef = useRef<number | null>(null)
   useEffect(() => {
-    if (!restoreRunOn || restoreView === null || restoreView.running) return
-    const hold = restoreView.drawn ? coverHoldMs({ kept: restoreView.kept, splashUp }) : 0
-    const timer = setTimeout(() => { restoreRunner.release(); setRestoreRunOn(false) }, hold)
+    if (!restoreRunOn || restoreView === null || restoreView.running) { restoreEndedAtRef.current = null; return }
+    restoreEndedAtRef.current ??= Date.now()
+    // The hold counts from the run's end; the splash going sooner shortens it to the time already held (splashUp is a dependency).
+    const hold = restoreView.drawn ? Math.max(0, coverHoldMs({ kept: restoreView.kept, splashUp }) - (Date.now() - restoreEndedAtRef.current)) : 0
+    const timer = setTimeout(() => { restoreEndedAtRef.current = null; restoreRunner.release(); setRestoreRunOn(false) }, hold)
     return () => clearTimeout(timer)
-    // The hold is read once for the run's end; the splash going sooner shortens it (splashUp is a dependency, and the time already held is kept).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restoreRunOn, restoreView?.running, restoreView?.kept, restoreView?.drawn, splashUp])
 
   // 2.1.3-beta.38 (crash recovery phase 3): at the prompt's turn after a run

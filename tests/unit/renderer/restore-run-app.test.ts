@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+/**
+ * The restore run wired to the app's stores (2.1.3-beta.42, WAIT42 PR 7, #825): lib/restore-run-app.ts.
+ *
+ * What it reads of a tab (ready, pending, a question for the user, a machine that was not reached, gone), what it would ask at a tab's first
+ * click (so a tab that asks is kept and not begun), which machine a tab is on, whether two tabs' panes have the same shape, and the one way a
+ * tab behind the front is begun: its size is the front tab's (so its first click resizes nothing), and it is laid out behind the front tab
+ * (useStartNowStore), exactly the way the old Start the rest began one. The engine itself is restore-run.test.ts.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+;(window as unknown as { electronAPI: unknown }).electronAPI = { pty: { onData: vi.fn(() => () => {}) } }
+
+const app = await import('../../../src/renderer/lib/restore-run-app')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
+const { useAccountGateStore } = await import('../../../src/renderer/stores/accountGateStore')
+const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
+const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
+const { useLogsStore } = await import('../../../src/renderer/stores/useLogsStore')
+const { useWebviewStore } = await import('../../../src/renderer/stores/webviewStore')
+const { useExcalidrawStore } = await import('../../../src/renderer/stores/excalidrawStore')
+const { useStartNowStore, lastShownSize, noteShownSize } = await import('../../../src/renderer/components/terminal/coveredPane')
+const { markSpawned, clearSpawned } = await import('../../../src/renderer/ptyTracker')
+
+const tab = (id: string, over: Record<string, unknown> = {}) => ({
+  id, label: id, workingDirectory: 'C:/work', color: '#89B4FA', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude', ...over,
+})
+const IDS = ['a', 'b', 'c', 'd', 'e']
+const setTabs = (...tabs: Array<ReturnType<typeof tab>>) => useSessionStore.setState({ sessions: tabs as never, activeSessionId: tabs[0]?.id ?? null })
+
+beforeEach(() => {
+  setTabs(tab('a'), tab('b'), tab('c', { shellOnly: true }))
+  useTabLinkStore.setState({ links: {}, nothing: {} })
+  useAccountGateStore.setState({ queue: [], predetermined: [] } as never)
+  useLaunchAckStore.setState({ queue: [] } as never)
+  useAccountProfilesStore.setState({ profiles: [] } as never)
+  useStartNowStore.setState({ ids: {} })
+  app.resetRestoreRunForTests()
+})
+afterEach(() => { for (const id of IDS) clearSpawned(id) })
+
+describe('the tab behind the front is begun the way Start the rest began it', () => {
+  it('its size is the front tab\'s, so its first click resizes nothing; and it is laid out behind the front tab to build and spawn', () => {
+    expect(lastShownSize('b')).toBeUndefined()
+    app.startRestoredTab('b', { cols: 132, rows: 41 })
+    expect(lastShownSize('b')).toEqual({ cols: 132, rows: 41 })
+    expect(useStartNowStore.getState().ids).toEqual({ b: true })
+  })
+
+  it('with no size to give (the front tab has none yet), nothing is seeded and the tab is still begun', () => {
+    app.startRestoredTab('c', undefined)
+    expect(lastShownSize('c')).toBeUndefined()
+    expect(useStartNowStore.getState().ids).toEqual({ c: true })
+  })
+
+  it('a size that is no size (0 columns) is not noted', () => {
+    app.startRestoredTab('d', { cols: 0, rows: 0 })
+    expect(lastShownSize('d')).toBeUndefined()
+  })
+
+  it('the run hands the front tab\'s noted size on: the runner reads it from the same place the view notes it', () => {
+    noteShownSize('a', 120, 30)
+    expect(lastShownSize('a')).toEqual({ cols: 120, rows: 30 })
+  })
+})
+
+describe('two tabs have the same shape unless a side pane is open on either', () => {
+  it('closed panes: the same shape; a Logs, browser or canvas pane open on either: not', () => {
+    expect(app.sameShapeTabs('a', 'b')).toBe(true)
+    useLogsStore.setState({ bySessionId: { a: { isOpen: true } } } as never)
+    expect(app.sameShapeTabs('a', 'b')).toBe(false)
+    expect(app.sameShapeTabs('b', 'a')).toBe(false)
+    useLogsStore.setState({ bySessionId: {} } as never)
+    useWebviewStore.setState({ bySessionId: { b: { isOpen: true } } } as never)
+    expect(app.sameShapeTabs('a', 'b')).toBe(false)
+    useWebviewStore.setState({ bySessionId: {} } as never)
+    useExcalidrawStore.setState({ bySessionId: { a: { isOpen: true } } } as never)
+    expect(app.sameShapeTabs('a', 'c')).toBe(false)
+    useExcalidrawStore.setState({ bySessionId: {} } as never)
+    expect(app.sameShapeTabs('a', 'c')).toBe(true)
+  })
+})
+
+describe('the machine a tab is on', () => {
+  it('one key per host and port, whatever its case or spaces; this computer and a tab that is gone have none', () => {
+    setTabs(
+      tab('a'),
+      tab('b', { sessionType: 'ssh', sshConfig: { host: ' Edge-Box ', port: 22, username: 'me' } }),
+      tab('c', { sessionType: 'ssh', sshConfig: { host: 'edge-box', port: 22, username: 'other' } }),
+      tab('d', { sessionType: 'ssh', sshConfig: { host: 'edge-box', port: 2222, username: 'me' } }),
+    )
+    expect(app.machineKeyOf('a')).toBeNull()
+    expect(app.machineKeyOf('b')).toBe('edge-box:22')
+    expect(app.machineKeyOf('c')).toBe(app.machineKeyOf('b'))
+    expect(app.machineKeyOf('d')).toBe('edge-box:2222')
+    expect(app.machineKeyOf('gone')).toBeNull()
+  })
+})
+
+describe('what the stores say of a tab (readTab)', () => {
+  it('gone when the tab is not open; pending until the start answered', () => {
+    expect(app.readTab('gone')).toBe('gone')
+    expect(app.readTab('c')).toBe('pending')
+  })
+
+  it('a terminal-only tab is ready the moment its start answered; one that runs a CLI also waits for its first output', () => {
+    markSpawned('c')
+    expect(app.readTab('c')).toBe('ready')
+    markSpawned('a')
+    expect(app.readTab('a')).toBe('pending')
+  })
+
+  it('a link that is not live yet holds it pending', () => {
+    markSpawned('c')
+    useTabLinkStore.getState().set('c', 'attaching')
+    expect(app.readTab('c')).toBe('pending')
+    useTabLinkStore.getState().set('c', null)
+    expect(app.readTab('c')).toBe('ready')
+  })
+
+  it('a start that reached nothing: unreached for a machine that was not reached; ready (settled, by rule) for a refusal, a tab Not started or one that ended', () => {
+    useTabLinkStore.getState().noteNothing('a', 'unreached')
+    expect(app.readTab('a')).toBe('unreached')
+    useTabLinkStore.getState().noteNothing('b', 'refused')
+    expect(app.readTab('b')).toBe('ready')
+    useTabLinkStore.setState({ links: {}, nothing: {} })
+    setTabs(tab('a', { neverStarted: true }), tab('b', { ptyExited: true }))
+    expect(app.readTab('a')).toBe('ready')
+    expect(app.readTab('b')).toBe('ready')
+  })
+
+  it('a question for the user is an ask, in the cover\'s own words: the account choice, the sign-in to confirm', async () => {
+    const queue = (sessionId: string) => ({ sessionId, resolve: () => {}, requestId: 1 })
+    useAccountGateStore.setState({ queue: [queue('a')] } as never)
+    expect(app.readTab('a')).toEqual({ asks: app.ASK_WORDS.account })
+    useAccountGateStore.setState({ queue: [] } as never)
+    useLaunchAckStore.setState({ queue: [queue('b')] } as never)
+    expect(app.readTab('b')).toEqual({ asks: app.ASK_WORDS.signIn })
+    expect(app.ASK_WORDS).toEqual({ account: 'Choose account', signIn: 'Confirm sign-in' })
+  })
+})
+
+describe('what a first click on a tab would ask (wouldAskTab): the view\'s own rules, so a tab that asks is kept and not begun', () => {
+  it('nothing for a tab that is gone, one with no assistant recorded, or one that is a terminal only', () => {
+    expect(app.wouldAskTab('gone')).toBeNull()
+    setTabs(tab('a', { provider: undefined }), tab('c', { shellOnly: true }))
+    expect(app.wouldAskTab('a')).toBeNull()
+    expect(app.wouldAskTab('c')).toBeNull()
+  })
+
+  it('the account choice for a local tab with two accounts to choose between, unless it was resumed on its own account (predetermined)', () => {
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1' }, { id: 'p2' }] } as never)
+    expect(app.wouldAskTab('a')).toBe(app.ASK_WORDS.account)
+    useAccountGateStore.setState({ predetermined: ['a'] } as never)
+    expect(app.wouldAskTab('a')).not.toBe(app.ASK_WORDS.account)
+  })
+
+  it('never for a tab on a machine: its account is the machine\'s', () => {
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1' }, { id: 'p2' }] } as never)
+    setTabs(tab('a', { sessionType: 'ssh', sshConfig: { host: 'edge-box', port: 22, username: 'me' } }))
+    expect(app.wouldAskTab('a')).not.toBe(app.ASK_WORDS.account)
+  })
+})
+
+describe('the run\'s one runner', () => {
+  it('is one runner for the app, with no view until a run begins', () => {
+    expect(app.restoreRunner.view()).toBeNull()
+    expect(app.restoreRunner.busy()).toBe(false)
+  })
+})

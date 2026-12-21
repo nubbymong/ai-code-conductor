@@ -1,0 +1,103 @@
+/**
+ * How App takes the restore run on (2.1.3-beta.42, WAIT42 PR 7, #825), read from source: App is too large to render here, so each
+ * place that makes the run is pinned where it stands. The run's own rules are restore-run.test.ts; the stores it is wired to are
+ * restore-run-app.test.ts; the cover is restoring-cover.test.tsx; the turns of the chain are boot-gates.test.ts.
+ *
+ *  - every restore (Resume, an update's Save sessions, the live tabs of a crash) begins the run in the same breath it clears the offer
+ *    (the cover is up from the answer), and once it has landed the run starts the tabs and only then tells the notice what ended;
+ *  - the cover is the restoring turn's: drawn under the splash, inert below, with the launch dialogs held;
+ *  - app:ready says a restore is under way while the run is, and not a moment after it ends;
+ *  - the cover stands 0.5 s after a whole run, 2 s with a kept one, counted from the run's end, then goes and the front tab says it is shown;
+ *  - no second way to start a restored tab, and no wait for a click, is left (RestoreAfterUpdate, Start the rest).
+ */
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const read = (f: string): string => readFileSync(join(process.cwd(), f), 'utf8').replace(/\r\n/g, '\n')
+const APP = read('src/renderer/App.tsx')
+const flat = (s: string): string => s.replace(/\s+/g, ' ')
+
+describe('a restore begins the run and, once landed, runs it', () => {
+  it('Resume, the update\'s restore and the live restore each begin the run before the offer is cleared, and run it when the restore has landed', () => {
+    const saved = APP.slice(APP.indexOf('const resumeSaved = '), APP.indexOf('const beginRestoreRun = '))
+    expect(saved.indexOf('beginRestoreRun()')).toBeGreaterThan(saved.indexOf('restoreUnsettledRef.current = true'))
+    expect(saved.indexOf('beginRestoreRun()')).toBeLessThan(saved.indexOf('setPendingRestore(null)'))
+    expect(saved).toContain("runRestored(landed, saved.sessions.map((s) => s.id), crashStoppedRef.current ? 'crash' : report)")
+    const live = APP.slice(APP.indexOf('const resumeLive = '), APP.indexOf('const unaskedRestore = '))
+    expect(live.indexOf('beginRestoreRun()')).toBeLessThan(live.indexOf('setPendingRestore(parts.rest)'))
+    expect(live).toContain("runRestored(landed, parts.live.sessions.map((s) => s.id), 'crash')")
+  })
+
+  it('the run is given the tabs the restore put in the store, in tab order, with the one in front; it begins nothing for a restore that did not land', () => {
+    const run = APP.slice(APP.indexOf('const runRestored = '), APP.indexOf('const restoreEndedAtRef'))
+    expect(flat(run)).toContain('const tabs = ok ? store.sessions.filter((s) => saved.has(s.id)).map((s) => s.id) : []')
+    expect(flat(run)).toContain('if (tabs.length === 0) { setRestoreRunOn(false); return }')
+    expect(flat(run)).toContain('await restoreRunner.run({ ids: tabs, front: store.activeSessionId })')
+  })
+
+  it('the notice is told what ended after the run has ended, never before; a crash\'s, the crash way', () => {
+    const run = APP.slice(APP.indexOf('const runRestored = '), APP.indexOf('const restoreEndedAtRef'))
+    expect(run.indexOf('await restoreRunner.run(')).toBeLessThan(run.indexOf('reportUpdateHandover('))
+    expect(run).toContain("if (report === 'update') await reportUpdateHandover(useSessionStore.getState().sessions)")
+    expect(run).toContain("else if (report === 'crash') await reportCrashRestore()")
+  })
+
+  it('the restore that asks nothing starts once, at the restoring turn', () => {
+    expect(flat(APP)).toContain("const unaskedRestore = pendingRestore !== null && (restoreAtOnce || liveAtOnce !== null)")
+    const at = APP.indexOf("if (turnGate !== 'restoring' || restoreStartedRef.current || !pendingRestore) return")
+    const effect = APP.slice(at, APP.indexOf('}, [turnGate', at))
+    expect(effect.match(/restoreStartedRef\.current = true/g)).toHaveLength(2)
+  })
+})
+
+describe('the restoring turn', () => {
+  it('is in the chain from the restore decided or due, and the prompt is only for what is still asked', () => {
+    expect(APP).toContain('restoring: unaskedRestore || restoreRunOn,')
+    expect(APP).toContain('resumePending: pendingRestore !== null && !unaskedRestore,')
+  })
+
+  it('is covered: the app under it is inert, its cover is drawn at the turn that is drawn, and the GitHub step is not armed under it', () => {
+    expect(APP).toContain("bootGate === 'restoring' || bootGate === 'codexReconfirm'")
+    expect(APP).toContain("{bootGate === 'restoring' && restoreView !== null && <RestoringCover view={restoreView} />}")
+    const github = APP.slice(APP.indexOf("if (shouldShowWhatsNew()) return\n    // 2.1.3-beta.42 (#825): not under the Restoring cover"), APP.indexOf('restoreRunOn])', APP.indexOf('not under the Restoring cover')))
+    expect(github).toContain('if (restoreRunOn) return')
+  })
+
+  it('app:ready says restoring while the run is under way (or its restore has not landed), and nothing once it has ended', () => {
+    expect(APP).toContain('restoring: restoreRunOn && (restoreView === null || restoreView.running) })')
+  })
+})
+
+describe('the cover\'s end', () => {
+  it('is held from the run\'s end by the run\'s own rule, and then released once; a run that was never drawn is not held', () => {
+    const at = APP.indexOf('const restoreEndedAtRef')
+    const effect = APP.slice(at, APP.indexOf('restoreView?.drawn, splashUp])', at))
+    expect(flat(effect)).toContain('const hold = restoreView.drawn ? Math.max(0, coverHoldMs({ kept: restoreView.kept, splashUp }) - (Date.now() - restoreEndedAtRef.current)) : 0')
+    expect(effect).toContain('restoreRunner.release(); setRestoreRunOn(false)')
+    expect(effect).toContain('return () => clearTimeout(timer)')
+  })
+
+  it('the cover store follows the run, so the front tab says it is shown when the cover goes', () => {
+    expect(APP).toContain('useEffect(() => { setRestoreCoverUp(restoreRunOn) }, [restoreRunOn])')
+    expect(APP).toContain('useTellFrontShown(activeSessionId)')
+    expect(APP).toContain('const beginRestoreRun = () => {\n    setRestoreCoverUp(true)\n    setRestoreRunOn(true)')
+  })
+})
+
+describe('nothing is left of the old ways', () => {
+  it('no RestoreAfterUpdate, no Start the rest, no other way to begin a restored tab', () => {
+    expect(APP).not.toContain('RestoreAfterUpdate')
+    expect(() => readFileSync(join(process.cwd(), 'src/renderer/components/RestoreAfterUpdate.tsx'))).toThrow()
+    const startUses = APP.match(/useStartNowStore\.getState\(\)\.start/g) ?? []
+    expect(startUses).toHaveLength(0)
+    const app = read('src/renderer/lib/restore-run-app.ts')
+    expect(app.match(/useStartNowStore\.getState\(\)\.start\(/g)).toHaveLength(1)
+  })
+
+  it('the run starts nothing a first click would not: its one start is the store the tab\'s own view reads', () => {
+    const src = read('src/renderer/lib/restore-run.ts')
+    expect(src).not.toMatch(/electronAPI|window\./)
+    expect(src).toContain('deps.start(')
+  })
+})
