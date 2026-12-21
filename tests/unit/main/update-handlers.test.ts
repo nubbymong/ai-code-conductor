@@ -194,6 +194,10 @@ vi.mock('../../../src/main/update-watcher', () => ({
   isStoreBuild: () => storeState.isStoreBuild,
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
+// What Setup is told on Windows is installer-arguments.test.ts's; here it is a fixed answer, so the cases do not depend on where this test runs.
+vi.mock('../../../src/main/installer-arguments', () => ({
+  updaterInstallerArguments: vi.fn((platform: string) => (platform === 'win32' ? ['--updated', '/currentuser'] : [])),
+}))
 // 2.1.3-beta.42 (WAIT42 PR 5): what the cover is told, as steps of the order (main's own sender, app-steps.ts, is held on its own).
 vi.mock('../../../src/main/app-steps', () => ({
   sayStep: vi.fn((step: { step: string }) => { steps.order.push(`say ${step.step}`); steps.said.push(step); return true }),
@@ -1005,7 +1009,7 @@ describe('update:installAndRestart — the start of the installer is made by a w
   it('the program and its arguments are main\'s alone: the installer\'s path on Windows, open and the image on macOS, the AppImage itself on Linux, each by the worker', async () => {
     await on('win32', async () => {
       await expect(invoke()).resolves.toBe(true)
-      expect(spawnState.calls).toEqual([{ cmd: INSTALLER, args: [], via: 'worker' }])
+      expect(spawnState.calls).toEqual([{ cmd: INSTALLER, args: ['--updated', '/currentuser'], via: 'worker' }])
     })
     spawnState.calls.length = 0
     await on('darwin', async () => {
@@ -1019,6 +1023,25 @@ describe('update:installAndRestart — the start of the installer is made by a w
       await expect(invoke()).resolves.toBe(true)
       expect(spawnState.calls).toEqual([{ cmd: '/mock/dataDir/updates/ccc-upd-XYZ/CCC-2.1.1.AppImage', args: [], via: 'worker' }])
     })
+  })
+
+  it('Setup is told it is an update on Windows only: macOS and Linux start as they always did, and the arguments are asked for with the running program\'s own place', async () => {
+    const { updaterInstallerArguments } = await import('../../../src/main/installer-arguments')
+    const asked = vi.mocked(updaterInstallerArguments)
+    asked.mockClear()
+    await on('win32', async () => {
+      await expect(invoke()).resolves.toBe(true)
+      expect(asked).toHaveBeenCalledWith('win32', process.execPath, process.env)
+      expect(spawnState.calls[0].args).toEqual(['--updated', '/currentuser'])
+    })
+    for (const [platform, file] of [['darwin', 'CCC-2.1.1-mac.dmg'], ['linux', 'CCC-2.1.1.AppImage']] as const) {
+      spawnState.calls.length = 0
+      await on(platform, async () => {
+        gh.verified = { path: `/mock/dataDir/updates/ccc-upd-XYZ/${file}`, sha256: 'a'.repeat(64) }
+        await expect(invoke()).resolves.toBe(true)
+        expect(spawnState.calls[0].args).toEqual(platform === 'darwin' ? [`/mock/dataDir/updates/ccc-upd-XYZ/${file}`] : [])
+      })
+    }
   })
 
   it('A WORKER THAT NEVER ANSWERS NEVER LEADS TO app.exit: at 30 s the app still waits (the last word Opening Setup), at 2 minutes the error box names the installer\'s path, what was let go of is taken back, and the app stays', async () => {
@@ -1098,7 +1121,7 @@ describe('update:installAndRestart — the start of the installer is made by a w
     await on('win32', async () => {
       spawnState.worker = 'fails-first'
       await expect(invoke()).resolves.toBe(true)
-      expect(spawnState.calls).toEqual([{ cmd: INSTALLER, args: [], via: 'here' }])
+      expect(spawnState.calls).toEqual([{ cmd: INSTALLER, args: ['--updated', '/currentuser'], via: 'here' }])
       expect(steps.order.slice(-3)).toEqual(['launch', 'end the vision browser', 'exit'])
     })
   })

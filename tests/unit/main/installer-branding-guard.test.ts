@@ -514,7 +514,9 @@ describe('installer branding: page order and interface settings', () => {
     // The inner-instance answer is $cccIsInnerInstance, recorded by preInit
     // (see 'installer branding: plugin calls' below).
     const lines = analyse(readNsh())
-    expect(functionBody(lines, 'CccWelcomePre').map((l) => l.code)).toEqual(['${If} $cccIsInnerInstance == 1', 'Abort', '${EndIf}'])
+    // An update the app started (--updated) opens on Installing too: the page
+    // that says what Setup will do is for a person who ran it.
+    expect(functionBody(lines, 'CccWelcomePre').map((l) => l.code)).toEqual(['${If} $cccIsInnerInstance == 1', '${OrIf} $cccIsUpdated == 1', 'Abort', '${EndIf}'])
     const pages = pageLines(lines)
     expect(pages[0]?.code).toBe('!insertmacro MUI_PAGE_WELCOME')
     const creator = pages[1]?.code.match(/^Page custom (\w+)\b/)?.[1]
@@ -854,7 +856,8 @@ describe('installer branding: plugin calls compile only after electron-builder a
     }
     // The splash guard, the Welcome page skip and the Data folder page's Back button.
     expect(readers('cccIsInnerInstance').map((l) => l.fn)).toEqual(['CccBrandGuiInit', 'CccWelcomePre', 'DataDirPage'])
-    expect(readers('cccIsUpdated').map((l) => l.fn)).toEqual(['CccBrandGuiInit'])
+    // (and, since the app's update opens on Installing, the Welcome page and the two folder pages)
+    expect(readers('cccIsUpdated').map((l) => l.fn)).toEqual(['CccBrandGuiInit', 'CccWelcomePre', 'DataDirPage', 'ResourcesDirPage'])
 
     // preInit is the only writer, so nothing changes an answer after .onInit.
     const writers = lines.filter((l) => /^[A-Za-z]\w*\s+\$cccIs(?:InnerInstance|Updated)\b/.test(l.code))
@@ -869,6 +872,7 @@ describe('installer branding: plugin calls compile only after electron-builder a
     expect(refs('CccBrandGuiInit')).toEqual(['!define MUI_CUSTOMFUNCTION_GUIINIT CccBrandGuiInit'])
     expect(refs('CccWelcomePre')).toEqual(['!define MUI_PAGE_CUSTOMFUNCTION_PRE CccWelcomePre'])
     expect(refs('DataDirPage')).toEqual(['Page custom DataDirPage DataDirPageLeave'])
+    expect(refs('ResourcesDirPage')).toEqual(['Page custom ResourcesDirPage ResourcesDirPageLeave'])
   })
 
   it('electron-builder inserts preInit first in .onInit, ahead of anything that can quit or show a page', () => {
@@ -992,7 +996,9 @@ describe('installer branding: motion and splash stay where they belong', () => {
     }
     // The Welcome page is skipped in the elevated inner instance, as the
     // folder-page wizard there started before this change.
-    expect(functionBody(lines, 'CccWelcomePre').map((l) => l.code)).toEqual(['${If} $cccIsInnerInstance == 1', 'Abort', '${EndIf}'])
+    // An update the app started (--updated) opens on Installing too: the page
+    // that says what Setup will do is for a person who ran it.
+    expect(functionBody(lines, 'CccWelcomePre').map((l) => l.code)).toEqual(['${If} $cccIsInnerInstance == 1', '${OrIf} $cccIsUpdated == 1', 'Abort', '${EndIf}'])
   })
 
   it('plugins come only from the pinned NSIS bundles, with no plugin directory of our own', () => {
@@ -5667,5 +5673,193 @@ describe('installer: the uninstaller removes the program files as electron-build
     expect(read.slice(-(saved.length + 1))).toEqual([...saved.slice(1)].reverse().map((r) => `Pop ${r}`).concat(['Exch $0', 'Pop ${OUT}']))
     // No key is written: the only registry calls are the open, the two reads and the close.
     expect(read.filter((c) => /RegSet|RegDelete|RegCreate|WriteReg|DeleteReg/i.test(c))).toEqual([])
+  })
+})
+
+describe('installer: an update the app started opens on Installing, and a first install keeps every page (static)', () => {
+  const read = (...p: string[]) => readFileSync(join(ROOT, ...p), 'utf-8').replace(/\r\n/g, '\n')
+  const clean = (s: string) => s.split('\n').map((l) => stripComment(l).trim()).filter((l) => l !== '')
+  const tpl = (f: string) => clean(read('node_modules', 'app-builder-lib', 'templates', 'nsis', f))
+  const around = (code: string[], start: string, count: number) => {
+    const at = code.indexOf(start)
+    expect(at, `template line: ${start}`).toBeGreaterThan(-1)
+    return code.slice(at, at + count)
+  }
+
+  it('the pinned electron-builder: the flags are read by name from the command line, and the three the app passes are among them', () => {
+    const js = read('node_modules', 'app-builder-lib', 'out', 'targets', 'nsis', 'NsisTarget.js')
+    expect(js).toContain('scriptGenerator.flags(["updated", "force-run", "keep-shortcuts", "no-desktop-shortcut", "delete-app-data", "allusers", "currentuser"]);')
+    const gen = read('node_modules', 'app-builder-lib', 'out', 'targets', 'nsis', 'nsisScriptGenerator.js')
+    expect(gen).toContain('$\\{StdUtils.TestParameter} $R9 "${flagName}"')
+    expect(gen).toContain('return "isForAllUsers";')
+    expect(gen).toContain('return "isForCurrentUser";')
+  })
+
+  it('the pinned electron-builder: the updated flag skips the licence and the install folder pages, and nothing else, on its own', () => {
+    const skip = tpl('common.nsh')
+    expect(around(skip, '!macro skipPageIfUpdated', 10)).toEqual([
+      '!macro skipPageIfUpdated',
+      '!define UniqueID ${__LINE__}',
+      'Function skipPageIfUpdated_${UniqueID}',
+      '${if} ${isUpdated}',
+      'Abort',
+      '${endif}',
+      'FunctionEnd',
+      '!define MUI_PAGE_CUSTOMFUNCTION_PRE skipPageIfUpdated_${UniqueID}',
+      '!undef UniqueID',
+      '!macroend',
+    ])
+    const pages = tpl('assistedInstaller.nsh')
+    const installer = pages.slice(pages.indexOf('!ifndef BUILD_UNINSTALLER'), pages.lastIndexOf('!insertmacro MUI_PAGE_FINISH') + 1)
+    // The skipped pages, each right after the macro that skips it ...
+    expect(installer.filter((c, i) => installer[i - 1] === '!insertmacro skipPageIfUpdated')).toEqual(['!insertmacro licensePage', '!insertmacro MUI_PAGE_DIRECTORY'])
+    // ... and the pages in between and after, in order, with no skip of their own.
+    expect(installer.filter((c) => /^!insertmacro (MUI_PAGE_\w+|PAGE_INSTALL_MODE|customFinishPage|customWelcomePage|customPageAfterChangeDir)$/.test(c))).toEqual([
+      '!insertmacro customWelcomePage',
+      '!insertmacro PAGE_INSTALL_MODE',
+      '!insertmacro MUI_PAGE_DIRECTORY',
+      '!insertmacro customPageAfterChangeDir',
+      '!insertmacro MUI_PAGE_INSTFILES',
+      '!insertmacro customFinishPage',
+      '!insertmacro MUI_PAGE_FINISH',
+    ])
+    expect(around(installer, '!insertmacro MUI_PAGE_INSTFILES', 4)).toEqual(['!insertmacro MUI_PAGE_INSTFILES', '!ifmacrodef customFinishPage', '!insertmacro customFinishPage', '!else'])
+  })
+
+  it('the pinned electron-builder: the install mode page is passed over by the all-users or current-user flag, so the app names the kind it replaces', () => {
+    const ui = tpl('multiUserUi.nsh')
+    expect(around(ui, '${if} $isForceMachineInstall == "1"', 11)).toEqual([
+      '${if} $isForceMachineInstall == "1"',
+      '${OrIf} ${isForAllUsers}',
+      'StrCpy $hasPerMachineInstallation "1"',
+      'StrCpy $hasPerUserInstallation "0"',
+      '${ifNot} ${UAC_IsAdmin}',
+      'ShowWindow $HWNDPARENT ${SW_HIDE}',
+      '!insertmacro UAC_RunElevated',
+      'Quit',
+      '${endIf}',
+      '!insertmacro setInstallModePerAllUsers',
+      'Abort',
+    ])
+    expect(around(ui, '${if} $isForceCurrentInstall == "1"', 6)).toEqual([
+      '${if} $isForceCurrentInstall == "1"',
+      '${OrIf} ${isForCurrentUser}',
+      'StrCpy $hasPerMachineInstallation "0"',
+      'StrCpy $hasPerUserInstallation "1"',
+      '!insertmacro setInstallModePerUser',
+      'Abort',
+    ])
+  })
+
+  it('the pinned electron-builder: the force-run flag does nothing in a Setup with pages (the finish page starts the app), so the app does not pass it', () => {
+    const section = tpl('installSection.nsh')
+    // Assisted (not one-click): the flag acts only when Setup is silent.
+    expect(section.join('\n')).toContain('!else\n${if} ${isForceRun}\n${andIf} ${Silent}\n!insertmacro doStartApp\n${endIf}\n!endif')
+    expect(tpl('assistedInstaller.nsh')).toContain('!ifmacrodef customFinishPage')
+  })
+
+  it('the pinned electron-builder: the updated flag makes Setup keep the shortcuts it finds instead of making them again (its own way of updating)', () => {
+    // Said here so it is read, not found: the app's update has never passed the flag, so Setup made the shortcuts again every time. With
+    // it, a shortcut the user moved or removed stays as they left it, and one still named for an older brand is renamed. This file holds
+    // no shortcut instruction of its own (below), so none of that is ours to change.
+    const util = tpl(join('include', 'installUtil.nsh'))
+    expect(around(util, '!macro setIsTryToKeepShortcuts', 8)).toEqual([
+      '!macro setIsTryToKeepShortcuts',
+      'StrCpy $isTryToKeepShortcuts "true"',
+      '!ifdef allowToChangeInstallationDirectory',
+      '${ifNot} ${isUpdated}',
+      'StrCpy $isTryToKeepShortcuts "false"',
+      '${endIf}',
+      '!endif',
+      '!macroend',
+    ])
+    expect(pkg().build.nsis.allowToChangeInstallationDirectory).toBe(true)
+  })
+
+  it('this file makes, renames and names no shortcut, and removes only the two a legacy folder\'s removal always did, so the update path changes none of it', () => {
+    const lines = analyse(readNsh()).filter((l) => l.code !== '')
+    const found = lines.filter((l) => /CreateShortCut|\.lnk|addStartMenuLink|addDesktopLink|keepShortcuts|isTryToKeepShortcuts|WinShell|SHELL_CONTEXT.*Shortcut/i.test(l.code))
+    expect(found.map((l) => `${l.macro}: ${l.code}`)).toEqual([
+      'RemoveLegacyInstall: Delete "$DESKTOP\\${NAME}.lnk"',
+      'RemoveLegacyInstall: Delete "$SMPROGRAMS\\${NAME}.lnk"',
+    ])
+  })
+
+  it('the Welcome page and the two folder pages are skipped by the updated answer and by nothing else', () => {
+    const lines = analyse(readNsh())
+    expect(functionBody(lines, 'CccWelcomePre').map((l) => l.code)).toEqual(['${If} $cccIsInnerInstance == 1', '${OrIf} $cccIsUpdated == 1', 'Abort', '${EndIf}'])
+    for (const [fn, key] of [['DataDirPage', 'DataDirectory'], ['ResourcesDirPage', 'ResourcesDirectory']] as const) {
+      const body = functionBody(lines, fn).map((l) => l.code)
+      // The skip is the first thing the page does, in the installer pass, with a recorded value read the way the page itself reads one.
+      expect(body.slice(0, 11), fn).toEqual([
+        '!ifndef BUILD_UNINSTALLER',
+        '${If} $cccIsUpdated == 1',
+        `!insertmacro ReadUserPath "${key}" $1`,
+        '${If} $1 != ""',
+        'Abort',
+        '${EndIf}',
+        '${EndIf}',
+        '!endif',
+        body[8],
+        body[9],
+        body[10],
+      ])
+      // One skip only, and it is that one: no other Abort, nothing that reads the answer elsewhere, and the fresh-install default
+      // (the page's own when no key holds a value) comes after it.
+      expect(body.filter((c) => /^Abort\b/.test(c)), fn).toHaveLength(1)
+      expect(body.filter((c) => /\$cccIsUpdated/.test(c)), fn).toEqual(['${If} $cccIsUpdated == 1'])
+      const fresh = body.findIndex((c) => /^StrCpy \$1 "\$LOCALAPPDATA\\AI Code Conductor/.test(c))
+      expect(fresh, fn).toBeGreaterThan(body.indexOf('Abort'))
+    }
+  })
+
+  it('a first run shows every page: nothing a person starts Setup with, and no empty folder key, reaches a skip', () => {
+    // preInit is the only writer of the answer, and it takes it from the updated flag alone.
+    const lines = analyse(readNsh())
+    const writers = lines.filter((l) => /^StrCpy \$cccIsUpdated\b/.test(l.code)).map((l) => `${l.macro}: ${l.code}`)
+    expect(writers).toEqual(['preInit: StrCpy $cccIsUpdated 0', 'preInit: StrCpy $cccIsUpdated 1'])
+    // Every skip in the file's own pages is under that answer: the only Aborts at file scope in the page functions.
+    const aborts = fileScope(lines).filter((l) => /^Abort\b/.test(l.code) && /^(CccWelcomePre|DataDirPage|ResourcesDirPage)$/.test(l.fn ?? '')).map((l) => l.fn)
+    expect(aborts).toEqual(['CccWelcomePre', 'DataDirPage', 'ResourcesDirPage'])
+  })
+
+  it('the finish page of an update starts the app and ends with no press; a person who ran Setup gets electron-builder\'s own page', () => {
+    const src = readNsh()
+    const lines = analyse(src)
+    expect(lines.filter((l) => /^!macro\s+customFinishPage\b/.test(l.code))).toHaveLength(1)
+    const body = lines.filter((l) => l.macro === 'customFinishPage' && l.code !== '' && !/^!macro(end)?\b/.test(l.code)).map((l) => l.code)
+    // The two functions, as the stock page has the first, and the second skipping the page for an update.
+    expect(body).toEqual([
+      '!ifndef HIDE_RUN_AFTER_FINISH',
+      'Function StartApp',
+      '${if} ${isUpdated}',
+      'StrCpy $1 "--updated"',
+      '${else}',
+      'StrCpy $1 ""',
+      '${endif}',
+      '${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"',
+      'FunctionEnd',
+      'Function CccFinishPre',
+      '${If} $cccIsUpdated == 1',
+      'Call StartApp',
+      'Abort',
+      '${EndIf}',
+      'FunctionEnd',
+      '!define MUI_PAGE_CUSTOMFUNCTION_PRE CccFinishPre',
+      '!define MUI_FINISHPAGE_RUN',
+      '!define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"',
+      '!endif',
+      '!insertmacro MUI_PAGE_FINISH',
+    ])
+    // It is a hook macro, inserted by electron-builder after its plugin folders are on the path: never inserted from this file.
+    expect(lines.filter((l) => !l.macro && /customFinishPage/.test(l.code))).toEqual([])
+    // Silent runs and the force-run flag are electron-builder's, untouched: nothing here reads Silent or the force-run answer.
+    expect(lines.filter((l) => /\$\{Silent\}|\$\{isForceRun\}/.test(l.code))).toEqual([])
+  })
+
+  it('the splash comment no longer says the updater passes no arguments', () => {
+    const src = readNsh()
+    expect(src).not.toMatch(/The in-app updater starts this\s*;?\s*installer with no arguments/)
+    expect(src).toMatch(/--updated/)
   })
 })
