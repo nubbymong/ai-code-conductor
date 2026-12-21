@@ -3,7 +3,7 @@
 //
 // One row for each setting the machine's last Check read as missing: what it is for (the label, in the bar's own 72 px track), its
 // state, one action, then the exact place on that machine as a path in that system's own words, the last step strong. The action is
-// Check again (it reads the machine again through the existing Check and changes nothing on it) or, where the place is a command,
+// Check again (it runs the machine's existing Check again and changes no setting there) or, where the place is a command,
 // Copy command (it puts the table's text on the clipboard and nothing else). What works shares one quiet line, Works.
 //
 // Every word is a table's (shared/machine-reason-words.ts MACHINE_SETUP_WORDS, machines/words.ts); the model is

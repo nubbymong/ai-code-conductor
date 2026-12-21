@@ -15,8 +15,9 @@ changed.
   one action, and then the exact place on that machine as a path in that system's own words, the last step strong, with a quiet lead
   line where the place applies only at a time ("After a restart", "On a GNOME desktop"). Warning tone for a state that stops the ability
   outright (the table's `without: breaks`), plain for one that only narrows it. The warning rows come first.
-- The action is **Check again**: the page's one existing Check of that machine (`remote.check(did)`), which changes nothing on the
-  machine; its label reads Checking while the Check runs, and every row's button is shut for that time. Where a row's place is a
+- The action is **Check again**: the page's one existing Check of that machine (`remote.check(did)`), which changes no setting on the
+  machine (a Check may still put this build's helper on it and sweep earlier copies, as the card's own Check does, so "changes nothing"
+  would overclaim; review of stage 8, NIT 5); its label reads Checking while the Check runs, and every row's button is shut for that time. Where a row's place is a
   command, the action is **Copy command**, which puts exactly that text from the words table on the clipboard and says Copied
   (No answer where the clipboard refuses). No row of the shipped table has a command as its place (see "What each row says"), so
   Copy command is built and tested but never drawn today.
