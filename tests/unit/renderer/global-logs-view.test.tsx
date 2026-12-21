@@ -181,6 +181,8 @@ import { useSentinelStore } from '../../../src/renderer/stores/sentinelStore'
 import { PageCloseScope, TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import { SNIPPET_MARK_CLOSE as C, SNIPPET_MARK_OPEN as O } from '../../../src/shared/logs-conversations'
 
+// Real waits: the helpers below, and the tests of this file that predate WAIT42 PR 4, wait on real timers. The refresh of the
+// list's build is 2 s: the tests that wait for it (mountOnFakeClock, further down) run on a fake clock and wait for nothing.
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const roots: Array<() => void> = []
 const mount = async (el: React.ReactElement) => {
@@ -1758,6 +1760,19 @@ import { createInitialHealth } from '../../../src/shared/service-health'
 
 describe('GlobalLogsView: how far the build is (WAIT42 PR 4)', () => {
   const buildingAnswer = (done: number, total: number) => ({ ...recentGroups(), building: true, done, total })
+  /** The page mounted with its timers on a fake clock (mount() waits on real ones): `tick` moves it, and no test waits for the refresh. */
+  const mountOnFakeClock = async (el: React.ReactElement) => {
+    // the waiting part reads the clock for the moments it changes at, so Date moves with the timers
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    roots.push(() => { root.unmount(); container.remove(); vi.useRealTimers() })
+    await act(async () => { root.render(el) })
+    await tick(40)
+    return { container }
+  }
+  const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
   it('while the list builds: Building list, the count in sessions, and the groups it has beneath it', async () => {
     groupsFn.mockResolvedValue(buildingAnswer(339, 1380))
@@ -1775,14 +1790,17 @@ describe('GlobalLogsView: how far the build is (WAIT42 PR 4)', () => {
 
   it('a push of the build\'s count moves the number at once, and the list is read again at the refresh', async () => {
     groupsFn.mockResolvedValue(buildingAnswer(339, 1380))
-    const { container } = await mount(<GlobalLogsView />)
-    await act(async () => { await wait(330) })
+    const { container } = await mountOnFakeClock(<GlobalLogsView />)
+    await tick(330)
     const reads = groupsFn.mock.calls.length
-    await act(async () => { push({ sessionId: '', configId: null, count: 0, conversationId: null, building: { done: 800, total: 1380 } }); await wait(20) })
+    await act(async () => { push({ sessionId: '', configId: null, count: 0, conversationId: null, building: { done: 800, total: 1380 } }); await vi.advanceTimersByTimeAsync(20) })
     expect(container.querySelector('[data-testid="logs-list-wait"] [data-wait-number]')!.textContent).toBe('800 of 1,380 sessions')
     expect(groupsFn.mock.calls.length).toBe(reads)
     groupsFn.mockResolvedValue(buildingAnswer(900, 1380))
-    await act(async () => { await wait(LIST_REFRESH_MS + 60) })
+    // just short of the refresh nothing is read again; at it the list is
+    await tick(LIST_REFRESH_MS - 100)
+    expect(groupsFn.mock.calls.length).toBe(reads)
+    await tick(160)
     expect(groupsFn.mock.calls.length).toBeGreaterThan(reads)
     expect(container.querySelector('[data-testid="logs-list-wait"] [data-wait-number]')!.textContent).toBe('900 of 1,380 sessions')
   })
@@ -1791,16 +1809,16 @@ describe('GlobalLogsView: how far the build is (WAIT42 PR 4)', () => {
   it('a group appears as soon as the list has read it, its count rises at the next read, and it opens as it does once built', async () => {
     const earlier = (count: number) => ({ building: true, done: count, total: 1380, groups: [{ key: 'earlier', name: null, count, live: 0, lastTs: OLD_TS }] })
     groupsFn.mockImplementation(async ({ by }: { by: string }) => (by === 'recent' ? earlier(215) : { building: true, done: 215, total: 1380, groups: [] }))
-    const { container } = await mount(<GlobalLogsView />)
-    await act(async () => { await wait(330) })
+    const { container } = await mountOnFakeClock(<GlobalLogsView />)
+    await tick(330)
     const countOfEarlier = () => byId(container, 'log-group-earlier')?.querySelector('.lg-c')?.textContent
     expect(countOfEarlier()).toBe('215')
     expect(container.querySelector('[data-testid="logs-list-wait"] [data-wait-number]')!.textContent).toBe('215 of 1,380 sessions')
     groupsFn.mockImplementation(async ({ by }: { by: string }) => (by === 'recent' ? earlier(400) : { building: true, done: 400, total: 1380, groups: [] }))
-    await act(async () => { push({ sessionId: '', configId: null, count: 0, conversationId: null, building: { done: 400, total: 1380 } }); await wait(LIST_REFRESH_MS + 60) })
+    await act(async () => { push({ sessionId: '', configId: null, count: 0, conversationId: null, building: { done: 400, total: 1380 } }); await vi.advanceTimersByTimeAsync(LIST_REFRESH_MS + 60) })
     expect(countOfEarlier()).toBe('400')
     // it opens as it does once built: Earlier is the way to Dates
-    await click(byId(container, 'log-group-earlier')!)
+    await act(async () => { byId(container, 'log-group-earlier')!.click(); await vi.advanceTimersByTimeAsync(30) })
     expect(groupsFn).toHaveBeenLastCalledWith({ by: 'dates' })
   })
 
