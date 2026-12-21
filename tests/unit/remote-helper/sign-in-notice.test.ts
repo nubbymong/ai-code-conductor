@@ -18,7 +18,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { HostAccountSignIn, HostMachineAccounts, HostSignInFacts, HostSignInState } from '../../../src/shared/host-accounts'
 import type { HookEventFrame } from '../../../src/main/session-helper/protocol'
 import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
-import { SIGN_IN_READ_EVERY_MS, watchingSignIn, _resetSignInReadsForTest } from '../../../src/main/remote-helper/sign-in-notice'
+import { SIGN_IN_READ_EVERY_MS, signInTabOf, watchingSignIn, _resetSignInReadsForTest } from '../../../src/main/remote-helper/sign-in-notice'
 import { _resetTabLaunchAccountsForTest, filesOnAgreement, setFilesOnAgreement } from '../../../src/main/remote-helper/tab-launch-account'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
@@ -300,5 +300,69 @@ describe('until the read says, the tab files on agreement only', () => {
     watchingSignIn(baseSignals(), claude, tabOf(), deps()).event('tab-2', NOTICE)
     await settle()
     expect(filesOnAgreement('tab-2')).toBe(false)
+  })
+})
+
+// A run of a tab is over when its signals hear `ended` (its session ended) or `letGo` (the tab closed, restarted or quit and let go of
+// a session that runs on). The same tab id starts again after a Restart, with its own run and its own wrapper: an answer that comes
+// for the run before must not move the run after.
+describe('a notice that comes, or a read that answers, after the tab\'s run is over changes nothing', () => {
+  const over: Array<[string, (s: RemoteSignalDeps) => void]> = [
+    ['ended', (s) => s.ended('tab-1')],
+    ['ended and kept running', (s) => s.ended('tab-1', true)],
+    ['let go', (s) => s.letGo?.('tab-1')],
+  ]
+  it.each(over)('a read still out when the run %s moves nothing, and files nothing under any account', async (_name, end) => {
+    let release: (m: HostMachineAccounts) => void = () => {}
+    answer = () => new Promise((resolve) => { release = resolve })
+    const ended: Array<string | boolean | undefined> = []
+    const s = watchingSignIn({ ...baseSignals(), ended: (_t, runsOn) => { ended.push(runsOn) }, letGo: () => { ended.push('let go') } }, claude, tabOf(), deps())
+    s.event('tab-1', NOTICE)
+    await settle()
+    expect(reads).toHaveLength(1)
+    end(s)
+    // The run's end still reaches the app's own signals.
+    expect(ended).toHaveLength(1)
+    release(read([entry(WORK, 'someone-else', 'home@example.com')]))
+    await settle()
+    expect(moves).toEqual([])
+  })
+
+  it.each(over)('a notice that comes after the run %s reads nothing', async (_name, end) => {
+    const s = watchingSignIn({ ...baseSignals(), letGo: () => {} }, claude, tabOf(), deps())
+    end(s)
+    s.event('tab-1', NOTICE)
+    await settle()
+    expect(reads).toEqual([])
+    expect(moves).toEqual([])
+    expect(filesOnAgreement('tab-1')).toBe(false)
+  })
+
+  it('the next run of the same tab is watched afresh: its own wrapper, its own notice', async () => {
+    const first = watchingSignIn(baseSignals(), claude, tabOf(), deps())
+    first.ended('tab-1')
+    const second = watchingSignIn(baseSignals(), claude, tabOf(), deps())
+    second.event('tab-1', NOTICE)
+    await settle()
+    expect(moves).toHaveLength(1)
+  })
+
+  it('a provider\'s signals that have no letGo get none from the watch', () => {
+    const signals = baseSignals()
+    expect('letGo' in watchingSignIn(signals, claude, tabOf(), deps())).toBe(false)
+  })
+})
+
+// The start hands the watch its tab: one function, so that what it hands is checked here and not in the source's text.
+describe('signInTabOf: the one tab the start hands the watch', () => {
+  const o = { machine: { did: DID } as never, accounts: {} as never, profileId: WORK as string | undefined, usage: () => USAGE }
+  it('a tab on the machine itself, of a provider with accounts there, is watched', () => {
+    expect(signInTabOf({ ...o, apart: false })).toMatchObject({ profileId: WORK })
+  })
+  it('a tab apart (in a container: its account is the container\'s, which the machine\'s read does not see) is not, whatever else it has', () => {
+    expect(signInTabOf({ ...o, apart: true })).toBeUndefined()
+  })
+  it('a tab whose provider has no accounts on hosts is not', () => {
+    expect(signInTabOf({ ...o, accounts: undefined, apart: false })).toBeUndefined()
   })
 })

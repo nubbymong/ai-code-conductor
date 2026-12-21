@@ -9,8 +9,8 @@
  * that only a tab that runs on the machine itself is.
  *
  * A tab that is not: a tab in a container, whose account is the container's (the read above does not see it; PR 8 leaves its door),
- * is handed no watch at the call site (the source of the start asserts the one condition), and the wrapper makes no read for
- * none (the unit test).
+ * is handed no watch (signInTabOf, sign-in-notice.ts: the one place the condition is made, tested in sign-in-notice.test.ts), and the
+ * wrapper makes no read for none.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
@@ -48,11 +48,15 @@ const provider = {
 let store = ''
 let ssh: FakeSsh
 let moved: Array<{ tab: string; read: unknown; machineId: string }> = []
+let movedUsage: unknown[] = []
+/** The usage source the start's own account read hands the tab (it is told through `account`), by tab. */
+let startUsage: unknown[] = []
 let seen: string[] = []
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
 const signals: RemoteSignalDeps = {
   toolsServed: () => false, status: () => {}, event: (_id, e) => { seen.push(e.kind) }, serve: () => false, ended: () => {},
-  moved: (tab, read, _usage, machineId) => { moved.push({ tab, read, machineId }); return 'moved' },
+  account: (_tab, _read, usage) => { startUsage.push(usage) },
+  moved: (tab, read, usage, machineId) => { moved.push({ tab, read, machineId }); movedUsage.push(usage); return 'moved' },
 }
 
 /** The `accounts` script's output: the machine's own sign-in is signed in as `own@example.com`. */
@@ -114,7 +118,7 @@ async function started(id: string): Promise<{ holder: FakeHolder; pty: NonNullab
 
 beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-sign-in-notice-'))
-  moved = []; seen = []
+  moved = []; movedUsage = []; startUsage = []; seen = []
   _resetHostAccountsForTest()
   _resetSignInReadsForTest()
   registerProvider(provider)
@@ -160,12 +164,19 @@ describe('a Claude Code tab on its machine, started through the helper\'s one do
   })
 })
 
-describe('a tab that runs on the machine itself is the only one watched', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../../../src/main/remote-helper/index.ts'), 'utf8').replace(/\r\n/g, '\n')
-  it('the start hands the watch its tab only when it has accounts of its provider and is not apart (a container tab)', () => {
-    expect(source).toContain('accounts && !apart ? { machine: m, accounts, profileId, usage: () => remote.accountUsage?.() } : undefined')
-  })
-  it('and `accounts` is none for a tab apart, as its read of the machine\'s accounts is', () => {
-    expect(source).toContain('const accounts = apart ? undefined : remote.accounts?.()')
+describe('the usage source the move is handed is the one the start resolved, from the same launch options', () => {
+  /** A package whose source depends on the launch (as Codex's does, by the folder it runs in): none without its options. */
+  const SOURCE = { profiles: async () => [], usage: async () => ({}) } as never
+  it('a package whose accountUsage needs the start\'s options gives the move its source too', async () => {
+    registerProvider({ ...provider, remoteLaunch: { ...claudeRemoteLaunch, accountUsage: (options?: unknown) => (options ? SOURCE : undefined) } } as unknown as SessionProvider)
+    const id = 'sin-start-usage'
+    const t = await started(id)
+    await until('the start\'s account read', () => startUsage.length >= 1)
+    expect(startUsage.at(-1)).toBe(SOURCE)
+    t.holder.hookEvent('Notification', NOTICE)
+    await until('the moved account', () => moved.length === 1)
+    expect(movedUsage).toEqual([SOURCE])
+    t.pty.kill()
+    forgetRemoteHelperTab(id)
   })
 })
