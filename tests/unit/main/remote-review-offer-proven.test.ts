@@ -11,8 +11,10 @@
  *
  * What this holds, over EVERY machine kind (each row of the helper's host table with each architecture it names, a system or
  * architecture that has no row, and hostile answers): the Codex review's offer and the Claude review's offer are each true exactly
- * where the real review, run for the same machine, does not stop at the proof; a review asked for by name where the tool is not
- * offered is still refused, before anything is read or run there; the record can be given (tests, a build that records a PASS) and
+ * where the real review, run for the same machine, does not stop at the proof; the refusal that stays in each review is the guard
+ * behind the offer: the tool is not on the session's list where it is not offered, so a call by name never reaches it (the host answers
+ * as for a tool it does not have, tests/unit/main/conductor-mcp-remote-review.test.ts), and it is reached only if the record changes after
+ * the offer, in which case it still stops before anything is read or run there; the record can be given (tests, a build that records a PASS) and
  * the offer follows it; this build's own record proves a Linux x86-64 machine and no other kind. A third kind of record entry, a
  * row added to the table or a proof recorded for one, moves the offer with it and fails nothing here, but a tool offered where its
  * refusal comes fails here at once.

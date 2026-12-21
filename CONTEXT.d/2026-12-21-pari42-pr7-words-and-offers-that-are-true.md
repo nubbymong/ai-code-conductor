@@ -27,8 +27,11 @@ its own record of the session, failing closed.
 
 **Reviews are offered only where proven (D21).** `remoteReviewOffered` and `remoteClaudeReviewOffered` read the same record the
 refusal reads (`provenFor(REMOTE_REVIEW_PROVEN, machine)`), so a Mac, Windows and Linux arm64 machine are not shown a tool that could
-only refuse. Asked by name there, it is still refused with the reason. One test runs the real reviews over every machine kind and asks that
-offered and not refused are the same thing.
+only refuse. The tool is then not on the session's list at all, so a call by name is answered as for any tool the host does not have
+(a test over a real tool stream shows it), and never with the reason of the proof; the refusal in both reviews stays behind as defence in
+depth, reached only if the record changes after the offer. One test runs the real reviews over every machine kind and asks that offered and
+not refused are the same thing. The changelog, the known issue, the Code review card, the tour card, the guide and the two review tips
+say the same.
 
 **One effort bound (owed from PR 6).** `src/shared/effort-word.ts` is the one function and bound (`EFFORT_WORD_MAX`, a short plain
 lower-case word: a letter first, then letters, digits, dash or underscore, 32 characters at most) that Claude's and Codex's remote
@@ -44,6 +47,6 @@ that open an address (`open_in_app_browser`, `vision_navigate`) and the tool des
 address written as a number, with a trailing dot or in brackets, with a user part, in upper case; a local tab that must still open its
 own localhost; a tab main does not know, which reads as here); (2) the canvas tool's refusal and text (try `htmlPath` and `html` together,
 a path with the session's own folder in it, a session id main does not know); (3) the review offers (try a review asked by name where it
-is not offered: it must still be refused, with the reason; a machine record with a hostile os or arch); (4) the effort word that
+is not offered: the host must answer as for a tool it does not have, and no review may be read or run; and the refusal that stays behind must still stop a call after the record changes; a machine record with a hostile os or arch); (4) the effort word that
 reaches a command line on a machine (try a word with a space, a dash first, a newline, 33 letters). Not done here, for later PRs: PR 8
 (the helper's slow look at a Codex session) and PR 9. No adversarial pass is run here; it is held to the RC round.

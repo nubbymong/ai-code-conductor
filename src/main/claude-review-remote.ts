@@ -44,8 +44,10 @@ import {
  *  its machine's record names Claude Code (its last Check found it there) AND
  *  a review is proven on that kind of machine, by the record the refusal
  *  itself reads (provenFor; 2.1.3-beta.42, PARI42 PR 7, D21), so a tool that
- *  could only be refused is not shown. Asked by name it is still refused,
- *  with the reason (runRemoteClaudeReview). */
+ *  could only be refused is not shown: it is not on the session's list, so a
+ *  call by name is the host's answer for a tool it does not have and never the
+ *  reason. The refusal in runRemoteClaudeReview stays behind as defence in
+ *  depth, reached only if the record changes after the offer. */
 export function remoteClaudeReviewOffered(target: RemoteReviewTarget | null, host: Pick<RemoteReviewHost, 'machine'> | null, proven: RemoteReviewProof = REMOTE_REVIEW_PROVEN): boolean {
   if (!target || !host) return false
   try {

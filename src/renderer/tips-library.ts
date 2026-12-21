@@ -1321,7 +1321,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'A Codex review from a Linux x86-64 tab runs there',
         title: 'Code Review on the Machine',
-        body: 'In a Claude Code tab through the session helper on a Linux machine (a preview), ask for a **Codex review** and it runs **on that machine**: the app reads the change there and starts Codex there, so the review is of the copy you are working on, not one on this computer.\n\nCodex must be installed and signed in on the machine, and the review uses that machine\'s own sign-in, not one of your Codex accounts. Press **Check** for the machine on the **Machines** page after you install it. Linux x86-64 machines only for now: an arm64 machine refuses with a reason. The last line of the reply names the machine, the model and the effort.',
+        body: 'In a Claude Code tab through the session helper on a Linux machine (a preview), ask for a **Codex review** and it runs **on that machine**: the app reads the change there and starts Codex there, so the review is of the copy you are working on, not one on this computer.\n\nCodex must be installed and signed in on the machine, and the review uses that machine\'s own sign-in, not one of your Codex accounts. Press **Check** for the machine on the **Machines** page after you install it. Linux x86-64 machines only for now: an arm64 machine is not offered the review. The last line of the reply names the machine, the model and the effort.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
         focusHint: 'Machines -- a Linux machine\'s bar, Check',
@@ -1340,7 +1340,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'A Claude review from a Codex session on Linux runs there',
         title: 'Claude Review on the Machine',
-        body: 'In a Codex session through the session helper on a Linux machine (a preview), ask for a **Claude review** and it runs **on that machine**: the app reads the change there and starts Claude Code there, read-only, so the review is of the copy you are working on, not one on this computer.\n\nClaude Code must be installed and signed in on the machine, and the review uses that machine\'s own Claude Code sign-in, not one of your Claude accounts. Press **Check** for the machine on the **Machines** page after you install it. Linux x86-64 machines only for now: an arm64 machine refuses with a reason. The last line of the reply names the machine and the model.',
+        body: 'In a Codex session through the session helper on a Linux machine (a preview), ask for a **Claude review** and it runs **on that machine**: the app reads the change there and starts Claude Code there, read-only, so the review is of the copy you are working on, not one on this computer.\n\nClaude Code must be installed and signed in on the machine, and the review uses that machine\'s own Claude Code sign-in, not one of your Claude accounts. Press **Check** for the machine on the **Machines** page after you install it. Linux x86-64 machines only for now: an arm64 machine is not offered the review. The last line of the reply names the machine and the model.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
         focusHint: 'Machines -- a Linux machine\'s bar, Check',

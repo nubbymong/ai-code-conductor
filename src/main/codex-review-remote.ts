@@ -122,8 +122,11 @@ export function provenFor(proof: RemoteReviewProof, host: HostPair): RemoteRevie
  *  machine's record names Codex (its last Check found it there) AND a review
  *  is proven on that kind of machine, by the record the refusal itself reads
  *  (provenFor; 2.1.3-beta.42, PARI42 PR 7, D21). A tool that could only be
- *  refused is not shown: the agent would spend a turn on it. Asked by name it
- *  is still refused, with the reason (runRemoteCodexReview). */
+ *  refused is not shown: the agent would spend a turn on it, and a tool that is
+ *  not offered is not on its list, so a call by name is the host's answer for a
+ *  tool it does not have and never this reason. The refusal in
+ *  runRemoteCodexReview stays behind as defence in depth, reached only if the
+ *  record changes after the offer. */
 export function remoteReviewOffered(target: RemoteReviewTarget | null, host: Pick<RemoteReviewHost, 'machine'> | null, proven: RemoteReviewProof = REMOTE_REVIEW_PROVEN): boolean {
   if (!target || !host) return false
   try {
