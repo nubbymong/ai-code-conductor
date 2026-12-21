@@ -210,20 +210,37 @@ describe('a press out of Needs Check', () => {
     expect(r.reads).toHaveLength(1)
   })
 
-  it('and out again after a second Needs Check owes them once more, as a new outage does', async () => {
+  it('and out again after a second Needs Check owes them once more, as a new outage does, and lets go of what the first outage found', async () => {
     let word: 'sign-in' | 'silent' = 'silent'
     const r = rig({ m: { answer: () => notReached(word), lookMs: 0 } })
     void r.reach.wait(fakeWaiter(r.clock, { id: 'tab-m', did: 'm', stays: true, script: [machineSilent, { kind: 'final', how: 'sign-in' }] })).catch(() => {})
     await settle()
     expect(r.pings).toHaveLength(1)
+    // The first outage found its two things: its ping was answered, and this computer's address differs from the remembered one.
+    expect(viewOf(r, 'm')?.how).toBe('ping')
+    expect(viewOf(r, 'm')?.changed).toEqual({ was: OLD, now: NEW })
     word = 'sign-in'
     await r.clock.advance(5 * S)
     expect(viewOf(r, 'm')?.mode).toBe('needs-check')
+    // The outage after the press finds neither: its ping is not answered and the address is the remembered one. Both take a moment, so
+    // the first silent try of the new outage can be read before they land: it must not show what the first outage found.
+    r.ping.answer = false
+    r.ping.ms = 2 * S
+    r.address.now = OLD
+    r.address.ms = 2 * S
     word = 'silent'
     r.reach.press('m')
+    await r.clock.advance(500)
+    expect(r.pings, 'the press owes its own ping').toHaveLength(2)
+    expect(r.reads, 'and its own read').toHaveLength(2)
+    expect(viewOf(r, 'm')?.mode).toBe('out')
+    expect(viewOf(r, 'm')?.how, 'no Ping only from the first outage while the new ping is out').toBe('silent')
+    expect(viewOf(r, 'm')?.changed, 'no Address changed from the first outage while the new read is out').toBeUndefined()
     await r.clock.advance(30 * S)
     expect(r.pings, 'one for the first outage, one for the one after the press').toHaveLength(2)
     expect(r.reads).toHaveLength(2)
+    expect(viewOf(r, 'm')?.how).toBe('silent')
+    expect(viewOf(r, 'm')?.changed).toBeUndefined()
   })
 })
 
