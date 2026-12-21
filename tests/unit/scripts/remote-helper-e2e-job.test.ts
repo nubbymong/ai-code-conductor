@@ -4534,13 +4534,7 @@ describe('tests/live/remote-paste.live.ts: the Codex tab reads its title as the 
 
   it('has its second and third pictures into the same Codex tab after a real turn (the model stand-in answers it, no model is called), each waited for through the run\'s clock', () => {
     const seven = live.slice(live.indexOf("it('7. "), live.indexOf("it('8. "))
-    expect(seven).toMatch(/await atPrompt\(codexTab\)\s*\n\s*const next = events\.length\s*\n\s*const s = await fireSettled\(codexTab, 'snap', PIC_I/)
-    expect(seven).toMatch(/const p = await fireSettled\(codexTab, 'press', PIC_H/)
-    // A paste the door turned away as busy is made again once the tab is at its prompt (it says so itself), a bounded number of times; no other answer is.
-    const settled = live.slice(live.indexOf('async function fireSettled('), live.indexOf('/** What the assistant itself showed'))
-    expect(settled).toMatch(/r\.outcome === 'not-pasted' && r\.reason === 'busy'/)
-    expect(settled).toMatch(/n <= 3 && busy\(p\)/)
-    expect(settled).toMatch(/await atPrompt\(tab\)\s*\n\s*p = await fire\(tab, how, picture, sentence\)/)
+    expect(seven).toMatch(/await atPrompt\(codexTab\)\s*\n\s*const next = events\.length\s*\n\s*const s = await fire\(codexTab, 'snap', PIC_I/)
     const eight = live.slice(live.indexOf("it('8. "), live.indexOf('if (NO_DESKTOP)'))
     expect(eight).toMatch(/atPrompt\(codexTab\)/)
   })
