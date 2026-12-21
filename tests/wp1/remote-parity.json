@@ -119,15 +119,8 @@
   {
    "id": "D14",
    "what": "Claude effort level",
-   "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/claude/statusline.ts: from every status. On a machine: Not on the list of kept status fields (src/main/providers/claude/remote-launch.ts), so only hook events carry it (src/main/effort-tracker.ts). Closed by PARI42 PR 6: App only: keep and map the field.",
-   "scans": [
-    "A:claude:effortLevel"
-   ]
+   "state": "same",
+   "why": "Here: src/main/providers/claude/statusline.ts gives the effort level from every status. On a machine, since PARI42 PR 6, it is kept from every status (CLAUDE_STATUS_KEEP in src/main/providers/claude/remote-launch.ts) and mapped as one of the words the app knows, anything else dropped, so a /effort made in the session reaches the strip at the next status; hook events carry it too (src/main/effort-tracker.ts). Tested in tests/unit/remote-helper/claude-remote-status-effort.test.ts."
   },
   {
    "id": "D15",
@@ -312,15 +305,8 @@
   {
    "id": "D33",
    "what": "Codex cost",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/codex/telemetry.ts: counts times this computer's prices. On a machine: src/main/providers/codex/remote-status.ts leaves it out although the counts arrive. Closed by PARI42 PR 6: App only: the same sum.",
-   "scans": [
-    "A:codex:costUsd"
-   ]
+   "state": "same",
+   "why": "Here: src/main/providers/codex/telemetry.ts counts times this computer's prices. On a machine, since PARI42 PR 6, src/main/providers/codex/remote-status.ts makes the same sum (pricing.ts computeCodexCostUsd) over the counts that arrive, whole numbers only, none for a model with no price. Tested in tests/unit/providers/codex/remote-status-cost.test.ts."
   },
   {
    "id": "D34",
@@ -405,15 +391,8 @@
   {
    "id": "D42",
    "what": "Fast mode mark",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/claude/statusline.ts, src/renderer/components/sidebar/SessionRow.tsx. On a machine: Not among the kept fields (src/main/providers/claude/remote-launch.ts). Closed by PARI42 PR 6: App only, with the effort level.",
-   "scans": [
-    "A:claude:fastMode"
-   ]
+   "state": "same",
+   "why": "Here: src/main/providers/claude/statusline.ts gives the fast mode (the sidebar card's bolt, src/renderer/components/sidebar/SessionRow.tsx). On a machine, since PARI42 PR 6, it is kept from every status (src/main/providers/claude/remote-launch.ts) and mapped as true or false, anything else dropped. Tested in tests/unit/remote-helper/claude-remote-status-effort.test.ts."
   },
   {
    "id": "D43",

@@ -467,6 +467,8 @@ export const CLAUDE_STATUS_KEEP: readonly string[] = [
   'rate_limits.seven_day.used_percentage', 'rate_limits.seven_day.resets_at',
   // 2.1.3-beta.34 (lane NS): the session's name, for a /rename the tab takes.
   'session_name',
+  // 2.1.3-beta.42 (PARI42 PR 6, D14, D42): the effort level and the fast mode, from every status as the local line takes them.
+  'effort.level', 'fast_mode',
 ]
 
 /**
@@ -481,6 +483,10 @@ export const CLAUDE_HOOK_KEEP: readonly string[] = [
   'hook_event_name', 'session_id', 'message', 'notification_type', 'tool_name',
   'transcript_path', 'agent_id', 'effort.level', 'error', 'reason', 'error_type', 'source',
 ]
+
+/** The effort levels the app knows (the strip's pill and a config's choice, shared/types.ts): a status's effort is kept as one of them or
+ *  not at all. */
+const EFFORT_WORDS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'])
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined)
@@ -515,10 +521,14 @@ export function claudeRemoteStatusLine(payload: Readonly<Record<string, unknown>
   const u = obj(cw.current_usage)
   const cost = obj(payload.cost)
   const rl = obj(payload.rate_limits)
+  const effort = obj(payload.effort)
   const input = (num(u.input_tokens) ?? 0) + (num(u.cache_creation_input_tokens) ?? 0) + (num(u.cache_read_input_tokens) ?? 0)
   const s: RemoteStatusLine = {
     model: str(m.display_name) ?? str(m.id),
     modelId: str(m.id),
+    // 2.1.3-beta.42 (PARI42 PR 6, D14, D42): as the local line takes them (statusline.ts), from untrusted input: a known word, a boolean.
+    effortLevel: typeof effort.level === 'string' && EFFORT_WORDS.has(effort.level) ? effort.level : undefined,
+    fastMode: typeof payload.fast_mode === 'boolean' ? payload.fast_mode : undefined,
     contextUsedPercent: num(cw.used_percentage),
     contextRemainingPercent: num(cw.remaining_percentage),
     contextWindowSize: num(cw.context_window_size),

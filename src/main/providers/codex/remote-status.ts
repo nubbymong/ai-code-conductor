@@ -24,6 +24,7 @@
 // too (tests/live/remote-helper-device.live.ts).
 import { normaliseCodexRateLimits, isoFromEpochMs, CODEX_DEFAULT_LIMIT_ID } from './rate-limits'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
+import { computeCodexCostUsd } from './pricing'
 import type { RemoteStatusLine } from '../types'
 
 /** What of a hook event the app keeps for a Codex session on another machine. */
@@ -103,10 +104,11 @@ function windowOf(raw: unknown): Record<string, number> | undefined {
  * The tab's status line from one status, already cut to
  * CODEX_REMOTE_STATUS_KEEP, as the local tail shows one (telemetry.ts): the
  * model and effort, the token counts, the context window and how full it is
- * (the last response's tokens over it, else the conversation's total), and
- * the default limit's five-hour and weekly use with their resets. No cost (it
- * is this computer's price list over the counts, and the keep-list is only
- * what the host reported), no usage buckets (the weekly bars are this
+ * (the last response's tokens over it, else the conversation's total), the
+ * cost of the counts at this computer's own price list (2.1.3-beta.42, PARI42
+ * PR 6, D33: the one sum the local tail makes, pricing.ts computeCodexCostUsd;
+ * the host sends the counts only, never a price), and
+ * the default limit's five-hour and weekly use with their resets. No usage buckets (the weekly bars are this
  * computer's own reading of the account, never the host's), no path. Every
  * field of another shape is dropped. Null when nothing is left to show.
  * `now` is the clock the limits' reset bounds are read against. A status
@@ -122,6 +124,15 @@ export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>
   const tokens = objectAt(payload.tokens)
   const output = count(tokens.output)
   if (output !== undefined) s.outputTokens = output
+  // D33: the counts times this computer's prices, as telemetry.ts mapTokenCountToStatusline makes it: none for a model with no
+  // price, and none unless the input and output counts are whole numbers and the cached count is one or not sent (not sent reads as
+  // none cached; one that is not a count prices nothing, rather than a guess).
+  const input = count(tokens.input)
+  const cached = tokens.cached === undefined ? 0 : count(tokens.cached)
+  if (model && input !== undefined && output !== undefined && cached !== undefined) {
+    const cost = computeCodexCostUsd(model, { inputTokens: input, cachedInputTokens: cached, outputTokens: output })
+    if (cost !== null && Number.isFinite(cost)) s.costUsd = cost
+  }
   const window = count(payload.window)
   if (window !== undefined && window > 0) {
     s.contextWindowSize = window
