@@ -11,6 +11,8 @@ vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_
  * - the folder missing: the session starts all the same, the program's PATH is as the login shell made it, and the tool is not found;
  * - a home with a colon in its name: the session starts, the folder is not put on PATH even where a `bin` is there (the holder makes none
  *   for a name its scripts cannot hold), so the tool is not found;
+ * - a link in the folder's place (stage 6 fix, review NIT): the session starts and the link's target is not put on PATH, the same refusal
+ *   the holder makes of such a folder (`not-private`; it writes nothing through it), so the tool in the target is not found;
  * - another login shell with no command, the program starts itself: the app puts nothing on PATH (the holder does, `programs-path`; its
  *   own tests are helper/tests/standin.rs), and the session starts.
  * The forms under tmux are the unit file's (picture-launch-forms.test.ts): the step ends the launch before any wrapper text runs.
@@ -68,8 +70,9 @@ function seen(out: string): { first: string; probe: string } | null {
   return m ? { first: m[1], probe: m[2] } : null
 }
 
-/** A home with empty start-up files for every shell here, and `bin` (with the probe in it) under the session's folder where `withBin`. */
-function homeOf(name: string, withBin: boolean): { home: string; folder: string; bin: string } {
+/** A home with empty start-up files for every shell here, and under the session's folder `bin` with the probe in it (`there`), none
+ *  (`missing`), or a link to another folder that holds the probe (`link`). */
+function homeOf(name: string, mode: 'there' | 'missing' | 'link'): { home: string; folder: string; bin: string; elsewhere: string } {
   const home = path.join(base, name.replace(/[^A-Za-z0-9:-]/g, '_'))
   fs.mkdirSync(path.join(home, 'work'), { recursive: true })
   for (const f of ['.tcshrc', '.cshrc', '.login', '.profile', '.bashrc']) fs.writeFileSync(path.join(home, f), '')
@@ -78,11 +81,16 @@ function homeOf(name: string, withBin: boolean): { home: string; folder: string;
   const folder = path.join(home, '.aicc', '0123456789abcdef0123456789abcdef', 'sessions', 'tab-1')
   const bin = path.join(folder, 'bin')
   fs.mkdirSync(folder, { recursive: true })
-  if (withBin) {
+  const elsewhere = path.join(home, 'elsewhere')
+  if (mode === 'there') {
     fs.mkdirSync(bin)
     fs.writeFileSync(path.join(bin, PROBE), '#!/bin/sh\necho here\n', { mode: 0o755 })
+  } else if (mode === 'link') {
+    fs.mkdirSync(elsewhere)
+    fs.writeFileSync(path.join(elsewhere, PROBE), '#!/bin/sh\necho here\n', { mode: 0o755 })
+    fs.symlinkSync(elsewhere, bin)
   }
-  return { home, folder, bin }
+  return { home, folder, bin, elsewhere }
 }
 
 beforeAll(() => {
@@ -111,16 +119,17 @@ const FORMS: Form[] = [
 ]
 
 const SPOTS = [
-  { spot: 'there', home: 'plain', withBin: true },
-  { spot: 'missing', home: 'plain-missing', withBin: false },
-  { spot: 'under a home with a colon', home: 'co:lon', withBin: true },
+  { spot: 'there', home: 'plain', mode: 'there' },
+  { spot: 'missing', home: 'plain-missing', mode: 'missing' },
+  { spot: 'under a home with a colon', home: 'co:lon', mode: 'there' },
+  { spot: 'a link in its place', home: 'plain-link', mode: 'link' },
 ] as const
 
 if (POSIX) describe('every launch form, run by its real shell: bin first on PATH where it is there, the session starts where it is not', () => {
   for (const form of FORMS) {
     for (const s of SPOTS) {
       it(`${form.name}, the folder ${s.spot}`, async () => {
-        const where = homeOf(`${form.shell.split('/').pop()}-${form.command ?? 'none'}-${s.home}`, s.withBin)
+        const where = homeOf(`${form.shell.split('/').pop()}-${form.command ?? 'none'}-${s.home}`, s.mode)
         const m = record(where.home, form.shell, form.shellIsSh)
         const pre = form.command !== undefined ? { command: form.command, name: 'Claude Code' } : undefined
         const spec = remoteLaunchSpec(m, { program, args: ['--model', 'opus'], env: {}, pictures: 'programs' } as never, {}, '~/work', 100, 30, where.folder, pre)
@@ -133,6 +142,7 @@ if (POSIX) describe('every launch form, run by its real shell: bin first on PATH
           expect(got!.probe).toBe('here')
         } else {
           expect(got!.first).not.toBe(where.bin)
+          expect(got!.first).not.toBe(where.elsewhere)
           expect(got!.probe).toBe('none')
         }
       })
@@ -140,7 +150,7 @@ if (POSIX) describe('every launch form, run by its real shell: bin first on PATH
   }
 
   it('another login shell, no command: the program starts itself, the app puts nothing on PATH and asks the holder (`programs-path`)', async () => {
-    const where = homeOf('itself', true)
+    const where = homeOf('itself', 'there')
     const m = record(where.home, '/usr/bin/nu', false)
     const spec = remoteLaunchSpec(m, { program, args: [], env: {}, pictures: 'programs' } as never, {}, '~/work', 100, 30, where.folder)
     expect((spec as { pictures?: string }).pictures).toBe('programs-path')

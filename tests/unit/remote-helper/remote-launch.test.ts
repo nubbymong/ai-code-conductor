@@ -97,7 +97,7 @@ function beforeLaunchSpec(m: RemoteMachineRecord, cliArgs: readonly string[], cl
 function withStandIn(spec: LaunchSpec, m: RemoteMachineRecord, bin: string): LaunchSpec {
   if (m.shellIsSh) {
     const [shell, il, c, , program, ...args] = spec.argv
-    return { ...spec, argv: [shell, il, c, 'if [ -d "$1" ]; then PATH="$1${PATH:+:$PATH}"; export PATH; fi; shift; exec "$0" "$@"', program, bin, ...args], pictures: 'programs' }
+    return { ...spec, argv: [shell, il, c, 'if [ -d "$1" ] && [ ! -L "$1" ]; then PATH="$1${PATH:+:$PATH}"; export PATH; fi; shift; exec "$0" "$@"', program, bin, ...args], pictures: 'programs' }
   }
   return { ...spec, pictures: 'programs-path' }
 }

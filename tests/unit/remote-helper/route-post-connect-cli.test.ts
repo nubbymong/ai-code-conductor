@@ -213,7 +213,7 @@ describe('the launch of a CLI tab with a post-connect command (remoteLaunchSpec)
       '[ -z "${aicc_sudo-}" ] || unset -f sudo',
       'case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config\'s After connecting, run, and $aicc_cli starts anyway." ;; esac',
       'cd -- "$aicc_dir" || aicc_plain "The session\'s folder could not be opened"',
-      'case $aicc_bin in \'\') ;; *) if [ -d "$aicc_bin" ]; then PATH="$aicc_bin${PATH:+:$PATH}"; export PATH; fi ;; esac',
+      'case $aicc_bin in \'\') ;; *) if [ -d "$aicc_bin" ] && [ ! -L "$aicc_bin" ]; then PATH="$aicc_bin${PATH:+:$PATH}"; export PATH; fi ;; esac',
       'eval "set -- $aicc_exec"',
       `unset ${own}`,
       'if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi',

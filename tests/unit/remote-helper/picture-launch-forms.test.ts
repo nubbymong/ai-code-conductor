@@ -2,7 +2,7 @@
  * Lane MACP41, stage 6 (issue 813, 2.1.3-beta.42): a Linux tab's launch no longer asks the app's own writer for a stand-in. The
  * provider says how its assistant reads a picture (`pictures`: `programs` for Claude Code, `clipboard` for Codex) and the holder makes
  * the scripts and the socket. What stays with the app is only the PATH step, in every launch form that works today, and now it asks
- * nothing of the system: the text names `<session folder>/bin` on every POSIX machine and uses it only where it is there (`[ -d ]`).
+ * nothing of the system: the text names `<session folder>/bin` on every POSIX machine and uses it only where it is a folder and no link (`[ -d ] && [ ! -L ]`, the holder's own check of the folder: a link there is `not-private`, so the holder wrote nothing through it).
  * Where no shell text runs (another login shell, no command: the program starts itself) nothing can look, so the launch asks the
  * holder (`programs-path`) and the app changes no PATH.
  *
@@ -46,8 +46,8 @@ const q = (s: string): string => `'${s.split("'").join("'\\''")}'`
 const unq = (t: string): string => t.slice(1, -1).split("'\\''").join("'")
 
 /** The one PATH step every text form shares: used only where the folder is there. */
-const ONLY_THERE = 'if [ -d "$1" ]; then PATH="$1${PATH:+:$PATH}"; export PATH; fi'
-const AFTER_COMMAND = 'case $aicc_bin in \'\') ;; *) if [ -d "$aicc_bin" ]; then PATH="$aicc_bin${PATH:+:$PATH}"; export PATH; fi ;; esac'
+const ONLY_THERE = 'if [ -d "$1" ] && [ ! -L "$1" ]; then PATH="$1${PATH:+:$PATH}"; export PATH; fi'
+const AFTER_COMMAND = 'case $aicc_bin in \'\') ;; *) if [ -d "$aicc_bin" ] && [ ! -L "$aicc_bin" ]; then PATH="$aicc_bin${PATH:+:$PATH}"; export PATH; fi ;; esac'
 
 describe('the text of the PATH step: the folder, only where it is there', () => {
   it('the login shell\'s -c text looks at the folder first; nothing of a host path is in it', () => {
@@ -102,7 +102,7 @@ describe('every launch form: bin first on PATH after the login files, and the pi
     const head = 'nix develop -c sh -c '
     expect(spec.env[POST_CONNECT_ENV].startsWith(head)).toBe(true)
     const start = unq(spec.env[POST_CONNECT_ENV].slice(head.length))
-    expect(start).toContain(`; if [ -d ${q(BIN)} ]; then PATH=${q(BIN)}"\${PATH:+:$PATH}"; export PATH; fi; exec `)
+    expect(start).toContain(`; if [ -d ${q(BIN)} ] && [ ! -L ${q(BIN)} ]; then PATH=${q(BIN)}"\${PATH:+:$PATH}"; export PATH; fi; exec `)
     expect(spec.env.PATH).toBe(LINUX.path)
     expect((spec as { pictures?: string }).pictures).toBe('programs')
   })

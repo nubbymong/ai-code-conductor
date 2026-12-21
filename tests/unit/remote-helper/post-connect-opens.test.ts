@@ -145,7 +145,7 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
   const startOf = (c: { program: string; args: readonly string[]; env: Readonly<Record<string, string>> }, folder: string, bin?: string): string => [
     `cd -- ${q(folder)} || exit 1`,
     carried(c),
-    ...(bin ? [`if [ -d ${q(bin)} ]; then PATH=${q(bin)}"\${PATH:+:$PATH}"; export PATH; fi`] : []),
+    ...(bin ? [`if [ -d ${q(bin)} ] && [ ! -L ${q(bin)} ]; then PATH=${q(bin)}"\${PATH:+:$PATH}"; export PATH; fi`] : []),
     `exec ${[c.program, ...c.args].map(q).join(' ')}`,
   ].join('; ')
   const start = (folder: string, bin?: string): string => startOf(cli, folder, bin)
