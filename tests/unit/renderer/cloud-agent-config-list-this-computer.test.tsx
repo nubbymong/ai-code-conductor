@@ -8,7 +8,7 @@
  * sentence: "This computer only", as a heading over the list's options (the one the Tokenomics header uses for its scope is
  * "This computer"; D23).
  *
- * What this holds: the heading is on the list when it has configs; each local config is under it and a config for a machine is not
+ * What this holds: the heading is on the list when it has configs, and when it has none the one choice says there is no saved config on this computer; each local config is under it and a config for a machine is not
  * offered at all; the words come from the one constant; the first, empty choice stays outside the heading so it can be picked.
  * Red before the change: the list had no heading.
  */
@@ -39,7 +39,7 @@ const api = {
 ;(globalThis as any).window.electronAPI = { ...(globalThis as any).window.electronAPI, ...api }
 
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
-const { useCloudAgentStore, CLOUD_AGENT_CONFIGS_SCOPE } = await import('../../../src/renderer/stores/cloudAgentStore')
+const { useCloudAgentStore, CLOUD_AGENT_CONFIGS_SCOPE, CLOUD_AGENT_NO_CONFIGS } = await import('../../../src/renderer/stores/cloudAgentStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
@@ -100,16 +100,35 @@ describe('D60: the New cloud agent dialog\'s list of configs says it is this com
     expect(container.textContent).toContain('C:/proj-a')
   })
 
-  it('with only configs for machines there is nothing to say a heading over: the list holds the empty choice alone', () => {
+  // The user with only configs for a machine is the one this heading was written for: an empty list with no words would leave them looking for a
+  // config that is not offered. With nothing under a heading, the one choice says there is none on this computer.
+  it('with only configs for machines there is nothing to put a heading over: the one choice says there is no saved config on this computer', () => {
     withConfigs([ON_A_MACHINE])
     open()
     expect(configSelect().querySelectorAll('optgroup')).toHaveLength(0)
-    expect(optionTexts(configSelect())).toEqual(['Select a config...'])
+    expect(optionTexts(configSelect())).toEqual([CLOUD_AGENT_NO_CONFIGS])
+    expect(CLOUD_AGENT_NO_CONFIGS).toBe('No saved config on this computer')
+    expect((configSelect().firstElementChild as HTMLOptionElement).value).toBe('')
+  })
+
+  it('with no config at all the one choice says the same, and Browse is still there', () => {
+    withConfigs([])
+    open()
+    expect(optionTexts(configSelect())).toEqual([CLOUD_AGENT_NO_CONFIGS])
+    expect(container.textContent).toContain('Browse')
+  })
+
+  it('with a config of this computer the empty choice keeps its own words', () => {
+    withConfigs([LOCAL_A, ON_A_MACHINE])
+    open()
+    expect(optionTexts(configSelect())[0]).toBe('Select a config...')
   })
 
   it('the dialog takes the words from the one constant and holds no second copy', () => {
     const src = readFileSync(join(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'NewAgentDialog.tsx'), 'utf8').split('\r\n').join('\n')
     expect(src).toMatch(/\bCLOUD_AGENT_CONFIGS_SCOPE\b/)
     expect(src).not.toContain('This computer only')
+    expect(src).toMatch(/\bCLOUD_AGENT_NO_CONFIGS\b/)
+    expect(src).not.toContain('No saved config on this computer')
   })
 })
