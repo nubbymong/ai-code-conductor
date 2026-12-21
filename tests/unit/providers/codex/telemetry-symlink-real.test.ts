@@ -3,6 +3,7 @@
 // session started in a symlinked folder is found by a rollout that records
 // the real folder, and the other way round. POSIX only: making a link on
 // Windows needs a privilege or a junction, which this file does not plant.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'fs'
 import { join, dirname, basename } from 'path'

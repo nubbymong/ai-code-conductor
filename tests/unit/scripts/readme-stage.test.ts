@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * [host] P4.11 review C-1, C-2, C-5, C-6: the README staging scripts work
  * only in one throwaway staging root of their own, and the seed's project
@@ -18,7 +19,7 @@
  * Writes only inside folders this file makes (its own prefix, directly in the
  * temp folder), removed by that prefix and parent alone.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, existsSync, statSync } from 'fs'
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'path'
 import { tmpdir } from 'os'

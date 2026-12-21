@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real terminals (node-pty, cmd.exe) and ends them. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * [CI] Windows: the order of node-pty's exit call and its exit event for a killed terminal, on both console hosts, on the real binary this checkout
  * installs, under Electron-as-Node (2.1.3-beta.40, lane QSTALL40, issue 808, round 3).
@@ -13,7 +14,7 @@
  *
  * It runs in the Windows native step (windows-2025 and windows-11-arm) and is skipped elsewhere: macOS and Linux have no agent to read.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'

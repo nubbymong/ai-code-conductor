@@ -9,6 +9,7 @@
 // TerminalView marked the healthy replacement as exited (ptyExited + spawn
 // tracker cleared), Ask Conductor treated it as dead and respawned again, and a
 // remount spawned yet again. The event now goes only for the current process.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { putFakeClaudeOnPath } from '../helpers/fake-claude-on-path'
 

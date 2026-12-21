@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes (/bin/sh, bash, dash, ksh and zsh where present, as the login shell, and bash, zsh and sh as the shell a post-connect command opens; small stand-in nix, nix-shell, poetry, pipenv, scl and CLI scripts written to a temporary folder) and sends SIGINT to a process group. [CI] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 4): a CLI tab whose post-connect command opens a shell of the closed table (nix develop,
  * nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh) has the CLI made that shell's own command
@@ -40,7 +41,7 @@
  * the stop guard dropped (the SIGINT row on bash); the `set +a` guard dropped (the BASH_FUNC row); the folder not entered
  * (the folder row).
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'

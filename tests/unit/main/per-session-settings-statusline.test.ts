@@ -9,6 +9,7 @@
 // the same channel as the SSH shims, with the watched status file as fallback.
 // ADR-009 token custody: argv[3] is the PATH of a 0600 sidecar holding the
 // /status URL, never the token-bearing URL itself.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'

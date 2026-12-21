@@ -1,5 +1,6 @@
 // HOST QUARANTINE: plants junctions, symbolic links and hard links; changes ACLs on temp folders. [CI] [VM] only -- never run on the owner's machine.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 // This suite exercises the REAL filesystem (no fs mock): the whole point is that
 // a symlink/junction planted on a credential directory, or a link planted at a
 // credential file's destination, cannot capture the write. A mock would assert

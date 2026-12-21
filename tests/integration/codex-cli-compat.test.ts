@@ -1,6 +1,7 @@
 // HOST QUARANTINE: this file starts the real `codex` found on PATH (when one is
 // there), so it runs in CI and on the VM, never on the owner's workstation.
-import { describe, it, expect } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { codexCommandLine } from '../../src/main/providers/codex'
 import { compatProbeEnv, findCodexOnPath, noCodexFailure, withCompatHome } from './codex-cli-compat-env'
