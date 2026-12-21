@@ -42,19 +42,32 @@ the delete by age counts (Size, Keep for) stays unknown until the build is done,
 The page reads the list again at most every `LIST_REFRESH_MS` (2 s) on a building push; the read runs in the worker,
 between two build steps, never on main.
 
-**A delete while the list builds sticks.** Since a group opens while the build runs, its conversation can be deleted before
-the build has taken in every run that belongs to it, and the delete used to take only what was built: a later run on the same
-file found its mapping gone and came back as a conversation of its own, and a file that carries it on (a replay of its rows)
-stood alone with everything that was deleted. While `meta('conversations')` is not `done`, a delete now also keeps what the
-build needs to take the rest: the conversation's files (`build_deleted_files`) and one fingerprint a shown row (role and
-time, the hash of the text, prompt or reply: `build_deleted_rows`, read in pages of 2,000). The rows go at once, as ever,
-and the confirmation and its words are as they were. The build then deletes every part of a run whose file is kept (the run
-too when no row is left) and tests each new file's first rows against the kept rows with the join rule's own test
-(`decideJoin`): a file that carries a deleted conversation on is deleted with it, and its own file and rows are kept in turn
-(a copy of a copy). A session that is running is never taken. Both tables are emptied when the build is done, so a delete
-after it keeps nothing and a session that carries on afterwards is a conversation of its own, as before. The build's cursor
-is read from the run as listed, since the run it has just taken may be gone. Not hidden: Delete stays on every open
-conversation that is not live.
+**A delete while the list builds sticks, and takes no more than a delete after the build would.** Since a group opens while
+the build runs, its conversation can be deleted before the build has taken in every run that belongs to it, and the delete
+used to take only what was built: a later run on the same file found its mapping gone and came back as a conversation of its
+own, and a file that carries it on (a replay of its rows) stood alone with everything that was deleted. While
+`meta('conversations')` is not `done`, a delete now also keeps what the build needs to take the rest: the conversation's
+files (`build_deleted_files`) and one fingerprint a shown row (role and time, the hash of the text, prompt or reply:
+`build_deleted_rows`, read in pages of 2,000), each with a **mark**: the highest `messages.id` there is once the delete's own
+rows are gone, read in the same transaction. The rows go at once, as ever, and the confirmation and its words are as they
+were. The build then takes of a kept file, and of a file that carries the conversation on, only the rows whose id is at or
+below the mark (the run too when no row is left), and tests each new file's first rows against the kept rows with the join
+rule's own test (`decideJoin`; a row counts only if its id is at or below the mark of the row it equals). Rows stored after
+the delete stay and are built as a conversation of their own, as work done after a delete made once the build is done is.
+A taken carrier's file and rows are kept in turn (a copy of a copy), and so are the rows taken from a later run on a kept
+file, so a fork that replays several runs of a deleted conversation is found however the runs were split.
+*Why an id and not a time.* A remote machine writes the transcript's timestamps with its own clock, which can be ahead of or
+behind this PC's, so a row stamped before the delete can arrive after it. A message id is the place a row took in the order
+this PC stored the rows: no clock enters, and the transcript's own times are never read. A row of a file with no mark (the
+record an earlier build of this work made, found on open and given the largest number as its mark) is taken whole: the delete
+wins. So is a row whose id was handed out again after the highest rows were deleted (SQLite gives a new row the id above the
+highest left): the mark is read after the delete's rows are gone, which covers the delete's own, and a later delete or
+clean-up of the highest rows is the only way to meet it. A session that is running when the build reaches it is never taken,
+the rows it had at the delete included; one that was running at the delete and ended before the build reached it has its
+rows from before the delete taken and its rows after kept. A new file is tested against the kept rows only after a delete
+has left some (one `SELECT 1 ... LIMIT 1`), so a build with no delete reads nothing of it. Both tables are emptied when the
+build is done, so a delete after it keeps nothing. The build's cursor is read from the run as listed, since the run it has
+just taken may be gone. Not hidden: Delete stays on every open conversation that is not live.
 
 **Who shows it.** The Logs page's list, a session's pane and the Size line in Settings read the Services row's state from the
 title bar's store (`src/renderer/lib/logging-service.ts`); nothing new is asked of main. Silent: the part's column, whole and
@@ -81,7 +94,12 @@ Restarting edge); registry places 58 to 60, drawn at once 29 to 31 (20 press, 6 
 (supervisor 53, worker 30, job helper 4, native build count 4, readers 14, page 9, pane 4, Settings 4, the whole case 3);
 the review's round adds 16, so 141 (supervisor 57, worker 34, native build count 6, readers 17, page 10, the transport's
 gate 1, the e2e busy check 1; the whole case reads Settings' Size line in an existing test); the second round adds 4 (native
-build count 10: a delete while the build runs, 4), so 145. The worker's cap test and the page's two refresh tests are
+build count 10: a delete while the build runs, 4), so 145; the third round adds 10 (native build count 20: a delete while the
+build runs, 14: the three cases of a run that ends or starts around the delete, the carrier still written at the delete, a
+replay that arrives after the delete, the ids the deleted rows held, the record with no mark, the second run's fingerprints,
+and two reads of the record), so 155. The round's mutants, each alone and each red: take every row; a carrier's match that
+ignores the row's id; the mark read before the delete's rows are gone; no fingerprints from a run taken from a kept file; no
+guard on the read of the record; the open's migration of a record with no mark left out. The worker's cap test and the page's two refresh tests are
 rewritten, not added: the cap test sends ten minutes to the worker and reads its own clamp, and the two refresh tests run on a
 fake clock (about 2.4 s of real waiting each before).
 Mutants, each alone and each red: the second miss dropped; the late-timer rule dropped; pong only at the build's end; busy
@@ -104,11 +122,12 @@ stale at the base: the index answered no group until the build was done, so the 
 app and drawn only in a page test's mock. The index now answers them while it builds (the rule above), and the page test
 answers in that shape.
 
-**Not run on a development machine.** The Electron-run busy check: CI only. The native tests
-(`transcripts-build-progress.native.test.ts`, with the list while it builds and the delete while it builds, and the existing
-native files, which the new `building` event, `progress` field and the kept deletes touch) were run in the second round
-under plain Node with the repository's own native config (`vitest.native.config.ts`, where better-sqlite3 loads on this PC,
-Electron's Node and the PC's being one ABI): 8 files, 274 tests; CI runs them under Electron as ever.
+**What was run, and where.** The Electron-run busy check was not run on a development machine: it runs on CI only (the Snap
+e2e job, Windows). The native tests (`transcripts-build-progress.native.test.ts`, with the list while it builds and the
+delete while it builds, and the existing native files, which the new `building` event, `progress` field and the kept
+deletes touch) were run on a development machine under plain Node with the repository's own native config
+(`vitest.native.config.ts`, where better-sqlite3 loads on that PC, Electron's Node and the PC's being one ABI): after the
+third round, 8 files, 284 tests; CI runs them under Electron as ever.
 
 **The busy check** (`tests/e2e/logs-page.spec.ts`, its last test, run by the dispatched Snap e2e job). An app of its own
 under the e2e gate (`CCC_E2E_WATCHDOG=1`, the e2e data folder, not packaged). Through the global `index.ts` sets only then
