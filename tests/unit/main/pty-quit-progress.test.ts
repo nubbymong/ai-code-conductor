@@ -3,7 +3,7 @@
 // to end; a session its machine keeps (an SSH Persistent tab's, let go of and not ended) is counted apart and never as closed.
 //
 // The mock stack of pty-quit-removes-session-files.test.ts: the real spawnPty and gracefulExitPty over the real registry, node-pty records
-// and nothing is started. A terminal that stands for a kept session is marked by its pid.
+// and nothing is started. A terminal that stands for a kept session is marked by its pid, and says untilEnded as the remote helper's one does.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -31,7 +31,8 @@ vi.mock('node-pty', () => ({
   spawn: (file: string) => {
     const rec: StandInPty = { pid: 4848 + h.ptys.length, writes: [], kills: 0, exits: [] }
     h.ptys.push(rec)
-    return { pid: rec.pid, cols: 80, rows: 24, process: file,
+    // untilEnded is the one flag the remote helper's terminal carries for a session its machine keeps until it is ended.
+    return { pid: rec.pid, cols: 80, rows: 24, process: file, get untilEnded() { return h.keptPids.has(rec.pid) },
       onData: () => ({ dispose() {} }),
       onExit: (cb: (e: { exitCode: number }) => void) => { rec.exits.push(cb); return { dispose() {} } },
       write(d: string) { rec.writes.push(String(d)) }, resize() {}, kill() { rec.kills++ }, pause() {}, resume() {}, clear() {} }
@@ -57,10 +58,6 @@ vi.mock('child_process', async (importOriginal) => {
     fork: refuse as unknown as typeof real.fork,
   }
 })
-vi.mock('../../../src/main/remote-helper', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/remote-helper')>()),
-  keptThroughQuit: (pty: { pid?: number }) => typeof pty.pid === 'number' && h.keptPids.has(pty.pid),
-}))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))

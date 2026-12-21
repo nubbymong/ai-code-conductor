@@ -1164,14 +1164,8 @@ export function sudoLaunchOf(helper: Pick<RemoteHelperCommands, 'helperPath' | '
   return { token, helperPath: helper.helperPath, store: helper.store, sid: helper.sid }
 }
 
-/**
- * 2.1.3-beta.42 (WAIT42 PR 5): whether this terminal is a remote session its machine keeps until it is ended (an SSH Persistent tab's, or one a
- * tab attached to): a quit lets go of it and does not end it, so a close counts it as kept, never as closed. Read before the quit asks any session
- * to end; a terminal that is not a remote helper's reads false.
- */
-export function keptThroughQuit(pty: unknown): boolean {
-  return pty instanceof RemoteHelperPty && pty.untilEnded
-}
+// 2.1.3-beta.42 (WAIT42 PR 5): how far a quit is, and which sessions it only lets go of (quit-count.ts).
+export { exitAllCounted, keptThroughQuit } from './quit-count'
 
 /**
  * The SSH branch's one question: this tab through the session helper, which
