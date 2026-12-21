@@ -508,6 +508,38 @@ describe('a restored tab whose look listed its session, and whose holder is endi
   }, 30_000)
 })
 
+describe('a start whose hold finds its session kept (a tab not restored), and whose holder is gone or ending by its first attach: Ended, as a restored tab\'s', () => {
+  for (const how of ['gone', 'ending'] as const) {
+    it(`its holder is ${how} by the attach (${how === 'gone' ? 'the bridge finds none' : 'the attach is answered not-found'}): Ended with the words of a session that is over, the press answers ended, and nothing is launched`, async () => {
+      const id = `stays-hold-found-${how}`
+      forgetRemoteHelperTab(id)
+      const holder = holderFor(id)
+      host([holder])
+      // The tab ran there (its session was shown once) and was let go of: its session stays, kept.
+      const first = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+      await shows(first, holder)
+      first.kill()
+      forgetRemoteHelperTab(id)
+      await pause(100)
+      // Its hold finds the session kept (the machine lists it); by the attach no holder runs for it, or its holder is ending.
+      if (how === 'gone') { ssh.host!.bridge = () => null; delete ssh.host!.bridgeExit } else holder.endingNow = true
+      const pty = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+      let exit: unknown = null
+      let shown = ''
+      pty.onData((d: string) => { shown += d })
+      pty.onExit((e: unknown) => { exit = e })
+      await until('it exited', () => exit !== null, 10_000)
+      expect(remoteReachView().ended).toContain(id)
+      expect(shown).toContain('is over')
+      expect(shown).not.toContain('Press Check on the Machines page')
+      expect(pressRemoteTab(id)).toBe('ended')
+      expect(launches(holder)).toBe(1)
+      pty.kill()
+      forgetRemoteHelperTab(id)
+    }, 30_000)
+  }
+})
+
 describe('a partner terminal of a kept config, which its machine does not keep for it (it does not wait on the owner): an ending or gone holder is not said to be over, as PR 2 left it', () => {
   it('its holder answers its attach again not-found (it is ending): it ends with no words of a session that is over, in no list, and nothing is held or launched', async () => {
     const id = partnerPtyIdOf('stays-partner-again')
