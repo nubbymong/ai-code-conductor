@@ -134,11 +134,16 @@ const last = (t: Tab) => t.standing.at(-1) ?? null
 const standingOf = (session: Session): DriverStanding => (session === 'ended' ? 'ended' : 'notMade')
 
 /**
- * A start that ends with nothing started: the tab stands `ended` or `notMade` and its exit follows.
+ * A start that ends with nothing started: the tab stands `ended` or `notMade`, and its exit follows. The standing is stamped
+ * synchronously (RemoteHelperPty.noSession, session.ts:3809) and the exit is the notice terminal's own timer (NoticePty, session.ts:1894),
+ * a later task: that order is the product's, and nothing reads the standing as if the exit were there already (the press, index.ts:344,
+ * and the window's lists, index.ts:305, read the standing alone, and it stays after the exit until the tab is closed or restarted,
+ * index.ts:722). So the proof waits for the very event it asserts, the exit, the way the cases of a helper that did not run do
+ * ('the start ends'), and then checks the standing is still the one that ended the start.
  */
 async function endsWithStanding(t: Tab, session: Session): Promise<void> {
-  await until('stands', () => last(t) === standingOf(session))
-  expect(t.seen.exit).not.toBeNull()
+  await until('the start ends', () => t.seen.exit !== null)
+  expect(last(t)).toBe(standingOf(session))
 }
 
 /**
