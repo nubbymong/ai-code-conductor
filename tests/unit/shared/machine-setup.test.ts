@@ -411,18 +411,18 @@ describe('a Mac\'s sleep line as the script prints it: the line end `head -n 1` 
   })
 })
 
-// Review of stage 7 recheck, NIT 5: logind takes its idle action only after IdleActionUSec has gone by, and returns at once when that is
-// 0 and never ends the wait when it is infinity. A machine set to suspend, hibernate or power off with either value does not sleep, so
-// "missing" would tell a person to change a machine that already stays up. It reads as the machine with no idle action does ("ignore"):
-// fine when no desktop session of its own sleeps it (or the targets are masked), else not read; never missing.
-describe('an idle action that logind never takes (IdleActionUSec 0 or infinity)', () => {
+// Review of stage 7 recheck, NIT 5 (and third round, MINOR): logind takes its idle action only after IdleActionUSec has gone by, and
+// returns at once when that is 0 or less (manager_dispatch_idle_action in systemd's src/login/logind.c: `idle_action_usec <= 0` returns).
+// An idle action of 0 is never taken, so it reads as the machine with no idle action does ("ignore"): fine when no desktop session of
+// its own sleeps it (or the targets are masked), else not read; never missing. (Infinity is NOT the same: it is below.)
+describe('an idle action that logind never takes (IdleActionUSec 0)', () => {
   const OPEN = 'static\nstatic\n'
   const MASKED = 'masked\nmasked\n'
   const TTY = 'ok\nType=tty\n'
   const DESK = 'ok\nType=tty\nType=wayland\n'
   const every = ['suspend', 'hibernate', 'hybrid-sleep', 'suspend-then-hibernate', 'sleep', 'poweroff', 'halt', 'reboot', 'kexec']
 
-  for (const never of ['0', 'infinity']) {
+  for (const never of ['0']) {
     it(`IdleActionUSec=${never}: every idle action reads fine on a machine with no desktop session, whatever the targets are`, () => {
       for (const w of every) {
         const idle = `IdleAction=${w}\nIdleActionUSec=${never}\n`
@@ -458,6 +458,83 @@ describe('an idle action that logind never takes (IdleActionUSec 0 or infinity)'
       expect(state, JSON.stringify(after)).toBe('missing')
     }
     expect(linuxSleepOf('IdleAction=suspend\n', OPEN, TTY)).toBe('missing')
+  })
+})
+
+// Review of stage 7 recheck 2, MINOR 1 (the main session's ruling of the third round): IdleActionUSec=infinity is NOT "never acts".
+// manager_dispatch_idle_action (src/login/logind.c) returns early only for a value of 0 or less, and otherwise adds the value to the
+// time the manager went idle with plain unsigned `+` (USEC_INFINITY appears nowhere in that file): infinity is UINT64_MAX, so the sum
+// wraps to one less than the idle time and the action is taken AT ONCE when the manager is idle (a desktop session whose idle hint is
+// set, on every version; nobody logged in, on systemd main). A tty or unspecified session never reads idle, so then it is never. The
+// Check reads neither the version nor a desktop's idle hint, so it cannot tell which, and it says so:
+//  - an action that sleeps (suspend, hibernate, hybrid-sleep, suspend-then-hibernate, sleep): not read, except with both sleep targets
+//    masked, which stays fine (nothing can sleep it, taken at once or never);
+//  - an action that ends the machine (poweroff, halt, reboot, kexec): not read always (masked sleep targets do not stop it);
+//  - never missing, and never fine except the masked-sleep case.
+describe('IdleActionUSec=infinity: logind may take the action at once or never, and the Check cannot tell which', () => {
+  const OPEN = 'static\nstatic\n'
+  const MASKED = 'masked\nmasked\n'
+  const NONE = 'ok\n'
+  const TTY = 'ok\nType=tty\n'
+  const DESK = 'ok\nType=tty\nType=wayland\n'
+  const sleeps = ['suspend', 'hibernate', 'hybrid-sleep', 'suspend-then-hibernate', 'sleep']
+  const ends = ['poweroff', 'halt', 'reboot', 'kexec']
+  const inf = (w: string): string => `IdleAction=${w}\nIdleActionUSec=infinity\n`
+  /** The ways the sessions' read can have gone: none, a text login, a desktop, a text login beside a desktop, no answer. */
+  const SESSIONS: Array<[string, string | undefined]> = [['no session', NONE], ['tty', TTY], ['desktop', DESK], ['no answer', undefined]]
+  /** The ways the targets' read can have gone: both masked (fine), open, no systemctl there (127), no answer. */
+  const OPENISH: Array<[string, string | undefined, string | undefined]> = [['open', OPEN, '0'], ['no systemctl', '', '127'], ['no answer', '', '124'], ['no exit line', undefined, undefined]]
+
+  it('a sleeping action with the sleep targets open: not read, with or without a desktop session (never missing)', () => {
+    for (const w of sleeps) {
+      for (const [sname, sessions] of SESSIONS) {
+        for (const [tname, text, exit] of OPENISH) expect(linuxSleepOf(inf(w), text, sessions, { systemctl: exit }), `${w} ${tname} ${sname}`).toBe('not-read')
+      }
+    }
+  })
+
+  it('a sleeping action with both sleep targets masked stays fine: nothing can sleep the machine, at once or never', () => {
+    for (const w of sleeps) for (const [sname, sessions] of SESSIONS) expect(linuxSleepOf(inf(w), MASKED, sessions, { systemctl: '1' }), `${w} ${sname}`).toBe('fine')
+  })
+
+  it('an action that ends the machine with the sleep targets masked: not read, with or without a desktop session (masking sleep does not stop it)', () => {
+    for (const w of ends) for (const [sname, sessions] of SESSIONS) expect(linuxSleepOf(inf(w), MASKED, sessions, { systemctl: '1' }), `${w} ${sname}`).toBe('not-read')
+  })
+
+  it('an action that ends the machine with the sleep targets open: not read, with or without a desktop session', () => {
+    for (const w of ends) {
+      for (const [sname, sessions] of SESSIONS) {
+        for (const [tname, text, exit] of OPENISH) expect(linuxSleepOf(inf(w), text, sessions, { systemctl: exit }), `${w} ${tname} ${sname}`).toBe('not-read')
+      }
+    }
+  })
+
+  it('across every action, every targets answer and every sessions answer: never missing, and fine only for a sleeping action with both targets masked', () => {
+    const targets: Array<[string, string | undefined, string | undefined]> = [['masked', MASKED, '1'], ...OPENISH]
+    for (const w of [...sleeps, ...ends]) {
+      for (const [tname, text, exit] of targets) {
+        for (const [sname, sessions] of SESSIONS) {
+          const state = linuxSleepOf(inf(w), text, sessions, { systemctl: exit })
+          const why = `${w} ${tname} ${sname}`
+          expect(state, why).not.toBe('missing')
+          expect(state === 'fine', why).toBe(sleeps.includes(w) && tname === 'masked')
+        }
+      }
+    }
+  })
+
+  it('a machine that is a container or a WSL distribution is still not read, infinity or not; ignore and lock do not look at the wait', () => {
+    expect(linuxSleepOf(inf('suspend'), MASKED, TTY, { container: '0' })).toBe('not-read')
+    expect(linuxSleepOf(inf('poweroff'), OPEN, TTY, { wsl: true })).toBe('not-read')
+    for (const w of ['ignore', 'lock']) {
+      expect(linuxSleepOf(inf(w), OPEN, TTY), w).toBe('fine')
+      expect(linuxSleepOf(inf(w), OPEN, DESK), w).toBe('not-read')
+      expect(linuxSleepOf(inf(w), MASKED, DESK), w).toBe('fine')
+    }
+  })
+
+  it('infinity keeps no number: its seconds are none', () => {
+    for (const w of [...sleeps, ...ends]) expect(linuxSleepSecondsOf(inf(w)), w).toBeUndefined()
   })
 })
 
