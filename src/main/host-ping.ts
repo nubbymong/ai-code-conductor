@@ -53,12 +53,13 @@ export function pingBinary(platform: NodeJS.Platform): string {
 }
 
 /**
- * Argv for a ONE-shot ping with a ~3s budget. Windows takes its wait in ms
- * (`-w`), unix in whole seconds (`-W`). Array form only — there is no shell
- * string anywhere in this module.
+ * Argv for a ONE-shot ping with a ~3s budget. Windows and macOS take their wait in ms
+ * (`-w`, `-W`: measured on a macOS runner, REACH41 PR 1, where `-W 3` was 3 ms), every other
+ * system in whole seconds (`-W`). Array form only — there is no shell string anywhere in this
+ * module.
  */
 export function buildPingArgs(host: string, platform: NodeJS.Platform): string[] {
-  return platform === 'win32'
-    ? ['-n', '1', '-w', String(HOST_PING_TIMEOUT_MS), host]
-    : ['-c', '1', '-W', String(Math.ceil(HOST_PING_TIMEOUT_MS / 1000)), host]
+  if (platform === 'win32') return ['-n', '1', '-w', String(HOST_PING_TIMEOUT_MS), host]
+  if (platform === 'darwin') return ['-c', '1', '-W', String(HOST_PING_TIMEOUT_MS), host]
+  return ['-c', '1', '-W', String(Math.ceil(HOST_PING_TIMEOUT_MS / 1000)), host]
 }
