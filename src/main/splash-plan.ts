@@ -28,7 +28,7 @@ export const SPLASH_DOCK_MS = 450
 /** The card: today's size. */
 export const SPLASH_WIDTH = 720
 export const SPLASH_HEIGHT = 430
-/** The app window is at least this big (index.ts minWidth and minHeight): its bounds are never smaller. */
+/** The app window is at least this big: index.ts takes its minWidth and minHeight from these two, so its bounds are never smaller (a test holds it). */
 export const APP_WINDOW_MIN_WIDTH = 1280
 export const APP_WINDOW_MIN_HEIGHT = 720
 

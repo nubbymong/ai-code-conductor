@@ -7,6 +7,7 @@ import { homedir } from 'os'
 import { appendFileSync, mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
 import { createSplashWindow, closeSplashWindow, revealAppWindow, splashWord, appPageQuery, withSplashFlag, noteAppPageLoaded } from './splash-window'
+import { APP_WINDOW_MIN_WIDTH, APP_WINDOW_MIN_HEIGHT } from './splash-plan'
 import { registerAccountWebHandlers } from './ipc/account-web-handlers'
 import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
@@ -453,8 +454,8 @@ function createWindow(): void {
     height: state.height,
     x: state.x,
     y: state.y,
-    minWidth: 1280,
-    minHeight: 720,
+    minWidth: APP_WINDOW_MIN_WIDTH,
+    minHeight: APP_WINDOW_MIN_HEIGHT,
     // Windows: fully frameless with custom controls in the TitleBar.
     // macOS: keep the native traffic lights (hiddenInset) — frame:false there
     // removes them entirely and the custom right-docked controls read as a
