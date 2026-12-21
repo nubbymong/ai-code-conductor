@@ -160,7 +160,7 @@
    "what": "canvas_render of a file",
    "state": "different",
    "natural": true,
-   "why": "Natural, by reason: The app reads files of this computer only, and a file a session wrote on another machine is on that machine. Here: canvas_render reads htmlPath inside the session's folder (src/main/canvas-mcp-tool.ts). On a machine, since PARI42 PR 7: the tool's own text says first to send the page as html and no longer tells it to pass a path, a path named anyway is refused before anything is read in words that name html, and the tool list says the same (src/main/remote-helper/remote-tools.ts). Tested in tests/unit/main/canvas-render-another-machine.test.ts. A built directory (uat) is D43."
+   "why": "Natural, by reason: The app reads files of this computer only, and a file a session wrote on another machine is on that machine. Here: canvas_render reads htmlPath inside the session's folder (src/main/canvas-mcp-tool.ts). On a machine, since PARI42 PR 7: the tool's own text says first to send the page as html and no longer tells it to pass a path, a path named anyway is refused before anything is read in words that name html, and the tool list says the same (src/main/remote-helper/remote-tools.ts). Tested in tests/unit/main/canvas-render-another-machine.test.ts. A built directory (uat) is refused for such a session in the same words, as the tool's own text says it is not available to it yet (the same test file); serving one is D43."
   },
   {
    "id": "D21",
@@ -382,7 +382,7 @@
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/canvas-mcp-tool.ts. On a machine: src/main/canvas/canvas-store.ts: only folders of this computer. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: A plan of its own, after the round on tool rules."
+   "why": "Here: src/main/canvas-mcp-tool.ts. On a machine: src/main/canvas/canvas-store.ts: only folders of this computer, so since PARI42 PR 7 a uat render from a session on a machine is refused (src/main/canvas-mcp-tool.ts runCanvasRender) and the page goes as html. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: A plan of its own, after the round on tool rules."
   },
   {
    "id": "D44",

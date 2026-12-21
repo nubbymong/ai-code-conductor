@@ -696,6 +696,11 @@ export async function runCanvasRender(
     // stamp the version; it changes nothing about how the document is admitted.
     source = { mode, html, ...titleOf(rawArgs), ...(ready !== undefined ? { ready } : {}), ...(intent ? { intent } : {}) }
   } else {
+    if (sessionOnAnotherMachine(deps, sessionId)) {
+      // D43 (later) owns serving a machine's built site. Until then the tool's own text says a built directory is not available to such a session,
+      // so the call is refused in the same words, before anything is rendered; the directory named is not echoed.
+      return { text: 'Could not render the canvas: this session runs on another machine, and a built directory (`uat`) is served from this computer only, which is not available to a session on another machine yet. Send the page itself as `html` (design or plan mode) instead.', isError: true }
+    }
     if (typeof rawArgs.distRoot !== 'string' || rawArgs.distRoot.length === 0) {
       return { text: 'A uat render needs the built directory in `distRoot`.', isError: true }
     }
@@ -1847,8 +1852,9 @@ export async function runCanvasInbox(sessionId: string, deps: CanvasToolDeps): P
 /**
  * canvas_render's text, in two forms (2.1.3-beta.42, PARI42 PR 7, D20). For a session on this computer the text is what it always was,
  * byte for byte (INTRO, MODES_HERE, TAIL). For a session on another machine the app cannot read a file the session wrote there (htmlPath is
- * read from this computer's folders only), so the text says first that the page is sent as html, never tells it to pass a path, and says
- * nothing of a built directory it could not serve (D43, later). The agent reads this text; it is not a screen.
+ * read from this computer's folders only), so the text says first that the page is sent as html, never tells it to pass a path, and says that
+ * a built directory (uat) is not available to it yet (D43, later): a call that names one is refused in the same words (runCanvasRender).
+ * The agent reads this text; it is not a screen.
  */
 const RENDER_INTRO = 'Put a page on this session\'s Agent Canvas so it can be laid out by a real browser engine and then read back with canvas_snapshot. '
 const RENDER_MODES_HERE = 'Three modes. \'design\': write a complete HTML document to a file INSIDE this session\'s project folder, then pass its absolute path as htmlPath — use this to show a proposed screen. \'plan\': the same, for a PLAN of work you are about to do — goal, flow, scope fence, blast radius, open questions, verification — so the user can annotate a step or a boundary instead of reading prose; follow the canvas-plan skill for its shape. \'uat\': you supply the path of a built directory, also inside the project folder, and the app in it is served — use this to review the real product. Every mode reads only from this session\'s own project folder; a path outside it is refused. '
