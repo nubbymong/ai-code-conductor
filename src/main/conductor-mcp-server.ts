@@ -953,6 +953,20 @@ export async function visionScreenshotResult(result: VisionResult, saveTo: unkno
 }
 
 /**
+ * One sentence, said in the text of the two tools that take an address for the app's browser, to a session on another machine
+ * (2.1.3-beta.42, PARI42 PR 7, D11). The in-app browser and the app's own Chrome run on the computer the app runs on, so localhost and the
+ * addresses that mean it name that computer and not the session's machine: such an address is refused for the session. The agent reads it.
+ */
+export const BROWSER_OWN_ADDRESS_NOTE = 'The browser here runs on the computer the app runs on, not on this session\'s machine, so localhost, 127.0.0.1 and the like name that computer and an address of that kind is refused for this session.'
+
+/** The refusal a call gets when it names such an address from a session on another machine. */
+const BROWSER_OWN_ADDRESS_REFUSED = 'That address names the computer the app runs on, not the machine this session runs on, so it is not opened; localhost here is the app\'s computer.'
+
+export type AgentBrowserPushDecision =
+  | { ok: true; sessionId: string; url: string }
+  | { ok: false; error: string }
+
+/**
  * Decide whether — and for which session — an `open_in_app_browser` MCP call may
  * push a URL to the USER's in-app browser pane. Pure (strings in, decision out)
  * so the security-relevant branches are unit-testable without an http.Server or
@@ -970,23 +984,11 @@ export async function visionScreenshotResult(result: VisionResult, saveTo: unkno
  *     shared length cap — `isAllowedBrowserUrl`, the one rule every webview door
  *     shares. file:, javascript:, data:, about:, chrome:, blob:, a bare word:
  *     all refused here, before anything reaches the window.
+ *   - for a session on another machine, an address that names the computer the
+ *     app runs on (isThisMachinesOwnAddress) is refused, after the gates above.
  * On success the URL is normalised to its parsed href (the canonical form the
  * pane and the pill display).
  */
-/**
- * One sentence, said in the text of the two tools that take an address for the app's browser, to a session on another machine
- * (2.1.3-beta.42, PARI42 PR 7, D11). The in-app browser and the app's own Chrome run on the computer the app runs on, so localhost and the
- * addresses that mean it name that computer and not the session's machine: such an address is refused for the session. The agent reads it.
- */
-export const BROWSER_OWN_ADDRESS_NOTE = 'The browser here runs on the computer the app runs on, not on this session\'s machine, so localhost, 127.0.0.1 and the like name that computer and an address of that kind is refused for this session.'
-
-/** The refusal a call gets when it names such an address from a session on another machine. */
-const BROWSER_OWN_ADDRESS_REFUSED = 'That address names the computer the app runs on, not the machine this session runs on, so it is not opened; localhost here is the app\'s computer.'
-
-export type AgentBrowserPushDecision =
-  | { ok: true; sessionId: string; url: string }
-  | { ok: false; error: string }
-
 export function decideAgentBrowserPush(
   authedSession: string,
   url: unknown,
