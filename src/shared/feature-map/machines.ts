@@ -12,7 +12,7 @@ export const MACHINES_FEATURES = [
     id: 'machines.setup',
     name: 'Machine setup',
     files: [R + 'components/machines/SetupParts.tsx', 'src/shared/machine-setup-rows.ts', 'src/shared/machine-reason-words.ts'],
-    knowledge: [],
+    knowledge: [{ section: 'machines', starts: 'What a machine needs (part of the remote sessions preview, from 2.1.3-beta.42)', covers: 'Setup has one row for each missing setting' }],
     guide: [],
     tour: [],
     elements: [
