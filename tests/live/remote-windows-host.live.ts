@@ -123,7 +123,8 @@ import { machineSystems, plainTerminalLaunchOf, remoteLaunchOf, setRemoteHelperD
 import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../src/shared/remote-names'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
-import { PLUGIN_FLAT_NAMES, PLUGIN_TREE, pluginFlatFiles } from '../../src/main/canvas/canvas-plugin-text'
+import { PLUGIN_TREE, pluginFlatFiles } from '../../src/main/canvas/canvas-plugin-text'
+import { pluginProofReads } from './plugin-proof'
 import { HOST_HELPER_ROWS, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { makeWindowsBundle } from './windows-bundle'
 import { listKept } from '../../src/main/remote-helper/kept'
@@ -1408,26 +1409,30 @@ async function parityOn(r: Round): Promise<void> {
     // session's own is (the script itself refuses one that is not private), the four flat names gone; and the CLI was started with
     // --plugin-dir on that folder (the fake CLI's own argument list). The tree goes with the folder.
     {
-      const at = (rel: string): string => `${plan.helper.folder}\\${rel.replace(/\//g, '\\')}`
-      const treeFolders = ['plugin', ...new Set(PLUGIN_TREE.flatMap(([, rel]) => { const parts = rel.split('/').slice(0, -1); return parts.map((_, i) => `plugin/${parts.slice(0, i + 1).join('/')}`) }))].map(at)
-      const treeFiles = PLUGIN_TREE.map(([, rel]) => at(`plugin/${rel}`))
-      const flat = PLUGIN_FLAT_NAMES.map(at)
-      const read = onHost(r.a, [...TOOLS.text(treeFiles), ...TOOLS.exists([...treeFolders, ...treeFiles, ...flat]), ...TOOLS.ownerAndAccess([plan.helper.folder, ...treeFolders])])
-      expect(read.status, read.err).toBe(0)
-      const texts = TOOLS.readText(read.out)
-      const kinds = TOOLS.readExists(read.out)
-      const owners = TOOLS.readOwnerAndAccess(read.out)
+      // Each read is its own ssh call, none longer than cmd.exe takes (tests/live/plugin-proof.ts).
+      const proof = pluginProofReads(TOOLS, plan.helper.folder)
+      const { folders: treeFolders, files: treeFiles, flat } = proof
+      const texts = new Map<string, string | null>()
+      const kinds = new Map<string, 'file' | 'dir' | 'none'>()
+      const owners = new Map<string, { readonly owner: string; readonly sddl: string }>()
+      for (const part of proof.reads) {
+        const read = onHost(r.a, part.body)
+        expect(read.status, `${part.tool}: ${read.err}`).toBe(0)
+        for (const [k, v] of TOOLS.readText(read.out)) texts.set(k, v)
+        for (const [k, v] of TOOLS.readExists(read.out)) kinds.set(k, v)
+        for (const [k, v] of TOOLS.readOwnerAndAccess(read.out)) owners.set(k, v)
+      }
       note(`${r.name}-plugin`, { folders: treeFolders.map((p) => [p, kinds.get(p)]), flat: flat.map((p) => [p, kinds.get(p)]), owners: Object.fromEntries(owners) })
       const built = pluginFlatFiles('text')
       for (const [i, [flatName]] of PLUGIN_TREE.entries()) expect(texts.get(treeFiles[i]), treeFiles[i]).toBe(built.find((f) => f.name === flatName)!.content)
-      for (const p of treeFolders) { expect(kinds.get(p), p).toBe('dir'); expect(owners.get(p)?.owner, p).toBe(owners.get(plan.helper.folder)?.owner) }
+      for (const p of treeFolders) { expect(kinds.get(p), p).toBe('dir'); expect(owners.get(p)?.owner, p).toBe(owners.get(proof.session)?.owner) }
       for (const p of treeFiles) expect(kinds.get(p), p).toBe('file')
       for (const p of flat) expect(kinds.get(p), `${p} was moved`).toBe('none')
       t.pty.write('argv\r')
       await until('the CLI\'s own argument list', () => /argv \d+: /.test(t.text()))
       const argvAsked = (/argv \d+: ([0-9a-f,]*)/.exec(t.text())?.[1] ?? '').split(',').map((h) => Buffer.from(h, 'hex').toString('utf8'))
       const planned = plan.first.args[plan.first.args.indexOf('--plugin-dir') + 1]
-      expect(planned, 'the launch names the plugin folder').toBe(at('plugin'))
+      expect(planned, 'the launch names the plugin folder').toBe(proof.plugin)
       expect(argvAsked[argvAsked.indexOf('--plugin-dir') + 1], 'the CLI was started with --plugin-dir on the session\'s own plugin folder').toBe(planned)
     }
     // Lane L7 part 2f: a helper whose path holds an apostrophe (the
