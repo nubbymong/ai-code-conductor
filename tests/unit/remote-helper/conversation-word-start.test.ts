@@ -30,7 +30,7 @@ vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => (
 
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
-import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import { claudeRemoteLaunch, claudeRemoteResume } from '../../../src/main/providers/claude/remote-launch'
 import { endRemoteTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, remoteTabStoresForTest, setRemoteHelperDeps, type RemoteSignalDeps, type RemoteSpawnOptions } from '../../../src/main/remote-helper'
 import type { RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
@@ -38,7 +38,7 @@ import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remo
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { IPC, ptyUsualPathNoteChannel } from '../../../src/shared/ipc-channels'
-import { RESUME_NOT_FOUND_NOTE } from '../../../src/shared/resume-not-found'
+import { RESUME_NOT_FOUND_NOTE, RESUME_NOT_FOUND_NO_LIST_NOTE } from '../../../src/shared/resume-not-found'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result } from './fake-ssh'
 
@@ -336,5 +336,45 @@ describe('and says nothing where there is nothing to say', () => {
     expect(launches(holder)).toBe(1)
     expect(wordsOf(id)).toEqual([])
     await ended(id, again)
+  })
+})
+
+// Recheck of PARI42 PR 4: the word sent with Pick one is only true where the package's launch can open a list for a pick. A third
+// package that names its tabs' conversations (conversationOf) and carries one on by id, but whose launch has no list, was sent the word
+// that offers Pick one: a press would restart into another new conversation and say the word again. shared/resume-not-found.ts keeps
+// the word without the action for that case, and the toast offers none. The package's own answer decides it, never a name.
+//
+// Mutants this must catch: the word with Pick one sent whatever the package's pick gives (the package's list not asked); the word
+// without Pick one sent for a package that does open a list (the control).
+describe('the word has no Pick one where the package\'s launch can open no list', () => {
+  type ResumeOptions = Parameters<NonNullable<typeof claudeRemoteLaunch.resumeArgs>>[0]
+  /** A package like Claude Code's in every other way, with no list for a pick: its resume arguments give nothing for one. */
+  const withoutList = { ...provider, remoteLaunch: { ...claudeRemoteLaunch, resumeArgs: (o: ResumeOptions) => (o.pickConversation === true ? [] : claudeRemoteResume(o)) } } as unknown as SessionProvider
+
+  it('a restored tab with nothing known, on a package that opens no list: the word without Pick one, once', async () => {
+    registerProvider(withoutList)
+    const id = 'wd-no-list'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    await startedThenLeft(id, holder)
+    noteRestoredRemoteTabs([{ id }])
+    const { fresh, pty } = await launchedAgain(id, holder)
+    await until('the word', () => wordsOf(id).length > 0)
+    await settle()
+    expect(launches(fresh)).toBe(1)
+    expect(wordsOf(id)).toEqual([RESUME_NOT_FOUND_NO_LIST_NOTE])
+    await ended(id, pty)
+  })
+
+  it('the same start on a package that opens a list says the word with Pick one (the control)', async () => {
+    const id = 'wd-with-list'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    await startedThenLeft(id, holder)
+    noteRestoredRemoteTabs([{ id }])
+    const { fresh, pty } = await launchedAgain(id, holder)
+    await until('the word', () => wordsOf(id).length > 0)
+    await settle()
+    expect(launches(fresh)).toBe(1)
+    expect(wordsOf(id)).toEqual([RESUME_NOT_FOUND_NOTE])
+    await ended(id, pty)
   })
 })
