@@ -366,6 +366,47 @@ describe('the press on a card (a card id main handed out, from its own saved sta
   })
 })
 
+describe('a press on a card that already waits on a look the 10 seconds deferred (2.1.3-beta.42, PR 6: a press looks now)', () => {
+  it('looks at once, not when the 10 seconds are over: the user\'s own press is never deferred', async () => {
+    const r = rig({ [A]: { answer: () => listedWith([holder('sid-c2')]), lookMs: 0 } })
+    await r.reach.ask(A)
+    await r.clock.advance(2 * S)
+    r.cards.set(refsOf('c1', 'c2'))
+    await r.clock.advance(0)
+    // c1 is not listed by the answer 2 s old, which an old answer never settles: it waits, and its look is owed 10 s after the last one.
+    expect(r.cards.view()).toEqual({ ready: ['c2'], ended: [] })
+    expect(r.counter.starts).toHaveLength(1)
+    await r.clock.advance(3 * S)
+    expect(r.counter.starts).toHaveLength(1)
+    expect(r.cards.press('c1')).toBe('started')
+    await r.clock.advance(0)
+    expect(r.counter.starts, 'the press looks now').toHaveLength(2)
+    // That look settles it (c1 is not listed: Ended), and the deferred look that was owed is not made again on top of it.
+    expect(r.cards.view()).toEqual({ ready: ['c2'], ended: ['c1'] })
+    await r.clock.advance(HOUR)
+    expect(r.counter.starts).toHaveLength(2)
+  })
+
+  it('a second press while its look is in flight is the same look: never two at once', async () => {
+    const r = rig({ [A]: { answer: () => listedWith([holder('sid-c2')]), lookMs: 500 } })
+    const asked = r.reach.ask(A)
+    await r.clock.advance(500)
+    await asked
+    await r.clock.advance(2 * S)
+    r.cards.set(refsOf('c1', 'c2'))
+    await r.clock.advance(0)
+    await r.clock.advance(3 * S)
+    const before = r.counter.starts.length
+    expect(r.cards.press('c1')).toBe('started')
+    expect(r.cards.press('c1')).toBe('started')
+    await r.clock.advance(100)
+    expect(r.counter.starts.length).toBe(before + 1)
+    expect(r.counter.maxInFlight).toBeLessThanOrEqual(1)
+    await r.clock.advance(HOUR)
+    expect(r.cards.view()).toEqual({ ready: ['c2'], ended: ['c1'] })
+  })
+})
+
 describe('a card joins the owner\'s one look (no second look inside the 10 seconds)', () => {
   it('cards that enter the saved state within 10 s of a look that listed them are Ready by that look: no second look', async () => {
     const r = rig({ [A]: { answer: () => listedWith([holder('sid-c1'), holder('sid-c2')]), lookMs: 0 } })
