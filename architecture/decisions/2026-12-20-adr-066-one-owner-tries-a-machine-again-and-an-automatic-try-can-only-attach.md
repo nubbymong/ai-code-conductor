@@ -133,3 +133,24 @@ there, or attaches a tab to something it was not).
   machine (amber while it reconnects or checks, red unreachable, amber Needs Check, red taken, a ring Ended). The title bar's Statuses slides
   out for a waiting tab after 10 seconds, at once for Unreachable and Needs Check, never for a single try; its live region says an outage
   once. A program that exits by itself under a linked tab shows as on this computer (no Ended notice, no ring; the press answers ended).
+
+## Amendment (2.1.3-beta.42, PR 4): the start that can only attach begins at the first step
+
+PR 3 made a start attach-only from its first wait on. PR 4 lets the window ask for it from the first step, and gives the helper update the same
+rule, so no automatic try, and no start the user did not watch, can launch a program.
+
+- **The spawn flag `attachOnly`** (pty:spawn): a strict `true`, accepted by the door's schema only with ssh and the helper's kept mark, and refused with a
+  Terminal only tab or a sign-in. The door hands main the raw options, so main takes it again only on a route of a tab its machine keeps (a
+  holder that runs until it is ended, on the machine itself, not a container, not a step, not under tmux); any other route makes nothing and
+  says Launch not made. Who sets it: a press on a card in Remote Resumable and Re-attach for a helper session (the window's one-shot mark, spent
+  by the tab's spawn, never kept for a later start).
+- **The helper update waits on the owner.** A tab its machine keeps (the same route test) whose update did not REACH its machine does not say Helper
+  update failed with Retry: it waits as a kept tab does (`ReachWaiter.byAnswer`: settled by ANY answer of the machine, a list or a helper that does
+  not run, never by what the list holds, since the update is what mends a helper that does not run), the update runs once for the machine
+  (`updateHelperOnce`) when it answers, and the notice says `updated` with `attachOnly`: the window's start that follows only attaches. The first
+  round (the machine reached at once) is the user's own start and carries none, unless the spawn was itself attach-only. An update the machine
+  answered and failed keeps Retry. A tab that is not kept keeps the failure and its Retry. The strict reader takes `attachOnly` only as `true` on `updated`.
+- **Conversation resumed** is one flow-state push of its own (`resumed: true`), at the first attach of a kept tab's start that launched on its
+  conversation, never in the catch-up answer.
+- **What is left for PR 5:** the cards join the owner (a card of a machine that is out of reach waits too, and Ended stays until Remove); the window's
+  own ping, liveness and gone-session code goes.
