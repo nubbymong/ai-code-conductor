@@ -185,7 +185,8 @@ describe('what starts a program there (REACH41 PR 3, proof a)', () => {
 
 // ── PR 3 (c): the window's ways to start a tab again ───────────────────────
 
-type WhyRestarts = 'press' | 'carries on the start the user made before any try failed' | 'this computer only'
+const WHY_RESTARTS = ['press', 'carries on the start the user made before any try failed', 'this computer only'] as const
+type WhyRestarts = (typeof WHY_RESTARTS)[number]
 
 /** Every file under src that calls a restart of a tab (or mounts it again), and why it may. */
 const RESTARTS: Readonly<Record<string, WhyRestarts>> = {
@@ -204,7 +205,9 @@ const RESTARTS: Readonly<Record<string, WhyRestarts>> = {
   'src/renderer/utils/keptLink.ts': 'press',
   'src/renderer/utils/reachToast.ts': 'press',
   'src/renderer/utils/startedWithoutAppTools.ts': 'press',
-  'src/renderer/utils/helperUpdate.ts': 'carries on the start the user made before any try failed, or only attaches after a wait',
+  // 2.1.3-beta.42 (REACH41 PR 4): after a try of the app's own failed (a wait on the owner) it carries on only by attaching (attachOnly): narrower than
+  // this reason, so it keeps it; the update test below proves the narrowing.
+  'src/renderer/utils/helperUpdate.ts': 'carries on the start the user made before any try failed',
   'src/renderer/utils/heldTerminalLost.ts': 'this computer only',
 }
 
@@ -223,7 +226,7 @@ describe('what in the window starts a tab again (REACH41 PR 3, proof c)', () => 
 
   it('every file that restarts a tab is listed with its reason, and every listed file still does', () => {
     expect(found.sort(), 'a new way to start a tab again needs a line here and one of the three reasons').toEqual(Object.keys(RESTARTS).sort())
-    for (const [file, why] of Object.entries(RESTARTS)) expect(['press', 'carries on the start the user made before any try failed', 'carries on the start the user made before any try failed, or only attaches after a wait', 'this computer only'], file).toContain(why)
+    for (const [file, why] of Object.entries(RESTARTS)) expect(WHY_RESTARTS, file).toContain(why)
   })
 
   it('the main process asks the window to start a tab again by one channel only, the helper update notice, from the two files that carry on a start', () => {
