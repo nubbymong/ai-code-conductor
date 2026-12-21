@@ -1772,7 +1772,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       attached: pty.attachedToKept || tmuxName !== undefined,
       partner: isPartnerPtyId(sessionId),
       // The word offers Pick one only where the package's own launch can open a list for a pick (its resume arguments for one are not empty).
-      canPick: (remote.resumeArgs?.({ pickConversation: true }) ?? []).length > 0,
+      canPick: (remote.resumeArgs?.({ pickConversation: true, reconnect: true }) ?? []).length > 0,
     })
     if (word) sendStartNote(win, sessionId, word)
   })
