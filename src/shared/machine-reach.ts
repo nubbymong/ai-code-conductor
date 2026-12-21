@@ -80,6 +80,34 @@ export const REACH_WORDS: Readonly<Record<ReachState, string | null>> = {
   helper: null,
 }
 
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 6): the words of the hint that this computer's address towards a machine that is out is not the one
+ * its record remembers. ONE table, like REACH_WORDS, so the PR that puts the mockup's final words on screen changes them here and
+ * nowhere else. `cause` is worded as POSSIBLE: the app does not know why the machine does not answer, and a firewall rule for the
+ * old address is one thing it could be.
+ */
+export const REACH_HINT_WORDS = Object.freeze({
+  changed: 'Address changed',
+  was: 'Was',
+  now: 'Now',
+  cause: 'Possible cause: a firewall rule that allows only the old address',
+})
+
+/**
+ * The hover of a tab's notice or a left-running card for a machine that is out: how far the last try got (REACH_WORDS), then
+ * Address changed when it did. Words only: the addresses are on the Machines page's hover alone (reachChangedHover). undefined: nothing to say.
+ */
+export function reachHover(how: ReachState | undefined, addressChanged: boolean): string | undefined {
+  const word = how !== undefined ? REACH_WORDS[how] : null
+  const parts = [word, addressChanged ? REACH_HINT_WORDS.changed : null].filter((p): p is string => typeof p === 'string' && p !== '')
+  return parts.length > 0 ? parts.join(' \u00b7 ') : undefined
+}
+
+/** The Machines page's hover of the hint: both addresses and the possible cause, one to a line. */
+export function reachChangedHover(c: { was: string; now: string }): string {
+  return [`${REACH_HINT_WORDS.was} ${c.was}`, `${REACH_HINT_WORDS.now} ${c.now}`, REACH_HINT_WORDS.cause].join('\n')
+}
+
 // ── this computer's address (2.1.3-beta.42, lane REACH41, PR 6) ─────────────────────────────────────────────────────────
 
 const IPV4_RE = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/

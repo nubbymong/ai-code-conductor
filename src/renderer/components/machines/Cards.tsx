@@ -13,6 +13,8 @@
 // Check pill in place of its state.
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { useOnChange } from '../../stores/paneOcclusionStore'
+import { machineIn, useReachStore } from '../../stores/reachStore'
+import { REACH_HINT_WORDS, REACH_WORDS, reachChangedHover } from '../../../shared/machine-reach'
 import type { MachineKind } from '../../../shared/machine-kinds'
 import type { MachineToolStamp } from '../../../shared/machine-tools'
 import type { MachineReasonCode } from '../../../shared/machine-reason-words'
@@ -198,6 +200,11 @@ export function RemoteCard({ m, state, current, stepBack = false, rows, accounts
   const down = state === 'down'
   const attention = state === 'check'
   const step = stepBackClass(stepBack)
+  // 2.1.3-beta.42 (REACH41 PR 6): what main says of this machine's tries: how far the last one got (the row under the state) and
+  // whether this computer's address towards it changed (its hover holds both addresses and a possible cause; the words are
+  // shared/machine-reach.ts's table).
+  const reach = useReachStore((s) => machineIn(s.view, m.did))
+  const howWord = reach?.how !== undefined ? REACH_WORDS[reach.how] : null
   const head = (
     <div className={`${CARD_TEXT_EDGE} min-w-0 self-start ${step}`} style={{ ...(oneColumn ? { gridArea: '1 / 1' } : { gridRow: 1 }), transition: STEP }} data-testid="remote-machine-head">
       <div className="flex items-center gap-2 min-h-5 min-w-0">
@@ -246,6 +253,14 @@ export function RemoteCard({ m, state, current, stepBack = false, rows, accounts
             )
           : <StateTag tone={REMOTE_STATE_TONES[state]} word={word} title={seen} testId="remote-machine-state" />}
       </div>
+      {(howWord || reach?.changed) && (
+        <div className="flex items-center gap-2 mt-1 min-w-0 text-[12px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid="machine-reach-row">
+          {howWord && <span className="min-w-0 truncate" data-testid="machine-reach-how">{howWord}</span>}
+          {reach?.changed && (
+            <span className="shrink-0" style={{ color: 'var(--status-warning)' }} title={reachChangedHover(reach.changed)} data-testid="machine-address-changed">{REACH_HINT_WORDS.changed}</span>
+          )}
+        </div>
+      )}
       {facts.length > 0 && (
         <Facts testId="remote-machine-facts">
           {facts.map((f, i) => <Fact key={i} strong={i === 0}>{f}</Fact>)}

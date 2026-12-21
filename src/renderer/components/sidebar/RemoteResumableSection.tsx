@@ -15,7 +15,7 @@ import { tmuxExactTarget } from '../../../shared/ssh-tmux-persistence'
 import { RESUMABLE_WORD, cardStateOf, type CardState } from '../../utils/cardState'
 import { MACHINE_STATE_WORDS } from '../../lib/linkRetry'
 import { TOAST_WORDS } from '../../lib/tab-toast-words'
-import { REACH_WORDS } from '../../../shared/machine-reach'
+import { reachHover } from '../../../shared/machine-reach'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../../shared/identity-colors'
 import { resolveAccountNameByEmail } from '../../../shared/account-chip-color'
 import { chipColourKeyForEmail } from '../../utils/accountChip'
@@ -305,9 +305,10 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
           : null
         const hostLine = `${entry.username}@${entry.host} · left ${describeDetachedAge(entry.detachedAt, Date.now())}`
         const label = entry.label || entry.sessionId
-        // How far the machine's last try got, where the card's state is the machine's (not Resumable, not Ended): REACH_WORDS says it, or nothing.
-        const howKey = state && state !== 'resumable' && state !== 'ended' ? view.machines.find((m) => m.did === entry.did)?.how : undefined
-        const words = pressWords(state, label, `${entry.username}@${entry.host}`, howKey !== undefined ? REACH_WORDS[howKey] ?? undefined : undefined)
+        // How far the machine's last try got, and the address hint where main says so, where the card's state is the machine's (not Resumable,
+        // not Ended): machine-reach.ts reachHover says it, or nothing.
+        const reached = state && state !== 'resumable' && state !== 'ended' ? view.machines.find((m) => m.did === entry.did) : undefined
+        const words = pressWords(state, label, `${entry.username}@${entry.host}`, reached ? reachHover(reached.how, reached.changed !== undefined) : undefined)
 
         return (
           <button
