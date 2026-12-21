@@ -4,6 +4,9 @@
  * exit, nothing is tried by itself, and a press goes on through the owner (it attaches to the SAME holder; it never answers
  * `restart`, which the window runs as a Restart that could launch a new program). A program that exited under a kept tab while it
  * was linked shows as on this computer (the press answers `ended`; the window is told nothing more), and nothing is held or launched.
+ * A kept tab whose session is over by its attach (again, or a take-over's first: the holder gone, or its answer not-found because it
+ * is ending) stands Ended and its press answers `ended`; a partner terminal of a kept config, which does not wait on the owner, keeps
+ * PR 2's way for the same three answers.
  *
  * Through the real remoteHelperPty with a fake holder and a fake ssh, and the owner's own clock (the quick tries are seconds).
  */

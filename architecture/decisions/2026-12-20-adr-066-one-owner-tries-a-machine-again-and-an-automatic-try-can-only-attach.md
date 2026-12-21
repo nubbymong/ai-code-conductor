@@ -79,10 +79,15 @@ there, or attaches a tab to something it was not).
    user's own start) is for a tab with nothing held to attach to whose start ended with nothing started on an answer of the machine's or
    the app's own: a tab that stands as Launch not made, or one that stands in no list after its start ended at its first step (the
    launcher's refusal or a failed hash, a holder of another kind or another refusal at the start's first step, a final answer of ssh at a
-   start that had not waited, a machine the user removed while the tab waited). A session that is over stands Ended and the press answers `ended`, whether the look or the attach found
-   it so; two attaches that used to leave the tab in no list now say it, each with a test in reach-stays.test.ts: a holder that is ending
-   as a linked tab attaches it again (the answer `not found`), and a restored tab's look record whose holder is gone by its first
-   attach. The Restart a press runs is a plain one (no `replaceKept`: only Restart Claude Code or Codex on its machine sets it), so
+   start that had not waited, a machine the user removed while the tab waited). A kept tab's session that is over stands Ended and the
+   press answers `ended`, whether the look or the tab's own attach found it so: no holder runs for it any more, or its holder answers the
+   attach `not found` (the session is ending). Three attaches that used to leave the tab in no list now say it, each with a test in
+   reach-stays.test.ts: a holder that is ending as a linked tab attaches it again ("a holder that is ending as a linked kept tab attaches
+   it again"); a take-over's first attach (a restored tab's look record, or the kept session a start's hold found) whose holder is gone
+   ("a restored tab whose look listed its session, and whose holder is gone by its first attach"); and the same first attach answered
+   `not found` ("... and whose holder is ending at its first attach"); the hold's way has a test of each ("a start whose hold finds its
+   session kept"). A partner terminal of a kept config does not wait on the owner and
+   keeps PR 2's way for all three (no Ended, no words of a session that is over), with a test for each in the same file. The Restart a press runs is a plain one (no `replaceKept`: only Restart Claude Code or Codex on its machine sets it), so
    where the machine still holds the tab's session (its program launched, kept until it is ended) that Restart attaches to it, and it
    starts a program where the machine holds none.
 5. **A tab that is not kept does what it did.** A plain or partner terminal, a container tab and its step, a tab
