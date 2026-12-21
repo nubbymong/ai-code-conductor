@@ -2470,11 +2470,16 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /**
-   * 2.1.3-beta.42 (REACH41 PR 3): this tab's holder answered its attach again that its session is ending: the session is over there, as a
-   * holder that is not there says (GoneError). The tab then stands Ended (its Restart is the user's own), and the press starts nothing.
+   * 2.1.3-beta.42 (REACH41 PR 3): this tab's holder answered its attach (again, or the first attach of a session it adopted) that its
+   * session is ending: the session is over there, as a holder that is not there says (GoneError). The tab then stands Ended (its Restart
+   * is the user's own), and the press starts nothing. A tab that has not attached yet ends with its note (direct), so that note says
+   * what a start that found no session says for a tab that ran (noSession), not the words of a failed start.
    */
   sessionOver(): void {
     this.keptGone = true
+    if (this.everAttached || this.closed) return
+    this.stand('ended')
+    this.explain(sessionOverWhy(this.o.machine.host))
   }
 
   /** The device id of the machine this tab's link is to (a container tab's is its host's). */

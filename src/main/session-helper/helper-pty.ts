@@ -127,7 +127,7 @@ export interface HelperPtyDriver {
   connect(record: HolderRecord, hooks?: ConnectHooks): Promise<HolderConnection>
   /** 2.1.3-beta.42 (REACH41 PR 3): another connection took this terminal, and it waits for a press (retakeByHand): the tab stands as taken. A driver that has no such tab never gets it. */
   taken?(): void
-  /** 2.1.3-beta.42 (REACH41 PR 3): the holder answered this terminal's attach again with not-found (its session is ending): the session is over there. */
+  /** 2.1.3-beta.42 (REACH41 PR 3): the holder answered this terminal's attach (again, or a take-over's first) with not-found (its session is ending): the session is over there. */
   sessionOver?(): void
   /** 2.1.3-beta.42: a tab whose session its machine keeps: its link, once dropped, is tried again by the machine's one owner
    *  for as long as it takes, so it stays (reads Disconnected after the quick tries) instead of ending with its link. */
@@ -1222,7 +1222,13 @@ export class HelperPty implements IPty {
       }
       // The holder's refusal of the take-over's attach (its session ended, a code of its own) is an answer: no lost link
       // (attachRefused); a dropped connection or no reply is not one, so a retry still open for the tab says gaveup.
-      if (mode === 'adopt') { this.fallBack(`the held terminal could not be attached: ${why}`, undefined, conn, false, err, attachRefused(err)); return }
+      // 2.1.3-beta.42 (REACH41 PR 3): for a tab whose machine keeps its session, a not-found answer (the session is ending) proves it
+      // is over, as at an attach again: the driver is told before its note is asked for, so the tab stands Ended and its press starts nothing.
+      if (mode === 'adopt') {
+        if (this.driver.waitsOnOwner === true && err instanceof HolderError && err.code === 'not-found') this.driver.sessionOver?.()
+        this.fallBack(`the held terminal could not be attached: ${why}`, undefined, conn, false, err, attachRefused(err))
+        return
+      }
       // The connection dropped under the attach: tried again (within the budget).
       if (conn.isClosed && !this.replaced) { void this.reconnect('the connection closed while it attached'); return }
       // 2.1.3-beta.34 (recheck RSr4): an attach again whose holder said hello
