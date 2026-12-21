@@ -413,6 +413,22 @@ describe('a card joins the owner\'s one look (no second look inside the 10 secon
     expect(r.cards.view().ready).toEqual(['c1'])
   })
 
+  it('two machines whose cards are taken away and put back in turn, fifty times in 10 s, make at most two looks each: the owner keeps what it knows of a machine looked at lately', async () => {
+    const r = rig({ [A]: { answer: () => listedWith([holder('sid-a1')]), lookMs: 500 }, [B]: { answer: () => listedWith([holder('sid-b1')]), lookMs: 500 } })
+    for (let i = 0; i < 50; i++) {
+      r.cards.set([{ id: 'a1', did: A }])
+      await r.clock.advance(100)
+      r.cards.set([{ id: 'b1', did: B }])
+      await r.clock.advance(100)
+    }
+    r.cards.set([{ id: 'a1', did: A }, { id: 'b1', did: B }])
+    await r.clock.advance(12 * S)
+    expect(r.counter.byDid[A].length).toBeLessThanOrEqual(2)
+    expect(r.counter.byDid[B].length).toBeLessThanOrEqual(2)
+    expect(r.counter.maxInFlight).toBeLessThanOrEqual(2)
+    expect(r.cards.view().ready).toEqual(['a1', 'b1'])
+  })
+
   it('cards that wait on a machine nobody has looked at yet look at once (nothing to join), and ten of them are one look', async () => {
     const r = rig({ [A]: { answer: () => listedWith([holder('sid-c0')]), lookMs: 0 } })
     r.cards.set(refsOf(...Array.from({ length: 10 }, (_, i) => `c${i}`)))
