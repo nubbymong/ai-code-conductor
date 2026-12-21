@@ -73,11 +73,26 @@ function isUsableRuntime(value: unknown): boolean {
   return t === 'host' || t === 'container'
 }
 
+/** A conversation id, as every resume target carries it (main's spawn schema checks the same form again). */
+const RESUME_ID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
+
+/**
+ * 2.1.3-beta.42 (REACH41 PR 5): a card carries the conversation its session was on only on a helper card, and only as a conversation
+ * id with a folder. Anything else is taken off the card and the card stays (the same entry is returned when there was nothing to take).
+ */
+function withCleanResume(e: DetachedRemote): DetachedRemote {
+  if (e.resumeUuid === undefined && e.resumeCwd === undefined) return e
+  const fine = e.mux === 'helper' && typeof e.resumeUuid === 'string' && RESUME_ID_RE.test(e.resumeUuid) && typeof e.resumeCwd === 'string' && e.resumeCwd !== ''
+  if (fine) return e
+  const { resumeUuid: _uuid, resumeCwd: _cwd, ...rest } = e
+  return rest
+}
+
 /** Drop what cannot be used, then bound what is left. Exported so the boundary
  *  rule is tested against the real predicate rather than a copy of it. */
 export function sanitizeRestoredDetachedRemotes(value: unknown): DetachedRemote[] {
   if (!Array.isArray(value)) return []
-  return value.filter(isUsableDetachedRemote).slice(0, DETACHED_REMOTES_MAX)
+  return value.filter(isUsableDetachedRemote).slice(0, DETACHED_REMOTES_MAX).map(withCleanResume)
 }
 
 interface DetachedRemotesState {

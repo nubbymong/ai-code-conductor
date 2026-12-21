@@ -341,6 +341,14 @@ export interface DetachedRemote {
   label: string
   /** Epoch ms the remote was left running, for the "left running Xm ago" copy. */
   detachedAt: number
+  /**
+   * 2.1.3-beta.42 (REACH41 PR 5), with mux 'helper' only: the conversation the session was on and its folder there, stamped by main at
+   * the save (session-resume-enrich.ts, the same checks as a tab's: a conversation id and a folder). An Ended card (its session is
+   * over on the machine) is pressed to carry on that conversation in a new session. Absent on entries written before, and on a card
+   * main knows no conversation of (the card then starts afresh when pressed).
+   */
+  resumeUuid?: string
+  resumeCwd?: string
 }
 
 export interface SessionState {
