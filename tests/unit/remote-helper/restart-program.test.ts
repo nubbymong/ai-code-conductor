@@ -445,6 +445,138 @@ describe('Restart Codex on its machine', () => {
   })
 })
 
+// 2.1.3-beta.42 (PARI42 PR 4, D5): a tab whose link is gone while its holder still runs on the machine (its terminal ended: a link that
+// stayed down) is restarted as a live one is: the action takes the tab's mark with no link to end anything through, and the tab's next
+// start ends the CLI still kept for it first, then launches one, so one CLI runs at the end. A holder that cannot be ended starts nothing
+// and the tab says so. Reconnect (a start that can only attach) ends nothing; a mark taken back leaves a live tab's session kept.
+describe('Restart on a tab whose link is gone and whose holder runs (D5)', () => {
+  /** A tab started and attached, its conversation named, then its link gone for good: its terminal let go, its holder running on. */
+  async function linkGone(id: string, untilEnded = true): Promise<{ h: ReturnType<typeof host>; old: FakeHolder; shown: string[] }> {
+    forgetRemoteHelperTab(id)
+    const s = signals()
+    plugIn(s)
+    const h = host(id, untilEnded)
+    const first = remoteHelperPty(win, id, { ssh: untilEnded ? PERSISTENT : SSH_TAB }, 100, 30)!
+    await until('attached', () => h.current().launch !== null && h.current().attached !== null)
+    const old = h.current()
+    old.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: CONVERSATION })
+    await until('the hook event', () => s.events.length === 1)
+    first.kill()
+    await until('its link let go', () => old.attached === null)
+    expect(old.ended).toBe(false)
+    return { h, old, shown: [] }
+  }
+
+  it('the action is taken with no link: its Restart then ends the CLI still kept there first, and one CLI runs at the end, on the tab\'s conversation', async () => {
+    const id = 'gone-restart'
+    const { h, old } = await linkGone(id)
+    expect(restartRemoteProgram(id).ok).toBe(true)
+    // The action alone ends nothing: there is no link to end it through.
+    await new Promise((res) => setTimeout(res, 30))
+    expect(old.endsAsked).toBe(0)
+    forgetRemoteHelperTab(id, true)
+    const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper' }, 100, 30)! as RemoteHelperPty
+    await until('the new launch', () => h.holders.length === 2 && h.current().launch !== null && h.current().attached !== null)
+    expect(old.ended).toBe(true)
+    expect(old.endsAsked).toBe(1)
+    expect(old.attaches).toBe(1)
+    expect(second.attachedToKept).toBe(false)
+    const now = h.current()
+    expect(now).not.toBe(old)
+    const args = argv(now)
+    expect(args[args.indexOf('--resume') + 1]).toBe(CONVERSATION)
+    expect(args).not.toContain('--continue')
+    expect(h.holders.filter((x) => x.launch !== null && !x.ended).length).toBe(1)
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a holder that cannot be ended: nothing is launched, the old one is not attached to, and the tab says so', async () => {
+    const id = 'gone-unendable'
+    const { h, old } = await linkGone(id)
+    // Its holder cannot be reached to be ended (its list still shows it).
+    const bridge = ssh.host!.bridge
+    ssh.host!.bridge = () => null
+    expect(restartRemoteProgram(id).ok).toBe(true)
+    forgetRemoteHelperTab(id, true)
+    const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper' }, 100, 30)! as RemoteHelperPty
+    const shown: string[] = []
+    second.onData((d) => shown.push(d))
+    await until('the tab says so', () => shown.join('').includes('could not end'))
+    expect(h.holders.length).toBe(1)
+    expect(old.ended).toBe(false)
+    expect(old.attached).toBeNull()
+    expect(second.attachedToKept).toBe(false)
+    expect(logs.some((l) => l.includes('attaching to it, nothing is launched'))).toBe(false)
+    ssh.host!.bridge = bridge
+    second.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('Reconnect on the same tab ends nothing: it attaches to the kept session', async () => {
+    const id = 'gone-reconnect'
+    const { h, old } = await linkGone(id)
+    forgetRemoteHelperTab(id, true)
+    const again = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper', attachOnly: true }, 100, 30)! as RemoteHelperPty
+    await until('attached', () => old.attached !== null)
+    expect(again.attachedToKept).toBe(true)
+    expect(old.endsAsked).toBe(0)
+    expect(old.ended).toBe(false)
+    expect(h.holders.length).toBe(1)
+    again.kill()
+    await until('let go', () => old.attached === null)
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a mark taken back (the Restart was refused after main said ok, or never went): the next start attaches to the kept session, and ends nothing', async () => {
+    const id = 'gone-takeback'
+    const { h, old } = await linkGone(id)
+    expect(restartRemoteProgram(id).ok).toBe(true)
+    expect(restartRemoteProgram(id, false).ok).toBe(true)
+    forgetRemoteHelperTab(id, true)
+    const again = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper' }, 100, 30)! as RemoteHelperPty
+    await until('attached', () => old.attached !== null)
+    expect(again.attachedToKept).toBe(true)
+    expect(old.endsAsked).toBe(0)
+    expect(h.holders.length).toBe(1)
+    again.kill()
+    await until('let go', () => old.attached === null)
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a live tab\'s mark taken back: its kill lets go of the session, as a plain Restart\'s does, and the next start attaches to it', async () => {
+    const id = 'live-takeback'
+    forgetRemoteHelperTab(id)
+    plugIn(signals())
+    const h = host(id, true)
+    const first = remoteHelperPty(win, id, { ssh: PERSISTENT }, 100, 30)!
+    await until('attached', () => h.current().launch !== null && h.current().attached !== null)
+    const old = h.current()
+    expect(restartRemoteProgram(id).ok).toBe(true)
+    expect(restartRemoteProgram(id, false)).toEqual({ ok: true, message: 'Not restarting its CLI on its machine.' })
+    restart(id, first)
+    await until('let go', () => old.attached === null)
+    await new Promise((res) => setTimeout(res, 30))
+    expect(old.endsAsked).toBe(0)
+    expect(old.ended).toBe(false)
+    const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper' }, 100, 30)! as RemoteHelperPty
+    await until('attached again', () => old.attached !== null)
+    expect(second.attachedToKept).toBe(true)
+    expect(h.holders.length).toBe(1)
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a tab main has never started is still refused with the old words, and takes no mark', async () => {
+    forgetRemoteHelperTab('never-started')
+    plugIn(signals())
+    expect(restartRemoteProgram('never-started')).toEqual({ ok: false, message: 'This tab is not running through the session helper now, so nothing on its machine can be restarted from it. Use Restart.' })
+    expect(restartRemoteProgram('never-started', false).ok).toBe(true)
+  })
+})
+
 describe('a start after the action that finds the ended session still running (replaceKept)', () => {
   /** One holder, launched and running, kept until it is ended. */
   function running(id: string): { old: FakeHolder; next: () => FakeHolder | null } {

@@ -644,91 +644,105 @@ describe('the screen rules each harness gives', () => {
 describe('restartProgramOnMachine', () => {
   it('a door that throws restarts nothing and says why', async () => {
     const restart = vi.fn(() => true)
-    const r = await restartProgramOnMachine(makeSession(), { ask: async () => { throw new Error('no answer') }, restart })
+    const r = await restartProgramOnMachine(makeSession(), { ask: async () => { throw new Error('no answer') }, restart, refuse: () => false })
     expect(r).toEqual({ ok: false, message: 'Claude Code was not restarted on its machine: no answer' })
     expect(restart).not.toHaveBeenCalled()
   })
 
   it('a Restart the tab refuses after main\'s ok says so', async () => {
-    const r = await restartProgramOnMachine(makeSession(), { ask: async () => ({ ok: true, message: 'Restarting.' }), restart: () => false })
+    const r = await restartProgramOnMachine(makeSession(), { ask: async () => ({ ok: true, message: 'Restarting.' }), restart: () => false, refuse: () => false })
     expect(r).toEqual({ ok: false, message: 'The tab could not be restarted now.' })
   })
 
   it('a pick is handed to the tab\'s Restart', async () => {
     const restart = vi.fn(() => true)
-    await restartProgramOnMachine(makeSession(), { ask: async () => ({ ok: true, message: 'Restarting.' }), restart }, { pickConversation: true })
+    await restartProgramOnMachine(makeSession(), { ask: async () => ({ ok: true, message: 'Restarting.' }), restart, refuse: () => false }, { pickConversation: true })
     expect(restart).toHaveBeenCalledWith(expect.objectContaining({ id: 'rs1' }), { pickConversation: true })
   })
 })
 
 /**
- * 2.1.3-beta.40 (issue 805): a far helper tab whose terminal is not running
- * any more (its exit let go of the tab's transport, so main would refuse "not
- * running through the session helper now ... Use Restart") has no CLI on its
- * machine for main to end: its Restart is the plain restart, keeping its
- * partner terminal, never asked of main. A tab that runs still asks main
- * first (the tests above).
+ * 2.1.3-beta.42 (PARI42 PR 4, D5; it was the plain restart of 2.1.3-beta.40, issue 805): a far helper tab whose terminal is not
+ * running any more (it ended, or its start started nothing) is restarted as a live one is. The plain restart attached to the CLI
+ * its machine may still keep for the tab and ended nothing, so the user's Restart did not restart the CLI. Now main is asked
+ * first, as for a live tab, and takes the tab's mark (with no link there is nothing to end yet: the tab's next start ends a CLI
+ * still kept for it first, then launches one), then the tab restarts, its partner terminal kept. The tab's own refusal (the Multi
+ * Spawn rule) is asked BEFORE main, so a refused restart leaves no mark behind for a Reconnect to run into; a restart that fails
+ * after main said ok takes the mark back.
+ *
+ * Mutants this must catch: the plain branch kept (main not asked for an ended tab); the tab's refusal asked after main (a mark
+ * left behind); a failed restart that leaves the mark; Updated withheld after an update on such a tab.
  */
-describe('Restart on a far helper tab that has ended', () => {
-  for (const [what, over] of [['ended (ptyExited)', { ptyExited: true }], ['one whose start started nothing (neverStarted)', { neverStarted: true }]] as const) {
-    it(`${what}: the warning's Restart restarts the tab plainly, keeping its partner, and asks main nothing`, async () => {
+describe('Restart on a far helper tab that has ended (D5)', () => {
+  const ENDED = [['ended (ptyExited)', { ptyExited: true }], ['one whose start started nothing (neverStarted)', { neverStarted: true }]] as const
+  for (const [what, over] of ENDED) {
+    it(`${what}: the warning's Restart asks main first, then restarts the tab, keeping its partner`, async () => {
       renderWith(makeSession(over))
       await restartFromWarning()
-      expect(restartProgram).not.toHaveBeenCalled()
+      expect(restartProgram).toHaveBeenCalledWith('rs1')
       expect(killSessionPty).toHaveBeenCalledTimes(1)
       expect(killSessionPty).toHaveBeenCalledWith('rs1', { restart: true, keepPartner: true })
+      expect(restartProgram.mock.invocationCallOrder[0]).toBeLessThan(killSessionPty.mock.invocationCallOrder[0])
       expect(useTabLinkStore.getState().links.rs1).toBe('restarting')
       expect(notice()?.text).not.toBe('Not restarted')
     })
+
+    it(`Restart to Update on a tab that is ${what}: the update installs, main is asked, and Updated is said once it restarted`, async () => {
+      screen = WITH_NOTICE
+      renderWith(makeSession(over))
+      await restartFromWarning()
+      expect(install).toHaveBeenCalledWith({ sessionId: 'rs1', providerId: 'claude' })
+      expect(restartProgram).toHaveBeenCalledWith('rs1')
+      expect(useTabLinkStore.getState().links.rs1).toBe('restarting')
+      act(() => { useTabLinkStore.getState().set('rs1', null) })
+      await settle()
+      expect(notice()?.text).toBe('Updated')
+    })
   }
 
-  it('a tab that runs still asks main first, though the flags are false', async () => {
+  it('a tab that runs asks main first too, though the flags are false', async () => {
     renderWith(makeSession({ ptyExited: false, neverStarted: false }))
     await restartFromWarning()
     expect(restartProgram).toHaveBeenCalledWith('rs1')
   })
 
-  /**
-   * Review MINOR 3 (round 2): an ended far tab's session may still be kept on
-   * its machine (it only lost its transport), and the plain restart's start
-   * then attaches to the CLI that runs there, which the update did not reach
-   * (main ends the CLI only for a tab that runs). Restart to Update installed
-   * the update and must not say Updated for a start that may attach. A tab
-   * that runs ends its CLI first, and still says it.
-   */
-  for (const [what, over] of [['ended (ptyExited)', { ptyExited: true }], ['one whose start started nothing (neverStarted)', { neverStarted: true }]] as const) {
-    it(`Restart to Update on a tab that is ${what}: the update installs, the tab restarts plainly, and Updated is not said`, async () => {
-      screen = WITH_NOTICE
-      renderWith(makeSession(over))
-      await restartFromWarning()
-      expect(install).toHaveBeenCalledWith({ sessionId: 'rs1', providerId: 'claude' })
-      expect(restartProgram).not.toHaveBeenCalled()
-      expect(useTabLinkStore.getState().links.rs1).toBe('restarting')
-      // The new start's first output: nothing says the update is applied.
-      act(() => { useTabLinkStore.getState().set('rs1', null) })
-      await settle()
-      expect(notice()?.text).not.toBe('Updated')
-      expect(notice()?.hint).not.toEqual(['Claude Code'])
-    })
-  }
-
-  it('Restart to Update on a tab that runs still says Updated once it restarted', async () => {
-    screen = WITH_NOTICE
-    renderWith(makeSession({ ptyExited: false }))
+  it('main refusing says Not restarted with its own words, and the tab restarts nothing', async () => {
+    restartProgram.mockResolvedValueOnce({ ok: false, message: 'This tab is not running through the session helper now.' })
+    renderWith(makeSession({ ptyExited: true }))
     await restartFromWarning()
-    expect(restartProgram).toHaveBeenCalledWith('rs1')
-    act(() => { useTabLinkStore.getState().set('rs1', null) })
-    expect(notice()?.text).toBe('Updated')
+    expect(killSessionPty).not.toHaveBeenCalled()
+    expect(notice()?.text).toBe('Not restarted')
+    expect(notice()?.title).toBe('This tab is not running through the session helper now.')
   })
 
-  it('restartProgramOnMachine itself: no door asked for an ended tab, the Restart handed the pick, and a refusal said', async () => {
-    const ask = vi.fn(async () => ({ ok: true as const, message: 'Restarting.' }))
-    const restart = vi.fn(() => true)
-    const r = await restartProgramOnMachine(makeSession({ ptyExited: true }), { ask, restart }, { pickConversation: true })
-    expect(ask).not.toHaveBeenCalled()
+  it('restartProgramOnMachine itself: the tab\'s own refusal is asked before main, and main is not asked when it refuses', async () => {
+    const order: string[] = []
+    const ask = vi.fn(async () => { order.push('main'); return { ok: true as const, message: 'Restarting.' } })
+    const restart = vi.fn(() => { order.push('restart'); return true })
+    const refuse = vi.fn(() => { order.push('refuse'); return false })
+    const r = await restartProgramOnMachine(makeSession({ ptyExited: true }), { ask, restart, refuse }, { pickConversation: true })
+    expect(order).toEqual(['refuse', 'main', 'restart'])
     expect(restart).toHaveBeenCalledWith(expect.objectContaining({ id: 'rs1' }), { pickConversation: true })
     expect(r.ok).toBe(true)
-    const refused = await restartProgramOnMachine(makeSession({ neverStarted: true }), { ask, restart: () => false })
+    order.length = 0
+    ask.mockClear()
+    const refused = await restartProgramOnMachine(makeSession({ neverStarted: true }), { ask, restart, refuse: () => true })
+    expect(ask).not.toHaveBeenCalled()
+    expect(refused).toEqual({ ok: false, message: 'The tab could not be restarted now.' })
+  })
+
+  it('a restart that fails after main said ok takes the mark back: main is asked again, with no mark', async () => {
+    const ask = vi.fn(async (_id: string, _mark?: boolean) => ({ ok: true as const, message: 'Restarting.' }))
+    const refused = await restartProgramOnMachine(makeSession({ ptyExited: true }), { ask, restart: () => false, refuse: () => false })
+    expect(ask.mock.calls).toEqual([['rs1'], ['rs1', false]])
+    expect(refused).toEqual({ ok: false, message: 'The tab could not be restarted now.' })
+  })
+
+  it('the take-back that cannot be asked changes nothing else: the refusal is still the answer', async () => {
+    let calls = 0
+    const ask = vi.fn(async (_id: string, mark?: boolean) => { calls++; if (mark === false) throw new Error('gone'); return { ok: true as const, message: 'Restarting.' } })
+    const refused = await restartProgramOnMachine(makeSession({ ptyExited: true }), { ask, restart: () => false, refuse: () => false })
+    expect(calls).toBe(2)
     expect(refused).toEqual({ ok: false, message: 'The tab could not be restarted now.' })
   })
 })
