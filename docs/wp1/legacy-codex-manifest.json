@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-21T12:48:56.778Z",
-  "head": "f87ce9ab01b32c7dfbcf381d2feeb618e568779e",
-  "tree": "815bc7f5597d4f7dfb93ba0281719fa402e0f859",
+  "generatedAt": "2026-12-21T14:20:28.251Z",
+  "head": "a46c53738a03c12276886e2981259d9b2e2f27e4",
+  "tree": "1379728491214b9a7625a365afcf6d7785b0a6e9",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5992,
-  "excludedFileCount": 1103,
-  "scannedFileCount": 4889,
+  "trackedFileCount": 6006,
+  "excludedFileCount": 1104,
+  "scannedFileCount": 4902,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1290,
-  "pathDigest": "72011627d9e06a91199dd5b0dd45f5772b80a1bbefa14689bb002b828ae3f000",
+  "matchedPathCount": 1296,
+  "pathDigest": "e411cc6567e0c4cb55050c7099b2088f37c570f741afcd8a9cb7344dade9d89f",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1750,7 +1750,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 85
+      "lineCount": 86
     },
     {
       "path": "src/main/codex-review-remote.ts",
@@ -1759,7 +1759,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 72
+      "lineCount": 73
     },
     {
       "path": "src/main/codex-review-usage.ts",
@@ -2149,7 +2149,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 4
+      "lineCount": 3
     },
     {
       "path": "src/main/providers/claude/remote-review.ts",
@@ -4167,6 +4167,13 @@
     },
     {
       "path": "src/shared/container-command.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 2
+    },
+    {
+      "path": "src/shared/effort-word.ts",
       "predicates": [
         "P14"
       ],
@@ -6849,6 +6856,14 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/main/remote-review-offer-proven.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "lineCount": 19
+    },
+    {
       "path": "tests/unit/main/review-provider-off.test.ts",
       "predicates": [
         "P04",
@@ -8008,6 +8023,13 @@
       "lineCount": 181
     },
     {
+      "path": "tests/unit/providers/effort-word-bound.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 15
+    },
+    {
       "path": "tests/unit/providers/host-color-scheme.test.ts",
       "predicates": [
         "P13"
@@ -8550,6 +8572,14 @@
       "lineCount": 68
     },
     {
+      "path": "tests/unit/renderer/cloud-agent-config-list-this-computer.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 5
+    },
+    {
       "path": "tests/unit/renderer/cloud-agent-retry-copy.test.tsx",
       "predicates": [
         "P05",
@@ -8766,6 +8796,13 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/renderer/config-editor-index-row-this-computer.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 7
+    },
+    {
       "path": "tests/unit/renderer/config-row-persistent-title.test.tsx",
       "predicates": [
         "P05",
@@ -8913,6 +8950,13 @@
         "P13"
       ],
       "lineCount": 135
+    },
+    {
+      "path": "tests/unit/renderer/insights-header-this-computer.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/renderer/insights-no-iframe.test.tsx",
