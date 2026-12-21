@@ -141,10 +141,11 @@ rule, so no automatic try, and no start the user did not watch, can launch a pro
 
 - **The spawn flag `attachOnly`** (pty:spawn): a strict `true`, accepted by the door's schema only with ssh and the helper's kept mark, and refused with a
   Terminal only tab or a sign-in. The door hands main the raw options, so main takes it again only on a route of a tab its machine keeps (a
-  holder that runs until it is ended, on the machine itself, not a container, not a step, not under tmux); any other route makes nothing and
-  says Launch not made. Who sets it: a press on a card in Remote Resumable and Re-attach for a helper session (the window's one-shot mark, spent
+  holder that runs until it is ended, on the machine itself, not a container, not a step, not under tmux, not a partner terminal); any other route
+  starts nothing and says why (Launch not made for a tab with no kept mark). Who sets it: a press on a card in Remote Resumable and Re-attach for a helper session (the window's one-shot mark, spent
   by the tab's spawn, never kept for a later start).
-- **The helper update waits on the owner.** A tab its machine keeps (the same route test) whose update did not REACH its machine does not say Helper
+- **The helper update waits on the owner.** A tab that has run there (its kept mark, the same route rule; a new tab with no mark keeps the failure and
+  its Retry, because the door takes the flag only with the mark) whose update did not REACH its machine does not say Helper
   update failed with Retry: it waits as a kept tab does (`ReachWaiter.byAnswer`: settled by ANY answer of the machine, a list or a helper that does
   not run, never by what the list holds, since the update is what mends a helper that does not run), the update runs once for the machine
   (`updateHelperOnce`) when it answers, and the notice says `updated` with `attachOnly`: the window's start that follows only attaches. The first
