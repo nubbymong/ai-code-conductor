@@ -84,7 +84,10 @@
 //! lock on a folder, a file `picture.lock` in that folder, 0600, made once and
 //! never removed, with the same checks, and the folder checked again after
 //! its lock (`Lock`). The system
-//! frees the lock when its holder ends. It is taken at `file.put`, before any
+//! frees the lock when its holder ends, and the turn gives it back by name
+//! (`LOCK_UN`) when it is let go, before the descriptor is closed, so a copy
+//! of the descriptor in a child forked and not yet exec'd does not keep it.
+//! It is taken at `file.put`, before any
 //! byte (`busy` when not free); the session that holds it may take it again.
 //! It ends (`Turn`): at once, when an upload is refused, fails or its link
 //! closes before `file.stored`, `file.stored` that could not be written
@@ -735,6 +738,20 @@ mod flock {
     pub struct Lock {
         _file: File,
         pub kind: LockKind,
+    }
+
+    impl Drop for Lock {
+        /// The lock is given back by name, before the descriptor is closed.
+        /// The system ties it to the open file description, not to this
+        /// descriptor: a child forked by another thread of the holder (a
+        /// session start) carries a copy of the descriptor until its exec, and
+        /// closing this one alone would leave the turn locked until then, after
+        /// `held()` had already said false. `LOCK_UN` on any descriptor of the
+        /// description frees it for every copy at once, so the turn is free
+        /// when the lock is gone from the state, and the next `take` has it.
+        fn drop(&mut self) {
+            let _ = self._file.unlock();
+        }
     }
 
     #[cfg(test)]
