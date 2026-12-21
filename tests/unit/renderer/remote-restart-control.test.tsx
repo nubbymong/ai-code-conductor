@@ -728,3 +728,61 @@ describe('Restart on a far helper tab that has ended', () => {
     expect(refused).toEqual({ ok: false, message: 'The tab could not be restarted now.' })
   })
 })
+
+// 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): Restart and pick a conversation is offered on a tab on another machine, for both
+// assistants, kept there or not. A Restart there ends the CLI first and launches it again (the one door: main is asked first),
+// so there is a list to open and a conversation to pick; the choice used to be withheld on a tab its machine keeps, where a
+// Restart attached to the session kept. A plain Restart carries no pick (it resumes the conversation by id); only the pressed
+// choice does, and then the tab's restart marks the resume picker, which opens the CLI's own list.
+//
+// Mutants this must catch: the choice withheld for a kept tab, for Claude Code, or for a Codex tab on a machine; offered on a
+// tab on this computer whose Restart already resumes by id, on a shell-only or Ask tab; a plain Restart that carries the pick;
+// the pressed choice that does not reach the restart; main not asked first.
+describe('Pick a conversation on a tab on another machine (D28, D40)', () => {
+  const pickChoice = () => document.body.querySelector('[data-testid="restart-warning-pick"]') as HTMLButtonElement | null
+  const KEPT_ON = { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: true } as Session['sshConfig']
+  const AWAY = { host: 'pi.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false } as Session['sshConfig']
+
+  for (const provider of ['claude', 'codex'] as const) {
+    for (const [what, sshConfig] of [['kept on its machine', KEPT_ON], ['with the away clock', AWAY]] as const) {
+      it(`a ${provider} tab ${what}: the warning offers the choice, and its Restart after it asks main first, then opens the CLI's own list`, async () => {
+        renderWith(makeSession({ provider, sshConfig }), true)
+        act(() => { control().click() })
+        expect(pickChoice()).not.toBeNull()
+        expect(pickChoice()!.textContent).toBe('Pick a conversation')
+        press('restart-warning-pick')
+        expect(pickChoice()!.getAttribute('aria-pressed')).toBe('true')
+        shouldUseResumePicker('rs1')
+        await act(async () => { (document.body.querySelector('[data-testid="restart-warning-restart"]') as HTMLButtonElement).click() })
+        await settle()
+        expect(restartProgram).toHaveBeenCalledWith('rs1')
+        expect(restartProgram.mock.invocationCallOrder[0]).toBeLessThan(killSessionPty.mock.invocationCallOrder[0])
+        expect(shouldUseResumePicker('rs1')).toBe(true)
+      })
+
+      it(`a ${provider} tab ${what}: a plain Restart carries no pick, so it resumes the conversation by id`, async () => {
+        renderWith(makeSession({ provider, sshConfig }), true)
+        shouldUseResumePicker('rs1')
+        await restartFromWarning()
+        expect(restartProgram).toHaveBeenCalledWith('rs1')
+        expect(killSessionPty).toHaveBeenCalledWith('rs1', expect.objectContaining({ restart: true }))
+        expect(shouldUseResumePicker('rs1')).toBe(false)
+      })
+    }
+  }
+
+  it('no choice where a Restart already resumes by id or there is nothing to resume: a Claude tab here, a shell-only tab and an Ask tab', () => {
+    const cases: Array<[string, Partial<Session>, boolean]> = [
+      ['a Claude tab here', { provider: 'claude', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }, false],
+      ['a shell-only tab on a machine', { shellOnly: true }, true],
+      ['an Ask tab on a machine', { kind: 'ask' } as Partial<Session>, true],
+    ]
+    for (const [what, over, viaHelper] of cases) {
+      renderWith(makeSession(over), viaHelper)
+      act(() => { control().click() })
+      expect(warning(), what).not.toBeNull()
+      expect(pickChoice(), what).toBeNull()
+      press('restart-warning-cancel')
+    }
+  })
+})
