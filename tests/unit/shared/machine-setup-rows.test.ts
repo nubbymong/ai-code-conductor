@@ -139,9 +139,16 @@ describe('page kind already: named in Works where the machine\'s own record says
     expect(works(setupModelOf(linux({ sleep: 'missing' })))).not.toContain('Containers')
   })
 
-  it('Status line and hooks on a Windows PC: its need is nothing, so a passed Check names it', () => {
+  // Review of stage 8, NIT 4: a Windows PC whose Check passed with no Claude Code found is the same fact as a Mac in that state, so it
+  // gets the same answer: the name rests on the Check having found the assistant, not on the Check having passed.
+  it('Status line and hooks on a Windows PC: named while the Check found the assistant, as on a Mac, and not when it found none', () => {
     expect(works(setupModelOf(windows({ sshStart: 'missing' })))).toContain('Status line and hooks')
     expect(works(setupModelOf(windows({ sshStart: 'missing' }, { checked: false })))).not.toContain('Status line and hooks')
+    expect(works(setupModelOf(windows({ sshStart: 'missing' }, { noClaudeNote: 'x' })))).not.toContain('Status line and hooks')
+    expect(works(setupModelOf(windows({ sshStart: 'missing' }, { noCliNote: 'x' })))).not.toContain('Status line and hooks')
+    for (const note of [{ noClaudeNote: 'x' }, { noCliNote: 'x' }]) {
+      expect(works(setupModelOf(mac({ desktop: 'missing' }, note))).includes('Status line and hooks')).toBe(works(setupModelOf(windows({ sshStart: 'missing' }, note))).includes('Status line and hooks'))
+    }
   })
 })
 
