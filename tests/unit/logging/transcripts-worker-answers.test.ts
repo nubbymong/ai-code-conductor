@@ -410,19 +410,113 @@ describe('a new long call cannot go unsaid', () => {
     expect([...LONG, ...SHORT].filter((m) => !have.has(m))).toEqual([])
   })
 
-  it('the worker calls each long method only inside a job (the source of the worker has no other call)', () => {
+  // The long calls of the worker's own source: each index method that is one long call, and the final read of a transcript
+  // (its definition is not a call).
+  const LONG_CALLS: Array<{ name: string; re: RegExp }> = [
+    ...['reclaimSpace', 'checkpoint', 'clearAll', 'deleteConversation'].map((name) => ({ name, re: new RegExp(`db!?\\.${name}\\(`, 'g') })),
+    { name: 'drainTailToEnd', re: /(?<!function )\bdrainTailToEnd\(/g },
+  ]
+
+  it('the worker calls each long method only inside a job: the nearest job( before each call is still open there', () => {
     const src = readFileSync(join(process.cwd(), 'src/main/logging/transcripts-worker.ts'), 'utf8')
-    for (const name of ['reclaimSpace', 'checkpoint', 'clearAll', 'deleteConversation']) {
-      const calls = [...src.matchAll(new RegExp(`db!?\\.${name}\\(`, 'g'))].map((m) => m.index ?? 0)
+    for (const { name, re } of LONG_CALLS) {
+      const calls = [...src.matchAll(re)].map((m) => m.index ?? 0)
       expect(calls.length, name).toBeGreaterThan(0)
       for (const at of calls) {
-        // the nearest `job(` before the call must be unclosed: the call is one of its arguments' body
-        const before = src.slice(Math.max(0, at - 400), at)
-        expect(before.lastIndexOf('job('), `${name} at ${at}`).toBeGreaterThan(-1)
+        const read = jobOpenAt(src, at)
+        expect(read.nearest, `${name} at ${at}: no job( before it`).not.toBeNull()
+        expect(read.open, `${name} at ${at}: the nearest job( before it is closed`).toBe(true)
       }
     }
   })
+
+  it('the check reads the code, not a window of it: a call after a closed job(, or after none, is outside', () => {
+    const inside = (code: string, call: string): boolean => jobOpenAt(code, code.indexOf(call)).open
+    const outside = [
+      ["job('compaction', L, () => x()); const r = db!.reclaimSpace(hasRoom)", 'db!.reclaimSpace('],
+      ['const r = db!.reclaimSpace(hasRoom)', 'db!.reclaimSpace('],
+      ["job('x', L, () => { return ')(' }); db!.checkpoint()", 'db!.checkpoint('],
+      ["job('x', L, () => /\\(/.test(s)); db!.checkpoint()", 'db!.checkpoint('],
+      ["job('x', L, () => `${f(')')}(`); db!.checkpoint()", 'db!.checkpoint('],
+      ["job('x', L, () => y) // job(\ndb!.checkpoint()", 'db!.checkpoint('],
+      ["/* job( */ db!.clearAll()", 'db!.clearAll('],
+      ["queue.job('x', L, () => db!.checkpoint())", 'db!.checkpoint('],
+    ]
+    for (const [code, call] of outside) expect(inside(code, call), code).toBe(false)
+    const within = [
+      ["job('reclaim', L, () => db!.reclaimSpace(hasRoom))", 'db!.reclaimSpace('],
+      ["job('x', L, () => {\n  // a ) in a comment\n  const s = ')'\n  return db!.checkpoint()\n})", 'db!.checkpoint('],
+      ["job('x', L, () => { if (a(b)) return f(`${')'}`, /\\)/); return db!.clearAll() })", 'db!.clearAll('],
+      ["job('final-read', L, () => drainTailToEnd(tail)) // pick up", 'drainTailToEnd('],
+    ]
+    for (const [code, call] of within) expect(inside(code, call), code).toBe(true)
+  })
 })
+
+/** Reads `src` as code from its start up to `at`: strings, template text, comments and regular expressions are passed over,
+ *  and each `(` stays open until its `)`. `nearest`: where the nearest `job(` call before `at` opens (a method named job, or
+ *  the word in a string or comment, is none); `open`: whether that parenthesis is still open at `at`, so whatever stands
+ *  at `at` is inside the job's arguments. */
+function jobOpenAt(src: string, at: number): { nearest: number | null; open: boolean } {
+  const opens: number[] = []
+  let nearest: number | null = null
+  let prev = ''
+  for (let i = 0; i < at; i++) {
+    const c = src[i]
+    if (/\s/.test(c)) continue
+    if (c === '/' && src[i + 1] === '/') { const e = src.indexOf('\n', i); i = e < 0 ? at : e; continue }
+    if (c === '/' && src[i + 1] === '*') { const e = src.indexOf('*/', i + 2); i = e < 0 ? at : e + 1; continue }
+    if (c === '/' && (prev === '' || '(,=:[!&|?{};+-*%<>~^'.includes(prev))) { i = skipRegex(src, i); prev = 'r'; continue }
+    if (c === "'" || c === '"') { i = skipQuoted(src, i); prev = 'q'; continue }
+    if (c === '`') { i = skipTemplate(src, i); prev = 'q'; continue }
+    if (c === '(') {
+      opens.push(i)
+      if (src.slice(i - 3, i) === 'job' && !/[\w$.]/.test(src[i - 4] ?? '')) nearest = i
+    } else if (c === ')') {
+      opens.pop()
+    }
+    prev = c
+  }
+  return { nearest, open: nearest !== null && opens.includes(nearest) }
+}
+function skipQuoted(src: string, i: number): number {
+  for (let j = i + 1; j < src.length; j++) {
+    if (src[j] === '\\') { j++; continue }
+    if (src[j] === src[i] || src[j] === '\n') return j
+  }
+  return src.length
+}
+function skipTemplate(src: string, i: number): number {
+  for (let j = i + 1; j < src.length; j++) {
+    const c = src[j]
+    if (c === '\\') { j++; continue }
+    if (c === '`') return j
+    if (c === '$' && src[j + 1] === '{') {
+      let depth = 1
+      for (j += 2; j < src.length && depth > 0; j++) {
+        const d = src[j]
+        if (d === "'" || d === '"') j = skipQuoted(src, j)
+        else if (d === '`') j = skipTemplate(src, j)
+        else if (d === '{') depth++
+        else if (d === '}') depth--
+      }
+      j-- // the outer loop's step lands just past the closing brace
+    }
+  }
+  return src.length
+}
+function skipRegex(src: string, i: number): number {
+  let inClass = false
+  for (let j = i + 1; j < src.length; j++) {
+    const c = src[j]
+    if (c === '\\') { j++; continue }
+    if (c === '\n') return j
+    if (inClass) { if (c === ']') inClass = false; continue }
+    if (c === '[') inClass = true
+    else if (c === '/') return j
+  }
+  return src.length
+}
 
 describe('the build says how far it is', () => {
   beforeEach(() => vi.useFakeTimers())
