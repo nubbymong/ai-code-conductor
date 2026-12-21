@@ -109,10 +109,10 @@ const cfg = (over: Record<string, unknown> = {}): any => ({
 type MachineState = 'reconnecting' | 'checking' | 'unreachable' | 'needs-check'
 const machine = (state: MachineState, how?: string) => ({ did: DID, state, since: 1, ...(how ? { how } : {}) }) as any
 /** What main says: the machine in this state (or none), the cards ready, the cards ended. */
-function say(o: { machine?: MachineState; ready?: string[]; ended?: string[] } = {}): void {
+function say(o: { machine?: MachineState; how?: string; ready?: string[]; ended?: string[] } = {}): void {
   const view = {
     ...EMPTY_REACH_VIEW,
-    machines: o.machine ? [machine(o.machine)] : [],
+    machines: o.machine ? [machine(o.machine, o.how)] : [],
     ...((o.ready?.length || o.ended?.length) ? { cards: { ready: o.ready ?? [], ended: o.ended ?? [] } } : {}),
   }
   said = view
@@ -201,6 +201,35 @@ describe('the card by its state', () => {
     expect(pills()).toEqual(['rr-pill-needs-check'])
     expect(cards()[0].textContent).toContain('Needs Check')
     expect(q('[data-testid="rr-host-checking"]')).toBeNull()
+  })
+
+  it('the hover of a card whose machine is out says how far the last try got, in the words the tab and the Machines page use; the pill stays one word', async () => {
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    await mount()
+    const said = (how: string, machineState: MachineState = 'unreachable'): Promise<void> => act(async () => { say({ machine: machineState, how }) })
+    const NO_WORD = ['No answer', 'Name not found', 'SSH refused', 'Ping only']
+    await said('silent')
+    expect(cards()[0].title).toContain('No answer')
+    expect(cards()[0].getAttribute('aria-label')).toContain('No answer')
+    expect(cards()[0].textContent).not.toContain('No answer')
+    await said('name')
+    expect(cards()[0].title).toContain('Name not found')
+    await said('refused')
+    expect(cards()[0].title).toContain('SSH refused')
+    await said('ping')
+    expect(cards()[0].title).toContain('Ping only')
+    await said('silent', 'checking')
+    expect(cards()[0].title).toContain('No answer')
+    await said('silent', 'needs-check')
+    expect(cards()[0].title).toContain('No answer')
+    // A try that ended with no detail word says none: lost, and the final answers, which are Needs Check's own state.
+    for (const how of ['lost', 'sign-in', 'host-key', 'this-pc', 'helper']) {
+      await said(how)
+      for (const w of NO_WORD) expect(cards()[0].title, how).not.toContain(w)
+    }
+    // No word of how for a machine that is not in trouble.
+    await act(async () => { say({ ready: ['det-1'] }) })
+    for (const w of NO_WORD) expect(cards()[0].title).not.toContain(w)
   })
 
   it('Ended wins over everything and STAYS: the machine back, a ready list naming it, a machine in trouble: still Ended, until Remove', async () => {
