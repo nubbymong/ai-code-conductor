@@ -565,7 +565,8 @@ const statusSeenOnMachine = new Set<string>()
 export function noteHelperTabStatus(tabId: string): void {
   if (typeof tabId !== 'string' || !tabId) return
   if (statusSeenOnMachine.has(tabId)) return
-  // Bounded: the one that reported longest ago goes, never one still reporting more recently (its next status sets it again).
+  // Bounded: the one marked first goes (insertion order: a status of a tab already marked does not move it, and its next status after
+  // it went sets it again), so a tab that has reported counts again at its next status.
   if (statusSeenOnMachine.size >= LIVE_SESSIONS_MAX) { const first = statusSeenOnMachine.values().next().value; if (first !== undefined) statusSeenOnMachine.delete(first) }
   statusSeenOnMachine.add(tabId)
 }

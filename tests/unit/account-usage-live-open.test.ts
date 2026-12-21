@@ -719,7 +719,7 @@ describe('PARI42 D18: a tab on a machine holds its account only once it has sent
     expect((await accountUsageNow('profile-x-1')).inSession).toBe(true)
   })
 
-  it('a status of a tab that holds no account here marks nothing, and a malformed id is ignored', async () => {
+  it('a status of a tab that holds no account here counts for no account, and the start that follows clears it; a malformed id is ignored', async () => {
     noteHelperTabStatus('tab-none')
     noteHelperTabStatus('')
     noteHelperTabStatus(undefined as unknown as string)
