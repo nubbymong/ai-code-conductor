@@ -61,8 +61,15 @@ function memoryStore(): MachineStore & { value: unknown } {
 }
 
 let logs: string[] = []
+/**
+ * The ids the app draws in this file are not random: each starts with the worst case for the log tests below ("600", the sleep time of
+ * one of them), so a test that looks for a number in a line that holds the machine's id fails every run if it is careless, and not
+ * only on the rare run whose random id happened to hold the digits (review of stage 7, fix round 2).
+ */
+let idCount = 0
+const nextId = (): string => `600f312d${(++idCount).toString(16).padStart(24, '0')}`
 function machines(ssh: FakeSsh, store: MachineStore = memoryStore()): RemoteMachines {
-  return new RemoteMachines({ runner: ssh, store, bundled: async () => ({ ok: true, helpers: [HELPER, MAC_HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: (l) => { logs.push(l) } })
+  return new RemoteMachines({ runner: ssh, store, bundled: async () => ({ ok: true, helpers: [HELPER, MAC_HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, random: nextId, log: (l) => { logs.push(l) } })
 }
 
 async function added(probe: Record<string, string>, setup: ((c: ExecCall) => FakeAnswer) | undefined, store = memoryStore(), extra: Partial<FakeHost> = {}) {
