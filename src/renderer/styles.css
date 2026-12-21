@@ -1063,6 +1063,9 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 .cap-part.cap-sess { gap: 0; padding-right: 8px; }
 .cap-go { min-width: 0; max-width: 150px; height: 16px; margin: 0; padding: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; line-height: 16px; color: inherit; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: color var(--m) var(--m-ease); }
 .cap-go:hover { color: var(--text-primary); }
+/* Cards alone wait on the machine: no tab to open, so the text is switched off and reads as a label, not a control. */
+.cap-go[aria-disabled="true"] { cursor: default; }
+.cap-go[aria-disabled="true"]:hover { color: inherit; }
 /* Inside the capsule (it clips), as every other part's ring: a 16px button is nearly the 18px capsule. */
 .cap-go:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -2px; }
 /* The app's group is at most 560px and clips. Services and Sentinel are what the user must always reach,
