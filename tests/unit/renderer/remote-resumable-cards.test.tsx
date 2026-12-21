@@ -232,6 +232,30 @@ describe('the card by its state', () => {
     for (const w of NO_WORD) expect(cards()[0].title).not.toContain(w)
   })
 
+  it('the hover of a card whose machine is out also says Address changed when main says so, and never an address', async () => {
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    await mount()
+    const changed = { was: '192.0.2.7', now: '198.51.100.9' }
+    const sayChanged = (how: string, state: MachineState = 'unreachable'): Promise<void> => act(async () => { applyReachView({ ...EMPTY_REACH_VIEW, machines: [{ did: DID, state, since: 1, how, changed }] } as any) })
+    await sayChanged('silent')
+    expect(cards()[0].title).toContain('No answer \u00b7 Address changed')
+    expect(cards()[0].getAttribute('aria-label')).toContain('Address changed')
+    await sayChanged('ping', 'reconnecting')
+    expect(cards()[0].title).toContain('Ping only \u00b7 Address changed')
+    await sayChanged('lost')
+    expect(cards()[0].title).toContain('Address changed')
+    for (const w of [cards()[0].title, cards()[0].getAttribute('aria-label') ?? '', cards()[0].textContent ?? '']) {
+      expect(w).not.toContain('192.0.2.7')
+      expect(w).not.toContain('198.51.100.9')
+    }
+    // Not for a card that is not in trouble, and not once main stops saying it.
+    await act(async () => { say({ ready: ['det-1'] }) })
+    expect(cards()[0].title).not.toContain('Address changed')
+    await act(async () => { say({ machine: 'unreachable', how: 'silent' }) })
+    expect(cards()[0].title).toContain('No answer')
+    expect(cards()[0].title).not.toContain('Address changed')
+  })
+
   it('the hover and the accessible name say no inside word and none the mockup still decides: not "main", not "try now"; they say the card can check again', async () => {
     useDetachedRemotesStore.setState({ entries: [helper()] })
     await mount()
