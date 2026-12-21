@@ -65,7 +65,16 @@ machine of it is open (`close`, once, lets it go): try to leave it counted after
 read of a machine at a tab's start, meant to be bounded to once per machine and provider for a run and in flight once.
 Left for later: PR 8 (the container tab's half of D8, through `limits.read`, and D15's sign-in field), the ADR-009 pass at the
 release-candidate round. A second /login within a minute in the same machine is not picked up until the tab restarts (conservative, the
-tab stays on agreement meanwhile, and its kept launch still names the earlier account until then): this, and the notice not yet seen
-from a real /login, are why D8 stays `different` on the list with these reasons. The notice a typed /login ends with is the CLI's own (Claude Code documents `auth_success` for
+tab stays on agreement meanwhile, and its kept launch still names the earlier account until then): this, the notice not yet seen
+from a real /login, the container tab's half and the header's inference of the binding (below) are why D8 stays `different` on the list with these reasons. The notice a typed /login ends with is the CLI's own (Claude Code documents `auth_success` for
 "authentication completes"); CI has no sign-in, so a real /login emitting it is unproven here and needs a desktop check
 (`runtime-validated`). The app-knowledge known issue says so and keeps the Restart workaround.
+
+The fourth reason of D8: the header infers the binding, and does not know it (`machineKind` in `accountChip.ts`: a tab whose account's own folder
+holds no sign-in is taken to run on the machine's own sign-in unless its provider signs in by registry, `takesOwn = !signsInByRegistry`). So after a /login as another account an own-bound tab
+says signed in, as a local tab does, while a tab on its account's own folder says Other account; and a tab on its own folder whose folder
+lost its sign-in outside the app (a /logout typed in the session, then any read) says Other account, or signed in when the machine's own
+sign-in is that address, where it said signed out. The rule is derived from the descriptor's `remoteAccounts === 'registry'` in the renderer and
+from `folderMatch` in main (`accountOf`): two descriptor fields for one rule, in agreement for Codex only by declaration. PR 8 carries the start's binding
+(`boundTo`) or the provider's match rule to the renderer with the read, so that main and the header use one fact; red first there: a tab on its
+own folder after a /login as another account says what a local tab says.
