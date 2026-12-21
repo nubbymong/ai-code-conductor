@@ -561,6 +561,11 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   await readHelperUsage(appPtyId, gen)
 }
 
+/** 2.1.3-beta.42 (PARI42 PR 5, D8): not built yet. */
+export function moveHelperAccount(_appPtyId: string, _read: { account: string }, _usage: RemoteAccountUsage | undefined, _machineId: string): 'moved' | 'same' {
+  return 'same'
+}
+
 /** Whether a start names the same account as the earlier start of its tab:
  *  the same label, and the same account named by its usage source (a
  *  provider whose accounts here carry no email names it by its folder). */
