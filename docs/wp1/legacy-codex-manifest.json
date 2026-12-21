@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-21T09:19:49.279Z",
-  "head": "6d5abdf33aa4e7c371a54952f9322aa026212abc",
-  "tree": "240ec67ddda3523eb16a8f94268a2a00dafbc8fb",
+  "generatedAt": "2026-12-21T10:37:30.012Z",
+  "head": "c718ba4c79327f38bcaf57b6958dc6959e0473be",
+  "tree": "d98a8e9891c9b47447400b7e8484a4a31195cb3b",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5966,
-  "excludedFileCount": 1100,
-  "scannedFileCount": 4866,
+  "trackedFileCount": 5970,
+  "excludedFileCount": 1101,
+  "scannedFileCount": 4869,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -5250,7 +5250,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 47
+      "lineCount": 48
     },
     {
       "path": "tests/live/remote-logind.live.ts",
