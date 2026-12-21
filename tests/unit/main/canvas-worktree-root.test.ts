@@ -8,8 +8,9 @@
 // and records it as a PENDING root (canvas-store.designateCanvasWorktreeRoot):
 // consulted only once it exists as a real, un-linked directory that passes the
 // floor. These tests pin the store semantics and the pure naming helper.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 
-import { describe, it, expect, beforeEach, afterAll } from 'vitest'
+import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'

@@ -7,7 +7,8 @@
 // land (refused port) or no URL was baked. String assertions live in
 // statusline-account-cache.test.ts; this file proves the script actually
 // behaves, not merely contains the right substrings.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'

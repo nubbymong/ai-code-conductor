@@ -5,6 +5,7 @@
 // a day-old folder that holds only a pick file (what the sweep would take,
 // were it to follow the link), is left as it is, and nothing in the folder
 // it points at is removed.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'

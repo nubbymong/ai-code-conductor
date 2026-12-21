@@ -1,11 +1,12 @@
 // HOST QUARANTINE: plants a real directory junction (a symlink off Windows) in a temp folder to prove a linked data folder is refused and never followed. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * LOGSDEL40: the closed-index tests that need a REAL link. A data folder that is a junction (or a symlink off
  * Windows) is refused by Size and by Delete all, and what it points to is never touched. The injected-lstat cases
  * (a link or a hard link at a name, a link as the folder) are in closed-index.test.ts, which plants nothing and
  * runs anywhere; this one proves that what Node's lstat says of a real junction on this system is what the check reads.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync, readdirSync } from 'fs'
 import { lstat, realpath, unlink } from 'fs/promises'
 import { join } from 'path'

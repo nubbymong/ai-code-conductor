@@ -6,6 +6,7 @@
 // rebuild is ask-mod.test.ts's, which plants nothing and runs anywhere.
 // The owner-only folder hardening is the app's own (account-profiles.ts) and
 // is stood in for here: this file changes no permission on disk.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'

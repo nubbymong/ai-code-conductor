@@ -1,5 +1,6 @@
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 import { resolve } from 'path'
+import { quarantineExclude } from './scripts/host-quarantine.mjs'
 
 // Config for tests that load a native module built for Electron's ABI
 // (currently better-sqlite3). Run via `npm run test:unit:native`, which launches
@@ -18,6 +19,8 @@ export default defineConfig({
     clearMocks: false,
     globals: true,
     include: ['tests/unit/**/*.native.test.ts', 'tests/unit/**/*.native.test.tsx'],
+    // As in vitest.config.ts: files headed HOST QUARANTINE run only on CI or a test VM (#830).
+    exclude: [...configDefaults.exclude, ...quarantineExclude(__dirname, process.env)],
     environment: 'node',
     // home-isolation FIRST: tests never act on a real home (tests/helpers/home-isolation.ts).
     setupFiles: ['tests/helpers/home-isolation.ts', 'tests/unit/setup.ts'],

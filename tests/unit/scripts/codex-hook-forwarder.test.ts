@@ -13,6 +13,7 @@
 // gateway's permission hold, the one thing that read it.) Nothing is
 // started: the request function is a fake, or (the proxy case) a real
 // loopback request to listeners in this process.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync, symlinkSync, realpathSync, linkSync, unlinkSync, rmdirSync, lstatSync } from 'fs'
 import { join, basename, dirname } from 'path'

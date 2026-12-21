@@ -4,7 +4,8 @@
 // arguments (hook-program-lib.ts). Nothing here starts a CLI: the recorder is
 // run once on this process's own node, as a hook program would be, and the
 // judgement is tried on records written by hand.
-import { describe, it, expect, afterEach } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

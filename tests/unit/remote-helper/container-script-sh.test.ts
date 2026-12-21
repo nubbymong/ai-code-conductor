@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes (/bin/sh, running the machine-side container script against stand-in engines) and writes one small ticket file in a temporary folder. [CI] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * The machine-side `container` script (scripts.ts, 2.1.3-beta.39), run on a real
  * sh against stand-in engines that behave as docker and podman do where it
@@ -37,7 +38,7 @@
  * job's two Linux entries run it, ci.yml, and the pull request's unit job),
  * bash as sh on macOS (the pull request's unit job).
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { spawnSync } from 'child_process'
 import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, writeFileSync, chmodSync } from 'fs'
 import { tmpdir } from 'os'

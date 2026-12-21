@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes (/bin/sh running the journals script; on Windows powershell.exe running its loaded text) in temporary homes, makes links and junctions there, and makes a device folder in the account's local application data folder. [CI] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * beta.33 lane V5: the `journals` script on a real sh and
  * on the real powershell.exe, as a machine runs it after a Switch Account
@@ -37,7 +38,7 @@
  * On a POSIX system a missing RUNNER_TEMP is an error at load, never a skip:
  * a run that made no home would otherwise say nothing about the script.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
 import { randomBytes } from 'crypto'
 import * as fs from 'fs'
