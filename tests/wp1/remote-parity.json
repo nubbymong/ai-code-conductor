@@ -50,13 +50,17 @@
    "id": "D7",
    "what": "Signed in or not: the dots in the header and Sign in to Claude Code in the session menu",
    "state": "same",
-   "why": "Closed in this base by PARI42 PR 5: one rule, cliSignInOf (src/renderer/utils/accountChip.ts), says whether the CLI is signed in where the session runs, and the header's Claude Code part, its Codex CLI part and the session menu's Sign in to Claude Code all read it. A session here says this computer's own state; a session on a machine says that machine's last read of its accounts, whatever this computer's state is (signed in there and out here draws signed in, and the reverse), and a machine not read, not known or with no read of that assistant's accounts says Not read. claude.ai stays this computer's web session and says so on its hover; a tab on a machine has no refresh on the Claude Code part, because no door reads a machine's accounts from here."
+   "why": "Closed in this base by PARI42 PR 5: one rule, cliSignInOf (src/renderer/utils/accountChip.ts), says whether the CLI is signed in where the session runs, and the header's Claude Code part, its Codex CLI part and the session menu's Sign in to Claude Code all read it, the menu from the header's own derivation of this computer's state (claudeCliHere, src/renderer/utils/cliSignIn.ts). A session here says this computer's own state; a session on a machine says that machine's last read of its accounts, whatever this computer's state is (signed in there and out here draws signed in, and the reverse), and a machine not read, not known or with no read of that assistant's accounts says Not read. A tab on an account that runs on the machine's own sign-in (its account reads machine-own there) is judged by that sign-in once a /login in its session has made it another address: its own folder never held one, and the part says signed in, or Other account when the sign-in is another address than the tab's, never signed out while the CLI there works. claude.ai stays this computer's web session and says so on its hover. A tab on a machine has no refresh on the Claude Code part, because no door reads a machine's accounts from here (the last read is made at start-up, after a Check, and when a tab starts on one of the accounts); so the claude.ai part there is read again when the tab comes to the front (at most every 30 seconds) and by its own Sign in, and has no hand re-check."
   },
   {
    "id": "D8",
    "what": "The account shown after /login in the session",
-   "state": "same",
-   "why": "Closed in this base by PARI42 PR 5: a tab on a machine takes the account a sign-in inside its session leaves it on, as a local tab does. The tab's own hook events carry the notice its provider names (ProviderRemoteLaunch.signInDone: Claude Code's authentication-complete notification), src/main/remote-helper/sign-in-notice.ts reads the machine's accounts once on it (the read a sign-in tab's end makes, at most once a minute for a machine, the tab held to agreement with its account's held reading until the read says) and src/main/session-signals/helper-status.ts moveHelperAccount hands the tab the account found: its label, its figures' account and the launch's record, so that a later attach to the kept session after the app starts again is on the new account and files nothing under the earlier one. A tab in a container is not read this way (its account is the container's). The notice a typed /login ends with is the CLI's own and is not proven by CI."
+   "state": "different",
+   "issues": [
+    829
+   ],
+   "closes": "later",
+   "why": "Here: src/main/claude-account-identity.ts looks every 5 seconds and follows every /login. On a machine, since PARI42 PR 5: a tab takes the account a sign-in inside its own session leaves it on (the tab's own hook events carry the notice its provider names, ProviderRemoteLaunch.signInDone; src/main/remote-helper/sign-in-notice.ts reads the machine's accounts once, for the account's own folder or, for a tab that runs on the machine's own sign-in, that sign-in, and src/main/session-signals/helper-status.ts moveHelperAccount hands the tab the account found: its label, its figures' account and the launch's record, so that an attach after the app starts again files nothing under the earlier one). What is left, each for its reason: (1) at most one read of a machine a minute, because each read is an ssh exec, so a sign-in in a tab of that machine within a minute of an earlier read is followed when the tab starts again, and its kept launch still names the earlier account until then; (2) the notice a typed /login ends with is the CLI's own, documented by Claude Code and used by the tests, but not yet seen from a real /login typed in a session (CI has no sign-in): a desktop check on the release candidate, until which Restart is the way; (3) a tab in a container is not read this way: its account is the container's, and PARI42 PR 8 joins its half through limits.read. Mend when built: close (1) only if a read of a machine can be made cheap enough to follow every sign-in, and (2) by the desktop check; PR 8 joins (3)."
   },
   {
    "id": "D9",
@@ -125,7 +129,7 @@
    "id": "D16",
    "what": "The Codex part of the header on the machine's own sign-in",
    "state": "same",
-   "why": "Closed in this base by PARI42 PR 5: the Codex CLI part reads the same rule, on an account the machine's read of that account and on the machine's own sign-in that sign-in's facts (credentials: signed in; an account folder with none: signed out; nothing found: Not read, since an API key names no one), where it used to draw waiting with no way out. It has no refresh on a machine, as Claude Code's has none."
+   "why": "Closed in this base by PARI42 PR 5: the Codex CLI part reads the same rule, on an account the machine's read of that account and on the machine's own sign-in that sign-in's facts (credentials: signed in; an account folder with none: signed out; nothing found: Not read, since an API key names no one), where it used to draw waiting with no way out; for a provider this computer holds no account of, which start-up and a Check do not read, the tab's own start reads the machine once this run (readOwnSignInOnce, src/main/remote-helper/index.ts: one exec of the accounts script, no timer), and when that read fails the part says Not read until a Check. It has no refresh on a machine, as Claude Code's has none."
   },
   {
    "id": "D17",
@@ -2832,7 +2836,7 @@
   {
    "file": "src/renderer/utils/cliSignIn.ts",
    "in": "claudeCodeMenuState",
-   "asks": "cliSignInOf(session, status?.cliAuthed === true ? 'signed-in' : 'signed-out', machines)",
+   "asks": "cliSignInOf(session, claudeCliHere(status ?? undefined, claudeOff), machines)",
    "entry": "D7",
    "why": "The session menu’s Sign in to Claude Code reads Signed in by the same rule as the header: this computer’s state for a session here, the machine’s last read for one on a machine, and this computer’s Claude-off refusal only for a session here."
   },
