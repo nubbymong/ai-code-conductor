@@ -48,9 +48,8 @@ import { parseUsage } from './usage-buckets'
 import { loadSnapshots, saveSnapshots, type UsageSnapshot } from './usage-snapshots'
 import { usageHistory, weeklyReadingOf } from './usage-history'
 import { heldProfileFor } from './remote-tab-usage'
-import { windowsAgainstHeld } from './reset-agreement'
+import { helperFrameMayBeFiled } from './helper-frame-check'
 import { orphansOf } from './usage-repair'
-import { filesOnAgreement, setFilesOnAgreement } from '../remote-helper/tab-launch-account'
 import { USAGE_HOST, usageHostPauses } from './usage-rate-limit'
 import { UsageChecker, IDLE_CHECK_INTERVAL_MS, type CheckOutcome, type CheckSchedule } from './usage-checker'
 import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo, type UsageRefreshOutcome, type UsageRefreshRequest, type UsageRefreshResult } from '../../shared/usage-types'
@@ -608,18 +607,8 @@ export function recordHelperTabUsage(tabId: string, profileId: string, buckets: 
   if (!remoteSessionsOnProfile(profileId).includes(tabId)) return
   noteHelperTabStatus(tabId) // a frame with windows is a status
   hydrateSnapshots()
-  const verdict = windowsAgainstHeld(clean, lastGoodUsage.get(profileId)?.buckets, now)
-  if (verdict === 'contradicts') {
-    noteHelperFrameRefused(tabId, `its windows reset at other times than the ${clean.length === 1 ? 'window' : 'windows'} held for it`)
-    return
-  }
-  if (filesOnAgreement(tabId)) {
-    if (verdict !== 'agrees') {
-      noteHelperFrameRefused(tabId, 'it attached to a session with no launch kept for it, and no window agrees with the reading held for it')
-      return
-    }
-    setFilesOnAgreement(tabId, false)
-  }
+  // The checks are one function handed the held reading (usage/helper-frame-check.ts), as every provider's source uses them.
+  if (!helperFrameMayBeFiled(tabId, clean, lastGoodUsage.get(profileId)?.buckets, now, (why) => noteHelperFrameRefused(tabId, why))) return
   fileLiveReading(tabId, profileId, clean, now)
 }
 
