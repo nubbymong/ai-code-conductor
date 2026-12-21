@@ -178,6 +178,8 @@ describe('the modules the remote helper device check imports', () => {
     const text = readFileSync(resolve(__dirname, '../../live/remote-helper-device.live.ts'), 'utf8')
     const imported = [...text.matchAll(/from '(\.\.\/\.\.\/src\/[^']+)'/g)].map((m) => m[1]).sort()
     expect(imported).toEqual([
+      // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's tree, read on the host after a launch (the text file imports nothing of Electron).
+      '../../src/main/canvas/canvas-plugin-text',
       // 2.1.3-beta.32: the helpers' reports, read on a tab's connection.
       '../../src/main/helper-health',
       // 2.1.3-beta.36 (lane SVB): a machine's usage, read on the same links.

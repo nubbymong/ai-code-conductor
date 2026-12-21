@@ -94,7 +94,7 @@ function answering(holder: FakeHolder): void {
       if (c.script === 'reads') return { stdout: result(n, {}) }
       if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
       if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` } satisfies HolderRecord)}\n` }
-      if (c.script === 'files') return { stdout: result(n, {}) }
+      if (c.script === 'files' || c.script === 'plugin') return { stdout: result(n, {}) }
       if (c.script === 'unsession') return { stdout: result(n, {}) }
       return { code: 1 }
     },
@@ -247,7 +247,7 @@ describe('the Watchdog of a tab through the session helper on another machine', 
           const sessions = holder.launch && !holder.ended ? [record()] : []
           return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` }
         }
-        if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+        if (c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
         return { code: 1 }
       },
       bridge: () => (holder.ended ? null : holder.connect()),

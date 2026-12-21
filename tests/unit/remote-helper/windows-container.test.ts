@@ -161,6 +161,8 @@ const SAMPLES: Record<string, string[]> = {
   // The tab's own reads and puts, run in the container through the same exec (session.ts files, standin, wlsock, unsession; host-reads.ts
   // reads and field; machines.ts tools, memory and cliread).
   files: [N, D, I, 'session-0001', 'shot.png:1234,note.txt:0', FOLDER, 'clip'],
+  // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's tree, moved in the container after its files are written.
+  plugin: [N, D, I, 'session-0001', 'plugin.json,sk-canvas.md,sk-plan.md,sk-vision.md'],
   standin: [N, D, I, 'session-0001'],
   wlsock: [N, D, I, 'session-0001'],
   unsession: [N, D, I, 'session-0001'],

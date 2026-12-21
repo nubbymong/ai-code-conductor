@@ -19,6 +19,7 @@ import { describe, it, expect } from 'vitest'
 import { RemoteSignals, type RemoteSignalDeps } from '../../../../src/main/remote-helper/signals'
 import { codexRemoteLaunch, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP } from '../../../../src/main/providers/codex/remote-launch'
 import { codexRemoteStatusLine } from '../../../../src/main/providers/codex/remote-status'
+import { computeCodexCostUsd } from '../../../../src/main/providers/codex/pricing'
 import { routeAttentionEvent } from '../../../../src/main/attention-source'
 import { CODEX_HOOK_EVENTS } from '../../../../src/main/providers/codex/hooks'
 import type { HolderConnection } from '../../../../src/main/session-helper/connection'
@@ -145,6 +146,8 @@ describe('a Codex status line from another machine', () => {
       reasoningEffort: 'high',
       inputTokens: 10_000,
       outputTokens: 3_000,
+      // 2.1.3-beta.42 (PARI42 PR 6, D33): the counts at this computer's prices, the local tail's sum.
+      costUsd: computeCodexCostUsd('gpt-5.5', { inputTokens: 12_000, cachedInputTokens: 4_000, outputTokens: 3_000 }),
       contextWindowSize: 200_000,
       contextUsedPercent: 5,
       rateLimitCurrent: 12,

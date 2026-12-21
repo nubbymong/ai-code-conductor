@@ -258,7 +258,9 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // An unset provider is Claude Code's, here and in the 5-hour window's title.
   const providerId = session?.provider ?? DEFAULT_PROVIDER_ID
   const isClaude = providerId === 'claude'
-  const codexReviewEligible = codexReviewOn && isClaude && !session?.shellOnly && session?.sessionType !== 'ssh'
+  // 2.1.3-beta.42 (PARI42 PR 6, D41): a tab on a machine asks as a local one does; main counts its reviews by the tab's own id
+  // (codex-review-remote.ts), so there is no second gate here.
+  const codexReviewEligible = codexReviewOn && isClaude && !session?.shellOnly
   const codexReview = useCodexReviewUsage(codexReviewEligible ? sessionId : null)
   // 2.1.3-beta.33 (lane V3, from lane V1; the approved "Notices and dialogs"
   // mockup v1): while the tab is not live (re-attaching, restarting, or its

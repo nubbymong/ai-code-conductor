@@ -108,7 +108,7 @@ function host(holders: FakeHolder[], o: { holds?: (c: ExecCall) => FakeAnswer | 
         const sessions = holders.filter((x) => x.launch && !x.ended).map(linuxRecord)
         return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` }
       }
-      if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+      if (c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
       return { code: 1 }
     },
     bridge: (c) => { const h = of(c as ExecCall); return h && !h.ended ? h.connect() : null },

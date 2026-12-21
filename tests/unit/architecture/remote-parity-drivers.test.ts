@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT, parseSource, walk } from './renderer-scan'
-import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, ownLaunchNamesOf, stringConstantsOf, variablesSetBy, callRowsMissing, namesSetAlong, CALLS_HELD, type CallRow } from '../../wp1/remote-parity-drivers'
+import { START_DRIVERS, claudeLocalStartNames, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, ownLaunchNamesOf, stringConstantsOf, variablesSetBy, callRowsMissing, namesSetAlong, CALLS_HELD, type CallRow } from '../../wp1/remote-parity-drivers'
 import { commandSecretEnvName } from '../../../src/shared/command-secret'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 import { composeProviders } from '../../../src/main/providers/compose'
@@ -87,6 +87,27 @@ describe('a local -c key names a remote one only on a boundary', () => {
     const flags = secondRemoteStartNames(launchOf(['-c', 'mcp_servers.alpha.url=x', '-c', 'mcp_servers_other.url=y']), ['mcp_servers.']).flags
     expect(flags).toContain('-c mcp_servers.')
     expect(flags, 'a different name that shares the letters before the dot').toContain('-c mcp_servers_other.url')
+  })
+})
+
+describe('the settings a local start of Claude Code writes are read from both functions that write them (PARI42 PR 6, found by the review of the pull request)', () => {
+  const WRITER = 'src/main/hooks/per-session-settings.ts'
+  /** The repository's own source, with one line more after the local writer's call of the shared function, where `sesCfg` is in scope. */
+  const withOneMoreLine = (line: string) => (file: string): ReturnType<typeof parseSource> => {
+    const text = readFileSync(join(ROOT, file), 'utf8').replace(/\r\n/g, '\n')
+    return parseSource(file === WRITER ? text.replace(/(const sesCfg = sessionSettings\([^\n]*\)\n)/, `$1${line}\n`) : text, file)
+  }
+
+  it('the control: the shared function\'s own keys are found', () => {
+    expect(claudeLocalStartNames().settings).toEqual(expect.arrayContaining(['disableWorkflows', 'statusLine', 'permissions', 'hooks']))
+  })
+
+  it('mutant 3 inside the local writer: a setting set on the file after the shared function is called is found, not only a key of the shared function', () => {
+    expect(claudeLocalStartNames(withOneMoreLine('  sesCfg.newSetting = true')).settings).toContain('newSetting')
+  })
+
+  it('the one more line is put where the writer calls the shared function: a writer renamed or reshaped fails here instead of passing', () => {
+    expect(readFileSync(join(ROOT, WRITER), 'utf8')).toMatch(/const sesCfg = sessionSettings\([^\n]*\)\r?\n/)
   })
 })
 

@@ -76,7 +76,9 @@ describe('L6.3: the session\'s files on a Windows machine, named as Claude Code 
     const launch = claudeRemoteLaunch.launch(OPTIONS, WINDOWS, helper, [])
     expect(launch.program).toBe(WINDOWS.claudePath)
     expect(launch.args.slice(0, 4)).toEqual(['--settings', `${folder}\\settings.json`, '--mcp-config', `${folder}\\mcp.json`])
-    expect(launch.files.map((f) => f.name)).toEqual(['settings.json', 'mcp.json'])
+    // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's four files with them, and its folder by the same separator.
+    expect(launch.files.map((f) => f.name)).toEqual(['settings.json', 'mcp.json', 'plugin.json', 'sk-canvas.md', 'sk-plan.md', 'sk-vision.md'])
+    expect(launch.args.slice(4, 6)).toEqual(['--plugin-dir', `${folder}\\plugin`])
     const mcp = JSON.parse(launch.files[1].content) as { mcpServers: { conductor: { command: string; args: string[] } } }
     expect(mcp.mcpServers.conductor).toEqual({ type: 'stdio', command: helper.helperPath, args: ['mcp', '--store', `${DEVICE}\\store`, '--session', SID] })
     const settings = JSON.parse(launch.files[0].content) as { statusLine: { command: string } }

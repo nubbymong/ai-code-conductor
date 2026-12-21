@@ -113,7 +113,7 @@ function linuxRecord(h: FakeHolder): HolderRecord {
 const hex = (text: string, encoding: BufferEncoding = 'utf8'): string => Buffer.from(text, encoding).toString('hex')
 
 /** The fake host: the reads (keyed `f<i>`), the hold, the files and the folder's removal. */
-function answering(holder: FakeHolder, o: { reads?: Record<string, string>; files?: (c: ExecCall) => FakeAnswer; unsession?: (c: ExecCall) => void } = {}) {
+function answering(holder: FakeHolder, o: { reads?: Record<string, string>; files?: (c: ExecCall) => FakeAnswer; plugin?: (c: ExecCall) => FakeAnswer; unsession?: (c: ExecCall) => void } = {}) {
   ssh.host = {
     answer: (c) => {
       const n = c.values[0]
@@ -122,6 +122,7 @@ function answering(holder: FakeHolder, o: { reads?: Record<string, string>; file
       if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\ndev@example.com\n` }
       if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(linuxRecord(holder))}\n` }
       if (c.script === 'files') return o.files ? o.files(c) : { stdout: result(n, {}) }
+      if (c.script === 'plugin') return o.plugin ? o.plugin(c) : { stdout: result(n, {}) }
       if (c.script === 'unsession') { o.unsession?.(c); return { stdout: result(n, {}) } }
       return { code: 1 }
     },
@@ -189,7 +190,7 @@ describe('a helper tab\'s own files on its host', () => {
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)
     expect(pty).not.toBeNull()
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
-    expect(ssh.scripts()).toEqual(['reads', 'field', 'hold', 'files', 'bridge'])
+    expect(ssh.scripts()).toEqual(['reads', 'field', 'hold', 'files', 'plugin', 'bridge'])
     // The reads: the session folder, then the four settings files Claude Code
     // reads, then (2.1.3-beta.21) its keybindings file for the paste key, as
     // data on standard input.
@@ -200,7 +201,8 @@ describe('a helper tab\'s own files on its host', () => {
     const files = ssh.calls.find((c) => c.script === 'files')!
     expect(files.values.slice(1, 4)).toEqual([MACHINE.did, INSTALL, sid])
     const written = filesOf(files)
-    expect([...written.keys()]).toEqual(['settings.json', 'mcp.json'])
+    // 2.1.3-beta.42 (PARI42 PR 6, D45): and the plugin's four files, which the machine's `plugin` script then moves into the folder's plugin/ tree.
+    expect([...written.keys()]).toEqual(['settings.json', 'mcp.json', 'plugin.json', 'sk-canvas.md', 'sk-plan.md', 'sk-vision.md'])
     const h = helper(id)
     const settings = JSON.parse(written.get('settings.json')!)
     expect(settings.statusLine).toEqual({ type: 'command', command: `'${h.helperPath}' status --store '${h.store}' --session ${sid}` })
@@ -313,6 +315,40 @@ describe('a helper tab\'s own files on its host', () => {
     expect(holder.launch).toBeNull()
     await until('the note', () => (shown.get(id) ?? '').includes('could not start through the session helper on rocky.lan'))
     expect(shown.get(id)).toContain("the session's files could not be written on rocky.lan: the session's folder there is not a private folder of yours")
+  })
+
+  // PARI42 PR 6 (D45), found by the review of the pull request: the `plugin` exec that places the session's plugin tree is part of the
+  // start as the `files` exec is: a refusal, no answer or a lost link fails the start with its own line, ends the holder it started
+  // and launches nothing. Every other fake host in this suite answers `plugin` with ok.
+  it('a start whose plugin the machine refuses ends the holder it started and launches nothing, and the tab says why', async () => {
+    const id = 'sig-plugin-refused'
+    plugIn(signals().deps)
+    const holder = holderFor(id)
+    answering(holder, { plugin: (c) => ({ stdout: result(c.values[0], {}, 'refused plugin-folder-not-private') }) })
+    remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)
+    await until('the holder to end', () => holder.ended)
+    expect(holder.endsAsked).toBe(1)
+    expect(holder.launch).toBeNull()
+    expect(ssh.scripts()).toEqual(expect.arrayContaining(['files', 'plugin']))
+    await until('the note', () => (shown.get(id) ?? '').includes('could not start through the session helper on rocky.lan'))
+    expect(shown.get(id)).toContain("the session's plugin could not be placed on rocky.lan: it refused (plugin-folder-not-private)")
+  })
+
+  it('a start whose plugin exec gets no answer, or loses the link, fails with its own line and launches nothing', async () => {
+    for (const [id, answer, line] of [
+      ['sig-plugin-silent', (): FakeAnswer => ({ stdout: 'nothing the app can read\n' }), "rocky.lan did not answer the session helper's placing of the session's plugin"],
+      ['sig-plugin-lost', (): FakeAnswer => ({ code: 255, stderr: 'Connection refused' }), 'rocky.lan could not be reached'],
+    ] as const) {
+      plugIn(signals().deps)
+      const holder = holderFor(id)
+      answering(holder, { plugin: answer })
+      remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)
+      await until('the holder to end', () => holder.ended)
+      expect(holder.endsAsked, id).toBe(1)
+      expect(holder.launch, id).toBeNull()
+      await until('the note', () => (shown.get(id) ?? '').includes('could not start through the session helper on rocky.lan'))
+      expect(shown.get(id), id).toContain(line)
+    }
   })
 
   it('at its end its folder goes, once its holder ended', async () => {
@@ -530,7 +566,7 @@ describe('the status line, hook events and tool streams of a helper tab', () => 
       answer: (c) => {
         const n = c.values[0]
         if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(linuxRecord(bySid.get(c.values[5])!))}\n` }
-        if (c.script === 'reads' || c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
         return { code: 1 }
       },
       bridge: (c) => bySid.get(c.values[5])!.connect(),

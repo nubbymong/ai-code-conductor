@@ -58,12 +58,14 @@ vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: (
 const core = vi.hoisted(() => ({ profiles: 0, usage: [] as unknown[][] }))
 vi.mock('../../../src/main/account-profiles', () => ({ listProfiles: () => { core.profiles++; return [{ id: 'profile-core', name: 'Core', accountEmail: 'me@example.com' }] } }))
 // A helper tab reads what main holds (accountUsageNow), never the background check. What it returns for an idle account is its last reading, marked stale; the tab's session hooks are kept to be checked.
-const tabHooks = vi.hoisted(() => ({ calls: [] as unknown[][] }))
+const tabHooks = vi.hoisted(() => ({ calls: [] as unknown[][], status: [] as unknown[][] }))
 vi.mock('../../../src/main/usage/account-usage', () => ({
   fetchAccountUsage: () => { throw new Error('a helper tab never starts a usage check') },
   accountUsageNow: async (...args: unknown[]) => { core.usage.push(args); return { profileId: 'profile-core', email: 'me@example.com', name: 'Core', isPrimary: false, active: true, status: 'ok', stale: true, fetchedAt: 1, buckets: [{ key: 'weekly:Core', label: 'Core', group: 'weekly', percent: 5, resetsAt: '2026-11-27T10:00:00.000Z', severity: 'normal' }] } },
   noteHelperTabSession: (...args: unknown[]) => { tabHooks.calls.push(['session', ...args]) },
   recordHelperTabUsage: (...args: unknown[]) => { tabHooks.calls.push(['reading', ...args]) },
+  // PARI42 D18: the tab has sent a status. Kept apart from `calls`, with the number of calls made before it, so the order is checked without moving the cases above.
+  noteHelperTabStatus: (...args: unknown[]) => { tabHooks.status.push([...args, tabHooks.calls.length]) },
 }))
 // Fix round 1: this computer's Codex accounts and their usage, as the accounts
 // service gives them, for Codex's own usage source (providers/codex/remote-launch.ts
@@ -121,7 +123,7 @@ const LAUNCH_DID = '0123456789abcdef0123456789abcdef'
 const startLaunched = (tab: string, read: Parameters<typeof setHelperAccount>[1], usage: RemoteAccountUsage | undefined) => { setHelperAccount(tab, read, usage); noteHelperStart(tab, 'launch', LAUNCH_DID) }
 
 beforeEach(() => {
-  sent = []; usageSink = []; reads = []; profilesAsked = 0; core.profiles = 0; core.usage = []; tabHooks.calls.length = 0
+  sent = []; usageSink = []; reads = []; profilesAsked = 0; core.profiles = 0; core.usage = []; tabHooks.calls.length = 0; tabHooks.status.length = 0
   profiles = [{ id: 'profile-work', accountEmail: 'Me@Example.com' }, { id: 'profile-home', accountEmail: 'home@example.com' }]
   answer = async () => usageOk()
   now = 1_000_000
@@ -540,6 +542,83 @@ describe('#509: a helper tab is a session open on the account it holds', () => {
 // 2.1.3-beta.25 plan phase 5 (the phase 4 leftover): a provider whose
 // accounts on this computer carry no email (Codex) names the tab's account
 // by the folder its CLI runs in on the machine (RemoteAccountUsage.account).
+// PARI42 PR 6 (D18, the other half): when the app's status line is off, a session on a machine sends the app no status, and the account
+// it runs on is not held by it (usage/account-usage.ts openSessionsOn). Core tells the tab's usage source at each status of the tab,
+// after the tab's session on the account is open, and again when it opens if the status came first.
+describe('PARI42 D18: a status of a helper tab is told to its usage source (tabStatus)', () => {
+  const claude = (): RemoteAccountUsage => claudeRemoteLaunch.accountUsage!()!
+  const withStatus = (calls: unknown[][]): RemoteAccountUsage => ({
+    ...SOURCE,
+    tabSession: async (tab, id) => { calls.push(['session', tab, id]) },
+    tabReading: async (tab, _id, buckets) => { calls.push(['reading', tab, buckets.length]) },
+    tabStatus: async (tab) => { calls.push(['status', tab]) },
+  })
+
+  it('Claude Code\'s source is told at each status of a held account\'s tab, after the tab\'s session opened, with or without a window in it', async () => {
+    startLaunched('tab-remote', { account: 'me@example.com' }, claude())
+    await settle()
+    expect(tabHooks.status).toEqual([])
+    dispatchHelperStatus('tab-remote', { model: 'Opus' })
+    await settle()
+    dispatchHelperStatus('tab-remote', { model: 'Opus', rateLimitCurrent: 30, rateLimitCurrentResets: '2026-11-27T10:00:00.000Z', rateLimitWeekly: 40 })
+    await settle()
+    // Told twice, each with the calls made before it: the session open (1) first, and the window frame's reading after its status.
+    expect(tabHooks.status.map((c) => c[0])).toEqual(['tab-remote', 'tab-remote'])
+    expect(tabHooks.status[0][1]).toBe(1)
+    expect(tabHooks.calls[0]).toEqual(['session', 'tab-remote', 'profile-core'])
+  })
+
+  it('a status that came before the account\'s look-up was done is told once the tab\'s session is open, and before its next reading', async () => {
+    const calls: unknown[][] = []
+    startLaunched('tab-remote', { account: 'me@example.com' }, withStatus(calls))
+    dispatchHelperStatus('tab-remote', { model: 'Opus' })
+    await settle()
+    expect(calls).toEqual([['session', 'tab-remote', 'profile-work'], ['status', 'tab-remote']])
+  })
+
+  it('a start sets none of it: the next start\'s first status is told once that start\'s session is open, and not before', async () => {
+    const calls: unknown[][] = []
+    startLaunched('tab-remote', { account: 'me@example.com' }, withStatus(calls))
+    await settle()
+    dispatchHelperStatus('tab-remote', { model: 'Opus' })
+    await settle()
+    calls.length = 0
+    startLaunched('tab-remote', { account: 'me@example.com' }, withStatus(calls))
+    await settle()
+    expect(calls.filter((c) => c[0] === 'status')).toEqual([])
+    dispatchHelperStatus('tab-remote', { model: 'Opus' })
+    await settle()
+    expect(calls.filter((c) => c[0] === 'status')).toEqual([['status', 'tab-remote']])
+  })
+
+  it('the kept status an attach replays counts too, held back or not', async () => {
+    const calls: unknown[][] = []
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, withStatus(calls))
+    noteHelperStart('tab-remote', 'attach', LAUNCH_DID)
+    await settle()
+    dispatchHelperStatus('tab-remote', { model: 'Opus', rateLimitCurrent: 30, rateLimitCurrentResets: '2026-11-27T10:00:00.000Z', rateLimitWeekly: 40 })
+    await settle()
+    expect(calls.filter((c) => c[0] === 'status')).toEqual([['status', 'tab-remote']])
+    expect(calls.filter((c) => c[0] === 'reading')).toEqual([])
+  })
+
+  it('a tab that holds no account here, an ended tab and a source with no hook tell nothing', async () => {
+    const calls: unknown[][] = []
+    startLaunched('tab-stranger', { account: 'stranger@example.com' }, withStatus(calls))
+    await settle()
+    dispatchHelperStatus('tab-stranger', { model: 'Opus' })
+    startLaunched('tab-remote', { account: 'me@example.com' }, withStatus(calls))
+    await settle()
+    endHelperAccount('tab-remote')
+    dispatchHelperStatus('tab-remote', { model: 'Opus' })
+    await settle()
+    expect(calls.filter((c) => c[0] === 'status')).toEqual([])
+    startLaunched('tab-plain', { account: 'me@example.com' }, { ...SOURCE, tabSession: async () => {} })
+    await settle()
+    expect(() => dispatchHelperStatus('tab-plain', { model: 'Opus' })).not.toThrow()
+  })
+})
+
 describe('a usage source that names the tab\'s account (Codex)', () => {
   const codexProfiles = [{ id: 'acct-00000000000000a1' }, { id: 'acct-00000000000000a2' }]
   const named = (account: string): RemoteAccountUsage => ({ account, profiles: async () => codexProfiles, usage: (id) => { reads.push(id); return answer(id) } })

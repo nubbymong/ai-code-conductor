@@ -50,6 +50,7 @@ export function dispatchHelperStatus(appPtyId: string, line: Readonly<Record<str
   const data = sanitiseStatusPayload({ ...shown, sessionId: appPtyId })
   if (!data) return
   const st = helperAccounts.get(appPtyId)
+  if (st) { st.statusSeen = true; tellTabStatus(appPtyId, st) }
   const buckets = helperFrameBuckets(data)
   if (!st || buckets.length === 0) {
     deliverStatus({ ...data, ...helperAccountFields(appPtyId) }, win, { usageIsThisComputers: true })
@@ -162,6 +163,16 @@ function settleHeldFrames(appPtyId: string, st: HelperAccount, kind: 'launch' | 
   if (pending) newFrame(appPtyId, pending.data, helperFrameBuckets(pending.data), pending.key, pending.at)
 }
 
+/** 2.1.3-beta.42 (PARI42 PR 6, D35): nothing will report the allowance of a tab on a machine whose package waited for a status line
+ *  (ProviderRemoteLaunch.noReadingAfterMs) and none came: the strip is sent the one word a local tab is sent at its deadline
+ *  (the local tail's telemetry.ts), for the tab's own id and nothing else. A reading that comes later is delivered as any status is
+ *  and clears the word in the renderer. */
+export function noteHelperNoReading(appPtyId: string): void {
+  const win = getStatusWindow()
+  if (!win) return
+  deliverStatus({ sessionId: appPtyId, usageUnavailable: 'no-reading' }, win, { usageIsThisComputers: true })
+}
+
 /** A link of the tab's that came back (remote-helper/signals.ts), told just
  *  before the first status on it that the tab has not had: the status its
  *  holder kept while the link was down, which may be hours old whatever its
@@ -224,6 +235,9 @@ interface HelperAccount {
   /** The newest frame with windows that came before this start's kind was
    *  known, held back until it is. */
   pending?: { key: string; data: StatuslineData; at: number }
+  /** A status of this start has come (PARI42 D18): told to the usage source once the tab's session on its account is open, and at
+   *  each status after it. Set by dispatchHelperStatus, whatever its windows are or whether they are held back. */
+  statusSeen?: boolean
   /** The look-up of the account is done (profileId set, or none). */
   resolved?: boolean
   /** The accounts this computer holds, as the look-up found them. */
@@ -389,6 +403,14 @@ function inTabOrder(appPtyId: string, call: () => void | Promise<void>): Promise
   return next
 }
 
+/** The tab has sent a status (PARI42 D18): its usage source is told, in order after the session's open, when the tab's session is open
+ *  on an account this computer holds (a tab with none holds nothing, and a source with no hook is told nothing). */
+function tellTabStatus(appPtyId: string, st: HelperAccount): void {
+  const source = st.usage
+  if (!st.profileId || !source?.tabStatus) return
+  void inTabOrder(appPtyId, () => source.tabStatus?.(appPtyId))
+}
+
 /** The tab's session on its held account is over (the tab ended, or a new
  *  start of it reads its account again): its usage source is told. */
 function endHelperTabSession(appPtyId: string, st: HelperAccount | undefined): void {
@@ -458,6 +480,8 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
     // page), told before any of its readings and before this start's end,
     // which tells its usage source in turn.
     if (source.tabSession) await inTabOrder(appPtyId, () => source.tabSession?.(appPtyId, id))
+    // A status that came before the session was open is told now, in order after the open (PARI42 D18).
+    if (now.statusSeen) tellTabStatus(appPtyId, now)
     await readHelperUsage(appPtyId, gen)
     await applyHelperStart(appPtyId)
   })().catch(() => { /* a reading that fails shows not available */ })
@@ -533,6 +557,7 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   if (label) { st.email = label; st.accountNotShown = undefined }
   if (source.tabSession) await inTabOrder(appPtyId, () => source.tabSession?.(appPtyId, want))
   if (helperAccounts.get(appPtyId)?.gen !== gen) return
+  if (st.statusSeen) tellTabStatus(appPtyId, st) // the session was opened afresh: what this start's status said is told again (PARI42 D18)
   await readHelperUsage(appPtyId, gen)
 }
 

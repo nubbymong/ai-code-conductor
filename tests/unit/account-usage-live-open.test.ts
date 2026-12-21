@@ -101,7 +101,7 @@ const { logInfo } = await import('../../src/main/debug-logger')
 const {
   fetchAccountUsage, accountUsageNow, allAccountsUsageNow, streamAccountsUsageNow, recordLiveUsageForSession,
   setLiveUsageTranscriptProfile, setLiveUsageSessionReports, _resetLiveUsageForTest, _resetSnapshotsForTest,
-  _usageCheckerForTest, _resetUsageCheckerForTest, noteHelperTabSession, recordHelperTabUsage,
+  _usageCheckerForTest, _resetUsageCheckerForTest, noteHelperTabSession, noteHelperTabStatus, recordHelperTabUsage,
   setClaudeSignInProblem, setClaudeSignInProblems,
 } = await import('../../src/main/usage/account-usage')
 // The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
@@ -606,12 +606,18 @@ describe('#509 review: a helper tab is a session open on its account', () => {
   const WEEK = bucket({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 50 })
   const entry = async (id: string) => usageRowEntry('claude', id, 'Acct', await accountUsageNow(id), { active: true, now: Date.now(), loading: false })
 
-  it('the page groups it In use from the tab\'s start, takes its windows as the live reading, and never queues it for a check', async () => {
+  it('the page groups it In use from the tab\'s first status, takes its windows as the live reading, and never queues it for a check', async () => {
     seededSnapshots = { 'profile-x-1': { buckets: [bucket({ percent: 9 })], fetchedAt: Date.now() - 5 * 3_600_000 } }
     _resetSnapshotsForTest()
     expect(bandOf(await entry('profile-x-1'))).not.toBe('in-use')
     noteHelperTabSession('tab-h', 'profile-x-1')
-    // Before its first frame: In use, with the last reading.
+    // PARI42 D18: from its start to its first status the tab holds nothing: the account is idle, with the last reading, and the check reads it.
+    expect(await accountUsageNow('profile-x-1')).toMatchObject({ status: 'ok', stale: true })
+    expect((await accountUsageNow('profile-x-1')).inSession).toBeUndefined()
+    expect(bandOf(await entry('profile-x-1'))).not.toBe('in-use')
+    expect(_usageCheckerForTest().queueNow().has('profile-x-1')).toBe(true)
+    // Its first status, with no window in it: In use, with the last reading, and no longer read by the check.
+    noteHelperTabStatus('tab-h')
     expect(await accountUsageNow('profile-x-1')).toMatchObject({ status: 'ok', inSession: true, sessionReading: false, stale: true })
     expect(bandOf(await entry('profile-x-1'))).toBe('in-use')
     expect(_usageCheckerForTest().queueNow().has('profile-x-1')).toBe(false)
@@ -652,6 +658,92 @@ describe('#509 review: a helper tab is a session open on its account', () => {
     const r = await accountUsageNow('profile-x-1')
     expect(r.status).not.toBe('ok')
     expect(r.inSession).toBeUndefined()
+  })
+})
+
+// PARI42 PR 6 (D18, the other half): the app's status line can be off, and then a session on a machine runs on the user's own
+// status line and the app is sent none. Such a tab holds no account: nothing of it reaches the page. A local session launched
+// without the app's status line is idle the same way (setLiveUsageSessionReports); one question, asked of both lists.
+describe('PARI42 D18: a tab on a machine holds its account only once it has sent a status in this run', () => {
+  const FIVE = bucket({ percent: 33 })
+  const queued = (): string[] => [..._usageCheckerForTest().queueNow().keys()]
+
+  it('from its start until its first status the account is idle: the background check reads it, and the page does not call it In use', async () => {
+    noteHelperTabSession('tab-h', 'profile-x-1')
+    expect(queued()).toEqual(['profile-x-1'])
+    expect((await accountUsageNow('profile-x-1')).inSession).toBeUndefined()
+    expect(await allAccountsUsageNow()).toMatchObject([{ profileId: 'profile-x-1' }])
+    expect((await allAccountsUsageNow())[0].inSession).toBeUndefined()
+  })
+
+  it('from its first status on it holds the account, whether the status carries a window or none', async () => {
+    noteHelperTabSession('tab-h', 'profile-x-1')
+    noteHelperTabStatus('tab-h')
+    expect(queued()).toEqual([])
+    expect((await accountUsageNow('profile-x-1')).inSession).toBe(true)
+    // The same through a status that carried a window.
+    _resetLiveUsageForTest(); remoteProfile.clear()
+    noteHelperTabSession('tab-w', 'profile-x-1')
+    expect(queued()).toEqual(['profile-x-1'])
+    recordHelperTabUsage('tab-w', 'profile-x-1', [FIVE])
+    expect(queued()).toEqual([])
+    expect((await accountUsageNow('profile-x-1')).inSession).toBe(true)
+  })
+
+  it('a new start of the tab clears it: idle again until that start\'s first status; so does its end', async () => {
+    noteHelperTabSession('tab-h', 'profile-x-1')
+    noteHelperTabStatus('tab-h')
+    expect(queued()).toEqual([])
+    noteHelperTabSession('tab-h', 'profile-x-1') // the next start, on the same account
+    expect(queued()).toEqual(['profile-x-1'])
+    noteHelperTabStatus('tab-h')
+    expect(queued()).toEqual([])
+    noteHelperTabSession('tab-h', null) // its end
+    noteHelperTabSession('tab-h', 'profile-x-1') // a start after it
+    expect(queued()).toEqual(['profile-x-1'])
+  })
+
+  it('an app restart carries nothing: an attach to a kept session is idle until its holder sends a status', async () => {
+    noteHelperTabSession('tab-h', 'profile-x-1')
+    noteHelperTabStatus('tab-h')
+    expect(queued()).toEqual([])
+    // The app starts again: nothing of the earlier run is held, and the tab attaches to the session kept for it.
+    _resetLiveUsageForTest()
+    remoteProfile.clear()
+    noteHelperTabSession('tab-h', 'profile-x-1')
+    expect(queued()).toEqual(['profile-x-1'])
+    expect((await accountUsageNow('profile-x-1')).inSession).toBeUndefined()
+    // The kept status, replayed by its holder, is the first status of this run.
+    noteHelperTabStatus('tab-h')
+    expect(queued()).toEqual([])
+    expect((await accountUsageNow('profile-x-1')).inSession).toBe(true)
+  })
+
+  it('a status of a tab that holds no account here counts for no account, and the start that follows clears it; a malformed id is ignored', async () => {
+    noteHelperTabStatus('tab-none')
+    noteHelperTabStatus('')
+    noteHelperTabStatus(undefined as unknown as string)
+    noteHelperTabSession('tab-none', 'profile-x-1') // its start comes after: the earlier status was another start's
+    expect(queued()).toEqual(['profile-x-1'])
+  })
+
+  it('one question for both sides: a local session launched without the status line and a tab with no status are both idle, each held as it reports', async () => {
+    profiles = [profile({ id: 'profile-local', accountEmail: 'l@example.com' }), profile({ id: 'profile-tab', accountEmail: 't@example.com' })]
+    inUse.add('profile-local')
+    setLiveUsageSessionReports((sid) => sid !== 'session-on-profile-local')
+    noteHelperTabSession('tab-h', 'profile-tab')
+    expect(queued().sort()).toEqual(['profile-local', 'profile-tab'])
+    setLiveUsageSessionReports(null) // the local session reports
+    noteHelperTabStatus('tab-h') // the tab reports
+    expect(queued()).toEqual([])
+    expect((await accountUsageNow('profile-local')).inSession).toBe(true)
+    expect((await accountUsageNow('profile-tab')).inSession).toBe(true)
+  })
+
+  it('a session on another machine whose status line named the account has reported by that: it holds the account', async () => {
+    sshDelivered('ssh-1', 'x@example.com', [bucket()])
+    expect(queued()).toEqual([])
+    expect((await accountUsageNow('profile-x-1')).inSession).toBe(true)
   })
 })
 

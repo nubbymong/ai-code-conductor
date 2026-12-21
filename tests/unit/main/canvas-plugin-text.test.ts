@@ -1,0 +1,83 @@
+/**
+ * 2.1.3-beta.42 (lane PARI42, PR 6, D45): the Agent Canvas plugin's text is built in one pure file (canvas/canvas-plugin-text.ts)
+ * from one value, how a page is given to the canvas: a path of a file the app can read ('path', this computer), or the page's own
+ * text ('text', a session on another machine, whose files the app cannot read). The app's own plugin folder is made of the 'path'
+ * text byte for byte as it was before the move (pinned below by the SHA-256 of each file); the 'text' form differs only in the
+ * passages that say how a page is given.
+ */
+import { describe, it, expect } from 'vitest'
+import { createHash } from 'crypto'
+import {
+  PLUGIN_FILE_RELS, PLUGIN_FLAT_NAMES, PLUGIN_TREE, pluginFileTexts, pluginFlatFiles,
+} from '../../../src/main/canvas/canvas-plugin-text'
+import { SESSION_FILE_NAME_RE } from '../../../src/main/remote-helper/session-files'
+
+const sha = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex')
+
+/** The SHA-256 of each file's text as the app's plugin folder held it before the text moved (beta.41). */
+const PATH_HASHES: Record<string, string> = {
+  '.claude-plugin/plugin.json': 'c9545c2f699c739d0d4df973a0f57316073148c5b96eb7ded0d816a3aa4bf229',
+  'skills/agent-canvas/SKILL.md': '2e342ee8c4b4f98424e26062929c830457e999391a8bdbbe0c677ea4b6ead67a',
+  'skills/canvas-plan/SKILL.md': '880c66af645b0b954e7c912320ca3d51e9a3e1d1f3b71593d2b6482ac0f164fc',
+  'skills/conductor-vision/SKILL.md': '7fd25149fa2601f4817b12efbbfef11ec0d2566fa54f18dfc980b3a8691aa43d',
+}
+
+describe('the plugin\'s files: one list, one builder', () => {
+  it('the list is the four files, and both forms build exactly those, in that order', () => {
+    expect(PLUGIN_FILE_RELS).toEqual(Object.keys(PATH_HASHES))
+    for (const page of ['path', 'text'] as const) expect(pluginFileTexts(page).map(([rel]) => rel), page).toEqual([...PLUGIN_FILE_RELS])
+  })
+
+  it('the form with a path is, byte for byte, what the app\'s plugin folder held before the text moved', () => {
+    for (const [rel, text] of pluginFileTexts('path')) expect(sha(text), rel).toBe(PATH_HASHES[rel])
+  })
+
+  it('the form with the page\'s text differs from it only in the two skills that say how a page is given', () => {
+    const path = new Map(pluginFileTexts('path'))
+    const text = new Map(pluginFileTexts('text'))
+    expect(text.get('.claude-plugin/plugin.json')).toBe(path.get('.claude-plugin/plugin.json'))
+    expect(text.get('skills/conductor-vision/SKILL.md')).toBe(path.get('skills/conductor-vision/SKILL.md'))
+    expect(text.get('skills/agent-canvas/SKILL.md')).not.toBe(path.get('skills/agent-canvas/SKILL.md'))
+    expect(text.get('skills/canvas-plan/SKILL.md')).not.toBe(path.get('skills/canvas-plan/SKILL.md'))
+  })
+
+  it('the form with the page\'s text never tells the agent to write a file or pass a path, and every render it shows sends the page in html', () => {
+    for (const rel of ['skills/agent-canvas/SKILL.md', 'skills/canvas-plan/SKILL.md']) {
+      const body = String(new Map(pluginFileTexts('text')).get(rel))
+      expect(body, rel).not.toMatch(/htmlPath: "/)
+      expect(body, rel).not.toMatch(/\.ccc-canvas\//)
+      expect(body, rel).not.toMatch(/render BY PATH|render by path|Write the file/i)
+      // A page of a design or a plan; a built site's render (mode uat) names a folder of the app's, and is not a page.
+      const renders = (body.match(/canvas_render \{[^}]*\}/g) ?? []).filter((r) => /mode: "(design|plan)"/.test(r))
+      expect(renders.length, rel).toBeGreaterThan(0)
+      for (const r of renders) expect(r, rel).toContain('html: "')
+    }
+    // The form with a path is as it was: it still says so.
+    expect(String(new Map(pluginFileTexts('path')).get('skills/agent-canvas/SKILL.md'))).toContain('htmlPath: "<absolute path>"')
+  })
+})
+
+describe('the flat names a session\'s files go by', () => {
+  it('one plain name for each file, in the list\'s order, none given twice', () => {
+    expect(PLUGIN_FLAT_NAMES).toHaveLength(PLUGIN_FILE_RELS.length)
+    expect(new Set(PLUGIN_FLAT_NAMES).size).toBe(PLUGIN_FLAT_NAMES.length)
+    for (const n of PLUGIN_FLAT_NAMES) expect(SESSION_FILE_NAME_RE.test(n), n).toBe(true)
+    expect(PLUGIN_TREE.map(([flat, rel]) => [flat, rel])).toEqual(PLUGIN_FLAT_NAMES.map((n, i) => [n, PLUGIN_FILE_RELS[i]]))
+  })
+
+  it('each name says its file: the manifest, and a skill by its folder', () => {
+    for (const [flat, rel] of PLUGIN_TREE) {
+      if (rel.endsWith('plugin.json')) expect(flat).toBe('plugin.json')
+      else expect(flat).toBe(`sk-${({ 'agent-canvas': 'canvas', 'canvas-plan': 'plan', 'conductor-vision': 'vision' } as Record<string, string>)[rel.split('/')[1]]}.md`)
+    }
+  })
+
+  it('pluginFlatFiles is the page-as-text form under those names; four files, a whole upload well inside the limits', () => {
+    const files = pluginFlatFiles('text')
+    expect(files.map((f) => f.name)).toEqual([...PLUGIN_FLAT_NAMES])
+    expect(files.map((f) => f.content)).toEqual(pluginFileTexts('text').map(([, t]) => t))
+    // Two more files are the settings and the tools' own, and a session takes eight; four megabytes in all.
+    expect(files.length + 2).toBeLessThanOrEqual(8)
+    expect(files.reduce((n, f) => n + Buffer.byteLength(f.content), 0)).toBeLessThan(1024 * 1024)
+  })
+})

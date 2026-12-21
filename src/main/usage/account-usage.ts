@@ -391,7 +391,9 @@ function adoptPauseFiles(now: number = Date.now()): void {
 // such a session runs on that machine's own sign-in and no local profile id,
 // so its figure is matched by the email its status line reports), or a tab
 // through the session helper there whose start read this profile's account
-// (noteHelperTabSession, its 5-hour and weekly windows its reading). The other
+// (noteHelperTabSession, its 5-hour and weekly windows its reading) and that
+// has sent a status in this run and this start (noteHelperTabStatus: with the
+// app's status line off such a tab is sent none, and holds nothing). The other
 // things that hold a profile (the sign-in probe, headless and Insights runs,
 // cloud agents, a plain shell under the account) report no status line, so an
 // account only they hold is idle for the page. A session launched without the
@@ -518,6 +520,8 @@ export function recordLiveUsageForSession(sessionId: string, buckets: unknown, h
     // forgotten: the session no longer counts as open on the earlier one.
     noteRemoteSessionProfile(sessionId, profileId ?? '')
     noteStatusLineAccount(sessionId, profileId)
+    // The session's own status line named its account: it reports (PARI42 D18).
+    if (profileId) noteHelperTabStatus(sessionId)
     if (!profileId) { noteRemoteNotFiled(sessionId, 'no account profile on this computer has the email its status line names'); return }
   }
   fileLiveReading(sessionId, profileId, clean, now)
@@ -545,6 +549,26 @@ export function noteHelperTabSession(tabId: string, profileId: string | null): v
   noteRemoteSessionProfile(tabId, typeof profileId === 'string' ? profileId : '')
   liveUsageBySession.delete(tabId)
   helperRefusalLogged.delete(tabId)
+  // PARI42 D18: a new start, or the end, takes back what the earlier start's status said: the tab reports again from its first status.
+  statusSeenOnMachine.delete(tabId)
+}
+
+/** The tabs on other machines that have sent a status of their own in this run and this start (PARI42 D18). With the app's status
+ *  line off, a session on a machine runs on the user's own status line and is sent none: it reports no usage, and the account it
+ *  runs on is read by the background check like one a local session launched without the app's status line runs on. Memory only,
+ *  so an app restart holds none; set by a status of the tab (noteHelperTabStatus, a window of it recordHelperTabUsage, a session's
+ *  own report recordLiveUsageForSession) and cleared by the tab's next start or end (noteHelperTabSession). */
+const statusSeenOnMachine = new Set<string>()
+
+/** The tab has sent a status (a status line frame, with or without a window in it, also the one its holder kept and replays at an
+ *  attach): it reports, so the account it is open on is held by it from now (openSessionsOn), until its next start or end. */
+export function noteHelperTabStatus(tabId: string): void {
+  if (typeof tabId !== 'string' || !tabId) return
+  if (statusSeenOnMachine.has(tabId)) return
+  // Bounded: the one marked first goes (insertion order: a status of a tab already marked does not move it, and its next status after
+  // it went sets it again), so a tab that has reported counts again at its next status.
+  if (statusSeenOnMachine.size >= LIVE_SESSIONS_MAX) { const first = statusSeenOnMachine.values().next().value; if (first !== undefined) statusSeenOnMachine.delete(first) }
+  statusSeenOnMachine.add(tabId)
 }
 
 /** Helper tabs a refused frame has been logged for: one line per start of
@@ -582,6 +606,7 @@ export function recordHelperTabUsage(tabId: string, profileId: string, buckets: 
   const clean = buckets.filter(isLiveBucket)
   if (clean.length === 0) return
   if (!remoteSessionsOnProfile(profileId).includes(tabId)) return
+  noteHelperTabStatus(tabId) // a frame with windows is a status
   hydrateSnapshots()
   const verdict = windowsAgainstHeld(clean, lastGoodUsage.get(profileId)?.buckets, now)
   if (verdict === 'contradicts') {
@@ -609,12 +634,18 @@ export function setLiveUsageSessionReports(fn: ((sessionId: string) => boolean) 
 
 /** The sessions open on the profile that report usage on a status line: this
  *  computer's launched with the app's status line, and those on other
- *  machines that report as its account (SSH tabs and helper tabs). */
+ *  machines that report as its account (SSH tabs and helper tabs) and have
+ *  sent a status in this run and this start. One question for both lists
+ *  (PARI42 D18): does the session report a status line? */
 function openSessionsOn(profileId: string): string[] {
-  const local = sessionsOnProfile(profileId).filter((sid) => {
+  const reports = (sid: string, onMachine: boolean): boolean => {
+    if (onMachine) return statusSeenOnMachine.has(sid)
     try { return sessionReports(sid) !== false } catch { return true }
-  })
-  return [...local, ...remoteSessionsOnProfile(profileId)]
+  }
+  return [
+    ...sessionsOnProfile(profileId).filter((sid) => reports(sid, false)),
+    ...remoteSessionsOnProfile(profileId).filter((sid) => reports(sid, true)),
+  ]
 }
 
 /** Whether a session is open on the profile: the page then shows the
@@ -737,7 +768,7 @@ async function inSessionUsage(base: AccountUsage, profileId: string, isPrimary: 
 }
 
 /** Test seam: the live cache is module state and outlives a test file otherwise. */
-export function _resetLiveUsageForTest(): void { liveUsageBySession.clear(); remoteProfileCache.clear(); remoteNotFiledLogged.clear(); helperRefusalLogged.clear() }
+export function _resetLiveUsageForTest(): void { liveUsageBySession.clear(); remoteProfileCache.clear(); remoteNotFiledLogged.clear(); helperRefusalLogged.clear(); statusSeenOnMachine.clear() }
 
 /** Test seam: reset the hydrate latch + last-good map so a test can seed fresh
  *  snapshots. Without it the once-per-process hydrate keeps the first test's view. */

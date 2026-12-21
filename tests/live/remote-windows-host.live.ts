@@ -123,6 +123,8 @@ import { machineSystems, plainTerminalLaunchOf, remoteLaunchOf, setRemoteHelperD
 import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../src/shared/remote-names'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
+import { PLUGIN_TREE, pluginFlatFiles } from '../../src/main/canvas/canvas-plugin-text'
+import { pluginProofReads } from './plugin-proof'
 import { HOST_HELPER_ROWS, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { makeWindowsBundle } from './windows-bundle'
 import { listKept } from '../../src/main/remote-helper/kept'
@@ -1402,6 +1404,37 @@ async function parityOn(r: Round): Promise<void> {
     if (!fs.existsSync(GIT_BASH)) throw new Error(`${GIT_BASH} is not on this runner: Claude Code on Windows runs its status line and hook commands with it`)
     const cmd = sessionFiles(r, plan.helper.folder)
     seen.commands = { status: cmd.status, stop: cmd.hook('Stop'), conductor: cmd.conductor }
+    // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's tree in the session's own folder, made by the machine's `plugin` script from the
+    // files the `files` exec wrote flat: each file's text as the app built it, each folder of the tree a real folder owned as the
+    // session's own is (the script itself refuses one that is not private), the four flat names gone; and the CLI was started with
+    // --plugin-dir on that folder (the fake CLI's own argument list). The tree goes with the folder.
+    {
+      // Each read is its own ssh call, none longer than cmd.exe takes (tests/live/plugin-proof.ts).
+      const proof = pluginProofReads(TOOLS, plan.helper.folder)
+      const { folders: treeFolders, files: treeFiles, flat } = proof
+      const texts = new Map<string, string | null>()
+      const kinds = new Map<string, 'file' | 'dir' | 'none'>()
+      const owners = new Map<string, { readonly owner: string; readonly sddl: string }>()
+      for (const part of proof.reads) {
+        const read = onHost(r.a, part.body)
+        expect(read.status, `${part.tool}: ${read.err}`).toBe(0)
+        for (const [k, v] of TOOLS.readText(read.out)) texts.set(k, v)
+        for (const [k, v] of TOOLS.readExists(read.out)) kinds.set(k, v)
+        for (const [k, v] of TOOLS.readOwnerAndAccess(read.out)) owners.set(k, v)
+      }
+      note(`${r.name}-plugin`, { folders: treeFolders.map((p) => [p, kinds.get(p)]), flat: flat.map((p) => [p, kinds.get(p)]), owners: Object.fromEntries(owners) })
+      const built = pluginFlatFiles('text')
+      for (const [i, [flatName]] of PLUGIN_TREE.entries()) expect(texts.get(treeFiles[i]), treeFiles[i]).toBe(built.find((f) => f.name === flatName)!.content)
+      for (const p of treeFolders) { expect(kinds.get(p), p).toBe('dir'); expect(owners.get(p)?.owner, p).toBe(owners.get(proof.session)?.owner) }
+      for (const p of treeFiles) expect(kinds.get(p), p).toBe('file')
+      for (const p of flat) expect(kinds.get(p), `${p} was moved`).toBe('none')
+      t.pty.write('argv\r')
+      await until('the CLI\'s own argument list', () => /argv \d+: /.test(t.text()))
+      const argvAsked = (/argv \d+: ([0-9a-f,]*)/.exec(t.text())?.[1] ?? '').split(',').map((h) => Buffer.from(h, 'hex').toString('utf8'))
+      const planned = plan.first.args[plan.first.args.indexOf('--plugin-dir') + 1]
+      expect(planned, 'the launch names the plugin folder').toBe(proof.plugin)
+      expect(argvAsked[argvAsked.indexOf('--plugin-dir') + 1], 'the CLI was started with --plugin-dir on the session\'s own plugin folder').toBe(planned)
+    }
     // Lane L7 part 2f: a helper whose path holds an apostrophe (the
     // apostrophe-profile round): the commands give the mark in double quotes,
     // the form Git Bash and PowerShell each read (helper-hook-commands.ts).

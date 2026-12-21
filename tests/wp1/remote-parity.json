@@ -119,15 +119,8 @@
   {
    "id": "D14",
    "what": "Claude effort level",
-   "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/claude/statusline.ts: from every status. On a machine: Not on the list of kept status fields (src/main/providers/claude/remote-launch.ts), so only hook events carry it (src/main/effort-tracker.ts). Closed by PARI42 PR 6: App only: keep and map the field.",
-   "scans": [
-    "A:claude:effortLevel"
-   ]
+   "state": "same",
+   "why": "Here: src/main/providers/claude/statusline.ts gives the effort level from every status. On a machine, since PARI42 PR 6, it is kept from every status (CLAUDE_STATUS_KEEP in src/main/providers/claude/remote-launch.ts) and mapped as a short plain lower-case word (a level the app does not know yet is passed on, as the local line passes it on; anything that is not a word is dropped), so a /effort made in the session reaches the strip at the next status; hook events carry it too (src/main/effort-tracker.ts). Tested in tests/unit/remote-helper/claude-remote-status-effort.test.ts."
   },
   {
    "id": "D15",
@@ -152,25 +145,14 @@
   {
    "id": "D17",
    "what": "The setting that turns workflows off",
-   "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/claude/local-launch.ts and src/main/hooks/per-session-settings.ts apply it. On a machine: src/main/providers/claude/remote-launch.ts never read it. Closed by PARI42 PR 6: Write the same setting into the machine's session settings.",
-   "scans": [
-    "B:claude:settings:disableWorkflows"
-   ]
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 6: one function, hooks/session-settings.ts sessionSettings, builds the session settings of a local start and of a start on a machine, so the app's workflows switch (settings.disableClaudeWorkflows) writes disableWorkflows into the machine's file as it does here. The switch is read from the saved settings of the start, as the local launch reads it."
   },
   {
    "id": "D18",
    "what": "The setting that turns the status line off",
-   "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/claude/local-launch.ts leaves the user's own in place. On a machine: src/main/providers/claude/remote-launch.ts always replaces it. Closed by PARI42 PR 6: Keep the user's own when it is off; check first that the name, conversation and limits have another source."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 6, in two halves: the app's setting that turns its status line off keeps the user's own status line in the machine's session settings, as the local launch does (the one function, hooks/session-settings.ts sessionSettings); and a tab on a machine holds its account on the Accounts page only once it has sent a status in this run and this start, the question openSessionsOn asks of this computer's sessions and of the tabs on machines alike (usage/account-usage.ts noteHelperTabStatus), so an account only such a tab is open on is read by the background check, also after an app restart and an attach. What the tab loses with the app's status line off is what a local session loses: the figures only that line carries (context, cost, model, and the session's name after a rename). Its account label and the account's own limits still reach the strip from this computer's reading of the account, which a start delivers without a status."
   },
   {
    "id": "D19",
@@ -323,15 +305,8 @@
   {
    "id": "D33",
    "what": "Codex cost",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/codex/telemetry.ts: counts times this computer's prices. On a machine: src/main/providers/codex/remote-status.ts leaves it out although the counts arrive. Closed by PARI42 PR 6: App only: the same sum.",
-   "scans": [
-    "A:codex:costUsd"
-   ]
+   "state": "same",
+   "why": "Here: src/main/providers/codex/telemetry.ts counts times this computer's prices. On a machine, since PARI42 PR 6, src/main/providers/codex/remote-status.ts makes the same sum (pricing.ts computeCodexCostUsd) over the counts that arrive, whole numbers only, none for a model with no price. Tested in tests/unit/providers/codex/remote-status-cost.test.ts."
   },
   {
    "id": "D34",
@@ -346,12 +321,8 @@
   {
    "id": "D35",
    "what": "Codex says that no limits are coming",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/codex/telemetry.ts: after 30 s. On a machine: Nothing remote sends that state (src/main/providers/codex/remote-status.ts). Closed by PARI42 PR 6: App only: the same deadline for a remote tab."
+   "state": "same",
+   "why": "Here: src/main/providers/codex/telemetry.ts tells a tab that no limits are coming after 30 seconds without a claimed rollout. On a machine, since PARI42 PR 6, the tab's signals (src/main/remote-helper/signals.ts) tell it once after the same wait when no status line has shown anything and no hook event has named the conversation (the remote side of a rollout being claimed, which is what keeps a local tab from being told): the provider package names the wait (ProviderRemoteLaunch.noReadingAfterMs, from src/main/providers/codex/no-reading-deadline.ts, the constant the local tail uses), and src/main/session-signals/helper-status.ts sends the one word. Not for a tab that waits for the user to pick a conversation, as a local one has no deadline then. Tested in tests/unit/remote-helper/remote-no-reading.test.ts."
   },
   {
    "id": "D36",
@@ -406,25 +377,14 @@
   {
    "id": "D41",
    "what": "The count of Codex reviews on a Claude tab",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/renderer/components/SessionStatusStrip.tsx. On a machine: Counted (src/main/codex-review-remote.ts) but not drawn for a remote tab (src/renderer/components/SessionStatusStrip.tsx). Closed by PARI42 PR 6: App only: draw it."
+   "state": "same",
+   "why": "Here: src/renderer/components/SessionStatusStrip.tsx asks for the count of Codex reviews a Claude tab has made and draws it. On a machine, since PARI42 PR 6, the strip asks for it by the same rule as a local tab's (no gate on the kind of session), and main counts a remote tab's reviews by the tab's own id (src/main/codex-review-remote.ts). Tested in tests/unit/renderer/status-strip-review-count-remote.test.tsx."
   },
   {
    "id": "D42",
    "what": "Fast mode mark",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/claude/statusline.ts, src/renderer/components/sidebar/SessionRow.tsx. On a machine: Not among the kept fields (src/main/providers/claude/remote-launch.ts). Closed by PARI42 PR 6: App only, with the effort level.",
-   "scans": [
-    "A:claude:fastMode"
-   ]
+   "state": "same",
+   "why": "Here: src/main/providers/claude/statusline.ts gives the fast mode (the sidebar card's bolt, src/renderer/components/sidebar/SessionRow.tsx). On a machine, since PARI42 PR 6, it is kept from every status (src/main/providers/claude/remote-launch.ts) and mapped as true or false, anything else dropped. Tested in tests/unit/remote-helper/claude-remote-status-effort.test.ts."
   },
   {
    "id": "D43",
@@ -439,66 +399,44 @@
   {
    "id": "D44",
    "what": "The canvas reading tools without a question",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/hooks/per-session-settings.ts, src/main/providers/claude/local-launch.ts. On a machine: Not in the machine's session settings (src/main/providers/claude/remote-launch.ts). Codex has them (src/main/providers/codex/remote-launch.ts). Closed by PARI42 PR 6: Write the same entries.",
-   "scans": [
-    "B:claude:allow:mcp__conductor__canvas_inbox",
-    "B:claude:allow:mcp__conductor__canvas_review",
-    "B:claude:allow:mcp__conductor__canvas_snapshot",
-    "B:claude:settings:permissions"
-   ]
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 6: the same function allows the three canvas read tools (canvas_snapshot, canvas_review, canvas_inbox) in the machine's session settings, only while the app serves its tools to the session, added to the user's own allow list and never to a malformed permissions value; canvas_render and Ask Conductor's entry are not allowed without a question on either side."
   },
   {
    "id": "D45",
-   "what": "The canvas and browser skills",
+   "what": "The canvas and browser skills (the second assistant)",
    "state": "missing",
    "issues": [
     829
    ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/claude/local-launch.ts. On a machine: src/main/providers/claude/remote-launch.ts and src/main/providers/codex/remote-launch.ts send none. Closed by PARI42 PR 6: Send the skill folder with the session's files. For the second assistant it is not built in beta.42 (stays missing).",
-   "scans": [
-    "B:claude:flag:--plugin-dir"
-   ]
+   "closes": "later",
+   "why": "Here: src/main/providers/claude/local-launch.ts gives the skills as a plugin folder. A Claude Code session on a machine is given the same since PARI42 PR 6: the plugin's four files go with the session's files, a `plugin` script on the machine moves them into the session folder's own plugin/ tree, and the CLI is started with --plugin-dir on it (src/main/providers/claude/remote-launch.ts, src/main/canvas/canvas-plugin-text.ts; the page is given to the canvas as its text, as the machine has no shared disk). The second assistant is not built (src/main/providers/codex/remote-launch.ts sends none), and the user's own plugins on the machine are not read or changed: stays missing."
   },
   {
    "id": "D46",
-   "what": "What the session is told about itself: its id, and a worktree of its own",
+   "what": "What the session is told about itself: a worktree of its own",
    "state": "missing",
    "issues": [
     829
    ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/claude/spawn.ts, src/main/pty-manager.ts, src/main/providers/codex/local-launch.ts. On a machine: src/main/remote-helper/session.ts and src/main/providers/claude/remote-launch.ts set neither. Closed by PARI42 PR 6: Send the id; the worktree only once there is one on the machine. The worktree variable is set by pty-manager.ts at the finish of Claude Code’s start and, for the second assistant, by its own local launch (src/main/providers/codex/local-launch.ts, where the session designates one), so scan B finds it where each sets it; the id variable is Claude Code’s here, and the second assistant’s own is listed under D84.",
+   "closes": "later",
+   "why": "Here: src/main/providers/claude/spawn.ts, src/main/pty-manager.ts, src/main/providers/codex/local-launch.ts. On a machine: src/main/remote-helper/session.ts and src/main/providers/claude/remote-launch.ts set no worktree variable. The session's id is sent since PARI42 PR 6 (src/main/providers/claude/remote-launch.ts sets CLAUDE_MULTI_SESSION_ID to the session helper's own id for the tab, which its hook, status and tool commands name it by). A worktree of the session's own is sent only once there is one on the machine: none is made there yet, so the worktree variable stays missing. Scan B finds it where each assistant sets it here (src/main/pty-manager.ts at the finish of Claude Code's start, the second assistant's own local launch where the session designates one).",
    "scans": [
     "B:claude:env:CCC_SESSION_WORKTREE",
-    "B:claude:env:CLAUDE_MULTI_SESSION_ID",
     "B:codex:env:CCC_SESSION_WORKTREE"
    ]
   },
   {
    "id": "D47",
    "what": "Tools changed by an app update reach a session that runs on",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/session-helper/manager.ts. On a machine: No such word to a remote one (src/main/ipc/remote-machines-handlers.ts). Closed by PARI42 PR 6: Send the same word at the first attach after an update."
+   "state": "same",
+   "why": "Here: src/main/session-helper/manager.ts serves the streams a take-over is given back with toolsChanged, so a CLI an app update kept running reads this run's tool list. On a machine: since PARI42 PR 6 the first connection of a start that attached to a kept session is served the same way (src/main/remote-helper/signals.ts, through src/main/ipc/remote-machines-handlers.ts), for a provider whose package says its CLI lists its tools again (listsToolsAgain), by the one rule both ask (src/main/session-helper/tool-links.ts toolsChangedOn). Tested in tests/unit/remote-helper/remote-tools-changed.test.ts."
   },
   {
    "id": "D48",
    "what": "Canvas work carries the config, name and account",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/ipc/pty-handlers.ts. On a machine: Same lines, local only. Closed by PARI42 PR 6: Stamp the config, name and account; leave the folder out."
+   "state": "same",
+   "why": "Here: src/main/ipc/pty-handlers.ts stamps a session's work identity for the canvas (its config's name and id, its account, and for a local start its folder and conversation). On a machine, since PARI42 PR 6, the same stamp is made with the name, the id and the account, and the folder and the conversation left out (a path on another machine is no folder of this computer's). Tested through the real handler in tests/unit/main/canvas-spawn-stamp-remote.test.ts."
   },
   {
    "id": "D49",
@@ -1371,16 +1309,16 @@
   {
    "file": "src/main/ipc/pty-handlers.ts",
    "in": "spawnSession",
-   "asks": "!options?.ssh",
-   "nth": 4,
-   "entry": "D48",
-   "why": "Canvas continuity stamps the session’s work identity only for a local start, so remote canvas work carries no config, name or account. Listed as missing; PR 6 stamps them and leaves the folder out."
+   "asks": "options?.ssh",
+   "nth": 5,
+   "entry": "K14",
+   "why": "The canvas stamp of a start (config name and id, account) is the same for both; its folder and its conversation are left out of a remote start's, because a path on another machine is no folder of this computer's and the folder is what finds work an earlier local session of the same project left stranded."
   },
   {
    "file": "src/main/ipc/pty-handlers.ts",
    "in": "spawnSession",
    "asks": "!options?.ssh",
-   "nth": 5,
+   "nth": 4,
    "entry": "K14",
    "why": "The config’s last account is recorded for a local agent start with a config; a remote start records its account from the machine, as the account kind says."
   },
@@ -1988,13 +1926,6 @@
    "asks": "session.sshConfig",
    "entry": "K13",
    "why": "The connection group needs the connection record to draw anything; with none it is left out."
-  },
-  {
-   "file": "src/renderer/components/SessionStatusStrip.tsx",
-   "in": "SessionStatusStripBand",
-   "asks": "session?.sessionType !== 'ssh'",
-   "entry": "D41",
-   "why": "The count of reviews by the second assistant on a Claude tab is read only for a local session (D41, missing for a remote one; PR 6)."
   },
   {
    "file": "src/renderer/components/SessionStatusStrip.tsx",

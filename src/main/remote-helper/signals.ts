@@ -41,7 +41,7 @@
 import type { HolderConnection } from '../session-helper/connection'
 import type { HookEventFrame } from '../session-helper/protocol'
 import type { HostAccountRead } from './host-reads'
-import { wireToolStreams, type HelperToolLink } from '../session-helper/tool-links'
+import { toolsChangedOn, wireToolStreams, type HelperToolLink } from '../session-helper/tool-links'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteLaunch, RemoteLaunchOptions, RemoteStatusLine } from '../providers/types'
 import { keepFields } from './session-files'
@@ -64,8 +64,11 @@ export interface RemoteSignalDeps {
   event(appPtyId: string, e: HookEventFrame): void
   /** Serve one tool stream for the tab, as provider `provider`'s session
    *  (conductor-mcp-server.ts recordHeldToolSession, then serveToolStream).
-   *  False when it was refused: the link is closed then. */
-  serve(appPtyId: string, provider: ProviderId, link: HelperToolLink): boolean
+   *  False when it was refused: the link is closed then. `toolsChanged`
+   *  (2.1.3-beta.42, PARI42 PR 6, D47): the stream was given back to this run
+   *  by a start that attached, whose CLI lists its tools again
+   *  (tool-links.ts toolsChangedOn): it is told its list may have changed. */
+  serve(appPtyId: string, provider: ProviderId, link: HelperToolLink, opts?: { toolsChanged?: boolean }): boolean
   /** 2.1.3-beta.19 section 3: the account one start of
    *  the tab read on its host, launch or attach (session-signals/helper-status.ts
    *  setHelperAccount: the label through the display gate), and `usage`, the
@@ -87,6 +90,10 @@ export interface RemoteSignalDeps {
    *  (session-signals/helper-status.ts noteHelperRelinked). A kept status
    *  with a seq already seen is dropped and nothing is told. Absent: not told. */
   relinked?(appPtyId: string): void
+  /** 2.1.3-beta.42 (PARI42 PR 6, D35): no status line that shows anything came within the wait the provider package names
+   *  (ProviderRemoteLaunch.noReadingAfterMs), so nothing will report this tab's allowance: the strip is told once, as a local
+   *  tab's is (session-signals/helper-status.ts noteHelperNoReading). Absent: not told. */
+  noReading?(appPtyId: string): void
   /** The tab's session is over and its holder ended: its hook state goes
    *  (session-signals/hooks.ts endHelperHooks: the mark that an event was
    *  heard from it, and its lost-event mark). Once per run, before a Restart's run starts.
@@ -113,6 +120,9 @@ export interface RemoteSignalsOptions {
   tools: boolean
   /** The machine the tab runs on (its did), for `started`. */
   machineId?: string
+  /** The tab waits for the user to pick a conversation in the CLI's own list: no status line is due until they have, so the wait for
+   *  one (noReadingAfterMs) is not armed (a local tab that waits for a pick has no deadline either). */
+  waitsForUser?: boolean
   deps: RemoteSignalDeps
   log: (message: string) => void
 }
@@ -124,6 +134,14 @@ export class RemoteSignals {
   /** The tab connections made so far: the first is the start's, any after it a link that came back. */
   private links = 0
   private launch: LaunchKeeps
+  /** How this start went, once its holder answered (`started`): the first connection of one that attached is given tool streams that
+   *  an earlier run served (D47). Not told: a start of the usual kind. */
+  private kind: 'launch' | 'attach' | null = null
+  /** Something came in this run that says the session reports: a status line that showed something, or a hook event that named its
+   *  conversation (the remote side of a rollout being claimed). The wait for a status line is over (D35). */
+  private shown = false
+  /** The wait of one start for a status line, while it runs (D35). */
+  private wait: ReturnType<typeof setTimeout> | null = null
 
   constructor(private readonly o: RemoteSignalsOptions) {
     this.launch = o.launch
@@ -163,6 +181,8 @@ export class RemoteSignals {
   /** This start launched the tab's session (`launch`) or attached to one
    *  kept for it (`attach`), as its holder answered; told once per start. */
   started(kind: 'launch' | 'attach'): void {
+    this.kind = kind
+    this.awaitStatus()
     const machineId = this.o.machineId
     if (!machineId) return
     try {
@@ -170,6 +190,51 @@ export class RemoteSignals {
     } catch (err) {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: the start's kind did not reach the tab (${(err as Error).message})`)
     }
+  }
+
+  /** D35: one one-shot wait per start, for the first sign that the session reports: a status line that shows anything, or a hook event
+   *  that names its conversation. The local tail tells a local tab only when no rollout is claimed by its deadline, and a claim is the
+   *  file appearing or the session's own hook naming it; the helper sends a status line only once the rollout holds a line worth reading,
+   *  so an idle tab after its launch is heard from by its hook events alone. When neither came in the time the provider package names
+   *  (noReadingAfterMs, the same number), the app's side is told once that no limits are coming. Not armed when the package names no wait,
+   *  the launch keeps no status line, the tab waits for the user to pick a conversation, the app's side takes no such word, or a sign
+   *  already came in this run. The timer does not keep the process alive. */
+  private awaitStatus(): void {
+    this.stopWaiting()
+    const ms = this.o.via.noReadingAfterMs
+    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return
+    if (this.shown || this.o.waitsForUser === true || !this.asks.status || typeof this.o.deps.noReading !== 'function') return
+    const timer = setTimeout(() => {
+      if (this.wait !== timer) return
+      this.wait = null
+      try { this.o.deps.noReading?.(this.o.appPtyId) } catch (err) { this.o.log(`[remote-helper] ${this.o.appPtyId}: the word that no limits are coming did not reach the tab (${(err as Error).message})`) }
+    }, ms)
+    timer.unref?.()
+    this.wait = timer
+  }
+
+  /** D35: a hook event, as the tab keeps it, that names the session's conversation (the provider's own rule: conversationOf) says the
+   *  session runs and reports, as a claimed rollout does for a local tab: the wait for a status line is over. */
+  private heardFrom(payload: Readonly<Record<string, unknown>>): void {
+    const of = this.o.via.conversationOf
+    if (typeof of !== 'function') return
+    let id: string | null = null
+    try { id = of(payload) } catch { id = null }
+    if (id === null) return
+    this.shown = true
+    this.stopWaiting()
+  }
+
+  private stopWaiting(): void {
+    if (this.wait) clearTimeout(this.wait)
+    this.wait = null
+  }
+
+  /** The tab's run is over (its end, or it let go of a session that runs on): no wait is left, and the next start is a run nothing
+   *  was heard from. */
+  stop(): void {
+    this.stopWaiting()
+    this.shown = false
   }
 
   /** One hook event's payload as the tab keeps it: cut to the launch's
@@ -193,7 +258,8 @@ export class RemoteSignals {
     // The first connection is the start's; on any after it the holder sends
     // the newest status it kept first (protocol: right after the ack, before
     // anything else), the one made while the link was down when its seq is new.
-    let keptFirst = this.links++ > 0
+    const again = this.links++ > 0
+    let keptFirst = again
     if (this.asks.hooks) deps.began?.(appPtyId)
     // The connection reports each only when it acked its capability (connection.ts).
     conn.on('status', (s) => {
@@ -208,6 +274,8 @@ export class RemoteSignals {
         this.o.log(`[remote-helper] ${appPtyId}: a status line did not read (${(err as Error).message})`)
       }
       if (!line) return
+      this.shown = true
+      this.stopWaiting()
       if (kept) {
         try { deps.relinked?.(appPtyId) } catch (err) { this.o.log(`[remote-helper] ${appPtyId}: a link that came back did not reach the tab (${(err as Error).message})`) }
       }
@@ -216,10 +284,14 @@ export class RemoteSignals {
     conn.on('event', (e) => {
       if (e.seq <= this.lastEvent) return
       this.lastEvent = e.seq
-      deps.event(appPtyId, { ...e, payload: this.hookPayload(e.payload) })
+      const payload = this.hookPayload(e.payload)
+      if (!this.shown) this.heardFrom(payload)
+      deps.event(appPtyId, { ...e, payload })
     })
     // The links and their routing are a held session's on this computer
     // (session-helper/tool-links.ts); each stream is served as the tab's.
-    wireToolStreams(conn, (link) => deps.serve(appPtyId, this.o.provider, link), (m) => this.o.log(`[remote-helper] ${appPtyId}: ${m}`))
+    // D47: a start that attached is given back the streams its holder kept, whose CLI read the app's tools from the run before.
+    const toolsChanged = toolsChangedOn({ givenBack: this.kind === 'attach', again, listsAgain: this.o.via.listsToolsAgain })
+    wireToolStreams(conn, (link) => (toolsChanged ? deps.serve(appPtyId, this.o.provider, link, { toolsChanged: true }) : deps.serve(appPtyId, this.o.provider, link)), (m) => this.o.log(`[remote-helper] ${appPtyId}: ${m}`))
   }
 }

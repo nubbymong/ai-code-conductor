@@ -348,6 +348,13 @@ export interface RemoteAccountUsage {
    *  reported for that account (usage/remote-tab-usage.ts
    *  helperFrameBuckets), as its session's live reading. Absent: not kept. */
   tabReading?(tabId: string, profileId: string, buckets: UsageBucket[]): void | Promise<void>
+  /** PARI42 D18: the tab has sent a status (any frame of its status line, with or without a window in it, also the one its holder
+   *  kept and replays at an attach), told after the tab's session on its account is open. A provider that counts a session's account
+   *  in use only while the session reports (Claude Code's, whose status line the app can switch off: the session then runs on the
+   *  user's own and sends the app none) holds the account from this on, until the tab's next start or end. Absent: nothing says that
+   *  the tab reports, so a source whose tabSession opens the tab through that store (noteHelperTabSession) never has it counted:
+   *  such a source must tell its statuses here too. */
+  tabStatus?(tabId: string): void | Promise<void>
 }
 
 /** 2.1.3-beta.20 section 3: a sign-in's two files, the one that names its
@@ -474,6 +481,11 @@ export interface RemoteLaunch {
    *  field, not a variable: a provider's `env` may not set PATH. Absent or
    *  false: neither. */
   readonly clipStandIn?: boolean
+  /** 2.1.3-beta.42 (PARI42 PR 6, D45): the launch's `files` include the four files of a plugin under the four flat names
+   *  canvas/canvas-plugin-text.ts gives them (PLUGIN_FLAT_NAMES), and its argument names the plugin's folder in the session's own:
+   *  core then has the machine's `plugin` script move them there, after the files are written (remote-helper/session.ts
+   *  pluginFilesExec). Absent or false: nothing is moved. */
+  readonly pluginFiles?: boolean
   /** 2.1.3-beta.25 plan phase 3, fix round 1: the
    *  provider's run screen types into the session by reading its holder's
    *  screen there (Codex's composer rule: prompt buttons, broadcast, canvas
@@ -624,6 +636,16 @@ export interface ProviderRemoteLaunch {
    *  tab's is Claude Code). Core registers the tab for it at each start
    *  (remote-helper/review-sessions.ts). Absent: never. */
   reviewsOnMachine?: boolean
+  /** 2.1.3-beta.42 (PARI42 PR 6, D47): true when the provider's CLI lists its tools again on being told they may have changed
+   *  (`notifications/tools/list_changed`; a local take-over's list is `listsAgain`, session-helper/app-wiring.ts). A tab's start that
+   *  attached to a session kept for it serves the first connection's tool streams with `toolsChanged` for such a CLI, which listed the
+   *  app's tools from the run before. Asked of the package, never of a name. Absent: never told. */
+  listsToolsAgain?: boolean
+  /** 2.1.3-beta.42 (PARI42 PR 6, D35): how long after a start of a tab on a machine, with no status line that shows anything, the tab is
+   *  told that no limits are coming (`usageUnavailable: 'no-reading'`), as a local tab is when its rollout is not claimed by then
+   *  (the same number, one rule). One one-shot wait per start (remote-helper/signals.ts RemoteSignals), never for a tab that waits for
+   *  the user to pick a conversation or whose launch keeps no status line. Asked of the package, never of a name. Absent: never told. */
+  noReadingAfterMs?: number
   /** The tab's status line from one status the CLI posted, already cut to
    *  the launch's `statusKeep` (2.1.3-beta.18 section 3.2). Untrusted input;
    *  a remote path in it is display text only, never a transcript path.

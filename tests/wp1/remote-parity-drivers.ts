@@ -1281,15 +1281,20 @@ function settingsKeysSet(writer: N): string[] {
 
 /** The local start of Claude Code, as its source names it: the settings file's keys and permissions, the variables of its call list
  *  (CLAUDE_LOCAL_START, read by the one reader), and the flags of its command builder and of its package's own start. */
-export function claudeLocalStartNames(): StartNames {
-  const settingsProgram = programOf('src/main/hooks/per-session-settings.ts')
-  const keys = new Set<string>(settingsKeysSet(functionNamed(settingsProgram, 'writeLocalSessionSettings')))
+export function claudeLocalStartNames(load: (file: string) => N = programOf): StartNames {
+  // The one function both launches build the settings file with (PARI42 PR 6: session-settings.ts sessionSettings): the local
+  // writer and the remote launch both call it, so its keys and the tools it allows are the ones a start is given.
+  const settingsProgram = load('src/main/hooks/session-settings.ts')
+  const keys = new Set<string>(settingsKeysSet(functionNamed(settingsProgram, 'sessionSettings')))
+  // And the local writer's own body, where `sesCfg` is still in scope after that call: a setting set there is given to a local start
+  // only, and the shared function's keys alone would not show it (found by the review of the pull request).
+  for (const key of settingsKeysSet(functionNamed(load('src/main/hooks/per-session-settings.ts'), 'writeLocalSessionSettings'))) keys.add(key)
   // The hooks block is overlaid on this same file by the hook writer (session-hooks-writer.ts injectHooks) for every local session.
   keys.add('hooks')
   const allow = [...stringArrayConst(settingsProgram, 'CANVAS_TOOL_PERMISSIONS'), ...stringArrayConst(settingsProgram, 'ASK_TOOL_PERMISSIONS')]
   const flags = new Set<string>()
-  for (const file of ['src/main/spawn-claude-command.ts', 'src/main/providers/claude/local-launch.ts']) for (const f of flagsInLiterals(literalsIn(programOf(file)))) flags.add(f)
-  return { settings: [...keys].sort(), allow: allow.sort(), env: namesSetAlong(CLAUDE_LOCAL_START), flags: [...flags].sort() }
+  for (const file of ['src/main/spawn-claude-command.ts', 'src/main/providers/claude/local-launch.ts']) for (const f of flagsInLiterals(literalsIn(load(file)))) flags.add(f)
+  return { settings: [...keys].sort(), allow: allow.sort(), env: namesSetAlong(CLAUDE_LOCAL_START, load), flags: [...flags].sort() }
 }
 
 const SHA = 'a'.repeat(64)
@@ -1307,7 +1312,9 @@ export function claudeRemoteStartLaunch(): ReturnType<typeof remoteLaunchOf> {
     sessionId: 'probe', provider: 'claude', model: 'a-model', effortLevel: 'high', permissionMode: 'plan', disableAutoMemory: true,
     ssh: { host: 'fixture.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: true, reconnect: true }, configLabel: 'a config',
   }
-  const settings = { classicTerminalCopyPaste: true, clickableQuestions: false, disableBackgroundTasks: true, theme: 'dark' }
+  // disableClaudeWorkflows and statusLineEnabled are the app's own two switches the session's settings take (PARI42 PR 6): on here,
+  // as every other app setting, so the file shows the keys they set.
+  const settings = { classicTerminalCopyPaste: true, clickableQuestions: false, disableBackgroundTasks: true, theme: 'dark', disableClaudeWorkflows: true, statusLineEnabled: true }
   return remoteLaunchOf(claudeRemoteLaunch, FIXTURE_MACHINE, options as never, settings, () => true, remoteSessionId('probe-tab'), 120, 40, true, false,
     { configDir: '/home/dev/.aicc/accounts/p1', conversation: CLAUDE_RECORDED_STATUS.session_id as string })
 }

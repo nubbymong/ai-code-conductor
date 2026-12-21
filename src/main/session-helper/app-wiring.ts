@@ -196,8 +196,21 @@ const toolHost: Pick<HelperToolDeps, 'serve' | 'serving'> = {
   serving: () => getConductorMcpPort() > 0,
 }
 const helperToolDeps: Partial<Record<ProviderId, HelperToolDeps>> = {
-  claude: { ...toolHost, listsAgain: true, useRelayConfig: (appPtyId, relay, onSwitched) => switchMcpConfigToHelper({ configPath: getLocalSessionMcpConfigPath(appPtyId), sessionId: appPtyId, relay, ...(onSwitched ? { onSwitched } : {}) }) },
+  claude: { ...toolHost, useRelayConfig: (appPtyId, relay, onSwitched) => switchMcpConfigToHelper({ configPath: getLocalSessionMcpConfigPath(appPtyId), sessionId: appPtyId, relay, ...(onSwitched ? { onSwitched } : {}) }) },
   codex: { ...toolHost, relayLaunch: (appPtyId, launch, relay) => tryGetProvider('codex')?.heldToolLaunch?.(appPtyId, launch, relay) ?? { refused: 'no-tools' } },
+}
+
+/** Each provider's tool deps with `listsAgain` read from the provider's own package when it is asked
+ *  (ProviderRemoteLaunch.listsToolsAgain), the one word a tab on a machine asks too (remote-helper/signals.ts): a CLI that lists its
+ *  tools again on being told is declared once, on its package (2.1.3-beta.42, PARI42 PR 6). Read at each use, so a package registered
+ *  later is seen. */
+function withListsAgainOfPackage(deps: Partial<Record<ProviderId, HelperToolDeps>>): Partial<Record<ProviderId, HelperToolDeps>> {
+  const out: Partial<Record<ProviderId, HelperToolDeps>> = {}
+  for (const id of Object.keys(deps) as ProviderId[]) {
+    const one = deps[id]
+    if (one) out[id] = { ...one, get listsAgain() { return tryGetProvider(id)?.remoteLaunch?.listsToolsAgain === true ? true : undefined } }
+  }
+  return out
 }
 
 function ensureManager(): SessionHelperManager {
@@ -210,7 +223,7 @@ function ensureManager(): SessionHelperManager {
     // Claude Code's sessions by their settings file; Codex's by their launch
     // (2.1.3-beta.18). Another provider's session keeps its hooks as they are.
     hooks: { claude: hookDeps('claude', 'settings'), codex: hookDeps('codex', 'launch') },
-    tools: helperToolDeps,
+    tools: withListsAgainOfPackage(helperToolDeps),
     // 2.1.3-beta.14 B2: Codex's composer rule reads a held session's screen
     // and title from its holder (providers/codex/session-screen.ts).
     // 2.1.3-beta.31 (plan section 3.4): Claude Code's too: a

@@ -136,6 +136,7 @@ import { createMachineUsageReader } from '../../src/main/helper-usage'
 import { PASTE_CHANNEL, PASTE_CHUNK_WAIT_MS, PASTE_PICTURE_MAX, PASTE_SESSION_MAX, encodeRawFrame, readRecord } from '../../src/main/session-helper/protocol'
 import { plainTerminalOf, remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
+import { PLUGIN_FLAT_NAMES, PLUGIN_TREE } from '../../src/main/canvas/canvas-plugin-text'
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
 import { submitToCodexComposer } from '../../src/main/providers/codex/composer-submit'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
@@ -672,6 +673,22 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       const mcp = sshRun(`cat "${folder}/mcp.json"`).out
       expect(JSON.parse(mcp)).toEqual({ mcpServers: { conductor: { type: 'stdio', command: plan.helper.helperPath, args: ['mcp', '--store', plan.helper.store, '--session', plan.helper.sid] } } })
       expect(`${JSON.stringify(settings)}${mcp}`).not.toMatch(/localhost|127\.0\.0\.1|https?:|token/i)
+      // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's tree, in the session's own folder, made by the machine's `plugin` script from the
+      // files the `files` exec wrote flat: each folder 0700 and each file 0600, the user's; the four flat names gone; and the CLI was
+      // started with --plugin-dir on that folder, as the fake CLI's own argument list shows. The tree goes with the folder (the
+      // "its folder to go" check below).
+      const treeFolders = ['plugin', ...new Set(PLUGIN_TREE.flatMap(([, rel]) => { const parts = rel.split('/').slice(0, -1); return parts.map((_, i) => `plugin/${parts.slice(0, i + 1).join('/')}`) }))]
+      const treeFiles = PLUGIN_TREE.map(([, rel]) => `plugin/${rel}`)
+      const tree = sshRun(`${TOOLS.modeAndUid} ${[...treeFolders, ...treeFiles].map((p) => `"${folder}/${p}"`).join(' ')}; for n in ${PLUGIN_FLAT_NAMES.join(' ')}; do test -e "${folder}/$n" && echo there || echo gone; done`).out.trim().split('\n')
+      note('session-1-plugin', tree)
+      expect(tree, 'the plugin tree, its rights, and the flat names it was moved from').toEqual([...treeFolders.map(() => `700 ${uid}`), ...treeFiles.map(() => `600 ${uid}`), ...PLUGIN_FLAT_NAMES.map(() => 'gone')])
+      pty.write('argv\r')
+      await until('the CLI\'s own argument list', () => ARGV_LINE.test(out))
+      const given = ARGV_LINE.exec(out)![2].split(',').map((h) => Buffer.from(h, 'hex').toString('utf8'))
+      note('session-1-cli-argv', given)
+      const planned = plan.first.args[plan.first.args.indexOf('--plugin-dir') + 1]
+      expect(planned, 'the launch names the plugin folder').toMatch(/[\\/]plugin$/)
+      expect(given[given.indexOf('--plugin-dir') + 1], 'the CLI was started with --plugin-dir on the session\'s own plugin folder').toBe(planned)
       pty.write('hello\r')
       await until('the echo', () => out.includes('echo: hello'))
       pty.write('pwd\r')

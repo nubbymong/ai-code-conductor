@@ -53,6 +53,8 @@
 // from that table, never raw bytes. A configDir outside the home folder is not
 // read: Ctrl+V, as when there is no file.
 import { concatHookMaps, helperHooksBlockFor, helperStatusCommand, hostHookLauncher, type HookLauncher } from '../../hooks/helper-hook-commands'
+import { CANVAS_TOOL_PERMISSIONS, sessionSettings } from '../../hooks/session-settings'
+import { pluginFlatFiles } from '../../canvas/canvas-plugin-text'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
 import { SHARED_DIR_NAMES, underHostHome } from '../../../shared/account-folder'
 import { DEFAULT_CLI_AUTH_METHOD, isCliAuthMethod } from '../../../shared/account-web-session'
@@ -83,6 +85,8 @@ export function claudeRemoteProgram(m: Pick<RemoteLaunchMachine, 'claudePath' | 
 /** The session's two files, by name, in its own folder on the host. */
 export const REMOTE_SETTINGS_FILE = 'settings.json'
 export const REMOTE_MCP_FILE = 'mcp.json'
+/** The plugin's folder in the session's own (2.1.3-beta.42, PARI42 PR 6, D45): the machine's `plugin` script makes its tree there. */
+export const REMOTE_PLUGIN_FOLDER = 'plugin'
 
 /** A Claude Code conversation id (its `session_id`): a UUID, as the
  *  transcript file names it and `--resume` takes it. */
@@ -166,6 +170,10 @@ export function claudeRemoteEnv(o: RemoteLaunchOptions): Record<string, string> 
 
 /** The variable that names Claude Code's config folder. */
 export const CLAUDE_CONFIG_VAR = 'CLAUDE_CONFIG_DIR'
+
+/** The variable that names the session to its hook and status commands, its tool server and the CLI's children (a local launch sets
+ *  it to the tab's id, providers/claude/spawn.ts). */
+export const CLAUDE_SESSION_ID_VAR = 'CLAUDE_MULTI_SESSION_ID'
 
 /** The settings files Claude Code reads for a session, whose hooks the
  *  session's settings file carries first: the user's, then the session
@@ -310,6 +318,8 @@ const CLAUDE_ACCOUNT_USAGE: RemoteAccountUsage = Object.freeze({
   staleReadingShown: true,
   tabSession: async (tabId: string, profileId: string | null) => { (await import('../../usage/account-usage')).noteHelperTabSession(tabId, profileId) },
   tabReading: async (tabId: string, profileId: string, buckets: UsageBucket[]) => { (await import('../../usage/account-usage')).recordHelperTabUsage(tabId, profileId, buckets) },
+  // PARI42 D18: with the app's status line off the tab is sent none and holds nothing; from its first status it holds the account.
+  tabStatus: async (tabId: string) => { (await import('../../usage/account-usage')).noteHelperTabStatus(tabId) },
 })
 
 /** One settings file's text as an object; null for a file not read, not
@@ -358,8 +368,16 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
  *  section 3.1.7): the tab runs in an account's own folder, so the user's
  *  settings are its sanitised copy (claudeAccountSettingsText), as that
  *  folder's settings.json is: a --settings file must not carry back what the
- *  copy leaves out. */
-export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readonly RemoteHostFile[], account = false, claudeVersion?: string | null): Record<string, unknown> {
+ *  copy leaves out.
+ *
+ *  2.1.3-beta.42 (lane PARI42, PR 6; D17, D18, D44): the object is built by the one function a local session's file is
+ *  (hooks/session-settings.ts sessionSettings), so the three things the app sets over the user's own settings reach both:
+ *  workflows off, the app's status line (which the app's switch turns off, when the user's own stays: the helper's status mode is
+ *  then not set, and the tab loses the same things a local one does: the context, the cost, the model and the 5-hour and weekly
+ *  figures; its conversation comes from the hook events, which stay), and the three canvas read tools allowed without a question
+ *  (only while the app serves its tools to the session; Ask Conductor's extra entry is a local session's and never goes to a
+ *  machine). What differs is the status line's command and that list, handed in as values (`app`, claudeRemoteSettingsApp). */
+export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readonly RemoteHostFile[], account = false, claudeVersion?: string | null, app: ClaudeRemoteSettingsApp = {}): Record<string, unknown> {
   const target = { helperPath: helper.helperPath, store: helper.store, sid: helper.sid, launcher: claudeRemoteHookLauncher(helper) }
   const statusCommand = helperStatusCommand(target)
   // The nine events the app takes, as buildHelperHooksBlock gives a held session on this computer.
@@ -372,7 +390,29 @@ export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readon
   const userText = account ? claudeAccountSettingsText(reads) : reads.find((r) => r.from === home.from && r.path === home.path)?.content ?? null
   const user = { ...settingsOfText(userText) }
   delete user.mcpServers
-  return { ...user, statusLine: { type: 'command', command: statusCommand }, hooks }
+  const sesCfg = sessionSettings(user, {
+    workflowsOff: app.workflowsOff === true,
+    statusLine: app.statusLine === false ? undefined : { type: 'command', command: statusCommand },
+    allowTools: app.tools === true ? CANVAS_TOOL_PERMISSIONS : [],
+  })
+  return { ...sesCfg, hooks }
+}
+
+/** What of the app's own settings the machine's session settings take (D17, D18, D44), each as the local launch takes it. */
+export interface ClaudeRemoteSettingsApp {
+  /** The app's workflows switch is on (settings.disableClaudeWorkflows): the session's settings turn Claude Code's workflows off. */
+  readonly workflowsOff?: boolean
+  /** The app's status line is on (settings.statusLineEnabled, absent means on). False: the user's own status line stays. Absent: on. */
+  readonly statusLine?: boolean
+  /** The app serves its tools to the session (RemoteLaunchOptions.tools): the canvas read tools are allowed without a question. */
+  readonly tools?: boolean
+}
+
+/** The app's three settings from a launch's options, as the local launch reads them from the app's saved settings
+ *  (providers/claude/local-launch.ts): the workflows switch (truthy), the status line's switch (on unless it is false), and
+ *  whether the app serves its tools. */
+export function claudeRemoteSettingsApp(o: Pick<RemoteLaunchOptions, 'settings' | 'tools'>): ClaudeRemoteSettingsApp {
+  return { workflowsOff: !!o.settings?.disableClaudeWorkflows, statusLine: o.settings?.statusLineEnabled !== false, tools: o.tools }
 }
 
 /** The Claude Code version the host's record says, for a launch from a host's own
@@ -427,6 +467,8 @@ export const CLAUDE_STATUS_KEEP: readonly string[] = [
   'rate_limits.seven_day.used_percentage', 'rate_limits.seven_day.resets_at',
   // 2.1.3-beta.34 (lane NS): the session's name, for a /rename the tab takes.
   'session_name',
+  // 2.1.3-beta.42 (PARI42 PR 6, D14, D42): the effort level and the fast mode, from every status as the local line takes them.
+  'effort.level', 'fast_mode',
 ]
 
 /**
@@ -441,6 +483,14 @@ export const CLAUDE_HOOK_KEEP: readonly string[] = [
   'hook_event_name', 'session_id', 'message', 'notification_type', 'tool_name',
   'transcript_path', 'agent_id', 'effort.level', 'error', 'reason', 'error_type', 'source',
 ]
+
+/** An effort level from a machine, bounded by its SHAPE: a short plain word, lower case: a letter, then letters, digits, `_` or `-`,
+ *  32 characters at most. The Codex mapping bounds its own effort word by another shape (codex/remote-status.ts EFFORT_RE: 1 to 16
+ *  letters, no digit, `_` or `-`), so there are two shapes for one kind of word; one shared bound is owed in PARI42 PR 7. Not by a
+ *  list of the words known today: the local status line passes the level on unchanged and
+ *  effort-tracker.ts passes an unknown level on to the strip (a fixed set re-creates its documented restore crash), so a level Claude Code
+ *  adds later must reach a tab on a machine as it reaches a local one, and the strip's pill shows an unknown word as it is. */
+const EFFORT_RE = /^[a-z][a-z0-9_-]{0,31}$/
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined)
@@ -475,10 +525,14 @@ export function claudeRemoteStatusLine(payload: Readonly<Record<string, unknown>
   const u = obj(cw.current_usage)
   const cost = obj(payload.cost)
   const rl = obj(payload.rate_limits)
+  const effort = obj(payload.effort)
   const input = (num(u.input_tokens) ?? 0) + (num(u.cache_creation_input_tokens) ?? 0) + (num(u.cache_read_input_tokens) ?? 0)
   const s: RemoteStatusLine = {
     model: str(m.display_name) ?? str(m.id),
     modelId: str(m.id),
+    // 2.1.3-beta.42 (PARI42 PR 6, D14, D42): as the local line takes them (statusline.ts), from untrusted input: a short plain word, a boolean.
+    effortLevel: typeof effort.level === 'string' && EFFORT_RE.test(effort.level) ? effort.level : undefined,
+    fastMode: typeof payload.fast_mode === 'boolean' ? payload.fast_mode : undefined,
     contextUsedPercent: num(cw.used_percentage),
     contextRemainingPercent: num(cw.remaining_percentage),
     contextWindowSize: num(cw.context_window_size),
@@ -522,7 +576,9 @@ function sessionFileArgs(helper: RemoteHelperCommands, tools: boolean): string[]
   const at = (name: string): string => (/^[A-Za-z]:\\/.test(helper.folder)
     ? `${helper.folder.replace(/\\+$/, '')}\\${name}`
     : `${helper.folder.replace(/\/+$/, '')}/${name}`)
-  return ['--settings', at(REMOTE_SETTINGS_FILE), ...(tools ? ['--mcp-config', at(REMOTE_MCP_FILE)] : [])]
+  // 2.1.3-beta.42 (PARI42 PR 6, D45): the canvas and browser skills, from the plugin's tree in the session's own folder (the
+  // `plugin` script made it from the files below), while the app serves its tools: the skills drive them.
+  return ['--settings', at(REMOTE_SETTINGS_FILE), ...(tools ? ['--mcp-config', at(REMOTE_MCP_FILE), '--plugin-dir', at(REMOTE_PLUGIN_FOLDER)] : [])]
 }
 
 /** 2.1.3-beta.20 section 3.1.4: a sign-in tab's launch: the CLI's own sign-in
@@ -572,14 +628,19 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   // 2.1.3-beta.21: a Claude Code tab asks for a review
   // on its machine, run there.
   reviewsOnMachine: true,
+  // 2.1.3-beta.42 (PARI42 PR 6, D47): Claude Code reads the app's tools again when told they may have changed (probe P20).
+  listsToolsAgain: true,
   launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine & { readonly claudeVersion?: string; readonly container?: unknown }, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => (o.signIn ? claudeSignInLaunch(o, m) : {
     program: claudeRemoteProgram(m),
     args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows', claudeRemoteProgram(m))],
-    env: claudeRemoteEnv(o),
+    // 2.1.3-beta.42 (PARI42 PR 6, D46): the session's id, as a local launch sets it: the helper's own for the tab, which its
+    // hook, status and tool commands name it by.
+    env: { ...claudeRemoteEnv(o), [CLAUDE_SESSION_ID_VAR]: helper.sid },
     files: [
-      { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m)), null, 2)}\n` },
-      ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }] : []),
+      { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m), claudeRemoteSettingsApp(o)), null, 2)}\n` },
+      ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }, ...pluginFlatFiles('text')] : []),
     ],
+    ...(o.tools ? { pluginFiles: true } : {}),
     statusKeep: CLAUDE_STATUS_KEEP,
     hookKeep: CLAUDE_HOOK_KEEP,
     clipStandIn: true,

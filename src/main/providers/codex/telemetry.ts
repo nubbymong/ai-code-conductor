@@ -20,6 +20,7 @@ import { readdirSync, lstatSync, realpathSync, unlinkSync, rmdirSync, utimesSync
 import type { FileHandle } from 'fs/promises'
 import { join, relative, isAbsolute, sep, dirname, basename } from 'path'
 import { computeCodexCostUsd } from './pricing'
+import { CODEX_NO_CLAIM_DEADLINE_MS } from './no-reading-deadline'
 import { CODEX_CONVERSATION_ID_RE, codexDayFolders, codexFolderIdentity, findCodexRollout, isRealFolder, parseSessionMetaLine, readRolloutFirstLine, sameDirectory, sameFolderByRealPath } from './rollout-lookup'
 import type { FoundRollout, RolloutSessionMeta } from './rollout-lookup'
 import type { PickFolderIdentity, ResumePick } from '../types'
@@ -1766,7 +1767,7 @@ export function watchAndClaimRollout(
         // Nothing will report this session's allowance (D3: "no reading").
         try { onUpdate({ sessionId, usageUnavailable: 'no-reading' }) } catch { /* the sink must not break the watcher */ }
       }
-    }, 30_000)
+    }, CODEX_NO_CLAIM_DEADLINE_MS)
   }
   if (!waitsForUser) armClaimDeadline()
 

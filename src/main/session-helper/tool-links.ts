@@ -77,6 +77,17 @@ export class StreamLink implements HelperToolLink {
   }
 }
 
+/**
+ * Whether the streams a holder opens on a connection are served with `toolsChanged` (2.1.3-beta.42, PARI42 PR 6, D47; the rule of
+ * 2.1.3-beta.17 S16 step 6): the run was given a session back (a local take-over, or a tab's start that attached to a session kept
+ * for it), this is the start's first connection, and the provider's CLI lists its tools again on being told. Its CLI listed the
+ * tools from the run before; a stream on a later connection, or on a launch, lists from this run anyway. One place, so the local
+ * route (./manager.ts toolRoute) and a tab on a machine (../remote-helper/signals.ts) cannot differ.
+ */
+export function toolsChangedOn(o: { givenBack: boolean; again: boolean; listsAgain: boolean | undefined }): boolean {
+  return o.givenBack && !o.again && o.listsAgain === true
+}
+
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 /**

@@ -53,6 +53,7 @@ vi.mock('../../../src/main/session-signals/helper-status', () => ({
   dispatchHelperStatus: (id: string, line: Record<string, unknown>) => { h.calls.push(`status ${id} ${JSON.stringify(line)}`) },
   setHelperAccount: (id: string, read: Record<string, unknown>, usage: unknown) => { h.calls.push(`account ${id} ${JSON.stringify(read)}`); h.usages.push(usage) },
   endHelperAccount: (id: string) => { h.calls.push(`end account ${id}`) },
+  noteHelperNoReading: (id: string) => { h.calls.push(`no reading ${id}`) },
 }))
 
 const { registerRemoteMachinesHandlers } = await import('../../../src/main/ipc/remote-machines-handlers')
@@ -109,6 +110,14 @@ describe('the app\'s side of a helper tab', () => {
     expect(h.usages).toHaveLength(2)
     expect(h.usages[0]).toBe(source)
     expect(h.usages[1]).toBeUndefined()
+  })
+
+  // 2.1.3-beta.42 (PARI42 PR 6, D35): the word that no limits are coming goes to the status strip's helper side for the tab only.
+  it('the word that no limits are coming goes to the helper status side, for the tab only', () => {
+    const s = signals() as unknown as { noReading(id: string): void }
+    expect(typeof s.noReading).toBe('function')
+    s.noReading('tab-remote')
+    expect(h.calls).toEqual(['no reading tab-remote'])
   })
 
   it('the tools are served only while the built-in tools are on and their server has a port', () => {

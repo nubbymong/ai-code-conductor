@@ -508,7 +508,7 @@ describe('a tab through the session helper: what goes to its host, and what it t
     ssh.host = {
       answer: (c) => {
         if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
-        if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'plugin') return { stdout: result(c.values[0], {}) }
         return { code: 1 }
       },
       bridge: () => holder.connect(),
@@ -526,7 +526,7 @@ describe('a tab through the session helper: what goes to its host, and what it t
     expect(launch.argv?.slice(4, 10)).toEqual([MACHINE.claudePath, `${folder}/bin`, '--settings', `${folder}/settings.json`, '--mcp-config', `${folder}/mcp.json`])
     expect((launch.argv ?? []).join(' ')).not.toMatch(/--append-system-prompt|statusline|localhost|127\.0\.0\.1|token/i)
     expect(Object.keys(launch.env ?? {}).filter((k) => /TOKEN|SECRET|KEY|^CCC_|^ANTHROPIC/i.test(k))).toEqual([])
-    expect(ssh.scripts()).toEqual(['reads', 'field', 'hold', 'files', 'bridge'])
+    expect(ssh.scripts()).toEqual(['reads', 'field', 'hold', 'files', 'plugin', 'bridge'])
     // The app's light theme reaches the CLI, as on the usual SSH launch line.
     expect(launch.env?.COLORFGBG).toBe('0;15')
     // A prompt button (Send) types by the usual rule for a Claude Code tab: its text, then Enter.
@@ -582,7 +582,7 @@ describe('a Claude Code tab through the session helper: each chunk reaches the w
     ssh.host = {
       answer: (c) => {
         if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
-        if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'plugin') return { stdout: result(c.values[0], {}) }
         return { code: 1 }
       },
       bridge: () => holder.connect(),
@@ -625,7 +625,7 @@ describe('2.1.3-beta.26 (ADR-030 D8): a Claude Code tab whose config has a post-
     ssh.host = {
       answer: (c) => {
         if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
-        if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'plugin') return { stdout: result(c.values[0], {}) }
         return { code: 1 }
       },
       bridge: () => holder.connect(),
@@ -646,7 +646,7 @@ describe('2.1.3-beta.26 (ADR-030 D8): a Claude Code tab whose config has a post-
     expect(logs.join('\n')).not.toContain('env-d8-e2e')
     expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper on ops@rocky.lan:22`) && l.endsWith(', its post-connect command first'))).toBe(true)
     // What the host's settings files were read for is the session's folder, as without the command.
-    expect(ssh.scripts()).toEqual(['reads', 'field', 'hold', 'files', 'bridge'])
+    expect(ssh.scripts()).toEqual(['reads', 'field', 'hold', 'files', 'plugin', 'bridge'])
     await new Promise((r) => setTimeout(r, 50))
     expect(Buffer.concat(holder.input).toString()).toBe('')
     killPty(id)
@@ -661,7 +661,7 @@ describe('2.1.3-beta.26 (ADR-030 D8): a Claude Code tab whose config has a post-
     ssh.host = {
       answer: (c) => {
         if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
-        if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'plugin') return { stdout: result(c.values[0], {}) }
         return { code: 1 }
       },
       bridge: () => holder.connect(),
@@ -685,7 +685,7 @@ describe('2.1.3-beta.26 (ADR-030 D8): a Claude Code tab whose config has a post-
       ssh.host = {
         answer: (c) => {
           if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
-          if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+          if (c.script === 'reads' || c.script === 'files' || c.script === 'plugin') return { stdout: result(c.values[0], {}) }
           return { code: 1 }
         },
         bridge: () => holder.connect(),
@@ -739,7 +739,7 @@ describe('2.1.3-beta.26 (ADR-030 D8): a Claude Code tab whose config has a post-
     ssh.host = {
       answer: (c) => {
         if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
-        if (c.script === 'reads' || c.script === 'files') return { stdout: result(c.values[0], {}) }
+        if (c.script === 'reads' || c.script === 'files' || c.script === 'plugin') return { stdout: result(c.values[0], {}) }
         return { code: 1 }
       },
       bridge: () => holder.connect(),
@@ -1175,7 +1175,7 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
           case 'list': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: Array.from({ length: box.sessions }, (_, i) => ({ sid: `s${i}` })), removed: 0, skipped: 0 })}\n` }
           case 'remove': box.placed = false; box.removed = true; return { stdout: result(n, {}) }
           case 'hold': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-0/${holder.sid}-0123456789abcdef.sock` })}\n` }
-          case 'reads': case 'files': case 'field': return { stdout: result(n, {}) }
+          case 'reads': case 'files': case 'plugin': case 'field': return { stdout: result(n, {}) }
           default: return { code: 1 }
         }
       },
@@ -1248,6 +1248,9 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
     // Its session files are written into the container, and removed with its session.
     expect(ssh.scripts()).toContain('files')
     expect(ssh.calls.filter((c) => c.script === 'files').every((c) => c.container?.id === BOX_ID)).toBe(true)
+    // 2.1.3-beta.42 (PARI42 PR 6, D45): and so is the plugin's tree, moved there after the files.
+    expect(ssh.scripts()).toContain('plugin')
+    expect(ssh.calls.filter((c) => c.script === 'plugin').every((c) => c.container?.id === BOX_ID)).toBe(true)
     // Every exec after the machine's one read of the container is the container's: the host's own settings are never read for it.
     expect(ssh.calls.filter((c) => c.container === undefined).map((c) => c.script)).toEqual(['container'])
     expect(ssh.scripts()[0]).toBe('container')
