@@ -217,7 +217,7 @@ describe('the surfaces beside the entry name the page and the sign-in as the app
   })
 
   it('the Machines reference says a helper tab carries on with its own conversation by id, as the fix line does', () => {
-    expect(section('machines')).toContain('Restart of a Claude Code tab through the helper, and its restore when the app starts again, carry on with that tab\'s own conversation, by its id, never another tab\'s in the same folder; a tab with no message sent yet carries on with the newest conversation in its folder there.')
+    expect(section('machines')).toContain('Restart of a Claude Code tab through the helper, and its restore when the app starts again, carry on with that tab\'s own conversation, by its id, never another tab\'s in the same folder and never just the newest one there; a tab with none of its own begins a new conversation and says Conversation not found, with Pick one (from 2.1.3-beta.42).')
   })
 
   it('PRIVACY.md no longer says a closed page avoids the Codex usage check: the background check runs either way', () => {
