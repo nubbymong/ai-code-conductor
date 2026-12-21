@@ -448,3 +448,69 @@ describe("index.ts hands the handler's body to endSessionsForClose, and a new wi
     expect(src.slice(made, made + 200)).toContain('windowMade()')
   })
 })
+
+describe('the steps of a close, told to the cover before the work (2.1.3-beta.42, WAIT42 PR 5, #823)', () => {
+  const quiet = { hideWindow: () => {}, showWindow: () => {} }
+
+  it('gives the sessions\' wait a callback, and says each count it reports as a sessions step, in the order they come', async () => {
+    const said: unknown[] = []
+    await mod.endSessionsForClose({
+      closeRequest,
+      ...quiet,
+      say: (step) => { said.push(step) },
+      gracefulExitAll: async (progress) => {
+        progress?.({ total: 1, closed: 0, kept: 2 })
+        progress?.({ total: 1, closed: 1, kept: 2 })
+      },
+    })
+    expect(said).toEqual([
+      { step: 'sessions', closed: 0, kept: 2, total: 1 },
+      { step: 'sessions', closed: 1, kept: 2, total: 1 },
+    ])
+  })
+
+  it('says a step while the wait is still going: the word is on screen before the work it names is over', async () => {
+    const order: string[] = []
+    const g = gate()
+    const p = mod.endSessionsForClose({
+      closeRequest,
+      ...quiet,
+      say: () => { order.push('said') },
+      gracefulExitAll: async (progress) => { progress?.({ total: 2, closed: 0, kept: 0 }); order.push('waiting'); await g.wait; order.push('ended') },
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(order).toEqual(['said', 'waiting'])
+    g.open()
+    await p
+    expect(order).toEqual(['said', 'waiting', 'ended'])
+  })
+
+  it('says it for a close with no outstanding request too (the sessions are ended and nothing is hidden)', async () => {
+    const said: unknown[] = []
+    await mod.endSessionsForClose({
+      closeRequest: () => null,
+      ...quiet,
+      say: (step) => { said.push(step) },
+      gracefulExitAll: async (progress) => { progress?.({ total: 4, closed: 3, kept: 0 }) },
+    })
+    expect(said).toEqual([{ step: 'sessions', closed: 3, kept: 0, total: 4 }])
+  })
+
+  it('a say that throws never fails the close: the sessions still end and the renderer is still answered', async () => {
+    const ended = vi.fn()
+    await expect(mod.endSessionsForClose({
+      closeRequest,
+      ...quiet,
+      say: () => { throw new Error('the window is gone') },
+      gracefulExitAll: async (progress) => { progress?.({ total: 1, closed: 0, kept: 0 }); ended() },
+    })).resolves.toBe(true)
+    expect(ended).toHaveBeenCalledTimes(1)
+  })
+
+  it('says nothing when it is given no way to say it (the wait is as it was)', async () => {
+    const wait = vi.fn(async (progress?: unknown) => { expect(typeof progress).toBe('function'); return undefined })
+    await expect(mod.endSessionsForClose({ closeRequest, ...quiet, gracefulExitAll: wait })).resolves.toBe(true)
+    expect(wait).toHaveBeenCalledTimes(1)
+  })
+})
