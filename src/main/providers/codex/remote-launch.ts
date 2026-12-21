@@ -521,6 +521,7 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
   // codexRemoteUpdateArgv does not build: never advertised there.
   updateNotOn: ['windows'],
   conversationOf: codexRemoteConversation,
+  resumeArgs: codexRemoteResume,
   // Plan phase 3: each kept hook field of its own shape, and the status line
   // from the numbers and labels the hook mode reads from Codex's session file.
   hookFields: codexRemoteHookFields,

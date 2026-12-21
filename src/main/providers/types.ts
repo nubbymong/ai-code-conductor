@@ -590,6 +590,12 @@ export interface ProviderRemoteLaunch {
    *  `statusLine` first. Untrusted input from the host. Core keeps it as it keeps a hook event's, but never an id that an event
    *  named as one with no turn since (`emptyConversationOf`). Absent: the provider's statuses name none. */
   conversationOfStatus?(line: Readonly<RemoteStatusLine>): string | null
+  /** 2.1.3-beta.42 (PARI42 PR 4, D4): the arguments the package's launch puts on the CLI's line to start in a conversation, from the
+   *  options core hands it: the CLI's own list when `pickConversation`, the id (`conversation`, of the package's own shape only)
+   *  when the start is a reconnect, nothing otherwise. Never the newest conversation in the folder. Core asks it, with the options
+   *  the launch gets, to know whether a start meant to carry on carries anything (remote-helper/conversation-word.ts), so the one
+   *  rule is the package's own and is never repeated in core. Absent: the package's launch resumes nothing. */
+  resumeArgs?(o: Pick<RemoteLaunchOptions, 'conversation' | 'reconnect' | 'pickConversation'>): readonly string[]
   /** 2.1.3-beta.42 (PARI42 PR 4, D4): the conversation one hook event of the tab says has just begun and has no turn yet (Claude
    *  Code: a SessionStart at a start or a /clear), as an id of the provider's own shape, or null. Core remembers it for the tab until a
    *  turn names a conversation: a tab whose conversation is empty has nothing to lose at its Restart (no word is said), and a status

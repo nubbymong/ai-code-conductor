@@ -650,6 +650,7 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   // 2.1.3-beta.42 (PARI42 PR 4, D4): and its status line names it once a turn has been, so a tab whose hook events were never heard still
   // carries on by id; a SessionStart at a start or a /clear is a conversation with no turn yet.
   conversationOfStatus: claudeRemoteStatusConversation,
+  resumeArgs: claudeRemoteResume,
   emptyConversationOf: claudeRemoteEmptyConversation,
   // A /login inside the session ends with its notice, and the tab takes the account the machine then names.
   signInDone: claudeSignInDone,
