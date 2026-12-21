@@ -294,6 +294,61 @@ describe('a terminal does not take the keyboard while the splash is up', () => {
     expect(focusCalls().length, 'and not again').toBe(1)
   })
 
+  it('at the word an input the user is typing in keeps the keyboard (a tab being renamed, a text field clicked into under the splash)', async () => {
+    renderView({ sessionId: 's-1', isActive: true })
+    await settleMount()
+    clearFocus()
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    try {
+      input.focus()
+      expect(document.activeElement).toBe(input)
+      await splashGone()
+      flushRaf()
+      expect(focusCalls().length, 'the terminal pulled the keyboard out of the input').toBe(0)
+      expect(document.activeElement).toBe(input)
+    } finally {
+      input.remove()
+    }
+  })
+
+  it.each([
+    ['a textarea', () => document.createElement('textarea')],
+    ['an editable element', () => { const d = document.createElement('div'); d.contentEditable = 'true'; d.tabIndex = 0; Object.defineProperty(d, 'isContentEditable', { value: true }); return d }],
+  ])('at the word %s the user is typing in keeps the keyboard too', async (_name, make) => {
+    renderView({ sessionId: 's-1', isActive: true })
+    await settleMount()
+    clearFocus()
+    const el = make()
+    document.body.appendChild(el)
+    try {
+      el.focus()
+      expect(document.activeElement).toBe(el)
+      await splashGone()
+      flushRaf()
+      expect(focusCalls().length).toBe(0)
+    } finally {
+      el.remove()
+    }
+  })
+
+  it('at the word the terminal\'s own helper textarea does not count as an input the user is working in: the front tab takes the keyboard', async () => {
+    renderView({ sessionId: 's-1', isActive: true })
+    await settleMount()
+    clearFocus()
+    const own = document.createElement('textarea')
+    own.className = 'xterm-helper-textarea'
+    document.body.appendChild(own)
+    try {
+      own.focus()
+      await splashGone()
+      flushRaf()
+      expect(focusCalls().length).toBe(1)
+    } finally {
+      own.remove()
+    }
+  })
+
   it('at the word a modal that is up keeps the keyboard', async () => {
     renderView({ sessionId: 's-1', isActive: true })
     await settleMount()
