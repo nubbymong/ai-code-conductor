@@ -12,6 +12,7 @@
 // that verdict). No process starts here: the runner is injected, and
 // child_process is replaced for the runner's own case. The real resulting
 // rights are owner-only-folders-real.test.ts (CI and the VM).
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'

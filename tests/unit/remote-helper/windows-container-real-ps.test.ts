@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts the real powershell.exe and the .NET Framework's C# compiler (csc.exe, to make a stand-in container engine in a temporary folder), and a stand-in engine program. [CI] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * A container on a Windows machine (2.1.3-beta.39, containers under machines, PR 4), the Windows machine's own half, run as
  * a Windows machine runs it: the exact commands the app sends (hostScriptCommand, a Windows machine's table), started with no
@@ -15,7 +16,7 @@
  * Runs on the windows-2025 and windows-11-arm Test legs (ci.yml `windows_tests`, and every pull request labelled ci-run);
  * skipped everywhere else. On CI without the compiler the file fails, never skips.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'

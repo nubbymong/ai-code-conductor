@@ -5,6 +5,7 @@
 // complete arms, main refuses, and no force is ever offered (a dead button).
 // Real canvas stores and the real completion button; only IPC + the temp root
 // are synthetic. Desired-behaviour regression: RED before the fix.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'

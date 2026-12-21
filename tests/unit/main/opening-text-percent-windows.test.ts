@@ -9,7 +9,8 @@
 // Claude Code, no app, no network; a fresh environment (isolatedProbeEnv).
 // Windows only. The values' own rules: ask-conductor-prompt.test.ts and
 // session-name-launch.test.ts.
-import { describe, it, expect, afterAll } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, afterAll, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as os from 'node:os'

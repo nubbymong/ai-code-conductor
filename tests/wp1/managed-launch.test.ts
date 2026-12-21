@@ -32,6 +32,7 @@
 // The behaviour under test is proven, not assumed: see
 // docs/wp1/evidence/claude-settings-isolation-2026-09-21.md for the probe
 // matrix against Claude Code 2.1.278.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'

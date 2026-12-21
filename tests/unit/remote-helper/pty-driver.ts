@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts python3 on a pseudo-terminal, which starts the real login shells a launch names (helper of the real-shell rows). [CI] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 2, review fix): a launch run on a PSEUDO-TERMINAL, for the rows that press Ctrl-C. The helper's holder
  * starts every tab on a pty, so a row that runs the launch on one runs it as a tab does, and what a Ctrl-C does there is what a tab

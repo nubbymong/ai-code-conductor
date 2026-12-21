@@ -122,6 +122,7 @@ npm run test         # both
 - E2E tests: Playwright in `tests/e2e/`
 - Run `npx vitest run` for fast unit test feedback
 - Tests mock Electron APIs - no real PTY/window in unit tests
+- A test file headed `HOST QUARANTINE` (links, ACLs, registry keys, real processes or installers) runs only on GitHub Actions or a test VM. Both vitest configs leave those files out of any other run and say how many. Off those two, the line straight after each header throws before the file runs anything, wherever it is started from (`scripts/host-quarantine.mjs`, #830). A new file with the header needs that line, and `vi` in its import from vitest; the header test says which. Set `CCC_HOST_QUARANTINE=run` only on a test VM, never on a developer's own machine; `CI=true` does not open it
 
 ## Beta cadence
 

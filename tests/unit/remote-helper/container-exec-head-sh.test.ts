@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes (the machine's real /bin/sh, dash and bash, each running the container exec's sudo head against a stand-in sudo and a stand-in engine) and writes a few small files in a temporary folder. [CI] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * The words before a container exec under the saved-password way
  * (host-scripts.ts SUDO_STDIN_HEAD), run on this system's real shells against
@@ -35,7 +36,7 @@
  * to a login shell, on any system. What no row shows: macOS's own csh and tcsh
  * (no job runs this file on a Mac) and a real Mac with Docker Desktop.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { spawnSync } from 'child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'

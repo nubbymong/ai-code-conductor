@@ -8,6 +8,7 @@
 // handed to the Codex log binder: held until the run is recorded, bound with the
 // Codex format, let go when the claim is. The run ends at exit. The GitHub
 // Session Context reads the rollout the session's watcher holds.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as os from 'os'
 import * as fs from 'fs'

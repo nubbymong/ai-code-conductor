@@ -1,4 +1,5 @@
 // HOST QUARANTINE: plants junctions and links in a temporary projects tree, to prove the copy never follows or writes through one. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * beta.33 lane V5: the link rules of the copy of a
  * carried conversation's `subagents/` folder (src/main/sessions/
@@ -15,7 +16,7 @@
  * Mutants this must catch: a link in the source followed; a link at the
  * destination written through; a destination folder that is a link taken.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'

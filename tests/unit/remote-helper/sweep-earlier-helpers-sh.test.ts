@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes (/bin/sh and bash running the sweep and list scripts and a stand-in helper) and sets file modes in a temporary home. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * 2.1.3-beta.24: a Check's `sweep` script on a real
  * /bin/sh, as the host runs it, after an update left earlier helper folders
@@ -38,7 +39,7 @@
  * elsewhere without it, and where there is no /bin/sh (Windows), it is
  * skipped.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawnSync } from 'child_process'
 import { createHash } from 'crypto'
 import * as fs from 'fs'

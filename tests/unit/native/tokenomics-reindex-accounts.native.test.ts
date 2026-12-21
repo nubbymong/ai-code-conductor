@@ -1,4 +1,5 @@
 // HOST QUARANTINE: plants junctions, symbolic links and hard links. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * Usage track MP9: the one-off attribution of stored Codex history to its
  * accounts, end to end in the worker. A database indexed before accounts were
@@ -9,7 +10,7 @@
  * steps, with progress. Totals never change; a pruned rollout's history stays,
  * not recorded; Claude history is not re-read; the re-read never wedges.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import Database from 'better-sqlite3'
 import * as fs from 'fs'
 import * as os from 'os'

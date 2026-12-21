@@ -18,6 +18,7 @@
 // the REAL gate on real temp directories; node-pty is a recorder, and the
 // resume gate's disk checks are stubbed to the shape they return on success
 // (tests/unit/main/canvas-root-provenance.test.ts uses the same stack).
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'

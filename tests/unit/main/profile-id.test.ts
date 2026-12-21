@@ -3,6 +3,7 @@
 // so it can register as a consumer without importing the account-profiles graph.
 // The inverse is structural (`<...>/account-profiles/<id>`), never a guess: the
 // real user home has a basename that passes the id charset and must map to null.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
