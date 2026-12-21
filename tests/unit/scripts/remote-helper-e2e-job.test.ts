@@ -2087,7 +2087,7 @@ describe('ci.yml: the Remote host facts jobs (plan 2.1.3-beta.30, step L7.1)', (
     expect(factsStep(factsLinux, 'Sum up the facts journal').env?.FACTS_EXPECT).toBe('F21')
     // It changes nothing on the runner: the live file runs the app's script and reads each tool; no write, no service control, no power setting.
     const live = read('tests/live/remote-setup-facts.live.ts')
-    expect(live).not.toMatch(/Set-Service|Start-Service|Stop-Service|\/change|\/setacvalueindex|\/setdcvalueindex|pmset -a|pmset -b|pmset -c|launchctl (load|unload|bootstrap|bootout|kickstart|enable|disable)|systemctl|sudo/)
+    expect(live).not.toMatch(/Set-Service|Start-Service|Stop-Service|\/change|\/setacvalueindex|\/setdcvalueindex|pmset -a|pmset -b|pmset -c|launchctl (load|unload|bootstrap|bootout|kickstart|enable|disable)|systemctl(?! is-enabled sleep\.target suspend\.target)|sudo/)
   })
 
   it('F23 and F24 reach no machine that is not the runner itself: the loopback, its own sshd, or an address reserved for documentation', () => {

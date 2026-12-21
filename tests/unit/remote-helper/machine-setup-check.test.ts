@@ -336,7 +336,8 @@ describe('the setup script\'s own text: read-only, five commands, and the helper
 
   it('the session ids the script hands to loginctl are the host\'s own words kept to letters and digits, at most sixteen, and hold no other word', () => {
     expect(text).toContain('head -n 16')
-    expect(text).toContain('*[!A-Za-z0-9]*')
+    // Written out, not as a range (a range follows the host's locale: scripts-locale-ranges.test.ts), and with the ( bash 3.2 needs inside a command substitution.
+    expect(text).toContain('(""|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*) ;; (*) printf "%s " "$a";; esac')
     expect(text).toContain('grep "^Type="')
   })
 

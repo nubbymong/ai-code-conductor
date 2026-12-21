@@ -103,7 +103,7 @@ describe('F25: what the setup script reads on this system', () => {
       tool('pmset -g custom (the sleep line of each power source)', 'pmset -g custom 2>&1 | grep -E "^[A-Za-z]|^ *sleep "')
     } else if (platform === 'linux') {
       tool('loginctl show-session -p IdleAction -p IdleActionUSec (the manager\'s two properties)', 'loginctl show-session -p IdleAction -p IdleActionUSec; echo "exit $?"')
-      tool('systemctl is-enabled sleep.target suspend.target', 'systemctl is-enabled sleep.target suspend.target 2>&1; echo "exit $?"')
+      tool('the state of the two sleep targets', 'systemctl is-enabled sleep.target suspend.target 2>&1; echo "exit $?"')
       tool('loginctl list-sessions --no-legend', 'loginctl list-sessions --no-legend 2>&1; echo "exit $?"')
       tool('the type of each session', 'for s in $(loginctl list-sessions --no-legend 2>/dev/null | while read -r a b; do echo "$a"; done); do loginctl show-session "$s" -p Type 2>&1; done; echo "exit $?"')
     } else {
@@ -189,7 +189,7 @@ describe('F25: what the setup script reads on this system', () => {
       // Linux: fine needs logind's own word AND (both sleep targets masked, or the types of the sessions with no desktop among them).
       if (SYSTEM === 'Linux' && r.states.sleep === 'fine') {
         expect(text).toMatch(/IdleAction=(ignore|lock|suspend|hibernate|hybrid-sleep|suspend-then-hibernate|sleep)\b/)
-        const masked = /^masked\nmasked$/m.test(evidenceOf('systemctl is-enabled'))
+        const masked = /^masked\nmasked$/m.test(evidenceOf('the state of the two sleep targets'))
         const desktop = /^Type=(x11|wayland|mir)$/m.test(evidenceOf('the type of each session'))
         expect(masked || !desktop, 'both sleep targets masked, or no desktop session').toBe(true)
       }

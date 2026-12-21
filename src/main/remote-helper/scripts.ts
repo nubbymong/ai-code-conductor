@@ -597,7 +597,7 @@ export const SETUP_READS: readonly string[] = [
   '[ "$os" = Darwin ] && { p=$($W pmset -g custom 2>/dev/null </dev/null) || p=; r setup-pmset "$(echo "$p" | sed -n "/^AC Power:/,/^[^ ]/p" | grep "^ *sleep " | head -n 1 | head -c 200 | hx)"; }',
   '[ "$os" = Linux ] && { i=$($W loginctl show-session -p IdleAction -p IdleActionUSec 2>/dev/null </dev/null) || i=; r setup-idle "$(printf "%s" "$i" | head -n 2 | head -c 128 | hx)"; }',
   '[ "$os" = Linux ] && { m=$($W systemctl is-enabled sleep.target suspend.target 2>/dev/null </dev/null); r setup-masked "$(printf "%s" "$m" | head -n 2 | head -c 64 | hx)"; }',
-  'gs() { l=$($W loginctl list-sessions --no-legend 2>/dev/null </dev/null) || return 1; ids=$(echo "$l" | head -n 16 | while read -r a b; do case "$a" in ""|*[!A-Za-z0-9]*) ;; *) printf "%s " "$a";; esac; done); if [ -n "$ids" ]; then t=$($W loginctl show-session $ids -p Type 2>/dev/null </dev/null) || return 1; fi; echo ok; echo "$t" | grep "^Type="; return 0; }',
+  'gs() { l=$($W loginctl list-sessions --no-legend 2>/dev/null </dev/null) || return 1; ids=$(echo "$l" | head -n 16 | while read -r a b; do case "$a" in (""|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*) ;; (*) printf "%s " "$a";; esac; done); if [ -n "$ids" ]; then t=$($W loginctl show-session $ids -p Type 2>/dev/null </dev/null) || return 1; fi; echo ok; echo "$t" | grep "^Type="; return 0; }',
   '[ "$os" = Linux ] && r setup-sessions "$(gs | head -n 17 | head -c 300 | hx)"',
 ]
 
