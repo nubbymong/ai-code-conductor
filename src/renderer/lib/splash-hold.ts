@@ -6,7 +6,8 @@
  * its buttons, the app, or the Restoring cover: nothing that waits for the user (no waiting block, no set-up screen, no page, no prompt, no Resume
  * window), so nothing is read, answered or focused behind a window the user cannot see into. Each comes at the word and takes the focus then.
  * A terminal is held the same way (focusUnlessSplash): the app window is shown under the splash without the keyboard, but where a system gives it the
- * keyboard all the same (a window saved maximised, Wayland), no terminal takes the focus on its own until the word, and the front tab takes it then.
+ * keyboard all the same (a window saved maximised, Wayland), no terminal takes the focus on its own until the word, and the front tab takes it then
+ * (unless the user is typing in an input by then).
  *
  * A start with no splash has no splash=1 in its address: nothing here holds anything, and no word is waited for. The address is one flag compared with
  * "1"; the page never reads anything else of what main puts there.
@@ -56,9 +57,10 @@ export function splashStillUp(): boolean {
 }
 
 /**
- * The one guard for a terminal that takes the focus on its own (its attach, its tab becoming the active one, the window taking the keyboard, a command
- * chip's hand-off): nothing is focused while the splash is up. A focus it skips is not lost: the front tab takes it at the word (useActiveTabEffect).
- * A click on the terminal is the user's own and is not asked of this.
+ * The one guard for a terminal that takes the focus on its own (its attach, its tab becoming the active one, the window taking the keyboard): nothing is
+ * focused while the splash is up. A focus it skips is not lost: the front tab takes it at the word (useActiveTabEffect).
+ * What follows the user's own act is not asked of this: a click on the terminal, and a command chip's hand-off (every sender is a press or a menu choice,
+ * and the command is already written into the session, so a keyboard left on the chip would send it again at the next Enter).
  */
 export function focusUnlessSplash(term: { focus: () => void } | null | undefined): void {
   if (term && !splashStillUp()) term.focus()

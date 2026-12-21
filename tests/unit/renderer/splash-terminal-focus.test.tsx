@@ -3,9 +3,10 @@
  * No terminal takes the keyboard under the start screen (2.1.3-beta.42, WAIT42 PR 6, #825).
  *
  * A start that restores with nothing asked builds its front tab's terminal under the splash, and the terminal takes the focus on its own (its attach,
- * the tab becoming active, the window taking the keyboard, a command chip's hand-off). A blind Enter or Escape would then go into a session that
- * cannot be seen. While the splash is up (splash=1 in the window's address, and main has not said splash-gone) no terminal takes the focus on its
- * own; at the word the front tab takes it, as it would have. A start with no splash in its address is as it was.
+ * the tab becoming active, the window taking the keyboard). A blind Enter or Escape would then go into a session that cannot be seen. While the splash
+ * is up (splash=1 in the window's address, and main has not said splash-gone) no terminal takes the focus on its own; at the word the front tab takes
+ * it, as it would have, unless the user is typing in an input or a modal is up. A command chip's hand-off follows the user's own press and is not held.
+ * A start with no splash in its address is as it was.
  *
  * The real TerminalView and the real useActiveTabEffect are drawn (xterm and the IPC mocked), with a controlled frame clock.
  */

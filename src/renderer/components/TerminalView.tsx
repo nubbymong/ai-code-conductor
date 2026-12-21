@@ -556,6 +556,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // re-pressing the still-focused button. Unlike onWindowFocus this skips
     // the editable guard — the dispatch IS the explicit intent — but never
     // fires over a modal's focus trap, and only for THIS session's terminal.
+    // It follows the user's own press (every sender is a click or a menu
+    // choice), like a click on the terminal, so the start screen does not
+    // hold it: the command is already written into the session, and a
+    // keyboard left on the pressed chip would send it again at the next Enter.
     const onFocusRequest = (ev: Event) => {
       const want = (ev as CustomEvent<{ sessionId?: string }>).detail?.sessionId
       if (want !== sessionId) return
@@ -565,7 +569,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // unmounted by this frame so the handoff proceeds, and one that
         // MOUNTS on the run (CapturedRunModal) is present and keeps focus.
         if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
-        try { focusUnlessSplash(terminalRef.current) } catch { /* ignore */ }
+        try { terminalRef.current?.focus() } catch { /* ignore */ }
       })
     }
     window.addEventListener('ccc:focus-terminal', onFocusRequest)
