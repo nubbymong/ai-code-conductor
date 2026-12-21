@@ -37,9 +37,10 @@
  * not reach the machine does not say Helper update failed with Retry (a press
  * for a machine that was only out of reach): it waits for the machine on the
  * one owner of the tries (reach.ts), as every kept tab does (it stands
- * waiting, and a press goes on now). When the machine answers, the update
- * runs, once for the machine (updateHelperOnce), and the window hears
- * 'updated' with attachOnly: the start that follows only attaches, since the
+ * waiting, and a press goes on now). When the machine answers, the machine
+ * is updated once (one Check and install; each waiting tab's update after it,
+ * updateHelperOnce in its turn, finds this build's helper there), and the
+ * window hears 'updated' with attachOnly: the start that follows only attaches, since the
  * user did not watch it start, and a launch is the tab's own Restart. A failed
  * update the machine answered keeps Retry; a tab that is not kept keeps the
  * failure and its Retry as before; the first round (the machine reached at

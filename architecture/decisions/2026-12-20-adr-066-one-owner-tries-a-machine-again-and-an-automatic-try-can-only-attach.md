@@ -147,8 +147,8 @@ rule, so no automatic try, and no start the user did not watch, can launch a pro
 - **The helper update waits on the owner.** A tab that has run there (its kept mark, the same route rule; a new tab with no mark keeps the failure and
   its Retry, because the door takes the flag only with the mark) whose update did not REACH its machine does not say Helper
   update failed with Retry: it waits as a kept tab does (`ReachWaiter.byAnswer`: settled by ANY answer of the machine, a list or a helper that does
-  not run, never by what the list holds, since the update is what mends a helper that does not run), the update runs once for the machine
-  (`updateHelperOnce`) when it answers, and the notice says `updated` with `attachOnly`: the window's start that follows only attaches. The first
+  not run, never by what the list holds, since the update is what mends a helper that does not run), the machine is updated once when it answers (one Check and
+  install; each waiting tab's update after it, `updateHelperOnce` in its turn, finds this build's helper there), and the notice says `updated` with `attachOnly`: the window's start that follows only attaches. The first
   round (the machine reached at once) is the user's own start and carries none, unless the spawn was itself attach-only. An update the machine
   answered and failed keeps Retry. A tab that is not kept keeps the failure and its Retry. The strict reader takes `attachOnly` only as `true` on `updated`.
 - **Conversation resumed** is one flow-state push of its own (`resumed: true`), at the first attach of a kept tab's start that launched on its
