@@ -526,10 +526,12 @@ describe('App.tsx wires the R6/R7 helpers', () => {
   it('at the resume prompt\'s turn, a set saved for an update is restored with nothing asked (RestoreAfterUpdate, afterUpdate true); any other set shows the prompt', () => {
     // 2.1.3-beta.38: after a crash the live tabs are restored the same way
     // (resumeLive), and the prompt offers the rest.
-    const at = APP.indexOf("{bootGate === 'resume' && pendingRestore && (")
+    // 2.1.3-beta.42 (WAIT42 PR 6): the restore with nothing asked keeps the turn that STANDS (turnGate), so it starts under the splash; the prompt
+    // is the turn that is DRAWN (bootGate, none while the splash is up), so nothing is asked behind it.
+    const at = APP.indexOf("{turnGate === 'resume' && pendingRestore && (")
     expect(at, 'the resume gate').toBeGreaterThan(-1)
     const gate = APP.slice(at, APP.indexOf('<ResumeSessionsPrompt', at))
-    expect(gate.replace(/\s+/g, ' ')).toContain("{bootGate === 'resume' && pendingRestore && (restoreAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeSaved(pendingRestore, true)} /> ) : liveAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeLive(pendingRestore, liveAtOnce)} onRestored={reportCrashRestore} /> ) : (")
+    expect(gate.replace(/\s+/g, ' ')).toContain("{turnGate === 'resume' && pendingRestore && (restoreAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeSaved(pendingRestore, true)} /> ) : liveAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeLive(pendingRestore, liveAtOnce)} onRestored={reportCrashRestore} /> ) : bootGate === 'resume' && (")
     // Set only by the startup load, from restoreOfferAtStart.
     expect(APP.match(/setRestoreAtOnce\([^\n]*/g)).toEqual(['setRestoreAtOnce(atOnce)'])
     expect(APP).toContain('const [restoreAtOnce, setRestoreAtOnce] = useState(false)')

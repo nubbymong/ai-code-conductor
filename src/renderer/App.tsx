@@ -106,7 +106,9 @@ import { setupActiveListeners } from './stores/activeStore'
 import { setupSessionsAtWorkPush } from './lib/sessionsAtWork'
 import LoggingConsentPrompt from './components/LoggingConsentPrompt'
 import LogsWipeModal from './components/LogsWipeModal'
-import { bootChain, launchDialogsSuppressed } from './utils/bootGates'
+import { bootChain, appReadyWord } from './utils/bootGates'
+import { useSplashUp, shownGate, launchDialogsHeld } from './lib/splash-hold'
+import { AppReady } from './components/AppReady'
 import ResumeSessionsPrompt from './components/ResumeSessionsPrompt'
 import RestoreAfterUpdate from './components/RestoreAfterUpdate'
 import UpdateHandoverNotice from './components/UpdateHandoverNotice'
@@ -173,6 +175,9 @@ export default function App() {
   // present (show the blocking modal), 0 = nothing to wipe (or already wiped).
   const [logsWipeBytes, setLogsWipeBytes] = useState<number | null>(null)
   const [needsCliSetup, setNeedsCliSetup] = useState(false)
+  // 2.1.3-beta.42 (WAIT42 PR 6, #825): the splash is up while the address says so and main has not said splash-gone. Under it the window draws
+  // its ground and its buttons, the app, or the Restoring cover, and nothing that waits for the user (lib/splash-hold.ts).
+  const splashUp = useSplashUp()
   const [isClosing, setIsClosing] = useState(false)
   const [isUpdating, setIsUpdating] = useState(false)
   // Whether the window itself saves the sessions first (Keep running, an update with sessions open): the cover then opens on Saving sessions.
@@ -1437,26 +1442,28 @@ export default function App() {
 
   // Show setup dialog on first run
   if (!setupComplete) {
+    if (splashUp) return <><AppLoadingScreen /><AppReady word={false} /></>
     // "Use Codex only" is saved once the stores hold the loaded config, and
     // hands this run to the Codex setup page (setup-handoff.ts): a fresh
     // install meets it in the full flow anyway; a new computer pointed at an
     // existing resources folder is an upgrader, who never sees the
     // assistants page.
-    return <SetupDialog onComplete={(outcome) => finishSetup(outcome, {
+    return <><SetupDialog onComplete={(outcome) => finishSetup(outcome, {
       loadConfig: loadAndHydrateConfig,
       handOffCodexSetup: () => setCodexSetupHandOff(true),
       stampSetupVersion: () => useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ }),
       close: () => { setSetupComplete(true); setNeedsCliSetup(false) },
-    })} />
+    })} /><AppReady word={false} /></>
   }
 
   // Show setup dialog on version change — CLI not trusted
   if (needsCliSetup) {
-    return <SetupDialog initialStep={2} onComplete={(outcome) => finishSetup(outcome, {
+    if (splashUp) return <><AppLoadingScreen /><AppReady word={false} /></>
+    return <><SetupDialog initialStep={2} onComplete={(outcome) => finishSetup(outcome, {
       handOffCodexSetup: () => setCodexSetupHandOff(true),
       stampSetupVersion: () => useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ }),
       close: () => setNeedsCliSetup(false),
-    })} />
+    })} /><AppReady word={false} /></>
   }
 
   const handleTrainingClose = () => {
@@ -1552,7 +1559,10 @@ export default function App() {
   // bootChain: the gate that renders now, and for the Codex introduction
   // whether every gate above it has had its turn and whether it is its turn.
   const boot = bootChain(bootGateState)
-  const bootGate = boot.gate
+  // The turn that stands, and the one that is DRAWN: none while the splash is up, so no page, prompt or Resume window is shown (or takes the focus) behind
+  // it; each comes at splash-gone. What runs on its own (a restore with nothing asked) keeps the turn that stands.
+  const turnGate = boot.gate
+  const bootGate = shownGate(turnGate, splashUp)
   // The onboarding pages (unless they stepped aside for a terminal they
   // opened), the Multi Spawn page and the introduction's takeover or replay
   // cover the whole window. Behind them the app is inert: no Tab stop, click
@@ -1561,11 +1571,14 @@ export default function App() {
   // controls), and the hidden title bar declares no drag regions over the
   // page's own bar and window buttons (styles.css). The
   // dialogs that open above them (the close dialogs) are outside it.
-  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn)
+  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)
 
   return (
     <ErrorBoundary>
       <div className="flex flex-col h-screen bg-base text-text">
+        {/* What the splash is told (app:ready): a screen that needs the user is due, or nothing is restoring. The restoring turn that is
+            true here is PR 7's; until a turn restores, no run is under way. */}
+        <AppReady word={appReadyWord({ setupComplete, needsCliSetup, boot: bootGateState, restoring: false })} />
         {bootGate === 'logsWipe' && logsWipeBytes !== null && (
           <LogsWipeModal totalBytes={logsWipeBytes} onComplete={() => setLogsWipeBytes(0)} />
         )}
@@ -1602,7 +1615,7 @@ export default function App() {
             }}
           />
         )}
-        {showTipCard && bootGate === null && <TipCard onClose={() => setShowTipCard(false)} onNavigate={(v) => setView(v)} sidebarCollapsed={!sidebarOpen} />}
+        {showTipCard && bootGate === null && !splashUp && <TipCard onClose={() => setShowTipCard(false)} onNavigate={(v) => setView(v)} sidebarCollapsed={!sidebarOpen} />}
         {bootGate === 'githubOnboarding' && (
           <OnboardingModal
             onClose={dismissGitHubOnboarding}
@@ -1625,7 +1638,7 @@ export default function App() {
             underneath. State is kept, so they surface once the overlay closes. */}
         {/* darwin: multi-account is Windows-only (Keychain token can't be
             isolated per profile), so never offer to capture a second account. */}
-        {newAccountDetected && window.electronPlatform !== 'darwin' && bootGate === null && (
+        {newAccountDetected && window.electronPlatform !== 'darwin' && bootGate === null && !splashUp && (
           <NewAccountPrompt
             email={newAccountDetected.email}
             onDismiss={() => setNewAccountDetected(null)}
@@ -1666,11 +1679,11 @@ export default function App() {
             after an app update the user chose Save sessions for, the same
             turn restores with nothing asked (RestoreAfterUpdate), each tab on
             its own account. */}
-        {bootGate === 'resume' && pendingRestore && (restoreAtOnce ? (
+        {turnGate === 'resume' && pendingRestore && (restoreAtOnce ? (
           <RestoreAfterUpdate onRestore={() => resumeSaved(pendingRestore, true)} />
         ) : liveAtOnce ? (
           <RestoreAfterUpdate onRestore={() => resumeLive(pendingRestore, liveAtOnce)} onRestored={reportCrashRestore} />
-        ) : (
+        ) : bootGate === 'resume' && (
           <ResumeSessionsPrompt
             sessions={pendingRestore.sessions}
             onResume={() => resumeSaved(pendingRestore, false)}
@@ -1750,8 +1763,8 @@ export default function App() {
             Rendered BEFORE the close dialogs below, at z-50; they are on the
             top layer (WINDOW_CLOSE_Z), so they paint above it. */}
         <HelloCodexHost
-          gatesClear={boot.helloCodexGatesClear}
-          takeoverTurn={boot.helloCodexTurn}
+          gatesClear={boot.helloCodexGatesClear && !splashUp}
+          takeoverTurn={boot.helloCodexTurn && !splashUp}
           onStartSession={requestCodexSession}
         />
 
@@ -1896,12 +1909,12 @@ export default function App() {
             restore painted its per-session account pickers over the Multi Spawn
             startup page, which by design comes AFTER resume. The resume offer
             itself does not suppress it: a session launched while the offer is
-            up shows its dialog (launchDialogsSuppressed, P3.5 VM finding V1). */}
-        <AccountLaunchGate suppressed={launchDialogsSuppressed(bootGate)} />
+            up shows its dialog (launchDialogsHeld, P3.5 VM finding V1). */}
+        <AccountLaunchGate suppressed={launchDialogsHeld(turnGate, splashUp)} />
         {/* 2.1.3-beta.20 section 5 (frame 2): a helper tab whose account is
             not signed in on its machine asks how it signs in there. Same
             placement and suppression as the account gate beside it. */}
-        <HostSignInNotice suppressed={launchDialogsSuppressed(bootGate)} />
+        <HostSignInNotice suppressed={launchDialogsHeld(turnGate, splashUp)} />
         {/* 2.1.3-beta.26: a key passphrase or a password the session helper's ssh asks for. */}
         <RemoteSignInDialog />
         {/* 2.1.3-beta.34: the app's state for Ask Conductor's read-only app_state tool, while it runs on Claude Code. */}
@@ -1910,7 +1923,7 @@ export default function App() {
             provider's own home shared with other apps on this computer).
             Same placement and the same suppression rule as the account gate
             above. */}
-        <LaunchAckConfirm suppressed={launchDialogsSuppressed(bootGate)} />
+        <LaunchAckConfirm suppressed={launchDialogsHeld(turnGate, splashUp)} />
         {/* 2.1.3-beta.36 (lane SVS): Sentinel's overlay opens from the title
             bar (TitleBar.tsx, beside Services) on a press, never by itself,
             so no boot gate can be painted over by it. */}

@@ -1,0 +1,71 @@
+/**
+ * What the app's window holds back while the splash is up (2.1.3-beta.42, WAIT42 PR 6, #825).
+ *
+ * Main puts splash=1 in the window's load address when a splash window exists as the page loads, and says the step splash-gone (the preload keeps it
+ * as a latch: window.electronAPI.splash) when the splash's window is destroyed, however it ended. Until then the window draws only its ground and
+ * its buttons, the app, or the Restoring cover: nothing that waits for the user (no waiting block, no set-up screen, no page, no prompt, no Resume
+ * window), so nothing is read, answered or focused behind a window the user cannot see into. Each comes at the word and takes the focus then.
+ *
+ * A start with no splash has no splash=1 in its address: nothing here holds anything, and no word is waited for. The address is one flag compared with
+ * "1"; the page never reads anything else of what main puts there.
+ */
+import { useEffect, useState } from 'react'
+import { launchDialogsSuppressed, type BootGate } from '../utils/bootGates'
+
+/**
+ * The window's own backstop for the word. Main's splash ends itself by 15 s whatever happens and says splash-gone then; if that word is lost all the
+ * same (a page that was reloaded, a send that failed), nothing held back stays held for good.
+ */
+export const SPLASH_HOLD_MAX_MS = 20_000
+
+/** True when the address says a splash was up as this page loaded: splash=1 exactly (not 11, not 0, not empty, not another name). */
+export function toldOfSplash(search: string): boolean {
+  try {
+    return new URLSearchParams(search).get('splash') === '1'
+  } catch {
+    return false
+  }
+}
+
+interface SplashDoor {
+  gone: () => unknown
+  onGone: (cb: () => void) => () => void
+}
+
+/** The preload's door to the splash's end, or null where the page has none (a page outside the app, a test's partial stand-in). */
+function splashDoor(): SplashDoor | null {
+  const door = (window as unknown as { electronAPI?: { splash?: Partial<SplashDoor> } }).electronAPI?.splash
+  return door && typeof door.gone === 'function' && typeof door.onGone === 'function' ? (door as SplashDoor) : null
+}
+
+/**
+ * True while the splash is up, from the first render: told of it by the address, and not yet gone. False at once for a page told of none, for a
+ * page with no door to main, and for one whose preload already holds the word. Goes false at the word, or after the window's own backstop.
+ */
+export function useSplashUp(): boolean {
+  const [up, setUp] = useState<boolean>(() => {
+    if (!toldOfSplash(window.location.search)) return false
+    const door = splashDoor()
+    // Strictly false: anything else (a stand-in that answers with a promise, a latch already set) is not a splash that is still up.
+    return door !== null && door.gone() === false
+  })
+  useEffect(() => {
+    if (!up) return
+    const door = splashDoor()
+    if (door === null) { setUp(false); return }
+    const off = door.onGone(() => setUp(false))
+    const timer = setTimeout(() => setUp(false), SPLASH_HOLD_MAX_MS)
+    return () => { off(); clearTimeout(timer) }
+  }, [up])
+  return up
+}
+
+/** The turn of the boot chain that is DRAWN: none while the splash is up, so no page, prompt or Resume window is shown (or takes the focus) behind it. */
+export function shownGate(gate: BootGate | null, splashUp: boolean): BootGate | null {
+  return splashUp ? null : gate
+}
+
+/** Whether the launch dialogs wait: behind a splash as behind a gate (the Resume offer still lets them through, as before). */
+export function launchDialogsHeld(turnGate: BootGate | null, splashUp: boolean): boolean {
+  return splashUp || launchDialogsSuppressed(turnGate)
+}
