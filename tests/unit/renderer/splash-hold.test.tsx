@@ -13,7 +13,7 @@ import React, { act } from 'react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { startKit, type Kit } from './waiting-places-kit'
-import { toldOfSplash, useSplashUp, shownGate, launchDialogsHeld, SPLASH_HOLD_MAX_MS } from '../../../src/renderer/lib/splash-hold'
+import { toldOfSplash, useSplashUp, splashStillUp, focusUnlessSplash, shownGate, launchDialogsHeld, SPLASH_HOLD_MAX_MS } from '../../../src/renderer/lib/splash-hold'
 import { AppReady } from '../../../src/renderer/components/AppReady'
 import { AppLoadingScreen } from '../../../src/renderer/components/AppLoadingScreen'
 
@@ -111,6 +111,52 @@ describe('useSplashUp', () => {
   })
 })
 
+describe('splashStillUp and focusUnlessSplash: the same answer for code that is not drawn', () => {
+  it('is up while told and not gone, and down at the word', () => {
+    expect(splashStillUp()).toBe(true)
+    gone = true
+    expect(splashStillUp()).toBe(false)
+  })
+
+  it('is down with no splash in the address, and with no door to main', () => {
+    told(false)
+    expect(splashStillUp()).toBe(false)
+    told(true)
+    delete (window as unknown as { electronAPI?: unknown }).electronAPI
+    expect(splashStillUp()).toBe(false)
+  })
+
+  it('is down when the door answers with anything but false (a stand-in that answers with a promise)', () => {
+    ;(window as unknown as { electronAPI: { splash: { gone: () => unknown } } }).electronAPI.splash.gone = () => Promise.resolve(false)
+    expect(splashStillUp()).toBe(false)
+  })
+
+  it('is let go at the window\'s own backstop, as the hook is', () => {
+    vi.setSystemTime(Date.now() + SPLASH_HOLD_MAX_MS - 1000)
+    expect(splashStillUp()).toBe(true)
+    vi.setSystemTime(Date.now() + 2000)
+    expect(splashStillUp()).toBe(false)
+  })
+
+  it('focuses a terminal when no splash is up, and only then', () => {
+    const term = { focus: vi.fn() }
+    focusUnlessSplash(term)
+    expect(term.focus, 'under a splash').not.toHaveBeenCalled()
+    gone = true
+    focusUnlessSplash(term)
+    expect(term.focus, 'at the word').toHaveBeenCalledTimes(1)
+    told(false)
+    gone = false
+    focusUnlessSplash(term)
+    expect(term.focus, 'a start with no splash').toHaveBeenCalledTimes(2)
+  })
+
+  it('asks nothing of a terminal that is not there', () => {
+    expect(() => focusUnlessSplash(null)).not.toThrow()
+    expect(() => focusUnlessSplash(undefined)).not.toThrow()
+  })
+})
+
 describe('the first window, under a splash and after it', () => {
   it('under a splash: the ground and the window\'s own buttons, and no waiting block', async () => {
     await kit.draw(React.createElement(AppLoadingScreen))
@@ -182,6 +228,29 @@ describe('AppReady says the word, when it changes, while a splash is up', () => 
   it('draws nothing of its own', async () => {
     await kit.draw(React.createElement(AppReady, { word: false }))
     expect(kit.host.innerHTML).toBe('')
+  })
+})
+
+describe('the terminal wires it (source)', () => {
+  const read = (p: string): string => readFileSync(join(__dirname, '../../../src/renderer', p), 'utf-8').replace(/\r\n/g, '\n')
+  const VIEW = read('components/TerminalView.tsx')
+  const HOOK = read('hooks/useActiveTabEffect.ts')
+
+  it('every focus a terminal takes on its own goes through the one guard: the attach, the ssh state, the window taking the keyboard, the chip hand-off', () => {
+    expect((VIEW.match(/focusUnlessSplash\(/g) ?? []).length).toBe(4)
+    expect(VIEW).toMatch(/focusUnlessSplash\(term\)/)
+    expect((VIEW.match(/focusUnlessSplash\(terminalRef\.current\)/g) ?? []).length).toBe(3)
+  })
+
+  it('the active tab\'s own focus goes through it, and the word brings the focus it was kept from', () => {
+    expect(HOOK).toMatch(/focusUnlessSplash\(term\)/)
+    expect(HOOK).toMatch(/const splashUp = useSplashUp\(\)/)
+    expect(HOOK).toMatch(/if \(!wasUp \|\| splashUp \|\| !isActive\) return/)
+  })
+
+  it('what the user does with the pointer is not held: a click on the terminal still focuses it', () => {
+    expect(VIEW).toMatch(/container\.addEventListener\('mouseup', \(\) => \{\s*\n\s*setTimeout\(\(\) => term\?\.focus\(\), 0\)/)
+    expect(VIEW).toMatch(/mouseDownKeepsSelection\(e, term\)\) return\s*\n\s*e\.preventDefault\(\)\s*\n\s*e\.stopPropagation\(\)\s*\n\s*term\.focus\(\)/)
   })
 })
 

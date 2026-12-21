@@ -5,6 +5,8 @@
  * as a latch: window.electronAPI.splash) when the splash's window is destroyed, however it ended. Until then the window draws only its ground and
  * its buttons, the app, or the Restoring cover: nothing that waits for the user (no waiting block, no set-up screen, no page, no prompt, no Resume
  * window), so nothing is read, answered or focused behind a window the user cannot see into. Each comes at the word and takes the focus then.
+ * A terminal is held the same way (focusUnlessSplash): the app window is shown under the splash without the keyboard, but where a system gives it the
+ * keyboard all the same (a window saved maximised, Wayland), no terminal takes the focus on its own until the word, and the front tab takes it then.
  *
  * A start with no splash has no splash=1 in its address: nothing here holds anything, and no word is waited for. The address is one flag compared with
  * "1"; the page never reads anything else of what main puts there.
@@ -17,6 +19,9 @@ import { launchDialogsSuppressed, type BootGate } from '../utils/bootGates'
  * same (a page that was reloaded, a send that failed), nothing held back stays held for good.
  */
 export const SPLASH_HOLD_MAX_MS = 20_000
+
+/** When this page's script began: the backstop's clock for code that is not drawn (the hook's own timer starts a moment after, at its mount). */
+const loadedAt = Date.now()
 
 /** True when the address says a splash was up as this page loaded: splash=1 exactly (not 11, not 0, not empty, not another name). */
 export function toldOfSplash(search: string): boolean {
@@ -39,16 +44,32 @@ function splashDoor(): SplashDoor | null {
 }
 
 /**
+ * Whether the splash is up now, read where nothing is drawn (a frame callback, an event handler): told of it by the address, not gone by the word,
+ * and not past the window's own backstop. The same answer useSplashUp gives, for code that cannot wait for a render.
+ */
+export function splashStillUp(): boolean {
+  if (!toldOfSplash(window.location.search)) return false
+  if (Date.now() - loadedAt >= SPLASH_HOLD_MAX_MS) return false
+  const door = splashDoor()
+  // Strictly false: anything else (a stand-in that answers with a promise, a latch already set) is not a splash that is still up.
+  return door !== null && door.gone() === false
+}
+
+/**
+ * The one guard for a terminal that takes the focus on its own (its attach, its tab becoming the active one, the window taking the keyboard, a command
+ * chip's hand-off): nothing is focused while the splash is up. A focus it skips is not lost: the front tab takes it at the word (useActiveTabEffect).
+ * A click on the terminal is the user's own and is not asked of this.
+ */
+export function focusUnlessSplash(term: { focus: () => void } | null | undefined): void {
+  if (term && !splashStillUp()) term.focus()
+}
+
+/**
  * True while the splash is up, from the first render: told of it by the address, and not yet gone. False at once for a page told of none, for a
  * page with no door to main, and for one whose preload already holds the word. Goes false at the word, or after the window's own backstop.
  */
 export function useSplashUp(): boolean {
-  const [up, setUp] = useState<boolean>(() => {
-    if (!toldOfSplash(window.location.search)) return false
-    const door = splashDoor()
-    // Strictly false: anything else (a stand-in that answers with a promise, a latch already set) is not a splash that is still up.
-    return door !== null && door.gone() === false
-  })
+  const [up, setUp] = useState<boolean>(splashStillUp)
   useEffect(() => {
     if (!up) return
     const door = splashDoor()

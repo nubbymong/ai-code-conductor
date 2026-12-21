@@ -1,6 +1,7 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useSessionStore } from '../stores/sessionStore'
 import { useSleepStore } from '../stores/sleepStore'
+import { focusUnlessSplash, useSplashUp } from '../lib/splash-hold'
 import { Terminal } from '@xterm/xterm'
 
 /**
@@ -14,6 +15,11 @@ import { Terminal } from '@xterm/xterm'
  * Skip focusing when an in-app modal is open (`role="dialog"`
  * `aria-modal="true"`) so we don't yank focus out from under the
  * walkthrough / config dialogs.
+ *
+ * Skip it too while the start screen (the splash) is up: nothing takes the
+ * keyboard under it, so a blind Enter or Escape reaches no session that
+ * cannot be seen (2.1.3-beta.42, #825). The active tab takes the focus
+ * it was kept from the moment the splash is gone.
  */
 export function useActiveTabEffect(
   sessionId: string,
@@ -23,6 +29,8 @@ export function useActiveTabEffect(
   attentionAckedRef: React.MutableRefObject<boolean>
 ) {
   const updateSession = useSessionStore((s) => s.updateSession)
+  const splashUp = useSplashUp()
+  const splashWas = useRef(splashUp)
 
   useEffect(() => {
     if (isActive) {
@@ -47,9 +55,23 @@ export function useActiveTabEffect(
           // pass; focusing too early can put the cursor in a stale
           // viewport.
           if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
-          try { term.focus() } catch { /* ignore */ }
+          try { focusUnlessSplash(term) } catch { /* ignore */ }
         })
       }
     }
   }, [isActive, sessionId])
+
+  // The splash is gone: the active tab takes the keyboard it was kept from. A terminal that is not built yet takes it at its attach, which is
+  // no longer held. Nothing is asked of a tab that is not the active one, and a modal keeps its focus trap.
+  useEffect(() => {
+    const wasUp = splashWas.current
+    splashWas.current = splashUp
+    if (!wasUp || splashUp || !isActive) return
+    const term = terminalRef.current
+    if (!term) return
+    requestAnimationFrame(() => {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      try { term.focus() } catch { /* ignore */ }
+    })
+  }, [splashUp, isActive])
 }
