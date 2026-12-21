@@ -282,15 +282,23 @@ describe('an upgrader who chose "Use Codex only" on the version-change setup scr
     expect(settle.settleOnboardingFinish).not.toHaveBeenCalled()
   })
 
-  it('with the release notes due: the notes, then the Codex setup page, unbadged; never the assistants page', async () => {
+  it('with the release notes due: the Codex setup page is a run of its own, ahead of the sessions, and the notes run that follows does not show it again (#825)', async () => {
     codexOnly()
     noteClaudeMissingAtSetup()
+    // First run: the page alone (App's harnessRun gives it before the sessions come back), stamping nothing.
+    await mount(false, true)
+    expect(page()).toBe('codexSetup')
+    await next()
+    expect(onComplete).toHaveBeenCalledWith(false)
+    expect(settle.settleWhatsNewOnly).not.toHaveBeenCalled()
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    onComplete.mockClear()
+    // Second run, the notes, behind the sessions: the in-memory hand-off is still set, and the page is not in this run.
     await mount(true)
     expect(page()).toBe('whatsNewV2')
     await next()
     expect(page()).toBe('statuses')
-    await next()
-    expect(page()).toBe('codexSetup')
     expect(newBadge()).toBeNull()
     await next()
     expect(onComplete).toHaveBeenCalledWith(false)
@@ -382,7 +390,7 @@ describe('an upgrader who answered Yes on the one-time "Do you use Codex?" page'
     expect(onComplete).toHaveBeenCalledWith(false)
   })
 
-  it('with the release notes due: the notes, then the Codex setup page; never the assistants page', async () => {
+  it('with the release notes due: the notes run holds no Codex page (the page was its own run before the sessions); never the assistants page', async () => {
     answeredYes()
     noteCodexChosenOnUpgrade()
     await mount(true)
@@ -390,7 +398,8 @@ describe('an upgrader who answered Yes on the one-time "Do you use Codex?" page'
     await next()
     expect(page()).toBe('statuses')
     await next()
-    expect(page()).toBe('codexSetup')
+    expect(page()).not.toBe('codexSetup')
+    expect(onComplete).toHaveBeenCalledWith(false)
   })
 
   it('a later start (the in-memory Yes is gone) is not handed the Codex pages', async () => {

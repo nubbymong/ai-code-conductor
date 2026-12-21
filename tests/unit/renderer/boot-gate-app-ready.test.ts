@@ -78,6 +78,25 @@ describe('appReadyWord: false for every screen that needs the user', () => {
   })
 })
 
+describe('appReadyWord: the restoring turn (#825)', () => {
+  const turn = { restoring: true } as unknown as Partial<BootGateState>
+  it('the turn that stands, with its run under way: true, even while the release notes and the GitHub page are due (they come after the sessions)', () => {
+    expect(appReadyWord(state({ restoring: true, boot: { ...turn, whatsNewDue: true, githubOnboardingDue: true } }))).toBe(true)
+    expect(appReadyWord(state({ restoring: true, boot: { ...turn, onboardingDue: true, onboardingBehind: true, whatsNewDue: true } as unknown as Partial<BootGateState> }))).toBe(true)
+  })
+  it('the turn that stands, its run ended and the cover held a while longer: false at once', () => {
+    expect(appReadyWord(state({ restoring: false, boot: turn }))).toBe(false)
+  })
+  it('a page that needs the user, ahead of the run, says false: the plain fade, not the glide to a cover that is not there', () => {
+    expect(appReadyWord(state({ restoring: true, boot: { ...turn, loggingConsentSeen: false } }))).toBe(false)
+    expect(appReadyWord(state({ restoring: true, boot: { ...turn, codexReconfirmDue: true } }))).toBe(false)
+    expect(appReadyWord(state({ restoring: true, boot: { ...turn, onboardingDue: true } }))).toBe(false)
+  })
+  it('the prompt for the rest is the turn after a run: false', () => {
+    expect(appReadyWord(state({ restoring: false, boot: { resumePending: true } }))).toBe(false)
+  })
+})
+
 describe('appReadyWord: nothing to restore, and a restore under way', () => {
   it('nothing to restore is false', () => {
     expect(appReadyWord(state())).toBe(false)
