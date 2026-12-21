@@ -12,6 +12,9 @@
  *   added, which also makes no try; the window sends nothing that names a machine;
  * - a card that is removed (or opened as a tab) from the next saved state leaves the lists and the owner.
  *
+ * Time is a fake clock plugged into the owner (the deps' reachClock) and moved by tickOwner, never waited for: the only real waiting is the
+ * few milliseconds the fake ssh's own I/O takes between two steps of it.
+ *
  * Mutants this must catch: a card that launches or holds; a press that answers started for an id main never read; Ended brought back by a
  * list; a card of an unknown machine that makes a try; a card kept after its save dropped it.
  */
@@ -22,13 +25,14 @@ import * as path from 'path'
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { pressRemoteTab, remoteReachView, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { listRemoteSessions, noteMachineChecked, pressRemoteTab, remoteReachView, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
 import { noteSavedCards } from '../../../src/main/remote-helper/cards-note'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { FakeClock, tickOwner } from './reach-fixtures'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -47,16 +51,18 @@ const provider = {
 } as unknown as SessionProvider
 
 let store = ''
+let clock: FakeClock
 let ssh: FakeSsh
 let logs: string[] = []
 const signalDeps: RemoteSignalDeps = { toolsServed: () => true, status: () => {}, event: () => {}, serve: () => true, ended: () => {}, account: () => {}, started: () => {} }
 
 function plugIn(): void {
+  clock = new FakeClock()
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32', settings: () => ({}),
     machines: { findByTarget: () => MACHINE, get: (did: string) => (did === MACHINE.did ? MACHINE : undefined), list: () => [MACHINE], installId: () => INSTALL, noteLookAnswered: () => {} } as unknown as RemoteMachines,
-    runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, log: (m) => logs.push(m), signals: signalDeps,
+    runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, log: (m) => logs.push(m), signals: signalDeps, reachClock: clock,
   })
 }
 
@@ -97,14 +103,15 @@ const card = (id: string, did = MACHINE.did, extra: Record<string, unknown> = {}
 })
 const save = (cards: unknown[], sessions: unknown[] = []): void => noteSavedCards({ sessions, detachedRemotes: cards, activeSessionId: null, savedAt: 1 })
 
-async function until(what: string, ok: () => boolean, ms = 6000): Promise<void> {
-  const start = Date.now()
-  while (!ok()) {
-    if (Date.now() - start > ms) throw new Error(`timed out waiting for ${what}: ${JSON.stringify(remoteReachView())} calls=${ssh.scripts().slice(-10).join(',')} logs=${logs.slice(-4).join(' | ')}`)
-    await new Promise((r) => setTimeout(r, 10))
+/** Fake time passes, step by step, with the fake ssh's own I/O settled between the steps (reach-fixtures tickOwner). */
+const pause = (ms: number): Promise<void> => tickOwner(clock, ms)
+/** Until `ok`, at most `ms` of fake time, a few steps at a time. */
+async function until(what: string, ok: () => boolean, ms = 60_000): Promise<void> {
+  for (let spent = 0; !ok(); spent += 100) {
+    if (spent > ms) throw new Error(`gave up waiting for ${what} after ${ms} ms of fake time: ${JSON.stringify(remoteReachView())} calls=${ssh.scripts().slice(-10).join(',')} logs=${logs.slice(-4).join(' | ')}`)
+    await pause(100)
   }
 }
-const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const cardsNow = () => remoteReachView().cards
 const nothingStarted = () => !ssh.calls.some((c) => c.script === 'hold' || c.script === 'launch')
 
@@ -138,6 +145,12 @@ describe('a card by what its machine lists', () => {
     await until('ended', () => cardsNow()?.ended.includes('c-gone') === true)
     host([running('c-gone')])
     save([card('c-gone')])
+    // A later list is taken for real: what this app did to the machine makes the kept answer old, and the Machines page's list is a new look.
+    noteMachineChecked(MACHINE.did, false)
+    const lists = ssh.scripts().filter((x) => x === 'list').length
+    const sessions = await listRemoteSessions([MACHINE.did])
+    expect(ssh.scripts().filter((x) => x === 'list').length).toBe(lists + 1)
+    expect(JSON.stringify(sessions)).toContain('c-gone')
     await pause(200)
     const calls = ssh.calls.length
     expect(pressRemoteTab('c-gone')).toBe('ended')
@@ -155,13 +168,24 @@ describe('a card by what its machine lists', () => {
     expect(remoteReachView().waiting).toEqual([])
     const before = ssh.calls.length
     expect(pressRemoteTab('c-wait')).toBe('started')
-    await until('a look at once', () => ssh.calls.length > before, 1500)
+    await until('a look at once', () => ssh.calls.length > before, 500)
     // The machine is back and lists it: Ready.
     host([running('c-wait')])
     expect(pressRemoteTab('c-wait')).toBe('started')
     await until('ready', () => cardsNow()?.ready.includes('c-wait') === true, 8000)
     expect(nothingStarted()).toBe(true)
   }, 15_000)
+})
+
+describe('the owner runs on the clock it is given', () => {
+  it('a card whose machine is silent is tried again at the owner\'s quick times, on that clock: one second after the first look', async () => {
+    silent()
+    save([card('c-wait')])
+    await until('it looked', () => ssh.calls.length > 0)
+    const before = ssh.calls.length
+    await pause(1_100)
+    expect(ssh.calls.length).toBeGreaterThan(before)
+  })
 })
 
 describe('what main refuses', () => {
