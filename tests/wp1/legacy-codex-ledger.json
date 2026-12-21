@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "37ea48ba9afa697c01a9344122b71871b8c57a33b1da9d9a8f4aec18471b45a3",
-  "manifestHead": "f186b992cf26c81a96689b7f21ffd07f9bf6e481",
+  "manifestPathDigest": "72011627d9e06a91199dd5b0dd45f5772b80a1bbefa14689bb002b828ae3f000",
+  "manifestHead": "6a923091d2b514e22bbd4decaa59d64ce6aab8c4",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -3700,6 +3700,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.9 (rows 39, 42) module (src/main/providers/codex/model-catalogue.ts): the live read of the model list the installed Codex CLI offers in its own picker, `codex debug models --bundled` (a constant argv), run only on the executable discovery proved, re-verified before and after the run, never for a version the managed flows may not use, in a fresh empty Codex home made for the read and removed after it (never an account's folder or ~/.codex), under the allowlisted environment, 15 s deadline, 4 Mi output cap, parsed strictly (only visibility \"list\" models with a valid Codex model id) (WP1.17, WP1.49, WP1.62, WP1.68); tests/unit/providers/codex/model-catalogue.test.ts, tests/wp1/fake-cli.test.ts; 2.1.3-beta.14 section C9: each listed model's supported_reasoning_levels are read as strictly as the other fields (at most 16, each a level name; anything else is no list), and the list now feeds the Codex model picker (WP1.68); tests/unit/providers/codex/model-catalogue.test.ts",
       "note": "created by WP2 PR 3 P3.9; reached from the package entry point (setup.modelCatalogue)"
+    },
+    {
+      "path": "src/main/providers/codex/no-reading-deadline.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "TELEMETRY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane PARI42 PR 6 (D35): a new file in the Codex package that holds one constant, the wait after which a session with no claimed rollout (local) or no status line (on a machine) is told that no limits are coming; the local tail (telemetry.ts, WP1.68) takes its 30 seconds from it, unchanged in value, and the package's remote launch names it; tests/unit/remote-helper/remote-no-reading.test.ts pins both",
+      "note": "P01 and P14: the file name and one mention; created by PARI42 PR 6, a constant and no logic"
     },
     {
       "path": "src/main/providers/codex/permissions.ts",
@@ -8114,6 +8125,16 @@
       "note": "menus over the browser and artifacts panes; key listeners in hidden tabs"
     },
     {
+      "path": "tests/unit/architecture/remote-status-fields.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 6 test (tests/unit/architecture/remote-status-fields.test.ts; D14, D42, D33): scan A of the remote parity list as a plain test, per provider the status fields one mapping gives and the other does not are only the named ones; it reads the Codex package's remote and local mappings (WP1.68) and changes no Codex code",
+      "note": "P13: lines name the Codex mappings it compares; created by PARI42 PR 6"
+    },
+    {
       "path": "tests/unit/architecture/waiting-exceptions.ts",
       "predicates": [
         "P13"
@@ -10618,6 +10639,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/main/statusline-helper-status.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane PARI42 PR 6 (tests/unit/main/statusline-helper-status.test.ts) (D35): the file gains one describe for noteHelperNoReading, the word that no limits are coming for a tab on a machine (the same word the Codex tail sends a local tab, WP1.68); its other tests are as they were",
+      "note": "P13: a new line names the Codex tail in a test title; the file is a helper-status unit test"
+    },
+    {
       "path": "tests/unit/main/terminal-query-responder-xterm.test.ts",
       "predicates": [
         "P13"
@@ -11438,6 +11469,17 @@
       "note": "P04: the sessions folder of a hook event's transcript path, which the test checks never reaches the app"
     },
     {
+      "path": "tests/unit/providers/codex/remote-status-cost.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 6 (tests/unit/providers/codex/remote-status-cost.test.ts) test (D33): the cost of a Codex tab on a machine equals the local sum over the same counts (computeCodexCostUsd and mapTokenCountToStatusline, WP1.68), with the cases of a missing cached count, an unpriced model and counts that are not whole numbers",
+      "note": "P01 and P13: file name and lines name the Codex package; created by PARI42 PR 6"
+    },
+    {
       "path": "tests/unit/providers/codex/resume-picker-deploy.test.ts",
       "predicates": [
         "P01",
@@ -12060,6 +12102,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/remote-helper/remote-no-reading.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 6 (tests/unit/remote-helper/remote-no-reading.test.ts) test (D35): the wait for a status line on a tab on a machine, on a fake clock, through RemoteSignals and the Codex package's remote launch; it states the one-rule link to the local tail's constant (WP1.68) and changes no Codex code",
+      "note": "P13: lines name the Codex package and its wait; created by PARI42 PR 6"
+    },
+    {
       "path": "tests/unit/remote-helper/remote-paste-tab.test.ts",
       "predicates": [
         "P13"
@@ -12090,6 +12142,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.21 phase 6 test (tests/unit/remote-helper/remote-review.test.ts): the registration (never the host's home folder or above), the Check's Codex, model list and git (no probes' file read or kept), the host read and its bound and refusals, the run mode's request, input bounds and result line, the limits (a 900 s review not cut) and a stop (WP1.38, WP1.68)",
       "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/remote-tools-changed.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 6 (tests/unit/remote-helper/remote-tools-changed.test.ts) test (D47): the tool streams a start that attached is given back are served with toolsChanged only for a package whose CLI lists its tools again; it reads both packages' remote launch and changes no Codex code (WP1.33 for the tool server's own rules)",
+      "note": "P13: lines name the second package as the control that is never told; created by PARI42 PR 6"
     },
     {
       "path": "tests/unit/remote-helper/restart-program.test.ts",
@@ -14141,6 +14203,17 @@
       "disposition": "replace",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; WP2 PR 3 P3.10: its Claude cases are unchanged; a Codex card now shows the moon, a shell card none (row 46) (WP1.33); tests/unit/renderer/sleep-indicator.test.tsx",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/status-strip-review-count-remote.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 6 (tests/unit/renderer/status-strip-review-count-remote.test.tsx) test (D41): the strip of a Claude Code tab on a machine asks for and draws the count of Codex reviews as a local tab does (the review count of WP1.33's tool), and never asks for a Terminal only tab or a tab of the second assistant",
+      "note": "P05 and P13: lines name the review count and Codex; created by PARI42 PR 6"
     },
     {
       "path": "tests/unit/renderer/statusline-banner-codex.test.ts",

@@ -165,7 +165,7 @@ function settleHeldFrames(appPtyId: string, st: HelperAccount, kind: 'launch' | 
 
 /** 2.1.3-beta.42 (PARI42 PR 6, D35): nothing will report the allowance of a tab on a machine whose package waited for a status line
  *  (ProviderRemoteLaunch.noReadingAfterMs) and none came: the strip is sent the one word a local tab is sent at its deadline
- *  (providers/codex/telemetry.ts), for the tab's own id and nothing else. A reading that comes later is delivered as any status is
+ *  (the local tail's telemetry.ts), for the tab's own id and nothing else. A reading that comes later is delivered as any status is
  *  and clears the word in the renderer. */
 export function noteHelperNoReading(appPtyId: string): void {
   const win = getStatusWindow()
