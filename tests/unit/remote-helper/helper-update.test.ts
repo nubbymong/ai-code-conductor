@@ -492,7 +492,7 @@ describe('the update is bounded and one per machine', () => {
       ...CURRENT, host: 'win.lan', user: 'ops', os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops', shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false, claudePath: 'C:\\Users\\ops\\.local\\bin\\claude.exe', logind: undefined,
       helper: { ...CURRENT.helper, path: 'windows-x64/aicc-helper.exe' }, flavour: 'windows', outerShell: 'pwsh', outerShellPath: undefined, systemRoot: 'C:\\Windows', jobReading: 'left',
     }
-    const retry = () => routeSshTab({ platform: 'win32', ssh: { host: 'h', port: 22, username: 'u', remotePath: '~', detachable: false, postCommand: 'cd x' }, shellOnly: false, machine: MACHINE, bundledSha256: () => NEW, shellRead: shellReadThisRun(DID) })
+    const retry = () => routeSshTab({ platform: 'win32', ssh: { host: 'h', port: 22, username: 'u', remotePath: '~', detachable: false, postCommand: 'cd x' }, shellOnly: false, machine: MACHINE, bundledSha256: () => NEW, ...(shellReadThisRun(DID) ? { shellRead: true as const } : {}) })
     for (const failed of [{ ok: false, unreachable: true }, { ok: false, code: 'no-answer' }] as HelperUpdateResult[]) {
       answer = failed
       await updateHelperOnce(d, DID, undefined, true)
