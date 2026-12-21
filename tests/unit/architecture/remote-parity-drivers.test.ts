@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { ROOT, parseSource, walk } from './renderer-scan'
 import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, ownLaunchNamesOf, stringConstantsOf, variablesSetBy, callRowsMissing, namesSetAlong } from '../../wp1/remote-parity-drivers'
 import { commandSecretEnvName } from '../../../src/shared/command-secret'
+import { PROVIDER_IDS } from '../../../src/shared/providers'
 
 const drivers = readFileSync(join(ROOT, 'tests/wp1/remote-parity-drivers.ts'), 'utf8')
 const parityTest = readFileSync(join(ROOT, 'tests/unit/architecture/remote-parity.test.ts'), 'utf8')
@@ -465,6 +466,29 @@ describe('every function a start passes its environment through is read by the o
       expect(calls!.filter((row) => row.read !== 'no').length, `${id}: the call list reads nothing`).toBeGreaterThanOrEqual(2)
       expect(driver.local().env, `${id}: the local side's variables are not the names its call list sets`).toEqual(namesSetAlong(calls as never))
     }
+  })
+
+  // P17: pty-manager hands a builder the terminal tab's variables, merged by terminalTabEnvOf from every registered package that offers
+  // terminalTabEnv. Neither was on a call list, so a package that adds terminalTabEnv would add variables to every terminal tab unseen.
+  /** What is missing for the terminal tab's variables: the merge, or a package that offers terminalTabEnv, on a call list beside it. */
+  const tabEnvRowsMissing = (lists: ReadonlyArray<ReadonlyArray<{ file: string; fn: string }>>): string[] => {
+    const merge = 'src/main/providers/core/spawn-part.ts terminalTabEnvOf'
+    const withMerge = lists.filter((calls) => calls.some((r) => `${r.file} ${r.fn}` === merge))
+    const missing = withMerge.length === 0 ? [merge] : []
+    for (const id of PROVIDER_IDS) {
+      const file = `src/main/providers/${id}/index.ts`
+      let offers = false
+      walk(parseSource(readFileSync(join(ROOT, file), 'utf8'), file), (n) => { if ((n.type === 'ClassMethod' || n.type === 'ObjectMethod') && n.key?.name === 'terminalTabEnv') offers = true })
+      if (offers && !withMerge.some((calls) => calls.some((r) => r.file === file && r.fn === 'terminalTabEnv'))) missing.push(`${file} terminalTabEnv`)
+    }
+    return missing
+  }
+
+  it('the terminal tab\'s variables: terminalTabEnvOf and the terminalTabEnv of every package that offers one are on the call list that hands them to its builder (P17)', () => {
+    const lists = Object.values(START_DRIVERS).map((d) => d.calls)
+    expect(tabEnvRowsMissing(lists), 'put the merge and each package\'s terminalTabEnv on the call list of the start whose builder takes them').toEqual([])
+    const without = lists.map((calls) => calls.filter((r) => r.fn !== 'terminalTabEnv'))
+    expect(tabEnvRowsMissing(without).length, 'control: a call list without a package\'s terminalTabEnv is found').toBeGreaterThan(0)
   })
 
   it('Claude Code\'s local side has the four names its start\'s small functions set: the lookup setting, the resume list\'s Claude Code, the Ask mod\'s plugin folders, the Button secrets\' family', () => {
