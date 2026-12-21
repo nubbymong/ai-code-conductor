@@ -17,7 +17,9 @@
  *
  * Mutants this must catch: the word not said where nothing was carried; said twice; said for a start that carried an
  * id, a pick, a new conversation on purpose, an attach or an empty conversation; "Conversation resumed" said for a
- * start that carried nothing; the empty mark kept after a turn names the conversation.
+ * start that carried nothing; the empty mark kept after a turn names the conversation; the empty mark read at the
+ * first attach, where this very start's own SessionStart (replayed before the attach answer after a link that dropped
+ * between the launch and the attach) can already have set it, instead of the one the tab had before the start.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
@@ -199,6 +201,49 @@ describe('a start meant to carry on that has no conversation id says the word, o
     expect(resumedOf(id)).toHaveLength(1)
     expect(wordsOf(id)).toEqual([])
     await ended(id, pty)
+  })
+})
+
+describe('the empty mark is the one the tab had before this start, not the one its new CLI sets', () => {
+  /** The holder replays the hook events that waited for a connection ahead of its attach answer (a link that dropped between the launch and the first attach). */
+  function replaysEventsBeforeTheAttachAnswer(h: FakeHolder): void {
+    const was = (h as unknown as { answer: (c: { sendJson: (m: unknown) => void }, m: { t?: string }) => void }).answer.bind(h)
+    ;(h as unknown as { answer: unknown }).answer = (c: { sendJson: (m: unknown) => void }, m: { t?: string }) => {
+      if (m.t === 'term.attach') for (const e of h.waitingEvents.splice(0)) c.sendJson(e)
+      was(c, m)
+    }
+  }
+
+  it('a start meant to carry on with nothing known says the word, though its own new CLI\'s SessionStart came before the attach answer', async () => {
+    const id = 'wd-own-start-event'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    await startedThenLeft(id, holder)
+    noteRestoredRemoteTabs([{ id }])
+    holder.vanish()
+    const fresh = new FakeHolder(remoteSessionId(id), id, store)
+    machineOf(fresh)
+    replaysEventsBeforeTheAttachAnswer(fresh)
+    // The CLI this very start launches begins its conversation (no turn in it yet) while no connection is attached.
+    fresh.onLaunch = () => { fresh.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: ONE, source: 'startup' }) }
+    const pty = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' } as RemoteSpawnOptions, 100, 30) as RemoteHelperPty
+    await until('the new launch', () => fresh.attached !== null)
+    await until('its own event read', () => seen.includes('SessionStart'))
+    await until('the word', () => wordsOf(id).length > 0)
+    await settle()
+    expect(launches(fresh)).toBe(1)
+    expect(wordsOf(id)).toEqual([RESUME_NOT_FOUND_NOTE])
+    expect(argv(fresh)).not.toContain('--resume')
+    await ended(id, pty)
+  })
+
+  it('the same start with the SessionStart of the tab\'s earlier run on record still says nothing: that conversation had no turn to lose', async () => {
+    const id = 'wd-earlier-empty-record'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    await startedThenLeft(id, holder, [['SessionStart', { session_id: ONE, source: 'startup' }]])
+    const second = await launchedAgain(id, holder, {}, { ...KEPT, reconnect: true })
+    await settle()
+    expect(wordsOf(id)).toEqual([])
+    await ended(id, second.pty)
   })
 })
 
