@@ -248,7 +248,7 @@ describe('the owner\'s UI text rule', () => {
 
   it('section 3.4\'s words are the plan\'s, and the approved mockup\'s where they differ', () => {
     expect(HELPER_STATE_WORDS).toEqual({ ready: 'Ready', off: 'Off', 'not-installed': 'Not installed', starting: 'Starting', failed: 'Failed' })
-    expect(MACHINE_CONTEXT_WORDS).toEqual(['All', 'Reachable', 'Needs Check', 'Not reachable'])
+    expect(MACHINE_CONTEXT_WORDS).toEqual(['All', 'Reachable', 'Needs Check', 'Unreachable'])
     // Step L0.1 (D4): the approved Accounts and Machines mockup v3 draws this
     // spot as the Software row "Last seen" and its time, with Check, where the
     // plan wrote "Last Check 08:15". The mockup's words win.
@@ -260,7 +260,7 @@ describe('the owner\'s UI text rule', () => {
     expect(endQuestion('pi')).toBe('End pi?')
     expect(removeQuestion('pi')).toBe('Remove pi?')
     expect(signOutQuestion('Work')).toBe('Sign out Work?')
-    expect(MACHINE_WORDS.removeNotReachable).toBe('Not reachable: its helper stays there')
+    expect(MACHINE_WORDS.removeUnreachable).toBe('Unreachable: its helper stays there')
     expect(MACHINE_WORDS.noMachines).toBe('No other machines')
     expect(MACHINE_ACTIONS.keepIt).toBe('Keep it')
     expect(MACHINE_ACTIONS.openSettings).toBe('Open Settings')

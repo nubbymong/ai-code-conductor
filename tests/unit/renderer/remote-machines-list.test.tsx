@@ -6,7 +6,7 @@
 // mark, names the machine by its own name, and says its state in one word,
 // with when it last answered as that word's hover; its system, architecture
 // and board are its facts. Contexts replace the filter bar: All, Reachable,
-// Needs Check and Not reachable, each with its count, over the list in
+// Needs Check and Unreachable, each with its count, over the list in
 // main's order. A record from 2.1.3-beta.31 or the last stable, named after
 // the saved config it was added from, takes the host's own name at its
 // first Check of this build.
@@ -69,7 +69,7 @@ describe('each card, as the mockup v3 draws it', () => {
     expect(visible(state('build-box'))).toBe('Reachable')
     expect(state('build-box').getAttribute('title')).toBe('Seen just now')
     expect(state('garage-pi').getAttribute('title')).toBe(`Seen ${seenText(T0 - HOUR, Date.now())}`)
-    expect(visible(state('attic-server'))).toBe('Not reachable')
+    expect(visible(state('attic-server'))).toBe('Unreachable')
     expect(state('attic-server').getAttribute('title')).toBe('Seen 3 days ago')
     // Needs Check (the mockup's machineState('check')): no dot and no word,
     // the one warning-coloured Check pill, named for the state; the card's own
@@ -122,11 +122,11 @@ describe('a record from 2.1.3-beta.31 or the last stable', () => {
 })
 
 describe('the contexts', () => {
-  it('All, Reachable, Needs Check, Not reachable, each with its count above 0; All is chosen first', async () => {
+  it('All, Reachable, Needs Check, Unreachable, each with its count above 0; All is chosen first', async () => {
     install({ remote: remoteState(MACHINES) })
     await mount(page())
     const tabs = [...$('machines-contexts')!.querySelectorAll('[role="tab"]')] as HTMLElement[]
-    expect(tabs.map((t) => visible(t))).toEqual(['All 5', 'Reachable 3', 'Needs Check 1', 'Not reachable 1'])
+    expect(tabs.map((t) => visible(t))).toEqual(['All 5', 'Reachable 3', 'Needs Check 1', 'Unreachable 1'])
     expect($('machines-context-all')?.getAttribute('aria-selected')).toBe('true')
     expect(document.body.textContent).not.toMatch(/Sort|Clear|Kind|Search/)
   })
@@ -148,8 +148,8 @@ describe('the contexts', () => {
   it('a context no machine is in: No machines match', async () => {
     install({ remote: remoteState(MACHINES.filter((m) => m.reachable && m.checked)) })
     await mount(page())
-    // A context with none draws no count (the mockup's "Not reachable").
-    expect(visible($('machines-context-down'))).toBe('Not reachable')
+    // A context with none draws no count (the mockup's "Unreachable").
+    expect(visible($('machines-context-down'))).toBe('Unreachable')
     expect($('machines-context-down-count')).toBeNull()
     await click($('machines-context-down'))
     expect(visible($('machines-no-match'))).toBe('No machines match')

@@ -58,7 +58,7 @@ describe('the owner\'s Needs Check decides the page\'s state', () => {
     expect($$('remote-machine').map((c) => c.querySelector('[data-testid="remote-machine-name"]')?.textContent)).toEqual(['build-box'])
   })
 
-  it('it beats a record that says Not reachable: the owner\'s reading is the newer one', async () => {
+  it('it beats a record that says Unreachable: the owner\'s reading is the newer one', async () => {
     install({ remote: remoteState(MACHINES) })
     await mount(page())
     expect(stateOf('garage-pi')).toBe('down')

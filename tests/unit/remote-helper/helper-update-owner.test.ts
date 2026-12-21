@@ -1,7 +1,7 @@
 /**
  * 2.1.3-beta.42 (lane REACH41, PR 4): the helper update of a tab its machine keeps waits on the one owner of the tries (reach.ts).
  *
- * Until now a tab whose update did not reach its machine said "Helper update failed, Not reachable" and waited for Retry: a press
+ * Until now a tab whose update did not reach its machine said "Helper update failed, Unreachable" and waited for Retry: a press
  * for a machine that was only out of reach. A tab its machine keeps (its kept mark, until it is ended, on the machine itself) now
  * waits for its machine as every kept tab does (standing waiting, Reconnecting / Checking / Unreachable, a press goes on now), and when
  * the machine answers, the update runs (one run per machine) and main says `updated` with `attachOnly: true`: the start after a wait
@@ -233,7 +233,7 @@ describe('a kept tab whose update did not reach its machine waits on the owner',
     expect(w.state.updates).toBe(updates)
   })
 
-  it('its machine removed while it waits: the update failed (Not reachable, Retry), and nothing waits on', async () => {
+  it('its machine removed while it waits: the update failed (Unreachable, Retry), and nothing waits on', async () => {
     const w = world()
     const standing: Array<string | null> = []
     const pty = waitForHelperUpdate(win, w.deps, 't1', M, { cols: 80, rows: 24, owner: ownerOf(w.reach, standing, []) })

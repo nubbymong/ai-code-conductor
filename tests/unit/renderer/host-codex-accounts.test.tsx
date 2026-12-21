@@ -316,7 +316,7 @@ describe('Codex\'s own words on every surface where a Codex account signs in on 
     expect(byId('machines-remove-question-more')?.textContent).toBe('2 accounts signed in')
     await press(byId('machines-remove-question-confirm'))
     expect(remote.remove).toHaveBeenCalledWith(DID)
-    expect(byId('machines-remove-question-line')?.textContent).toBe('Not reachable: its helper stays there')
+    expect(byId('machines-remove-question-line')?.textContent).toBe('Unreachable: its helper stays there')
     expect(byId('machines-remove-question-confirm')?.textContent).toBe('Remove anyway')
     expect(document.body.textContent).not.toMatch(/chatgpt\.com|claude\.ai/)
   })

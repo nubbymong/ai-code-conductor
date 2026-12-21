@@ -88,7 +88,7 @@ describe('S3: a Windows machine\'s card and bar', () => {
     await click(await pick($('machines-bar-menu'), 'remove'))
     expect(visible($('machines-remove-question'))).toBe('Remove surface-dev? Remove Keep it')
     await click($('machines-remove-question-confirm'))
-    expect(visible($('machines-remove-question'))).toBe('Not reachable: its helper stays there Remove anyway Keep it')
+    expect(visible($('machines-remove-question'))).toBe('Unreachable: its helper stays there Remove anyway Keep it')
     expect(document.body.textContent).not.toContain('AppData')
   })
 })
