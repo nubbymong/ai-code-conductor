@@ -423,6 +423,24 @@ describe('the one reader fails closed: every shortcut it takes is proven at the 
     expect(read(`${setter} function build(env) { setVar.call(null, env, 'CCC_SET', '1') }`), 'called another way').toEqual(['<unreadable setVar>'])
   })
 
+  it('a setter written as a top-level const arrow or function expression is read at each call, like a declaration (P15)', () => {
+    const arrow = parseSource("const putVar = (env, name, value) => { env[name] = value }; function build(env) { putVar(env, 'CCC_ARROW', '1') }", 'made-up.ts')
+    expect(ownLaunchNamesOf(arrow, 'build'), 'an arrow setter').toEqual(['CCC_ARROW'])
+    const expression = parseSource("export const putVar = function (env, name, value) { env[name] = value }; function build(env) { putVar(env, 'CCC_EXPRESSION', '1') }", 'made-up.ts')
+    expect(ownLaunchNamesOf(expression, 'build'), 'a function expression setter').toEqual(['CCC_EXPRESSION'])
+    const unclean = parseSource("const putVar = (env, name, value) => { env[name] = value; env.CCC_ALSO = '1' }; function build(env) { putVar(env, 'CCC_ARROW', '1') }", 'made-up.ts')
+    expect(ownLaunchNamesOf(unclean, 'build'), 'an arrow setter that writes another name').toEqual(['<unreadable putVar()>'])
+  })
+
+  it('a function of a call list written as a top-level const arrow or function expression is found and read by its own name, its holds too', () => {
+    const listed = parseSource("const startMadeUp = (env) => { env.CCC_FROM_ARROW = '1' }; export const startOther = function (env) { env.CCC_FROM_EXPRESSION = '1' }", 'made-up.ts')
+    expect(ownLaunchNamesOf(listed, 'startMadeUp')).toEqual(['CCC_FROM_ARROW'])
+    expect(ownLaunchNamesOf(listed, 'startOther')).toEqual(['CCC_FROM_EXPRESSION'])
+    expect(callRowsMissing([{ file: 'made-up.ts', fn: 'startMadeUp', read: 'all' }, { file: 'made-up.ts', fn: 'startOther', read: 'all' }], () => listed)).toEqual([])
+    const heldArrow = parseSource("const withoutCurrentFolderLookup = (env) => { const out = {}; for (const [k, v] of Object.entries(env)) out[k] = v; return out }", 'made-up.ts')
+    expect(ownLaunchNamesOf(heldArrow, 'withoutCurrentFolderLookup'), 'a copy hold keyed by the const\'s name').toEqual([])
+  })
+
   it('every way a name is written is read: a pattern, ++, a for-of target, a private field, a method or a number or an empty string in an environment', () => {
     expect(variablesSetBy(parseSource("function f(env, obj, list) { ({ a: env.CCC_DESTRUCTURED } = obj); [env.CCC_ARRAY] = list; env.CCC_COUNT++; for (env.CCC_LOOP of list) {} }", 'made-up.ts')).sort())
       .toEqual(['CCC_ARRAY', 'CCC_COUNT', 'CCC_DESTRUCTURED', 'CCC_LOOP'])
