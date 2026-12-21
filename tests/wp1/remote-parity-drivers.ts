@@ -228,9 +228,24 @@ const programOf = (file: string): N => {
   return program
 }
 
-/** A function of a file by name, as a node: a declaration (exported or not), or a method of a class or an object. */
+/** The functions of a program's top level by name: each declaration and each `const f = (...) => ...` or `const f = function (...)`,
+ *  exported or not. */
+function topLevelFunctionsOf(program: N | undefined): Map<string, N> {
+  const out = new Map<string, N>()
+  for (const s of (program?.body ?? []) as N[]) {
+    const decl = s.type === 'ExportNamedDeclaration' ? s.declaration : s
+    if (decl?.type === 'FunctionDeclaration' && decl.id != null) out.set(decl.id.name as string, decl)
+    if (decl?.type === 'VariableDeclaration' && decl.kind === 'const') {
+      for (const d of decl.declarations as N[]) if (d.id?.type === 'Identifier' && /^(?:ArrowFunctionExpression|FunctionExpression)$/.test(d.init?.type ?? '')) out.set(d.id.name as string, d.init)
+    }
+  }
+  return out
+}
+
+/** A function of a file by name, as a node: a function of its top level (a declaration, or a const that holds an arrow or a function
+ *  expression, exported or not), or a declaration or a method of a class or an object anywhere in it. */
 function functionNamed(program: N, name: string): N {
-  let found = null as N | null
+  let found = topLevelFunctionsOf(program).get(name) ?? (null as N | null)
   walk(program, (n) => {
     if (found !== null) return
     if (n.type === 'FunctionDeclaration' && n.id?.name === name) found = n
@@ -597,9 +612,7 @@ interface Setter { readonly key: number; readonly object: number; readonly clean
  *  read at the call like any computed key; a call of one that is not clean is reported, `<unreadable setter()>`. */
 function settersOf(program: N | undefined): Readonly<Record<string, Setter>> {
   const out: Record<string, Setter> = {}
-  for (const s of (program?.body ?? []) as N[]) {
-    const fn = s.type === 'ExportNamedDeclaration' ? s.declaration : s
-    if (fn?.type !== 'FunctionDeclaration' || fn.id == null) continue
+  for (const [setterName, fn] of topLevelFunctionsOf(program)) {
     const params = (fn.params as N[]).map((p) => (p.type === 'Identifier' ? (p.name as string) : ''))
     let found: { key: number; object: number } | undefined
     let others = 0
@@ -615,7 +628,7 @@ function settersOf(program: N | undefined): Readonly<Record<string, Setter>> {
     })
     if (found === undefined) continue
     const keyParam = params[found.key]
-    out[fn.id.name as string] = { ...found, clean: others === 0 && bindingsIn(fn, keyParam).length === 1 && !setAgain(fn, keyParam) }
+    out[setterName] = { ...found, clean: others === 0 && bindingsIn(fn, keyParam).length === 1 && !setAgain(fn, keyParam) }
   }
   return out
 }
@@ -644,6 +657,8 @@ export interface Reading {
   readonly program?: N
   /** The program's file in the repository: the constants it imports from other files of the repository. */
   readonly file?: string
+  /** The function's name as its file gives it (a `const f = () => ...` has none of its own): the name a hold is keyed by. */
+  readonly name?: string
   /** The launch's own records the function writes beside its environment (the finish), by the exact text of the write (`run.logSup`)
    *  and why it sets no variable: a write of exactly that text, whose root no environment gives (recordAt), is not read; a record the
    *  function no longer writes is a finding, `<record x.y is not written>`. Every other write is read. */
@@ -669,7 +684,7 @@ export function variablesSetBy(fn: N, reading: Reading = {}): string[] {
   const own = reading.program === undefined ? {} : stringConstantsOf(reading.program)
   const at: KeyContext = {
     fn,
-    fnName: (fn.id?.name as string | undefined) ?? (fn.key === undefined ? undefined : keyName(fn.key)) ?? '<anonymous>',
+    fnName: reading.name ?? (fn.id?.name as string | undefined) ?? (fn.key === undefined ? undefined : keyName(fn.key)) ?? '<anonymous>',
     constant: (name) => own[name] ?? reading.constants?.[name] ?? (reading.program !== undefined && reading.file !== undefined ? importedConstant(reading.program, reading.file, name) : undefined),
     program: reading.program,
     file: reading.file,
@@ -712,7 +727,7 @@ export function variablesSetBy(fn: N, reading: Reading = {}): string[] {
  *  program's own constants and `others` (the constants of the files it imports them from); `file`, the program's place in the
  *  repository, resolves what it imports. */
 export function ownLaunchNamesOf(program: N, fnName: string, others: Readonly<Record<string, string>> = {}, file?: string): string[] {
-  return variablesSetBy(functionNamed(program, fnName), { program, constants: others, file }).sort()
+  return variablesSetBy(functionNamed(program, fnName), { program, constants: others, file, name: fnName }).sort()
 }
 
 // ---- The call list of each local start ---------------------------------------------------------------------------------------
@@ -783,7 +798,7 @@ export function namesSetAlong(rows: readonly CallRow[], load: (file: string) => 
   for (const row of rows) {
     if (row.read === 'no') continue
     const program = load(row.file)
-    for (const n of variablesSetBy(functionNamed(program, row.fn), { program, file: row.file, records: row.records })) names.add(n)
+    for (const n of variablesSetBy(functionNamed(program, row.fn), { program, file: row.file, name: row.fn, records: row.records })) names.add(n)
   }
   return [...names].sort()
 }
