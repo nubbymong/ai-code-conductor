@@ -2003,11 +2003,18 @@ describe('known issue: a Windows data or resources folder path outside plain Eng
     expect(nsh).toContain('MUI_HEADER_TEXT "Data folder"')
     expect(nsh).toContain('MUI_HEADER_TEXT "Resources folder"')
     // Both pages show on every run of the installer by hand, an install over
-    // the same version included: neither page skips itself.
+    // the same version included. Each skips itself only for an update the app
+    // started (--updated, recorded by preInit as $cccIsUpdated) whose folder
+    // is already recorded: its one Abort sits under that answer, ahead of
+    // anything the page draws, and nothing a person starts Setup with reaches it.
     expect(nsh).toContain('\nPage custom DataDirPage DataDirPageLeave\n')
     expect(nsh).toContain('\nPage custom ResourcesDirPage ResourcesDirPageLeave\n')
-    expect(nsisFunction(nsh, 'DataDirPage')).not.toMatch(/\bAbort\b/)
-    expect(nsisFunction(nsh, 'ResourcesDirPage')).not.toMatch(/\bAbort\b/)
+    for (const page of ['DataDirPage', 'ResourcesDirPage']) {
+      const body = nsisFunction(nsh, page)
+      expect(body.match(/\bAbort\b/g), page).toHaveLength(1)
+      expect(body, page).toMatch(/\$\{If\} \$cccIsUpdated == 1\n[^\n]*ReadUserPath[^\n]*\n[^\n]*\$\{If\} \$1 != ""\n\s*Abort\n/)
+      expect(body.indexOf('Abort'), page).toBeLessThan(body.indexOf('nsDialogs::Create'))
+    }
     // The installer's fresh-install defaults sit in the user's own local app
     // data folder, which is why the default folders are named as affected.
     expect(nsh).toContain('StrCpy $1 "$LOCALAPPDATA\\AI Code Conductor"')
