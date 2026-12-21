@@ -342,6 +342,23 @@ describe('a delete while the build runs', () => {
     expect(groupCounts().reduce((sum, [, count]) => sum + count, 0)).toBe(2)
   })
 
+  it('a file whose kept record has no mark (the shape an earlier build of this work made) opens, and its file is taken whole', () => {
+    db.close()
+    const raw = new Database(dbPath)
+    try {
+      raw.exec(`
+        DROP TABLE build_deleted_files; DROP TABLE build_deleted_rows;
+        CREATE TABLE build_deleted_files (fileKey TEXT PRIMARY KEY);
+        CREATE TABLE build_deleted_rows (provider TEXT NOT NULL, projectKey TEXT NOT NULL, rkey TEXT NOT NULL, hash TEXT NOT NULL, isText INTEGER NOT NULL);
+      `)
+      raw.prepare('INSERT INTO build_deleted_files (fileKey) VALUES (?)').run(keyOf(FILE_A))
+    } finally { raw.close() }
+    db = openTranscriptsDb(dbPath)
+    finish()
+    for (const name of ['r1', 'r2']) expect(rowsOf(sessions[name]), name).toBe(0)
+    expect(rowsOf(sessions.r4)).toBe(2)
+  })
+
   const titles = (): string[] => db.conversations({ by: 'recent', key: 'earlier', limit: 10 }).map((r) => r.title)
   const LATER_PROMPT = 'a prompt written after the delete, on the same file'
   const LATER: Row[] = [[5110, 'user', LATER_PROMPT], [5120, 'assistant', 'and the reply to it']]

@@ -680,15 +680,22 @@ CREATE INDEX IF NOT EXISTS idx_conversation_files_conv ON conversation_files(con
 -- span yet and would come back as a conversation of its own when the build reaches it. build_deleted_files names the files
 -- of such a conversation; build_deleted_rows keeps the fingerprints of its rows (role and time, the hash of the text) for
 -- the join rule's test. Both are read by the build only, and emptied when it is done. A delete after the build keeps nothing.
+-- mark is the highest messages.id there was when the delete was made, once the delete's own rows were gone: the build takes
+-- only the rows of such a file or carrier whose id is at or below it (the rows this PC had stored by then), and leaves the
+-- rows stored later. An id is the place a row took in the order this PC stored the rows, so it follows no clock, and the
+-- transcript's own timestamps (a remote machine's clock may be ahead or behind) are not read. A row of a file that has no
+-- mark is taken (the delete wins); an id handed out again after the highest rows were deleted can read as old and is taken too.
 CREATE TABLE IF NOT EXISTS build_deleted_files (
-  fileKey TEXT PRIMARY KEY
+  fileKey TEXT PRIMARY KEY,
+  mark    INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS build_deleted_rows (
   provider   TEXT NOT NULL,
   projectKey TEXT NOT NULL,
   rkey       TEXT NOT NULL,
   hash       TEXT NOT NULL,
-  isText     INTEGER NOT NULL
+  isText     INTEGER NOT NULL,
+  mark       INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_build_deleted_rows ON build_deleted_rows(provider, projectKey, rkey);
 
@@ -879,6 +886,12 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   // LOGS40: a runs table made before Index subagents: NULL = on (every run before the choice), 0 = off.
   const runCols = new Set((sqlite.prepare('PRAGMA table_info(runs)').all() as Array<{ name: string }>).map((c) => c.name))
   if (!runCols.has('subagents')) sqlite.exec('ALTER TABLE runs ADD COLUMN subagents INTEGER')
+  // WAIT42 PR 4: what a delete made while the list builds keeps for the build had no mark in the first build that kept it. A
+  // record with none is taken whole (the delete wins): its mark is the largest number, which every message id is at or below.
+  for (const table of ['build_deleted_files', 'build_deleted_rows']) {
+    const cols = new Set((sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name))
+    if (!cols.has('mark')) sqlite.exec(`ALTER TABLE ${table} ADD COLUMN mark INTEGER NOT NULL DEFAULT ${Number.MAX_SAFE_INTEGER}`)
+  }
 
   // ---------------------------------------------------------------------------
   // Prepared statements (prepared once; reused across calls for performance)
@@ -1311,7 +1324,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   /** The span a run is writing now. */
   interface SpanState { runId: number; fromIdx: number; shown: number; startTs: number }
   /** A stored row as the placement reads it; `content` only for a user row. */
-  interface PlaceRow { idx: number; ts: number; role: string; kind: string; content?: string | null; toolName?: string | null }
+  interface PlaceRow { id?: number; idx: number; ts: number; role: string; kind: string; content?: string | null; toolName?: string | null }
 
   const stmtConvGet: Statement = sqlite.prepare('SELECT * FROM conversations WHERE convId = ?')
   const stmtConvInsert: Statement = sqlite.prepare(
@@ -1884,6 +1897,10 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   const stmtDeleteSpanRows: Statement = sqlite.prepare(
     'DELETE FROM messages WHERE runId = @runId AND idx >= @fromIdx AND (@toIdx IS NULL OR idx <= @toIdx)',
   )
+  /** The rows of a stretch of a run that this PC had stored by a delete made while the build ran (id at or below its mark). */
+  const stmtDeleteSpanRowsStoredBy: Statement = sqlite.prepare(
+    'DELETE FROM messages WHERE runId = @runId AND idx >= @fromIdx AND idx <= @toIdx AND id <= @upTo',
+  )
   const stmtDeleteEmptyRun: Statement = sqlite.prepare(
     `DELETE FROM runs WHERE runId = ? AND status <> 'running' AND NOT EXISTS (SELECT 1 FROM messages WHERE messages.runId = runs.runId)`,
   )
@@ -1891,53 +1908,73 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   // every run that belongs to it. Its rows go at once, as ever; what is kept is what the build needs to take the rest of it:
   // the files of the conversation, and a fingerprint of each shown row (role and time, the hash of the text, whether it is
   // a prompt or a reply), which is what the join rule compares. Nothing is kept once the build is done.
-  const stmtDeletedFileAdd: Statement = sqlite.prepare('INSERT OR IGNORE INTO build_deleted_files (fileKey) VALUES (?)')
-  const stmtDeletedFileGet: Statement = sqlite.prepare('SELECT 1 AS x FROM build_deleted_files WHERE fileKey = ?')
+  // A record made by a delete is marked (mark, in the DDL) with the highest message id once the delete's own rows are gone,
+  // which the delete reads after it has deleted, so it is made with NOT_MARKED_YET and set at the end of the same transaction.
+  const NOT_MARKED_YET = -1
+  const stmtDeletedFileAdd: Statement = sqlite.prepare('INSERT OR REPLACE INTO build_deleted_files (fileKey, mark) VALUES (?, ?)')
+  const stmtDeletedFileMark: Statement = sqlite.prepare('SELECT mark FROM build_deleted_files WHERE fileKey = ?')
   const stmtDeletedRowAdd: Statement = sqlite.prepare(
-    'INSERT INTO build_deleted_rows (provider, projectKey, rkey, hash, isText) VALUES (@provider, @projectKey, @rkey, @hash, @isText)',
+    'INSERT INTO build_deleted_rows (provider, projectKey, rkey, hash, isText, mark) VALUES (@provider, @projectKey, @rkey, @hash, @isText, @mark)',
   )
-  const stmtDeletedRowsOf: Statement = sqlite.prepare('SELECT hash, isText FROM build_deleted_rows WHERE provider = ? AND projectKey = ? AND rkey = ?')
+  const stmtDeletedRowsOf: Statement = sqlite.prepare('SELECT hash, isText, mark FROM build_deleted_rows WHERE provider = ? AND projectKey = ? AND rkey = ?')
+  const stmtDeletedFilesTop: Statement = sqlite.prepare('SELECT COALESCE(MAX(rowid), 0) AS m FROM build_deleted_files')
+  const stmtDeletedRowsTop: Statement = sqlite.prepare('SELECT COALESCE(MAX(rowid), 0) AS m FROM build_deleted_rows')
+  const stmtDeletedFilesSetMark: Statement = sqlite.prepare('UPDATE build_deleted_files SET mark = @mark WHERE rowid > @top')
+  const stmtDeletedRowsSetMark: Statement = sqlite.prepare('UPDATE build_deleted_rows SET mark = @mark WHERE rowid > @top')
+  /** The highest id any stored row has. Ids follow the order this PC stored the rows in, so a row stored after this reads is above it. */
+  const stmtHighestMessageId: Statement = sqlite.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM messages')
   /** How many rows of a span are read at once when what a delete keeps is made: a long conversation is not held in memory whole. */
   const KEPT_PAGE_ROWS = 2000
   const stmtShownPage: Statement = sqlite.prepare(`
     SELECT idx, ts, role, kind, content FROM messages
-    WHERE runId = @runId AND idx >= @from AND idx <= @to AND role <> 'system' AND kind <> 'unknown' ORDER BY idx LIMIT ${KEPT_PAGE_ROWS}
+    WHERE runId = @runId AND idx >= @from AND idx <= @to AND id <= @upTo AND role <> 'system' AND kind <> 'unknown' ORDER BY idx LIMIT ${KEPT_PAGE_ROWS}
   `)
-  const recordDeletedForBuild = (convId: number): void => {
-    for (const f of stmtPlaceKeys.all(convId) as Array<{ fileKey: string }>) stmtDeletedFileAdd.run(f.fileKey)
-    const conv = stmtConvGet.get(convId) as ConvRow
-    // a file with no project folder joins nothing, so nothing it holds can be carried on
-    if (!conv.projectKey) return
-    for (const sp of stmtShownSpans.all(convId) as Array<{ runId: number; fromIdx: number; toIdx: number | null }>) {
-      let from = sp.fromIdx
-      for (;;) {
-        const page = stmtShownPage.all({ runId: sp.runId, from, to: sp.toIdx ?? Number.MAX_SAFE_INTEGER }) as Array<{ idx: number; ts: number; role: string; kind: string; content: string | null }>
-        for (const r of page) {
-          stmtDeletedRowAdd.run({ provider: conv.provider, projectKey: conv.projectKey, rkey: rowKey(r.role, r.ts), hash: sha256(r.content ?? ''), isText: r.kind === 'message' ? 1 : 0 })
-        }
-        if (page.length < KEPT_PAGE_ROWS) break
-        from = page[page.length - 1].idx + 1
+  /** The first rows of one stretch of a run as the join rule reads them, with their text (the build reads a run's rows without it). */
+  const stmtPartHead: Statement = sqlite.prepare(`
+    SELECT id, ts, role, kind, content FROM messages
+    WHERE runId = @runId AND idx >= @from AND idx <= @to AND role <> 'system' AND kind <> 'unknown' ORDER BY idx LIMIT ${JOIN_SCAN_ROWS}
+  `)
+  /** A fingerprint of each shown row of one stretch of a run whose id is at or below `upTo` (role and time, the hash of the
+   *  text, prompt or reply), kept for the join rule's test of a file the build places later. A file with no project folder
+   *  joins nothing, so nothing it holds can be carried on. */
+  const keepFingerprints = (provider: string, projectKey: string, runId: number, fromIdx: number, toIdx: number, upTo: number, mark: number): void => {
+    if (!projectKey) return
+    let from = fromIdx
+    for (;;) {
+      const page = stmtShownPage.all({ runId, from, to: toIdx, upTo }) as Array<{ idx: number; ts: number; role: string; kind: string; content: string | null }>
+      for (const r of page) {
+        stmtDeletedRowAdd.run({ provider, projectKey, rkey: rowKey(r.role, r.ts), hash: sha256(r.content ?? ''), isText: r.kind === 'message' ? 1 : 0, mark })
       }
+      if (page.length < KEPT_PAGE_ROWS) break
+      from = page[page.length - 1].idx + 1
     }
   }
-  /** Whether the first rows of a file the build has just placed are rows of a conversation deleted while it ran: the join
-   *  rule's own test (enough equal rows, one at least a prompt or a reply), made against what the delete kept. */
-  const carriesDeleted = (convId: number): boolean => {
-    const conv = stmtConvGet.get(convId) as ConvRow | undefined
-    if (!conv || !conv.projectKey) return false
-    const mine = stmtJoinRows.all(convId) as Array<{ ts: number; role: string; kind: string; content: string | null }>
+  const recordDeletedForBuild = (convId: number): void => {
+    for (const f of stmtPlaceKeys.all(convId) as Array<{ fileKey: string }>) stmtDeletedFileAdd.run(f.fileKey, NOT_MARKED_YET)
+    const conv = stmtConvGet.get(convId) as ConvRow
+    for (const sp of stmtShownSpans.all(convId) as Array<{ runId: number; fromIdx: number; toIdx: number | null }>) {
+      keepFingerprints(conv.provider, conv.projectKey, sp.runId, sp.fromIdx, sp.toIdx ?? Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, NOT_MARKED_YET)
+    }
+  }
+  /** Whether the first rows of a file the build has just reached are a replay of rows that a delete made while it ran took:
+   *  the join rule's own test (enough equal rows, one at least a prompt or a reply), made against what the delete kept. A row
+   *  counts only if this PC had stored it by that delete (its id is at or below the mark of the row it equals). Returns the
+   *  highest mark among the rows that matched, which is how far the carrier is taken, or undefined when it carries nothing on. */
+  const carriedMark = (provider: string, projectKey: string, head: Array<{ id: number; ts: number; role: string; kind: string; content: string | null }>): number | undefined => {
     const taken = new Set<string>()
     const matches: Array<{ isText: boolean }> = []
-    for (const r of mine) {
+    let mark = NOT_MARKED_YET
+    for (const r of head) {
       const key = rowKey(r.role, r.ts)
       const hash = sha256(r.content ?? '')
-      const kept = stmtDeletedRowsOf.all(conv.provider, conv.projectKey, key) as Array<{ hash: string; isText: number }>
-      const at = kept.findIndex((e, i) => e.hash === hash && !taken.has(`${key}#${i}`))
+      const kept = stmtDeletedRowsOf.all(provider, projectKey, key) as Array<{ hash: string; isText: number; mark: number }>
+      const at = kept.findIndex((e, i) => e.hash === hash && r.id <= e.mark && !taken.has(`${key}#${i}`))
       if (at < 0) continue
       taken.add(`${key}#${at}`)
       matches.push({ isText: r.kind === 'message' && kept[at].isText === 1 })
+      mark = Math.max(mark, kept[at].mark)
     }
-    return decideJoin(matches)
+    return decideJoin(matches) ? mark : undefined
   }
 
   // Every row of the conversation's spans goes, copies too (they are only a replay of what
@@ -1946,13 +1983,23 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   const runDeleteConversation = sqlite.transaction((convId: number): DeleteConversationResult => {
     if (!stmtConvExists.get(convId)) return { deleted: false }
     if (stmtConvIsLive.get(convId)) return { deleted: false, live: true }
-    if (metaValue('conversations') !== 'done') recordDeletedForBuild(convId)
+    const building = metaValue('conversations') !== 'done'
+    const filesTop = building ? (stmtDeletedFilesTop.get() as { m: number }).m : 0
+    const rowsTop = building ? (stmtDeletedRowsTop.get() as { m: number }).m : 0
+    if (building) recordDeletedForBuild(convId)
     const spans = stmtConvSpans.all(convId) as Array<{ runId: number; fromIdx: number; toIdx: number | null }>
     let deletedMessages = 0
     for (const sp of spans) deletedMessages += stmtDeleteSpanRows.run({ runId: sp.runId, fromIdx: sp.fromIdx, toIdx: sp.toIdx }).changes
     stmtConvDelete.run(convId)
     let deletedRuns = 0
     for (const runId of new Set(spans.map((sp) => sp.runId))) deletedRuns += stmtDeleteEmptyRun.run(runId).changes
+    if (building) {
+      // The mark is read after the rows are gone: a row stored later is given an id above every row that is left, and when the
+      // conversation held the highest ids, those are the ones a row stored later is given again.
+      const mark = (stmtHighestMessageId.get() as { m: number }).m
+      stmtDeletedFilesSetMark.run({ mark, top: filesTop })
+      stmtDeletedRowsSetMark.run({ mark, top: rowsTop })
+    }
     return { deleted: true as const, deletedRuns, deletedMessages }
   })
 
@@ -1983,7 +2030,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   const stmtRunHasSpans: Statement = sqlite.prepare('SELECT 1 AS x FROM conversation_spans WHERE runId = ? LIMIT 1')
   const stmtRunFiles: Statement = sqlite.prepare('SELECT path FROM transcripts WHERE runId = ? ORDER BY ord')
   const stmtRunRows: Statement = sqlite.prepare(`
-    SELECT idx, ts, role, kind, toolName,
+    SELECT id, idx, ts, role, kind, toolName,
            CASE WHEN (role = 'user' AND kind = 'message') OR kind = 'clear' THEN content ELSE NULL END AS content
     FROM messages WHERE runId = ? AND kind <> 'unknown' ORDER BY idx
   `)
@@ -2002,19 +2049,29 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     const pairs = pairParts(parts.length, files.length)
     let nextFrom = 0
     let tookRows = false
+    /** What a delete made while the build ran takes of one part: its rows that this PC had stored by then (id at or below the
+     *  mark). The rows stored after it are returned, to be built as a conversation of their own. */
+    const takeStoredBy = (part: PlaceRow[], mark: number): PlaceRow[] => {
+      const taken = stmtDeleteSpanRowsStoredBy.run({ runId: run.runId, fromIdx: part[0].idx, toIdx: part[part.length - 1].idx, upTo: mark }).changes
+      if (taken > 0) tookRows = true
+      return part.filter((r) => r.id !== undefined && r.id > mark)
+    }
     for (let i = 0; i < parts.length; i++) {
-      const part = parts[i]
+      let part = parts[i]
       if (pairs[i].defaulted) totals.defaulted++
       const key = deps.fileKey(files[pairs[i].file])
       // A conversation the user deleted while the build ran: what the build reaches of its files goes as that delete would have
-      // taken it (the part's rows; the run when it has none left). A session that is running is never taken.
-      if (!live && stmtDeletedFileGet.get(key)) {
-        if (part.length > 0) {
-          stmtDeleteSpanRows.run({ runId: run.runId, fromIdx: part[0].idx, toIdx: part[part.length - 1].idx })
-          nextFrom = part[part.length - 1].idx + 1
-          tookRows = true
+      // taken it, as far as the rows existed when it was made (the part's rows up to its mark; the run when it has none left).
+      // The rows stored after the delete stay. A session that is running when the build reaches it is never taken.
+      const mark = live ? undefined : (stmtDeletedFileMark.get(key) as { mark: number } | undefined)?.mark
+      if (mark !== undefined) {
+        if (part.length === 0) continue
+        const end = part[part.length - 1].idx + 1
+        part = takeStoredBy(part, mark)
+        if (part.length === 0) {
+          nextFrom = end
+          continue
         }
-        continue
       }
       for (const r of part) {
         if (r.role === 'user' && r.kind === 'message' && typeof r.content === 'string') {
@@ -2025,11 +2082,28 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
           }
         }
       }
-      const fromIdx = part.length > 0 ? part[0].idx : nextFrom
-      const { convId } = convForFile(run.runId, key)
+      const { convId, created } = convForFile(run.runId, key)
       const conv = stmtConvGet.get(convId) as ConvRow
       // a file with no shown row yet is new: the join rule looks at its first rows
       const fresh = conv.lastTs < 0
+      // A new file that carries a deleted conversation on is a replay of it: taken as far as it existed when that delete was
+      // made, its file kept in turn at the same mark (a copy of a copy). What it stored after the delete stays.
+      if (fresh && !live && part.length > 0 && conv.projectKey) {
+        const head = stmtPartHead.all({ runId: run.runId, from: part[0].idx, to: part[part.length - 1].idx }) as Array<{ id: number; ts: number; role: string; kind: string; content: string | null }>
+        const carried = carriedMark(conv.provider, conv.projectKey, head)
+        if (carried !== undefined) {
+          const end = part[part.length - 1].idx + 1
+          stmtDeletedFileAdd.run(key, carried)
+          keepFingerprints(conv.provider, conv.projectKey, run.runId, part[0].idx, end - 1, carried, carried)
+          part = takeStoredBy(part, carried)
+          if (part.length === 0) {
+            if (created) stmtConvDelete.run(convId) // the conversation made for the file has nothing to hold; its file goes with it
+            nextFrom = end
+            continue
+          }
+        }
+      }
+      const fromIdx = part.length > 0 ? part[0].idx : nextFrom
       const shown = fresh ? 1 : 0
       stmtSpanInsert.run({ runId: run.runId, fromIdx, toIdx: null, convId, shown, startTs: shown === 1 ? (part[0]?.ts ?? -1) : conv.lastTs })
       const state = placeRows(convId, { runId: run.runId, fromIdx, shown, startTs: shown === 1 ? (part[0]?.ts ?? -1) : conv.lastTs }, part)
@@ -2040,11 +2114,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
         stmtSpanClose.run({ runId: run.runId, fromIdx: state.fromIdx, toIdx: fromIdx - 1 })
       }
       if (part.length > 0) nextFrom = part[part.length - 1].idx + 1
-      if (fresh) {
-        // a new file that carries a deleted conversation on is a replay of it: deleted with it (its file, then, is of that conversation)
-        if (!live && carriesDeleted(convId)) runDeleteConversation(convId)
-        else maybeJoin(convId)
-      }
+      if (fresh) maybeJoin(convId)
     }
     if (tookRows) stmtDeleteEmptyRun.run(run.runId)
   }
