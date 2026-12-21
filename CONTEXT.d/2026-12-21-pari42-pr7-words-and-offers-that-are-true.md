@@ -25,8 +25,8 @@ words (`TK_SCOPE`); the New cloud agent list of saved configs is headed This com
 
 **canvas_render of a file from a machine (D20).** The tool's text for a session on a machine says first that the page goes as `html`;
 a path is refused before anything is read, in words that name `html`. A session on this computer reads the text it always did
-(pinned by hash in the test). The canvas tool takes one new optional dependency, `onAnotherMachine`, which the server answers from
-its own record of the session, failing closed.
+(pinned by hash in the test). A `uat` call from such a session is refused the same way, and serving a machine's build is D43, later. The
+canvas tool takes one new optional dependency, `onAnotherMachine`, which the server answers from its own record of the session, failing closed.
 
 **Reviews are offered only where proven (D21).** `remoteReviewOffered` and `remoteClaudeReviewOffered` read the same record the
 refusal reads (`provenFor(REMOTE_REVIEW_PROVEN, machine)`), so a Mac, Windows and Linux arm64 machine are not shown a tool that could
@@ -49,7 +49,8 @@ the owner; at the end of E8 the leg waits for the session's folder to go after i
 that open an address (`open_in_app_browser`, `vision_navigate`) and the tool descriptions a session on a machine reads (try an
 address written as a number, with a trailing dot or in brackets, with a user part, in upper case; a local tab that must still open its
 own localhost; a tab main does not know, which reads as here); (2) the canvas tool's refusal and text (try `htmlPath` and `html` together,
-a path with the session's own folder in it, a session id main does not know); (3) the review offers (try a review asked by name where it
+a path with the session's own folder in it, a session id main does not know; try mode `uat` with a `distRoot` from a session on another
+machine, and from a session main does not know); (3) the review offers (try a review asked by name where it
 is not offered: the host must answer as for a tool it does not have, and no review may be read or run; and the refusal that stays behind must still stop a call after the record changes; a machine record with a hostile os or arch); (4) the effort word that
 reaches a command line on a machine (try a word with a space, a dash first, a newline, 33 letters). Not done here, for later PRs: PR 8
 (the helper's slow look at a Codex session) and PR 9. No adversarial pass is run here; it is held to the RC round.
