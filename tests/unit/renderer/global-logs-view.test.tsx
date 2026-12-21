@@ -1787,6 +1787,23 @@ describe('GlobalLogsView: how far the build is (WAIT42 PR 4)', () => {
     expect(container.querySelector('[data-testid="logs-list-wait"] [data-wait-number]')!.textContent).toBe('900 of 1,380 sessions')
   })
 
+  // The worker's real shape while it builds: the groups read so far, each with its count now (transcripts-db.ts conversationGroups).
+  it('a group appears as soon as the list has read it, its count rises at the next read, and it opens as it does once built', async () => {
+    const earlier = (count: number) => ({ building: true, done: count, total: 1380, groups: [{ key: 'earlier', name: null, count, live: 0, lastTs: OLD_TS }] })
+    groupsFn.mockImplementation(async ({ by }: { by: string }) => (by === 'recent' ? earlier(215) : { building: true, done: 215, total: 1380, groups: [] }))
+    const { container } = await mount(<GlobalLogsView />)
+    await act(async () => { await wait(330) })
+    const countOfEarlier = () => byId(container, 'log-group-earlier')?.querySelector('.lg-c')?.textContent
+    expect(countOfEarlier()).toBe('215')
+    expect(container.querySelector('[data-testid="logs-list-wait"] [data-wait-number]')!.textContent).toBe('215 of 1,380 sessions')
+    groupsFn.mockImplementation(async ({ by }: { by: string }) => (by === 'recent' ? earlier(400) : { building: true, done: 400, total: 1380, groups: [] }))
+    await act(async () => { push({ sessionId: '', configId: null, count: 0, conversationId: null, building: { done: 400, total: 1380 } }); await wait(LIST_REFRESH_MS + 60) })
+    expect(countOfEarlier()).toBe('400')
+    // it opens as it does once built: Earlier is the way to Dates
+    await click(byId(container, 'log-group-earlier')!)
+    expect(groupsFn).toHaveBeenLastCalledWith({ by: 'dates' })
+  })
+
   it('a list that is built carries no count, and a failed build keeps its Retry', async () => {
     const { container } = await mount(<GlobalLogsView />)
     expect(container.querySelector('[data-testid="logs-list-wait"]')).toBeNull()
