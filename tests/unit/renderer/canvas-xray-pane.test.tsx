@@ -744,6 +744,10 @@ describe('the redesigned chrome (item C)', () => {
       versions: [{ id: 'v1', mode: 'plan', createdAt: '2026-08-14T10:00:00Z', source: { mode: 'design', entry: 'index.html' } }],
     } as CanvasState
     ;(window as any).electronAPI.canvas.getState.mockResolvedValueOnce(planState)
+    // The first pane goes before the second is made: renderPane keeps one root, and a pane it forgot stays mounted, with its waiting part's
+    // moments registered with the one timer (the guard in afterEach, #836).
+    await act(async () => root.unmount())
+    container.remove()
     await renderPane('stealth')
 
     // Browse, whatever the session state said — and the state itself is written
