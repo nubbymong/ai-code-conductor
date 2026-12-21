@@ -2,8 +2,10 @@
  * 2.1.3-beta.42 (lane REACH41, PR 3): what main tells the app's window of the tabs that wait for a machine and of the machines
  * they wait for (channel remote:reach, and one read for a window that reloaded). One list of machines (how each stands) and four
  * lists of tab ids (waiting for their machine, taken by another connection, ended there, launch not made), and of the tabs that
- * wait, those that need a Check alone (`check`). Only ids and words cross: nothing from a terminal, no address, no name. A tab
- * that is not kept is never in these lists.
+ * wait, those that need a Check alone (`check`). Only ids and words cross: nothing from a terminal, no name. The one exception is
+ * PR 6's `changed` (this computer's address towards a machine that is out, now and as its record remembers it): two addresses of
+ * THIS computer, shown in the app's own window and nowhere else (never the log, never a machine). A tab that is not kept is never in
+ * these lists.
  *
  * `reconnecting`: the quick tries of a machine that stopped answering are running; `checking`: a try is open now (main holds
  * it for at least a second, so it can be seen); `unreachable`: the quick tries are over and it keeps trying; `needs-check`: ssh
@@ -11,7 +13,7 @@
  * any more, and a press or a Check on the Machines page starts it again. `how`: how far ssh got, for the hover (machine-reach.ts).
  */
 
-import { REACH_STATES, type ReachState } from './machine-reach'
+import { isIpAddressText, REACH_STATES, type ReachState } from './machine-reach'
 
 export const REACH_VIEW_STATES = ['reconnecting', 'checking', 'unreachable', 'needs-check'] as const
 export type ReachViewState = (typeof REACH_VIEW_STATES)[number]
@@ -25,6 +27,11 @@ export interface ReachViewMachine {
   since: number
   /** When the next try is due (ms), while one is. */
   nextAt?: number
+  /**
+   * 2.1.3-beta.42 (PR 6): this computer's address towards the machine differs from the one its record remembers from its last success,
+   * while the machine is out as silent, refused or ping. Both addresses, as text. Absent: none remembered, the same place, not read.
+   */
+  changed?: { was: string; now: string }
 }
 
 export interface ReachView {
@@ -88,12 +95,15 @@ export function readReachView(raw: unknown): ReachView | null {
     if (typeof r.since !== 'number' || !Number.isFinite(r.since)) return null
     if (r.how !== undefined && (typeof r.how !== 'string' || !(REACH_STATES as readonly string[]).includes(r.how))) return null
     if (r.nextAt !== undefined && (typeof r.nextAt !== 'number' || !Number.isFinite(r.nextAt))) return null
+    const changed = r.changed === undefined ? undefined : readChanged(r.changed)
+    if (changed === null) return null
     machines.push({
       did: r.did,
       state: r.state as ReachViewState,
       ...(r.how !== undefined ? { how: r.how as ReachState } : {}),
       since: r.since,
       ...(r.nextAt !== undefined ? { nextAt: r.nextAt } : {}),
+      ...(changed ? { changed } : {}),
     })
   }
   const waiting = idList(v.waiting)
@@ -113,6 +123,13 @@ export function readReachView(raw: unknown): ReachView | null {
     out.cards = cards
   }
   return out
+}
+
+/** Two addresses as text and nothing else (the same reading as a record's `seenFrom`), or null. */
+function readChanged(raw: unknown): { was: string; now: string } | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const c = raw as Record<string, unknown>
+  return isIpAddressText(c.was) && isIpAddressText(c.now) ? { was: c.was, now: c.now } : null
 }
 
 function readCards(raw: unknown): ReachViewCards | null {
