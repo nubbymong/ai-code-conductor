@@ -69,11 +69,22 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
     log = path.join(root, 'asked')
     fs.mkdirSync(bin)
     const stub = (name: string, body: string[]) => fs.writeFileSync(path.join(bin, name), ['#!/bin/sh', `echo "${name} $*" >> "$STUB_LOG"`, ...body, ''].join('\n'), { mode: 0o755 })
-    // uname: the case's system. launchctl: the case's exit and words, or held open. pmset: the case's text. loginctl: IdleAction only.
+    // uname: the case's system. launchctl: the case's exit and words, or held open. pmset: the case's text. loginctl: logind's two idle
+    // properties, the sessions' list and their types, each the case's text. systemctl: the two sleep targets' state, which a masked unit
+    // prints with an exit of 1 (is-enabled's own answer for a unit that is not enabled).
     fs.writeFileSync(path.join(bin, 'uname'), '#!/bin/sh\n[ "$1" = -s ] && { echo "$STUB_OS"; exit 0; }\nexec /usr/bin/uname "$@"\n', { mode: 0o755 })
     stub('launchctl', ['[ -z "$STUB_HANG" ] || exec sleep 60', 'printf "%s\\n" "$STUB_LAUNCHCTL_TEXT"', 'exit "${STUB_LAUNCHCTL_EXIT:-0}"'])
     stub('pmset', ['[ "$*" = "-g custom" ] || exit 2', '[ -z "$STUB_HANG" ] || exec sleep 60', 'echo "Warning: Idle sleep timer is not set (stand-in)" >&2', 'printf "%s\\n" "$STUB_PMSET_TEXT"', 'exit "${STUB_PMSET_EXIT:-0}"'])
-    stub('loginctl', ['[ "$*" = "show-session -p IdleAction --value" ] || exit 2', '[ -z "$STUB_HANG" ] || exec sleep 60', 'printf "%s\\n" "$STUB_IDLE"', 'exit "${STUB_IDLE_EXIT:-0}"'])
+    stub('loginctl', [
+      '[ -z "$STUB_HANG" ] || exec sleep 60',
+      'case "$*" in',
+      '  "show-session -p IdleAction -p IdleActionUSec") printf "%s\\n" "$STUB_IDLE"; exit "${STUB_IDLE_EXIT:-0}";;',
+      '  "list-sessions --no-legend") printf "%s\\n" "$STUB_LIST"; exit "${STUB_LIST_EXIT:-0}";;',
+      '  "show-session "*" -p Type") printf "%s\\n" "$STUB_TYPES"; exit "${STUB_TYPES_EXIT:-0}";;',
+      'esac',
+      'exit 2',
+    ])
+    stub('systemctl', ['[ "$*" = "is-enabled sleep.target suspend.target" ] || exit 2', '[ -z "$STUB_HANG" ] || exec sleep 60', 'printf "%s\\n" "$STUB_MASKED"', 'exit "${STUB_MASKED_EXIT:-0}"'])
   })
   afterAll(() => { if (root.startsWith(path.join(os.tmpdir(), 'aicc-setup-sh-'))) fs.rmSync(root, { recursive: true, force: true }) })
 
@@ -129,23 +140,60 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
     expect(setupFromAnswer('Darwin', r.res!.values)).toEqual({ desktop: 'not-read', sleep: 'not-read' })
   })
 
-  it('a Linux machine: asks loginctl for IdleAction only, nothing of launchctl or pmset, and the app reads ignore as fine and suspend as missing', () => {
-    const a = run({ STUB_OS: 'Linux', STUB_IDLE: 'ignore' })
-    expect(a.asked).toEqual(['loginctl show-session -p IdleAction --value'])
+  /** A Linux server: logind ignores idleness, the sleep targets are open (is-enabled prints static and exits 0), one tty session. */
+  const SERVER = {
+    STUB_OS: 'Linux', STUB_IDLE: 'IdleAction=ignore\nIdleActionUSec=30min', STUB_MASKED: 'static\nstatic', STUB_MASKED_EXIT: '0',
+    STUB_LIST: '      3 1000 runner     seat0 tty1', STUB_TYPES: 'Type=tty',
+  }
+  const LINUX_ASKED = ['loginctl show-session -p IdleAction -p IdleActionUSec', 'systemctl is-enabled sleep.target suspend.target', 'loginctl list-sessions --no-legend', 'loginctl show-session 3 -p Type']
+
+  it('a Linux server: asks logind\'s two idle properties, the two sleep targets and the sessions, nothing of launchctl or pmset, and the app reads fine', () => {
+    const a = run(SERVER)
+    expect(a.asked).toEqual(LINUX_ASKED)
     expect(setupFromAnswer('Linux', a.res!.values)).toEqual({ sleep: 'fine' })
-    const b = run({ STUB_OS: 'Linux', STUB_IDLE: 'suspend' })
-    expect(setupFromAnswer('Linux', b.res!.values)).toEqual({ sleep: 'missing' })
   })
 
-  it('a Linux machine with no loginctl answer (an empty line, or an exit of 1 that still printed a word): not read', () => {
-    expect(setupFromAnswer('Linux', run({ STUB_OS: 'Linux', STUB_IDLE: '' }).res!.values)).toEqual({ sleep: 'not-read' })
-    expect(setupFromAnswer('Linux', run({ STUB_OS: 'Linux', STUB_IDLE: 'suspend', STUB_IDLE_EXIT: '1' }).res!.values)).toEqual({ sleep: 'not-read' })
+  // Review of stage 7, finding 2.
+  it('a Linux desktop (a wayland session) with IdleAction ignore: not read; with the sleep targets masked (is-enabled prints masked, exit 1): fine', () => {
+    const desk = { ...SERVER, STUB_LIST: '      3 1000 runner     seat0 tty1\n     c1  120 gdm        seat0 tty1', STUB_TYPES: 'Type=tty\n\nType=wayland' }
+    expect(setupFromAnswer('Linux', run(desk).res!.values)).toEqual({ sleep: 'not-read' })
+    expect(setupFromAnswer('Linux', run({ ...desk, STUB_MASKED: 'masked\nmasked', STUB_MASKED_EXIT: '1' }).res!.values)).toEqual({ sleep: 'fine' })
   })
 
-  it('the whole script, with this runner\'s own home: it ends in an end line of its own (ok, or the refusal of its home checks, said)', () => {
+  it('a machine set to suspend: missing with the sleep targets open, fine with both masked', () => {
+    const susp = { ...SERVER, STUB_IDLE: 'IdleAction=suspend\nIdleActionUSec=30min' }
+    expect(setupFromAnswer('Linux', run(susp).res!.values)).toEqual({ sleep: 'missing' })
+    expect(setupFromAnswer('Linux', run({ ...susp, STUB_MASKED: 'masked\nmasked', STUB_MASKED_EXIT: '1' }).res!.values)).toEqual({ sleep: 'fine' })
+  })
+
+  it('a session id that is not letters and digits is not handed to loginctl, and at most sixteen are', () => {
+    const many = Array.from({ length: 20 }, (_, i) => `     ${i + 1} 1000 u seat0 tty1`).join('\n')
+    const r = run({ ...SERVER, STUB_LIST: `  3;touch-x 1000 u seat0 tty1\n  \`id\` 1000 u seat0 tty1\n${many}` })
+    const asked = r.asked.find((l) => l.startsWith('loginctl show-session ') && l.endsWith(' -p Type')) ?? ''
+    expect(asked).toBe(`loginctl show-session ${Array.from({ length: 16 }, (_, i) => i + 1).slice(0, 14).join(' ')} -p Type`)
+    expect(asked).not.toMatch(/touch|\`|;/)
+  })
+
+  it('no logind answer (an empty reply, an exit of 1 that still printed a word, a list or a type read that fails): not read, never fine or missing', () => {
+    expect(setupFromAnswer('Linux', run({ ...SERVER, STUB_IDLE: '' }).res!.values)).toEqual({ sleep: 'not-read' })
+    expect(setupFromAnswer('Linux', run({ ...SERVER, STUB_IDLE: 'IdleAction=suspend\nIdleActionUSec=30min', STUB_IDLE_EXIT: '1' }).res!.values)).toEqual({ sleep: 'not-read' })
+    expect(setupFromAnswer('Linux', run({ ...SERVER, STUB_LIST_EXIT: '1' }).res!.values)).toEqual({ sleep: 'not-read' })
+    expect(setupFromAnswer('Linux', run({ ...SERVER, STUB_TYPES_EXIT: '1' }).res!.values)).toEqual({ sleep: 'not-read' })
+  })
+
+  it('a machine with no session at all (the list is empty and exits 0): no desktop session, fine', () => {
+    const r = run({ ...SERVER, STUB_LIST: '' })
+    expect(setupFromAnswer('Linux', r.res!.values)).toEqual({ sleep: 'fine' })
+    expect(r.asked, 'no session, so no type is asked').toEqual(LINUX_ASKED.slice(0, 3))
+  })
+
+  // This case proves the whole text is a script that parses and ends, with its first checks in front. What a runner's own home does with
+  // those checks, and what the real programs print, is the live job's (F25), which runs this script as the Check runs it: there it must
+  // end ok. Here the end is ok, or a refusal of the home's own checks (a runner's home may not be private), and nothing else.
+  it('the whole script, with this runner\'s own home: it ends ok, or with the refusal of one of its home checks', () => {
     const r = run(MAC, 20_000, true)
     expect(r.res, `no end line; exit ${r.code}; stdout ${r.stdout}; stderr ${r.stderr}`).not.toBeNull()
-    expect(r.stdout, `end: ${r.stdout}`).toMatch(/AICC-RESULT [0-9a-f]{32} end (ok|refused [a-z-]+)\b/)
+    expect(r.stdout, `end: ${r.stdout}`).toMatch(/AICC-RESULT [0-9a-f]{32} end (ok|refused home-[a-z-]+)\b/)
   })
 
   it('another system (FreeBSD): nothing is asked, and the script still ends ok', () => {
@@ -157,14 +205,21 @@ describe.skipIf(!POSIX)('the setup script on a real sh', () => {
   it('nothing the programs print reaches the output as text: every host value is hex or the exit number', () => {
     const r = run({ ...MAC, STUB_LAUNCHCTL_TEXT: 'SECRET-LAUNCHCTL-WORDS', STUB_PMSET_TEXT: ` sleep 1 (SECRET-PMSET-WORDS /Users/someone)` })
     expect(r.stdout).not.toMatch(/SECRET|someone|gui\//)
-    for (const line of r.stdout.split('\n').filter((l) => /^AICC-RESULT \S+ setup-/.test(l))) expect(line, line).toMatch(/^AICC-RESULT [0-9a-f]{32} setup-(desktop \d{1,3}|pmset [0-9a-f]*|idle [0-9a-f]*)$/)
+    for (const line of r.stdout.split('\n').filter((l) => /^AICC-RESULT \S+ setup-/.test(l))) expect(line, line).toMatch(/^AICC-RESULT [0-9a-f]{32} setup-(desktop \d{1,3}|pmset [0-9a-f]*|idle [0-9a-f]*|masked [0-9a-f]*|sessions [0-9a-f]*)$/)
     expect(r.stderr).toBe('')
   })
 
-  it.skipIf(!HAS_TIMEOUT)('a read that never ends is ended at the script\'s own bound (timeout 5), and is not read, never missing', () => {
+  it.skipIf(!HAS_TIMEOUT)('a read that never ends is ended at the script\'s own bound (timeout 3), and is not read, never missing', () => {
     const r = run({ ...MAC, STUB_HANG: '1' }, 40_000)
-    expect(r.ms).toBeLessThan(20_000)
+    expect(r.ms).toBeLessThan(15_000)
     expect(r.res?.ok, `${r.stdout}|${r.stderr}`).toBe(true)
     expect(setupFromAnswer('Darwin', r.res!.values)).toEqual({ desktop: 'not-read', sleep: 'not-read' })
+  })
+
+  it.skipIf(!HAS_TIMEOUT)('on a Linux machine whose every read hangs, the four of them end inside the exec\'s limit, with the exec\'s own end line', () => {
+    const r = run({ ...SERVER, STUB_HANG: '1' }, 40_000)
+    expect(r.ms).toBeLessThan(15_000)
+    expect(r.res?.ok, `${r.stdout}|${r.stderr}`).toBe(true)
+    expect(setupFromAnswer('Linux', r.res!.values)).toEqual({ sleep: 'not-read' })
   })
 })

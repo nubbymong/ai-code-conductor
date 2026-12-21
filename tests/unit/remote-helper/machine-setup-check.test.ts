@@ -78,6 +78,13 @@ async function added(probe: Record<string, string>, setup: ((c: ExecCall) => Fak
 
 const says = (lines: Record<string, string>) => (c: ExecCall): FakeAnswer => ({ stdout: result(c.values[0], lines) })
 
+/** What a Linux machine's setup script prints: logind's two properties, the two sleep targets' words and the sessions' types (a server: one tty session). */
+const LINUX_SAYS = (action: string, extra: Partial<Record<'masked' | 'sessions', string>> = {}): Record<string, string> => ({
+  'setup-idle': hex(`IdleAction=${action}\nIdleActionUSec=30min\n`),
+  'setup-masked': hex(extra.masked ?? 'static\nstatic\n'),
+  'setup-sessions': hex(extra.sessions ?? 'ok\nType=tty\n'),
+})
+
 afterEach(() => { vi.useRealTimers() })
 
 describe('a Mac\'s Check keeps its desktop sign-in and its sleep', () => {
@@ -108,14 +115,14 @@ describe('a Mac\'s Check keeps its desktop sign-in and its sleep', () => {
 
 describe('a Linux machine\'s Check keeps its idle action as its sleep', () => {
   it('ignore: fine; suspend: missing; and it keeps no desktop and no ssh start', async () => {
-    const a = await added(LINUX, says({ 'setup-idle': hex('ignore') }))
+    const a = await added(LINUX, says(LINUX_SAYS('ignore')))
     expect(a.record.setup).toEqual({ sleep: 'fine' })
-    const b = await added(LINUX, says({ 'setup-idle': hex('suspend') }))
+    const b = await added(LINUX, says(LINUX_SAYS('suspend')))
     expect(b.record.setup).toEqual({ sleep: 'missing' })
   })
 
   it('a Linux machine\'s answer that names a desktop or an ssh start is not kept (a Linux laptop\'s lid is not a reading)', async () => {
-    const { record } = await added(LINUX, says({ 'setup-idle': hex('ignore'), 'setup-desktop': '0', 'setup-start': hex('2'), 'setup-lid': hex('suspend') }))
+    const { record } = await added(LINUX, says({ ...LINUX_SAYS('ignore'), 'setup-desktop': '0', 'setup-start': hex('2'), 'setup-lid': hex('suspend') }))
     expect(record.setup).toEqual({ sleep: 'fine' })
   })
 })
@@ -199,7 +206,7 @@ describe('an old record has no field and reads as not read', () => {
   })
 
   it('a saved field that is no object leaves the record as it was: it reads, with none', async () => {
-    const { store } = await added(LINUX, says({ 'setup-idle': hex('ignore') }))
+    const { store } = await added(LINUX, says(LINUX_SAYS('ignore')))
     const file = store.value as { machines: Array<Record<string, unknown>> }
     file.machines[0].setup = 'fine'
     const rec = machines(new FakeSsh(host(LINUX, undefined)), store).list()[0]
@@ -208,7 +215,7 @@ describe('an old record has no field and reads as not read', () => {
   })
 
   it('a saved reading stays across a read of the file', async () => {
-    const { store } = await added(LINUX, says({ 'setup-idle': hex('hibernate') }))
+    const { store } = await added(LINUX, says(LINUX_SAYS('hibernate')))
     expect(machines(new FakeSsh(host(LINUX, undefined)), store).list()[0].setup).toEqual({ sleep: 'missing' })
   })
 })
@@ -242,7 +249,7 @@ describe('what is logged is the three states and nothing the machine printed', (
 
   it('no log line holds a canary the machine printed, a user name, a home folder, a uid or its host, in a setup line or anywhere', async () => {
     const canary = 'canary-7f3a9'
-    const { record } = await added({ ...MAC, user: 'zed-user-q9' }, says({ 'setup-desktop': '125', 'setup-pmset': hex(` sleep 3 (sleep prevented by ${canary}, /Users/zed-user-q9, uid 501)`), 'setup-idle': hex(canary) }))
+    const { record } = await added({ ...MAC, user: 'zed-user-q9' }, says({ 'setup-desktop': '125', 'setup-pmset': hex(` sleep 3 (sleep prevented by ${canary}, /Users/zed-user-q9, uid 501)`), 'setup-idle': hex(canary), 'setup-masked': hex(canary), 'setup-sessions': hex(canary) }))
     const all = logs.join('\n')
     for (const bad of [canary, 'zed-user-q9', '/Users/', 'uid 501', hex(canary).slice(0, 12)]) expect(all, bad).not.toContain(bad)
     for (const l of logs.filter((x) => /setup/.test(x))) {
@@ -290,11 +297,26 @@ describe('the setup script\'s own text: read-only, five commands, and the helper
     expect(text).toContain('r end ok')
   })
 
-  it('it reads the desktop with `launchctl print gui/<uid>`, the sleep with `pmset -g`, and the idle action with loginctl, and prints no lid setting', () => {
+  it('it reads the desktop with `launchctl print gui/<uid>`, the Mac\'s sleep with `pmset -g custom`, and a Linux machine\'s with loginctl and systemctl, and prints no lid setting', () => {
     expect(text).toContain('launchctl print "gui/$u"')
-    expect(text).toContain('pmset -g')
-    expect(text).toContain('loginctl show-session -p IdleAction --value')
+    expect(text).toContain('pmset -g custom')
     expect(text).not.toMatch(/HandleLidSwitch|lid/i)
+  })
+
+  // Review of stage 7, finding 2 (and its NIT on the word `sleep`): logind's idle action alone says nothing of a machine whose sleep
+  // targets are masked, nor of a desktop's own automatic suspend. Three more asks, all reads: the targets' state (`systemctl is-enabled`,
+  // which prints masked for a masked unit), the sessions (`loginctl list-sessions`) and their types (`loginctl show-session <ids> -p Type`).
+  it('a Linux machine\'s reads are logind\'s two idle properties, the two sleep targets\' state, and the sessions\' types', () => {
+    expect(text).toContain('$W loginctl show-session -p IdleAction -p IdleActionUSec')
+    expect(text).toContain('$W systemctl is-enabled sleep.target suspend.target')
+    expect(text).toContain('$W loginctl list-sessions --no-legend')
+    expect(text).toContain('$W loginctl show-session $ids -p Type')
+  })
+
+  it('the session ids the script hands to loginctl are the host\'s own words kept to letters and digits, at most sixteen, and hold no other word', () => {
+    expect(text).toContain('head -n 16')
+    expect(text).toContain('*[!A-Za-z0-9]*')
+    expect(text).toContain('grep "^Type="')
   })
 
   // Review of stage 7, finding 1: `pmset -g` gives the settings of the power source in use right now, so a MacBook checked on its
@@ -310,19 +332,25 @@ describe('the setup script\'s own text: read-only, five commands, and the helper
   })
 
   it('it changes nothing: no write, no setting, no kill of anything but its own timer', () => {
-    expect(text).not.toMatch(/ > ?[^/&]|>>|\btee\b|\brm\b|\bmv\b|\bcp\b|\bchmod\b|\bmkdir\b|\btouch\b|--set|\bsetenv\b|(?<![-\w])pmset -[a-fh-z]|(?<![-\w])pmset (?!-g)|launchctl (?!print)|loginctl (?!show-session)|systemctl|\bsudo\b|\beval\b/)
+    expect(text).not.toMatch(/ > ?[^/&]|>>|\btee\b|\brm\b|\bmv\b|\bcp\b|\bchmod\b|\bmkdir\b|\btouch\b|--set|\bsetenv\b|(?<![-\w])pmset -[a-fh-z]|(?<![-\w])pmset (?!-g custom)|launchctl (?!print)|loginctl (?!show-session|list-sessions)|systemctl (?!is-enabled sleep\.target suspend\.target)|\bsudo\b|\beval\b/)
   })
 
   it('every host value is printed as hex or as an exit number, never as the text the machine printed', () => {
     const prints = [...text.matchAll(/r (setup-[a-z]+) ([^;]*)/g)].map((m) => [m[1], m[2]])
-    expect(prints.map((p) => p[0]).sort()).toEqual(['setup-desktop', 'setup-idle', 'setup-pmset'])
+    expect(prints.map((p) => p[0]).sort()).toEqual(['setup-desktop', 'setup-idle', 'setup-masked', 'setup-pmset', 'setup-sessions'])
     for (const [key, how] of prints) expect(how, key).toMatch(key === 'setup-desktop' ? /^\$\?$/ : /\| hx\)"$/)
   })
 
-  it('every read is run under the probe\'s own bound: `timeout 5` where there is a timeout (a Mac has none, and the exec\'s own limit ends it there)', () => {
-    expect(text).toContain('W=command; command -v timeout >/dev/null 2>&1 && W="timeout 5"')
-    for (const cmd of ['launchctl print', 'pmset -g', 'loginctl show-session']) expect(text, cmd).toContain(`$W ${cmd}`)
+  it('every read is run under a bound: `timeout 3` where there is a timeout (a Mac has none, and the exec\'s own limit ends it there)', () => {
+    expect(text).toContain('W=command; command -v timeout >/dev/null 2>&1 && W="timeout 3"')
+    for (const cmd of ['launchctl print', 'pmset -g custom', 'loginctl show-session', 'loginctl list-sessions', 'systemctl is-enabled']) expect(text, cmd).toContain(`$W ${cmd}`)
     expect(text).not.toMatch(/\bkill\b|\bsleep [0-9]/)
+  })
+
+  it('the reads one system makes, each at its bound, end inside the exec\'s limit: four on a Linux machine, two on a Mac', () => {
+    const reads = (text.match(/\$W [a-z]/g) ?? []).length
+    expect(reads, 'launchctl and pmset (a Mac), four of loginctl and systemctl (Linux)').toBe(6)
+    expect(4 * 3_000).toBeLessThanOrEqual(REMOTE_SETUP_TIMEOUT_MS)
   })
 
   it('it makes the checks every script makes first (the home, the device folder), so it reads nothing for a machine whose home is not private', () => {
@@ -343,8 +371,18 @@ describe('the answers the runners printed, read as the app reads them', () => {
     expect(setupFromAnswer('Darwin', RUNNER({ 'setup-desktop': '0', 'setup-pmset': hex(line) }))).toEqual({ desktop: 'fine', sleep: 'fine' })
   })
 
-  it('an Ubuntu runner: IdleAction ignore: fine', () => {
-    expect(setupFromAnswer('Linux', RUNNER({ 'setup-idle': '69676e6f7265' }))).toEqual({ sleep: 'fine' })
+  it('an Ubuntu runner: IdleAction ignore, no sleep targets masked and no desktop session: fine', () => {
+    expect(setupFromAnswer('Linux', RUNNER(LINUX_SAYS('ignore')))).toEqual({ sleep: 'fine' })
+  })
+
+  it('an Ubuntu desktop: IdleAction ignore but a wayland session: not read (its own automatic suspend is not seen); with the targets masked: fine', () => {
+    expect(setupFromAnswer('Linux', RUNNER(LINUX_SAYS('ignore', { sessions: 'ok\nType=tty\nType=wayland\n' })))).toEqual({ sleep: 'not-read' })
+    expect(setupFromAnswer('Linux', RUNNER(LINUX_SAYS('ignore', { sessions: 'ok\nType=wayland\n', masked: 'masked\nmasked\n' })))).toEqual({ sleep: 'fine' })
+  })
+
+  it('a server set to suspend with its sleep targets masked: fine; with them open: missing', () => {
+    expect(setupFromAnswer('Linux', RUNNER(LINUX_SAYS('suspend', { masked: 'masked\nmasked\n' })))).toEqual({ sleep: 'fine' })
+    expect(setupFromAnswer('Linux', RUNNER(LINUX_SAYS('suspend')))).toEqual({ sleep: 'missing' })
   })
 
   it('a Windows 2025 runner: the sshd service\'s start 3 (Manual) and powercfg\'s five values with the AC index 0: missing and fine', () => {
@@ -355,6 +393,7 @@ describe('the answers the runners printed, read as the app reads them', () => {
     expect(setupFromAnswer('Darwin', undefined)).toEqual({ desktop: 'not-read', sleep: 'not-read' })
     expect(setupFromAnswer('Windows', RUNNER({}))).toEqual({ sshStart: 'not-read', sleep: 'not-read' })
     expect(setupFromAnswer('Linux', RUNNER({ 'setup-idle': 'zz' }))).toEqual({ sleep: 'not-read' })
-    expect(setupFromAnswer('FreeBSD', RUNNER({ 'setup-idle': '69676e6f7265' }))).toEqual({})
+    expect(setupFromAnswer('Linux', RUNNER({}))).toEqual({ sleep: 'not-read' })
+    expect(setupFromAnswer('FreeBSD', RUNNER(LINUX_SAYS('ignore')))).toEqual({})
   })
 })

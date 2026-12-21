@@ -21,12 +21,16 @@ import {
   SETUP_READINGS,
   SETUP_STATES,
   desktopOf,
+  desktopSessionsOf,
   idleActionOf,
+  idleReadOf,
+  linuxSleepOf,
   macSleepOf,
   readSetup,
   setupLogText,
   setupReadingsOf,
   setupStateOf,
+  sleepTargetsMaskedOf,
   sshStartOf,
   windowsSleepOf,
 } from '../../../src/shared/machine-setup'
@@ -144,7 +148,82 @@ describe('a Linux machine\'s idle action: logind\'s IdleAction', () => {
   })
 
   it('any other word is not read: a new logind\'s, a different case, or a word with more in it', () => {
-    for (const w of ['Ignore', 'SUSPEND', 'sleep', 'suspend now', 'ignore suspend', 'ignored', 'none', 'yes']) expect(idleActionOf(w), w).toBe('not-read')
+    for (const w of ['Ignore', 'SUSPEND', 'suspend now', 'ignore suspend', 'ignored', 'none', 'yes']) expect(idleActionOf(w), w).toBe('not-read')
+  })
+
+  // Review of stage 7, NIT: `sleep` is a documented IdleAction value (logind.conf, with SleepOperation=, systemd 256 and later; the
+  // Ubuntu 26.04 runner is that new). A machine set to it does sleep.
+  it('the word `sleep` (systemd 256 and later) sleeps the machine: missing', () => {
+    expect(idleActionOf('sleep')).toBe('missing')
+  })
+})
+
+// Review of stage 7, finding 2: logind's IdleAction is only logind. A machine set to IdleAction=suspend whose sleep targets are masked cannot
+// sleep, and a desktop's own automatic suspend (GNOME's setting, which no reading sees) still sleeps a machine whose logind says ignore. The
+// reading is fine only with proof: the sleep targets masked, or no desktop session on the machine to do it.
+describe('a Linux machine\'s sleep: logind\'s idle action, the sleep targets, and whether a desktop session is there', () => {
+  const IGN = 'IdleAction=ignore\nIdleActionUSec=30min\n'
+  const SUSP = 'IdleAction=suspend\nIdleActionUSec=30min\n'
+  const MASKED = 'masked\nmasked\n'
+  const OPEN = 'static\nstatic\n'
+  const NONE = 'ok\n'
+  const TTY = 'ok\nType=tty\n'
+  const DESK = 'ok\nType=tty\nType=wayland\n'
+
+  it('the two properties of the manager are read in either order, with or without a line end, and nothing else is', () => {
+    expect(idleReadOf(IGN)).toEqual({ action: 'ignore', after: '30min' })
+    expect(idleReadOf('IdleActionUSec=1h 30min\nIdleAction=suspend')).toEqual({ action: 'suspend', after: '1h 30min' })
+    expect(idleReadOf('IdleAction=lock\r\nIdleActionUSec=infinity\r\n')).toEqual({ action: 'lock', after: 'infinity' })
+    for (const bad of [undefined, '', 'ignore', 'ignore\n', 'IdleAction=\n', 'IdleActionUSec=30min\n', 'IdleAction=ignore\nIdleAction=suspend\n', 'IdleAction=ignore\nIdleActionUSec=30min\nHandleLidSwitch=suspend\n', 'idleaction=ignore\n', ' IdleAction=ignore\n']) expect(idleReadOf(bad), JSON.stringify(bad)).toBeNull()
+  })
+
+  it('the sleep targets are masked only when both are, as the word masked (a runtime mask, an enabled or a static unit is not)', () => {
+    expect(sleepTargetsMaskedOf(MASKED)).toBe(true)
+    expect(sleepTargetsMaskedOf('masked\nmasked')).toBe(true)
+    for (const no of [undefined, '', OPEN, 'masked\n', 'masked\nstatic\n', 'static\nmasked\n', 'masked-runtime\nmasked-runtime\n', 'masked\nmasked\nmasked\n', 'Masked\nMasked\n', 'masked masked\n', 'Failed to connect to bus']) expect(sleepTargetsMaskedOf(no), JSON.stringify(no)).toBe(false)
+  })
+
+  it('a desktop session is one of Type x11, wayland or mir; every other type, and no session at all, is none; no answer is not known', () => {
+    expect(desktopSessionsOf(NONE)).toBe('no')
+    expect(desktopSessionsOf(TTY)).toBe('no')
+    expect(desktopSessionsOf('ok\nType=tty\nType=unspecified\nType=web\n')).toBe('no')
+    for (const t of ['x11', 'wayland', 'mir']) expect(desktopSessionsOf(`ok\nType=${t}\n`), t).toBe('yes')
+    expect(desktopSessionsOf(DESK)).toBe('yes')
+    for (const unknown of [undefined, '', 'Type=tty\n', 'ok', 'okay\nType=tty\n', 'ok\nType=\n', 'ok\nType=tty\nsomething else\n', 'ok\nType=X11\n']) expect(desktopSessionsOf(unknown), JSON.stringify(unknown)).toBe('unknown')
+  })
+
+  it('ignore or lock is fine only when the targets are masked or no desktop session is there', () => {
+    expect(linuxSleepOf(IGN, MASKED, DESK)).toBe('fine')
+    expect(linuxSleepOf(IGN, OPEN, TTY)).toBe('fine')
+    expect(linuxSleepOf(IGN, OPEN, NONE)).toBe('fine')
+    expect(linuxSleepOf('IdleAction=lock\nIdleActionUSec=30min\n', '', TTY)).toBe('fine')
+  })
+
+  it('ignore with a desktop session there, or with no answer about sessions, is not read: the desktop\'s own automatic suspend is not seen', () => {
+    expect(linuxSleepOf(IGN, OPEN, DESK)).toBe('not-read')
+    expect(linuxSleepOf(IGN, undefined, DESK)).toBe('not-read')
+    for (const sessions of [undefined, '', 'Type=tty\n', 'ok\nType=\n']) expect(linuxSleepOf(IGN, OPEN, sessions), JSON.stringify(sessions)).toBe('not-read')
+  })
+
+  it('an idle action that sleeps the machine is missing, unless the sleep targets are masked (then it cannot)', () => {
+    for (const w of ['suspend', 'hibernate', 'hybrid-sleep', 'suspend-then-hibernate', 'sleep']) {
+      const idle = `IdleAction=${w}\nIdleActionUSec=30min\n`
+      expect(linuxSleepOf(idle, OPEN, TTY), w).toBe('missing')
+      expect(linuxSleepOf(idle, OPEN, DESK), w).toBe('missing')
+      expect(linuxSleepOf(idle, '', undefined), w).toBe('missing')
+      expect(linuxSleepOf(idle, MASKED, DESK), w).toBe('fine')
+    }
+  })
+
+  it('an idle action that ends the machine is missing whatever the targets are: masking sleep does not stop a power off', () => {
+    for (const w of ['poweroff', 'halt', 'reboot', 'kexec']) expect(linuxSleepOf(`IdleAction=${w}\nIdleActionUSec=30min\n`, MASKED, TTY), w).toBe('missing')
+  })
+
+  it('no idle action read, or a word this build does not know, is not read, masked targets or not', () => {
+    for (const idle of [undefined, '', 'ignore\n', 'IdleAction=future\nIdleActionUSec=30min\n', 'IdleAction=Ignore\nIdleActionUSec=30min\n']) {
+      expect(linuxSleepOf(idle, MASKED, TTY), JSON.stringify(idle)).toBe('not-read')
+      expect(linuxSleepOf(idle, OPEN, TTY), JSON.stringify(idle)).toBe('not-read')
+    }
   })
 })
 
@@ -157,6 +236,13 @@ describe('a read that fails or runs out of time is not read, never missing', () 
       for (const junk of JUNK) expect(parse(junk), `${name}(${JSON.stringify(junk)?.slice(0, 40)})`).toBe('not-read')
     })
   }
+
+  it('linuxSleepOf: every junk answer, in any of its three places, reads as not read', () => {
+    for (const junk of JUNK) {
+      expect(linuxSleepOf(junk, junk, junk), JSON.stringify(junk)?.slice(0, 40)).toBe('not-read')
+      expect(linuxSleepOf(junk, 'masked\nmasked\n', 'ok\nType=tty\n'), JSON.stringify(junk)?.slice(0, 40)).toBe('not-read')
+    }
+  })
 })
 
 describe('the record\'s field is read strictly, for the machine\'s own system', () => {
