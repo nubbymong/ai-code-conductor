@@ -542,6 +542,27 @@ describe('the press', () => {
     expect(takeAttachOnly('det-1')).toBe(true)
   })
 
+  it('a press on an Unreachable card that main answers ended starts nothing: the card then reads Ended, and Continue is the next press', async () => {
+    // The window had not heard yet that the session is over: its card read Unreachable, the press was a try, and the answer was ended.
+    reconnectHeld.mockResolvedValue('ended')
+    useDetachedRemotesStore.setState({ entries: [helper({ resumeUuid: U1, resumeCwd: '/work/a' })] })
+    say({ machine: 'unreachable' })
+    await mount()
+    await click(cards()[0])
+    expect(reconnectHeld).toHaveBeenCalledWith('det-1')
+    expect(addSession).not.toHaveBeenCalled()
+    expect(useDetachedRemotesStore.getState().entries).toHaveLength(1)
+    expect(revealed).toEqual([])
+    // Main's view then says it (the push that follows): the card is Ended, with its own cap, and a press now continues.
+    await act(async () => { say({ ended: ['det-1'] }) })
+    expect(states()).toEqual(['ended'])
+    expect(q('[data-testid="left-running-cap"]')?.textContent).toBe('Continue')
+    await click(cards()[0])
+    expect(addSession).toHaveBeenCalledTimes(1)
+    expect(takeAttachOnly('det-1')).toBe(false)
+    expect(revealed).toEqual(['det-1'])
+  })
+
   it('Ended: a start of the user\'s own on the card\'s conversation: reconnect, kept on its machine, NOT attach-only; the card is consumed', async () => {
     useDetachedRemotesStore.setState({ entries: [helper({ resumeUuid: U1, resumeCwd: '/work/a' })] })
     say({ ended: ['det-1'] })
