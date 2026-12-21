@@ -3560,8 +3560,9 @@ mod tests {
         // `SYSTEM_CAP`), from 2.1.3-beta.26 one on every system `sudo` after
         // that, from 2.1.3-beta.31 `inbox` after it, from helper 0.3.0
         // `health` after that, and from helper 0.4.0 `usage` last.
+        // From helper 0.5.0, stage 6, Linux offers `picture` there too.
         #[cfg(target_os = "linux")]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["wayland", "sudo", "inbox", "health", "usage"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage"]);
         #[cfg(windows)]
         assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage"]);
         #[cfg(target_os = "macos")]
@@ -4011,21 +4012,15 @@ mod tests {
     /// allows nothing more; no helper mode acks it. Elsewhere it is not
     /// offered, so an ack of it is refused.
     #[test]
-    fn wayland_is_offered_last_on_linux_only_and_an_ack_of_it_changes_nothing() {
+    fn wayland_is_offered_by_no_system_any_more_and_an_ack_of_it_is_refused() {
+        // From helper 0.5.0 (lane MACP41, stage 6) a Linux holder offers `picture` where it offered `wayland`;
+        // a launch's `wayland` member is still read (a kept app's), but the capability is not offered.
         let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"wayland\"]}");
         #[cfg(target_os = "linux")]
-        {
-            let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
-            assert_eq!(HOLDER_CAPS[10], WAYLAND_CAP);
-            assert_eq!(HOLDER_CAPS.len(), 15);
-            assert_eq!(WAYLAND_CAP, "wayland");
-            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false })));
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            assert!(!HOLDER_CAPS.contains(&"wayland"));
-            assert!(ack.is_err(), "an ack of a capability not offered was taken");
-        }
+        assert_eq!(WAYLAND_CAP, "wayland");
+        assert_eq!(HOLDER_CAPS.len(), 15);
+        assert!(!HOLDER_CAPS.contains(&"wayland"), "a holder still offers wayland: {HOLDER_CAPS:?}");
+        assert!(ack.is_err(), "an ack of a capability not offered was taken");
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&"wayland"));
         }
@@ -4056,18 +4051,18 @@ mod tests {
     /// helper mode acks it. Elsewhere it is not offered, so an ack of it is
     /// refused.
     #[test]
-    fn picture_is_offered_on_a_mac_and_on_windows_in_the_systems_place_and_an_ack_of_it_changes_nothing() {
+    fn picture_is_offered_on_every_system_in_its_place_and_an_ack_of_it_changes_nothing() {
         let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"picture\"]}");
         assert_eq!(PICTURE_CAP, "picture");
         assert_eq!(HOLDER_CAPS.len(), 15);
         assert_eq!(HOLDER_CAPS[10], SYSTEM_CAP);
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         {
             let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
             assert_eq!(HOLDER_CAPS[10], PICTURE_CAP);
             assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false })));
         }
-        #[cfg(not(any(target_os = "macos", windows)))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         {
             assert!(!HOLDER_CAPS.contains(&"picture"));
             assert!(ack.is_err(), "an ack of a capability not offered was taken");

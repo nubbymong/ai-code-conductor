@@ -884,10 +884,14 @@ fn the_picture_vectors_read_as_the_fixtures_say() {
         assert_eq!(strings(offered, key), serve::HOLDER_CAPS.to_vec(), "what this system offers");
     }
     assert_eq!(serve::HOLDER_CAPS[10], serve::SYSTEM_CAP);
-    // A Mac and Windows offer `picture` in this build (Windows from stage 4);
-    // Linux keeps its own capability until its part moves behind it.
-    assert_eq!(strings(part, "offered_picture"), vec!["macos", "windows"]);
-    assert_eq!(picture::OFFERED, cfg!(any(target_os = "macos", windows)));
+    // Every system offers `picture` in this build: a Mac, Windows (from stage 4)
+    // and Linux (from stage 6), which no longer offers `wayland`.
+    assert_eq!(strings(part, "offered_picture"), vec!["linux", "macos", "windows"]);
+    assert_eq!(picture::OFFERED, cfg!(any(target_os = "linux", target_os = "macos", windows)));
+    for key in ["linux", "windows", "macos"] {
+        assert!(!strings(offered, key).contains(&"wayland"), "{key} still offers wayland");
+    }
+    assert!(!serve::HOLDER_CAPS.contains(&"wayland"));
     assert_eq!(serve::HOLDER_CAPS.contains(&picture::CAP), picture::OFFERED);
     // No system offers the capability Windows offered before (`clipboard`).
     for key in ["linux", "windows", "macos"] {
