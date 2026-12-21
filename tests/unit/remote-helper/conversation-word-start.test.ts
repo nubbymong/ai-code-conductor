@@ -31,7 +31,7 @@ vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => (
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { endRemoteTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, setRemoteHelperDeps, type RemoteSignalDeps, type RemoteSpawnOptions } from '../../../src/main/remote-helper'
+import { endRemoteTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, remoteTabStoresForTest, setRemoteHelperDeps, type RemoteSignalDeps, type RemoteSpawnOptions } from '../../../src/main/remote-helper'
 import type { RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -244,6 +244,18 @@ describe('the empty mark is the one the tab had before this start, not the one i
     await settle()
     expect(wordsOf(id)).toEqual([])
     await ended(id, second.pty)
+  })
+})
+
+describe('the teardown ledger reads the conversations store whatever its record holds', () => {
+  it('a record that holds only the empty mark (a SessionStart, no turn) is seen as held, kept across a Restart, and gone with the tab', async () => {
+    const id = 'wd-ledger-empty-only'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    await startedThenLeft(id, holder, [['SessionStart', { session_id: ONE, source: 'startup' }]])
+    // The record holds no conversation id, only the mark that the CLI's conversation had just begun: a store a ledger must still see.
+    expect(remoteTabStoresForTest(id).conversations).toBe(true)
+    forgetRemoteHelperTab(id)
+    expect(remoteTabStoresForTest(id).conversations).toBe(false)
   })
 })
 
