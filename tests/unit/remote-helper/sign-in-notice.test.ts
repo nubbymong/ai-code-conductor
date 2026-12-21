@@ -140,6 +140,63 @@ describe('a tab\'s own notice makes one read of its machine and hands the tab th
   })
 })
 
+// A tab on an ACCOUNT whose session runs on the machine's own sign-in (the account reads machine-own there: its folder holds no
+// sign-in of its own and the machine's own sign-in is that account) is the usual way a config's account runs on a machine. A /login
+// in that session changes the machine's own sign-in, and the account's own folder never held one: the read says the account is
+// not signed in there, and the machine's own sign-in is who the session is now.
+describe('an account tab that runs on the machine\'s own sign-in follows the machine\'s own sign-in', () => {
+  it('/login as another account: the account\'s folder holds none, so the machine\'s own sign-in is the account the tab moves to', async () => {
+    answer = async () => read([entry(WORK, 'not-signed-in', null)], { own: facts('other@example.com') })
+    watchingSignIn(baseSignals(), claude, tabOf(), deps()).event('tab-1', NOTICE)
+    await settle()
+    expect(moves).toEqual([{ tab: 'tab-1', read: { account: 'other@example.com' }, machineId: DID }])
+  })
+
+  it('/login as the same account again: the account still reads machine-own, and the tab is told the address it is on (a move of nothing)', async () => {
+    answer = async () => read([entry(WORK, 'machine-own', 'work@example.com')], { own: facts('work@example.com') })
+    moveAnswer = 'same'
+    setFilesOnAgreement('tab-1', false)
+    watchingSignIn(baseSignals(), claude, tabOf(), deps()).event('tab-1', NOTICE)
+    await settle()
+    expect(moves.map((m) => m.read)).toEqual([{ account: 'work@example.com' }])
+    expect(filesOnAgreement('tab-1')).toBe(false)
+  })
+
+  it('a machine\'s own sign-in that holds no credentials, or names nobody, moves nothing, and the tab stays on agreement', async () => {
+    for (const own of [facts('other@example.com', false), facts(null), null]) {
+      _resetSignInReadsForTest()
+      answer = async () => read([entry(WORK, 'not-signed-in', null)], { own })
+      const tab = `tab-${Math.random()}`
+      watchingSignIn(baseSignals(), claude, tabOf(), deps()).event(tab, NOTICE)
+      await settle()
+      expect(filesOnAgreement(tab)).toBe(true)
+    }
+    expect(moves).toEqual([])
+  })
+
+  it('a provider whose accounts never take the machine\'s own sign-in (its folders go by the folder) is not moved to it', async () => {
+    answer = async () => read([entry(WORK, 'not-signed-in', null)], { own: facts('other@example.com') })
+    watchingSignIn(baseSignals(), claude, tabOf({ accounts: { folderMatch: 'folder' } }), deps()).event('tab-1', NOTICE)
+    await settle()
+    expect(moves).toEqual([])
+    expect(filesOnAgreement('tab-1')).toBe(true)
+  })
+
+  it('an account whose own folder is signed in is that folder\'s, whatever the machine\'s own sign-in is', async () => {
+    answer = async () => read([entry(WORK, 'someone-else', 'home@example.com')], { own: facts('other@example.com') })
+    watchingSignIn(baseSignals(), claude, tabOf(), deps()).event('tab-1', NOTICE)
+    await settle()
+    expect(moves.map((m) => m.read)).toEqual([{ account: 'home@example.com' }])
+  })
+
+  it('an account this read does not list is nobody\'s: nothing moves, whatever the machine\'s own sign-in is', async () => {
+    answer = async () => read([entry(HOME, 'signed-in-here', 'home@example.com')], { own: facts('other@example.com') })
+    watchingSignIn(baseSignals(), claude, tabOf(), deps()).event('tab-1', NOTICE)
+    await settle()
+    expect(moves).toEqual([])
+  })
+})
+
 describe('bounded: one read of a machine a minute, and a notice moves only its own tab', () => {
   it('a second notice of the tab within a minute makes no read; after a minute it reads again', async () => {
     const s = watchingSignIn(baseSignals(), claude, tabOf(), deps())

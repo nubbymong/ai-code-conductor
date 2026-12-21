@@ -229,3 +229,61 @@ describe('THE ONE THAT MATTERS: launched on A, signed in as B in the session, th
     expect(filesOnAgreement('tab-1')).toBe(true)
   })
 })
+
+// A config's account usually runs on the machine's own sign-in there (the account reads machine-own, its own folder holds none), so
+// a /login in that session changes the machine's own sign-in and leaves the account's folder empty: the machine's own sign-in is who
+// the tab is now.
+describe('THE ONE THAT MATTERS, for an account tab that runs on the machine\'s own sign-in', () => {
+  const ownRead = (own: string, state: HostSignInState = 'not-signed-in', ofAccount: string | null = null) => async (): Promise<HostMachineAccounts> => ({
+    did: DID, readAt: 1, ok: true, own: facts(own), others: [], accounts: [entry(WORK, state, ofAccount)],
+  })
+  const attachesAs = async (email: string) => {
+    _resetHelperUsageForTest({ now: () => now })
+    landed = []; sent = []
+    setHelperAccount('tab-1', { account: email }, SOURCE)
+    noteHelperStart('tab-1', 'attach', DID)
+    await settle()
+  }
+
+  it('/login as B: the label is B, the record names B, and the app starting again attaches on B, with nothing filed under A', async () => {
+    await launchedOnWork()
+    machine = ownRead('home@example.com')
+    signalsOf().event('tab-1', NOTICE)
+    await settle()
+    expect(last()).toMatchObject({ sessionId: 'tab-1', accountEmail: 'home@example.com' })
+    expect(tabLaunchRecord('tab-1')).toMatchObject({ machineId: DID, profileId: 'profile-home' })
+    await attachesAs('home@example.com')
+    expect(last()).toMatchObject({ accountEmail: 'home@example.com' })
+    dispatchHelperStatus('tab-1', frame(8))
+    dispatchHelperStatus('tab-1', frame(9))
+    await settle()
+    expect(readings().map((c) => c[1])).toEqual(['profile-home'])
+    expect(landed.filter((c) => c[0] === 'session' && c[2] === 'profile-work')).toEqual([])
+  })
+
+  it('/login as A again: it is the account the tab is on, so nothing moves and the filing is as it was', async () => {
+    await launchedOnWork()
+    machine = ownRead('work@example.com', 'machine-own', 'work@example.com')
+    signalsOf().event('tab-1', NOTICE)
+    await settle()
+    expect(tabLaunchRecord('tab-1')).toMatchObject({ profileId: 'profile-work' })
+    expect(filesOnAgreement('tab-1')).toBe(false)
+    landed = []
+    dispatchHelperStatus('tab-1', frame(26))
+    await settle()
+    expect(readings()).toEqual([['reading', 'profile-work', [26, 40]]])
+  })
+
+  it('/login as a B this computer does not hold: the record says none, and nothing is filed', async () => {
+    await launchedOnWork()
+    machine = ownRead('stranger@example.com')
+    signalsOf().event('tab-1', NOTICE)
+    await settle()
+    expect(tabLaunchRecord('tab-1')).toMatchObject({ machineId: DID, profileId: null })
+    await attachesAs('stranger@example.com')
+    dispatchHelperStatus('tab-1', frame(8))
+    dispatchHelperStatus('tab-1', frame(9))
+    await settle()
+    expect(readings()).toEqual([])
+  })
+})

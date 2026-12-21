@@ -140,6 +140,36 @@ describe('a tab on the machine\'s own sign-in (no account named): the machine\'s
   })
 })
 
+// A tab on an ACCOUNT whose session runs on the machine's own sign-in (the account reads machine-own there, and after a /login in
+// the session the machine's own sign-in is someone else's, so the account reads not-signed-in): the CLI there is signed in, as
+// whoever the machine's own sign-in is, and the tab says so; it never says signed out while the CLI there works.
+describe('an account tab that runs on the machine\'s own sign-in (D8)', () => {
+  const ownOf = (o: Partial<HostMachineAccounts>) => machinesOf({ claude: claudeRead([account('p1', 'not-signed-in')], o) })
+  it('the account reads not signed in there, and the tab named the address it now runs on, which the machine\'s own sign-in is: signed in', () => {
+    expect(cliSignInOf(onMachine({ accountEmail: 'home@x.io' }), 'signed-out', ownOf({ own: facts('home@x.io') })).kind).toBe('signed-in')
+    expect(cliSignInOf(onMachine({ accountEmail: 'Home@X.io' }), 'signed-in', ownOf({ own: facts('home@x.io') })).kind).toBe('signed-in')
+  })
+  it('the machine\'s own sign-in is another address than the one the tab named: Other account, never signed out', () => {
+    expect(cliSignInOf(onMachine({ accountEmail: 'work@x.io' }), 'signed-in', ownOf({ own: facts('home@x.io') })).kind).toBe('other-account')
+  })
+  it('the machine\'s own sign-in holds none, or nothing of it is found: the account\'s own state, signed out', () => {
+    expect(cliSignInOf(onMachine({ accountEmail: 'home@x.io' }), 'signed-in', ownOf({ own: facts('home@x.io', false) })).kind).toBe('signed-out')
+    expect(cliSignInOf(onMachine({ accountEmail: 'home@x.io' }), 'signed-in', ownOf({ own: null })).kind).toBe('signed-out')
+  })
+  it('a tab that read no address there started nothing on the machine\'s own sign-in: the account\'s own state, signed out', () => {
+    expect(cliSignInOf(onMachine(), 'signed-in', ownOf({ own: facts('home@x.io') })).kind).toBe('signed-out')
+  })
+  it('a provider whose accounts never take the machine\'s own sign-in (its registry accounts) stays on its own folder\'s state', () => {
+    const codex = machinesOf({ codex: { [DID]: read([account(WORK, 'not-signed-in')], { provider: 'codex', own: facts('home@x.io') }) } })
+    const tab = { provider: 'codex' as const, sessionType: 'ssh' as const, sshConfig: SSH, providerAccountId: WORK, accountEmail: 'home@x.io' }
+    expect(cliSignInOf(tab, 'signed-in', codex).kind).toBe('signed-out')
+  })
+  it('machine-own and a folder signed in are as they were', () => {
+    expect(cliSignInOf(onMachine({ accountEmail: 'home@x.io' }), 'signed-out', machinesOf({ claude: claudeRead([account('p1', 'machine-own', 'home@x.io')], { own: facts('home@x.io') }) })).kind).toBe('signed-in')
+    expect(cliSignInOf(onMachine({ accountEmail: 'home@x.io' }), 'signed-out', machinesOf({ claude: claudeRead([account('p1', 'signed-in-here', 'home@x.io')], { own: facts('else@x.io') }) })).kind).toBe('signed-in')
+  })
+})
+
 describe('how a kind is drawn in the header (the one mapping for both assistants)', () => {
   it('each kind has one dot and at most one word', () => {
     expect(cliSignInPart('signed-in')).toEqual({ s: 'ok' })
