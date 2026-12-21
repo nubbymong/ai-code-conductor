@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-21T12:06:07.194Z",
-  "head": "c4cecc93b74eb056db5b8f30752d98eefb45a06c",
-  "tree": "8017f96d1feac6add77c638e06ae6004ebce2864",
+  "generatedAt": "2026-12-21T12:48:56.778Z",
+  "head": "f87ce9ab01b32c7dfbcf381d2feeb618e568779e",
+  "tree": "815bc7f5597d4f7dfb93ba0281719fa402e0f859",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5973,
-  "excludedFileCount": 1102,
-  "scannedFileCount": 4871,
+  "trackedFileCount": 5992,
+  "excludedFileCount": 1103,
+  "scannedFileCount": 4889,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -2149,7 +2149,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 3
+      "lineCount": 4
     },
     {
       "path": "src/main/providers/claude/remote-review.ts",
@@ -4118,7 +4118,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 291
+      "lineCount": 293
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -6962,7 +6962,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 50
+      "lineCount": 54
     },
     {
       "path": "tests/unit/main/session-helper-codex-hooks.test.ts",
@@ -8172,7 +8172,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 13
     },
     {
       "path": "tests/unit/remote-helper/remote-paste-tab.test.ts",
