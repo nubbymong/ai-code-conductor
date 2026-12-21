@@ -178,7 +178,7 @@ import {
   type InboxStateItem,
   type LaunchSpec,
 } from './protocol'
-import { wireToolStreams, type HelperToolLink } from './tool-links'
+import { toolsChangedOn, wireToolStreams, type HelperToolLink } from './tool-links'
 import { noInboxWhy, type InboxHolderPort, type NoReplyWhy } from '../canvas/decision-inbox'
 import type { HelperHookTarget, HelperHooksResult } from '../hooks/session-hooks-writer'
 import { isClaudeVersion } from '../hooks/helper-hook-commands'
@@ -2409,7 +2409,7 @@ export class SessionHelperManager implements MachinesSource {
         // for a session served while its tab is not shown) is given the
         // streams the holder kept; their CLI is told its tool list may have
         // changed.
-        const toolsChanged = takenOver && !again && deps.listsAgain === true
+        const toolsChanged = toolsChangedOn({ givenBack: takenOver, again, listsAgain: deps.listsAgain })
         const log = (m: string): void => this.deps.log(`[session-helper] ${appId}: ${m}`)
         // A stream opened while the session is not switched is refused (`on`
         // is read at each open: a launch's switch comes after its first

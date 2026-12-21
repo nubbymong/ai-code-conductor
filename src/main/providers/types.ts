@@ -635,6 +635,11 @@ export interface ProviderRemoteLaunch {
    *  tab's is Claude Code). Core registers the tab for it at each start
    *  (remote-helper/review-sessions.ts). Absent: never. */
   reviewsOnMachine?: boolean
+  /** 2.1.3-beta.42 (PARI42 PR 6, D47): true when the provider's CLI lists its tools again on being told they may have changed
+   *  (`notifications/tools/list_changed`; a local take-over's list is `listsAgain`, session-helper/app-wiring.ts). A tab's start that
+   *  attached to a session kept for it serves the first connection's tool streams with `toolsChanged` for such a CLI, which listed the
+   *  app's tools from the run before. Asked of the package, never of a name. Absent: never told. */
+  listsToolsAgain?: boolean
   /** The tab's status line from one status the CLI posted, already cut to
    *  the launch's `statusKeep` (2.1.3-beta.18 section 3.2). Untrusted input;
    *  a remote path in it is display text only, never a transcript path.

@@ -87,11 +87,11 @@ const remoteSignals: RemoteSignalDeps = {
   began: (appPtyId) => beginHelperHooks(appPtyId),
   letGo: (appPtyId) => endHelperHooks(appPtyId),
   event: (appPtyId, e) => helperHookEvent(appPtyId, e, { remote: true }),
-  serve: (appPtyId, provider, link) => {
+  serve: (appPtyId, provider, link, opts) => {
     // The record a credential would make, with none made or handed out: the
     // stream comes through the tab's holder, and serveToolStream checks no credential.
     recordHeldToolSession(appPtyId, provider)
-    return serveToolStream(appPtyId, link)
+    return opts?.toolsChanged === true ? serveToolStream(appPtyId, link, { toolsChanged: true }) : serveToolStream(appPtyId, link)
   },
   // 2.1.3-beta.19 section 3: the account each start read
   // on the host: the tab's label, and its weekly bars and extra usage from

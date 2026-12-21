@@ -614,6 +614,8 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   // 2.1.3-beta.21: a Claude Code tab asks for a review
   // on its machine, run there.
   reviewsOnMachine: true,
+  // 2.1.3-beta.42 (PARI42 PR 6, D47): Claude Code reads the app's tools again when told they may have changed (probe P20).
+  listsToolsAgain: true,
   launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine & { readonly claudeVersion?: string; readonly container?: unknown }, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => (o.signIn ? claudeSignInLaunch(o, m) : {
     program: claudeRemoteProgram(m),
     args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows', claudeRemoteProgram(m))],

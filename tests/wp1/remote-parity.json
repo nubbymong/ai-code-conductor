@@ -458,12 +458,8 @@
   {
    "id": "D47",
    "what": "Tools changed by an app update reach a session that runs on",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/session-helper/manager.ts. On a machine: No such word to a remote one (src/main/ipc/remote-machines-handlers.ts). Closed by PARI42 PR 6: Send the same word at the first attach after an update."
+   "state": "same",
+   "why": "Here: src/main/session-helper/manager.ts serves the streams a take-over is given back with toolsChanged, so a CLI an app update kept running reads this run's tool list. On a machine: since PARI42 PR 6 the first connection of a start that attached to a kept session is served the same way (src/main/remote-helper/signals.ts, through src/main/ipc/remote-machines-handlers.ts), for a provider whose package says its CLI lists its tools again (listsToolsAgain), by the one rule both ask (src/main/session-helper/tool-links.ts toolsChangedOn). Tested in tests/unit/remote-helper/remote-tools-changed.test.ts."
   },
   {
    "id": "D48",

@@ -41,7 +41,7 @@
 import type { HolderConnection } from '../session-helper/connection'
 import type { HookEventFrame } from '../session-helper/protocol'
 import type { HostAccountRead } from './host-reads'
-import { wireToolStreams, type HelperToolLink } from '../session-helper/tool-links'
+import { toolsChangedOn, wireToolStreams, type HelperToolLink } from '../session-helper/tool-links'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteLaunch, RemoteLaunchOptions, RemoteStatusLine } from '../providers/types'
 import { keepFields } from './session-files'
@@ -64,8 +64,11 @@ export interface RemoteSignalDeps {
   event(appPtyId: string, e: HookEventFrame): void
   /** Serve one tool stream for the tab, as provider `provider`'s session
    *  (conductor-mcp-server.ts recordHeldToolSession, then serveToolStream).
-   *  False when it was refused: the link is closed then. */
-  serve(appPtyId: string, provider: ProviderId, link: HelperToolLink): boolean
+   *  False when it was refused: the link is closed then. `toolsChanged`
+   *  (2.1.3-beta.42, PARI42 PR 6, D47): the stream was given back to this run
+   *  by a start that attached, whose CLI lists its tools again
+   *  (tool-links.ts toolsChangedOn): it is told its list may have changed. */
+  serve(appPtyId: string, provider: ProviderId, link: HelperToolLink, opts?: { toolsChanged?: boolean }): boolean
   /** 2.1.3-beta.19 section 3: the account one start of
    *  the tab read on its host, launch or attach (session-signals/helper-status.ts
    *  setHelperAccount: the label through the display gate), and `usage`, the
@@ -124,6 +127,9 @@ export class RemoteSignals {
   /** The tab connections made so far: the first is the start's, any after it a link that came back. */
   private links = 0
   private launch: LaunchKeeps
+  /** How this start went, once its holder answered (`started`): the first connection of one that attached is given tool streams that
+   *  an earlier run served (D47). Not told: a start of the usual kind. */
+  private kind: 'launch' | 'attach' | null = null
 
   constructor(private readonly o: RemoteSignalsOptions) {
     this.launch = o.launch
@@ -163,6 +169,7 @@ export class RemoteSignals {
   /** This start launched the tab's session (`launch`) or attached to one
    *  kept for it (`attach`), as its holder answered; told once per start. */
   started(kind: 'launch' | 'attach'): void {
+    this.kind = kind
     const machineId = this.o.machineId
     if (!machineId) return
     try {
@@ -193,7 +200,8 @@ export class RemoteSignals {
     // The first connection is the start's; on any after it the holder sends
     // the newest status it kept first (protocol: right after the ack, before
     // anything else), the one made while the link was down when its seq is new.
-    let keptFirst = this.links++ > 0
+    const again = this.links++ > 0
+    let keptFirst = again
     if (this.asks.hooks) deps.began?.(appPtyId)
     // The connection reports each only when it acked its capability (connection.ts).
     conn.on('status', (s) => {
@@ -220,6 +228,8 @@ export class RemoteSignals {
     })
     // The links and their routing are a held session's on this computer
     // (session-helper/tool-links.ts); each stream is served as the tab's.
-    wireToolStreams(conn, (link) => deps.serve(appPtyId, this.o.provider, link), (m) => this.o.log(`[remote-helper] ${appPtyId}: ${m}`))
+    // D47: a start that attached is given back the streams its holder kept, whose CLI read the app's tools from the run before.
+    const toolsChanged = toolsChangedOn({ givenBack: this.kind === 'attach', again, listsAgain: this.o.via.listsToolsAgain })
+    wireToolStreams(conn, (link) => (toolsChanged ? deps.serve(appPtyId, this.o.provider, link, { toolsChanged: true }) : deps.serve(appPtyId, this.o.provider, link)), (m) => this.o.log(`[remote-helper] ${appPtyId}: ${m}`))
   }
 }
