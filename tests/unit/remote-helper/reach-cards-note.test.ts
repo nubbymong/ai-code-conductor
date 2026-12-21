@@ -85,7 +85,7 @@ describe('the load of the saved state', () => {
     expect(t.sets).toEqual([[{ id: 'c1', did: A }]])
   })
 
-  it('a load that answers nothing is answered nothing, and a load that fails fails the same way: the cards are not asked', async () => {
+  it('a load that answers nothing is answered nothing and hands the cards an empty list (the window has none either), and a load that fails fails the same way and hands them nothing', async () => {
     const t = fakeTarget()
     bindCards(t)
     expect(await noteCardsOnLoad(async () => null)()).toBeNull()

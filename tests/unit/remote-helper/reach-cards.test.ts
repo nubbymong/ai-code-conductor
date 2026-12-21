@@ -195,9 +195,14 @@ describe('Ended stays Ended, and a card leaves when it is gone from the list', (
     expect(r.cards.view().ended).toEqual(['c1'])
     m.answer = () => listedWith([holder('sid-c1')])
     r.cards.set(refsOf('c1'))
+    // A later list is taken (an asker's, 11 s on, so it is a new look), and it holds the session.
+    await r.clock.advance(11 * S)
+    const later = await r.reach.ask(A)
+    expect(later?.listing.ok === true && later.listing.sessions.length === 1).toBe(true)
+    expect(r.counter.starts).toHaveLength(2)
     await r.clock.advance(HOUR)
     expect(r.cards.view()).toEqual({ ready: [], ended: ['c1'] })
-    expect(r.counter.starts).toHaveLength(1)
+    expect(r.counter.starts).toHaveLength(2)
   })
 
   it('a card taken off the list (removed, or opened) is not tried for: with none left the try is aborted and the timer cleared', async () => {
