@@ -9,6 +9,8 @@ import { ROOT, parseSource, walk } from './renderer-scan'
 import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, ownLaunchNamesOf, stringConstantsOf, variablesSetBy, callRowsMissing, namesSetAlong, CALLS_HELD, type CallRow } from '../../wp1/remote-parity-drivers'
 import { commandSecretEnvName } from '../../../src/shared/command-secret'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
+import { composeProviders } from '../../../src/main/providers/compose'
+import { providerMembers, _resetProviderRegistryForTest } from '../../../src/main/providers/core'
 
 const drivers = readFileSync(join(ROOT, 'tests/wp1/remote-parity-drivers.ts'), 'utf8')
 const parityTest = readFileSync(join(ROOT, 'tests/unit/architecture/remote-parity.test.ts'), 'utf8')
@@ -568,10 +570,42 @@ describe('every function a start passes its environment through is read by the o
 
   // P17: pty-manager hands a builder the terminal tab's variables, merged by terminalTabEnvOf from every registered package that offers
   // terminalTabEnv. Neither was on a call list, so a package that adds terminalTabEnv would add variables to every terminal tab unseen.
-  /** Whether a package's index offers terminalTabEnv: `offers`, `none`, or why the file cannot be read for it. */
+  /** Whether a package's index offers terminalTabEnv: `offers`, `none`, or why the file cannot be read for it. An offer is any form a
+   *  package can give the member in: a method or a field of a class, a method or a member of an object literal (also written short), a
+   *  property assigned (`p.terminalTabEnv = ...`), each by its name or a string. It FAILS CLOSED: any other mention of the name (a key
+   *  through a variable, a string handed to a call, an export of that name) and a class that inherits members the file does not show,
+   *  where the file offers none of its own, make the index unreadable, never `none`. A mention that offers nothing is read: a type, a
+   *  member read, a binding of that name (what a member written short holds). What no mention shows at all (a member mixed in from
+   *  another file) is caught by the check of the registered packages as they run (providerMembers), below. */
   const terminalTabEnvOffer = (program: ReturnType<typeof parseSource>): string => {
+    const NAME = 'terminalTabEnv'
+    type Node = ReturnType<typeof parseSource>
+    const named = (k: Node | undefined, computed: boolean): boolean => (computed ? k?.type === 'StringLiteral' && k.value === NAME : (k?.type === 'Identifier' && k.name === NAME) || (k?.type === 'StringLiteral' && k.value === NAME))
+    const read = new Set<Node>()
     let offers = false
-    walk(program, (n) => { if ((n.type === 'ClassMethod' || n.type === 'ObjectMethod') && n.key?.name === 'terminalTabEnv') offers = true })
+    let inherits = false
+    walk(program, (n, parent) => {
+      if (/^(?:ClassMethod|ClassProperty|ObjectMethod|ObjectProperty)$/.test(n.type) && named(n.key, n.computed === true)) {
+        if (n.type === 'ObjectProperty' && parent?.type === 'ObjectPattern') return
+        offers = true
+        read.add(n.key)
+        if (n.type === 'ObjectProperty' && n.shorthand === true) read.add(n.value)
+      }
+      if (n.type === 'AssignmentExpression' && (n.left?.type === 'MemberExpression' || n.left?.type === 'OptionalMemberExpression') && named(n.left.property, n.left.computed === true)) { offers = true; read.add(n.left.property) }
+      if ((n.type === 'ClassDeclaration' || n.type === 'ClassExpression') && n.superClass != null) inherits = true
+      // A mention that offers nothing: a member read (not written), a type's member, a binding of that name, a key of a pattern.
+      if ((n.type === 'MemberExpression' || n.type === 'OptionalMemberExpression') && n.computed !== true && n.property?.name === NAME && !(parent?.type === 'AssignmentExpression' && parent.left === n)) read.add(n.property)
+      if (/^(?:TSPropertySignature|TSMethodSignature)$/.test(n.type) && named(n.key, n.computed === true)) read.add(n.key)
+      if (n.type === 'ObjectProperty' && parent?.type === 'ObjectPattern' && named(n.key, n.computed === true)) { read.add(n.key); read.add(n.value) }
+      if (n.type === 'VariableDeclarator' || n.type === 'FunctionDeclaration') { const id = n.id; if (id?.type === 'Identifier' && id.name === NAME) read.add(id) }
+      if (n.type === 'ImportSpecifier' && n.local?.name === NAME) { read.add(n.local); read.add(n.imported) }
+    })
+    const unread: string[] = []
+    walk(program, (n, parent) => {
+      if (((n.type === 'Identifier' && n.name === NAME) || (n.type === 'StringLiteral' && n.value === NAME)) && !read.has(n)) unread.push(`<unreadable ${NAME} in ${parent?.type ?? 'the file'} at line ${n.loc?.start.line ?? 0}>`)
+    })
+    if (unread.length > 0) return unread[0]
+    if (inherits && !offers) return '<unreadable: a class inherits members the file does not show>'
     return offers ? 'offers' : 'none'
   }
   /** What is missing for the terminal tab's variables: the merge, or a package that offers terminalTabEnv, on a call list beside it. */
@@ -607,6 +641,23 @@ describe('every function a start passes its environment through is read by the o
     expect(offer("const k = 'terminalTabEnv'; class P { [k]() { return {} } }"), 'a key the file names through a variable').toMatch(/^<unreadable/)
     expect(offer("class P {} Object.defineProperty(P.prototype, 'terminalTabEnv', { value: () => ({}) })"), 'a member defined by a call').toMatch(/^<unreadable/)
     expect(offer("class P extends Base { id = 'x' }"), 'a class that inherits members the file does not show').toMatch(/^<unreadable/)
+    expect(offer('interface S { terminalTabEnv?(s: unknown): Record<string, string> } class P { id = 1; tab(s) { return this.terminalTabEnv?.(s) } }'), 'a mention that offers nothing: a type, a member read').toBe('none')
+  })
+
+  it('P17: what the package files are read to offer is what the registered packages offer as they run (providerMembers)', () => {
+    /** The ids in one list and not the other, both ways. */
+    const differ = (read: readonly string[], running: readonly string[]): string[] => [...read.filter((id) => !running.includes(id)), ...running.filter((id) => !read.includes(id))]
+    _resetProviderRegistryForTest()
+    try {
+      composeProviders()
+      const running = providerMembers(['terminalTabEnv']).map((m) => m.id)
+      const read = PROVIDER_IDS.filter((id) => terminalTabEnvOffer(parseSource(readFileSync(join(ROOT, `src/main/providers/${id}/index.ts`), 'utf8'), id)) === 'offers')
+      expect(running.length, 'control: at least one registered package offers terminalTabEnv').toBeGreaterThanOrEqual(1)
+      expect(differ(read, running), 'a package offers terminalTabEnv in a form its file is not read for, or is read to offer one it does not').toEqual([])
+      expect(differ(read.slice(1), running).length, 'control: one package\'s offer left out is found').toBeGreaterThan(0)
+    } finally {
+      _resetProviderRegistryForTest()
+    }
   })
 
   it('Claude Code\'s local side has the four names its start\'s small functions set: the lookup setting, the resume list\'s Claude Code, the Ask mod\'s plugin folders, the Button secrets\' family', () => {
