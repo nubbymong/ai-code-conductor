@@ -60,7 +60,9 @@ export function desktopOf(exitStatus: string | undefined): SetupState {
 const PMSET_SLEEP = /^[ \t]*sleep[ \t]+(\d{1,6})(?:[ \t][^\r\n]*)?(?:\r?\n)?$/
 
 /**
- * A Mac's sleep: the `sleep` line of `pmset -g`, minutes before the Mac
+ * A Mac's sleep: the `sleep` line of the AC Power block of `pmset -g custom`
+ * (the adapter's setting, which is the one the row's place names; `pmset -g` gives the power
+ * source in use now, so a laptop checked on its battery read the battery's), minutes before the Mac
  * sleeps (` sleep                1 (sleep prevented by powerd)`: the number is
  * what counts, the note is not read). 0 is never. Not the display's sleep, the
  * disk's or the power button's, which are other lines. The line may end with

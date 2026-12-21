@@ -576,7 +576,7 @@ export const LOGIND_READS: readonly string[] = [
 
 /**
  * 2.1.3-beta.42 (lane MACP41, stage 7): the setup script's reads, each only
- * an ask (`launchctl print`, `pmset -g`, `loginctl show-session`): nothing is
+ * an ask (`launchctl print`, `pmset -g custom`, `loginctl show-session`): nothing is
  * set, started, stopped or written. Each runs under `timeout 5` where there is
  * a `timeout` (a Mac has none; the exec's own limit, REMOTE_SETUP_TIMEOUT_MS,
  * ends a read that hangs there). A read that exits non-zero gives no value, so
@@ -589,7 +589,7 @@ export const SETUP_READS: readonly string[] = [
   'W=command; command -v timeout >/dev/null 2>&1 && W="timeout 5"',
   'os=$(uname -s)',
   '[ "$os" = Darwin ] && { $W launchctl print "gui/$u" >/dev/null 2>&1 </dev/null; r setup-desktop $?; }',
-  '[ "$os" = Darwin ] && { p=$($W pmset -g 2>/dev/null </dev/null) || p=; r setup-pmset "$(printf "%s" "$p" | grep "^ *sleep " | head -n 1 | head -c 200 | hx)"; }',
+  '[ "$os" = Darwin ] && { p=$($W pmset -g custom 2>/dev/null </dev/null) || p=; r setup-pmset "$(echo "$p" | sed -n "/^AC Power:/,/^[^ ]/p" | grep "^ *sleep " | head -n 1 | head -c 200 | hx)"; }',
   '[ "$os" = Linux ] && { i=$($W loginctl show-session -p IdleAction --value 2>/dev/null </dev/null) || i=; r setup-idle "$(printf "%s" "$i" | head -n 1 | head -c 64 | hx)"; }',
 ]
 
@@ -866,7 +866,8 @@ const SPECS = {
    * Check whose self-test passed (machines.ts readSetup; src/shared/machine-
    * setup.ts says what each answer means): on a Mac, whether a desktop is
    * signed in (the exit status of `launchctl print gui/<uid>`) and its sleep
-   * (the `sleep` line of `pmset -g`); on a Linux machine, logind's idle action.
+   * (the `sleep` line of the AC Power block of `pmset -g custom`: the adapter's, which is the
+   * setting the row's place names, not the power source in use now); on a Linux machine, logind's idle action.
    * Read-only (SETUP_READS), as the probe's logind reads are, and its own exec
    * so that a read that hangs ends this exec and not the probe. Only the
    * Check's own user's reads, with the checks every script makes first.
