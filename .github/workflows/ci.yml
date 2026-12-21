@@ -2375,7 +2375,7 @@ jobs:
       # built app with the splash forced on and the app's window shown (every other
       # spec pins it off): two windows, the app's address carrying splash=1, nothing
       # that waits drawn in the app's window under the splash, the splash ending of
-      # itself between its 5.2 s and its 15 s backstop, and the word that it is gone.
+      # itself at its own time (5.2 s; 1.6 s in the still form a runner with animation off is given), well before its 15 s backstop, and the word that it is gone.
       # No graphics card is read. Same rules: retries off, and a retried or flaky test
       # fails the job.
       - name: Run the forced splash check
