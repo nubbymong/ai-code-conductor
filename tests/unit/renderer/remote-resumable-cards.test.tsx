@@ -18,7 +18,7 @@
  *   Ended               a start of the user's own: reconnect, the card's own conversation, and NOT attach-only (it says Conversation
  *                       resumed as the same press on a tab does); the dead-session dialog and Start new are gone;
  *   no state (tmux)     as before: reattach with reconnect, no kept mark, no attach-only.
- * The deleted-config and retargeted dialogs stay, and so does Remove's End (an Ended card has nothing to end).
+ * The deleted-config and retargeted dialogs stay, and so does Remove's End, on an Ended card as on any other (an End of a session that is gone ends nothing).
  *
  * Mutants this must catch: a verify, ping or timer in the card; Ended brought back by a ready list; Ended opened attach-only; a Resumable
  * press that launches; a card that names a state for a tmux card; a press that opens a tab for a machine that is out; the dead dialog.

@@ -406,9 +406,9 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
             ended: cardStateOf(contextMenu.entry, view) === 'ended',
             onResume: () => { activateCard(contextMenu.entry) },
             onRemove: () => {
-              const e = contextMenu.entry
-              // "Might be live" is everything except an Ended card: there is nothing to end on a session main says is over.
-              void removeRemote(e, cardStateOf(e, view) !== 'ended')
+              // Every card may still have a holder there, an Ended one too (a holder with nothing launched in it, or with an away clock,
+              // is listed and cannot be attached to): Remove ends it through its machine, and an End of a session that is gone ends nothing.
+              void removeRemote(contextMenu.entry, true)
             },
           })}
           at={contextMenu.at}
@@ -433,7 +433,7 @@ export default function RemoteResumableSection({ liveSessionIds, onRevealSession
           onRemove={() => {
             const e = modal.entry
             setModal(null)
-            void removeRemote(e, cardStateOf(e, view) !== 'ended')
+            void removeRemote(e, true)
           }}
           onCancel={() => setModal(null)}
         />
