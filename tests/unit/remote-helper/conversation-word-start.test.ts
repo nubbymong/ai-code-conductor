@@ -109,6 +109,9 @@ function machineOf(holder: FakeHolder): void {
   }
 }
 
+/** Real time on purpose: the holder is a FakeHolder on real duplex streams and the helper's own framing, which run on I/O callbacks that
+ *  fake timers would hold back. `until` polls a condition (10 ms apart, at most 5 s), so a pass waits for the event and does not sleep a
+ *  fixed span. */
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {
   const start = Date.now()
   while (!ok()) {
@@ -117,6 +120,9 @@ async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> 
   }
 }
 const launches = (h: FakeHolder) => h.requests.filter((r) => r.t === 'term.launch').length
+/** A fixed span, for the tests that say NOTHING came (no word, no second launch): there is no condition to wait on for something that must
+ *  not happen, so the check is that nothing arrived in a span long enough for the helper's frames to be read (the positive cases above
+ *  wait on their condition and finish in a few ms). */
 const settle = () => new Promise((r) => setTimeout(r, 150))
 
 beforeEach(() => {

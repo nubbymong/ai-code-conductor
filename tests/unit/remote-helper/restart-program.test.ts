@@ -162,6 +162,9 @@ function host(id: string, untilEnded: boolean): { holders: FakeHolder[]; current
   return { holders, current }
 }
 
+/** Real time on purpose: the holder is a FakeHolder on real duplex streams and the helper's own framing, which run on I/O callbacks that
+ *  fake timers would hold back. `until` polls a condition (10 ms apart, at most 5 s), so a pass waits for the event and does not sleep a
+ *  fixed span. */
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {
   const start = Date.now()
   while (!ok()) {

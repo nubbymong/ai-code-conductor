@@ -15,9 +15,11 @@
  * Mutants this must catch: `--continue` or `resume --last` back for a reconnect
  * with none known; the id put on the line without its form checked (a leading
  * dash, a space, a quote, a path, a newline, an over-long string, a second
- * word); another tab's id handed to a tab that has none; a pick that falls
- * back to the newest; the newest chosen when the id the pick returned never
- * came.
+ * word); a pick that falls back to the newest. Not asserted in this file:
+ * another tab's id handed to a tab that has none (that lives in the tab's own
+ * conversations record), and the newest chosen after a pick returned nothing
+ * (a pick launches the CLI's own list as the whole launch, so there is no
+ * choice of ours to test here).
  */
 import { describe, it, expect } from 'vitest'
 import type { RemoteLaunchOptions } from '../../../src/main/providers/types'

@@ -126,6 +126,9 @@ function host(holder: FakeHolder): void {
   }
 }
 
+/** Real time on purpose: the holder is a FakeHolder on real duplex streams and the helper's own framing, which run on I/O callbacks that
+ *  fake timers would hold back. `until` polls a condition (10 ms apart, at most 5 s), so a pass waits for the event and does not sleep a
+ *  fixed span. */
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {
   const start = Date.now()
   while (!ok()) {
@@ -151,6 +154,7 @@ let seq = 0
 async function status(h: FakeHolder, payload: Record<string, unknown>): Promise<void> {
   await until('the status to be taken', () => h.attached !== null && h.attached.ackedCaps.includes('status'))
   h.attached!.sendJson({ t: 'status', seq: ++seq, payload })
+  // A status the tab refuses changes nothing to wait on, so a short span lets the frame be read before the test looks.
   await new Promise((r) => setTimeout(r, 40))
 }
 
