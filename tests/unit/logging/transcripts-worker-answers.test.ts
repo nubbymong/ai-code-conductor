@@ -608,3 +608,44 @@ describe('the build says how far it is', () => {
     expect(building(out)).toEqual([])
   })
 })
+
+// The e2e check's hold (tests/e2e/logs-page.spec.ts): a query of main's under its e2e gate makes the worker hold itself in
+// one synchronous call behind the job helper, on its next turn. Here: the worker's gate, the order of its words, its times.
+describe('the hold the e2e check asks for', () => {
+  afterEach(() => { vi.unstubAllEnvs() })
+  const turn = () => new Promise<void>((r) => setImmediate(r))
+  const answer = (out: Out[], id: number) => out.find((m) => (m.type === 'query-result' || m.type === 'error') && (m as { id?: number }).id === id) as Loose | undefined
+
+  it('without the e2e gate of its environment it is an unknown kind: an error, and no job', async () => {
+    vi.stubEnv('CCC_E2E_WATCHDOG', '')
+    vi.stubEnv('CCC_E2E_DATA_DIR', '')
+    const { out, send } = boot()
+    send({ type: 'query', id: 91, kind: 'hold-for-test', args: { ms: 5 } })
+    await turn()
+    expect(answer(out, 91)).toMatchObject({ type: 'error', message: 'unknown query kind: hold-for-test' })
+    expect(jobsOf(out).filter((j) => j.job === 'hold-for-test')).toEqual([])
+  })
+
+  it('with the gate: answered at once, then on the next turn busy, the call, done; read gives the call\'s own times', async () => {
+    vi.stubEnv('CCC_E2E_WATCHDOG', '1')
+    vi.stubEnv('CCC_E2E_DATA_DIR', 'X:/e2e-data')
+    const { out, send } = boot()
+    const before = out.length
+    send({ type: 'query', id: 92, kind: 'hold-for-test', args: { ms: 30 } })
+    expect(answer(out, 92)).toMatchObject({ type: 'query-result', rows: [{ scheduled: true }] })
+    // nothing of the job yet: it starts on the next turn, as a timer's job does
+    expect(jobsOf(out.slice(before))).toEqual([])
+    await turn()
+    expect(jobsOf(out.slice(before))).toEqual([{ type: 'busy', job: 'hold-for-test', limitMs: 10 * 60_000 }, { type: 'done', job: 'hold-for-test' }])
+    send({ type: 'query', id: 93, kind: 'hold-for-test', args: { read: true } })
+    const times = (answer(out, 93) as { rows: Array<{ startedAt: number; endedAt: number }> }).rows[0]
+    expect(times.endedAt - times.startedAt).toBeGreaterThanOrEqual(30)
+  })
+
+  it('a hold is never longer than its cap', async () => {
+    vi.stubEnv('CCC_E2E_WATCHDOG', '1')
+    vi.stubEnv('CCC_E2E_DATA_DIR', 'X:/e2e-data')
+    const { HOLD_FOR_TEST_MAX_MS } = await import('../../../src/main/logging/log-worker-transport')
+    expect(HOLD_FOR_TEST_MAX_MS).toBe(60_000)
+  })
+})

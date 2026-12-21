@@ -625,3 +625,71 @@ describe('LogSupervisor: asking a process that may not answer', () => {
     })
   })
 })
+
+// The e2e check's hold (tests/e2e/logs-page.spec.ts, through index.ts's e2e gate alone): what main saw while the process held
+// itself. Here the process is the fake; the real pipe is the spec's.
+describe('LogSupervisor: the hold the e2e check asks for', () => {
+  let h: ReturnType<typeof make>
+  beforeEach(() => { vi.useFakeTimers(); h = make(); h.ready() })
+  afterEach(() => { h.sup.shutdown(); vi.useRealTimers() })
+  const asked = () => h.sent().filter((m) => m.type === 'query' && m.kind === 'hold-for-test') as Array<Anything & { id: number; args: Record<string, unknown> }>
+  const answer = (id: number, rows: unknown[]) => h.say({ type: 'query-result', id, rows })
+
+  it('a busy that comes at once: when busy and done arrived, no ping, no silence, and the process\'s own times', async () => {
+    const p = h.sup.holdWorkerForTest(50_000)
+    expect(asked()[0].args).toEqual({ ms: 50_000 })
+    answer(asked()[0].id, [{ scheduled: true }])
+    await Promise.resolve()
+    const t0 = Date.now()
+    h.say({ type: 'busy', job: 'hold-for-test', limitMs: 600_000 })
+    h.pass(50_000) // longer than the slowest naming (a ping at 30 s, two misses): the busy holds it
+    expect(h.pings()).toBe(0)
+    expect(h.state()).toBe('listening')
+    h.say({ type: 'done', job: 'hold-for-test' })
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    const read = asked()[1]
+    expect(read.args).toEqual({ read: true })
+    answer(read.id, [{ startedAt: t0 + 1, endedAt: t0 + 50_000 }])
+    const r = await p
+    expect(r).toMatchObject({ busyAt: t0, doneAt: t0 + 50_000, pings: 0, silences: 0, startedAt: t0 + 1, endedAt: t0 + 50_000, state: 'listening' })
+  })
+
+  it('a busy that comes only with the end: the pings and the silence it caused are counted, so the check names it', async () => {
+    const p = h.sup.holdWorkerForTest(50_000)
+    answer(asked()[0].id, [{ scheduled: true }])
+    await Promise.resolve()
+    const t0 = Date.now()
+    h.pass(50_000)
+    expect(h.state()).toBe('not-answering')
+    h.say({ type: 'busy', job: 'hold-for-test', limitMs: 600_000 })
+    h.say({ type: 'done', job: 'hold-for-test' })
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    answer(asked()[1].id, [{ startedAt: t0, endedAt: t0 + 50_000 }])
+    const r = await p
+    expect(r.busyAt).toBe(t0 + 50_000)
+    expect(r.pings).toBeGreaterThanOrEqual(2)
+    expect(r.silences).toBe(1)
+  })
+
+  it('one hold at a time, a cap on its length, and nothing is kept of it after', async () => {
+    const p = h.sup.holdWorkerForTest(10 * 60_000)
+    expect(asked()[0].args).toEqual({ ms: 60_000 })
+    await expect(h.sup.holdWorkerForTest(1)).rejects.toThrow('a hold is already under way')
+    answer(asked()[0].id, [{ scheduled: true }])
+    await Promise.resolve()
+    h.say({ type: 'busy', job: 'hold-for-test', limitMs: 600_000 })
+    h.say({ type: 'done', job: 'hold-for-test' })
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    answer(asked()[1].id, [])
+    await p
+    // another job's words are not the hold's, and nothing is counted outside a hold
+    h.say({ type: 'busy', job: 'compaction', limitMs: 600_000 })
+    expect(h.state()).toBe('listening')
+  })
+
+  it('a process that is not listening is asked nothing: the hold fails at once', async () => {
+    const g = make()
+    await expect(g.sup.holdWorkerForTest(1_000)).rejects.toThrow(/not available/)
+    g.sup.shutdown()
+  })
+})
