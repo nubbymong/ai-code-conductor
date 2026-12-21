@@ -210,3 +210,34 @@ describe('every row that can be restarting carries the moving edge, under its ow
     unmount = () => {}
   })
 })
+
+// ── Every reader of ServiceState lists every state (plan PR 4 step 4) ────────────────────────────────────────────────
+
+describe('each reader of ServiceState is exhaustive, so typecheck finds a reader a new state would miss', () => {
+  const read = async (file: string): Promise<string> => (await import('node:fs')).readFileSync((await import('node:path')).join(process.cwd(), file), 'utf8').replace(/\r\n/g, '\n')
+  const states = async (): Promise<string[]> => {
+    const src = await read('src/shared/service-health.ts')
+    const decl = /export type ServiceState =([^]*?)\n(?!\s*\|)/.exec(src)![1]
+    return [...decl.matchAll(/'([a-z-]+)'/g)].map((m) => m[1])
+  }
+  /** The switch over `s.state` in the named function: its case labels, and whether its default ends in a never check. */
+  const switchOf = (src: string, fn: string): { cases: string[]; neverChecked: boolean } => {
+    const start = src.indexOf(`export function ${fn}(`)
+    expect(start, fn).toBeGreaterThan(-1)
+    const from = src.indexOf('switch (s.state) {', start)
+    const end = src.indexOf('\n}\n', from)
+    const body = src.slice(from, end)
+    const deflt = body.slice(body.indexOf('default:'))
+    return { cases: [...body.matchAll(/case '([a-z-]+)':/g)].map((m) => m[1]), neverChecked: /:\s*never\s*=\s*s\.state/.test(deflt) }
+  }
+
+  it('the Services pill (servicesModel.ts serviceState) and the title bar (services-reading.ts worstService)', async () => {
+    const all = (await states()).sort()
+    expect(all).toContain('not-answering')
+    for (const [file, fn] of [['src/renderer/components/services/servicesModel.ts', 'serviceState'], ['src/renderer/lib/services-reading.ts', 'worstService']] as const) {
+      const sw = switchOf(await read(file), fn)
+      expect([...new Set(sw.cases)].sort(), `${fn}: a case for every state`).toEqual(all)
+      expect(sw.neverChecked, `${fn}: its default ends in a never check`).toBe(true)
+    }
+  })
+})
