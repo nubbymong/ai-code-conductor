@@ -203,6 +203,15 @@ export function systemdSecondsOf(text: string | undefined): number | undefined {
   return total < 1 ? undefined : keptSeconds(Math.round(total))
 }
 
+/**
+ * Whether logind never takes its idle action: IdleActionUSec is `0` (logind returns at once, as it does for
+ * ignore) or `infinity` (the wait never ends), the two exact words systemd prints for them. Any other value,
+ * and none, is a wait that ends.
+ */
+function idleNeverActs(after: string | undefined): boolean {
+  return after === '0' || after === 'infinity'
+}
+
 /** A Linux machine's idle time, in seconds: logind's IdleActionUSec, when its idle action is one that sleeps or ends the machine. None for ignore and lock, and where it is not read. */
 export function linuxSleepSecondsOf(idle: string | undefined): number | undefined {
   const read = idleReadOf(idle)
@@ -217,6 +226,7 @@ export function linuxSleepSecondsOf(idle: string | undefined): number | undefine
  *    missing, whatever the targets are;
  *  - one that suspends or hibernates it is missing, unless both sleep targets
  *    are masked (then nothing can, and it is fine);
+ *  - an action of either kind with an IdleActionUSec of `0` or `infinity` is never taken by logind, and reads as ignore does (next);
  *  - ignore or lock is fine when the targets are masked, or when no desktop
  *    session is there to sleep the machine by its own setting (GNOME's
  *    Automatic Suspend, which no reading sees); with one there, or with no
@@ -227,11 +237,14 @@ export function linuxSleepOf(idle: string | undefined, masked: string | undefine
   const read = idleReadOf(idle)
   if (!read) return 'not-read'
   const w = read.action
-  if (IDLE_ENDS.includes(w)) return 'missing'
+  const ends = IDLE_ENDS.includes(w)
   const sleeps = IDLE_SLEEPS.includes(w)
-  if (!sleeps && !IDLE_NO_SLEEP.includes(w)) return 'not-read'
+  if (!ends && !sleeps && !IDLE_NO_SLEEP.includes(w)) return 'not-read'
+  // An action logind never takes (its wait is 0 or infinite) is as good as ignore: nothing of logind's sleeps or ends the machine.
+  const acts = (ends || sleeps) && !idleNeverActs(read.after)
+  if (ends && acts) return 'missing'
   if (sleepTargetsMaskedOf(masked)) return 'fine'
-  if (sleeps) return 'missing'
+  if (sleeps && acts) return 'missing'
   return desktopSessionsOf(sessions) === 'no' ? 'fine' : 'not-read'
 }
 
