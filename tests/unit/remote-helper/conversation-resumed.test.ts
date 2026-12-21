@@ -19,7 +19,7 @@ vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => (
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { endRemoteTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { endRemoteTab, forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperPty, restartRemoteProgram, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import type { RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -210,6 +210,30 @@ describe('and says nothing where nothing was resumed', () => {
     await new Promise((r) => setTimeout(r, 100))
     expect(resumedOf(id)).toEqual([])
     pty.kill()
+    await endRemoteTab(id)
+    forgetRemoteHelperTab(id)
+  })
+
+  // A local tab's Restart says nothing, and the remote tab matches it (owner's rule: a remote tab shows and does what a local one does).
+  it('a Restart of its program that the user pressed ends the session and launches on the conversation, and says nothing: the user asked for it and watched it start', async () => {
+    const id = 'res-program-restart'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    machineOf(holder)
+    const first = remoteHelperPty(win, id, { ssh: KEPT, remoteVia: 'helper' }, 100, 30)!
+    await until('the first attach', () => holder.attached !== null)
+    expect(restartRemoteProgram(id).ok).toBe(true)
+    first.kill()
+    await until('its session ended', () => holder.ended)
+    const fresh = new FakeHolder(remoteSessionId(id), id, store)
+    machineOf(fresh)
+    // The window's Restart: the tab's CLI was reached, so its start carries on the conversation.
+    const again = remoteHelperPty(win, id, { ssh: { ...KEPT, reconnect: true }, remoteVia: 'helper' }, 100, 30) as RemoteHelperPty
+    await until('the new launch', () => fresh.attached !== null)
+    expect(again.attachedToKept).toBe(false)
+    expect(launches(fresh)).toBe(1)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(resumedOf(id)).toEqual([])
+    again.kill()
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)
   })
