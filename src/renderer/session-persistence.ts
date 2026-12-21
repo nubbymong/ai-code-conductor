@@ -168,8 +168,10 @@ export async function persistDetachedOnlyOrClear(): Promise<'saved' | 'cleared'>
  * Hydrate the left-running registry from a saved state on its own, for the boot
  * paths that restore NO attached sessions (nothing saved, or the user declined
  * the resume prompt). Returns how many entries the store holds afterwards, so
- * the caller can start the reachability pass only when there is something to
- * ping. Same sanitising hydrate the restore path uses.
+ * the caller can tell whether there is a card to save. The cards' own state
+ * is main's (it reads them from each save and looks at their machines); the
+ * window asks no machine anything. Same sanitising hydrate the restore path
+ * uses.
  */
 export function hydrateDetachedFromSavedState(saved: Pick<SessionState, 'detachedRemotes'> | null | undefined): number {
   const entries = saved?.detachedRemotes

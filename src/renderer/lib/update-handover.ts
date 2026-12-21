@@ -39,8 +39,9 @@ export const HANDOVER_WORDS = Object.freeze({
   startRest: 'Start the rest',
 })
 
-/** Why an SSH tab was not kept, as a state; `sessionEnded` is also the
- *  restore's own probe's (its machine no longer has the session it kept).
+/** Why an SSH tab was not kept, as a state; `sessionEnded` is the update
+ *  notice's own question's (main asks the machine's owner of the tries, and
+ *  its machine no longer has the session the tab kept).
  *  2.1.3-beta.38 (the remote cutover, ADR-046): a state a tab's route names
  *  too reads as the route's map words it (REMOTE_ROUTE_STATES): one state,
  *  one wording. */
@@ -177,7 +178,7 @@ export interface HandoverReport {
 
 interface HandoverNoticeState {
   /** Kept until dismissed: the notice is drawn from it against the tabs open
-   *  now, so the restore's own probe, landing later, still moves a tab. */
+   *  now, so a tab whose start lands later still moves in it. */
   report: HandoverReport | null
   show: (report: HandoverReport) => void
   /** A tab the report names has started (a click on its row, the tab bar,
