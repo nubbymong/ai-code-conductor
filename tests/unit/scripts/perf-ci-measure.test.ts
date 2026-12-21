@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts ci-measure.cjs install, measure and probes for real, and only that script's own machine guard stops them from installing a build. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * The perf measure's CI half (scripts/perf/ci-measure.cjs and scripts/perf/builds.json; 2.1.3-beta.40,
  * OPT40 PR 1): which legs a dispatch plans (one probes leg for every build and one day leg for each, the candidate only with its installer),
@@ -8,7 +9,7 @@
  * Stand-ins for the network, the hash and the installer. The one part that starts the real script (install,
  * measure and probes, each refused on a desktop before it does anything) is why this suite stays off a desktop.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { createRequire } from 'module'
 import { join, resolve } from 'path'
 import { readFileSync } from 'fs'

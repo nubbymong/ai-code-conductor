@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes (Node in ssh's place). [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * A bridge that finds no holder, over a real process in ssh's place (plan
  * 2.1.3-beta.19 section 1.2; the Rocky host line's
@@ -17,7 +18,7 @@
  * kept-gone-exit-status.test.ts holds the tab's side on the fake ssh, which
  * gives the same order (fake-ssh.ts finishAfterOutput).
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { spawn } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'

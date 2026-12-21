@@ -2,6 +2,7 @@
 // Part 3 of 4 of the launcher lookup checks in real shells. The cases,
 // what they prove and why they are split are in
 // spawn-claude-launcher-lookup-powershell-harness.ts.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { vi } from 'vitest'
 
 // node.exe is never found, so a route that would start the resume list

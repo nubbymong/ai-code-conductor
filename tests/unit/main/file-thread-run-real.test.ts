@@ -3,7 +3,8 @@
 // (FRZ40 pull request 2, 2.1.3-beta.40). tests/unit/main/file-thread.test.ts holds its refusals and the lane it
 // goes to, with no process made; this file is the one that makes one, so it runs in CI on Windows only.
 // What whoami prints is never logged: only its shape and its exit code are read.
-import { describe, it, expect } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import * as realFs from 'node:fs'
 import * as nodePath from 'node:path'

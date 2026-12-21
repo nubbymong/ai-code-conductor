@@ -1,5 +1,6 @@
 // HOST QUARANTINE: starts the repo's own tsc, a short-lived child process, on snippets it writes in a per-run folder under the system temp folder (removed afterwards). [CI] [VM] only -- never run on the owner's machine.
 // @vitest-environment node
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * 2.1.3-beta.31 lane L5r (recheck): quietScreenRead is quiet only while its
  * `read` runs, and `read` must be synchronous. An async reader would call
@@ -14,7 +15,7 @@
  * has no diagnostic, each async one has an error, and no snippet fails on its
  * import (a missing module would make every async case pass for nothing).
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawnSync } from 'child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'

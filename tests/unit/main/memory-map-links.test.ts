@@ -8,7 +8,8 @@
 // a path the last reading listed is replaced by one. The worker's body runs on
 // this thread with a stand-in for its port (the test isolation guard refuses
 // an eval worker); its file calls inside the fixture folder are the real ones.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { createRequire } from 'node:module'

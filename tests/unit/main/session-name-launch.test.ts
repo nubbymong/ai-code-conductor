@@ -15,6 +15,7 @@
 // Each with hostile names: spaces, quotes, apostrophes, accents, shell and
 // cmd.exe characters, a trailing backslash, control characters. Pure but for
 // the real-shell block, which runs stub programs only, off Windows.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'

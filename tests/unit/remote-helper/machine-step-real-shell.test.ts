@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes (/bin/sh, bash, dash, ksh and zsh where present, as the step's login shell; on Windows cmd.exe, powershell.exe, pwsh.exe and Git Bash's bash.exe) in temporary folders, and sends SIGINT to a process group. [CI] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * 2.1.3-beta.39 (lane CPC39): a container config's own post-connect command runs on its MACHINE first, as a one-shot step of
  * its own through the session helper (session.ts machineStepLaunchSpec), and the tab enters the container only on the step's
@@ -33,7 +34,7 @@
  * warm-up writes the cache and PowerShell 7's folders only make a start faster); a start
  * not passed through timedStart, or a warm-up that is timed or not named (step-start-env.test.ts reads the row's source).
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'

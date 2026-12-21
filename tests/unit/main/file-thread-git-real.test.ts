@@ -4,7 +4,8 @@
 // and the lane it goes to with a stand-in for child_process and no process made; this file is the one that
 // makes one, so it runs in CI only (Windows, macOS and Linux runners all have git).
 // Repositories are made in the test's own temp folder, with no user or system configuration read.
-import { describe, it, expect, afterAll } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, afterAll, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import * as realFs from 'node:fs'
 import * as nodePath from 'node:path'

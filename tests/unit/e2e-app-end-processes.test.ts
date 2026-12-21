@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts two Node processes, one left on the other's output, and reads the process list. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * 2.1.3-beta.40, lane SNAPEND40: the end reading of tests/e2e/helpers/app-end.ts
  * with real processes, as tests/unit/e2e-app-end.test.ts pins it with stand-ins.
@@ -9,7 +10,7 @@
  * by number, and ends by itself after 60 s should this test be stopped; its
  * output is this test's pipe, never a console.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { spawn, type ChildProcess } from 'child_process'
 import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'

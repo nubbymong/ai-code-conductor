@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes (/bin/sh, running a fixed script's text through the container frame) and makes a home folder and files in the CI runner's temporary folder. [CI] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * The container half of a Windows machine's exec (2.1.3-beta.39, containers under machines, PR 4), on a real sh:
  * the frame (scripts-windows.ts WINDOWS_CONTAINER_FRAME, `IFS= read -r t; eval "$t"`) is the script of the engine's
@@ -18,7 +19,7 @@
  * file fails, never skips; elsewhere without it, and where there is no /bin/sh (Windows), it is skipped. The real engine's
  * exec of this frame, in a real container, is tests/live/remote-container.live.ts (g).
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawnSync } from 'child_process'
 import { createHash, randomBytes } from 'crypto'
 import * as fs from 'fs'

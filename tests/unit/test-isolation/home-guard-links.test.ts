@@ -4,7 +4,8 @@
 // follows a REAL link or junction out of an allowed folder. A temporary folder stands
 // in for the real home, so nothing here points at one. The host-safe stand-in is the
 // fake-filesystem case in home-guard.test.ts.
-import { afterAll, describe, expect, it } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import * as os from 'node:os'
