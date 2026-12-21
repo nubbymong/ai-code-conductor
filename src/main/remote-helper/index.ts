@@ -377,10 +377,11 @@ function remoteReach(d: RemoteHelperDeps): Reach {
     label: (did) => { try { return d.machines.get(did)?.host ?? did } catch { return did } },
     givenUp: (did) => noteLinkGivenUp(did),
     // A look that listed: the machine's record that only did not reach it reads reachable again.
-    reached: (did) => {
+    reached: (did, seen) => {
       try { d.machines.noteLookAnswered(did) } catch { /* an older store, or the record's own */ }
-      // The cards of the machine are as new as this answer (the window coming to the front looks again only when it is old).
-      try { cards?.looked(did) } catch { /* the cards' own */ }
+      // The cards of the machine are as new as this answer (the window coming to the front looks again only when it is old), and a Ready
+      // card that the list no longer holds is Ended by it, whoever asked for the list.
+      try { cards?.looked(did, seen) } catch { /* the cards' own */ }
     },
     // What the window reads of the machines tabs wait for changed (reach-push.ts compares and sends on change only).
     changed: () => { reachPush?.changed() },

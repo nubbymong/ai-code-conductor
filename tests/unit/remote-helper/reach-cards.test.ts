@@ -81,7 +81,7 @@ function rig(machines: Record<string, FakeMachine>): Rig {
   const given: string[] = []
   const changes = { n: 0 }
   let cardsOf: ReachCards | null = null
-  const reach = createReach({ clock, look, addresses: () => 'a', label: (d) => `host-${d.slice(0, 2)}`, givenUp: (d) => { given.push(d) }, reached: (d: string, seen?: unknown) => { (cardsOf?.looked as ((d: string, seen?: unknown) => void) | undefined)?.(d, seen) }, log: () => {} })
+  const reach = createReach({ clock, look, addresses: () => 'a', label: (d) => `host-${d.slice(0, 2)}`, givenUp: (d) => { given.push(d) }, reached: (d, seen) => { cardsOf?.looked(d, seen) }, log: () => {} })
   // The cards hand the owner their waiters: seen here, to say what they are.
   const waiters: ReachWaiter<unknown>[] = []
   const seen: Reach = { ...reach, wait: (w, o) => { waiters.push(w as ReachWaiter<unknown>); return reach.wait(w, o) } }

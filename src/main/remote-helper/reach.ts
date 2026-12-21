@@ -108,6 +108,17 @@ export const REACH_ATTACH_TRIES = 3
 /** The most machines the owner keeps an entry for. */
 const ENTRIES_MAX = 256
 
+/** What a look that listed the machine's sessions saw, and the time it began (the owner's clock). */
+export interface ReachSeen {
+  listing: Extract<KeptListing, { ok: true }>
+  startedAt: number
+}
+
+/** A holder that runs until it is ended and has launched its program: a session kept for a tab or a card, to attach to (session.ts keptFor's rule). */
+export function holderAttachable(r: HolderRecord): boolean {
+  return r.lifetime === 'until-ended' && r.child !== 'waiting'
+}
+
 /** What a look found: list mode's answer, and what the caller made of it for its own record (the machine's sessions). */
 export interface ReachLook {
   listing: KeptListing
@@ -199,8 +210,11 @@ export interface ReachDeps {
   label(did: string): string
   /** A tab's quick tries are over: the Services card keeps the machine's helper lost (helper-health.ts noteLinkGivenUp). */
   givenUp(did: string): void
-  /** A look listed the machine's sessions: its record's unreachable mark is stale (machines.ts noteLookAnswered). */
-  reached?(did: string): void
+  /**
+   * A look listed the machine's sessions: its record's unreachable mark is stale (machines.ts noteLookAnswered). `seen` is what it
+   * listed and when it began: the cards that are Ready (reach-cards.ts) are read against it, whoever asked for the look.
+   */
+  reached?(did: string, seen?: ReachSeen): void
   /** Something the window reads of a machine changed (a try opened or ended, a state, a wait began or ended): called after the owner re-armed. Cheap; the one that listens compares. */
   changed?(): void
   log(message: string): void
@@ -711,7 +725,7 @@ export function createReach(deps: ReachDeps): Reach {
       e.answer = flight.stale ? null : { startedAt, endedAt: e.lastTryEnd, look }
       // A run of attaches is open: it settles the waits. A look made beside it answers its askers only, and no second run starts.
       if (e.attaching) {
-        if (look.listing.ok) try { deps.reached?.(e.did) } catch { /* the record's own */ }
+        if (look.listing.ok) try { deps.reached?.(e.did, { listing: look.listing, startedAt }) } catch { /* the record's own */ }
         return
       }
       await afterLook(e, look, startedAt, scheduled)
@@ -723,11 +737,11 @@ export function createReach(deps: ReachDeps): Reach {
     const l = look.listing
     // Asked about and nothing waits that is tried for (a wait parked alone is not): the answer is the asker's, and the entry keeps the news only.
     if (!hasLive(e)) {
-      if (l.ok) try { deps.reached?.(e.did) } catch { /* the record's own */ }
+      if (l.ok) try { deps.reached?.(e.did, { listing: l, startedAt }) } catch { /* the record's own */ }
       return
     }
     if (l.ok) {
-      try { deps.reached?.(e.did) } catch { /* the record's own */ }
+      try { deps.reached?.(e.did, { listing: l, startedAt }) } catch { /* the record's own */ }
       e.helperRun = 0
       endOfRound(e, await attachRun(e, () => settleRound(e, l, startedAt)))
       return
@@ -831,10 +845,7 @@ export function createReach(deps: ReachDeps): Reach {
     return 'ok'
   }
 
-  /** A holder that runs until it is ended and has launched its program: a session kept for a tab, to attach to (session.ts keptFor's rule). */
-  function attachable(r: HolderRecord): boolean {
-    return r.lifetime === 'until-ended' && r.child !== 'waiting'
-  }
+  const attachable = holderAttachable
 
   /** A look is owed at `at` (or sooner, if one is owed already). */
   function owe(e: Entry, at: number): void {

@@ -18,7 +18,7 @@
  */
 
 import { REMOTE_DID_RE } from '../../shared/remote-machines'
-import { ReachLeft, type Reach, type ReachWaiter } from './reach'
+import { holderAttachable, ReachLeft, type Reach, type ReachSeen, type ReachWaiter } from './reach'
 
 /** The most cards main reads of a saved state (the window's own registry is bounded the same). */
 export const CARDS_MAX = 200
@@ -108,8 +108,13 @@ export interface ReachCards {
   press(id: string): CardPress
   /** The window came to the front: the machines whose Ready cards were last answered 5 minutes ago or more are looked at again, once each; nothing where no card waits. */
   refresh(): void
-  /** A look listed this machine's sessions (the owner's `reached`): its cards' answers are as new as that. */
-  looked(did: string): void
+  /**
+   * A look listed this machine's sessions (the owner's `reached`, whoever asked for it): its cards' answers are as new as that, and a
+   * Ready card that is not waiting and whose session the list no longer holds (or holds with nothing launched, or with an away clock)
+   * is Ended at once, as a card that waits would be. A look of one machine is made at a time, so this list is newer than the one
+   * that made the card Ready, and a card's session was there before the card was: no look can be too early to say it is gone.
+   */
+  looked(did: string, seen?: ReachSeen): void
 }
 
 interface Rec {
@@ -242,8 +247,20 @@ export function createReachCards(deps: ReachCardsDeps): ReachCards {
       }
     },
 
-    looked(did) {
+    looked(did, seen) {
       answeredAt.set(did, deps.reach.now())
+      if (!seen) return
+      let moved = false
+      for (const rec of records.values()) {
+        // A card that waits is settled by the round of this very look; Ended stays Ended; a card of another machine is not this list's.
+        if (rec.ref.did !== did || rec.state !== 'ready' || rec.waiting) continue
+        const sid = deps.sidOf(rec.ref.id)
+        const held = seen.listing.sessions.find((s) => s.session === sid)
+        if (held !== undefined && holderAttachable(held)) continue
+        rec.state = 'ended'
+        moved = true
+      }
+      if (moved) tell()
     },
   }
 }
