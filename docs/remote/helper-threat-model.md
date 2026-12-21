@@ -403,6 +403,43 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   clipboard of a window station it can open, as it could before; a clipboard
   manager there may keep the picture; and a person or program copying something
   in between replaces it.
+- **The scripts a Linux holder writes** (ADR-032 amendment, helper 0.5.0, lane
+  MACP41 stage 5; a Linux host only; the capability `picture` is not offered
+  there yet, so the app does not ask for this, and a direct launch is the only
+  way to reach it). For a launch that names `pictures` `programs` or
+  `programs-path`, the holder writes two text files, `xclip` and `wl-paste`,
+  in `sessions/<sid>/bin/` beside its store, the folder 0700 and each script
+  0700 of the user's own, the same bytes the app's fixed `files` script writes
+  today (two lines: `exec '<helper>' clip --store '<store>' --session '<sid>'
+  --as <name> [--real '<path>'] -- "$@"`, held to one shared vector file by a
+  test on each side). Nothing else is written and nothing is run by this step;
+  the scripts are run later by the assistant, by the user's own `PATH`, and run
+  only the helper's `clip` mode, which serves the one stored picture and
+  hands anything else to the real tool. The folder is the session's own,
+  private as the folder above it is (a link, a file, another user's folder or
+  any mode but 0700 is refused, `not-private`, and nothing is written through
+  a link); a script's place that holds a folder, a socket, a pipe or a device
+  is left as it is (`in-the-way`); one that holds a plain file with other
+  bytes, another mode or owner, or a link, is replaced by the new script's
+  rename (as the app's own script moves over either), which replaces a link
+  itself and never writes through it; a script that is already there with the
+  same bytes is left untouched. Each new script is made new under a name of
+  its own, closed, and renamed into place, so no file open for writing is ever
+  run and no half of a script is seen. What the scripts cannot hold is refused
+  before anything is made, whole, and answered `io`: a single quote, a backslash, a colon (the
+  `PATH` separator) or an ASCII control character in the helper's, the store's
+  or the folder's path (a newline included); a real tool's path with a single
+  quote, a backslash or a control character is left out of the script, which
+  then has no `--real`. A space, a leading dash, a double quote, `$`, a
+  backtick and glob characters are held by the quotes; a test runs the scripts
+  with such folder names and compares the arguments the helper gets. For
+  `programs-path` the holder also puts that folder first on the program's
+  `PATH` once the scripts are there, made or found (the folder was checked as
+  private and the user's own), as the app's own launch does. What this does not cover: the
+  scripts name the helper by the path its folder spells, so a helper moved or
+  deleted while a session runs makes its scripts fail, and the real tool is
+  named as the holder's own `PATH` finds it, which may not be the one a login
+  shell would find.
 
 ### 3.4 Other users, shared homes and containers
 

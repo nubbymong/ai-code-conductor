@@ -200,6 +200,30 @@ describe('a helper tab whose CLI reads pictures through the stand-in', () => {
     await pty.ended
   })
 
+  // Lane MACP41 stage 5: a Linux holder has its picture part (it reads `pictures` and writes the stand-in's scripts itself) but does not
+  // offer `picture` yet, so a launch from the app carries nothing about pictures and the app's own `files` exec still writes the
+  // scripts: a Linux tab is as it was. (The same rule is the old-holder rule for a holder from before: by what a holder offers.)
+  it('a Linux holder that offers wayland and not picture: the launch carries no pictures, and the files exec still writes the stand-in', async () => {
+    plugIn()
+    const id = 'paste-tab-no-pictures'
+    const holder = holderFor(id)
+    holder.caps = [...OFFERS]
+    expect(holder.caps).toContain('wayland')
+    expect(holder.caps).not.toContain('picture')
+    host(holder, {})
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(holder.launch).not.toHaveProperty('pictures')
+    expect(holder.launch).not.toHaveProperty('wayland')
+    expect(ssh.scripts()).toContain('files')
+    const tab = remoteTabPaste(id)!
+    expect(tab.standIn).toBe(true)
+    const stored = await tab.put(Buffer.from([0x89, 0x50, 0x4e, 0x47]), 'png')
+    expect(stored.name).toMatch(PASTE_NAME_RE)
+    pty.kill()
+    await pty.ended
+  })
+
   it('the host account\'s rebound key: the chord its keybindings file binds, read at the tab\'s start', async () => {
     plugIn()
     const id = 'paste-tab-rebound'

@@ -2989,14 +2989,34 @@ impl Serve {
             st.hook_kinds = l.hook_kinds.clone();
             st.inbox = l.inbox;
         }
-        // What this system makes for the session's reader (`pictures`).
-        *lock(&self.picture_why) = picture::prepare(l.pictures);
-        // A launch that asked for the data-control socket: the socket made and
-        // served first, and the two variables in the program's environment.
+        // What this system makes for the session's reader (`pictures`): on
+        // Linux, for a program reader, the stand-in's scripts (and with
+        // `programs-path` `bin` first on the program's PATH).
+        #[allow(unused_mut)]
+        let mut env = l.env;
+        // The store is kept on Linux only (the data-control socket and the scripts are named from it).
         #[cfg(target_os = "linux")]
-        let (env, wayland) = self.launch_env(l.env, l.wayland);
+        let store = self.store_path.as_deref();
         #[cfg(not(target_os = "linux"))]
-        let env = l.env;
+        let store = None;
+        #[allow(unused_mut)]
+        let mut why = picture::prepare(l.pictures, store, &self.opts.sid, &mut env);
+        // A launch that asked for the data-control socket, or whose assistant
+        // reads the clipboard itself (`pictures` `clipboard`, which is given
+        // the same socket): the socket made and served first, and the two
+        // variables in the program's environment. The reply names `wayland`
+        // only for a launch that asked for it; a clipboard reader's socket
+        // that could not be made is the reason the session has no pictures.
+        #[cfg(target_os = "linux")]
+        let (env, wayland) = {
+            let clipboard = l.pictures == Some(picture::Reader::Clipboard);
+            let (env, word) = self.launch_env(env, l.wayland || clipboard);
+            if clipboard {
+                why = word.and_then(picture::Why::from_word);
+            }
+            (env, if l.wayland { word } else { None })
+        };
+        *lock(&self.picture_why) = why;
         // A launch on the bundled ConPTY that cannot load it fails here,
         // before anything is started, and is answered `io` below.
         let opts = SpawnOptions {

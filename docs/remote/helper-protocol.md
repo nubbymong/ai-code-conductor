@@ -3281,6 +3281,16 @@ Windows a command line it takes exits 1; one it does not take exits 2.
 `bin/` goes with the session folder at the session's end.
 Code: `helper/src/clip.rs`, its tests `helper/tests/clip.rs`.
 
+From helper 0.5.0 (lane MACP41 stage 5) a Linux holder can write the same two
+scripts itself, from a launch's `pictures` (the Linux part of the picture
+request, below). Its text is the app's, byte for byte: both are held to
+`helper/fixtures/standin.json` (the app's two `echo` lines of the `files` script,
+expanded with each vector's values, in `tests/unit/remote-helper/clip-stand-in-fixture.test.ts`
+and, on a real `sh`, `clip-stand-in-sh.test.ts`; the holder's
+`picture::standin_script`, in `helper/tests/fixtures.rs`). The app still writes
+the scripts, and the holder finds them and leaves them when they are the same
+bytes, and replaces them when they are not, as the app's own script does.
+
 **The data-control socket (capability `wayland`, from 2.1.3-beta.25, Linux
 only; ADR-032 R4; probe PR2 passed on the Rocky test host, 1 Dec 2026).**
 Codex on a Linux host reads a picture through arboard, which asks a Wayland
@@ -3756,7 +3766,8 @@ that system's own part (`helper/src/picture.rs`: `prepare`, `ready`, `turn`,
 `deliver`); the app chooses nothing by system. A holder offers `picture` only
 once its system's part is complete: a Mac and Windows from helper 0.5.0; Linux
 keeps what it does (the `wayland` capability, and the stand-in above) until its
-part moves behind it. Windows' `clipboard` is no longer offered by any holder
+part moves behind it: its holder has the part since stage 5 of the lane (below)
+and does not offer `picture` yet. Windows' `clipboard` is no longer offered by any holder
 of helper 0.5.0. The app acks nothing for it,
 and an ack of it changes nothing, as for `wayland` and `clipboard`. From helper
 0.5.0 one list of capabilities serves every system, with the system's own at
@@ -3772,8 +3783,10 @@ index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
   `"programs-path"`: the same, and this launch runs no shell text, so the holder
   itself puts `bin` first on the program's PATH; `"clipboard"`: it reads the
   system's clipboard itself (Codex). Any other value is `bad-field`. The Mac
-  and Windows parts ignore the value; Linux uses it from the stage that moves
-  its part behind `picture`. An app sends `pictures` to a holder that offers
+  and Windows parts ignore the value; a Linux holder uses it from helper 0.5.0
+  (the Linux part, below), and on Linux `"clipboard"` beside an `env` that names
+  `WAYLAND_DISPLAY` or `DBUS_SESSION_BUS_ADDRESS` (in any case) is `bad-field`,
+  as `wayland` is: the holder sets both for it. An app sends `pictures` to a holder that offers
   `picture` and never to one that offers `clipboard`, which is a Windows holder
   of helper 0.4.0 and before, served as it was.
 - **`file.done`** `{t, put}`, from the app, no answer: `put` is the id of the
@@ -3843,6 +3856,46 @@ index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
   above; owner and mode are not read on Windows). The Windows part does not
   look at the desktop: the clipboard it writes is its own window station's, as
   the bullet above sets out.
+- **The Linux part (from helper 0.5.0; lane MACP41 stage 5; not offered yet).**
+  A Linux holder reads `pictures` and acts on it, but does not offer `picture`:
+  the app still writes the stand-in itself (above), so a launch from the app
+  never carries `pictures` to it and nothing a tab does changes by this stage.
+  A launch that does carry it (a direct request) is given:
+  for `programs` and `programs-path`, the two scripts of the stand-in above in
+  `sessions/<sid>/bin/` beside the store, byte for byte the app's text, with
+  `<helper>` the file the holder runs, as its own folder spells it (the app's
+  `helper/<release>/aicc-helper` path when that names the same file, else its
+  real path), and `--real` the first plain file with an execute bit named by an
+  absolute entry of the holder's own `PATH`, left out when there is none or its
+  path holds a single quote, a backslash or a control character, or lies under
+  `bin/`. The folder is 0700 and made by the holder, or found a real folder of
+  the user's own with exactly that mode, else `not-private` (a link, a file,
+  another user's, any other mode; nothing is written through a link). Each
+  script is written to a name of its own, made new, 0700, closed, and moved
+  into its place. Scripts with the same bytes, owner and mode are found and
+  left untouched, and one missing beside them is written. A plain file that is
+  not the script (other bytes, another owner or mode, an earlier release's
+  helper path) or a link at a script's place is replaced by that rename, as
+  the app's own `files` script moves over either, and never written through
+  (a session's id is its tab's, so a later holder meets the folder an earlier
+  one left, with scripts that name an earlier release's helper). A folder, a
+  socket, a pipe or a device there is left as it is, and the answer is
+  `in-the-way`. Both places are looked at before either is written or
+  replaced. A helper, store, `bin/` or session text
+  that holds a single quote, a backslash, a colon or an ASCII control character
+  (a newline included) cannot go into the scripts or onto a PATH: nothing is
+  made and the answer is `io` (the closed set has no word of its own); a space,
+  a leading dash, `"`, `$`, a backtick and glob characters are held by the
+  scripts' quotes. `programs-path` also puts `bin/` first on the program's
+  `PATH` (an empty or missing one gets the folder alone) whenever the scripts
+  are there, made by this launch or found, as the app's own launch does for a
+  folder it can use, and not when they could not be made; `programs` leaves
+  `PATH` as the launch gave it, since the app's wrapper text puts the folder
+  first. For `clipboard` the holder makes
+  the session's data-control socket as for `wayland` (the launch's reply carries
+  the `wayland` word only if the launch asked for it) and sets the same two
+  variables. What could not be made is `no-reader`'s `why` on a holder that
+  offers `picture`; Linux does not yet, and `file.put` there reads it nowhere.
 - **The turn.** A Mac's clipboard is shared by every session of the account, so
   the helper, not the app, keeps one picture at a time per account: an
   exclusive, non-waiting lock (`flock`) on the helper's own run folder
@@ -3879,6 +3932,8 @@ index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
 
 Code: `helper/src/picture.rs`, `helper/src/paste.rs`, `helper/src/serve.rs`,
 `helper/src/request.rs`; tests: the unit tests in `helper/src/picture.rs` and
-`helper/src/paste.rs`, the vectors in `helper/tests/fixtures.rs`, and
+`helper/src/paste.rs`, the vectors in `helper/tests/fixtures.rs`
+(`helper/fixtures/standin.json` for the Linux scripts), `helper/tests/standin.rs`
+(the Linux part, on the hosted Linux runners), and
 `helper/tests/paste.rs` (module `mac`) on the hosted Mac runners, and (module
 `host_clipboard`) on the hosted Windows runners.

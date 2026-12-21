@@ -553,3 +553,32 @@ deleted: a tab is served by what its holder offers.
 - **For ADR-009.** The change adds to what a holder does on a Windows host: it writes a file in the session's own
   folder and removes it itself, and it starts and ends its own hidden mode while a link and a connection may be going
   away. The adversarial pass is owed and is not the author's (CONTEXT.d fragment of this stage lists what to attack).
+
+## Amendment, 2.1.3-beta.42: the Linux holder writes the stand-in's scripts (stage 5, the Linux part of the helper)
+
+Lane MACP41 (issue #813), stage 5: the Linux part of the one picture request in the helper, and nothing else. The app does
+not change: no line of `session.ts`, `helper-route.ts`, `protocol.ts` or `scripts.ts` is deleted (that is stage 6), and a
+Linux holder does not offer `picture` yet, so a tab from the app behaves exactly as before.
+
+- **What the holder makes.** From a launch's `pictures` the holder writes the two scripts of the stand-in section, `xclip` and
+  `wl-paste`, in `sessions/<sid>/bin/`, byte for byte the app's text (one vector file, `helper/fixtures/standin.json`, read
+  by a test on each side, and the real script on a real `sh` on CI). For `programs-path` it also puts `bin` first on the
+  program's `PATH` whenever the scripts are there, made or found, as the app's own launch does. For `clipboard` it makes the
+  session's data-control socket, as for `wayland`. The stand-in section of this ADR is otherwise unchanged until stage 6.
+- **While the app still writes the scripts,** the holder finds the same bytes and leaves them (inode and time unchanged). A
+  plain file with other bytes, another mode or owner, or a link, in a script's place is replaced by the staged rename, as the
+  app's own script moves over either, and never written through (the session's id is its tab's, so a later holder meets the
+  folder an earlier one left, with scripts that name an earlier release's helper); a folder, a socket, a pipe or a device there
+  is left as it is and said `in-the-way`. The two writers still differ in six small ways, all listed in the stage's CONTEXT.d
+  fragment: a colon in the folder (the app's shell script writes it, the holder refuses it), relative or empty entries of the
+  search path, which search path finds the real tool, a socket, a pipe or a device in a script's place, the word a refused
+  name is answered with (`io`), and what the end removes (`paste/`, not `bin/`).
+- **For ADR-009 (what is written, where, owner, mode, what is refused).** Written: two text files and, if missing, one
+  folder, in the session's own folder under the store, the folder 0700 and each file 0700 of the user's own, made new under a
+  name of its own and renamed into place (over a plain file or a link that was there, which the rename replaces and never
+  writes through); nothing is run by this step. Refused before anything is made: a single quote, a
+  backslash, a colon or an ASCII control character in the helper's, the store's or the folder's path (`io`; the closed set
+  of `no-reader` has no word of its own and the app is not changed). Refused as `not-private`: a link, a file or another
+  user's folder in `bin`'s place, or any mode but 0700; a link is never followed and nothing is written through one. The
+  adversarial pass is held for the release candidate by the owner's ruling; the CONTEXT.d fragment of this stage lists the
+  surface for it.

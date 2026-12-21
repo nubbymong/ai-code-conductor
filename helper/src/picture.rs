@@ -5,17 +5,39 @@
 //! assistant reads it". This file is the one place that knows what that means
 //! on each system, in four steps:
 //!
-//! | step      | Mac                                | Windows (stage 4)                | Linux (today)                  |
+//! | step      | Mac                                | Windows (stage 4)                | Linux (stage 5)                |
 //! |-----------|------------------------------------|----------------------------------|--------------------------------|
-//! | `prepare` | nothing                            | nothing                          | the app's scripts and socket   |
+//! | `prepare` | nothing                            | nothing                          | programs: the two scripts; clipboard: the socket |
 //! | `ready`   | the pasteboard look-up             | yes                              | yes                            |
 //! | `turn`    | the lock on the run folder         | none needed                      | none needed                    |
 //! | `deliver` | the writer, from an unnamed file   | `hostclip` puts the stored file, then it is removed | nothing: read from the store   |
 //!
 //! A Mac and, from stage 4 of lane MACP41, Windows offer `picture`
-//! (`OFFERED`); Linux keeps what it does today behind the same four names and
-//! offers it in a later stage, and its holder already reads the launch's
-//! `pictures` and the app's `file.done` (which it has no turn to end).
+//! (`OFFERED`). Linux has its `prepare` since stage 5 and still does not offer
+//! it: the app writes the scripts itself until the next stage takes that
+//! over, so a launch from the app never names `pictures` to a Linux holder,
+//! and one that does (a direct request) is given what is described below.
+//!
+//! The Linux part (stage 5). A launch whose assistant runs programs
+//! (`programs`, `programs-path`) is given, in `bin` of the session's own
+//! folder, the two scripts that stand in for `xclip` and `wl-paste`
+//! (`standin_script`): byte for byte what the app's `files` script writes
+//! today, pinned by `fixtures/standin.json` on both sides. The folder and each
+//! script are the owner's alone (0700); a folder that is not that, or a link
+//! in its place, is `not-private`; a script's place that holds a folder, a
+//! socket or another thing that is neither a plain file nor a link is left as
+//! it is and is `in-the-way`; a plain file there that is not the script (other
+//! bytes, another mode, an earlier release's helper path) or a link is
+//! replaced by the new script, as the app's own script moves over either,
+//! and nothing is written through a link; scripts already there with the
+//! same bytes are found and left. A folder name the scripts cannot hold (a
+//! quote, a backslash, a colon, a control character) makes nothing and is
+//! `io`. `programs-path` puts `bin` first on the program's PATH whenever the
+//! scripts are there, made or found, as the app's own launch does (a
+//! session's id is its tab's, so a later holder meets the folder an earlier
+//! one left). A launch whose assistant reads the clipboard itself is given
+//! the session's data-control socket (`wayland.rs`), as one that asks for
+//! `wayland` is.
 //!
 //! The Windows part. The picture is stored under its name in the session's
 //! folder (`Upload::begin`), and when the hash and the first bytes are right
@@ -79,6 +101,7 @@ use crate::frame::CODE_IO;
 use crate::json::Value;
 use crate::paste::Kind;
 use crate::request::{Refusal, CODE_BAD_FIELD, CODE_BUSY, CODE_NO_READER, CODE_SIGNED_OUT, CODE_WRONG_TYPE, MAX_SAFE_INTEGER};
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -178,6 +201,11 @@ impl Why {
             Why::Io => "io",
         }
     }
+
+    /// The reason a word names (`ok` and any other word name none).
+    pub fn from_word(word: &str) -> Option<Why> {
+        Why::ALL.into_iter().find(|why| why.word() == word)
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -199,13 +227,316 @@ fn refusal(code: &'static str, re: Option<u64>, text: &str, why: Option<&'static
 
 // ── The four steps ──────────────────────────────────────────────────────────
 
-/// At launch: what this system makes for the session's reader. Nothing on a
-/// Mac. Windows and Linux keep what they do today (the app writes the
-/// scripts, the holder serves the Linux socket from `wayland`), so this is
-/// `None` for every system in this stage; a later stage returns the word
-/// `no-reader` carries when the reader could not be made.
-pub fn prepare(_reader: Option<Reader>) -> Option<Why> {
-    None
+/// At launch: what this system makes for the session's reader, and why it
+/// could not (the closed words `no-reader` carries). A Mac makes nothing, and
+/// Windows keeps what it does today (the app writes the scripts). On Linux
+/// (lane MACP41, stage 5) a launch whose assistant runs programs (`programs`,
+/// `programs-path`) is given the two stand-in scripts in `bin` of the
+/// session's own folder (`prepare_with`), byte for byte what the app's
+/// `files` script writes; a launch with no reader is given nothing, and one
+/// whose assistant reads the clipboard itself (`clipboard`) is given its
+/// socket by the launch (serve.rs), not here. `store` is the holder's own
+/// store, `sid` its session, and `env` the launch's environment, which
+/// `programs-path` may change (`PATH`).
+pub fn prepare(reader: Option<Reader>, store: Option<&Path>, sid: &str, env: &mut Vec<(String, String)>) -> Option<Why> {
+    #[cfg(target_os = "linux")]
+    {
+        if !matches!(reader, Some(Reader::Programs | Reader::ProgramsPath)) {
+            return None;
+        }
+        let Some(store) = store else {
+            return Some(Why::Io);
+        };
+        let helper = match std::env::current_exe().map_err(|_| Why::Io).and_then(|exe| helper_spelling(store, &exe)) {
+            Ok(helper) => helper,
+            Err(why) => return Some(why),
+        };
+        let search = std::env::var_os("PATH");
+        prepare_with(reader, &Place { store, sid, helper: &helper, search: search.as_deref() }, env)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (reader, store, sid, env);
+        None
+    }
+}
+
+// ── The Linux part: the stand-in's scripts (lane MACP41, stage 5) ───────────
+
+/// The two programs Claude Code runs to read a picture, by the names it runs
+/// them as.
+pub const STAND_IN_TOOLS: [&str; 2] = ["xclip", "wl-paste"];
+/// The folder of the session's own folder that holds the two scripts.
+pub const STAND_IN_FOLDER: &str = "bin";
+
+/// The text of the script that stands in for `tool`: two lines that run the
+/// helper's own `clip` mode with the session's store and the real tool's path
+/// when there is one. The bytes the app's `files` script writes today
+/// (`remote-helper/scripts.ts`, CLIP_STAND_IN), pinned by
+/// `fixtures/standin.json` on both sides. Every text is single-quoted, so
+/// `standin_text_refused` keeps out what a quote cannot hold.
+pub fn standin_script(helper: &str, store: &str, sid: &str, tool: &str, real: Option<&str>) -> String {
+    let real = real.map(|path| format!(" --real '{path}'")).unwrap_or_default();
+    format!("#!/bin/sh\nexec '{helper}' clip --store '{store}' --session '{sid}' --as {tool}{real} -- \"$@\"\n")
+}
+
+/// True for a text the scripts cannot hold, or that cannot go on a program's
+/// PATH: a single quote, a backslash, a colon (PATH's separator), or an ASCII
+/// control character (a newline included). The app refuses the same
+/// (`session.ts`, `clipStandInFolder`); a space, a leading dash, a double
+/// quote, `$`, a backtick and a glob character are held by the quotes.
+pub fn standin_text_refused(text: &str) -> bool {
+    text.chars().any(|c| matches!(c, '\'' | '\\' | ':') || c.is_ascii_control())
+}
+
+/// Where the holder makes a session's stand-in, and what it names.
+#[derive(Debug, Clone, Copy)]
+pub struct Place<'a> {
+    /// The holder's store (`<device folder>/store`): the session's own folder
+    /// is `sessions/<sid>` beside it.
+    pub store: &'a Path,
+    /// The session's id.
+    pub sid: &'a str,
+    /// The helper file the scripts run, as its folder spells it.
+    pub helper: &'a Path,
+    /// The search path the real tools are looked for on (the holder's own).
+    pub search: Option<&'a std::ffi::OsStr>,
+}
+
+/// The testable core of `prepare` on Linux: the scripts for `reader` made
+/// at `at`, or the reason they could not be. `programs-path` also puts `bin`
+/// first on `env`'s `PATH` once the scripts are there, made or found: the
+/// folder is checked as private and the user's own, and a session's id is its
+/// tab's, so a later holder meets the folder an earlier one left. When the
+/// scripts could not be made the `PATH` is left as the launch gave it. Names
+/// the scripts cannot hold are refused before anything is made. Nothing on
+/// another system, and nothing for `clipboard` or no reader.
+pub fn prepare_with(reader: Option<Reader>, at: &Place<'_>, env: &mut Vec<(String, String)>) -> Option<Why> {
+    #[cfg(target_os = "linux")]
+    {
+        let first = match reader {
+            Some(Reader::Programs) => false,
+            Some(Reader::ProgramsPath) => true,
+            Some(Reader::Clipboard) | None => return None,
+        };
+        match stand_in::make(at) {
+            Ok(bin) => {
+                if first {
+                    stand_in::path_first(env, &bin);
+                }
+                None
+            }
+            Err(why) => Some(why),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (reader, at, env);
+        None
+    }
+}
+
+/// How the scripts name the helper: the path the app spells for it
+/// (`<device folder>/helper/<release>/aicc-helper`, from its own home, which
+/// may reach the file through a link) when that names the same file as `exe`,
+/// else `exe`'s real path. A file that cannot be resolved (one deleted while
+/// it runs) is `io`: its scripts could not run it.
+#[cfg(target_os = "linux")]
+pub fn helper_spelling(store: &Path, exe: &Path) -> Result<std::path::PathBuf, Why> {
+    let real = std::fs::canonicalize(exe).map_err(|_| Why::Io)?;
+    if let (Some(device), Some(release), Some(name)) = (store.parent(), real.parent().and_then(Path::file_name), real.file_name()) {
+        let candidate = device.join("helper").join(release).join(name);
+        if std::fs::canonicalize(&candidate).ok().as_deref() == Some(real.as_path()) {
+            return Ok(candidate);
+        }
+    }
+    Ok(real)
+}
+
+#[cfg(target_os = "linux")]
+mod stand_in {
+    use super::{standin_script, standin_text_refused, Place, Why, STAND_IN_FOLDER, STAND_IN_TOOLS};
+    use std::ffi::OsStr;
+    use std::fs::{self, DirBuilder, OpenOptions};
+    use std::io::{self, Read, Write};
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+    use std::path::Path;
+
+    /// The mode of `bin` and of each script: the owner's alone.
+    const MODE: u32 = 0o700;
+
+    /// What is at a script's place.
+    enum Seen {
+        /// Nothing.
+        Missing,
+        /// A plain file that is the script: the same bytes, this user's, the owner's mode.
+        Same,
+        /// A plain file that is not, or a link: the new script's rename replaces it, as the app's own moves over either.
+        Replace,
+        /// A folder, a socket, a pipe or a device: left as it is.
+        Blocked,
+    }
+
+    /// The session's `bin` and its two scripts; the folder's path, as it goes
+    /// on a PATH, when both are there. Names the scripts cannot hold are
+    /// refused first (`io`: the closed set has no word of its own, and the app
+    /// is not changed by this stage). The session's own folder and its
+    /// `sessions` folder are made private as any picture's are
+    /// (`paste::prepare_session`); `bin` is made 0700, or found as a real
+    /// folder of this user's at exactly that mode, else `not-private`. Both
+    /// places are looked at before either is written or replaced: a folder, a
+    /// socket or another thing that is neither a plain file nor a link is left
+    /// as it is and the answer is `in-the-way`, with nothing written; the same
+    /// bytes are left alone; a plain file with other bytes, another mode or
+    /// owner, or a link, is replaced by the staged rename (never written
+    /// through), and a missing script is written beside the ones found.
+    pub fn make(at: &Place<'_>) -> Result<String, Why> {
+        let helper = at.helper.to_str().ok_or(Why::Io)?;
+        let store = at.store.to_str().ok_or(Why::Io)?;
+        let session = crate::clip::session_folder(at.store, at.sid).ok_or(Why::Io)?;
+        let bin = session.join(STAND_IN_FOLDER);
+        let bin_text = bin.to_str().ok_or(Why::Io)?;
+        if [helper, store, bin_text, at.sid].into_iter().any(standin_text_refused) {
+            return Err(Why::Io);
+        }
+        let scripts: Vec<(&str, String)> = STAND_IN_TOOLS.iter().map(|tool| (*tool, standin_script(helper, store, at.sid, tool, real_tool(tool, at.search, &bin).as_deref()))).collect();
+        // A folder made under another thread's umask would be 0600, and a
+        // file in it as well: nothing is made while one is in force.
+        let _steady = crate::umask::steady();
+        crate::paste::prepare_session(&session).map_err(|e| if e.kind() == io::ErrorKind::PermissionDenied { Why::NotPrivate } else { Why::Io })?;
+        make_bin(&bin)?;
+        let mut to_write = Vec::new();
+        for (tool, text) in &scripts {
+            match look(&bin.join(tool), text)? {
+                Seen::Same => {}
+                Seen::Missing | Seen::Replace => to_write.push((*tool, text.as_str())),
+                Seen::Blocked => return Err(Why::InTheWay),
+            }
+        }
+        for (tool, text) in to_write {
+            write_new(&bin, tool, text)?;
+        }
+        Ok(bin_text.to_string())
+    }
+
+    /// `bin` first on the launch's `PATH`: an empty or missing one gets the
+    /// folder alone, never a trailing colon (that would put the working
+    /// folder on the path), as the app's wrapper does.
+    pub fn path_first(env: &mut Vec<(String, String)>, bin: &str) {
+        match env.iter_mut().find(|(name, _)| name == "PATH") {
+            Some((_, value)) if !value.is_empty() => *value = format!("{bin}:{value}"),
+            Some((_, value)) => *value = bin.to_string(),
+            None => env.push(("PATH".to_string(), bin.to_string())),
+        }
+    }
+
+    /// The real `tool`: what the app's `files` script finds with
+    /// `command -v`, here on the holder's own search path: the first plain
+    /// file with an execute bit in an absolute entry. None when there is
+    /// none, when it is one of the scripts, or when its path cannot be
+    /// quoted (not UTF-8, a single quote, a backslash, a control character):
+    /// the script then names no real tool.
+    fn real_tool(tool: &str, search: Option<&OsStr>, bin: &Path) -> Option<String> {
+        let found = std::env::split_paths(search?).filter(|dir| dir.is_absolute()).map(|dir| dir.join(tool)).find(|path| fs::metadata(path).is_ok_and(|md| md.is_file() && md.mode() & 0o111 != 0))?;
+        if found.starts_with(bin) {
+            return None;
+        }
+        let text = found.to_str()?;
+        if text.chars().any(|c| matches!(c, '\'' | '\\') || c.is_ascii_control()) {
+            return None;
+        }
+        Some(text.to_string())
+    }
+
+    /// True for a real folder of this user's with exactly the owner's mode.
+    fn private_folder(md: &fs::Metadata) -> bool {
+        md.file_type().is_dir() && md.uid() == crate::store::euid() && md.mode() & 0o7777 == MODE
+    }
+
+    /// `bin`, made 0700 when it is not there, or found private; else
+    /// `not-private`: a link, a file, another user's, any other mode. A link
+    /// is never followed.
+    fn make_bin(bin: &Path) -> Result<(), Why> {
+        let looked = || match fs::symlink_metadata(bin) {
+            Ok(md) if private_folder(&md) => Ok(()),
+            Ok(_) => Err(Why::NotPrivate),
+            Err(_) => Err(Why::Io),
+        };
+        match fs::symlink_metadata(bin) {
+            Ok(_) => looked(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => match DirBuilder::new().mode(MODE).create(bin) {
+                Ok(()) => {
+                    fs::set_permissions(bin, fs::Permissions::from_mode(MODE)).map_err(|_| Why::Io)?;
+                    looked()
+                }
+                // Made meanwhile: found, and checked as any other.
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => looked(),
+                Err(_) => Err(Why::Io),
+            },
+            Err(_) => Err(Why::Io),
+        }
+    }
+
+    /// What is at `path`: nothing; a plain file that is the script (same
+    /// bytes, owner and mode); a plain file that is not, or a link, which the
+    /// script's rename replaces; or anything else (a folder, a socket, a pipe,
+    /// a device), which is left. The place is looked at without following a
+    /// link; a file is then opened without following one and without waiting
+    /// on a pipe, and read no further than the script's length.
+    fn look(path: &Path, want: &str) -> Result<Seen, Why> {
+        let md = match fs::symlink_metadata(path) {
+            Ok(md) => md,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Seen::Missing),
+            // Not looked at: not replaced either.
+            Err(_) => return Ok(Seen::Blocked),
+        };
+        if md.file_type().is_symlink() {
+            return Ok(Seen::Replace);
+        }
+        if !md.file_type().is_file() {
+            return Ok(Seen::Blocked);
+        }
+        let file = match OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path) {
+            Ok(file) => file,
+            // A file this user cannot read, or one swapped for a link since the look above: replaced.
+            Err(_) => return Ok(Seen::Replace),
+        };
+        let md = file.metadata().map_err(|_| Why::Io)?;
+        if !md.file_type().is_file() {
+            // Swapped for a pipe or a folder since the look above.
+            return Ok(Seen::Blocked);
+        }
+        if md.uid() != crate::store::euid() || md.mode() & 0o7777 != MODE || md.len() != want.len() as u64 {
+            return Ok(Seen::Replace);
+        }
+        let mut have = Vec::with_capacity(want.len());
+        file.take(want.len() as u64 + 1).read_to_end(&mut have).map_err(|_| Why::Io)?;
+        Ok(if have == want.as_bytes() { Seen::Same } else { Seen::Replace })
+    }
+
+    /// A script made where there is none, or over a file or a link that is
+    /// not the script: written to a name of its own in `bin` (made new, 0700,
+    /// never through a link), closed, then put in its place by a rename (which
+    /// replaces a link itself, never what it points to), so a program that runs
+    /// it never finds half of it and no file open for writing is run.
+    fn write_new(bin: &Path, tool: &str, text: &str) -> Result<(), Why> {
+        let staging = bin.join(format!(".t.{tool}"));
+        match fs::remove_file(&staging) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => return Err(Why::Io),
+        }
+        let written = (|| -> io::Result<()> {
+            let mut file = OpenOptions::new().write(true).create_new(true).mode(MODE).custom_flags(libc::O_NOFOLLOW).open(&staging)?;
+            file.write_all(text.as_bytes())?;
+            file.set_permissions(fs::Permissions::from_mode(MODE))
+        })();
+        if written.and_then(|()| fs::rename(&staging, bin.join(tool))).is_err() {
+            let _ = fs::remove_file(&staging);
+            return Err(Why::Io);
+        }
+        Ok(())
+    }
 }
 
 /// Before a byte is asked for: the answer to `file.put` `re` when it cannot
@@ -1082,6 +1413,17 @@ mod tests {
     fn why_has_four_closed_words_that_are_those_of_todays_refusals() {
         let words: Vec<&str> = Why::ALL.iter().map(|w| w.word()).collect();
         assert_eq!(words, vec!["path-too-long", "not-private", "in-the-way", "io"]);
+    }
+
+    #[test]
+    fn a_reason_is_named_by_its_word_and_by_no_other() {
+        for why in Why::ALL {
+            assert_eq!(Why::from_word(why.word()), Some(why), "{}", why.word());
+        }
+        // `ok` is what a launch's reply says when nothing went wrong, and names no reason.
+        for word in ["ok", "", "IO", "in the way", "no-reader", "path_too_long"] {
+            assert_eq!(Why::from_word(word), None, "{word:?}");
+        }
     }
 
     #[cfg(target_os = "linux")]

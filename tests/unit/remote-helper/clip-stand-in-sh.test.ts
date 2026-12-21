@@ -193,6 +193,36 @@ describe.skipIf(!POSIX || !BASE)('the files script writes the stand-in on a real
     )
   })
 
+  it('the two scripts are the bytes of the shared fixture (helper/fixtures/standin.json, which the helper\'s holder is held to as well): the real tool found, and its path left out when it cannot be quoted', () => {
+    type Vector = { helper: string; store: string; session: string; tool: string; real: string | null; text: string; shell?: boolean }
+    const fixture = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../helper/fixtures/standin.json'), 'utf8')) as { scripts: Vector[] }
+    const vectors = fixture.scripts.filter((c) => c.shell === true)
+    expect(vectors.length).toBe(4)
+    /** The vector's text with this run's own paths in the place of the vector's. */
+    const laid = (c: Vector, helper: string, store: string, real: string | null): string => {
+      let t = c.text.split(c.helper).join(helper).split(c.store).join(store).split(c.session).join(SID)
+      if (c.real !== null && real !== null) t = t.split(c.real).join(real)
+      return t
+    }
+    // The real xclip and wl-paste are on the exec's PATH: each script names its own.
+    const found = home('fixture-found')
+    const r = found.run(SID, 'clip')
+    expect(r.out, r.err).toContain(`AICC-RESULT ${N} clip ok\nAICC-RESULT ${N} end ok\n`)
+    for (const c of vectors.filter((v) => v.real !== null)) {
+      expect(fs.readFileSync(path.join(found.session(SID), 'bin', c.tool), 'utf8'), c.tool).toBe(laid(c, found.helper, found.store, path.join(found.tools, c.tool)))
+    }
+    // The real tools are in a folder whose name holds a single quote: `--real` is left out and the scripts are still written.
+    const quoted = home('fixture-quote')
+    const odd = path.join(quoted.home, "to'ols")
+    fs.mkdirSync(odd, { mode: 0o700 })
+    for (const t of ['xclip', 'wl-paste']) fs.writeFileSync(path.join(odd, t), '#!/bin/sh\necho real\n', { mode: 0o700 })
+    const q = sh(['-c', scriptText('files'), 'aicc', N, D, I, SID, 'settings.json:2', G, 'clip'], { HOME: quoted.home, PATH: `${odd}:/usr/bin:/bin` }, '{}')
+    expect(q.out, q.err).toContain(`AICC-RESULT ${N} clip ok\nAICC-RESULT ${N} end ok\n`)
+    for (const c of vectors.filter((v) => v.real === null)) {
+      expect(fs.readFileSync(path.join(quoted.session(SID), 'bin', c.tool), 'utf8'), c.tool).toBe(laid(c, quoted.helper, quoted.store, null))
+    }
+  })
+
   it('asked again over scripts that are there: each is replaced, never written through, and no staging file is left', () => {
     const h = home('again')
     expect(h.run(SID, 'clip').out).toContain(`AICC-RESULT ${N} clip ok`)

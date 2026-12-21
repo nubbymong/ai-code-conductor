@@ -973,6 +973,46 @@ fn the_picture_vectors_read_as_the_fixtures_say() {
     }
 }
 
+// ── standin.json: the clipboard stand-in's two scripts, byte for byte (lane
+// MACP41, stage 5). The app's `files` script writes them today; the holder
+// writes them from `pictures`. The app reads the same file in
+// tests/unit/remote-helper/clip-stand-in-fixture.test.ts (its own text,
+// expanded) and clip-stand-in-sh.test.ts (the real script on a real sh) ──────
+
+#[test]
+fn the_stand_in_scripts_are_the_bytes_the_apps_files_script_writes() {
+    let doc = load("standin.json");
+    assert_eq!(strings(&doc, "tools"), picture::STAND_IN_TOOLS.to_vec());
+    let scripts = items(&doc, "scripts");
+    assert!(scripts.len() >= 7, "only {} script vectors", scripts.len());
+    for case in scripts {
+        let name = text(case, "name");
+        let real = case.get("real").and_then(Value::as_str);
+        let got = picture::standin_script(text(case, "helper"), text(case, "store"), text(case, "session"), text(case, "tool"), real);
+        assert_eq!(got, text(case, "text"), "{name}");
+        // Two lines, each ended by a line feed, and nothing after.
+        assert!(got.ends_with("\"$@\"\n") && got.starts_with("#!/bin/sh\nexec '") && got.matches('\n').count() == 2, "{name}: {got:?}");
+    }
+    // With and without a real tool, for both tools, and one the shell test lays on its own paths.
+    for tool in picture::STAND_IN_TOOLS {
+        for with_real in [true, false] {
+            assert!(scripts.iter().any(|c| text(c, "tool") == tool && c.get("real").and_then(Value::as_str).is_some() == with_real && c.get("shell").is_some()), "{tool} {with_real}");
+        }
+    }
+}
+
+#[test]
+fn a_path_with_a_quote_a_backslash_a_colon_or_a_control_character_is_refused_and_any_other_is_taken() {
+    let doc = load("standin.json");
+    for case in items(&doc, "refused") {
+        assert!(picture::standin_text_refused(text(case, "text")), "{}: {:?} was taken", text(case, "name"), text(case, "text"));
+    }
+    for case in items(&doc, "allowed") {
+        assert!(!picture::standin_text_refused(text(case, "text")), "{}: {:?} was refused", text(case, "name"), text(case, "text"));
+    }
+    assert!(items(&doc, "refused").len() >= 8 && items(&doc, "allowed").len() >= 8);
+}
+
 // ── local.json `inbox`: the session's canvas decisions (capability `inbox`,
 // from 2.1.3-beta.31). The app reads the same vectors in
 // tests/unit/main/session-helper-protocol.test.ts ─────────────────────────────

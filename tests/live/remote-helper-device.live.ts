@@ -2292,6 +2292,126 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('PH1\'s session folder to go', `test -e "${own.folder}" && echo there || echo gone`, 'gone')
   })
 
+  // 2.1.3-beta.42 (lane MACP41 stage 5, issue #813): the Linux holder's part of the picture request, which it does not offer yet, so the app
+  // does not ask for it and a tab is as before. A launch of the test's own that names `pictures` is given the stand-in's two scripts in its
+  // session folder on this host, and they are byte for byte the ones the app's own `files` exec writes there for a tab (the same helper
+  // path, the same real tools found, the same modes); a picture put into that session is served through them by the helper's own `clip`
+  // mode. The real tools: where this host has no `xclip` or `wl-paste` and sudo runs with no password (always on the CI runner, as the
+  // project-file test above), the test puts a program of that name in /usr/local/bin first, which both the app's files exec and the
+  // holder's own search path find, and removes it when the test ends; so both writers name `--real` and the comparison covers it. On a
+  // host where sudo does not run it covers what the host has (the reading `holder-standin` says which). Linux legs only: the other
+  // systems' parts are behind `picture` and tested above and in the helper's own tests, so the test is not registered on the other legs,
+  // which then count what they ran (not a test that returned at once, and not a skipped one: the job's gate, scripts/ci/vitest-ran.mjs,
+  // fails a report in which a test did not pass, and a skipped one did not). What this does not show: a real Claude Code or Codex reading
+  // a picture through the holder's scripts (the app does not ask for them before stage 6).
+  if (LEG.os !== 'Linux') note('holder-standin', 'not registered: not a Linux leg')
+  else it('the Linux holder writes the stand-in\'s scripts from a launch\'s pictures, the bytes the app\'s own files exec writes, and they serve a picture put by file.put (lane MACP41 stage 5)', async () => {
+    const d = remoteFakeDir
+    expect(d).toMatch(/aicc-e2e\./)
+    const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
+    const list = current ?? machines
+    const rec = list.get(machine.did)!
+    const TOOL_NAMES = ['xclip', 'wl-paste']
+    // A real program of each name, put in /usr/local/bin for this test where the host has none and sudo runs with no password.
+    const sudo = sshRun('sudo -n true >/dev/null 2>&1 && echo yes || echo no').out.trim() === 'yes'
+    if (onRunner()) expect(sudo, 'sudo with no password on the CI runner').toBe(true)
+    const installed: string[] = []
+    onTestFinished(() => { for (const tool of installed) sshRun(`sudo -n rm -f /usr/local/bin/${tool}`) })
+    if (sudo && onRunner()) {
+      for (const tool of TOOL_NAMES) {
+        if (sshRun(`command -v ${tool} >/dev/null 2>&1 && echo yes || echo no`).out.trim() === 'yes') continue
+        installed.push(tool)
+        const made = sshRun(`printf '#!/bin/sh\\necho real\\n' | sudo -n tee /usr/local/bin/${tool} >/dev/null && sudo -n chmod 755 /usr/local/bin/${tool} && echo made`)
+        expect(made.out.trim(), made.err).toBe('made')
+      }
+    }
+    // What the host's own search finds, which both writers must name: a path, or nothing.
+    const real: Record<string, string> = {}
+    for (const tool of TOOL_NAMES) real[tool] = sshRun(`command -v ${tool} || true`).out.trim()
+    if (onRunner()) for (const tool of TOOL_NAMES) expect(real[tool], `a real ${tool} on the CI runner's search path`).toMatch(/^\/.*\/[^/]+$/)
+    // The app's: a Claude tab whose `files` exec writes the scripts, read while it is up.
+    const m: RemoteMachineRecord = { ...rec, claudePath: `${d}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
+    const id = 'e2e-tab-standin'
+    const appSid = remoteSessionId(id)
+    inUse = 1
+    const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model' }, null, () => true, appSid, 100, 30, true)
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: list.installId(), runner, spec: plan.spec, plan, signals, log: sessionLog })
+    let out = ''
+    pty.onData((x) => { out += x })
+    const app: Record<string, string> = {}
+    const appModes: string[] = []
+    try {
+      await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
+      for (const tool of TOOL_NAMES) app[tool] = sshRun(`cat "${plan.helper.folder}/bin/${tool}"`).out
+      appModes.push(...sshRun(`${TOOLS.modeAndUid} "${plan.helper.folder}/bin" "${plan.helper.folder}/bin/xclip" "${plan.helper.folder}/bin/wl-paste"; id -u`).out.trim().split('\n'))
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+    }
+    await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+    await untilHost('its folder to go', `test -e "${plan.helper.folder}" && echo there || echo gone`, 'gone')
+    for (const tool of TOOL_NAMES) expect(app[tool], tool).toMatch(new RegExp(`^#!/bin/sh\\nexec '[^']+' clip --store '[^']+' --session '${appSid}' --as ${tool}( --real '[^']+')? -- "\\$@"\\n$`))
+    // With a real tool on the host the app's script names the one the host's search finds.
+    for (const tool of TOOL_NAMES) expect(app[tool].includes(` --real '${real[tool]}' -- `), `${tool}: the app's script and the real tool ${real[tool] || '(none)'}`).toBe(real[tool] !== '')
+
+    // The holder's: a holder of the test's own (no session files) given a launch that names `pictures`.
+    const sid = remoteSessionId('e2e-ph5')
+    const own = remoteHelperCommands(rec, sid)
+    const values = (n: string, ...more: string[]) => [n, rec.did, list.installId(), rec.helper.folder, rec.helper.sha256, ...more]
+    const holdNonce = newNonce()
+    const held = await runScript(runner, target, 'hold', values(holdNonce, sid, holderLabel('e2e-ph5'), 'away'))
+    const line = afterHashLine(held.stdout, holdNonce).split(/\r?\n/).find((l) => l.startsWith('{'))
+    expect(line, held.stderr).toBeDefined()
+    const record = readRecord(JSON.parse(line!), 'unix')
+    expect(record?.session).toBe(sid)
+    const bridgeNonce = newNonce()
+    const opened = await openScriptStream(runner, target, 'bridge', values(bridgeNonce, sid), bridgeNonce, 30_000)
+    let conn: HolderConnection | undefined
+    const ph5: Record<string, unknown> = {}
+    try {
+      conn = await HolderConnection.open({ record: record!, os: 'unix', checkEndpointFolder: () => null, openStream: async () => opened.stream, helloTimeoutMs: 20_000, replyTimeoutMs: 60_000, paste: true })
+      // Not offered yet: the app's rule (a tab asks for what the holder offers) leaves the Linux tab as it was.
+      expect([conn.hello.caps.includes('picture'), conn.picture, conn.hello.caps.includes('wayland')]).toEqual([false, false, true])
+      await conn.request({ t: 'term.launch', argv: [`${d}/aicc-fake-cli`], cwd: machine.home, env: { PATH: '/usr/bin:/bin', HOME: machine.home }, cols: 80, rows: 24, pictures: 'programs' })
+      await conn.request({ t: 'term.attach', from: 0 })
+      const bin = `${own.folder}/bin`
+      const holder: Record<string, string> = {}
+      for (const tool of TOOL_NAMES) holder[tool] = sshRun(`cat "${bin}/${tool}"`).out
+      const modes = sshRun(`${TOOLS.modeAndUid} "${bin}" "${bin}/xclip" "${bin}/wl-paste"; id -u; ls -A "${bin}"`).out.trim().split('\n')
+      const uid = modes[3]
+      expect(modes.slice(0, 3), 'bin and each script: 0700, the user\'s own').toEqual([`700 ${uid}`, `700 ${uid}`, `700 ${uid}`])
+      expect(modes.slice(4).sort(), 'nothing else in bin').toEqual(['wl-paste', 'xclip'])
+      expect(appModes, 'the app\'s own folder and scripts: the same modes and owner').toEqual(modes.slice(0, 4))
+      // The same bytes, a session id apart, and the same real tool named, or none where the host has none.
+      for (const tool of TOOL_NAMES) expect(holder[tool].split(sid).join('SID'), tool).toBe(app[tool].split(appSid).join('SID'))
+      for (const tool of TOOL_NAMES) expect(holder[tool].includes(` --real '${real[tool]}' -- `), `${tool}: the holder's script and the real tool ${real[tool] || '(none)'}`).toBe(real[tool] !== '')
+      ph5.same = TOOL_NAMES.map((t) => holder[t].split('\n')[1])
+      ph5.real = { found: real, put: installed, covered: TOOL_NAMES.every((t) => real[t] !== '') }
+      // A picture put into that session is served through the holder's scripts by the helper's clip mode.
+      const data = pictureBytes(PNG_HEAD, 120_000)
+      const stored = await conn.putFile('paste-1.png', data)
+      expect(stored.sha256).toBe(sha(data))
+      const types = sshRun(`PATH="${bin}:$PATH" xclip -selection clipboard -o -t TARGETS; echo "exit $?"; PATH="${bin}:$PATH" wl-paste --list-types; echo "exit $?"`).out
+      expect(types).toBe('image/png\nexit 0\nimage/png\nexit 0\n')
+      const read = sshRun(`PATH="${bin}:$PATH" xclip -selection clipboard -o -t image/png | ${TOOLS.sha256} | cut -d' ' -f1; PATH="${bin}:$PATH" wl-paste --type image/png --no-newline | ${TOOLS.sha256} | cut -d' ' -f1`).out.trim().split('\n')
+      expect(read).toEqual([sha(data), sha(data)])
+      ph5.served = { types: types.trim().split('\n'), sha256: read[0] }
+      // The holder's end removes the pictures; `bin` goes with the session folder, as the app's own does (the `unsession` below).
+      await conn.request({ t: 'term.end' })
+      await untilHost('PH5\'s picture folder to go', `test -e "${own.folder}/paste" && echo there || echo gone`, 'gone')
+      ph5.removedAtEnd = true
+    } finally {
+      note('holder-standin', ph5)
+      if (!ph5.removedAtEnd) await conn?.request({ t: 'term.end' }).catch(() => undefined)
+      conn?.close()
+      opened.stream.destroy()
+      const un = newNonce()
+      await runScript(runner, target, 'unsession', [un, rec.did, list.installId(), sid]).catch(() => undefined)
+    }
+    await untilHost('PH5\'s session folder to go', `test -e "${own.folder}" && echo there || echo gone`, 'gone')
+  })
+
   it('Remove takes it away: nothing of the run is left under ~/.aicc, and no helper process', async () => {
     // Through the list whose record names the helper folder there now (the
     // update case's second Check removed the first build's), so Remove's

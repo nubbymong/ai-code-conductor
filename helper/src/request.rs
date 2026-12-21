@@ -418,6 +418,13 @@ pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
             None => return refuse(CODE_BAD_FIELD, re, "pictures must be programs, programs-path or clipboard, or left out"),
         },
     };
+    // On Linux a clipboard reader is given the session's data-control socket
+    // (lane MACP41, stage 5), so the two variables that name it are the
+    // holder's to set, as they are for `wayland`. The program readers are
+    // given neither, and another system reads the value and ignores it.
+    if cfg!(target_os = "linux") && pictures == Some(crate::picture::Reader::Clipboard) && folded.iter().any(|name| WAYLAND_SETS.contains(&name.as_str())) {
+        return refuse(CODE_BAD_FIELD, re, "with a clipboard reader, env names neither WAYLAND_DISPLAY nor DBUS_SESSION_BUS_ADDRESS: the holder sets them");
+    }
     Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env, inbox, pictures })
 }
 
@@ -937,6 +944,45 @@ mod tests {
             assert_eq!(code(&launch_with(&p, &format!("\"wayland\":{bad}"))), CODE_BAD_FIELD, "wayland {bad}");
         }
         assert_eq!(code(&launch_with(&p, "\"wayland\":true,\"wayland\":true")), CODE_BAD_FIELD, "given twice");
+    }
+
+    /// `pictures` (lane MACP41, stage 5): on Linux a launch whose assistant
+    /// reads the system's clipboard itself (`clipboard`) is given the same
+    /// data-control socket as one that asks for `wayland`, and the two
+    /// variables are the holder's to set, so such a launch may not name
+    /// either (in any case). The two program readers never get them, so a
+    /// launch with those may name them, as it may with no reader at all; and
+    /// on any other system the value is read and ignored.
+    #[test]
+    fn a_clipboard_reader_on_linux_may_not_name_the_variables_the_holder_sets() {
+        let p = format!("[\"{PROGRAM}\"]");
+        let with_env = |env: &str, more: &str| launch(&p, env).replace("\"rows\":24", &format!("\"rows\":24{more}"));
+        for taken in ["WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "wayland_display", "Dbus_Session_Bus_Address"] {
+            let env = format!("{{\"{taken}\":\"x\"}}");
+            let clipboard = code_or_ok(&with_env(&env, ",\"pictures\":\"clipboard\""));
+            if cfg!(target_os = "linux") {
+                assert_eq!(clipboard, Some(CODE_BAD_FIELD), "{taken} named beside a clipboard reader");
+            } else {
+                assert_eq!(clipboard, None, "{taken} beside a clipboard reader off Linux");
+            }
+            for reader in ["programs", "programs-path"] {
+                assert_eq!(code_or_ok(&with_env(&env, &format!(",\"pictures\":\"{reader}\""))), None, "{taken} beside {reader}");
+            }
+            assert_eq!(code_or_ok(&with_env(&env, "")), None, "{taken} with no reader");
+        }
+        // Beside both, the same refusal, once.
+        if cfg!(target_os = "linux") {
+            assert_eq!(code_or_ok(&with_env("{\"WAYLAND_DISPLAY\":\"x\"}", ",\"pictures\":\"clipboard\",\"wayland\":true")), Some(CODE_BAD_FIELD));
+            assert_eq!(code_or_ok(&with_env("{\"PATH\":\"/usr/bin\"}", ",\"pictures\":\"clipboard\",\"wayland\":true")), None, "an environment that names neither");
+        }
+    }
+
+    /// The code a launch text is refused with, or None when it reads.
+    fn code_or_ok(text: &str) -> Option<&'static str> {
+        match parsed(text) {
+            Ok(_) => None,
+            Err(refusal) => Some(refusal.code),
+        }
     }
 
     /// `inbox` (2.1.3-beta.31): a launch asks for the
