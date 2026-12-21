@@ -60,9 +60,13 @@ file, so a fork that replays several runs of a deleted conversation is found how
 behind this PC's, so a row stamped before the delete can arrive after it. A message id is the place a row took in the order
 this PC stored the rows: no clock enters, and the transcript's own times are never read. A row of a file with no mark (the
 record an earlier build of this work made, found on open and given the largest number as its mark) is taken whole: the delete
-wins. So is a row whose id was handed out again after the highest rows were deleted (SQLite gives a new row the id above the
-highest left): the mark is read after the delete's rows are gone, which covers the delete's own, and a later delete or
-clean-up of the highest rows is the only way to meet it. A session that is running when the build reaches it is never taken,
+wins. *An id handed out again.* `messages.id` has no AUTOINCREMENT, so SQLite gives a new row the id above the highest left,
+which can be one that deleted rows held. The mark is read after the delete's own rows are gone, and every kept mark (both
+tables) is lowered to the highest id left after each later delete of rows made while the build keeps records: the build's own
+take of a later run on a deleted file (no second action is needed, a run stored last and taken is enough), a second delete,
+Delete all, and the one-time clean-up. A row stored after a delete is then always above the mark, and a row that existed at
+the delete and is still there is always at or below it, so work written after a delete stays however the ids come round. A
+record with no mark (the largest number) is not lowered. A session that is running when the build reaches it is never taken,
 the rows it had at the delete included; one that was running at the delete and ended before the build reached it has its
 rows from before the delete taken and its rows after kept. A new file is tested against the kept rows only after a delete
 has left some (one `SELECT 1 ... LIMIT 1`), so a build with no delete reads nothing of it. Both tables are emptied when the
@@ -99,7 +103,13 @@ build runs, 14: the three cases of a run that ends or starts around the delete, 
 replay that arrives after the delete, the ids the deleted rows held, the record with no mark, the second run's fingerprints,
 and two reads of the record), so 155. The round's mutants, each alone and each red: take every row; a carrier's match that
 ignores the row's id; the mark read before the delete's rows are gone; no fingerprints from a run taken from a kept file; no
-guard on the read of the record; the open's migration of a record with no mark left out. The worker's cap test and the page's two refresh tests are
+guard on the read of the record; the open's migration of a record with no mark left out. The fold after it adds 7 (native
+build count 27: a delete while the build runs, 21: an id handed out again in six shapes, which are the build's own take of the
+run stored last with a new run after it and with a restored session that was idle at the delete, a second delete of the
+highest rows read through a file and through a replay that must not be a carrier, Delete all, and the clean-up; and the
+record with no mark staying taken whole), so 162. Its mutants, each alone and each red: no lowering of marks at all; none
+after the build's own take; none after a delete; none after Delete all; none after the clean-up; the fingerprints not
+lowered; the files not lowered; a record with no mark lowered too. The worker's cap test and the page's two refresh tests are
 rewritten, not added: the cap test sends ten minutes to the worker and reads its own clamp, and the two refresh tests run on a
 fake clock (about 2.4 s of real waiting each before).
 Mutants, each alone and each red: the second miss dropped; the late-timer rule dropped; pong only at the build's end; busy
@@ -127,7 +137,7 @@ e2e job, Windows). The native tests (`transcripts-build-progress.native.test.ts`
 delete while it builds, and the existing native files, which the new `building` event, `progress` field and the kept
 deletes touch) were run on a development machine under plain Node with the repository's own native config
 (`vitest.native.config.ts`, where better-sqlite3 loads on that PC, Electron's Node and the PC's being one ABI): after the
-third round, 8 files, 284 tests; CI runs them under Electron as ever.
+fold that followed the third round, 8 files, 291 tests; CI runs them under Electron as ever.
 
 **The busy check** (`tests/e2e/logs-page.spec.ts`, its last test, run by the dispatched Snap e2e job). An app of its own
 under the e2e gate (`CCC_E2E_WATCHDOG=1`, the e2e data folder, not packaged). Through the global `index.ts` sets only then
