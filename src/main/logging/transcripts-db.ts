@@ -684,7 +684,10 @@ CREATE INDEX IF NOT EXISTS idx_conversation_files_conv ON conversation_files(con
 -- only the rows of such a file or carrier whose id is at or below it (the rows this PC had stored by then), and leaves the
 -- rows stored later. An id is the place a row took in the order this PC stored the rows, so it follows no clock, and the
 -- transcript's own timestamps (a remote machine's clock may be ahead or behind) are not read. A row of a file that has no
--- mark is taken (the delete wins); an id handed out again after the highest rows were deleted can read as old and is taken too.
+-- mark is taken (the delete wins). messages.id has no AUTOINCREMENT, so when rows are deleted later and they were the highest
+-- ones (the build's own take of such a file, a second delete, Delete all, the clean-up), the next rows stored are given those ids
+-- again: every mark is therefore lowered to the highest id left after each such delete, so a row stored after a delete is always
+-- above the mark and a row that existed at the delete and is still there is always at or below it.
 CREATE TABLE IF NOT EXISTS build_deleted_files (
   fileKey TEXT PRIMARY KEY,
   mark    INTEGER NOT NULL
@@ -1285,6 +1288,8 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     const hi = Number(metaValue('cleanupCursor') ?? 0)
     const lo = Math.max(0, hi - Math.max(1, Math.floor(maxIds)))
     const removed = Number(stmtCleanupDelete.run({ lo, hi }).changes)
+    // WAIT42 PR 4: rows that went may have been the highest ids, which the next rows stored are given again (clampKeptMarks, below)
+    if (removed > 0) clampKeptMarks()
     stmtMetaSet.run('cleanupCursor', String(lo))
     if (lo > 0) return { state: 'pending', removed }
     stmtMetaSet.run('cleanup', 'vacuum')
@@ -1925,6 +1930,22 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
   const stmtDeletedRowsSetMark: Statement = sqlite.prepare('UPDATE build_deleted_rows SET mark = @mark WHERE rowid > @top')
   /** The highest id any stored row has. Ids follow the order this PC stored the rows in, so a row stored after this reads is above it. */
   const stmtHighestMessageId: Statement = sqlite.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM messages')
+  // messages.id has no AUTOINCREMENT: when rows are deleted and they were the highest ones, the next row stored is given an id
+  // one above the highest left, which can be one the deleted rows held. A mark read once, at the delete, would then read a row
+  // stored later as older than the delete. So after every delete of rows made while the build keeps records (the build's own take,
+  // a delete, Delete all, the clean-up) every mark is lowered to the highest id left: each row that existed at the delete and is
+  // still there is at or below it, each row stored later is above it. This is MIN(mark, highest id left), written to touch only
+  // the marks that change; a record with no mark (the largest number, see the migration at open) stays taken whole.
+  const prepareClamp = (table: string): Statement => sqlite.prepare(
+    `UPDATE ${table} SET mark = (SELECT COALESCE(MAX(id), 0) FROM messages)
+     WHERE mark < ${Number.MAX_SAFE_INTEGER} AND mark > (SELECT COALESCE(MAX(id), 0) FROM messages)`,
+  )
+  const stmtDeletedFilesClamp: Statement = prepareClamp('build_deleted_files')
+  const stmtDeletedRowsClamp: Statement = prepareClamp('build_deleted_rows')
+  const clampKeptMarks = (): void => {
+    stmtDeletedFilesClamp.run()
+    stmtDeletedRowsClamp.run()
+  }
   /** How many rows of a span are read at once when what a delete keeps is made: a long conversation is not held in memory whole. */
   const KEPT_PAGE_ROWS = 2000
   const stmtShownPage: Statement = sqlite.prepare(`
@@ -2001,6 +2022,8 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       const mark = (stmtHighestMessageId.get() as { m: number }).m
       stmtDeletedFilesSetMark.run({ mark, top: filesTop })
       stmtDeletedRowsSetMark.run({ mark, top: rowsTop })
+      // The records an earlier delete kept are lowered too: these rows may have been the highest ones, whose ids come round again.
+      clampKeptMarks()
     }
     return { deleted: true as const, deletedRuns, deletedMessages }
   })
@@ -2020,6 +2043,8 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       if ((stmtSpanCountOf.get(convId) as { c: number }).c === 0) stmtConvDelete.run(convId)
       else recountConversation(convId)
     }
+    // While the build runs, what a delete kept for it is lowered to the ids left: the highest ones go round again.
+    clampKeptMarks()
     return { deletedRuns: info.changes, deletedMessages: row.c }
   })
 
@@ -2055,7 +2080,11 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
      *  mark). The rows stored after it are returned, to be built as a conversation of their own. */
     const takeStoredBy = (part: PlaceRow[], mark: number): PlaceRow[] => {
       const taken = stmtDeleteSpanRowsStoredBy.run({ runId: run.runId, fromIdx: part[0].idx, toIdx: part[part.length - 1].idx, upTo: mark }).changes
-      if (taken > 0) tookRows = true
+      if (taken > 0) {
+        tookRows = true
+        // the rows taken may have been the highest ones, whose ids the next rows stored are given again
+        clampKeptMarks()
+      }
       return part.filter((r) => r.id !== undefined && r.id > mark)
     }
     for (let i = 0; i < parts.length; i++) {
