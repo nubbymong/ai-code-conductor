@@ -1,6 +1,7 @@
 // How far a quit is (2.1.3-beta.42, WAIT42 PR 5, #823): the count the cover of a close says ("1 of 3 closed, 2 kept"). It covers every session,
 // local and remote alike, so it lives with the session directory and not with the remote helper; pty-manager.ts has a line cap it may only go down.
 import type { SessionsProgress } from '../../shared/app-steps'
+import { currentRuns } from './session-directory'
 
 /** What a quit tells the cover, once before the first session is asked to end and then after each one's own end. */
 export type QuitProgress = (p: SessionsProgress) => void
@@ -13,6 +14,16 @@ export type QuitProgress = (p: SessionsProgress) => void
  */
 export function keptThroughQuit(pty: unknown): boolean {
   return typeof pty === 'object' && pty !== null && (pty as { untilEnded?: unknown }).untilEnded === true
+}
+
+/**
+ * How many sessions main holds right now that their machine keeps until they are ended (keptThroughQuit, read of each current run's terminal).
+ * A quit and an update let go of these on every system and end none of them, whatever the answer of the update dialog: the cover of an update
+ * says them with the local sessions it hands to the session helper, which is the dialog's own count (its keptCount: those kept there plus
+ * those kept here). Read before anything is ended.
+ */
+export function keptRemoteSessions(): number {
+  return currentRuns().filter((run) => keptThroughQuit(run.ptyProcess)).length
 }
 
 /**

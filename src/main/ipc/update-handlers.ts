@@ -7,6 +7,7 @@ import { killAllPty } from '../pty-manager'
 import { noteUpdateHandOver } from '../conductor-mcp-server'
 import { keptThroughThisUpdate, localHandoverOutcomes, releaseHeldTerminalsForUpdate, reclaimReleasedTerminals, sessionsKeptThroughUpdate } from '../session-helper/app-wiring'
 import { sayStep } from '../app-steps'
+import { keptRemoteSessions } from '../sessions/quit-count'
 import { startDetached, type DetachedStart } from '../detached-start'
 import { updaterInstallerArguments } from '../installer-arguments'
 import type { AppStep } from '../../shared/app-steps'
@@ -513,9 +514,11 @@ export function registerUpdateHandlers(): void {
     // over is ended there. macOS and Linux end them.
     // A release that fails stops nothing: what it did not let go of ends.
     const releasing = releasesHeldSessions()
-    // The cover's Sessions step names how many this update keeps, read before the work (the hardening, the let-go and the kill) starts; macOS and
-    // Linux let go of nothing, so they say none. It stands before the hardening: the cover must not read the step before while that runs.
-    say({ step: 'keeping', kept: releasing ? keptThroughThisUpdate({ discarded }) : 0 })
+    // The cover's Sessions step names how many this update keeps, read before the work (the hardening, the let-go and the kill) starts, and it is
+    // the number the update dialog showed (its keptCount): the sessions their machine keeps (SSH Persistent tabs and tabs attached to a kept
+    // session), which an update lets go of on every system and whichever way it is answered, plus the local ones handed to the session helper
+    // (none on macOS and Linux, none for Close sessions). It stands before the hardening: the cover must not read the step before while that runs.
+    say({ step: 'keeping', kept: (releasing ? keptThroughThisUpdate({ discarded }) : 0) + keptRemoteSessions() })
     const handOverBegan = Date.now()
     // 2.1.3-beta.34 (freeze tracking): the folder the last writes below
     // harden (CONFIG: the installed mark, the sessions' exit flush) is
