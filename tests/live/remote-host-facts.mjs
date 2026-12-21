@@ -15,7 +15,8 @@
  *   node tests/live/remote-host-facts.mjs f12-node  F12 under x64 Node: one unit file (F12_INSTALLED, F12_REPORT)
  *   node tests/live/remote-host-facts.mjs f21       F21 from the job's two Electron readings (F21_WITHOUT, F21_WITH)
  *   node tests/live/remote-host-facts.mjs reach <scenario>   F23.<scenario> (2.1.3-beta.42, REACH41 PR 1): what ssh says for one way a machine is out of reach
- *   node tests/live/remote-host-facts.mjs ping      F24 (REACH41 PR 1): the app's own ping on this system, through tests/live/remote-ping-facts.live.ts
+ *   node tests/live/remote-host-facts.mjs ping      F24 (REACH41 PR 1): the app's own ping on this system, through tests/live/remote-ping-facts.live.ts;
+ *                                                   F25 and F26 (REACH41 PR 6) from the same file: the app's one answer (pingOnce) and this computer's address towards a host (addressToward)
  *
  * From the environment (no secret: passwords are read from the files the
  * set-up names, by the askpass stand-in only, and never printed):
@@ -1192,7 +1193,8 @@ function ping() {
     const first = `${x.stdout}\n${x.stderr}`.split(/\n/).map((l) => l.trim()).find((l) => l !== '') ?? 'no output'
     const answer = x.exit === 'not made' ? `not made: ${x.stderr}` : `exit ${x.exit} in ${x.ms} ms: ${first}`
     console.log(`AICC-REACH ${JSON.stringify({ system: SYSTEM, ...x })}`)
-    record(`F24.${x.scenario}`, answer, { system: SYSTEM, ...x })
+    // F25 and F26 (PR 6) name their own scenarios; their readings are of the app's own functions, not of a ping's output.
+    record(/^F2[56]\./.test(x.scenario) ? x.scenario : `F24.${x.scenario}`, answer, { system: SYSTEM, ...x })
   }
 }
 
