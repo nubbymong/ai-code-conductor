@@ -164,18 +164,18 @@ function RemoteResumeVignette() {
         <div className="sv-pn-h sv-pn-neutral">Active sessions</div>
         <div className="sv-pn-row" />
         <div className="sv-pn-row" />
-        <div className="sv-pn-h sv-pn-dim">Remote Resumable 2</div>
+        <div className="sv-pn-h sv-pn-dim">Left running 2</div>
         <div className="sv-qs">
           <span className="sv-qs-dot" />
           build-box
-          <span className="sv-chip sv-green sv-qs-start">Resumable</span>
+          <span className="sv-chip sv-green sv-qs-start">Ready</span>
         </div>
         <div className="sv-qs sv-dim">
           <span className="sv-qs-dot" style={{ background: 'var(--status-warning)' }} />
           rack-pi
           <span className="sv-chip sv-peach sv-qs-start">Unreachable</span>
         </div>
-        <div className="sv-wd-chip"><span className="sv-wd-dot" /> you@build-box · left 2h ago</div>
+        <div className="sv-wd-chip"><span className="sv-wd-dot" /> build-box</div>
       </div>
     </div>
   )

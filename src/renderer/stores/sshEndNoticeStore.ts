@@ -28,7 +28,7 @@ export interface SshEndNotice {
 
 /**
  * 2.1.3-beta.40 (lane LEG39, PR 6, review round 1): a session an earlier build
- * left running under tmux, which Remove of its Remote Resumable card could not
+ * left running under tmux, which Remove of its Left running card could not
  * end (the machine was not reached, or is not one added to the app, or the
  * config no longer reaches it). The card goes either way; this says the
  * session may still run, and the command that ends it by hand.
@@ -63,7 +63,7 @@ export const useSshEndNoticeStore = create<SshEndNoticeState>((set) => ({
   dismiss: () => set((s) => ({ notices: s.notices.slice(1) })),
 }))
 
-/** Where a left-running session was recorded (its Remote Resumable entry's user and host): given by Remove of its card only. */
+/** Where a left-running session was recorded (its Left running entry's user and host): given by Remove of its card only. */
 export interface LeftRunning { host: string; username: string }
 
 /**

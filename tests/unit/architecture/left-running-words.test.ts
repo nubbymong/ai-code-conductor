@@ -133,7 +133,7 @@ describe('Remote Resumable and Not reachable are gone from what a user reads', (
 })
 
 describe('the surfaces say the group as it is drawn', () => {
-  const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+  const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n')
 
   it('the tip of the group is titled Left running, names its statuses and its buttons, and says nothing of a pill, a user name or an age', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.remote-resumable')!
@@ -179,7 +179,7 @@ describe('the surfaces say the group as it is drawn', () => {
     expect(g).toContain('a machine that is out while a tab is open on')
     const r = read('README.md')
     expect(r).toContain('**Left running** section docked at the foot of the Running tab')
-    expect(r).toContain('and *Unreachable* choose')
+    expect(r).toContain('Needs Check and Unreachable choose which machines are listed')
   })
 
   it('the changelog says it in this release\'s entry: Left running, and Unreachable on the Machines page', () => {

@@ -1944,7 +1944,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // own sign-in, and nothing else is ended here:
   //  1. the session helper's own tab attached to its session under tmux (endRemoteTmuxTab, by the tab's standing);
   //  2. a session an earlier build (or an Under tmux tab's Leave running) left under tmux with NO tab open, named by the
-  //     Remote Resumable card's Remove with the saved config's id: the machine is the added one that config reaches (never
+  //     Left running card's Remove with the saved config's id: the machine is the added one that config reaches (never
   //     a host the renderer names), refused where the app has no record of that session left running, or the config now
   //     reaches a different destination than the record's (#54), and answered 'no-target' where that machine is not added (the window then says how to end it by hand).
   // The invoke is ORDER-SENSITIVE: nothing may yield (no await) before case 1's question is answered, or the renderer's pty
