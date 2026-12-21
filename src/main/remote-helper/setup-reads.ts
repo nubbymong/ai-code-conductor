@@ -17,11 +17,11 @@ import { hexText } from './os-release'
 /**
  * How long the setup exec may take before it is ended, in ms: the script's own
  * bound is `timeout 3` on each read where `timeout` is there (a Linux machine,
- * which makes four reads: 12 seconds at the most), and two reads make a Mac's,
- * with the ssh connection before them. A Windows PC bounds each powercfg
- * inside the script.
+ * which makes five reads: 15 seconds at the most), and two reads make a Mac's,
+ * with the ssh connection before them (the limit leaves it at least 5 seconds
+ * on a Linux machine). A Windows PC bounds each powercfg inside the script.
  */
-export const REMOTE_SETUP_TIMEOUT_MS = 15_000
+export const REMOTE_SETUP_TIMEOUT_MS = 20_000
 
 /** The longest line the script prints of one read, in bytes (it cuts them at these), as hex. */
 const PMSET_MAX = 200
@@ -32,13 +32,15 @@ const START_MAX = 16
 
 /**
  * The readings of `system` from the script's answer: its result lines
- * (`setup-desktop`, `setup-pmset`, `setup-idle`, `setup-masked`, `setup-maskexit`, `setup-sessions`, `setup-start`,
+ * (`setup-desktop`, `setup-pmset`, `setup-idle`, `setup-masked`, `setup-maskexit`, `setup-container`, `setup-sessions`, `setup-start`,
  * `setup-sshd`, `setup-sleep`, `setup-hibernate`),
  * or none (an exec that failed, was refused or was cut). Every reading the
  * system has is in the answer, each one not read where its line is missing or
- * is not the form the script prints.
+ * is not the form the script prints. `probe.wsl` is the probe's own word that the
+ * machine is a WSL distribution reached by its own ssh server, for which the
+ * Linux sleep is not read.
  */
-export function setupFromAnswer(system: string | undefined, values: ReadonlyMap<string, string> | undefined): MachineSetup {
+export function setupFromAnswer(system: string | undefined, values: ReadonlyMap<string, string> | undefined, probe: { wsl?: boolean } = {}): MachineSetup {
   const out: MachineSetup = {}
   const hex = (key: string, max: number): string | undefined => hexText(values?.get(key), max) ?? undefined
   /** The sleep's state and, beside a state of missing, the seconds the machine said it waits. */
@@ -51,7 +53,7 @@ export function setupFromAnswer(system: string | undefined, values: ReadonlyMap<
     else if (system === 'Darwin' && reading === 'sleep') sleep(macSleepOf(hex('setup-pmset', PMSET_MAX)), macSleepSecondsOf(hex('setup-pmset', PMSET_MAX)))
     else if (system === 'Linux' && reading === 'sleep') {
       const idle = hex('setup-idle', IDLE_MAX)
-      sleep(linuxSleepOf(idle, hex('setup-masked', MASKED_MAX), hex('setup-sessions', SESSIONS_MAX), { systemctl: values?.get('setup-maskexit') }), linuxSleepSecondsOf(idle))
+      sleep(linuxSleepOf(idle, hex('setup-masked', MASKED_MAX), hex('setup-sessions', SESSIONS_MAX), { systemctl: values?.get('setup-maskexit'), container: values?.get('setup-container'), wsl: probe.wsl }), linuxSleepSecondsOf(idle))
     } else if (system === 'Windows' && reading === 'sshStart') out.sshStart = sshStartOf(hex('setup-start', START_MAX), values?.get('setup-sshd'))
     else if (system === 'Windows' && reading === 'sleep') sleep(windowsSleepOf(values?.get('setup-sleep'), values?.get('setup-hibernate')), windowsSleepSecondsOf(values?.get('setup-sleep')))
   }

@@ -584,15 +584,18 @@ export const LOGIND_READS: readonly string[] = [
  * output as text: the desktop is its exit status (digits), the others are hex
  * of one line, cut at 200, 128 and 64 bytes, or only the words `ok` and `Type=`
  * and a type kept to the session types. `u` is the user's id (CHECKS). A Linux
- * laptop's lid setting is not read. A Linux machine's reads (four, 12 seconds
- * at the most, inside the exec's 15) are logind's two idle properties, whether
+ * laptop's lid setting is not read. A Linux machine's reads (five, 15 seconds
+ * at the most, inside the exec's 20) are logind's two idle properties, whether
  * both sleep targets are masked (`systemctl is-enabled`, which prints masked
  * with an exit of 1, so its exit says nothing of the words; it is printed as
  * digits only to tell a systemctl that is not there, 127, from one that gave no
- * answer) and the types of the sessions. A list the script cannot ask about
- * whole gives no `ok` (the sessions are then not known, not none): more than
- * sixteen ids, or one that is not letters and digits (such an id is never
- * handed to a command; the list is read as far as a seventeenth line).
+ * answer), whether the machine is a container (`systemd-detect-virt --container
+ * --quiet`: only its exit status, as digits; a container's logind says nothing
+ * of the machine it runs on) and the types of the sessions. A list the script
+ * cannot ask about whole gives no `ok` (the sessions are then not known, not
+ * none): more than sixteen ids, or one that is not letters and digits (such an
+ * id is never handed to a command; the list is read as far as a seventeenth
+ * line).
  */
 export const SETUP_READS: readonly string[] = [
   'W=command; command -v timeout >/dev/null 2>&1 && W="timeout 3"',
@@ -601,6 +604,7 @@ export const SETUP_READS: readonly string[] = [
   '[ "$os" = Darwin ] && { p=$($W pmset -g custom 2>/dev/null </dev/null) || p=; r setup-pmset "$(echo "$p" | sed -n "/^AC Power:/,/^[^ ]/p" | grep "^ *sleep " | head -n 1 | head -c 200 | hx)"; }',
   '[ "$os" = Linux ] && { i=$($W loginctl show-session -p IdleAction -p IdleActionUSec 2>/dev/null </dev/null) || i=; r setup-idle "$(printf "%s" "$i" | head -n 2 | head -c 128 | hx)"; }',
   '[ "$os" = Linux ] && { m=$($W systemctl is-enabled sleep.target suspend.target 2>/dev/null </dev/null); e=$?; r setup-masked "$(printf "%s" "$m" | head -n 2 | head -c 64 | hx)"; r setup-maskexit $e; }',
+  '[ "$os" = Linux ] && { $W systemd-detect-virt --container --quiet >/dev/null 2>&1 </dev/null; r setup-container $?; }',
   'gs() { l=$($W loginctl list-sessions --no-legend 2>/dev/null </dev/null) || return 1; ids=$(echo "$l" | head -n 17 | while read -r a b; do case "$a" in ("") ;; (*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*) printf "! ";; (*) printf "%s " "$a";; esac; done); case "$ids" in (*!*) return 1;; esac; set -- $ids; [ $# -le 16 ] || return 1; if [ $# -gt 0 ]; then t=$($W loginctl show-session $ids -p Type 2>/dev/null </dev/null) || return 1; fi; echo ok; echo "$t" | grep "^Type="; return 0; }',
   '[ "$os" = Linux ] && r setup-sessions "$(gs | head -n 17 | head -c 300 | hx)"',
 ]

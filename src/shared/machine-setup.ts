@@ -250,6 +250,22 @@ export function linuxSleepSecondsOf(idle: string | undefined): number | undefine
   return systemdSecondsOf(read.after)
 }
 
+/** What else a Linux sleep reading needs besides the three texts: the exit status of the sleep targets' read (sleepTargetsOf), that of the container read (containerOf), and whether the probe found a WSL distribution reached by its own ssh server. */
+export interface LinuxSleepMore {
+  systemctl?: string | undefined
+  container?: string | undefined
+  wsl?: boolean | undefined
+}
+
+/**
+ * Whether the machine is a container: the exit status of `systemd-detect-virt --container --quiet`, which is 0 when one is
+ * detected (a WSL distribution with systemd among them). Any other status (1, no container; 127, no such program; 124, out of
+ * time; none) says nothing, and the machine is read as it would be with no such read.
+ */
+export function containerOf(exitStatus: string | undefined): boolean {
+  return exitStatus === '0'
+}
+
 /**
  * A Linux machine's sleep, from three reads: logind's idle action, the two
  * sleep targets and the sessions. logind alone says only what logind does:
@@ -265,8 +281,13 @@ export function linuxSleepSecondsOf(idle: string | undefined): number | undefine
  *    Automatic Suspend, which no reading sees); with one there, or with no
  *    answer about sessions, it is not read: fine would be a claim with no proof.
  * No idle action read, or a word this build does not know, is not read.
+ * A WSL distribution added through its own ssh server, and a machine that is
+ * a container (its systemd is its own, and says nothing of the machine it runs
+ * on), are not read at all: never fine and never missing.
  */
-export function linuxSleepOf(idle: string | undefined, masked: string | undefined, sessions: string | undefined, more: { systemctl?: string | undefined } = {}): SetupState {
+export function linuxSleepOf(idle: string | undefined, masked: string | undefined, sessions: string | undefined, more: LinuxSleepMore = {}): SetupState {
+  // logind's answer is the answer of the machine that has it: a WSL distribution or a container sleeps with the machine it runs on.
+  if (more.wsl === true || containerOf(more.container)) return 'not-read'
   const read = idleReadOf(idle)
   if (!read) return 'not-read'
   const w = read.action

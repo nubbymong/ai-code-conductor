@@ -2904,7 +2904,7 @@ export class RemoteMachines {
     // 2.1.3-beta.32 (plan D34): its tools reading, once its self-test passed.
     const tools = checked.ok ? await this.readTools(target, did, install, helper, helper.sha256, os) : null
     // 2.1.3-beta.42 (lane MACP41, stage 7): what the machine needs, once its self-test passed; a Check that did not pass keeps the earlier reading.
-    const setup = checked.ok ? await this.readSetup(target, did, install, os) : null
+    const setup = checked.ok ? await this.readSetup(target, did, install, os, undefined, wsl) : null
     const record: RemoteMachineRecord = {
       did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
       ...(hostName ? { hostName } : {}),
@@ -3164,8 +3164,11 @@ export class RemoteMachines {
    * not read: the Check passes either way. One log line, of the three states
    * and the first eight characters of the machine's id, and nothing the
    * machine printed (no host, user, path or id of its own). Never throws.
+   * `wsl` is the probe's word that the machine is a WSL distribution reached
+   * by its own ssh server: its Linux sleep is not read (the PC that sleeps is
+   * the Windows host).
    */
-  private async readSetup(target: SshTarget, did: string, install: string, os: string, host?: ScriptHost): Promise<MachineSetup | null> {
+  private async readSetup(target: SshTarget, did: string, install: string, os: string, host?: ScriptHost, wsl = false): Promise<MachineSetup | null> {
     if (setupReadingsOf(os).length === 0) return null
     const nonce = newNonce()
     let values: ReadonlyMap<string, string> | undefined
@@ -3174,7 +3177,7 @@ export class RemoteMachines {
       const res = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
       if (res?.ok) values = res.values
     } catch { /* an ssh that did not start: not read */ }
-    const setup = setupFromAnswer(os, values)
+    const setup = setupFromAnswer(os, values, { wsl })
     this.deps.log(`[remote-helper] setup ${did.slice(0, 8)}: ${setupLogText(setup, os)}`)
     return setup
   }
