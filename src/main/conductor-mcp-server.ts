@@ -44,6 +44,7 @@ import { deliverStatusPost } from './session-signals/status-post'
 import { getInstallSecret } from './install-secret'
 import { isPackagedApp } from './update-watcher'
 import { resolveCdpPort, CDP_PORT_PROD } from '../shared/cdp-ports'
+import { isThisMachinesOwnAddress } from '../shared/terminal-link'
 import { isAllowedBrowserUrl } from '../shared/browser-url'
 import { pushAgentUrlToWebview } from './webview-manager'
 import type { GlobalVisionConfig } from '../shared/types'
@@ -972,6 +973,16 @@ export async function visionScreenshotResult(result: VisionResult, saveTo: unkno
  * On success the URL is normalised to its parsed href (the canonical form the
  * pane and the pill display).
  */
+/**
+ * One sentence, said in the text of the two tools that take an address for the app's browser, to a session on another machine
+ * (2.1.3-beta.42, PARI42 PR 7, D11). The in-app browser and the app's own Chrome run on the computer the app runs on, so localhost and the
+ * addresses that mean it name that computer and not the session's machine: such an address is refused for the session. The agent reads it.
+ */
+export const BROWSER_OWN_ADDRESS_NOTE = 'The browser here runs on the computer the app runs on, not on this session\'s machine, so localhost, 127.0.0.1 and the like name that computer and an address of that kind is refused for this session.'
+
+/** The refusal a call gets when it names such an address from a session on another machine. */
+const BROWSER_OWN_ADDRESS_REFUSED = 'That address names the computer the app runs on, not the machine this session runs on, so it is not opened; localhost here is the app\'s computer.'
+
 export type AgentBrowserPushDecision =
   | { ok: true; sessionId: string; url: string }
   | { ok: false; error: string }
@@ -980,6 +991,8 @@ export function decideAgentBrowserPush(
   authedSession: string,
   url: unknown,
   requestedSessionId?: string,
+  /** The bound session runs on another machine (remoteToolSession). Absent: on this computer. */
+  anotherMachine = false,
 ): AgentBrowserPushDecision {
   if (!authedSession) {
     return { ok: false, error: 'No authenticated session — the in-app browser push acts only on the calling session.' }
@@ -996,6 +1009,9 @@ export function decideAgentBrowserPush(
   } catch {
     return { ok: false, error: 'That is not a URL the in-app browser can open.' }
   }
+  // D11 (PARI42 PR 7): the app's browser is this computer's, so the address of the computer a session runs on is not one it can show for a
+  // session on another machine. After the gates above, so a bad call is refused for its own reason first.
+  if (anotherMachine && isThisMachinesOwnAddress(href)) return { ok: false, error: BROWSER_OWN_ADDRESS_REFUSED }
   return { ok: true, sessionId: authedSession, url: href }
 }
 
@@ -1112,6 +1128,8 @@ export async function startMcpServer(
     // serve, is not registered, so it is neither listed nor run, and the log
     // says why. Read once per connection, as the tool switches are.
     const remoteSession = remoteToolSession(boundSessionId)
+    // D11 (PARI42 PR 7): what a session on another machine is told, in the two tools that take an address, about the computer the browser is.
+    const ownAddressNote = remoteSession ? ' ' + BROWSER_OWN_ADDRESS_NOTE : ''
     const rawTool = server.tool.bind(server)
     server.tool = (...toolArgs: any[]) => {
       const toolName = typeof toolArgs[0] === 'string' ? toolArgs[0] : 'unknown'
@@ -1199,9 +1217,16 @@ export async function startMcpServer(
       }))
 
     // -- Navigate --
-    server.tool('vision_navigate', 'Navigate the Conductor\'s built-in browser to a URL. A real Chrome: it renders JavaScript and passes many walls that block a plain fetch (403/Cloudflare/robots/login-walled wikis) — when WebFetch or curl is blocked, navigate here and read the page with vision_text instead of giving up. Follow with vision_text for content (cheap), vision_html for structure, vision_screenshot only when pixels matter.', {
+    server.tool('vision_navigate', 'Navigate the Conductor\'s built-in browser to a URL. A real Chrome: it renders JavaScript and passes many walls that block a plain fetch (403/Cloudflare/robots/login-walled wikis) — when WebFetch or curl is blocked, navigate here and read the page with vision_text instead of giving up. Follow with vision_text for content (cheap), vision_html for structure, vision_screenshot only when pixels matter.' + ownAddressNote, {
       url: z.string().describe('URL to navigate to')
-    }, async ({ url }: { url: string }) => withVision({ command: 'navigate', args: [url] }))
+    }, async ({ url }: { url: string }) => {
+      // D11 (PARI42 PR 7): asked before the browser is. The browser is this computer's, so the address of the computer a session on another
+      // machine runs on is refused for it, in the words of the push (decideAgentBrowserPush's rule).
+      if (remoteSession && isThisMachinesOwnAddress(url)) {
+        return { content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: BROWSER_OWN_ADDRESS_REFUSED }) }], isError: true }
+      }
+      return withVision({ command: 'navigate', args: [url] })
+    })
 
     // -- Click --
     server.tool('vision_click', 'Click an element by CSS selector or x,y coordinates', {
@@ -1309,13 +1334,13 @@ export async function startMcpServer(
     // refuses a mismatched model-supplied id -- see decideAgentBrowserPush.
     if (toolsMaster) server.tool(
       'open_in_app_browser',
-      'Show the USER a web page in their in-app browser pane for this session (http/https only). Use it when you have a URL worth the user seeing — a preview, a PR, docs, a built site — the same as pasting the link in chat. A notification pill appears on their Browser tool; the page loads when they open the pane or click the pill, and it never interrupts a page they are already viewing. This is the user\'s VISIBLE browser, NOT the vision_* automation browser (which only you see).',
+      'Show the USER a web page in their in-app browser pane for this session (http/https only). Use it when you have a URL worth the user seeing — a preview, a PR, docs, a built site — the same as pasting the link in chat. A notification pill appears on their Browser tool; the page loads when they open the pane or click the pill, and it never interrupts a page they are already viewing. This is the user\'s VISIBLE browser, NOT the vision_* automation browser (which only you see).' + ownAddressNote,
       {
         url: z.string().describe('The http or https URL to show the user'),
         sessionId: z.string().optional().describe('Defaults to this session. If given, it must be this session — the tool only acts on the authenticated session.'),
       },
       async ({ url, sessionId }: { url: string; sessionId?: string }) => {
-        const decision = decideAgentBrowserPush(boundSessionId ?? '', url, sessionId)
+        const decision = decideAgentBrowserPush(boundSessionId ?? '', url, sessionId, remoteSession)
         if (!decision.ok) {
           return { content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: decision.error }) }], isError: true }
         }

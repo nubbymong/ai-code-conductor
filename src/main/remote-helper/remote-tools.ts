@@ -49,7 +49,7 @@ const OWN_PAGE = 'on the bound session\'s own pinned browser target'
 export const REMOTE_TOOLS: readonly RemoteToolRow[] = Object.freeze([
   { name: 'vision_status', class: 'browser', servedToRemote: true, args: 'none' },
   { name: 'vision_screenshot', class: 'browser', servedToRemote: true, args: `saveTo, optional: a new .jpg or .png file in the session's own project folder, its worktree or the temp folder, refused for a session on another machine (picture-save.ts); ${OWN_PAGE}` },
-  { name: 'vision_navigate', class: 'browser', servedToRemote: true, args: `url: a string, the page to open; ${OWN_PAGE}` },
+  { name: 'vision_navigate', class: 'browser', servedToRemote: true, args: `url: a string, the page to open (an address of this computer's own, localhost and the like, is refused: the browser is this computer's); ${OWN_PAGE}` },
   { name: 'vision_click', class: 'browser', servedToRemote: true, args: `target: a CSS selector, or x,y; ${OWN_PAGE}` },
   { name: 'vision_type', class: 'browser', servedToRemote: true, args: `selector and text; ${OWN_PAGE}` },
   { name: 'vision_eval', class: 'local', servedToRemote: true, args: `expression: script evaluated in the page; ${OWN_PAGE}` },
@@ -65,7 +65,7 @@ export const REMOTE_TOOLS: readonly RemoteToolRow[] = Object.freeze([
   { name: 'vision_reload', class: 'browser', servedToRemote: true, args: `none; ${OWN_PAGE}` },
   { name: 'vision_scroll', class: 'browser', servedToRemote: true, args: `direction (up, down, left or right) and pixels, both optional; ${OWN_PAGE}` },
   { name: 'vision_setViewport', class: 'browser', servedToRemote: true, args: `width and height, and deviceScaleFactor, optional; ${OWN_PAGE}` },
-  { name: 'open_in_app_browser', class: 'browser', servedToRemote: true, args: 'url: http or https only; sessionId, optional, and only the bound session (decideAgentBrowserPush)' },
+  { name: 'open_in_app_browser', class: 'browser', servedToRemote: true, args: 'url: http or https only, and not an address of this computer\'s own (localhost and the like are refused: the browser is this computer\'s); sessionId, optional, and only the bound session (decideAgentBrowserPush)' },
   // Offered to the Ask Conductor session alone (ask-conductor/app-state-tool.ts
   // offerAppStateTool), which runs on this computer: no remote session has it.
   { name: 'app_state', class: 'local', servedToRemote: false, args: 'none; the bound session must be the Ask Conductor session' },
