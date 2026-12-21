@@ -224,10 +224,19 @@ describe('the count matches the rows', () => {
 })
 
 describe('sleep says minutes only when they were read', () => {
-  it('with the seconds the machine said: "Sleeps after 10 min" on every system', () => {
-    expect(setupModelOf(mac({ sleep: 'missing', sleepSeconds: 600 }))?.rows[0].state).toBe('Sleeps after 10 min')
+  it('with the seconds the machine said: "Sleeps after 5 min" on a Windows PC and "Sleeps after 30 min" on a Linux machine', () => {
     expect(setupModelOf(windows({ sleep: 'missing', sleepSeconds: 300 }))?.rows[0].state).toBe('Sleeps after 5 min')
     expect(setupModelOf(linux({ sleep: 'missing', sleepSeconds: 1800 }))?.rows[0].state).toBe('Sleeps after 30 min')
+  })
+
+  // Review of stage 8, MINOR 1: a Mac's `sleep` in pmset is the system's idle timer, which macOS keeps at 1 minute while the display
+  // decides (the switch's own name says "when the display is off"), so the number is not when the Mac sleeps. The Mac's row says what
+  // was read ("Sleeps when idle") and never a time, whatever the Check kept.
+  it('a Mac never says a time, whatever number the Check kept beside its sleep', () => {
+    for (const seconds of [60, 600, 18_000]) {
+      expect(setupModelOf(mac({ sleep: 'missing', sleepSeconds: seconds }))?.rows[0].state, String(seconds)).toBe('Sleeps when idle')
+    }
+    expect(MACHINE_SETUP_WORDS['mac.stay-awake'].stateTimed).toBeUndefined()
   })
 
   it('without them, what was read and nothing more: "Sleeps when idle" (Linux: "Suspends when idle")', () => {

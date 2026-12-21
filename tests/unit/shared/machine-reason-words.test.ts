@@ -248,7 +248,9 @@ describe('the owner\'s UI text rule', () => {
     expect(sleepTimeText(45)).toBe('45 s')
     const states = Object.values(MACHINE_SETUP_WORDS).flatMap((w) => [w.state, w.stateTimed]).filter((t): t is string => t !== undefined).join(' | ')
     expect(states).not.toMatch(/session|\bstops\b|\bends\b|\blose|\blost\b/i)
-    expect(MACHINE_SETUP_WORDS['mac.stay-awake'].stateTimed).toBe('Sleeps after {time}')
+    expect(MACHINE_SETUP_WORDS['windows.stay-awake'].stateTimed).toBe('Sleeps after {time}')
+    // A Mac's sleep timer is not when it sleeps (review of stage 8, MINOR 1): its row carries no time.
+    expect(MACHINE_SETUP_WORDS['mac.stay-awake'].stateTimed).toBeUndefined()
     expect(MACHINE_SETUP_WORDS['linux.stay-awake'].state).toBe('Suspends when idle')
   })
 

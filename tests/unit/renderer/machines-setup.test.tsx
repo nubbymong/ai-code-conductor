@@ -70,7 +70,8 @@ describe('a machine with something missing: its card says how many, its bar says
     expect((last[1] as HTMLElement).dataset.last).toBe('true')
     expect((last[0] as HTMLElement).dataset.last).toBe('false')
     const awake = rowOf('mac.stay-awake')
-    expect(visible(within(awake, 'machines-bar-setup-state'))).toBe('Sleeps after 10 min')
+    // The Check kept 10 minutes for this Mac and the row does not say them: that timer is not when a Mac sleeps (review of stage 8, MINOR 1).
+    expect(visible(within(awake, 'machines-bar-setup-state'))).toBe('Sleeps when idle')
     expect(visible(awake.querySelector('[data-testid="machines-bar-setup-path"]'))).toBe('System Settings Energy Prevent automatic sleeping when the display is off')
   })
 
