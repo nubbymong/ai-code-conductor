@@ -1,9 +1,10 @@
 # ADR-066: One owner tries a machine again, and a try the app makes by itself can only attach
 
-- Status: Accepted (2.1.3-beta.42, lane REACH41, PR 2; amended by PR 3: items 3 and 4 and the last consequence below)
+- Status: Accepted (2.1.3-beta.42, lane REACH41, PR 2; amended by PR 3: items 3 and 4 and the last consequence below; by PR 4 and PR 5: the two amendments at the end)
 - Date: 2026-12-20
 - Related: CONTEXT.d/2026-12-20-b41-reach-owner.md (what was built, the measured cost, what is left);
   CONTEXT.d/2026-12-20-b41-reach-press.md (PR 3: the start that waits and the press that only attaches);
+  CONTEXT.d/2026-12-21-b41-reach-cards.md (PR 5: the left-running cards join the owner);
   CONTEXT.d/2026-12-19-b41-reach-words.md (the reading of how far a connection got, PR 1);
   src/main/remote-helper/reach.ts; ADR-009 (the adversarial pass, asked for the remote helper's link path).
 
@@ -153,5 +154,28 @@ rule, so no automatic try, and no start the user did not watch, can launch a pro
   answered and failed keeps Retry. A tab that is not kept keeps the failure and its Retry. The strict reader takes `attachOnly` only as `true` on `updated`.
 - **Conversation resumed** is one flow-state push of its own (`resumed: true`), at the first attach of a kept tab's start that launched on its
   conversation, never in the catch-up answer.
-- **What is left for PR 5:** the cards join the owner (a card of a machine that is out of reach waits too, and Ended stays until Remove); the window's
-  own ping, liveness and gone-session code goes.
+- **PR 5 (below) did what was left here:** the cards join the owner; the window's own ping, liveness and gone-session code goes.
+
+## Amendment (2.1.3-beta.42, PR 5): a left-running card is one more wait of the owner, and Ended stays
+
+A card (a session the app left running on a machine's helper) used to be looked after by the window: its own ping on a timer, its own verify at
+open, at focus and at a click, a probe of each restored tab, and a prune of any card the machine did not list. That was a second owner of the same
+question, with its own clock, and it made a card disappear when a machine restarted.
+
+- **A card is a wait of the machine's one owner**, a `lookOnly` kept wait: the owner's look (list mode) settles it, Ready where the machine lists the
+  session and Ended where a look that began after the wait and after the session's last launch does not. It has nothing to attach, so it never causes
+  a try of its own beyond the look, is never told the quick tries are over and never counts for the Services card, and a final answer parks it with
+  its machine (Needs Check) instead of ending it. Ten cards of one machine are the tries of one, and a card leaving (removed, opened, its machine
+  removed) ends its wait in the same turn.
+- **Main reads the cards from its own saved state**, never from a request: one function (`noteSavedCards`) called where each save already feeds the
+  session helper and at the first load, 200 cards at most, each by session id and the device id of its machine, looked up in main's own records of
+  machines the user added. Nothing the window sends names a machine, an address or a command.
+- **Ended stays until Remove.** A later list that names the session does not bring the card back; only the card leaving the list ends it. A press on
+  an Ended card is the user's own start on the card's conversation (reconnect, the kept mark, not attach-only: the one start of a card that may launch),
+  the same start the Restart of an Ended tab makes, so it says Conversation resumed where that press says it and nowhere else.
+- **The window asks nothing of any machine.** The two doors that reached the network at the window's word (a list read over ssh, a ping with a knock on
+  the SSH port) are deleted from the channel list, the preload, the types and main; the press door (`pty:reconnectHeld`) takes a tab id or a card id,
+  and main answers `gone` to an id it did not hand out. A window that comes to the front is main's own event: it looks once at each machine whose
+  cards were last answered 5 minutes ago or more, and at nothing where no card waits.
+- **The view gains the cards** (`cards: { ready, ended }`, by card id, on change only, strictly read), and a card has its own state word (Resumable,
+  Checking, Unreachable, Needs Check, Ended) worked out from that view and nothing else.

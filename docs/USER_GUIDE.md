@@ -381,6 +381,22 @@ instance of it. You can run many sessions from the same config.
   **Software**, the versions of Claude Code and of Codex its last Check found
   there (press Check after an update to see the new one); it only shows them,
   and nothing on the page installs or updates either.
+- **Sessions you left running (the Remote Resumable section).** A persistent
+  tab you close with **Leave running** waits as a card in the **Remote
+  Resumable** section at the foot of the Running tab. A card reads what the
+  app already knows of its machine, which the app tries by itself (one try at
+  a time, and again when the window comes to the front), so the window pings
+  nothing and opening the section or clicking a card asks no host first. The
+  pill says *Resumable* (the machine listed the session at its last look),
+  *Checking*, *Unreachable* (the app keeps trying; point at the card for how
+  far the last try got), *Needs Check* or *Ended* (the machine answered and
+  no longer holds the session). Click a card that is Resumable and you are
+  back in the same session, which can only attach and never starts a program;
+  click one that is Checking, Unreachable or Needs Check and the app tries
+  the machine now. An *Ended* card stays until you remove it, and a click on
+  it carries on its conversation in a new session (the tab says
+  *Conversation resumed*). A card for a session an older version kept under
+  tmux has no pill and opens as before.
 
 ### The Machines page
 
