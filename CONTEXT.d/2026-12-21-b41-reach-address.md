@@ -19,7 +19,8 @@ out and this computer's address towards it is no longer that one, it says Addres
 - The owner (src/main/remote-helper/reach.ts): `ping`, `address` and `succeeded` are three optional hooks of `createReach`. The one ping and one read of this
   computer's address are asked for at an outage's first silent try (the address also at a refused one) and again after a change of this computer's network
   while the machine is out (the network-change extra try), never on a timed try (the night test: 12 hours of silence on two machines asks exactly one ping for
-  each). A silent try whose ping was answered reads `ping`; a later timed silent try does not undo it, and a refused reading replaces it. Both are cut when the
+  each). A silent try whose ping was answered reads `ping`; a later timed silent try does not undo it, and a refused reading replaces it. A press that takes a machine out of Needs Check into an outage (the tries start again) begins a new outage as well: it is owed its one ping and one read (review round: it
+  used to skip them, so a machine pressed after a refused sign-in and then silent said No answer with no ping and no hint). Both are cut when the
   outage ends, the last wait leaves, the machine is removed, the app quits or this computer sleeps, and an answer that comes late settles nothing. `succeeded`
   is told for every success (a look that listed, a link that came up, a Check that passed), whether or not the machine was out.
 - This computer's address (src/main/remote-helper/reach-address.ts `addressToward`): a UDP socket connected to the machine's host and port, then the socket's own

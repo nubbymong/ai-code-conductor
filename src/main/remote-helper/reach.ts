@@ -593,15 +593,22 @@ export function createReach(deps: ReachDeps): Reach {
     log(`[remote-helper] ${deps.label(e.did)}: not reached${REACH_WORDS[how] ? ` (${REACH_WORDS[how]})` : ''}; ${e.waiters.size} waiting`)
   }
 
+  /**
+   * A new outage begins (the machine was up, or the tries had stopped at Needs Check and a press starts them again): it is owed one ping and
+   * one read of this computer's address at its first silent try; what the last outage found is let go of.
+   */
+  function beginOutage(e: Entry): void {
+    endAround(e)
+    e.pinged = null
+    e.from = null
+    e.pingOwed = true
+    e.addrOwed = true
+  }
+
   function enterOut(e: Entry, how: ReachState): void {
     const t = now()
     if (e.mode !== 'out') {
-      // A new outage: it is owed one ping and one read of this computer's address at its first silent try; what the last one found is let go of.
-      endAround(e)
-      e.pinged = null
-      e.from = null
-      e.pingOwed = true
-      e.addrOwed = true
+      beginOutage(e)
       // The quick part starts afresh only when the last link there had held for a minute; one that comes and goes goes on where it was.
       const recent = e.lastUpAt !== null && t - e.lastUpAt < REACH_LINK_HELD_MS
       e.mode = 'out'
@@ -1228,7 +1235,12 @@ export function createReach(deps: ReachDeps): Reach {
     const t = now()
     // A tab parked alone goes on now: a machine that answers is owed a look at once (rearm), one that is out is tried now (below).
     const unparked = unpark(e, t)
-    if (e.mode === 'needs-check') { e.mode = e.waiters.size > 0 ? 'out' : 'up'; e.helperRun = 0 }
+    if (e.mode === 'needs-check') {
+      e.mode = e.waiters.size > 0 ? 'out' : 'up'
+      e.helperRun = 0
+      // The tries it starts again are a new outage's: they are owed their one ping and one read, as enterOut's are (a press never reaches enterOut's new-outage branch).
+      if (e.mode === 'out') beginOutage(e)
+    }
     if (e.mode !== 'out') { if (unparked) rearm(); return }
     e.step = 0
     e.stepLen = sched.quickMs[0]
