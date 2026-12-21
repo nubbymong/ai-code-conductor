@@ -11,7 +11,7 @@ import {
 
 describe('the closed union of steps', () => {
   it('has exactly the seven names of the plan, in the order a close or an update walks them', () => {
-    expect([...APP_STEP_NAMES]).toEqual(['saving', 'sessions', 'checking-release', 'downloading', 'checking-download', 'keeping', 'opening-setup'])
+    expect([...APP_STEP_NAMES]).toEqual(['saving', 'sessions', 'checking-release', 'downloading', 'checking-download', 'keeping', 'opening-setup', 'splash-gone'])
   })
 
   it('reads each step that is well formed, and gives back a copy with only its own keys', () => {
@@ -33,7 +33,7 @@ describe('the closed union of steps', () => {
   })
 
   it('drops a name that is not in the union, and a step that is not an object', () => {
-    for (const raw of [undefined, null, 'saving', 7, true, [], [{ step: 'saving' }], { step: 'splash-gone' }, { step: 'Saving' }, { step: 5 }, {}, { name: 'saving' }]) {
+    for (const raw of [undefined, null, 'saving', 7, true, [], [{ step: 'saving' }], { step: 'no-such-step' }, { step: 'Saving' }, { step: 5 }, {}, { name: 'saving' }]) {
       expect(appStepFrom(raw), JSON.stringify(raw)).toBeNull()
     }
   })

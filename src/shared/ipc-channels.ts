@@ -12,6 +12,8 @@ export const IPC = {
   // The step a close or an update is on (2.1.3-beta.42, WAIT42 PR 5, #823): main to the app's own window, one way, BEFORE the
   // step's work starts. A closed union (shared/app-steps.ts); the window parses it, keeps the last one and sends nothing back.
   APP_STEP: 'app:step',
+  /** Window to main, one way, one boolean (2.1.3-beta.42, WAIT42 PR 6): a restore is under way. Only the splash reads it. */
+  APP_READY: 'app:ready',
 
   // A link clicked in a terminal (2.1.3-beta.42, MACU42 pull request 1): the
   // address and the terminal's id, nothing else. Main parses the address

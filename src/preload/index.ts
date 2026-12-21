@@ -142,6 +142,15 @@ export interface ElectronAPI {
     on: (cb: (step: AppStep) => void) => () => void
     forget: () => void
   }
+  /** The window says it is ready (2.1.3-beta.42, WAIT42 PR 6): one boolean, one way, whether a restore of the sessions is under way. Only the
+   *  splash reads it; a value that is not a boolean is not sent. */
+  appReady: (restoring: boolean) => void
+  /** The splash (WAIT42 PR 6): `gone` is true once main has said the splash's window is destroyed (a latch, never false again in this page);
+   *  `onGone` calls back once at that word, at once when it has been said already, and hands back a way to stop listening. */
+  splash: {
+    gone: () => boolean
+    onGone: (cb: () => void) => () => void
+  }
   /** The Agent tools page (2.1.3-beta.38): for each of its rows, the ids of
    *  the sessions using it now; null when main does not answer. */
   agentTools: {
@@ -1265,9 +1274,22 @@ interface GitHubBridge {
 // Nothing goes back: this side never sends on the channel.
 let lastAppStep: AppStep | null = null
 const appStepListeners = new Set<(step: AppStep) => void>()
+// The splash (2.1.3-beta.42, WAIT42 PR 6): its end comes on the same channel as the step splash-gone, and is kept apart from the steps of a
+// close or an update, so a cover opened later is never given it as its last word. It latches: once gone, it is gone for good in this page.
+let splashIsGone = false
+const splashGoneListeners = new Set<() => void>()
 ipcRenderer.on(IPC.APP_STEP, (_event: unknown, raw: unknown) => {
   const step = appStepFrom(raw)
   if (step === null) return
+  if (step.step === 'splash-gone') {
+    if (splashIsGone) return
+    splashIsGone = true
+    for (const cb of [...splashGoneListeners]) {
+      try { cb() } catch { /* as below */ }
+    }
+    splashGoneListeners.clear()
+    return
+  }
   lastAppStep = step
   for (const cb of [...appStepListeners]) {
     try { cb(step) } catch { /* a page's own bug never keeps another subscriber from the step */ }
@@ -1277,6 +1299,21 @@ ipcRenderer.on(IPC.APP_STEP, (_event: unknown, raw: unknown) => {
 const electronAPI: ElectronAPI = {
   appIsDev: () => ipcRenderer.invoke(IPC.APP_IS_DEV),
   appHomeDir: () => ipcRenderer.invoke(IPC.APP_HOME_DIR),
+  appReady: (restoring) => {
+    // One boolean, one way: the splash reads it to end itself. Anything that is not a boolean is not sent.
+    if (typeof restoring === 'boolean') ipcRenderer.send(IPC.APP_READY, restoring)
+  },
+  splash: {
+    gone: () => splashIsGone,
+    onGone: (cb) => {
+      if (splashIsGone) {
+        try { cb() } catch { /* a page's own bug stays its own */ }
+        return () => undefined
+      }
+      splashGoneListeners.add(cb)
+      return () => { splashGoneListeners.delete(cb) }
+    },
+  },
   steps: {
     on: (cb) => {
       appStepListeners.add(cb)

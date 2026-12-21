@@ -6,7 +6,7 @@ import { join } from 'path'
 import { homedir } from 'os'
 import { appendFileSync, mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
-import { createSplashWindow, closeSplashWindow, SPLASH_MIN_MS, SPLASH_POST_READY_MS, splashShownAt } from './splash-window'
+import { createSplashWindow, closeSplashWindow, revealAppWindow, splashWord, appPageQuery, withSplashFlag, noteAppPageLoaded } from './splash-window'
 import { registerAccountWebHandlers } from './ipc/account-web-handlers'
 import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
@@ -23,6 +23,7 @@ import { registerCliHandlers } from './ipc/cli-handlers'
 import { registerClipboardHandlers } from './ipc/clipboard-handlers'
 import { registerPasteHandlers, sessionWhere } from './ipc/paste-handlers'
 import { registerAppHomeHandlers } from './ipc/app-home-handlers'
+import { registerAppReadyHandlers } from './ipc/app-ready-handlers'
 import { registerAgentToolsHandlers } from './ipc/agent-tools-handlers'
 import { sayStep, setStepWindow } from './app-steps'
 import { buildAndSetAppMenu } from './app-menu'
@@ -371,6 +372,8 @@ function registerMainWindowIpc(): void {
   registerAgentToolsHandlers(() => mainWindow)
   // 2.1.3-beta.42 (WAIT42 PR 5): the one window that hears the steps of a close or an update (app-steps.ts), read per call.
   setStepWindow(() => mainWindow)
+  // 2.1.3-beta.42 (WAIT42 PR 6, #825): the one word the app's window says to the splash (app:ready, one boolean), from the window's main frame only.
+  registerAppReadyHandlers(() => mainWindow, splashWord)
 
   // Encrypted credential storage using safeStorage. save/delete are keyed to the
   // app's own id shape (credentials-handlers.ts): a renderer can address the
@@ -500,19 +503,14 @@ function createWindow(): void {
       mainWindow!.showInactive()
       closeSplashWindow()
     } else {
-      // Hold the splash until its lockup has formed AND for a beat after the
-      // window is ready, so the finished brand mark is clearly shown before the
-      // reveal (the main window stays hidden behind the splash during the hold).
-      const elapsed = Date.now() - splashShownAt
-      const wait = Math.max(0, SPLASH_MIN_MS - elapsed) + SPLASH_POST_READY_MS
-      setTimeout(() => {
-        // Maximize BEFORE show to avoid flash of non-maximized window
-        if (state.isMaximized) mainWindow!.maximize()
-        mainWindow!.show()
-        closeSplashWindow()
-      }, wait)
+      // 2.1.3-beta.42 (WAIT42 PR 6, #825): the window is shown now, UNDER the splash, which stays on its own time (5.2 s from its first frame, or
+      // until the window says app:ready) and then hands over. The app's own work runs under it; nothing is held here.
+      revealAppWindow(mainWindow!, { maximize: state.isMaximized })
     }
   })
+
+  // The end of every page load: with no splash up the window is told again that it is gone (a reload keeps its address).
+  mainWindow.webContents.on('did-finish-load', () => noteAppPageLoaded())
 
   mainWindow.on('close', (e) => {
     if (mainWindow) saveWindowStateFor(mainWindow)
@@ -554,10 +552,11 @@ function createWindow(): void {
   }
 
   // Load renderer
+  // splash=1 goes into the address only while a splash window exists (splash-window.ts); the window draws nothing that waits for the user until it is gone.
   if (process.env.ELECTRON_RENDERER_URL) {
-    mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+    mainWindow.loadURL(withSplashFlag(process.env.ELECTRON_RENDERER_URL))
   } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    mainWindow.loadFile(join(__dirname, '../renderer/index.html'), { query: appPageQuery() })
   }
 }
 

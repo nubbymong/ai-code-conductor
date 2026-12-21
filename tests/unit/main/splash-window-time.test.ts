@@ -69,8 +69,10 @@ describe('how long the splash stands', () => {
     await start()
     runTo(ready)
     wordAt(ready, false)
-    runTo(ends - 1)
-    expect(endedAt(), 'not before').toBeNull()
+    if (ends > ready) {
+      runTo(ends - 1)
+      expect(endedAt(), 'not before').toBeNull()
+    }
     runTo(ends)
     expect(endedAt()).toBe(ends)
   })
@@ -141,7 +143,7 @@ describe('a cover is never started on a restore younger than 0.3 s', () => {
     await start()
     runTo(5000)
     wordAt(5000, false)
-    runTo(5000)
+    runTo(5200)
     expect(endedAt()).toBe(5200)
   })
 
