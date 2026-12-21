@@ -12500,7 +12500,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.42 lane WAIT42 PR 6 (issue 825): the unit test of appReadyWord, the word the app window sends the splash (src/renderer/lib/bootGates.ts), by the same boot-gate inputs pickBootGate reads; a screen that needs the user is false, loading is null, a restore under way is the only true; no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/boot-gate-app-ready.test.ts",
+      "evidence": "new 2.1.3-beta.42 lane WAIT42 PR 6 (issue 825): the unit test of appReadyWord, the word the app window sends the splash (src/renderer/utils/bootGates.ts), by the same boot-gate inputs pickBootGate reads; a screen that needs the user is false, loading is null, a restore under way is the only true; no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/boot-gate-app-ready.test.ts",
       "note": "P13: the Codex introduction and the Codex set-up are two of the boot-gate inputs the word is tested against; no Codex code path, nothing here starts Codex"
     },
     {
