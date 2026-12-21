@@ -407,7 +407,11 @@ describe('the answers the runners printed, read as the app reads them', () => {
   })
 
   it('a Windows 2025 runner: the sshd service\'s start 3 (Manual) and powercfg\'s five values with the AC index 0: missing and fine', () => {
-    expect(setupFromAnswer('Windows', RUNNER({ 'setup-start': '33', 'setup-sleep': '0x00000000 0xffffffff 0x00000001 0x00000000 0x00000000' }))).toEqual({ sshStart: 'missing', sleep: 'fine' })
+    const NEVER = '0x00000000 0xffffffff 0x00000001 0x00000000 0x00000000'
+    expect(setupFromAnswer('Windows', RUNNER({ 'setup-start': '33', 'setup-sshd': '1', 'setup-sleep': NEVER, 'setup-hibernate': NEVER }))).toEqual({ sshStart: 'missing', sleep: 'fine' })
+    // the same runner's answer with no sshd process or no hibernate answer: not read, never fine or missing
+    expect(setupFromAnswer('Windows', RUNNER({ 'setup-start': '33', 'setup-sshd': '0', 'setup-sleep': NEVER, 'setup-hibernate': NEVER }))).toEqual({ sshStart: 'not-read', sleep: 'fine' })
+    expect(setupFromAnswer('Windows', RUNNER({ 'setup-start': '33', 'setup-sshd': '1', 'setup-sleep': NEVER }))).toEqual({ sshStart: 'missing', sleep: 'not-read' })
   })
 
   it('an answer that is not there reads as not read, for each system', () => {

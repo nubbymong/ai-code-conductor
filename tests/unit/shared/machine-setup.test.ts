@@ -99,19 +99,29 @@ describe('a Mac\'s sleep: the `sleep` line of `pmset -g`', () => {
   })
 })
 
-describe('a Windows PC\'s ssh start: the sshd service\'s Start value', () => {
-  // Measured on a Windows 2025 runner, for a standard and an administrator account: Start = 3 (Manual).
+describe('a Windows PC\'s ssh start: the sshd service\'s Start value, when the service is running', () => {
+  // Measured on a Windows 2025 runner, for a standard and an administrator account: Start = 3 (Manual), and the service Running.
   it('2 (Automatic, also Automatic Delayed): fine', () => {
-    expect(sshStartOf('2')).toBe('fine')
+    expect(sshStartOf('2', '1')).toBe('fine')
   })
 
   it('3 (Manual: the PC does not start it) and 4 (Disabled): missing', () => {
-    expect(sshStartOf('3')).toBe('missing')
-    expect(sshStartOf('4')).toBe('missing')
+    expect(sshStartOf('3', '1')).toBe('missing')
+    expect(sshStartOf('4', '1')).toBe('missing')
   })
 
   it('no value, a boot or system start (0, 1: a driver\'s), or anything else: not read', () => {
-    for (const v of ['0', '1', '5', '9', '02', '2 ', ' 3', '3\n', '33', 'Automatic', 'Manual']) expect(sshStartOf(v), v).toBe('not-read')
+    for (const v of ['0', '1', '5', '9', '02', '2 ', ' 3', '3\n', '33', 'Automatic', 'Manual']) expect(sshStartOf(v, '1'), v).toBe('not-read')
+  })
+
+  // Review of stage 7, NIT: the service is read whichever ssh server answered. With no sshd process there (a count of 0, or no count), the
+  // connection may be another server's, and a start that says manual or disabled says nothing about it.
+  it('with no sshd process running, or none read, the start is not read, whatever it says', () => {
+    for (const running of [undefined, '', '0', '-1', '01', 'x', '1.5', ' 1', '1 ', '1000']) for (const start of ['2', '3', '4']) expect(sshStartOf(start, running), `${start} / ${running}`).toBe('not-read')
+  })
+
+  it('one or more sshd processes (a count of one to three digits, no zero first) read the start', () => {
+    for (const running of ['1', '2', '9', '10', '999']) expect(sshStartOf('3', running), running).toBe('missing')
   })
 })
 
@@ -120,19 +130,30 @@ describe('a Windows PC\'s sleep: the sleep timeout\'s answer from `powercfg /que
   // minimum, maximum, increment, the AC index and the DC index. The words of the labels are the PC's language; the
   // values after the colon are not, so the script keeps those five and nothing else.
   const NEVER = '0x00000000 0xffffffff 0x00000001 0x00000000 0x00000000'
-  it('the AC index 0 (never sleeps on the cable): fine, whatever the battery\'s', () => {
-    expect(windowsSleepOf(NEVER)).toBe('fine')
-    expect(windowsSleepOf('0x00000000 0xffffffff 0x00000001 0x00000000 0x00000384')).toBe('fine')
+  it('the AC index 0 (never sleeps on the cable) with the hibernate timer off too: fine, whatever the battery\'s', () => {
+    expect(windowsSleepOf(NEVER, NEVER)).toBe('fine')
+    expect(windowsSleepOf('0x00000000 0xffffffff 0x00000001 0x00000000 0x00000384', NEVER)).toBe('fine')
+    expect(windowsSleepOf(NEVER, '0x00000000 0xffffffff 0x00000001 0x00000000 0x00004650')).toBe('fine')
   })
 
-  it('the AC index above 0 (seconds): missing', () => {
-    expect(windowsSleepOf('0x00000000 0xffffffff 0x00000001 0x00000708 0x00000384')).toBe('missing')
-    expect(windowsSleepOf('0x00000000 0xFFFFFFFF 0x00000001 0x0000000A 0x00000000')).toBe('missing')
+  it('the AC index above 0 (seconds): missing, whatever the hibernate timer says or does not', () => {
+    expect(windowsSleepOf('0x00000000 0xffffffff 0x00000001 0x00000708 0x00000384', NEVER)).toBe('missing')
+    expect(windowsSleepOf('0x00000000 0xFFFFFFFF 0x00000001 0x0000000A 0x00000000', undefined)).toBe('missing')
+    expect(windowsSleepOf('0x00000000 0xFFFFFFFF 0x00000001 0x0000000A 0x00000000', 'junk')).toBe('missing')
+  })
+
+  // Review of stage 7, NIT: the place the row names is "Screen, sleep, & hibernate timeouts". A PC set never to sleep that hibernates after N
+  // minutes on its cable is not fine. Whether hibernation is on is not read, so such a PC is not read (it may be inert), and never missing.
+  it('never sleeps but hibernates after a time on its cable: not read; and with no hibernate answer at all: not read', () => {
+    expect(windowsSleepOf(NEVER, '0x00000000 0xffffffff 0x00000001 0x00000708 0x00000000')).toBe('not-read')
+    expect(windowsSleepOf(NEVER, undefined)).toBe('not-read')
+    expect(windowsSleepOf(NEVER)).toBe('not-read')
+    for (const bad of ['', 'junk', '0x00000000', NEVER.replace(/ /g, ',')]) expect(windowsSleepOf(NEVER, bad), JSON.stringify(bad)).toBe('not-read')
   })
 
   it('not exactly five values of eight hex digits: not read', () => {
     const bad = ['', '0x00000000', '0x00000000 0xffffffff 0x00000001 0x00000000', `${NEVER} 0x00000000`, '0 0 0 0 0', '0x0 0xffffffff 0x1 0x0 0x0', '0x0000000g 0xffffffff 0x00000001 0x00000000 0x00000000', NEVER.replace(/ /g, ','), ` ${NEVER}`, `${NEVER} `, `${NEVER}\n`]
-    for (const text of bad) expect(windowsSleepOf(text), JSON.stringify(text)).toBe('not-read')
+    for (const text of bad) expect(windowsSleepOf(text, NEVER), JSON.stringify(text)).toBe('not-read')
   })
 })
 
