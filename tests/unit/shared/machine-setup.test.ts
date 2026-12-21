@@ -25,14 +25,19 @@ import {
   idleActionOf,
   idleReadOf,
   linuxSleepOf,
+  linuxSleepSecondsOf,
   macSleepOf,
+  macSleepSecondsOf,
   readSetup,
   setupLogText,
   setupReadingsOf,
   setupStateOf,
+  SLEEP_SECONDS_MAX,
   sleepTargetsMaskedOf,
   sshStartOf,
+  systemdSecondsOf,
   windowsSleepOf,
+  windowsSleepSecondsOf,
 } from '../../../src/shared/machine-setup'
 
 /** What a failed, cut-short or garbled read gives: none of these may read as missing. */
@@ -224,6 +229,59 @@ describe('a Linux machine\'s sleep: logind\'s idle action, the sleep targets, an
       expect(linuxSleepOf(idle, MASKED, TTY), JSON.stringify(idle)).toBe('not-read')
       expect(linuxSleepOf(idle, OPEN, TTY), JSON.stringify(idle)).toBe('not-read')
     }
+  })
+})
+
+// Review of stage 7, finding 3: the approved page says "Sleeps after 10 min" and only what was read, so the record keeps the time beside a sleep
+// that reads missing: a Mac's minutes, a Windows PC's AC seconds and a Linux machine's IdleActionUSec, in whole seconds, never more than a year.
+describe('how long the machine waits before it sleeps, in seconds', () => {
+  it('a Mac: the minutes of the sleep line, times sixty; none for never, a note is not read, and none past a year', () => {
+    expect(macSleepSecondsOf(' sleep                10')).toBe(600)
+    expect(macSleepSecondsOf(' sleep                1 (sleep prevented by powerd, sharingd)\n')).toBe(60)
+    expect(macSleepSecondsOf('sleep 525600')).toBe(SLEEP_SECONDS_MAX)
+    for (const none of [' sleep                0', ' sleep 999999', ' sleep 525601', ' displaysleep 10', ' sleep abc', undefined, '', 'sleep 5\n\n']) expect(macSleepSecondsOf(none), String(none)).toBeUndefined()
+  })
+
+  it('a Windows PC: the AC index of powercfg\'s five values, in seconds; none for never, for the battery\'s alone and past a year', () => {
+    expect(windowsSleepSecondsOf('0x00000000 0xffffffff 0x00000001 0x00000708 0x00000384')).toBe(1800)
+    expect(windowsSleepSecondsOf('0x00000000 0xffffffff 0x00000001 0x00000258 0x00000000')).toBe(600)
+    expect(windowsSleepSecondsOf('0x00000000 0xffffffff 0x00000001 0x00000000 0x00000384')).toBeUndefined()
+    expect(windowsSleepSecondsOf('0x00000000 0xffffffff 0x00000001 0xffffffff 0x00000000')).toBeUndefined()
+    for (const none of [undefined, '', '0x00000000', 'junk', '0x00000000 0xffffffff 0x00000001 0x00000708']) expect(windowsSleepSecondsOf(none), String(none)).toBeUndefined()
+  })
+
+  it('a systemd timespan, as logind prints it: whole numbers with a unit, one space between; no other form', () => {
+    expect(systemdSecondsOf('30min')).toBe(1800)
+    expect(systemdSecondsOf('1h 30min')).toBe(5400)
+    expect(systemdSecondsOf('45s')).toBe(45)
+    expect(systemdSecondsOf('1d')).toBe(86_400)
+    expect(systemdSecondsOf('1min 30s')).toBe(90)
+    expect(systemdSecondsOf('2w')).toBe(1_209_600)
+    for (const none of [undefined, '', 'infinity', '30 min', '30', 'min', '1.5s', '1h  30min', ' 30min', '30min ', '30MIN', '-5s', '500ms', '0s', '2y', '1h;rm', 'a'.repeat(300)]) expect(systemdSecondsOf(none), String(none)).toBeUndefined()
+  })
+
+  it('a Linux machine: IdleActionUSec, when its idle action sleeps or ends the machine; none for ignore or lock or no answer', () => {
+    expect(linuxSleepSecondsOf('IdleAction=suspend\nIdleActionUSec=30min')).toBe(1800)
+    expect(linuxSleepSecondsOf('IdleActionUSec=1h\nIdleAction=poweroff\n')).toBe(3600)
+    for (const none of ['IdleAction=ignore\nIdleActionUSec=30min', 'IdleAction=lock\nIdleActionUSec=30min', 'IdleAction=suspend\nIdleActionUSec=infinity', 'IdleAction=suspend', 'IdleAction=future\nIdleActionUSec=30min', 'junk', '', undefined]) expect(linuxSleepSecondsOf(none), String(none)).toBeUndefined()
+  })
+
+  it('the record keeps the number only beside a sleep that reads missing, and only a whole number of seconds from one to a year', () => {
+    for (const system of ['Darwin', 'Windows', 'Linux']) expect(readSetup({ sleep: 'missing', sleepSeconds: 600 }, system), system).toEqual({ sleep: 'missing', sleepSeconds: 600 })
+    expect(readSetup({ sleep: 'missing', sleepSeconds: SLEEP_SECONDS_MAX }, 'Linux')).toEqual({ sleep: 'missing', sleepSeconds: SLEEP_SECONDS_MAX })
+    for (const state of ['fine', 'not-read', 'nonsense']) expect(readSetup({ sleep: state, sleepSeconds: 600 }, 'Linux'), state).toEqual({ sleep: state === 'nonsense' ? 'not-read' : state })
+    expect(readSetup({ sleepSeconds: 600 }, 'Linux')).toEqual({})
+    for (const bad of [0, -1, 1.5, SLEEP_SECONDS_MAX + 1, Number.NaN, Number.POSITIVE_INFINITY, '600', null, [600], { n: 600 }, true, 2 ** 60]) expect(readSetup({ sleep: 'missing', sleepSeconds: bad }, 'Linux'), String(bad)).toEqual({ sleep: 'missing' })
+  })
+
+  it('the number of a machine whose system has no sleep reading is not kept, and an inherited name gives nothing', () => {
+    expect(readSetup({ sleep: 'missing', sleepSeconds: 600 }, 'FreeBSD')).toBeUndefined()
+    const raw = JSON.parse('{"sleep":"missing","__proto__":{"sleepSeconds":600}}') as unknown
+    expect(readSetup(raw, 'Linux')).toEqual({ sleep: 'missing' })
+  })
+
+  it('what is logged still holds the three states only: no number', () => {
+    expect(setupLogText({ desktop: 'fine', sleep: 'missing', sleepSeconds: 600 }, 'Darwin')).toBe('desktop fine, sleep missing')
   })
 })
 

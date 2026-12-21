@@ -95,7 +95,28 @@ describe('a Mac\'s Check keeps its desktop sign-in and its sleep', () => {
 
   it('no desktop sign-in (exit 125) and a Mac that sleeps after 1 minute: missing and missing', async () => {
     const { record } = await added(MAC, says({ 'setup-desktop': '125', 'setup-pmset': hex(' sleep                1 (sleep prevented by powerd)') }))
-    expect(record.setup).toEqual({ desktop: 'missing', sleep: 'missing' })
+    expect(record.setup).toEqual({ desktop: 'missing', sleep: 'missing', sleepSeconds: 60 })
+  })
+
+  // Review of stage 7, finding 3: the number of the sleep is kept beside its state, for the page's "Sleeps after 10 min".
+  it('a Mac that sleeps after 10 minutes keeps 600 seconds beside missing; one that never sleeps keeps no number', async () => {
+    const a = await added(MAC, says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep                10') }))
+    expect(a.record.setup).toEqual({ desktop: 'fine', sleep: 'missing', sleepSeconds: 600 })
+    const b = await added(MAC, says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep                0') }))
+    expect(b.record.setup).toEqual({ desktop: 'fine', sleep: 'fine' })
+    expect(b.record.setup).not.toHaveProperty('sleepSeconds')
+  })
+
+  it('the number is in the record\'s file, and a saved one is read again as it was', async () => {
+    const { store } = await added(MAC, says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep                10') }))
+    expect(machines(new FakeSsh(host(MAC, undefined)), store).list()[0].setup).toEqual({ desktop: 'fine', sleep: 'missing', sleepSeconds: 600 })
+  })
+
+  it('the number is never in the log line, and never on a view', async () => {
+    const { record, m } = await added(MAC, says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep                10') }))
+    expect(logs.join('\n')).not.toMatch(/600|sleepSeconds/)
+    expect(JSON.stringify(m.views(() => SHA))).not.toMatch(/sleepSeconds|\b600\b/)
+    expect(record.setup?.sleepSeconds).toBe(600)
   })
 
   it('each reading is its own: a desktop that did not read does not hide a sleep that did', async () => {
@@ -118,7 +139,7 @@ describe('a Linux machine\'s Check keeps its idle action as its sleep', () => {
     const a = await added(LINUX, says(LINUX_SAYS('ignore')))
     expect(a.record.setup).toEqual({ sleep: 'fine' })
     const b = await added(LINUX, says(LINUX_SAYS('suspend')))
-    expect(b.record.setup).toEqual({ sleep: 'missing' })
+    expect(b.record.setup).toEqual({ sleep: 'missing', sleepSeconds: 1800 })
   })
 
   it('a Linux machine\'s answer that names a desktop or an ssh start is not kept (a Linux laptop\'s lid is not a reading)', async () => {
@@ -171,7 +192,7 @@ describe('a Check that did not pass runs no setup exec and keeps the earlier rea
     const ssh = new FakeSsh(host(MAC, says({ 'setup-desktop': '125', 'setup-pmset': hex(' sleep 5') })))
     const again = machines(ssh, store)
     expect((await again.check(again.list()[0].did)).ok).toBe(true)
-    expect(again.list()[0].setup).toEqual({ desktop: 'missing', sleep: 'missing' })
+    expect(again.list()[0].setup).toEqual({ desktop: 'missing', sleep: 'missing', sleepSeconds: 300 })
   })
 
   it('a Check that passes and cannot read takes not read: the earlier reading is not this Check\'s', async () => {
@@ -216,7 +237,7 @@ describe('an old record has no field and reads as not read', () => {
 
   it('a saved reading stays across a read of the file', async () => {
     const { store } = await added(LINUX, says(LINUX_SAYS('hibernate')))
-    expect(machines(new FakeSsh(host(LINUX, undefined)), store).list()[0].setup).toEqual({ sleep: 'missing' })
+    expect(machines(new FakeSsh(host(LINUX, undefined)), store).list()[0].setup).toEqual({ sleep: 'missing', sleepSeconds: 1800 })
   })
 })
 
@@ -382,7 +403,7 @@ describe('the answers the runners printed, read as the app reads them', () => {
 
   it('a server set to suspend with its sleep targets masked: fine; with them open: missing', () => {
     expect(setupFromAnswer('Linux', RUNNER(LINUX_SAYS('suspend', { masked: 'masked\nmasked\n' })))).toEqual({ sleep: 'fine' })
-    expect(setupFromAnswer('Linux', RUNNER(LINUX_SAYS('suspend')))).toEqual({ sleep: 'missing' })
+    expect(setupFromAnswer('Linux', RUNNER(LINUX_SAYS('suspend')))).toEqual({ sleep: 'missing', sleepSeconds: 1800 })
   })
 
   it('a Windows 2025 runner: the sshd service\'s start 3 (Manual) and powercfg\'s five values with the AC index 0: missing and fine', () => {

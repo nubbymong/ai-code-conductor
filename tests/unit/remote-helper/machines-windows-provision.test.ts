@@ -1160,12 +1160,12 @@ describe('a Windows PC\'s Check keeps its ssh start and its sleep (MACP41 stage 
 
   it('an automatic start (2) and a PC that sleeps after 30 minutes: fine and missing', async () => {
     const { rec } = await addedWindows(says({ 'setup-start': hexOf('2'), 'setup-sleep': AFTER_30_MIN }))
-    expect(rec.setup).toEqual({ sshStart: 'fine', sleep: 'missing' })
+    expect(rec.setup).toEqual({ sshStart: 'fine', sleep: 'missing', sleepSeconds: 1800 })
   })
 
   it('each reading is its own: a start that did not read does not hide a sleep that did', async () => {
     const { rec } = await addedWindows(says({ 'setup-start': '', 'setup-sleep': AFTER_30_MIN }))
-    expect(rec.setup).toEqual({ sshStart: 'not-read', sleep: 'missing' })
+    expect(rec.setup).toEqual({ sshStart: 'not-read', sleep: 'missing', sleepSeconds: 1800 })
   })
 
   it('the exec is the last of the Check, in the Windows table, with its three values and its first form', async () => {
