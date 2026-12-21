@@ -154,3 +154,59 @@ describe('the Services panel draws a silent row and a restarting one', () => {
     unmount = () => {}
   })
 })
+
+// ── Every row that can be restarting (WAIT42 PR 4, kept on the owner's widening of #823: anything working at this layer
+// shows that something is happening) ──────────────────────────────────────────────────────────────────────────────────
+
+/** The main-side producers of the `restarting` state, file by file, with the row each one says it of. A file that starts to
+ *  say `restarting` must be added here, so its row is read below. */
+const RESTARTING_PRODUCERS: Record<string, string> = {
+  'src/main/services/service-supervisor.ts': 'hooks', // the hooks gateway, started again after its process ended
+  'src/main/logging/log-supervisor.ts': 'logging', // Transcripts, after its process ended or a press of Restart
+  'src/main/tokenomics/tk-supervisor.ts': 'tokenomics', // Tokenomics, after its process ended
+  'src/main/services/service-registry.ts': 'mcp', // the MCP server, while its Relaunch starts it again inside the app
+}
+
+describe('every row that can be restarting carries the moving edge, under its own word', () => {
+  let unmount: () => void
+  afterEach(() => { unmount?.(); vi.clearAllMocks() })
+
+  it('the producers of the state are the four named here, and no other file of main says it', async () => {
+    const { readFileSync, readdirSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const found: string[] = []
+    const walk = (dir: string): void => {
+      for (const e of readdirSync(join(process.cwd(), dir), { withFileTypes: true })) {
+        const rel = `${dir}/${e.name}`
+        if (e.isDirectory()) walk(rel)
+        else if (/\.(ts|tsx)$/.test(e.name) && /'restarting'/.test(readFileSync(join(process.cwd(), rel), 'utf8'))) found.push(rel)
+      }
+    }
+    walk('src/main')
+    expect(found.sort()).toEqual(Object.keys(RESTARTING_PRODUCERS).sort())
+  })
+
+  it('each such row: the pill says restarting, the edge is the waiting part\'s line alone, and no other row has one', async () => {
+    const { mcpServerRow } = await import('../../../src/main/services/service-registry')
+    const rows = Object.values(RESTARTING_PRODUCERS).map((id) =>
+      id === 'mcp' ? mcpServerRow({ running: false, port: 0, relaunching: true }) : row(id, 'restarting'))
+    expect(rows.map((r) => [r.id, r.state])).toEqual(Object.values(RESTARTING_PRODUCERS).map((id) => [id, 'restarting']))
+    for (const r of rows) {
+      // the word is the row's state, the same for each: its process is being started again (the MCP server's Relaunch
+      // says Relaunching as the press's own word; the row's state under it is restarting)
+      expect(serviceState(r), r.id).toEqual({ tone: 'busy', word: 'restarting' })
+      mockApi({ capturedAt: 1, services: [r, row('watchdog', 'listening')], log: [] })
+      const p = await renderPanel()
+      const el = rowOf(p.container, r.id)
+      expect(el.querySelector('.svc-st')?.textContent, r.id).toBe('restarting')
+      const line = el.querySelector('[data-testid="services-restart-wait"]') as HTMLElement
+      expect(line, r.id).toBeTruthy()
+      expect(line.getAttribute('data-wait-form'), r.id).toBe('edge')
+      expect(line.querySelector('.wt-light'), r.id).not.toBeNull()
+      expect(line.querySelector('output'), `${r.id}: the pill is the word, the line has none of its own`).toBeNull()
+      expect(rowOf(p.container, 'watchdog').querySelector('[data-testid="services-restart-wait"]')).toBeNull()
+      p.unmount()
+    }
+    unmount = () => {}
+  })
+})
