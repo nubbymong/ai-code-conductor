@@ -11,6 +11,7 @@ import { reportSpawnEnd } from '../utils/spawnEndNotice'
 import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
 import { forgetFreshConversation, markFreshConversation } from '../utils/freshConversation'
+import { forgetAttachOnly, markAttachOnly } from '../utils/attachOnly'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 
 // Shared restart logic for SessionHeader and the v2 bottom bar. 2.1.3-beta.42 (REACH41 PR 3): the Recover this file also had (a second way to start a tab, with no caller) is gone: a tab's own Restart is the one way a program is started again.
@@ -31,6 +32,11 @@ export interface RestartOptions {
    *  resume target it would have used (src/main/fresh-conversation.ts). It
    *  can only remove a resume. Over pickConversation when both are given. */
   freshConversation?: boolean
+  /** 2.1.3-beta.42 (lane REACH41, PR 4): the start this Restart makes can only attach: it marks the spawn that follows
+   *  (utils/attachOnly.ts), so it carries `attachOnly` and main never holds or launches. Only the start that follows a helper
+   *  update the app's own try ran sets it (utils/helperUpdate.ts); a Restart the user presses never does, and lets go of a
+   *  mark no spawn spent. */
+  attachOnly?: boolean
 }
 
 /** L5.2: the one-shot mark a restart with
@@ -143,6 +149,9 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
   const fresh = options?.freshConversation === true
   if (fresh) markFreshConversation(session.id)
   else forgetFreshConversation(session.id)
+  // 2.1.3-beta.42 (REACH41 PR 4): the same one-shot rule for a start that can only attach.
+  if (options?.attachOnly === true) markAttachOnly(session.id)
+  else forgetAttachOnly(session.id)
   // Kill the old PTY (also clears spawn tracker so new one will spawn). A
   // Restart's kill (P3.16a round 2, Q5): main does not take the exit as the
   // session's end, so a Restart pressed in the partner view, whose main

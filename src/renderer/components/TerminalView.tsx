@@ -54,6 +54,7 @@ import { switchOrigin, forgetSwitchOrigin } from '../utils/switchOrigin'
 import SshFlowOverlay from './SshFlowOverlay'
 import { shouldUseResumePicker } from '../utils/resumePicker'
 import { takeFreshConversation } from '../utils/freshConversation'
+import { attachOnlyOption, takeAttachOnly } from '../utils/attachOnly'
 import { shouldGateAccountChoice, resumedSessionOwnAccount } from '../utils/sessionLaunch'
 import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, machineAccountLaunchRefusal, machineTabMayAttach, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
 import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
@@ -1397,6 +1398,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // restored tab's exact target, not the one main would carry on with
           // (the spawn option `freshConversation`; main's resumeUnlessFresh).
           const freshConversation = takeFreshConversation(sessionId) && !shellOnly
+          // 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach (a Re-attach, a press on a left-running card, the start after
+          // a helper update): spent here, as the fresh conversation's is; sent below only where the door takes it (utils/attachOnly.ts).
+          const attachOnlyMark = takeAttachOnly(sessionId)
           // P3.6: the account a launch ran on, by the footer's label rule,
           // for the line a Switch account's respawn may say.
           const launchAccountName = (accountId: string | undefined): string => {
@@ -1601,7 +1605,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             exitHold.begin()
             noteStartIssued(sessionId, spawnToken)
             window.electronAPI.pty
-              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account })
+              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), ...attachOnlyOption(attachOnlyMark, { keptOnMachine: !!ssh && session?.remoteVia === 'helper', shellOnly: !!shellOnly, signIn: !!remoteAccountSignIn || !!localAccountSignIn }), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshConversation ? { freshConversation: true } : {}), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account })
               .then((result) => {
                 const nothingStarted = !!result && typeof result === 'object' && result.started === false
                 // WP2: main refused the launch because its provider is off

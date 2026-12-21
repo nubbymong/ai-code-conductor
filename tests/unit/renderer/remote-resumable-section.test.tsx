@@ -75,6 +75,7 @@ const { useHostReachabilityStore, isHostPingArmed, resetHostReachability } = awa
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 const { useSshEndNoticeStore } = await import('../../../src/renderer/stores/sshEndNoticeStore')
+const { takeAttachOnly, forgetAttachOnly } = await import('../../../src/renderer/utils/attachOnly')
 
 /* ── fixtures ─────────────────────────────────────────────────────────────── */
 
@@ -168,6 +169,7 @@ const rightClick = async (el: HTMLElement | null) => {
 }
 
 beforeEach(() => {
+  for (const id of ['det-1', 'kept-1']) forgetAttachOnly(id)
   checkDetachedLive.mockReset()
   pingHost.mockReset()
   endRemote.mockReset()
@@ -342,6 +344,19 @@ describe('Remote Resumable — click to resume', () => {
     expect(addSession.mock.calls[0][0]).toMatchObject({ id: 'kept-1', remoteVia: 'helper', remoteDid: DID })
     expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
     expect(revealed).toEqual(['kept-1'])
+    // 2.1.3-beta.42 (REACH41 PR 4): the press can only attach: its spawn carries attachOnly (utils/attachOnly.ts), once. The card is
+    // gone from the list as the tab opens, so a machine that holds no session says so on the tab and never starts a new one.
+    expect(takeAttachOnly('kept-1')).toBe(true)
+    expect(takeAttachOnly('kept-1')).toBe(false)
+  })
+
+  it('a tmux entry\'s press (the entry\'s own old way) is not marked: it is not a session the helper keeps', async () => {
+    useDetachedRemotesStore.setState({ entries: [entry()] })
+    checkDetachedLive.mockResolvedValue(verified(['det-1']))
+    await mount()
+    await click(cards()[0])
+    expect(addSession).toHaveBeenCalledTimes(1)
+    expect(takeAttachOnly('det-1')).toBe(false)
   })
 
   it('an UNVERIFIABLE entry still resumes — fail-open, the reattach self-heals', async () => {
