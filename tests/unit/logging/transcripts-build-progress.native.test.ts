@@ -451,6 +451,29 @@ describe('a delete while the build runs', () => {
     expect(groupCounts()).toEqual([['earlier', 2]])
   })
 
+  it('the mark is read after the delete\'s own rows are gone: a run stored after it is given the ids those rows held, and is kept', () => {
+    // the conversation that holds the highest ids is deleted: the next rows stored take the ids it had
+    db.buildStep(4, deps)
+    expect(db.deleteConversation(idOfFile(FILE_C)!)).toMatchObject({ deleted: true })
+    const r5 = seedRunOn('r5', FILE_C, '/work/beta', 5000, LATER)
+    finish()
+    expect(rowsOf(r5)).toBe(2)
+    expect(titles()).toContain(LATER_PROMPT)
+  })
+
+  it('a replay that arrives after the delete is not a carrier: the rows its file already held, unrelated to the deleted conversation, stay', () => {
+    const FILE_D = `/home/dev/projects/alpha/${ID(104)}.jsonl`
+    const OWN: Row[] = [[3510, 'user', 'an unrelated prompt about the build pipeline'], [3520, 'assistant', 'the pipeline is described'], [3530, 'user', 'and one more question about caching']]
+    const r6 = seedRunOn('r6', FILE_D, '/work/alpha', 3500, OWN, 'running')
+    db.buildStep(1, deps)
+    expect(db.deleteConversation(idOfFile(FILE_A)!)).toMatchObject({ deleted: true })
+    // after the delete the session replays the deleted conversation's rows (a resume of it), then ends
+    db.appendMessages(r6, RUN1.map(([ts, role, content], i) => ({ idx: OWN.length + i, ts: T + ts, role, kind: 'message', content })))
+    db.closeRun('s-r6', T + 5200, 'exited')
+    finish()
+    expect(rowsOf(r6)).toBe(OWN.length + RUN1.length)
+  })
+
   it('a file that carries the conversation on and was still being written at the delete: the replay goes, what it wrote after stays', () => {
     const FILE_D = `/home/dev/projects/alpha/${ID(104)}.jsonl`
     // a resumed copy that replays the first run's rows (the carrier), still running at the delete
