@@ -19,6 +19,7 @@ import OpenConversation, { type JumpRequest } from './logs/OpenConversation'
 import LogState from './logs/LogState'
 import { WaitColumn, WaitEdge } from './ui/Waiting'
 import { CLOCK_TICK_MS, countOf, LIST_REFRESH_MS, SEARCH_LIMIT } from './logs/list-words'
+import { useLoggingNow, useOnLoggingBack } from '../lib/logging-service'
 import { exportNames, runExport, useFlash } from './logs/useConversationActions'
 import { FlashWord } from './logs/FlashWord'
 import { DotsButton, ItemMenu, menuRule, type MenuEntry } from './ui/ItemMenu'
@@ -135,7 +136,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
       (res) => {
         if (!live) return
         const ok = !!res && Array.isArray(res.groups)
-        setRead({ by, res: ok ? { building: !!res.building, ...(res.failed ? { failed: true } : {}), groups: res.groups } : { building: false, groups: [] } })
+        setRead({ by, res: ok ? { building: !!res.building, ...(res.failed ? { failed: true } : {}), ...(res.building && typeof res.done === 'number' && typeof res.total === 'number' ? { done: res.done, total: res.total } : {}), groups: res.groups } : { building: false, groups: [] } })
       },
       () => { if (live) setRead({ by, res: 'failed' }) },
     )
@@ -150,6 +151,11 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     let openMoved = false
     const off = window.electronAPI.logs2.onNewMessages((e) => {
       if (e.built) { setVersion((v) => v + 1); setChanged((c) => c + 1); return }
+      // How far the one-time build is: the count moves at once; the list is read again at the refresh, as for any push.
+      if (e.building) {
+        const { done, total } = e.building
+        setRead((r) => (r && r.res !== 'failed' && r.res.building ? { ...r, res: { ...r.res, done, total } } : r))
+      }
       if (typeof e.conversationId === 'number' && e.conversationId === openIdRef.current) openMoved = true
       // Rows joined this conversation into an older one: the one that was open is gone, and the page goes on in the one that took it.
       if (typeof e.mergedFrom === 'number' && typeof e.conversationId === 'number') {
@@ -202,9 +208,12 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     if (read.res === 'failed') return { kind: 'failed' }
     // The one-time build stopped on an error: the list says so, with a Retry that builds again.
     if (read.res.building && read.res.failed) return { kind: 'failed', build: true }
-    return { kind: 'ready', by: read.by, building: read.res.building, groups: read.res.groups }
+    return { kind: 'ready', by: read.by, building: read.res.building, groups: read.res.groups, ...(read.res.building && typeof read.res.done === 'number' && typeof read.res.total === 'number' ? { done: read.res.done, total: read.res.total } : {}) }
   }, [read, by])
   const groups = list.kind === 'ready' && !list.building ? list.groups : null
+  // WAIT42 PR 4: Transcripts silent or restarting is said in the list's own place, and the page reads again when it listens.
+  const logging = useLoggingNow()
+  useOnLoggingBack(() => { setVersion((v) => v + 1); setChanged((c) => c + 1) })
 
   // Nothing open and a list to open from: the latest finished conversation (Recent's
   // first day; the first group of any other grouping), else the live one.
@@ -351,7 +360,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   const totalKnown = totalRead.current && list.kind !== 'failed'
   const open = openId !== null ? known[openId] : undefined
   const now = Date.now()
-  const pending = openId === null && (list.kind === 'loading' || (list.kind === 'ready' && (list.building || list.groups.length > 0)))
+  const pending = openId === null && logging !== 'not-answering' && logging !== 'restarting' && (list.kind === 'loading' || (list.kind === 'ready' && (list.building || list.groups.length > 0)))
 
   const head = (
     <div className="lg-acts relative">
@@ -417,6 +426,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
           by={by}
           onBy={setBy}
           list={list}
+          logging={logging}
           search={searching && !(list.kind === 'failed' && list.build) ? { hits: shownHits, more: moreHits } : null}
           now={now}
           version={version}

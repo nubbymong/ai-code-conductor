@@ -117,7 +117,7 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     expect(THE_EIGHT_THAT_STAY).toHaveLength(8)
   })
 
-  it('the part is mounted in exactly the places that were converted: 59 mounts in 37 files (one taken out, or one added, is seen)', () => {
+  it('the part is mounted in exactly the places that were converted: 60 mounts in 37 files (one taken out, or one added, is seen)', () => {
     const mounts = new Map<string, number>()
     for (const full of sourceFiles(RENDERER)) {
       if (!full.endsWith('.tsx')) continue
@@ -128,7 +128,7 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     }
     expect(mounts.size).toBe(37)
     const total = [...mounts.values()].reduce((a, b) => a + b, 0)
-    expect(total).toBe(59)
+    expect(total).toBe(60)
   })
 })
 

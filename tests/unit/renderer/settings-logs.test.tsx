@@ -1028,6 +1028,8 @@ describe('Settings, General, Transcripts: not answering (WAIT42 PR 4)', () => {
     await render()
     await say('restarting')
     expect(byId('settings-logs-size').textContent).toBe('Restarting')
+    // the part's own line, drawn at once (the state is known), under the word the row already has
+    expect(byId('settings-logs-size').querySelector('[data-testid="settings-logs-restarting-wait"]')).not.toBeNull()
     expect(byId('settings-logs-restart')).toBeNull()
   })
 
