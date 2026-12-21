@@ -456,12 +456,13 @@ describe('the setup script\'s own text: read-only, five commands, and the helper
   })
 
   // A script's text holds no backslash (scriptTextProblem), so printf cannot be given a \n; an echo of the host's own text would read its
-  // backslashes in a sh whose echo does (dash, macOS's sh): a user name `CORP\carol` would end a list at `\c`. The text is printed by printf %s.
+  // backslashes in a sh whose echo does (dash, macOS's sh): a user name `CORP\carol` would end a list at `\c`. The text goes through `pt`.
   it('no text the host printed goes through echo: it is printed by printf "%s" (an echo may read the backslashes in it)', () => {
     expect(text).not.toMatch(/echo "\$/)
-    expect(text).toContain('{ printf "%s" "$l"; echo; } | head -n 17')
-    expect(text).toContain('{ printf "%s" "$p"; echo; } | sed -n')
-    expect(text).toContain('{ printf "%s" "$t"; echo; } | grep "^Type="')
+    expect(text).toContain('pt() { printf "%s" "$1"; echo; }')
+    expect(text).toContain('pt "$l" | head -n 17')
+    expect(text).toContain('pt "$p" | sed -n')
+    expect(text).toContain('pt "$t" | grep "^Type="')
   })
 
   it('it makes the checks every script makes first (the home, the device folder), so it reads nothing for a machine whose home is not private', () => {
