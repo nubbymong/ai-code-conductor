@@ -74,9 +74,9 @@ const PILL_STYLE: Record<'success' | 'muted' | 'danger' | 'warning', React.CSSPr
 function pressWords(state: CardState | null, label: string, who: string, how?: string): { aria: string; title: string } {
   const said = how ? ` (${how})` : ''
   switch (state) {
-    case 'checking': return { aria: `${label} — checking with the host${said}; press to try now`, title: `${label} — main is checking with ${who}${said}. Click to try now · right-click: Resume / Remove` }
-    case 'unreachable': return { aria: `${label} — unreachable${said}; press to try now`, title: `${label} — ${who} did not answer${said}. Click to try now · right-click: Resume / Remove` }
-    case 'needs-check': return { aria: `${label} — needs a check${said}; press to try now`, title: `${label} — the app has stopped trying ${who}${said}. Click to try now · right-click: Resume / Remove` }
+    case 'checking': return { aria: `${label} — checking with the host${said}; press to check again`, title: `${label} — checking with ${who}${said}. Click to check again · right-click: Resume / Remove` }
+    case 'unreachable': return { aria: `${label} — unreachable${said}; press to check again`, title: `${label} — ${who} did not answer${said}. Click to check again · right-click: Resume / Remove` }
+    case 'needs-check': return { aria: `${label} — needs a check${said}; press to check again`, title: `${label} — the app has stopped trying ${who}${said}. Click to check again · right-click: Resume / Remove` }
     case 'ended': return { aria: `${label} — its session ended; carry on its conversation`, title: `${label} — its session ended on ${who}. Click to carry on its conversation in a new session · right-click: Resume / Remove` }
     default: return { aria: `Resume ${label} on ${who}`, title: `Click to resume on ${who} · right-click: Resume / Remove` }
   }
