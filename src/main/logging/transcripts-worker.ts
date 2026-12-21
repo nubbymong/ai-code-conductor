@@ -1270,7 +1270,9 @@ export function createTranscriptsWorker(
     let rows: unknown[]
     switch (kind) {
       case 'conversation-groups': {
-        // The answer says whether the one-time build is still running (the page draws bars, no groups).
+        // The answer says whether the one-time build is still running. While it runs, the groups are those it has read so far,
+        // each with its count now, which may still rise (transcripts-db.ts conversationGroups): the page lists them under
+        // Building list and reads them again at its refresh, here in the worker, between two build steps.
         const by = byFromArgs(args)
         if (args.retry === true) retryBuild()
         const home = by === 'projects' ? homeFolderKey() : ''

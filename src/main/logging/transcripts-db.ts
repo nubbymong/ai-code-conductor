@@ -347,13 +347,18 @@ export interface TranscriptsDb {
    * rest. Dates: a group a day for the last seven days and the rest of this month,
    * a group a month (YYYY-MM) for the older ones. The groups of one grouping share
    * no conversation. `now` is the clock the days are read by (default: now).
-   * Nothing while the one-time build is not done.
+   * WAIT42 PR 4: while the one-time build is not done (meta('conversations') is not
+   * 'done'), the groups the build has made so far, each with its count now. The
+   * build goes oldest first, a run at a time, so a group holds the conversations of
+   * the runs taken in up to now; its count may still rise at the next step (a later
+   * run joins one of its conversations or adds one), and the newest groups come last.
    */
   conversationGroups(by: ConversationBy, now?: number): ConversationGroup[]
 
   /**
    * LOGS40: one page of a group, newest first, by (last time, id): `before` is
    * the last row of the page before. A conversation with no reply is in no list.
+   * While the build runs, the group's conversations so far (the rule above).
    */
   conversations(args: { by: ConversationBy; key: string; before?: { lastTs: number; conversationId: number }; limit: number; now?: number }): ConversationRow[]
 
@@ -366,7 +371,8 @@ export interface TranscriptsDb {
   /**
    * LOGS40: what the head of an open conversation says, and its Tools and Files lists,
    * counted over its shown spans (never the copies a replay stored). Null when there is
-   * no such conversation (or the one-time build is not done).
+   * no such conversation. While the build runs, a conversation the list shows opens with
+   * what is built of it so far (a later run may still add to it).
    */
   conversationDetail(conversationId: number): ConversationDetail | null
 
@@ -2165,15 +2171,16 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
       }))
     },
 
+    // WAIT42 PR 4: read while the build runs too. Each build step is one transaction and runs in this same thread, so a
+    // read sees the runs taken in up to the last step, never half a run; the counts are those of now and may rise.
     conversationGroups(by, now = Date.now()) {
-      if (metaValue('conversations') !== 'done') return []
       const rows = stmtGroups[by].all(dayWindowParams(by, now)) as Array<{ gkey: string; name: string | null; count: number; live: number | null; lastTs: number }>
       return rows.map((r) => ({ key: r.gkey, name: r.name, count: r.count, live: r.live ?? 0, lastTs: r.lastTs }))
     },
 
     conversations({ by, key, before, limit, now = Date.now() }) {
       const n = Math.min(Math.floor(limit), CONVERSATIONS_PAGE_MAX)
-      if (!(n > 0) || metaValue('conversations') !== 'done') return []
+      if (!(n > 0)) return []
       const rows = stmtList[by].all({
         key, limit: n, hasBefore: before ? 1 : 0, bLastTs: before?.lastTs ?? 0, bId: before?.conversationId ?? 0,
         ...dayWindowParams(by, now),
@@ -2287,7 +2294,7 @@ export function openTranscriptsDb(dbPath: string): TranscriptsDb {
     },
 
     conversationDetail(conversationId) {
-      if (metaValue('conversations') !== 'done') return null
+      // While the build runs a conversation the list shows opens too (WAIT42 PR 4): what is built of it so far.
       const head = stmtDetailHead.get(conversationId) as
         | { conversationId: number; provider: string; projectCwd: string | null; machineId: string | null; sessionId: string | null
             firstTs: number; lastTs: number; nPrompt: number; nReply: number; nTool: number; isLive: number }
