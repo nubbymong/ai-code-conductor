@@ -16,7 +16,7 @@ clock; a later step does not fade in again, the part's new `settled` prop), in t
 
 **Closing.** `gracefulExitAllPty(timeoutMs, progress?)` tells the whole count once, then each session as its own promise ends; a
 session kept through the quit (an SSH Persistent one) counts as kept. The counting lives in `src/main/sessions/quit-count.ts` (moved out of the
-remote helper's folder: it is read by the close, the update and the dialog, not by the helper), with `keptRemoteSessions()` for the update. The 11 s of a close, GIVE_BACK_MS and SESSION_CAP_MS are
+remote helper's folder: it is read by the close and the update, not by the helper, and it counts by the same rule the update dialog uses), with `keptRemoteSessions()` for the update. The 11 s of a close, GIVE_BACK_MS and SESSION_CAP_MS are
 pinned as they are (`close-limits.test.ts`). The save step waits 2 s at most, for all tabs together, for the conversations a
 logging process may not answer (`SAVE_RESUME_LIMIT_MS`); a conversation missed there is back after the next load.
 
@@ -70,7 +70,8 @@ left one uninstall record, left the recorded data and resources folder values (p
 there. Four legs were added to the update matrix (beta.29 x64 to x64 per user and all users, beta.29 x64 to arm64 per user, arm64 to arm64
 all users); the matrix is now 10 update jobs, six of them as before. A silent Setup draws no wizard, so the leg's log says so.
 
-**Counts.** Mounts of the part: 58 in 36 files, as before (the cover's one mount moved from `App.tsx` to `ClosingCover.tsx`). Spawn
+**Counts.** Mounts of the part: 61 in 37 files, as `waiting-part.test.ts` pins them at this tip (PR 4's mounts came in with the merge); this lane
+changes none (the cover's one mount moved from `App.tsx` to `ClosingCover.tsx`). Spawn
 sites: the three in `update-handlers.ts` replaced by one in the worker and one in `detached-start.ts` (the fallback), both listed with
 their reasons (the worker's names the one start by name, macOS `open`). The real-process cases of the worker body are in
 `detached-start-real.test.ts` (host quarantine header); `detached-start.test.ts` starts no program. Seven mutants, each red: a step sent after its work, the 2 s limit off, the digest check after the kill, an exit at 30 s
