@@ -234,7 +234,7 @@
    "id": "D29",
    "what": "What quit and update say of the conversation, for a remote tab that its machine does not keep",
    "state": "same",
-   "why": "Closed in this base by PARI42 PR 4: the update and quit dialogs say what the next start does. A tab through the session helper that its machine does not keep and whose config is SSH Persistent restarts and picks up its conversation (its own kind, sshResumes). A Connection SSH tab, which begins a new conversation at the next launch, and a tab on the usual path keep the plain line that says only that they restart; a tab not opened in this run reads Not started, as before."
+   "why": "Closed in this base by PARI42 PR 4: the update and quit dialogs say what the next start does. A tab through the session helper that its machine does not keep (the hold its start reported: remoteNotKept, or remoteAnchored where its holder ends with its connection; such a tab carries no remoteVia, main marks only a session kept until it is ended) and whose config is SSH Persistent restarts and picks up its conversation (its own kind, sshResumes). A tab under tmux, a Connection SSH tab, which begins a new conversation at the next launch, and a tab on the usual path keep the plain line that says only that they restart; a tab not opened in this run reads Not started, as before."
   },
   {
    "id": "D30",
@@ -2784,7 +2784,7 @@
    "in": "sshResumes",
    "asks": "t.sessionType !== 'ssh'",
    "entry": "D29",
-   "why": "Whether a tab on a machine starts again on its conversation at the next launch: only a remote tab through the session helper, with its config SSH Persistent, that its machine does not keep. A local tab resumes by its own line."
+   "why": "Whether a tab on a machine starts again on its conversation at the next launch: only a remote tab through the session helper, with its config SSH Persistent, that its machine does not keep (it reads the hold the start reported, not the mark of a kept session), and not under tmux. A local tab resumes by its own line."
   },
   {
    "file": "src/renderer/utils/closeDialogText.ts",

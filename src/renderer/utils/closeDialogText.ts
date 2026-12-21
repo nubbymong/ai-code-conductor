@@ -32,7 +32,8 @@ import { persistentTab } from '../../shared/ssh-persistent'
  *   Claude Code session's by session-resume-enrich.ts, a Codex session's by
  *   its kept conversation, pty-manager.ts keptCodexConversations).
  * - an SSH Persistent tab through the session helper that its machine does
- *   not keep, or whose holder ends with its connection (sshResumes): it
+ *   not keep (remoteNotKept), or whose holder ends with its connection
+ *   (remoteAnchored), and that is not under tmux (sshResumes): it
  *   restarts and picks up its conversation, as a local tab does: its next
  *   start carries on (remote-helper/index.ts `resumes`: a start of a tab that
  *   was restored, by its own saved conversation id or the CLI's own list,
@@ -92,10 +93,18 @@ export function sshKeepsRunning(t: CloseDialogTab): boolean {
 /**
  * An SSH Persistent tab through the session helper whose session does not keep running on its machine (see sshKeepsRunning): its next
  * start carries on its conversation (see the file's head). A Connection SSH tab and a tab on the usual path are not this kind.
+ *
+ * Read from the hold the helper's start reported, the shape the window really holds (utils/keptByHelper.ts noteHelperHold): `remoteNotKept`
+ * (its machine does not keep it) or `remoteAnchored` (its holder ends with its connection). Never from `remoteVia`: main marks only a session
+ * its machine keeps until it is ended (the `kept` it sends, remote-helper/index.ts keptOn), so a tab this kind is has none. A tab under tmux
+ * (sshTmuxPersistent) is held by the helper not kept too (the route's noReattach), but tmux keeps its session and its next start attaches to
+ * it: it keeps the plain line it had, and nothing is promised of it here.
  */
 export function sshResumes(t: CloseDialogTab): boolean {
-  if (t.remoteVia !== 'helper' || t.sessionType !== 'ssh' || !t.sshConfig || t.transient || t.neverStarted || t.shellOnly) return false
-  return !sshKeepsRunning(t) && persistentTab(t.sshConfig, false)
+  if (t.sessionType !== 'ssh' || !t.sshConfig || t.transient || t.neverStarted || t.shellOnly) return false
+  if (t.sshTmuxPersistent === true) return false
+  if (!persistentTab(t.sshConfig, false)) return false
+  return !sshKeepsRunning(t) && (t.remoteNotKept === true || t.remoteAnchored === true)
 }
 
 /** An agent session tab that started nothing (see the file's head). A
