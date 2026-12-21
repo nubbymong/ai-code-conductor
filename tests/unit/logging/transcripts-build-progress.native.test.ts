@@ -3,8 +3,9 @@
  *
  * `buildStep` returns `progress { done, total }`: how many runs the build has taken in, out of how many the file had when
  * the build began. The count of runs is read from the file once, at the build's first step, and kept with the build's
- * cursor, so a step (one every 40 ms) is not a full count of the table. Real SQLite: this file runs under
- * `npm run test:unit:native` (Electron as Node), on CI only. It cannot run on the dev PC and is unverified until it has.
+ * cursor, so a step (one every 40 ms) is not a full count of the table. Real SQLite: CI runs this file under
+ * `npm run test:unit:native` (Electron as Node). It was also run on the development PC under plain Node with the repository's
+ * own native config (`vitest.native.config.ts`), where better-sqlite3 loads (Electron's Node and that Node share one ABI).
  *
  * Every run, folder and file here is made up. A fresh tmp dir per test.
  */

@@ -181,8 +181,9 @@ import { useSentinelStore } from '../../../src/renderer/stores/sentinelStore'
 import { PageCloseScope, TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import { SNIPPET_MARK_CLOSE as C, SNIPPET_MARK_OPEN as O } from '../../../src/shared/logs-conversations'
 
-// Real waits: the helpers below, and the tests of this file that predate WAIT42 PR 4, wait on real timers. The refresh of the
-// list's build is 2 s: the tests that wait for it (mountOnFakeClock, further down) run on a fake clock and wait for nothing.
+// Real waits: `wait`, `mount` and `click` below run on real timers, and so do most tests of this file, WAIT42 PR 4's other tests
+// among them (short waits: 20 to 60 ms, and the 330 ms the search's debounce takes). The list's build refreshes every 2 s, so the
+// two tests that wait for that (mountOnFakeClock, further down) run on a fake clock and wait for nothing.
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const roots: Array<() => void> = []
 const mount = async (el: React.ReactElement) => {
