@@ -61,7 +61,9 @@ export function createReachPush(deps: ReachPushDeps): ReachPush {
       const before = stood.get(m.did)
       const since = before && before.state === state ? before.since : now
       stood.set(m.did, { state, since })
-      machines.push({ did: m.did, state, ...(m.how ? { how: m.how } : {}), since, ...(m.nextAt !== null ? { nextAt: m.nextAt } : {}) })
+      // PR 6: this computer's address towards a machine that is out, when it is not the one its record remembers (a machine that needs a Check says nothing of it).
+      const changed = state !== 'needs-check' && m.changed ? { was: m.changed.was, now: m.changed.now } : undefined
+      machines.push({ did: m.did, state, ...(m.how ? { how: m.how } : {}), since, ...(m.nextAt !== null ? { nextAt: m.nextAt } : {}), ...(changed ? { changed } : {}) })
     }
     // A machine that is no longer in the owner's list but whose Checking is held for a moment more still reads Checking.
     for (const [did, until] of checkingUntil) {

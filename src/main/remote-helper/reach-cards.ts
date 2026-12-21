@@ -228,10 +228,12 @@ export function createReachCards(deps: ReachCardsDeps): ReachCards {
       const rec = typeof id === 'string' ? records.get(id) : undefined
       if (!rec || !deps.machineAdded(rec.ref.did)) return 'gone'
       if (rec.state === 'ended') return 'ended'
-      // A card that does not wait itself (Ready, or not answered yet) waits again first: that makes it one of its machine's waits, so a
-      // machine at Needs Check has one to go on for. Then the machine is pressed, as for a card that waits: the quick tries afresh, now,
-      // whatever else (a tab) keeps the machine out. A machine that is up is looked at because the card waits again.
-      if (!rec.waiting) register(rec, true)
+      // The card waits again first, whether it waited or not: that makes it one of its machine's waits (so a machine at Needs Check has one
+      // to go on for), and a press is the user's own, so its look is made now, never deferred by the 10 s that follow a look (a card that
+      // already waited on a look the rule deferred would otherwise wait out the rest of it). Then the machine is pressed, as for a card
+      // that waits: the quick tries afresh, now, whatever else (a tab) keeps the machine out. A machine that is up is looked at because
+      // the card waits again. The wait it replaces ends as left, which settles nothing (its token is old).
+      register(rec, true)
       deps.pressMachine(rec.ref.did)
       return 'started'
     },

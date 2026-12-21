@@ -45,7 +45,7 @@
  * look, the address reader and the machine's record are passed in.
  */
 import * as os from 'os'
-import { isFinalReach, REACH_WORDS, type ReachState } from '../../shared/machine-reach'
+import { first64, isFinalReach, isIpAddressText, REACH_WORDS, sameAddress, type ReachState } from '../../shared/machine-reach'
 import type { HolderRecord } from '../session-helper/protocol'
 import type { KeptListing } from './kept'
 
@@ -112,6 +112,12 @@ const ENTRIES_MAX = 256
 export interface ReachSeen {
   listing: Extract<KeptListing, { ok: true }>
   startedAt: number
+}
+
+/** This computer's address towards a machine: as it is now, and as the machine's record remembers it from its last success (null: none). */
+export interface ReachAddress {
+  now: string
+  was: string | null
 }
 
 /** A holder that runs until it is ended and has launched its program: a session kept for a tab or a card, to attach to (session.ts keptFor's rule). */
@@ -206,6 +212,25 @@ export interface ReachDeps {
   addresses(): string
   /** The app id of the tab in front, when main knows it: its wait is settled first. */
   front?(): string | null
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 6): ONE echo to the machine's host, asked for after an outage's first silent try and after a
+   * change of this computer's network, never on a timed try (host-ping.ts `pingOnce`). true: a reply with its TTL came back (a silent
+   * try then reads Ping only); false: the ping ran and none did; null: nothing was decided (an IPv6 host, a ping that could not run,
+   * a cut). Aborted when the outage ends, the tab leaves, the machine is removed, the app quits or this computer sleeps.
+   */
+  ping?(did: string, signal: AbortSignal): Promise<boolean | null>
+  /**
+   * PR 6: this computer's address towards the machine now (a UDP socket connected to it, which sends nothing: reach-address.ts) and
+   * the one the machine's record remembers from its last success. Read at the same two moments as the ping, after a silent or refused try.
+   * null: it could not be read. The addresses go to the app's own window and nowhere else: never into the log.
+   */
+  address?(did: string, signal: AbortSignal): Promise<ReachAddress | null>
+  /**
+   * PR 6: a try of the machine succeeded (a look listed its sessions, a link came up, a Check passed): this computer's address towards
+   * it is remembered (the record's `seenFrom`, main/remote-helper/index.ts), when it differs. Told for every success, whether or
+   * not the machine was out; the caller keeps it cheap.
+   */
+  succeeded?(did: string): void
   /** How a log line names the machine (the name the log already carries for it). */
   label(did: string): string
   /** A tab's quick tries are over: the Services card keeps the machine's helper lost (helper-health.ts noteLinkGivenUp). */
@@ -249,6 +274,12 @@ export interface ReachMachineView {
   waiting: number
   /** A look or an attach of this machine is open now. */
   busy: boolean
+  /**
+   * PR 6: this computer's address towards the machine differs from the one its record remembers from its last success, while the
+   * machine is out as silent, refused or ping. Both addresses go to the app's own window and nowhere else. Absent: none remembered,
+   * the same place, not read, or the machine answered.
+   */
+  changed?: { was: string; now: string }
 }
 
 export interface Reach {
@@ -355,6 +386,17 @@ interface Entry {
   minuteSaid: boolean
   givenUpSaid: boolean
   loggedHow: ReachState | null
+  /** PR 6: a ping is owed after the next silent try (the outage's first, and the first after each change of this computer's network). */
+  pingOwed: boolean
+  /** PR 6: this computer's address towards the machine is owed a read after the next silent or refused try (the same two moments). */
+  addrOwed: boolean
+  /** PR 6: the outage's last ping: answered (a silent try reads Ping only), not answered, or none yet. */
+  pinged: boolean | null
+  /** PR 6: the address read in this outage, with the one the record remembers. */
+  from: ReachAddress | null
+  /** PR 6: the ping and the address read in flight share one signal; `aroundGen` moves on when they must settle nothing. */
+  around: AbortController | null
+  aroundGen: number
 }
 
 /**
@@ -376,17 +418,6 @@ export function addressSignature(ifaces: Readonly<Record<string, ReadonlyArray<{
     }
   }
   return [...out].sort().join(',')
-}
-
-/** The first four groups of an IPv6 address, written in full. */
-function first64(address: string): string {
-  const [head, tail] = address.split('::')
-  const groups = (s: string): string[] => (s === '' ? [] : s.split(':'))
-  const left = groups(head)
-  const right = tail === undefined ? [] : groups(tail)
-  const zeros = tail === undefined ? [] : Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0')
-  const full = [...left, ...zeros, ...right].slice(0, 4)
-  return full.map((g) => g.toLowerCase().padStart(4, '0')).join(':')
 }
 
 export function createReach(deps: ReachDeps): Reach {
@@ -431,6 +462,7 @@ export function createReach(deps: ReachDeps): Reach {
         did, waiters: new Map(), mode: 'up', how: null, step: 0, stepLen: 0, nextAt: null, extraAt: null, flight: null,
         attaching: false, answer: null, lastTryEnd: -Infinity, lastLookAt: -Infinity, helperRun: 0, lastUpAt: null, upStep: 0, repeats: 0,
         quickSaid: false, minuteSaid: false, givenUpSaid: false, loggedHow: null,
+        pingOwed: false, addrOwed: false, pinged: null, from: null, around: null, aroundGen: 0,
       }
       entries.set(did, e)
     }
@@ -496,9 +528,87 @@ export function createReach(deps: ReachDeps): Reach {
 
   // ── the entry's state ──────────────────────────────────────────────────────
 
+  /** A try of the machine succeeded: this computer's address towards it is remembered by the caller (PR 6), when it differs. */
+  function up(did: string): void {
+    try { deps.succeeded?.(did) } catch { /* the record's own */ }
+  }
+
+  /** The ping and the address read of this outage settle nothing from now on (it ended, the wait left, the machine was removed, the app quits). */
+  function endAround(e: Entry): void {
+    e.aroundGen += 1
+    if (e.around) {
+      try { e.around.abort() } catch { /* settled */ }
+      e.around = null
+    }
+  }
+
+  /** The outage is over (the machine answered, or nothing waits for it): what its ping and its address read found goes with it. */
+  function endOutage(e: Entry): void {
+    endAround(e)
+    e.pinged = null
+    e.from = null
+    e.pingOwed = false
+    e.addrOwed = false
+  }
+
+  /** The outage's first silent try, and the first after a change of this computer's network, ask for one ping and one read of this computer's address. */
+  function askAround(e: Entry, how: ReachState): void {
+    if (stopped || sleeping) return
+    const readAddress = e.addrOwed && (how === 'silent' || how === 'refused') && deps.address !== undefined
+    const echo = e.pingOwed && how === 'silent' && deps.ping !== undefined
+    if (!readAddress && !echo) return
+    const ac = e.around ?? new AbortController()
+    e.around = ac
+    const gen = e.aroundGen
+    const settled = (): boolean => gen !== e.aroundGen || ac.signal.aborted || stopped
+    if (readAddress) {
+      e.addrOwed = false
+      void Promise.resolve().then(() => deps.address!(e.did, ac.signal)).then((a) => {
+        if (settled()) return
+        // What the hook gives is read strictly: a value that is no address is no reading, and says nothing.
+        e.from = a && isIpAddressText(a.now) && (a.was === null || isIpAddressText(a.was)) ? { now: a.now, was: a.was } : null
+        notify()
+      }).catch(() => { if (!settled()) { e.from = null; notify() } })
+    }
+    if (echo) {
+      e.pingOwed = false
+      void Promise.resolve().then(() => deps.ping!(e.did, ac.signal)).then((answer) => {
+        // null: nothing was decided (a ping that could not run, a cut): the word the try had stays.
+        if (settled() || answer === null || typeof answer !== 'boolean') return
+        e.pinged = answer
+        if (e.how === 'silent' || e.how === 'ping') {
+          e.how = answer ? 'ping' : 'silent'
+          sayHow(e)
+        }
+        notify()
+      }).catch(() => { /* a ping that failed to start decides nothing */ })
+    }
+  }
+
+  /** The log says how far the last try got once for each change (the machine's name only, never an address). */
+  function sayHow(e: Entry): void {
+    const how = e.how
+    if (how === null || e.loggedHow === how) return
+    e.loggedHow = how
+    log(`[remote-helper] ${deps.label(e.did)}: not reached${REACH_WORDS[how] ? ` (${REACH_WORDS[how]})` : ''}; ${e.waiters.size} waiting`)
+  }
+
+  /**
+   * A new outage begins (the machine was up, or the tries had stopped at Needs Check and a press starts them again): it is owed one ping and
+   * one read of this computer's address at its first silent try; what the last outage found is let go of.
+   */
+  function beginOutage(e: Entry): void {
+    endAround(e)
+    e.pinged = null
+    e.from = null
+    e.pingOwed = true
+    e.addrOwed = true
+  }
+
   function enterOut(e: Entry, how: ReachState): void {
     const t = now()
     if (e.mode !== 'out') {
+      beginOutage(e)
       // The quick part starts afresh only when the last link there had held for a minute; one that comes and goes goes on where it was.
       const recent = e.lastUpAt !== null && t - e.lastUpAt < REACH_LINK_HELD_MS
       e.mode = 'out'
@@ -509,11 +619,9 @@ export function createReach(deps: ReachDeps): Reach {
       e.loggedHow = null
       if (e.nextAt === null) e.nextAt = t
     }
-    e.how = how
-    if (e.loggedHow !== how) {
-      e.loggedHow = how
-      log(`[remote-helper] ${deps.label(e.did)}: not reached${REACH_WORDS[how] ? ` (${REACH_WORDS[how]})` : ''}; ${e.waiters.size} waiting`)
-    }
+    // A try that heard nothing, in an outage whose one ping was answered, reads Ping only still: the ping is not asked again on a timed try.
+    e.how = how === 'silent' && e.pinged === true ? 'ping' : how
+    sayHow(e)
     // An outage that carries on from an earlier one (a link that came and went) is past its quick part from its first miss: the tabs
     // that wait are told, as one that drops into an outage that is on is (wait). The log has said it for this machine already.
     if (e.quickSaid) sayQuickEnded(e)
@@ -534,6 +642,7 @@ export function createReach(deps: ReachDeps): Reach {
     e.lastUpAt = t
     e.upStep = e.step
     e.nextAt = null
+    endOutage(e)
     // A look owed to a wait that no look could settle yet (one that began too early) stays owed.
     if (!hasLive(e)) e.extraAt = null
     e.helperRun = 0
@@ -664,7 +773,11 @@ export function createReach(deps: ReachDeps): Reach {
       if (!active(e)) continue
       // A remaining wait is never longer than its step's own length, so a clock set back cannot stretch it.
       if (e.nextAt !== null && e.nextAt - t > e.stepLen) e.nextAt = t + e.stepLen
-      if (changed) requestExtra(e)
+      if (changed) {
+        requestExtra(e)
+        // A change of this computer's network is one more ping and one more read of its address, at the next try that hears nothing.
+        if (e.mode === 'out') { e.pingOwed = true; e.addrOwed = true }
+      }
       if (dueOf(e) <= t && !busy(e)) void runTry(e)
     }
     rearm()
@@ -725,7 +838,7 @@ export function createReach(deps: ReachDeps): Reach {
       e.answer = flight.stale ? null : { startedAt, endedAt: e.lastTryEnd, look }
       // A run of attaches is open: it settles the waits. A look made beside it answers its askers only, and no second run starts.
       if (e.attaching) {
-        if (look.listing.ok) try { deps.reached?.(e.did, { listing: look.listing, startedAt }) } catch { /* the record's own */ }
+        if (look.listing.ok) { try { deps.reached?.(e.did, { listing: look.listing, startedAt }) } catch { /* the record's own */ } up(e.did) }
         return
       }
       await afterLook(e, look, startedAt, scheduled)
@@ -737,11 +850,12 @@ export function createReach(deps: ReachDeps): Reach {
     const l = look.listing
     // Asked about and nothing waits that is tried for (a wait parked alone is not): the answer is the asker's, and the entry keeps the news only.
     if (!hasLive(e)) {
-      if (l.ok) try { deps.reached?.(e.did, { listing: l, startedAt }) } catch { /* the record's own */ }
+      if (l.ok) { try { deps.reached?.(e.did, { listing: l, startedAt }) } catch { /* the record's own */ } up(e.did) }
       return
     }
     if (l.ok) {
       try { deps.reached?.(e.did, { listing: l, startedAt }) } catch { /* the record's own */ }
+      up(e.did)
       e.helperRun = 0
       endOfRound(e, await attachRun(e, () => settleRound(e, l, startedAt)))
       return
@@ -768,6 +882,7 @@ export function createReach(deps: ReachDeps): Reach {
    */
   function missed(e: Entry, how: ReachState, why: string, scheduled: boolean, countNotKept = true): void {
     enterOut(e, how)
+    askAround(e, how)
     if (countNotKept) {
       for (const wt of e.waiters.values()) wt.own = 0 // not reached: a tab's failures of its own in a row (counted while it answers) start again
       countTry(e, why)
@@ -786,6 +901,7 @@ export function createReach(deps: ReachDeps): Reach {
     e.nextAt = null
     e.extraAt = null
     e.lastUpAt = null
+    endOutage(e)
     rearm()
   }
 
@@ -1039,11 +1155,13 @@ export function createReach(deps: ReachDeps): Reach {
     if (e.mode === 'out') {
       log(`[remote-helper] ${deps.label(e.did)}: nothing waits for it any more; its tries stopped`)
       Object.assign(e, { mode: 'up', how: null, loggedHow: null, nextAt: null, lastUpAt: null })
+      endOutage(e)
     }
     rearm()
   }
 
   function forgetEntry(e: Entry, why: Error): void {
+    endAround(e)
     for (const wt of [...e.waiters.values()]) rejectWait(e, wt, why)
     if (e.flight) { e.flight.dead = true; e.flight.ac.abort(); e.flight = null }
     // An attach is open: the entry stays, as a machine nothing is known of, until it ends (no second attach opens beside it).
@@ -1094,6 +1212,8 @@ export function createReach(deps: ReachDeps): Reach {
   }
 
   function linked(did: string, how = 'a link came up'): void {
+    // A success whether or not the machine was out: this computer's address towards it is remembered (PR 6).
+    up(did)
     const e = entries.get(did)
     if (!e) return
     // A link that came up is proof that the machine answers and signs in: what stopped the tries is old, a Check or not.
@@ -1115,7 +1235,12 @@ export function createReach(deps: ReachDeps): Reach {
     const t = now()
     // A tab parked alone goes on now: a machine that answers is owed a look at once (rearm), one that is out is tried now (below).
     const unparked = unpark(e, t)
-    if (e.mode === 'needs-check') { e.mode = e.waiters.size > 0 ? 'out' : 'up'; e.helperRun = 0 }
+    if (e.mode === 'needs-check') {
+      e.mode = e.waiters.size > 0 ? 'out' : 'up'
+      e.helperRun = 0
+      // The tries it starts again are a new outage's: they are owed their one ping and one read, as enterOut's are (a press never reaches enterOut's new-outage branch).
+      if (e.mode === 'out') beginOutage(e)
+    }
     if (e.mode !== 'out') { if (unparked) rearm(); return }
     e.step = 0
     e.stepLen = sched.quickMs[0]
@@ -1130,6 +1255,8 @@ export function createReach(deps: ReachDeps): Reach {
   function suspend(): void {
     sleeping = true
     // The askers that joined a look cut now are answered "not reached", never left to look for themselves.
+    // A ping or an address read in flight is cut as well, and decides nothing: what an earlier one found stays.
+    for (const e of entries.values()) endAround(e)
     for (const e of entries.values()) if (e.flight) { e.flight.look = { listing: { ok: false, why: 'the look was cut as this computer went to sleep', how: 'lost' } }; e.flight.dead = true; e.flight.ac.abort(); e.flight = null }
     rearm()
   }
@@ -1174,7 +1301,9 @@ export function createReach(deps: ReachDeps): Reach {
       const out: ReachMachineView[] = []
       for (const e of entries.values()) {
         if (e.waiters.size === 0 && e.mode === 'up') continue
-        out.push({ did: e.did, mode: e.mode, how: e.how, quick: e.step < sched.quickMs.length, nextAt: e.nextAt, waiting: e.waiters.size, busy: busy(e) })
+        const f = e.from
+        const hint = e.mode === 'out' && (e.how === 'silent' || e.how === 'refused' || e.how === 'ping') && f !== null && f.was !== null && !sameAddress(f.was, f.now)
+        out.push({ did: e.did, mode: e.mode, how: e.how, quick: e.step < sched.quickMs.length, nextAt: e.nextAt, waiting: e.waiters.size, busy: busy(e), ...(hint ? { changed: { was: f.was as string, now: f.now } } : {}) })
       }
       return out
     },

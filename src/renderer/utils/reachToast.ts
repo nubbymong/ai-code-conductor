@@ -19,7 +19,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { TOAST_WORDS } from '../lib/tab-toast-words'
 import { MACHINE_STATE_WORDS } from '../lib/linkRetry'
-import { REACH_WORDS } from '../../shared/machine-reach'
+import { reachHover } from '../../shared/machine-reach'
 import { sessionRunStamp } from '../components/TabToast'
 import { pressFarTab, keptLinkTaken, keptLinkRetaken } from './keptLink'
 import { restartSessionNow } from '../hooks/useRestartSession'
@@ -42,7 +42,8 @@ function wordOf(view: ReachView, tabId: string, did: string | undefined): { text
   if (standing === 'notMade') return { text: TOAST_WORDS.launchNotMade, press: false, restart: true }
   if (standing !== 'waiting') return null
   const m = tabMachineIn(view, tabId, did)
-  const how = m?.how !== undefined ? REACH_WORDS[m.how] ?? undefined : undefined
+  // How far the last try got, then the address hint where main says so (words only: the addresses are on the Machines page's hover).
+  const how = reachHover(m?.how, m?.changed !== undefined)
   const hover = how ? { hover: how } : {}
   switch (m?.state) {
     case 'needs-check': return { text: MACHINE_STATE_WORDS['needs-check'], ...hover, press: true, restart: false }

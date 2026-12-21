@@ -44,6 +44,7 @@ import { useWeeklyOrder } from './machines/useWeeklyOrder'
 import type { MachineFocus } from './machines/useMachineFocus'
 import { ENDED, MACHINES_PAGE_WORDS as W, machinesScopeText } from './machines/words'
 import { useSessionStore, type Session } from '../stores/sessionStore'
+import { machineIn, useReachStore } from '../stores/reachStore'
 import { endRemoteAndClose, requestCloseSession } from '../stores/sshCloseStore'
 import { useConfigStore } from '../stores/configStore'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
@@ -107,6 +108,8 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
 }) {
   const local = useThisComputer(active)
   const remote = useRemoteMachines(active)
+  // 2.1.3-beta.42 (REACH41 PR 6): what main's owner of the tries says of the machines it tries decides their cards' state (machines/model.ts).
+  const reachView = useReachStore((s) => s.view)
   const ledger = useLedgerAccounts()
   const weekly = useWeeklyOrder(active)
   const accountOf = useRowAccounts()
@@ -328,7 +331,8 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const others: Array<OtherMachine & { rows: BarSession[]; accountRows: AccountRow[] }> = machines.map((m) => {
     const rows = rowsOn(m)
     const accountRows = accountsOn(m, rows)
-    return { m, state: remoteState(m, remote.checking.has(m.did)), rows, accounts: accountRows.length, accountRows }
+    const owner = machineIn(reachView, m.did)
+    return { m, state: remoteState(m, remote.checking.has(m.did), owner), owner, rows, accounts: accountRows.length, accountRows }
   })
   const running = thisRows.length + others.reduce((n, o) => n + o.rows.length, 0)
 
@@ -489,7 +493,9 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
           tools={m.tools}
           toolsAge={m.tools && notToday(m.tools.at, remote.now) ? seenText(m.tools.at, remote.now) : null}
           busy={working}
-          checking={st === 'checking'}
+          // Only the user's own Check closes the bar's Check: the owner's tries (a look it runs by itself, on a machine that answers
+          // too) show in the state word and leave the button open (REACH41 PR 6, review round 2).
+          checking={remote.checking.has(m.did)}
           accounts={{
             rows: accountRows,
             open: accountsOpen,

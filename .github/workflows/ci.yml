@@ -3890,7 +3890,7 @@ jobs:
         shell: pwsh
         run: node tests/live/remote-host-facts.mjs reach cut-close
 
-      - name: 'F24: the app''s own ping on this system'
+      - name: 'F24, F25 and F26: the app''s own ping, its one answer and this computer''s address on this system'
         if: '!cancelled()'
         timeout-minutes: 6
         shell: pwsh
@@ -4110,7 +4110,7 @@ jobs:
         timeout-minutes: 4
         run: node tests/live/remote-host-facts.mjs reach cut-silent
 
-      - name: 'F24: the app''s own ping on this system'
+      - name: 'F24, F25 and F26: the app''s own ping, its one answer and this computer''s address on this system'
         if: '!cancelled()'
         timeout-minutes: 6
         run: node tests/live/remote-host-facts.mjs ping
@@ -4262,7 +4262,7 @@ jobs:
         timeout-minutes: 4
         run: node tests/live/remote-host-facts.mjs reach cut-close
 
-      - name: 'F24: the app''s own ping on this system'
+      - name: 'F24, F25 and F26: the app''s own ping, its one answer and this computer''s address on this system'
         if: '!cancelled()'
         timeout-minutes: 6
         run: node tests/live/remote-host-facts.mjs ping

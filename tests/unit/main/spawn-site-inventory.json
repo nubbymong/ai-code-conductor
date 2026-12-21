@@ -150,6 +150,11 @@
    "how": "full-path",
    "reason": "The program the user's own command names, as resolveExecutable finds it the way the session's PowerShell would: a bare name in PATH's folders only, a path the user wrote against the working folder."
   },
+  "src/main/host-ping.ts :: run(program": {
+   "count": 1,
+   "how": "system-folder",
+   "reason": "The one echo of a failed try (REACH41 PR 6): Windows starts the system folder's own ping.exe by its full path (systemTool, which throws and starts nothing without a plain SystemRoot); macOS and Linux start the system's ping by name. The host went through isValidPingHost first, an IPv6 address and this computer's own are never pinged, the argv is fixed (buildPingArgs) with the host last, no shell, a time-out, a bounded output and the owner's abort signal."
+  },
   "src/main/ipc/cli-handlers.ts :: execFile handed to promisify(": {
    "count": 1,
    "how": "not-a-process",

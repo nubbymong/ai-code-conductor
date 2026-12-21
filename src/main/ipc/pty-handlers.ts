@@ -928,7 +928,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   })
 
   // 2.1.3-beta.42 (lane REACH41, PR 3): the machines tabs wait for and the tabs that wait, were taken, ended or never launched, to the
-  // app's window only, on change only (shared/reach-view.ts); one read for a window that reloaded. Only tab ids and words go.
+  // app's window only, on change only (shared/reach-view.ts); one read for a window that reloaded. Tab ids and words go, with ONE exception: PR 6's `changed`, this computer's own two
+  // addresses towards a machine that is out (shown in this window only, never in a log and never to a machine; shared/reach-view.ts).
   setRemoteReachSink((view) => {
     const win = getWindow()
     if (!win || win.isDestroyed()) return

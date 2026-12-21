@@ -64,10 +64,14 @@ describe('main', () => {
     expect(offenders).toEqual([])
   })
 
-  it('the host-ping module pings nothing and dials nothing: no execFile, no socket, no logger', () => {
+  // PR 5 left this module with nothing to start; PR 6 gives it back the ONE echo a failed try may ask for (host-ping-answer.test.ts):
+  // one execFile with a fixed argv, and still no socket, no shell, no logger, no port-22 knock, no timer, and no window door.
+  it('the host-ping module starts one process, the echo of a failed try, and dials nothing: no socket, no shell, no logger, no timer', () => {
     const text = read('src/main/host-ping.ts')
     const code = text.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')
-    expect(code).not.toMatch(/node:child_process|node:net|node:os|debug-logger|execFile|net\.Socket/)
+    expect(code).not.toMatch(/node:net|node:os|from 'net'|from 'os'|from 'dgram'|from 'dns'|debug-logger|net\.Socket|createConnection|shell\s*:|\bexec\(|spawn|setTimeout|setInterval/)
+    expect(code.match(/\bexecFile\b/g)?.length, 'one execFile (the import) and the one call through it').toBeLessThanOrEqual(3)
+    expect(code).toMatch(/from 'child_process'/)
   })
 
   it('the window has no reader of either: no store, no util, no toast of the old probes', () => {

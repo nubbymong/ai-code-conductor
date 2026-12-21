@@ -64,6 +64,8 @@ const { registerRemoteMachinesHandlers, REMOTE_NOT_AVAILABLE, REMOTE_STATE_UNREA
 const { MACHINES_NOT_APP } = await import('../../../src/main/ipc/machines-handlers')
 const { RemoteMachines } = await import('../../../src/main/remote-helper/machines')
 const { remoteHelperPty, setRemoteMachinesUnavailable } = await import('../../../src/main/remote-helper')
+const { pingOnce } = await import('../../../src/main/host-ping')
+const { addressToward } = await import('../../../src/main/remote-helper/reach-address')
 
 type Handler = (event: unknown, ...args: unknown[]) => Promise<any>
 const handlers = new Map<string, Handler>()
@@ -255,6 +257,10 @@ describe('every system', () => {
       expect(deps[0].platform, p).toBe(p)
       expect(deps[0].runner, p).toBe(ssh)
       expect(deps[0].machines, p).toBeInstanceOf(RemoteMachines)
+      // 2.1.3-beta.42 (REACH41 PR 6, review round 2): the app's own wiring hands the owner of the tries its one ping and its address reader. Nothing
+      // else proves it (the owner's tests pass their own fakes), and without them the released app has no Ping only and no Address changed.
+      expect(deps[0].reachPing, p).toBe(pingOnce)
+      expect(deps[0].reachAddress, p).toBe(addressToward)
       const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
       expect(s, p).toMatchObject({ available: true })
       expect(s, p).not.toHaveProperty('switchOn')
