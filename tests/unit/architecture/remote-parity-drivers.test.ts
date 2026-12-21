@@ -5,8 +5,9 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ROOT, parseSource } from './renderer-scan'
-import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, ownLaunchNamesOf, stringConstantsOf, variablesSetBy } from '../../wp1/remote-parity-drivers'
+import { ROOT, parseSource, walk } from './renderer-scan'
+import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, ownLaunchNamesOf, stringConstantsOf, variablesSetBy, callRowsMissing, namesSetAlong } from '../../wp1/remote-parity-drivers'
+import { commandSecretEnvName } from '../../../src/shared/command-secret'
 
 const drivers = readFileSync(join(ROOT, 'tests/wp1/remote-parity-drivers.ts'), 'utf8')
 const parityTest = readFileSync(join(ROOT, 'tests/unit/architecture/remote-parity.test.ts'), 'utf8')
@@ -202,5 +203,141 @@ describe('the start function a package names is read for the variables it sets, 
   it('the top-level const strings of a program are its constants, exported or not; a number, a computed value or a let is none', () => {
     const program = parseSource("const A_ENV = 'CCC_A'; export const B_ENV = 'CCC_B'; const COUNT = 5; const C_ENV = prefix + 'x'; let D_ENV = 'CCC_D'", 'made-up.ts')
     expect(stringConstantsOf(program)).toEqual({ A_ENV: 'CCC_A', B_ENV: 'CCC_B' })
+  })
+})
+
+// ---- One reader of the variables a start sets (2.1.3-beta.42, PARI42 PR 3, fifth round) ------------------------------------------
+// Four rounds found a reader of the variables a start sets beside the shared one, which left a write out without saying so: first the
+// start function of a package, then a computed key in the builders and the finish, a lower-case or short name, a function of the start
+// nobody read. These hold that the drivers decide which names a function sets in ONE place, and that every function a start passes its
+// environment through is read by it or says why not.
+
+/** The node kinds a reader of writes looks at, named in its source: an assignment, an object's keys, a call. */
+const LOOKS_AT_WRITES = new Set(['AssignmentExpression', 'ObjectProperty', 'ObjectExpression', 'CallExpression'])
+/** The one reader of variables, and its own steps: each step is used by the one reader and its steps only. */
+const ONE_READER = 'variablesSetBy'
+const ITS_STEPS = ['computedKeyNames', 'settersOf', 'isEnvironmentLiteral', 'loopsOverNamesOf', 'declaredFromCall', 'writtenAs', 'namesAnEnvironment', 'spelledAsVariable', 'bare']
+/** The other functions that look at writes, each reading names that are no variable, of the one object it names. */
+const OTHER_READERS: Readonly<Record<string, string>> = {
+  claudeLocalStatusNames: 's',
+  settingsKeysSet: 'sesCfg',
+  dashCKeysIn: '-c',
+}
+
+/** The top-level functions of a program (a declaration, exported or not, or a const that holds a function), by name. */
+function topLevelFunctions(program: ReturnType<typeof parseSource>): Map<string, ReturnType<typeof parseSource>> {
+  const out = new Map<string, ReturnType<typeof parseSource>>()
+  for (const s of program.body) {
+    const decl = s.type === 'ExportNamedDeclaration' ? s.declaration : s
+    if (decl?.type === 'FunctionDeclaration' && decl.id) out.set(decl.id.name, decl)
+    if (decl?.type === 'VariableDeclaration') for (const d of decl.declarations) if (d.id?.type === 'Identifier' && /Function/.test(d.init?.type ?? '')) out.set(d.id.name, d.init)
+  }
+  return out
+}
+
+/** What a driver source's functions look at, and which of the named ones each refers to. */
+function readersOf(source: string): { looking: string[]; uses: Map<string, Set<string>>; strings: Map<string, Set<string>> } {
+  const fns = topLevelFunctions(parseSource(source, 'remote-parity-drivers.ts'))
+  const looking: string[] = []
+  const uses = new Map<string, Set<string>>()
+  const strings = new Map<string, Set<string>>()
+  for (const [name, fn] of fns) {
+    const used = new Set<string>()
+    const said = new Set<string>()
+    walk(fn, (n, parent) => {
+      if (n.type === 'StringLiteral') said.add(n.value)
+      if (n.type === 'Identifier' && fns.has(n.name) && n.name !== name && !(parent?.type === 'MemberExpression' && parent.property === n && !parent.computed)) used.add(n.name)
+    })
+    if ([...said].some((s) => LOOKS_AT_WRITES.has(s))) looking.push(name)
+    uses.set(name, used)
+    strings.set(name, said)
+  }
+  return { looking, uses, strings }
+}
+
+/** What is wrong with the readers of writes of a driver source: a reader beside the one, a step used elsewhere, a reader of other names
+ *  that does not name its object. Empty when the source has one reader of variables. */
+function secondReaders(source: string): string[] {
+  const { looking, uses, strings } = readersOf(source)
+  const problems: string[] = []
+  if (!looking.includes(ONE_READER)) problems.push(`${ONE_READER}, the one reader, is gone`)
+  for (const name of looking) if (name !== ONE_READER && !ITS_STEPS.includes(name) && !(name in OTHER_READERS)) problems.push(`${name} looks at writes and is not the one reader`)
+  for (const [name, used] of uses) {
+    if (name === ONE_READER || ITS_STEPS.includes(name)) continue
+    for (const step of ITS_STEPS) if (used.has(step)) problems.push(`${name} uses ${step}, a step of the one reader`)
+  }
+  for (const [name, object] of Object.entries(OTHER_READERS)) if (looking.includes(name) && !strings.get(name)?.has(object)) problems.push(`${name} reads other names than those of its one object ${object}`)
+  return problems
+}
+
+describe('the drivers have one reader of the variables a function sets', () => {
+  it('variablesSetBy decides which names a function sets, alone: no second function of the drivers looks at writes for variables', () => {
+    expect(secondReaders(drivers), 'a function of the drivers decides which variables a function sets beside variablesSetBy: read with it, or name what else it reads (its one object)').toEqual([])
+  })
+
+  it('control: a made-up second reader of variables, as an assignment or a call, and the one reader gone, are found', () => {
+    expect(secondReaders(`${drivers}\nfunction moreNames(fn: N): string[] { const out: string[] = []; walk(fn, (n) => { if (n.type === 'AssignmentExpression') out.push('x') }); return out }`)).toEqual(['moreNames looks at writes and is not the one reader'])
+    expect(secondReaders(`${drivers}\nconst setterNames = (fn: N): string[] => { const out: string[] = []; walk(fn, (n) => { if (n.type === 'CallExpression') out.push('x') }); return out }`)).toEqual(['setterNames looks at writes and is not the one reader'])
+    expect(secondReaders(drivers.replace(/\bfunction variablesSetBy\(/, 'function variablesSetByOld('))).toContain(`${ONE_READER}, the one reader, is gone`)
+  })
+})
+
+describe('the one reader reads every name a start can set', () => {
+  it('a name of any case and any length written onto an environment is a variable (Windows reads a name in any case)', () => {
+    const fn = parseSource("function f(env, out) { env.npm_config_cache = '1'; env.CCCX = '1'; env.X = '1'; env.Path = '1'; out.NoDefaultCurrentDirectoryInExePath = '1' }", 'made-up.ts')
+    expect(variablesSetBy(fn).sort()).toEqual(['CCCX', 'NoDefaultCurrentDirectoryInExePath', 'Path', 'X', 'npm_config_cache'])
+  })
+
+  it('held to environments (the finish): any name onto an environment, a key in quotes or unread, a name spelled as a variable onto any object; not a field of another object', () => {
+    const fn = parseSource("function spawnPtyResolved(input) { input.launchPending = true; input.pending.length = 0; finalSpawnEnv.CCC_A = '1'; finalSpawnEnv['CCC_LIT'] = 'x'; finalSpawnEnv[someKey] = 'y'; finalSpawnEnv.lower = 'z'; other.CCC_SPELLED = 1 }", 'made-up.ts')
+    expect(variablesSetBy(fn, { environmentsOnly: true } as never).sort()).toEqual(['<unreadable finalSpawnEnv[someKey]>', 'CCC_A', 'CCC_LIT', 'CCC_SPELLED', 'lower'])
+  })
+
+  it('a setter of the file (a function that writes the key it is handed) is read at each call, its key read as any computed key', () => {
+    const program = parseSource("const KEY_ENV = 'CCC_KEYED'; function setVar(env, name, value) { env[name] = value } function build(env) { setVar(env, 'CCC_SET', '1'); setVar(env, KEY_ENV, '1'); setVar(env, other, '1') }", 'made-up.ts')
+    expect(ownLaunchNamesOf(program, 'build')).toEqual(['<unreadable env[other]>', 'CCC_KEYED', 'CCC_SET'])
+  })
+
+  it('an object literal is read when it is an environment (a key spelled as a variable, a spread of one, where one goes), not when it is a call\'s options', () => {
+    const fn = parseSource("function f(source, claudeEnv, env) { const a = { ...source, CLAUDE_MULTI_SESSION_ID: 1 }; const spawnEnv = { Path: 'p' }; const b = { cmd: 'x', args: [], env: { ...claudeEnv, PATH: 'p', lower: 1 } }; Object.assign(env, { Other: 1 }); const opts = { sessionId: 1, useResumePicker: true } }", 'made-up.ts')
+    expect(variablesSetBy(fn).sort()).toEqual(['CLAUDE_MULTI_SESSION_ID', 'Other', 'PATH', 'Path', 'lower'])
+  })
+
+  it('a family held by hand is read for its own function, and only where the key is made by the call it names', () => {
+    const family = `${commandSecretEnvName('id')!.slice(0, -2)}*`
+    const program = parseSource(`
+      function buildClaudeLocalSpawn(opts) { for (const [id] of Object.entries(opts.commandSecrets)) { const name = commandSecretEnvName(id); env[name] = 'x' } }
+      function otherFunction(opts) { const name = commandSecretEnvName('a'); env[name] = 'x' }
+    `, 'made-up.ts')
+    expect(ownLaunchNamesOf(program, 'buildClaudeLocalSpawn')).toEqual([family])
+    expect(ownLaunchNamesOf(program, 'otherFunction')).toEqual(['<unreadable env[name]>'])
+    const madeOtherwise = parseSource("function buildClaudeLocalSpawn(opts) { const name = pick(opts); env[name] = 'x' }", 'made-up.ts')
+    expect(ownLaunchNamesOf(madeOtherwise, 'buildClaudeLocalSpawn'), 'the hold covers no key made another way').toEqual(['<unreadable env[name]>'])
+  })
+
+  it('a copy held by hand adds no name where its key is the variable of a loop over the names it copies, and is unread anywhere else', () => {
+    const program = parseSource("function withoutCurrentFolderLookup(env) { const out = {}; for (const [k, v] of Object.entries(env)) if (k !== 'X') out[k] = v; out.NoDefaultCurrentDirectoryInExePath = '1'; return out }", 'made-up.ts')
+    expect(ownLaunchNamesOf(program, 'withoutCurrentFolderLookup')).toEqual(['NoDefaultCurrentDirectoryInExePath'])
+    const noLoop = parseSource("function withoutCurrentFolderLookup(env) { const out = {}; const k = pick(env); out[k] = 'v'; return out }", 'made-up.ts')
+    expect(ownLaunchNamesOf(noLoop, 'withoutCurrentFolderLookup')).toEqual(['<unreadable out[k]>'])
+  })
+})
+
+describe('every function a start passes its environment through is read by the one reader or says why not', () => {
+  it('each driver names its call list, each function on it is in its file, and one not read has a reason', () => {
+    for (const [id, driver] of Object.entries(START_DRIVERS)) {
+      const calls = (driver as { calls?: ReadonlyArray<{ file: string; fn: string; read: string; why?: string }> }).calls
+      expect(calls, `${id}: the driver names no call list of its local start`).toBeDefined()
+      expect(callRowsMissing(calls as never), `${id}: a function on the call list is not in its file (renamed or gone): read the start again`).toEqual([])
+      for (const row of calls!) if (row.read === 'no') expect((row.why ?? '').length, `${id}: ${row.fn} is not read and gives no reason`).toBeGreaterThanOrEqual(40)
+      expect(calls!.filter((row) => row.read !== 'no').length, `${id}: the call list reads nothing`).toBeGreaterThanOrEqual(2)
+      expect(driver.local().env, `${id}: the local side's variables are not the names its call list sets`).toEqual(namesSetAlong(calls as never))
+    }
+  })
+
+  it('Claude Code\'s local side has the four names its start\'s small functions set: the lookup setting, the resume list\'s Claude Code, the Ask mod\'s plugin folders, the Button secrets\' family', () => {
+    const four = ['NoDefaultCurrentDirectoryInExePath', 'CCC_CLAUDE_BIN', 'CLAUDE_CODE_PLUGIN_DIRS', `${commandSecretEnvName('id')!.slice(0, -2)}*`]
+    expect(START_DRIVERS.claude.local().env, 'withFullyQualifiedProgramLookup, buildClaudeDirectLaunch, withAskModPluginDir and buildClaudeLocalSpawn are read').toEqual(expect.arrayContaining(four))
+    expect(START_DRIVERS.claude.control.localEnv, 'the control of Claude Code\'s local side names them').toEqual(expect.arrayContaining(four))
   })
 })
