@@ -5180,14 +5180,29 @@ describe('a tab on a machine and its conversation (2.1.3-beta.42, PARI42 PR 4)',
   })
 
   it('says a tab with none of its own begins a new conversation and says Conversation not found, with Pick one', () => {
-    expect(all).toContain('never another tab\'s in the same folder and never just the newest one there: a tab with no conversation of its own to carry on with (no message sent, and none picked) begins a new conversation and says Conversation not found, with Pick one.')
-    expect(all).toContain('a tab with none of its own begins a new conversation and says Conversation not found, with Pick one (from 2.1.3-beta.42).')
-    expect(guide).toContain('begins a new conversation and says Conversation not found, with Pick one.')
+    expect(all).toContain('never another tab\'s in the same folder and never just the newest one there: a tab with no conversation of its own to carry on with begins a new conversation and says Conversation not found, with Pick one, except a tab the app heard begin its conversation and that sent no message in it, which starts anew with no word, since nothing is lost.')
+    expect(all).toContain('a tab with none of its own begins a new conversation and says Conversation not found, with Pick one, unless it had sent no message (from 2.1.3-beta.42).')
+    expect(guide).toContain('a tab with no conversation of its own to carry on with begins a new conversation and says Conversation not found, with Pick one, except a tab the app heard begin its conversation and that sent no message in it, which starts anew with no word, since nothing is lost.')
+    // Review of PARI42 PR 4: a tab with a conversation just begun says nothing, so no sentence says that no message sent means the word.
+    expect(all).not.toContain('(no message sent, and none picked)')
+    expect(guide).not.toContain('(no message sent, and none picked)')
   })
 
   it('says Pick one and Restart and pick a conversation work on a machine for both assistants, kept there or not', () => {
     expect(all).toContain('A session on another machine offers the same choice for Claude Code and Codex alike, kept there or not (from 2.1.3-beta.42): Restart then ends the assistant there first and opens its own list there')
     expect(all).toContain('Conversation not found is said by a Claude Code tab on this computer, or a tab running Claude Code or Codex on a machine (from 2.1.3-beta.42)')
+    // Review of PARI42 PR 4: a plain Restart on a machine carries no pick and says the word, so the status line's list is a local tab's.
+    expect(all).toContain('A tab on this computer that you restart from its status line opens that list instead.')
+    expect(all).not.toContain('A tab you restart from its status line opens that list instead.')
+  })
+
+  it('says in a known issue that a Connection SSH tab restored after the app starts again begins a new conversation with no word, with its workaround', () => {
+    const issue = body('known-issues').split('\n\n').find((p) => p.startsWith('A Connection SSH tab restored after the app starts again (from 2.1.3-beta.42): '))
+    expect(issue, 'the known issue is missing').toBeTruthy()
+    expect(issue).toContain('through the session helper')
+    expect(issue).toContain('begins a new conversation')
+    expect(issue).toContain('says nothing')
+    expect(issue).toContain('Workaround: press Restart and pick a conversation')
   })
 
   it('says the dialogs name the SSH session a machine does not keep as one that picks up its conversation', () => {
@@ -5198,6 +5213,9 @@ describe('a tab on a machine and its conversation (2.1.3-beta.42, PARI42 PR 4)',
     const lines = changelog.find((e) => e.version === '2.1.3-beta.42')!.changes.map((c) => c.description)
     const mine = (re: RegExp) => lines.filter((l) => re.test(l))
     expect(mine(/no longer carries on with the newest conversation in its folder/)).toHaveLength(1)
+    // Review of PARI42 PR 4: only a Claude Code tab on this computer says Conversation not found; the line compares with that tab, not a Codex one.
+    expect(mine(/no longer carries on with the newest conversation in its folder/)[0]).toContain('as a Claude Code tab on this computer does')
+    expect(mine(/no longer carries on with the newest conversation in its folder/)[0]).not.toContain('as a tab on this computer does')
     expect(mine(/Restart on a tab on another machine whose terminal is not running/)).toHaveLength(1)
     expect(mine(/The update and quit dialogs now say that an SSH Persistent session its machine does not keep restarts and picks up its conversation/)).toHaveLength(1)
     for (const l of [...mine(/newest conversation in its folder/), ...mine(/whose terminal is not running/), ...mine(/The update and quit dialogs now say that an SSH Persistent/)]) {
