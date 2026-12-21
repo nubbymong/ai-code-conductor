@@ -1,0 +1,72 @@
+## 2026-12-21 -- Every session back behind one cover (2.1.3-beta.42, #825, PR 7 of 8)
+
+Every saved session now comes back by itself behind one Restoring cover: after Resume, after an update you chose Keep running for, and after a crash. The
+front tab starts first and alone until it has its size, then the rest in tab order, three under way at a time (the front tab counted), 10 s a session, 30 s
+for the cover; a session that is not back in time is KEPT with a word and left as it was (what the run started is never cancelled: it goes on and comes
+back by itself). Resume is the only window PR 8 still has to redraw; the chip parts it will fold are exported from `KeepRunningDialog.tsx` (`ownColour`,
+`readTheme`, `HarnessPill`, `TickMark`) and nothing else of that file moved.
+
+**The run** (`src/renderer/lib/restore-run.ts`, a plain object with its clock, readings and starter given to it; `restore-run-app.ts` gives it the app's
+stores). One run at a time: a run asked for while one is under way waits for it (neither refused nor run beside it), so never more than three starts are under
+way in all. It starts a tab only through `useStartNowStore.start([id])`, the old "Start the rest" mechanism, so a tab starts exactly as at a first click.
+A machine is asked once: its first tab begins alone, its other tabs wait; a machine that does not answer (10 s, or "not reached") keeps that tab and every
+other tab of it at once ("No answer"). A tab whose first click would ask the user (an account, a sign-in, a password) is kept and not begun. The cover is not
+drawn for the first 300 ms, reads late after 5 s with nothing back, and holds 0.5 s whole or 2 s with one kept (at least 0.8 s under the splash). The limits
+read the clock, so a time that passed asleep is given back once.
+
+**The size.** The front tab's size (`noteShownSize` / `lastShownSize`, with `onShownSize(listener)` added to `coveredPane.ts`) is handed to each tab whose pane
+has the same shape; a tab of another shape fits its own pane. A tab started behind gets no resize at its first click.
+
+**The word shown.** `TerminalView` says `pty:tabShown` only for a tab on screen with no cover over it. The tab in front says it once when the cover goes
+(`hooks/useTellFrontShown.ts`, `stores/restoreCoverStore.ts`). Main takes a kept session over without the word (pinned in the session-helper take-over test);
+its five minutes still start from the word, so they start when somebody can see the tab.
+
+**Boot gates** (`utils/bootGates.ts`). One new turn, `restoring`, and `resume` moves with it: after logsWipe, the first-run flow, Codex re-confirmation, the
+Codex sign-in page and the indexing notice (they decide how a session starts), and BEFORE the release notes, the GitHub page, the tour and the rest.
+`launchDialogsSuppressed` is unchanged: a restoring turn suppresses launch dialogs like any gate but `resume`. `appReadyWord` says what `restoring` says for
+that turn. The one exception stays as today: an upgrade with machines still to set up (`machinesPageDue`) keeps the notes' run ahead of Restoring, notes and
+all. `harnessRun` splits the Codex page from the notes: it returns `{ due, kind: 'full' | 'handoff' | 'notes' | null, ahead, codexSetupOnly }` ('codex' is
+renamed 'handoff' so App carries no new provider-name comparison), the page is a run of its own ahead of Restoring, and the end of that page no longer
+clears the notes' arm. The inert app below (`appCovered`), no Escape, no button, a close under the cover keeps the saved file (`restoreUnsettledRef` is set
+before the cover, pinned), a reload runs again (the startup load finds the sessions still kept), a second start only focuses the window (main, unchanged).
+
+**Removed.** `RestoreAfterUpdate.tsx` and its Start the rest; `update-handover.ts` and `UpdateHandoverNotice.tsx` are cut down to what ended (stopped, stopped
+after a crash, helper ended, resumes, go to, dismiss); the notice is told after the run, never before (the tabs have started by then).
+
+**The words.** What's New (beta.42, feature), the tips (`tip.restore-notice` rewritten, `tip.restoring-cover` added), the tour (two lines), the What's New
+row, the Feature Guide (three exact replacements in `app-knowledge.ts`; "Keep running", not the retired "Save sessions"; the machines section's sentence on
+the order is pinned in `app-knowledge.test.ts`). README: nothing untrue, nothing to add. Known issues: none; no live workaround ships with this.
+
+**CI.** `session-restore.spec.ts` ran in no job. The snap-e2e job now runs it, retries off and one worker, a retried or flaky test failing the job as its
+neighbours do; its fourth test is the update's way (a set saved for an update by an older version reopens with nothing asked). The job's timeouts grow by
+its 9 minutes: 225 / 257 / 272 (`snap-e2e-job.test.ts` reads the spec's slots and sums them to 179.5). `crash-keepers.spec.ts` reads the take-overs before any
+tab is shown; `remote-app-machine.spec.ts` E4 reads the route behind the cover, and E4b (Linux entries, where the job gives the sshd's folder) resumes with
+the machine silent: the cover goes by itself, the tab is kept, and it attaches to the same session once the machine is back. `first-launch-whats-new.spec.ts`
+reads the new order. None of these was run on this PC; CI is their run.
+
+**The load, TWENTY SESSIONS.** `scripts/perf` gains the restore reading (`--restore-at 20`, on the CI probes): N sessions saved and the app started again,
+from the window's first show to the end of the restore, read from outside the app so 2.1.3-beta.41 gives the same figures. Targets: at most 3 CLI or ssh
+starts in flight at any moment (main's `pty:spawn` handler wrapped from the inspector, each session's first output), the peak of the app's memory at most
+10 % over the level a minute after (the sampler every 2 s), and no hold of main's thread over 250 ms that the build before does not have (a 20 ms timer's late
+ticks). A build with no cover has its tabs opened a tab every 0.3 s, as a fast clicker opens them. `lib/restore.cjs` is pure and unit-tested; what could not
+be read says not measured, never 0. The numbers are in the PR, from the CI run on this tip, beside the plan's estimate.
+
+**ADR-009 note (no adversarial pass in this PR: the owner holds it for the RC round).** No new channel, no new argument, no change in `src/main`,
+`src/preload` or `src/shared`, no `webPreferences`, no runtime dependency. Boundaries touched, named so the pass can start from them: (1) the renderer's
+calls of the existing `pty:tabShown` (two call sites: the tab's own first look with no cover over it, and the front tab when the cover goes); (2) the renderer
+paths that spawn a PTY (`useStartNowStore.start`, now also called by the run); (3) `TerminalView.tsx`, 11 lines (the guard); (4) the perf harness's inspector
+probe, which wraps main's `pty:spawn` handler and `webContents.send` on a test machine only (the harness refuses any other). What must stay true: the run
+starts nothing a first click would not: the same call, the same options, a tab that would ask the user is not begun, and nothing it started is cancelled.
+
+**What differs from the plan.** (1) Places were found by name (the plan is from beta.38 code). (2) PR 1's `closeDeclinedTabs` / `keepDeclinedRemotes` /
+`keptOnMachine` are in the code, so the run reads them and adds none. (3) The 'codex' harness kind is 'handoff' (no new provider-name check; the ceiling in
+`tests/wp1/provider-name-ceilings.json` is untouched). (4) The Resume prompt's `Resume` and the update's way share one entry (`resumeSaved`), so a crash's
+kept sessions, an update's and the prompt's all come back through the same run. (5) Two lines on the WP1 remote-parity ledger (the two places the run asks
+whether a tab is on a machine) went in a commit of their own (ruling D).
+
+**Tests.** Red first, then green: `restore-run.test.ts` (30), `tab-shown-word.test.tsx`, `terminalview-hidden-before-fit.test.tsx`, the boot-gate tests,
+`restore-run-app.test.ts` (15), `restore-run-wiring.test.ts` (11 source pins), `restoring-cover.test.tsx` (14, with the motion pin), `perf-restore.test.ts` (27),
+and the existing files each moved (the waiting-part net counts 62 mounts in 38 files, the Restoring cover registered in `waiting-places.test.tsx`).
+**Mutants** (each red under its test, probes with `--fsModuleCache=false`): no limit a session (7 tests red); tabShown said from a hidden start (2); the size
+not handed on (1); the restoring turn let through by `launchDialogsSuppressed` (1); two runs side by side (1); the second run refused (1); `app:ready` left on
+after the run (1, a source pin).
