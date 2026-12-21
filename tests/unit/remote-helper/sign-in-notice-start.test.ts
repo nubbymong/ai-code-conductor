@@ -106,11 +106,11 @@ async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> 
 }
 const accountReads = (): number => ssh.scripts().filter((s) => s === 'accounts').length
 
-async function started(id: string): Promise<{ holder: FakeHolder; pty: NonNullable<ReturnType<typeof remoteHelperPty>> }> {
+async function started(id: string, extra: Record<string, unknown> = {}): Promise<{ holder: FakeHolder; pty: NonNullable<ReturnType<typeof remoteHelperPty>> }> {
   forgetRemoteHelperTab(id)
   const holder = new FakeHolder(remoteSessionId(id), id, store)
   host(holder)
-  const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)
+  const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...extra }, 100, 30)
   expect(pty).not.toBeNull()
   await until('the launch', () => holder.launch !== null && holder.attached !== null)
   return { holder, pty: pty! }
@@ -176,6 +176,36 @@ describe('the usage source the move is handed is the one the start resolved, fro
     t.holder.hookEvent('Notification', NOTICE)
     await until('the moved account', () => moved.length === 1)
     expect(movedUsage).toEqual([SOURCE])
+    t.pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+})
+
+describe('an account tab bound to the machine\'s own sign-in: the move is handed the source of the launch the start made', () => {
+  /** The account this computer holds for the address the machine's own sign-in is signed in as (accountsOut): the machine reads it `machine-own`. */
+  const PROFILE = { id: 'profile-work', accountEmail: 'own@example.com', name: 'Work' }
+  const FOLDER_SOURCE = { profiles: async () => [], usage: async () => ({}), staleReadingShown: true } as never
+  const OWN_SOURCE = { profiles: async () => [], usage: async () => ({}), staleReadingShown: false } as never
+  /** A package whose source depends on the folder the launch runs in (as a package whose accounts go by that folder does): one source for a
+   *  launch on the account's own folder, another for the launch on the machine's own sign-in, and none without options. */
+  const FOLDER_OR_OWN = (options?: { configDir?: string }): unknown => (options ? (options.configDir ? FOLDER_SOURCE : OWN_SOURCE) : undefined)
+  const packageOf = (): SessionProvider => ({
+    ...provider,
+    remoteLaunch: { ...claudeRemoteLaunch, accounts: () => ({ ...CLAUDE_REMOTE_ACCOUNTS, profiles: async () => [PROFILE] }), accountUsage: FOLDER_OR_OWN },
+  } as unknown as SessionProvider)
+
+  it('its start runs on the machine\'s own sign-in, and a sign-in in its session gives the move the source its start\'s read was given', async () => {
+    registerProvider(packageOf())
+    const id = 'sin-start-own-bound'
+    const t = await started(id, { profileId: PROFILE.id })
+    // Bound to the machine's own sign-in: the launch names no account folder.
+    expect((t.holder.launch as { env?: Record<string, string> } | null)?.env).not.toHaveProperty('CLAUDE_CONFIG_DIR')
+    await until('the start\'s account read', () => startUsage.length >= 1)
+    expect(startUsage.at(-1)).toBe(OWN_SOURCE)
+    t.holder.hookEvent('Notification', NOTICE)
+    await until('the moved account', () => moved.length === 1)
+    expect(movedUsage).toHaveLength(1)
+    expect(movedUsage[0]).toBe(OWN_SOURCE)
     t.pty.kill()
     forgetRemoteHelperTab(id)
   })
