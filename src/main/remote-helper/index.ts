@@ -1658,8 +1658,9 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // 2.1.3-beta.42 (lane REACH41, PR 4): a kept tab's start that LAUNCHED its program on the tab's conversation (its session was over) says so:
     // one push of its own on the flow state, here at its first attach, never in the catch-up answer (remoteHelperFlowState), which a reloaded
     // window asks for and would hear it again. Not an attach to the session its machine kept (nothing was launched), not a tab that is new,
-    // and never a partner terminal's.
-    if (resumes && pty.untilEnded && !pty.attachedToKept && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
+    // never a partner terminal's, and not the start after the status line's Restart of the program (`replacing`): the user asked for that one and
+    // watched it start, and a local tab's Restart says nothing either.
+    if (resumes && !replacing && pty.untilEnded && !pty.attachedToKept && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
       win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { ...(remoteHelperFlowState(sessionId) ?? { state: SSH_THROUGH_HELPER, kept: { did: m.did } }), resumed: true as const } satisfies RemoteHelperFlow)
     }
   })
