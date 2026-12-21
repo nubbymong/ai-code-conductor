@@ -112,16 +112,18 @@ describe('main takes the spawn flag only on the route of a tab its machine keeps
     }
   })
 
-  const refused: Array<[string, Record<string, unknown>, () => void]> = [
+  const refused: Array<[string, Record<string, unknown>, () => void, string?]> = [
     ['a container tab (its session is in the container, and a step of its own may run first)', { ssh: { ...KEPT_TAB, containerRef: 'maps-dev' } }, () => {}],
     ['a Terminal only tab', { shellOnly: true }, () => {}],
     ['a tab with no kept mark (the door requires it; main does too)', { remoteVia: undefined }, () => {}],
     ['a restored tab with no kept mark, which the route would attach to under tmux', { remoteVia: undefined }, () => noteRestoredRemoteTabs([{ id: 'aor-refused-3' }])],
     ['a sign-in tab', { remoteAccountSignIn: true, profileId: 'profile-x' }, () => {}],
+    // A partner terminal waits on no owner (the driver refuses to be built attach-only for one): the route's own gate says so first, as for any other route.
+    ['a partner terminal that carries the kept mark', {}, () => {}, '-partner'],
   ]
-  for (const [i, [what, over, prep]] of refused.entries()) {
+  for (const [i, [what, over, prep, idSuffix]] of refused.entries()) {
     it(`${what} starts nothing and says why: no exec, a note on the tab`, async () => {
-      const id = `aor-refused-${i}`
+      const id = `aor-refused-${i}${idSuffix ?? ''}`
       prep()
       const pty = start(id, { attachOnly: true, ...over })
       await settle()
