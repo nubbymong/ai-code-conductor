@@ -25,6 +25,20 @@
 export const WORKER_OPEN_LIMIT_MS = 2 * 60_000
 export const WORKER_JOB_LIMIT_MS = 10 * 60_000
 
+/** WAIT42 PR 4, test only: the query kind (and job name) of the e2e check that a job's `busy` reaches main while the job's
+ *  own synchronous call still holds the worker (tests/e2e/logs-page.spec.ts). Main asks it only under its e2e gate
+ *  (index.ts, e2eHooksOn: never in a packaged app); the worker takes it only when the environment it was started with
+ *  carries the same gate (holdForTestAllowed), and answers any other asker as it answers an unknown kind. */
+export const HOLD_FOR_TEST_JOB = 'hold-for-test'
+/** The longest hold the check may ask for. */
+export const HOLD_FOR_TEST_MAX_MS = 60_000
+
+/** The worker's side of the e2e gate: CCC_E2E_WATCHDOG exactly '1' and an e2e data folder, as main's e2eHooksOn reads
+ *  them (a worker cannot tell whether the app is packaged: main's own gate says that, and main is the only asker). */
+export function holdForTestAllowed(env: Record<string, string | undefined>): boolean {
+  return env.CCC_E2E_WATCHDOG === '1' && !!env.CCC_E2E_DATA_DIR
+}
+
 /** Main -> transcripts worker */
 export type ToTranscriptsWorker =
   | { type: 'open'; dbPath: string }

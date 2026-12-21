@@ -64,7 +64,7 @@ import type {
   FromTranscriptsWorker,
   TranscriptsWorkerHostTransport,
 } from './log-worker-transport'
-import { WORKER_OPEN_LIMIT_MS, WORKER_JOB_LIMIT_MS } from './log-worker-transport'
+import { WORKER_OPEN_LIMIT_MS, WORKER_JOB_LIMIT_MS, HOLD_FOR_TEST_JOB, HOLD_FOR_TEST_MAX_MS, holdForTestAllowed } from './log-worker-transport'
 import { createJobRunner } from './worker-job'
 
 // ---------------------------------------------------------------------------
@@ -345,8 +345,11 @@ export function createTranscriptsWorker(
 
   const post = (m: FromTranscriptsWorker): void => host.post(m)
   /** WAIT42 PR 4: one long call, told before it starts (busy, with its limit) and after it ends (done, also on a throw).
-   *  The worker is one thread: nothing it posts can leave while the call runs, so main hears of it first. */
+   *  The worker is one thread and says nothing while the call runs, so main hears of the call first; that the busy leaves
+   *  the process while the call still runs is proved through the pipe that ships (worker-job.ts names the check). */
   const job = createJobRunner(post)
+  /** Test only: the times of the last hold the e2e check asked for (HOLD_FOR_TEST_JOB), by this process's clock. */
+  let heldForTest: { startedAt: number; endedAt: number } | null = null
   const log = (level: 'info' | 'warn' | 'error', message: string): void =>
     post({ type: 'log', entry: { level, message } })
 
@@ -1407,6 +1410,34 @@ export function createTranscriptsWorker(
         const sessionId = typeof args.sessionId === 'string' ? args.sessionId : ''
         const res = sessionId ? db!.getSessionConversation(sessionId) : null
         rows = res ? [res] : []
+        break
+      }
+      case HOLD_FOR_TEST_JOB: {
+        // Test only (log-worker-transport.ts): under the e2e gate of the environment this process was started with, and
+        // asked by main only under its own. Anyone else is answered as for an unknown kind.
+        if (!holdForTestAllowed(process.env)) {
+          post({ type: 'error', id, message: `unknown query kind: ${kind}` })
+          return
+        }
+        if (args.read === true) {
+          rows = heldForTest ? [heldForTest] : []
+          break
+        }
+        const ms = Math.min(Math.max(0, Number(args.ms) || 0), HOLD_FOR_TEST_MAX_MS)
+        heldForTest = null
+        // Answered at once, and the hold starts on the next turn, as a timer's job does (the compaction, the checkpoint,
+        // the prompt index): no question of main's is open meanwhile, so only the job's own busy keeps it from being named.
+        // Inside it, one synchronous call through the same job helper as every long call: busy, the call, done.
+        setImmediate(() => {
+          try {
+            job(HOLD_FOR_TEST_JOB, WORKER_JOB_LIMIT_MS, () => {
+              const startedAt = Date.now()
+              while (Date.now() - startedAt < ms) { /* holds this thread, as a long call of the index does */ }
+              heldForTest = { startedAt, endedAt: Date.now() }
+            })
+          } catch { /* nothing in it throws */ }
+        })
+        rows = [{ scheduled: true }]
         break
       }
       default:

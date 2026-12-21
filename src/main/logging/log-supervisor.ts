@@ -45,7 +45,7 @@ import { createInitialHealth, computeThroughput, SERVICE_ID, SERVICE_LABEL, SERV
 import { IPC } from '../../shared/ipc-channels'
 import { isKeepDays, type KeepDays } from '../../shared/logs-retention'
 import { Supervisor } from '../services/supervisor'
-import { WORKER_OPEN_LIMIT_MS, WORKER_JOB_LIMIT_MS } from './log-worker-transport'
+import { WORKER_OPEN_LIMIT_MS, WORKER_JOB_LIMIT_MS, HOLD_FOR_TEST_JOB, HOLD_FOR_TEST_MAX_MS } from './log-worker-transport'
 import type { ServiceHealth, ServiceLogEntry, DiagnosticsSnapshot, ThroughputSample } from '../../shared/service-health'
 import type { ForkedTranscriptsWorker } from './fork-transcripts-worker'
 import type { ToTranscriptsWorker, FromTranscriptsWorker } from './log-worker-transport'
@@ -168,6 +168,9 @@ export class LogSupervisor {
   private silentFrom: ServiceHealth['state'] | null = null
   /** The user pressed Restart: the row reads `restarting` from the press to ready, whatever the restart count is. */
   private restartingByUser = false
+  /** Test only (holdWorkerForTest, reached through the e2e gate alone): what main saw while the process held itself. Times are
+   *  Date.now(), the clock the process stamps its own hold with, on the same machine. */
+  private holdProbe: { busyAt: number | null; doneAt: number | null; pings: number; silences: number; onDone: () => void } | null = null
 
   constructor(opts: LogSupervisorOptions) {
     this.opts = opts
@@ -281,6 +284,7 @@ export class LogSupervisor {
       case 'pong':
         return
       case 'busy': {
+        if (this.holdProbe && m.job === HOLD_FOR_TEST_JOB && this.holdProbe.busyAt === null) this.holdProbe.busyAt = Date.now()
         // A job the process is in: no ping, no miss until its done or its own limit. A limit that is no number is only a
         // word; one that is longer than the longest job is the longest.
         if (typeof m.limitMs === 'number' && Number.isFinite(m.limitMs) && this.asking) {
@@ -291,6 +295,10 @@ export class LogSupervisor {
         return
       }
       case 'done': {
+        if (this.holdProbe && m.job === HOLD_FOR_TEST_JOB && this.holdProbe.doneAt === null) {
+          this.holdProbe.doneAt = Date.now()
+          this.holdProbe.onDone()
+        }
         if (this.busy && this.busy.job === m.job) {
           this.busy = null
           this.armAsk()
@@ -613,6 +621,7 @@ export class LogSupervisor {
    *  posted to it but the ping (the lifecycle messages wait in the buffer, which keeps its cap). */
   private goSilent(): void {
     if (this.health.state === 'not-answering') return
+    if (this.holdProbe) this.holdProbe.silences++
     const since = this.heardAt
     this.silentFrom = this.health.state
     this.busy = null
@@ -627,6 +636,7 @@ export class LogSupervisor {
   }
 
   private sendPing(now: number): void {
+    if (this.holdProbe) this.holdProbe.pings++
     if (this.firstPingAt === null) this.firstPingAt = now
     this.lastPingAt = now
     try { this.worker?.transport.post({ type: 'ping' }) } catch { /* gone: its exit says so */ }
@@ -825,6 +835,43 @@ export class LogSupervisor {
     this.sup.restart()
     this.pushHealth()
     return { ok: true }
+  }
+
+  // -------------------------------------------------------------------------
+  // Test only: the e2e check of a job's busy through the pipe that ships
+  // -------------------------------------------------------------------------
+
+  /** Test only, reached solely through the e2e gate (index.ts sets a global for it when e2eHooksOn; a packaged app never
+   *  has it). Asks the process to hold itself for `ms` in one synchronous call behind its own job helper, started on its next
+   *  turn as a timer's job is (so no question of main's is open meanwhile), and answers what main saw: when the job's busy
+   *  and done arrived, how many pings went and how often the process was named silent during the hold, and, by the
+   *  process's own clock, when the call began and ended. A busy that arrives while the call still runs, no ping and no
+   *  silence in a hold longer than the ask's slowest naming (40 s) prove that a working job is never called silent. */
+  async holdWorkerForTest(ms: number): Promise<{ askedAt: number; busyAt: number | null; doneAt: number | null; pings: number; silences: number; startedAt: number | null; endedAt: number | null; answeredAt: number; state: string }> {
+    if (this.holdProbe) throw new Error('a hold is already under way')
+    const hold = Math.min(Math.max(0, Math.floor(ms)), HOLD_FOR_TEST_MAX_MS)
+    let onDone = (): void => {}
+    const done = new Promise<void>((resolve) => { onDone = resolve })
+    const probe = { busyAt: null as number | null, doneAt: null as number | null, pings: 0, silences: 0, onDone }
+    this.holdProbe = probe
+    const askedAt = Date.now()
+    let limit: ReturnType<typeof setTimeout> | null = null
+    try {
+      await this.query(HOLD_FOR_TEST_JOB, { ms: hold })
+      await Promise.race([done, new Promise<void>((resolve) => { limit = setTimeout(resolve, hold + 30_000) })])
+      const rows = probe.doneAt === null ? [] : await this.query(HOLD_FOR_TEST_JOB, { read: true })
+      const times = (rows[0] ?? {}) as { startedAt?: unknown; endedAt?: unknown }
+      return {
+        askedAt, busyAt: probe.busyAt, doneAt: probe.doneAt, pings: probe.pings, silences: probe.silences,
+        startedAt: typeof times.startedAt === 'number' ? times.startedAt : null,
+        endedAt: typeof times.endedAt === 'number' ? times.endedAt : null,
+        answeredAt: Date.now(),
+        state: this.health.state,
+      }
+    } finally {
+      if (limit) clearTimeout(limit)
+      this.holdProbe = null
+    }
   }
 
   // -------------------------------------------------------------------------
