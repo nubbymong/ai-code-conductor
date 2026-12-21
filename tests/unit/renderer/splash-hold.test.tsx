@@ -16,6 +16,16 @@ import { startKit, type Kit } from './waiting-places-kit'
 import { toldOfSplash, useSplashUp, splashStillUp, focusUnlessSplash, shownGate, launchDialogsHeld, SPLASH_HOLD_MAX_MS } from '../../../src/renderer/lib/splash-hold'
 import { AppReady } from '../../../src/renderer/components/AppReady'
 import { AppLoadingScreen } from '../../../src/renderer/components/AppLoadingScreen'
+import { SPLASH_MAX_MS } from '../../../src/main/splash-plan'
+
+/**
+ * The clock before this file's imports ran: vi.hoisted runs ahead of every import, so splash-hold's own `loadedAt` (set when its module is
+ * first evaluated, by one of the imports below) cannot be earlier than this reading. Nothing is faked yet: the fake clock a test starts later
+ * begins at the real time, on the same line of milliseconds.
+ */
+const beforeTheImports = vi.hoisted(() => Date.now())
+/** The same clock once every import has run: splash-hold's `loadedAt` cannot be later than this. */
+const afterTheImports = Date.now()
 
 let kit: Kit
 let gone: boolean
@@ -46,6 +56,9 @@ const told = (yes: boolean): void => { window.history.replaceState(null, '', yes
 /**
  * The fake clock's reading of when this page's script began (the module's own `loadedAt`, set at import, before the fake clock started): found by
  * bisecting where the guard lets go, which is exactly 20 s after it. The clock is put back where it was.
+ *
+ * The answer is anchored to the real load: it must lie between the two readings taken around this file's imports. A bisection that only trusts the
+ * guard would move with it (a guard that let go after 10 s would put `loaded` 10 s early and every case built on it would still agree with itself).
  */
 function loadedAtOnTheFakeClock(): number {
   const start = Date.now()
@@ -58,7 +71,10 @@ function loadedAtOnTheFakeClock(): number {
     else hi = mid
   }
   vi.setSystemTime(start)
-  return hi - SPLASH_HOLD_MAX_MS
+  const loaded = hi - SPLASH_HOLD_MAX_MS
+  expect(loaded, 'the guard lets go 20 s after the page loaded: not before the imports ran').toBeGreaterThanOrEqual(beforeTheImports)
+  expect(loaded, 'the guard lets go 20 s after the page loaded: not after the imports were done').toBeLessThanOrEqual(afterTheImports)
+  return loaded
 }
 
 beforeEach(() => { kit = startKit(); putSplashApi(); told(true) })
@@ -179,6 +195,11 @@ describe('splashStillUp and focusUnlessSplash: the same answer for code that is 
     expect(splashStillUp()).toBe(true)
     vi.setSystemTime(loaded + SPLASH_HOLD_MAX_MS)
     expect(splashStillUp()).toBe(false)
+  })
+
+  it('the window\'s backstop stands past main\'s: a splash that main ends by itself is never still held in the window', () => {
+    // Every other case reads the constant, so none of them would notice it lowered to 10 s: below main's 15 s, a slow start would draw the held screens under the splash.
+    expect(SPLASH_HOLD_MAX_MS).toBeGreaterThan(SPLASH_MAX_MS)
   })
 
   it('focuses a terminal when no splash is up, and only then', () => {
