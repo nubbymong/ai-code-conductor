@@ -29,7 +29,7 @@ import { CODEX_EFFORTS } from '../../../src/main/sanitize-restored-spawn-options
 import { CLAUDE_RECORDED_STATUS, cutToKeep } from '../../wp1/remote-parity-drivers'
 import registryJson from '../../../resources/model-registry.json'
 
-/** Claude Code's levels, as the app types them (shared/types.ts effortLevel). */
+/** Claude Code's levels: a copy of the union the app types them with (shared/types.ts effortLevel), held to it by a test below. */
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'] as const
 
 /** Every level the bundled registry lists for any model. */
@@ -80,6 +80,20 @@ describe('the one bound', () => {
   it('keeps a short plain word and drops anything else, whatever its type', () => {
     for (const w of KEPT) expect(effortWord(w), w).toBe(w)
     for (const w of DROPPED) expect(effortWord(w), JSON.stringify(w)).toBeUndefined()
+  })
+
+  it('the exported maximum is the one the pattern is built from, so the two cannot drift', () => {
+    const src = readFileSync(join(__dirname, '..', '..', '..', 'src/shared/effort-word.ts'), 'utf8').split('\r\n').join('\n')
+    expect(src).toMatch(/new RegExp\([^\n]*EFFORT_WORD_MAX/)
+    expect(src).not.toMatch(/\{0,31\}/)
+    expect(effortWord('a'.repeat(EFFORT_WORD_MAX))).toBeDefined()
+    expect(effortWord('a'.repeat(EFFORT_WORD_MAX + 1))).toBeUndefined()
+  })
+
+  it('Claude Code\'s list here is the union the app types its level with, so a level added there is met here and not by a dropped word', () => {
+    const types = readFileSync(join(__dirname, '..', '..', '..', 'src/shared/types.ts'), 'utf8')
+    const union = /effortLevel\?: ((?:'[a-z]+'(?: \| )?)+)/.exec(types)?.[1] ?? ''
+    expect([...union.matchAll(/'([a-z]+)'/g)].map((m) => m[1])).toEqual([...CLAUDE_EFFORTS])
   })
 
   it('starts with a letter: a word is never a command line option, and is not built from a sign, a space or a control character', () => {
