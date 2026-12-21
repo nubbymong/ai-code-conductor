@@ -5197,7 +5197,7 @@ describe('a tab on a machine and its conversation (2.1.3-beta.42, PARI42 PR 4)',
   })
 
   it('says in a known issue that a Connection SSH tab restored after the app starts again begins a new conversation with no word, with its workaround', () => {
-    const issue = body('known-issues').split('\n\n').find((p) => p.startsWith('A Connection SSH tab restored after the app starts again (from 2.1.3-beta.42): '))
+    const issue = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body.split('\n\n').find((p) => p.startsWith('A Connection SSH tab restored after the app starts again (from 2.1.3-beta.42): '))
     expect(issue, 'the known issue is missing').toBeTruthy()
     expect(issue).toContain('through the session helper')
     expect(issue).toContain('begins a new conversation')
