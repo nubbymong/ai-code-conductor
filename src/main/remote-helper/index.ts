@@ -88,7 +88,7 @@ import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentence
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { listKept, machineSessions } from './kept'
-import { createReach, systemAddresses, systemReachClock, type Reach } from './reach'
+import { createReach, systemAddresses, systemReachClock, type Reach, type ReachClock } from './reach'
 import { getActiveSessionId } from '../active-session'
 import { noteLinkGivenUp } from '../helper-health'
 import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate, type UpdateOwner } from './helper-update'
@@ -155,6 +155,8 @@ export interface RemoteHelperDeps {
    *  MINOR-5: as this computer's own sign-in of it uses). Absent, or a field
    *  left out: none is named, and the method is the CLI's default. */
   profileSignIn?: (profileId: string) => { email?: string; method?: string }
+  /** The clock of the owner of the tries (reach.ts) and of the view it tells the window (reach-push.ts). Absent: the system's. A seam for tests, which move a fake one by hand. */
+  reachClock?: ReachClock
 }
 
 /** What a tab through the helper needs of the Session Watchdog
@@ -246,7 +248,7 @@ export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   if (reach) {
     const owner = reach
     reachPush = createReachPush({
-      clock: systemReachClock(),
+      clock: d.reachClock ?? systemReachClock(),
       machines: () => owner.machines(),
       tabs: () => tabsStanding(),
       cards: () => cardsView(),
@@ -365,7 +367,7 @@ let reach: Reach | null = null
 /** The owner of the tries the app's tabs wait on (none before the deps are plugged in: a tab then makes its own). */
 function remoteReach(d: RemoteHelperDeps): Reach {
   return createReach({
-    clock: systemReachClock(),
+    clock: d.reachClock ?? systemReachClock(),
     look: async (did, signal) => {
       const m = d.machines.get(did)
       if (!m) return null
