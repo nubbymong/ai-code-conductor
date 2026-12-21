@@ -82,8 +82,8 @@ export const REACH_WORDS: Readonly<Record<ReachState, string | null>> = {
 
 /**
  * 2.1.3-beta.42 (lane REACH41, PR 6): the words of the hint that this computer's address towards a machine that is out is not the one
- * its record remembers. ONE table, like REACH_WORDS, so the PR that puts the mockup's final words on screen changes them here and
- * nowhere else. `cause` is worded as POSSIBLE: the app does not know why the machine does not answer, and a firewall rule for the
+ * its record remembers. A second table beside REACH_WORDS in this module (that one is keyed by a try's state, and these are not
+ * states), so the PR that puts the mockup's final words on screen changes every word of this lane in this one file and nowhere else. `cause` is worded as POSSIBLE: the app does not know why the machine does not answer, and a firewall rule for the
  * old address is one thing it could be.
  */
 export const REACH_HINT_WORDS = Object.freeze({
