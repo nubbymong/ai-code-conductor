@@ -1771,6 +1771,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // An attach to the tmux session an earlier build kept for the tab is no launch either: the conversation is in that session.
       attached: pty.attachedToKept || tmuxName !== undefined,
       partner: isPartnerPtyId(sessionId),
+      // The word offers Pick one only where the package's own launch can open a list for a pick (its resume arguments for one are not empty).
+      canPick: (remote.resumeArgs?.({ pickConversation: true }) ?? []).length > 0,
     })
     if (word) sendStartNote(win, sessionId, word)
   })
