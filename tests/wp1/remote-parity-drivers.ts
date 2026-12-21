@@ -311,8 +311,9 @@ function importedConstant(program: N, file: string, name: string): string | unde
  *  an environment: Windows reads a name in any case. */
 const spelledAsVariable = (s: string): boolean => /^(?:[A-Z_][A-Z0-9_]*|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$/.test(s)
 
-/** A node without what is said of its type (`x as T`, `x!`, `x satisfies T`, `<T>x`). */
-const bare = (n: N | undefined): N | undefined => (n !== undefined && /^(?:TSAsExpression|TSNonNullExpression|TSSatisfiesExpression|TSTypeAssertion)$/.test(n.type) ? bare(n.expression) : n)
+/** A node without what is said of its type (`x as T`, `x!`, `x satisfies T`, `<T>x`); none for none (undefined, or the null of a
+ *  declarator with no initialiser). */
+const bare = (n: N | null | undefined): N | undefined => (n == null ? undefined : /^(?:TSAsExpression|TSNonNullExpression|TSSatisfiesExpression|TSTypeAssertion)$/.test(n.type) ? bare(n.expression) : n)
 
 /** A node's text as a key or an object is written, for the name an unreadable key is reported by. */
 function writtenAs(node: N | undefined): string {
