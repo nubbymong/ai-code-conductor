@@ -29,8 +29,8 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import {
-  WINDOWS_COMMAND_PREFIX, WINDOWS_HELPER_FILES, WINDOWS_STATUS_MARKER,
-  windowsCommandOf, windowsLaunchHash, windowsLoadedExec, windowsLoadedHash, windowsLoadedText, windowsScriptCommand, windowsScriptSpec, windowsScriptText,
+  WINDOWS_COMMAND_PREFIX, WINDOWS_HELPER_FILES, WINDOWS_PRIVATE_DROP, WINDOWS_PRIVATE_LEFT, WINDOWS_STATUS_MARKER,
+  buildWindowsScript, windowsCommandOf, windowsLaunchHash, windowsLoadedExec, windowsLoadedHash, windowsLoadedText, windowsScriptCommand, windowsScriptSpec, windowsScriptText,
   windowsUploadLines, type WindowsScriptName,
 } from '../../../src/main/remote-helper/scripts-windows'
 import { PLUGIN_FLAT_NAMES, PLUGIN_TREE, pluginFlatFiles } from '../../../src/main/canvas/canvas-plugin-text'
@@ -52,7 +52,11 @@ interface Ran { code: number | null; stdout: string; stderr: string }
 
 /** One exec: the command the app sends, started with no shell, with `stdin`. */
 function ps(name: WindowsScriptName, values: readonly string[], stdin: Buffer | string = '', form: 1 | 2 = 1, cwd?: string): Promise<Ran> {
-  const command = windowsScriptCommand(name, values, form)
+  return psCommand(windowsScriptCommand(name, values, form), stdin, cwd)
+}
+
+/** One exec of a command the app's builder made, or one made from a script text on purpose (a value the app would not send). */
+function psCommand(command: string, stdin: Buffer | string = '', cwd?: string): Promise<Ran> {
   expect(command.startsWith(WINDOWS_COMMAND_PREFIX)).toBe(true)
   const args = command.slice('powershell.exe '.length).split(' ')
   return new Promise((resolve, reject) => {
@@ -216,6 +220,65 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       fs.rmSync(sessionDir(), { recursive: true, force: true })
       const none = await plugin(ALL)
       expect(results(none, none.n), said(none)).toEqual(['end refused no-session-folder'])
+    }, 180_000)
+
+    // Found by the review of the pull request: the sh script's test tries a link where a folder of the tree goes, the Windows one did
+    // not, and nothing here read the access list of the tree the script makes. A junction is a reparse point: AiccPv refuses it, so
+    // the script says the folder is not private and writes nothing through it. The same order of the tree as the script makes it:
+    // plugin\, then each name's folders from the outside in.
+    const TREE_FOLDERS = ['plugin', ...new Set(PLUGIN_TREE.flatMap(([, rel]) => { const parts = rel.split('/').slice(0, -1); return parts.map((_, i) => `plugin\\${parts.slice(0, i + 1).join('\\')}`) }))]
+
+    it('a junction where plugin\\ or a folder of its tree goes is refused as not private, and nothing is written through it', async () => {
+      expect(TREE_FOLDERS.length, TREE_FOLDERS.join(' ')).toBeGreaterThanOrEqual(4)
+      for (const [i, place] of TREE_FOLDERS.entries()) {
+        fs.rmSync(sessionDir(), { recursive: true, force: true })
+        const up = await upload(FILES)
+        expect(results(up, up.n), said(up)).toEqual(['end ok'])
+        const outside = path.join(root, `plugin-outside-${i}`)
+        fs.mkdirSync(outside, { recursive: true })
+        const at = path.join(sessionDir(), place)
+        fs.mkdirSync(path.dirname(at), { recursive: true })
+        fs.symlinkSync(outside, at, 'junction')
+        const r = await plugin(ALL)
+        expect(results(r, r.n), `${place}: ${said(r)}`).toEqual(['end refused plugin-folder-not-private'])
+        expect(statusOf(r, r.n), said(r)).toBe(0)
+        expect(fs.readdirSync(outside), `${place}: nothing is written through the junction`).toEqual([])
+      }
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+    }, 240_000)
+
+    it('the tree it makes is private: each folder of it passes the access-list check the script itself makes (AiccPv\'s two patterns over its SDDL)', async () => {
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      const up = await upload(FILES)
+      expect(results(up, up.n), said(up)).toEqual(['end ok'])
+      const r = await plugin(ALL)
+      expect(results(r, r.n), said(r)).toEqual(['end ok'])
+      const folders = TREE_FOLDERS.map((p) => path.join(sessionDir(), p))
+      for (const p of folders) expect(fs.statSync(p).isDirectory(), p).toBe(true)
+      const read = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;foreach($p in $env:AICC_TREE.Split('|')){([IO.DirectoryInfo]$p).GetAccessControl().GetSecurityDescriptorSddlForm(6)}"], { encoding: 'utf8', windowsHide: true, env: { ...process.env, AICC_TREE: folders.join('|') } })
+      const [sid, ...sddl] = read.stdout.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '')
+      expect(sddl.length, `${read.stdout} ${read.stderr}`).toBe(folders.length)
+      for (const [i, one] of sddl.entries()) {
+        const left = one.split(sid).join('LA').replace(new RegExp(WINDOWS_PRIVATE_DROP, 'g'), '')
+        expect(new RegExp(WINDOWS_PRIVATE_LEFT).test(left), `${folders[i]} is not private: ${one}`).toBe(true)
+      }
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+    }, 180_000)
+
+    it('the script\'s own table refuses a name outside the four when the value is let through (the app\'s pattern is not the only gate); nothing is made or moved', async () => {
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      const up = await upload([...FILES, ['evil.md', 'x']])
+      expect(results(up, up.n), said(up)).toEqual(['end ok'])
+      const spec = windowsScriptSpec('plugin')
+      const loose = { ...spec, values: [...spec.values.slice(0, -1), { ...spec.values[spec.values.length - 1], re: /^[a-z.,-]+$/ }] }
+      for (const names of ['evil.md', `${ALL},evil.md`, 'settings.json']) {
+        const n = nonce()
+        const r = await psCommand(windowsCommandOf(buildWindowsScript('plugin', loose, [n, DID, INSTALL, SESSION, names])))
+        expect(results(r, n), `${names}: ${said(r)}`).toEqual(['end refused bad-plugin-name'])
+        expect(fs.existsSync(path.join(sessionDir(), 'plugin')), names).toBe(false)
+      }
+      for (const flat of PLUGIN_FLAT_NAMES) expect(fs.existsSync(path.join(sessionDir(), flat)), `${flat} is not moved`).toBe(true)
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
     }, 180_000)
   })
 
