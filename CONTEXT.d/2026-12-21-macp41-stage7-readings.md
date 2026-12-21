@@ -173,4 +173,14 @@ The first fix round (review of stage 7, tip 0854cb9a5) was run twice, once for e
   reads missing, a Windows `Start` of 2, a hibernate timer above 0, a Linux desktop session, a container, and WSL. Those rest on the
   documented formats and the unit and real-sh tests.
 
+The second fix round (tip 1ff0710e8) was run once, with every job kind selected: run 50770215556, completed, 36 jobs green and 22 skipped (the
+kinds not selected), none red. The full suite passed on Ubuntu and macOS (2562 files each); `setup-sh.test.ts` ran 30 tests, all passed on
+Ubuntu, and on macOS 26 passed and the 4 that need a `timeout` program (the hang cases) were skipped, as that runner has none. Windows (parts 1
+to 4, x64 and Arm), the four host-facts jobs, the helper jobs and the six remote-helper e2e jobs (real Checks over ssh, so the setup exec with its
+new Linux reads ran end to end) were green. Fact F25 read the same states as before on each runner (macOS: desktop fine, sleep fine; Ubuntu: sleep
+fine; both Windows: ssh start missing, sleep fine), with the new Linux reads in the answer: `setup-container 1` (`systemd-detect-virt` says no
+container on the hosted VM), `setup-maskexit 0` (both targets `static`), and one session listed (Type `unspecified`). The setup exec's median
+through the sshd: 152 ms (Linux), 309 (Mac), 476 and 745 (Windows x64 and Arm). Not shown on any runner: a container (exit 0), WSL, a systemctl
+that is not there (127), a wait of 0 or infinity, and more than sixteen sessions; those rest on the unit tests and on `setup-sh.test.ts`'s stand-ins.
+
 No user guide, tip or changelog line changes: a user can see nothing.
