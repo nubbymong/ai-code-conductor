@@ -57,3 +57,35 @@ export function visionUnavailableWords(offReason: string | null): string {
   if (offReason === null) return "Vision not connected. Use Start browser in the MCP server row's menu in Services to start the browser."
   return `${offReason}. Turn ${offReason === TOOLS_OFF_REASON ? 'them' : 'it'} on from the Agent tools page to use the browser tools.`
 }
+
+/** 2.1.3-beta.42 (#787): Vision's browser starts at the first vision call and
+ *  ends after this many minutes with no call and none running. The agent is
+ *  told (the tool descriptions), the person is told (the Services row, the
+ *  Feature Guide), and main ends it by this one number. */
+export const VISION_IDLE_MINUTES = 15
+/** How long a vision call waits for the browser it started to answer: inside
+ *  the tool's own time limit, so the call says what went wrong instead of
+ *  being cut off. */
+export const VISION_START_WAIT_SECONDS = 30
+
+/** What a call is told after Stop browser: it was stopped by the person, and
+ *  the next call does not start it again; Start browser does. */
+export function visionStoppedWords(): string {
+  return "Vision's browser was stopped from Services. Use Start browser in the MCP server row's menu in Services to start it again."
+}
+
+/** What a call is told when the browser it started could not be started. One line. */
+export function visionCouldNotStartWords(reason: string): string {
+  return `Vision's browser could not be started: ${reason}`
+}
+
+/** What a call is told when the browser started and did not answer in time
+ *  (and, when the program could not be run, why). One line. */
+export function visionNoAnswerWords(problem: string | null): string {
+  return `Vision's browser did not answer within ${VISION_START_WAIT_SECONDS} s${problem ? ` (${problem})` : ''}. Call again to try it once more.`
+}
+
+/** What a session is told, once, when its page was taken by the idle end. */
+export function visionPageGoneWords(): string {
+  return `Vision's browser was closed after ${VISION_IDLE_MINUTES} minutes without a vision call, so the page this session had open is gone. Open it again with vision_navigate.`
+}

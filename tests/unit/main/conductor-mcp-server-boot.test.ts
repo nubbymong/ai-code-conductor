@@ -1,6 +1,6 @@
 /**
- * The browser start itself (startBrowserAtBoot), which the boot and a later
- * Vision switch turned on both call (vision-switch.ts). P7.3: it ignores the
+ * The browser start itself (startVisionBrowser, named startBrowserAtBoot until
+ * 2.1.3-beta.42), which the first vision call makes (vision-switch.ts). P7.3: it ignores the
  * legacy GlobalVisionConfig.enabled value saved with the browser's own
  * settings, so a stale `enabled: false` there never keeps the browser down.
  *
@@ -36,19 +36,19 @@ vi.mock('../../../src/main/config-manager', () => ({
 }))
 
 // P7.7: mock isPackagedApp to return false (dev mode) so we can assert
-// startBrowserAtBoot uses the dev CDP port (9322).
+// startVisionBrowser uses the dev CDP port (9322).
 vi.mock('../../../src/main/update-watcher', () => ({
   isPackagedApp: () => false,
   getProjectRootPath: vi.fn(() => ''),
   hasSourcePath: vi.fn(() => false),
 }))
 
-// Import the REAL startBrowserAtBoot. We do NOT mock conductor-mcp-server
+// Import the REAL startVisionBrowser. We do NOT mock conductor-mcp-server
 // because we want to exercise its actual implementation against the mocked
 // vision-manager and config-manager. vi.mock hoisting ensures the mocks
 // above intercept the static imports in conductor-mcp-server.ts (P7.7
 // swapped dynamic imports for static).
-const { startBrowserAtBoot } = await import('../../../src/main/conductor-mcp-server')
+const { startVisionBrowser } = await import('../../../src/main/conductor-mcp-server')
 
 describe('conductor-mcp-server browser start, given the Vision switch wants it (P7.3)', () => {
   beforeEach(() => {
@@ -59,26 +59,26 @@ describe('conductor-mcp-server browser start, given the Vision switch wants it (
 
   it('launches the browser, given it is wanted, when the legacy enabled=false is in the saved browser config', async () => {
     readConfigMock.mockReturnValue({ enabled: false, browser: 'chrome', debugPort: 9222 })
-    await startBrowserAtBoot(() => null)
+    await startVisionBrowser(() => null)
     expect(startGlobalVisionMock).toHaveBeenCalledTimes(1)
   })
 
   it('launches the browser, given it is wanted, when the saved browser config is missing entirely', async () => {
     readConfigMock.mockReturnValue(undefined)
-    await startBrowserAtBoot(() => null)
+    await startVisionBrowser(() => null)
     expect(startGlobalVisionMock).toHaveBeenCalledTimes(1)
   })
 
   it('launches the browser, given it is wanted, when enabled=true (status-quo path)', async () => {
     readConfigMock.mockReturnValue({ enabled: true, browser: 'chrome', debugPort: 9222 })
-    await startBrowserAtBoot(() => null)
+    await startVisionBrowser(() => null)
     expect(startGlobalVisionMock).toHaveBeenCalledTimes(1)
   })
 
   it('overrides debugPort with resolveCdpPort in dev mode (P7.7)', async () => {
     // saved config has stale 9222 but dev mode must override to 9322
     readConfigMock.mockReturnValue({ enabled: false, browser: 'chrome', debugPort: 9222 })
-    await startBrowserAtBoot(() => null)
+    await startVisionBrowser(() => null)
     expect(startGlobalVisionMock).toHaveBeenCalledTimes(1)
     const callArg = startGlobalVisionMock.mock.calls[0][0]
     expect(callArg.debugPort).toBe(9322)
@@ -92,13 +92,13 @@ describe('conductor-mcp-server browser start, given the Vision switch wants it (
   // heartbeat has a real debug server to attach to.
   it('spawns the browser at boot (P7.7.1)', async () => {
     readConfigMock.mockReturnValue(undefined)
-    await startBrowserAtBoot(() => null)
+    await startVisionBrowser(() => null)
     expect(launchBrowserMock).toHaveBeenCalledTimes(1)
   })
 
   it('spawns the browser headless (P7.7.1)', async () => {
     readConfigMock.mockReturnValue({ browser: 'chrome' })
-    await startBrowserAtBoot(() => null)
+    await startVisionBrowser(() => null)
     const [browser, port, _url, headless] = launchBrowserMock.mock.calls[0]
     expect(browser).toBe('chrome')
     expect(port).toBe(9322)
@@ -107,14 +107,14 @@ describe('conductor-mcp-server browser start, given the Vision switch wants it (
 
   it('honours headless=false when explicitly disabled in saved config (P7.7.1)', async () => {
     readConfigMock.mockReturnValue({ browser: 'chrome', headless: false })
-    await startBrowserAtBoot(() => null)
+    await startVisionBrowser(() => null)
     const headless = launchBrowserMock.mock.calls[0][3]
     expect(headless).toBe(false)
   })
 
   it('launches the browser BEFORE starting global vision (P7.7.1)', async () => {
     readConfigMock.mockReturnValue(undefined)
-    await startBrowserAtBoot(() => null)
+    await startVisionBrowser(() => null)
     const launchOrder = launchBrowserMock.mock.invocationCallOrder[0]
     const visionOrder = startGlobalVisionMock.mock.invocationCallOrder[0]
     expect(launchOrder).toBeLessThan(visionOrder)
@@ -123,7 +123,7 @@ describe('conductor-mcp-server browser start, given the Vision switch wants it (
   it('swallows launchBrowser errors so boot still proceeds (P7.7.1)', async () => {
     readConfigMock.mockReturnValue(undefined)
     launchBrowserMock.mockImplementationOnce(() => { throw new Error('chrome not found') })
-    await startBrowserAtBoot(() => null)
+    await startVisionBrowser(() => null)
     expect(startGlobalVisionMock).toHaveBeenCalledTimes(1)
   })
 })

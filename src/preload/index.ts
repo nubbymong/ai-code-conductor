@@ -1002,6 +1002,8 @@ export interface ElectronAPI {
      *  caller must not present defaults as saved settings in the latter case. */
     getConfig: () => Promise<{ config: { enabled?: boolean; browser: 'chrome' | 'edge'; debugPort: number; mcpPort?: number; url?: string; headless?: boolean } | null; generation: number; readFailed: boolean }>
     onStatusChanged: (callback: (data: { connected: boolean; browser: string; mcpPort: number }) => void) => () => void
+    /** 2.1.3-beta.42 (#787): the sessions the window draws working, sent when that list changes; a page one of them holds keeps Vision's browser. */
+    sessionsAtWork: (ids: string[]) => void
   }
   legacyVersion: {
     fetchVersions: () => Promise<string[]>
@@ -1722,7 +1724,8 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.VISION_SAVE_CONFIG, config, generation),
     getConfig: () => ipcRenderer.invoke(IPC.VISION_GET_CONFIG),
     onStatusChanged: (callback: (data: { connected: boolean; browser: string; mcpPort: number }) => void) =>
-      onChannel(IPC.VISION_STATUS_CHANGED, callback)
+      onChannel(IPC.VISION_STATUS_CHANGED, callback),
+    sessionsAtWork: (ids: string[]) => ipcRenderer.send(IPC.VISION_SESSIONS_AT_WORK, ids),
   },
   cloudAgent: {
     dispatch: (params: import('../shared/types').CloudAgentDispatchParams) =>

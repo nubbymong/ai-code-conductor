@@ -1,3 +1,5 @@
+import { VISION_IDLE_MINUTES } from './agent-tools'
+
 export type ServiceState =
   | 'starting' | 'listening' | 'degraded' | 'restarting' | 'crashed' | 'stopped'
 /** Where a service runs. Each row states its own; there is no default.
@@ -72,6 +74,36 @@ export interface ServiceHealth {
    *  running is its normal state, so a stopped or starting row is no alarm
    *  and its pill reads asleep, never stopped. */
   onDemand?: boolean
+  /** The MCP server row only (2.1.3-beta.42, #787): where Vision's browser is.
+   *  Idle is its normal state while nothing has needed it: a still word, not a
+   *  fault. */
+  browser?: VisionBrowserState
+}
+
+/** Where Vision's browser is: off with the switch, idle while nothing needs
+ *  it, starting at a first call, running, held (running, started with Start
+ *  browser: the idle end leaves it), or stopped from Services. */
+export const VISION_BROWSER_STATES = ['idle', 'starting', 'running', 'held', 'stopped', 'off'] as const
+export type VisionBrowserState = (typeof VISION_BROWSER_STATES)[number]
+/** One word each, as the Services row draws it. */
+export const VISION_BROWSER_WORD: Record<VisionBrowserState, string> = {
+  idle: 'Idle',
+  starting: 'Starting',
+  running: 'Running',
+  held: 'Running',
+  stopped: 'Stopped',
+  off: 'Off',
+}
+/** The hover words: what the state means, in a line. The minutes are the one
+ *  number main ends the browser by, and the end waits while a session that
+ *  holds a page in it is working. */
+export const VISION_BROWSER_HINT: Record<VisionBrowserState, string> = {
+  idle: `Starts at the first vision call; closes ${VISION_IDLE_MINUTES} minutes after the last one, later while a session using it works`,
+  starting: 'Starting for a vision call',
+  running: `Closes ${VISION_IDLE_MINUTES} minutes after the last vision call, later while a session using it works`,
+  held: 'Started from Services; stays until Stop browser',
+  stopped: 'Stopped from Services; Start browser starts it again',
+  off: 'Vision is off',
 }
 
 /** The Services event log keeps the newest this many lines: a supervised

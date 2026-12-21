@@ -96,6 +96,7 @@ export const SERVICES_CSS = `
 .svc-panel .svc-row:is(:hover, :focus-within, [data-menu-open]) { background-color: var(--row-lit); --name: var(--text-primary); }
 .svc-panel .svc-line { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 3px 0 10px; }
 .svc-panel .svc-name { flex: none; max-width: 100%; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--svc-motion) var(--svc-ease); }
+.svc-panel .svc-wait { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 10px; line-height: 14px; }
 .svc-panel .svc-port { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; transition: opacity var(--svc-motion) var(--svc-ease); }
 .svc-panel[data-view="advanced"] .svc-port, .svc-panel [aria-current="true"] .svc-port { opacity: 1; }
 

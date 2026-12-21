@@ -16,7 +16,7 @@ import type { GlobalVisionConfig } from '../../../src/shared/types'
 
 const handlers = new Map<string, (...args: any[]) => any>()
 vi.mock('electron', () => ({
-  ipcMain: { handle: (ch: string, fn: (...a: any[]) => any) => handlers.set(ch, fn) },
+  ipcMain: { handle: (ch: string, fn: (...a: any[]) => any) => handlers.set(ch, fn), on: () => {} },
   BrowserWindow: class {},
 }))
 

@@ -130,6 +130,10 @@ export const PLACES: readonly Place[] = [
   P('Settings accounts, discarding', C + 'settings/accounts/ManagedAccountsSection.tsx', 'edge', 'Discarding now', 'pending-setup-discarding-wait', T + 'accounts-surface.test.tsx', { once: 'status' }),
   P('Providers card, checking', C + 'settings/accounts/ProvidersCard.tsx', 'edge', 'Checking for ${…}', 'provider-checking-wait-${…}', T + 'providers-card-install-commands.test.tsx', { ids: ['provider-checking-wait-codex'], once: 'status' }),
   P('Host sign-in, adopt', C + 'HostSignInNotice.tsx', 'edge', 'Adopting', 'host-adopt-wait', A, { once: 'press', own: 'changed' }),
+  // Services (2.1.3-beta.42, #787): the MCP server row while Vision's browser starts for a vision call. The row's pill says
+  // the server's own state and the Browser figure that says Starting is in a fold that is shut in the Simple view, so the
+  // part's quiet word stands on the row's own line beside the pill, seen with the row folded.
+  P('Services, Vision\'s browser starting', C + 'services/ServicesParts.tsx', 'edge', 'Starting', 'services-browser-starting-wait', T + 'services-browser-starting.test.tsx'),
 ]
 
 // ── Reading the mounts of the part, in every file of the app ────────────────
@@ -256,12 +260,12 @@ function proofGaps(p: Place, body: string): string[] {
 }
 
 describe('the places that wait: each mount of the part is one place, held by its id', () => {
-  it('names every one of the 58 mounts in 36 files, once (a mount nobody registered, or one that is gone, fails)', () => {
+  it('names every one of the 59 mounts in 37 files, once (a mount nobody registered, or one that is gone, fails)', () => {
     const mounts = allMounts()
-    expect(mounts.length).toBe(58)
-    expect(new Set(mounts.map((m) => m.file)).size).toBe(36)
-    expect(PLACES.length).toBe(58)
-    expect(new Set(PLACES.map((p) => p.file)).size).toBe(36)
+    expect(mounts.length).toBe(59)
+    expect(new Set(mounts.map((m) => m.file)).size).toBe(37)
+    expect(PLACES.length).toBe(59)
+    expect(new Set(PLACES.map((p) => p.file)).size).toBe(37)
     const problems: string[] = []
     for (const m of mounts) {
       if (m.testIds.length !== 1) problems.push(`${m.file}: a ${m.form} of the part with ${m.testIds.length} test ids (each mount names itself, once): ${m.words.join(' / ')}`)

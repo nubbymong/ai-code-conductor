@@ -6,11 +6,14 @@
  *  - one pure rule, visionBrowserWanted: the master on and Vision not saved
  *    off, read through the checked read of the saved settings (a file that
  *    cannot be read leaves the master off: not wanted);
- *  - at boot the browser is started only when wanted (startVisionAtBoot);
+ *  - at boot the switch is READ (startVisionAtBoot), and, since beta.42 (#787),
+ *    no browser is started: the first vision call starts it when it is wanted
+ *    (vision-on-demand.test.ts holds the on-demand start itself);
  *  - a settings save compares wanted with what the app last acted on
  *    (applyVisionSwitch): wanted turned false stops the browser, turned true
- *    starts it, and a save that does not change it does nothing, so a Stop
- *    browser pressed in Services is not undone by an unrelated save;
+ *    starts nothing (the next call does), and a save that does not change it
+ *    does nothing, so a Stop browser pressed in Services is not undone by an
+ *    unrelated save;
  *  - vision:launch (the Services menu's Start browser) and vision:start are
  *    refused, with their reason, while Vision is off, and the reason names the
  *    switch that is off (Vision, or Agent tools: the master);
@@ -27,7 +30,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('electron', () => ({
-  ipcMain: { handle: (ch: string, fn: (...a: any[]) => any) => { h.handlers.set(ch, fn) } },
+  ipcMain: { handle: (ch: string, fn: (...a: any[]) => any) => { h.handlers.set(ch, fn) }, on: () => {} },
   BrowserWindow: class {},
 }))
 
@@ -40,6 +43,7 @@ vi.mock('../../../src/main/config-manager', () => ({
 
 vi.mock('../../../src/main/vision-manager', () => ({
   startGlobalVision: vi.fn(async () => {}),
+  onVisionSessionTeardown: vi.fn(() => () => {}),
   stopGlobalVision: vi.fn(async () => {}),
   isGlobalVisionRunning: vi.fn(() => false),
   getGlobalVisionStatus: vi.fn(() => ({ running: false })),
@@ -75,6 +79,11 @@ const launches = () => vi.mocked(vm.launchBrowser).mock.calls.length
 const starts = () => vi.mocked(vm.startGlobalVision).mock.calls.length
 const stops = () => vi.mocked(vm.stopGlobalVision).mock.calls.length
 const win = () => null
+/** What a first vision call makes of the browser, with the fake manager the mock hands back (none): the launches are what main is asked for. */
+const firstCall = async (sw: Awaited<ReturnType<typeof acting>>) => {
+  const call = sw.beginVisionCall('s1', win)
+  try { return await call.ready('navigate') } finally { call.end() }
+}
 
 beforeEach(async () => {
   vi.mocked(vm.launchBrowser).mockClear()
@@ -130,9 +139,12 @@ describe('the rule: the master on and Vision not saved off', () => {
 })
 
 describe('at boot', () => {
-  it('the master on, Vision on: one launch, then Vision started, on the resolved port', async () => {
+  it('the master on, Vision on: no launch at boot; the first vision call makes one, then Vision started, on the resolved port', async () => {
     saved({})
-    await (await acting()).startVisionAtBoot(win)
+    const sw = await acting()
+    await sw.startVisionAtBoot(win)
+    expect([launches(), starts()]).toEqual([0, 0])
+    await firstCall(sw)
     expect(launches()).toBe(1)
     expect(starts()).toBe(1)
     expect(vi.mocked(vm.launchBrowser).mock.calls[0][1]).toBe(9322)
@@ -143,15 +155,25 @@ describe('at boot', () => {
   // the browser was not started, and a manager started now would relaunch it.
   it('a start that a stop or a quit overtook: the browser is not started, and Vision is not either', async () => {
     saved({})
-    vi.mocked(vm.launchBrowser).mockRejectedValueOnce(new VisionStartCancelledError())
-    await (await acting()).startVisionAtBoot(win)
+    vi.useFakeTimers()
+    try {
+      vi.mocked(vm.launchBrowser).mockRejectedValueOnce(new VisionStartCancelledError())
+      const sw = await acting()
+      await sw.startVisionAtBoot(win)
+      const call = firstCall(sw)
+      await vi.advanceTimersByTimeAsync(11_000)
+      expect((await call).ok).toBe(false)
+    } finally { vi.useRealTimers() }
     expect(launches()).toBe(1)
     expect(starts()).toBe(0)
   })
 
-  it('a fresh install (no settings file): one launch', async () => {
+  it('a fresh install (no settings file): no launch at boot, one at the first call', async () => {
     h.read = { outcome: 'absent', value: null }
-    await (await acting()).startVisionAtBoot(win)
+    const sw = await acting()
+    await sw.startVisionAtBoot(win)
+    expect(launches()).toBe(0)
+    await firstCall(sw)
     expect(launches()).toBe(1)
   })
 
@@ -189,20 +211,22 @@ describe('on a settings save', () => {
     expect(launches()).toBe(0)
   })
 
-  it('Vision turned on again: one launch, and Vision started on the resolved port', async () => {
+  it('Vision turned on again: nothing is launched by the save; the next vision call launches, on the resolved port', async () => {
     const sw = await acting()
     saved({ conductorTools: { vision: false } })
     await sw.startVisionAtBoot(win)
     expect(launches()).toBe(0)
     saved({ conductorTools: { vision: true } })
     await sw.applyVisionSwitch(win)
+    expect([launches(), starts(), stops()]).toEqual([0, 0, 0])
+    await firstCall(sw)
     expect(launches()).toBe(1)
     expect(starts()).toBe(1)
     expect(vi.mocked(vm.launchBrowser).mock.calls[0][1]).toBe(9322)
     expect(stops()).toBe(0)
   })
 
-  it('off, then on, then off: a stop, a launch, a stop', async () => {
+  it('off, then on, then off: two stops, and no launch by any of the saves', async () => {
     const sw = await acting()
     saved({})
     await sw.startVisionAtBoot(win)
@@ -213,10 +237,10 @@ describe('on a settings save', () => {
     await sw.applyVisionSwitch(win)
     saved({ conductorTools: { vision: false } })
     await sw.applyVisionSwitch(win)
-    expect([stops(), launches()]).toEqual([2, 1])
+    expect([stops(), launches()]).toEqual([2, 0])
   })
 
-  it('the master turned off stops it, turned on starts it', async () => {
+  it('the master turned off stops it; turned on, it starts nothing, and the next call does', async () => {
     const sw = await acting()
     saved({})
     await sw.startVisionAtBoot(win)
@@ -226,6 +250,8 @@ describe('on a settings save', () => {
     expect(stops()).toBe(1)
     saved({ conductorToolsEnabled: true })
     await sw.applyVisionSwitch(win)
+    expect(launches()).toBe(0)
+    await firstCall(sw)
     expect(launches()).toBe(1)
   })
 
@@ -262,7 +288,7 @@ describe('on a settings save', () => {
     expect(launches()).toBe(0)
   })
 
-  it('settings that cannot be read at a save read as the master off: the browser is stopped, and comes back on a later good read', async () => {
+  it('settings that cannot be read at a save read as the master off: the browser is stopped, and a call after a later good read starts it', async () => {
     const sw = await acting()
     saved({})
     await sw.startVisionAtBoot(win)
@@ -272,6 +298,8 @@ describe('on a settings save', () => {
     expect(stops()).toBe(1)
     saved({})
     await sw.applyVisionSwitch(win)
+    expect(launches()).toBe(0)
+    await firstCall(sw)
     expect(launches()).toBe(1)
   })
 
@@ -285,7 +313,9 @@ describe('on a settings save', () => {
     await expect(sw.applyVisionSwitch(win)).resolves.toBeUndefined()
     saved({})
     await sw.applyVisionSwitch(win)
-    expect(launches()).toBe(1)
+    saved({ conductorTools: { vision: false } })
+    await sw.applyVisionSwitch(win)
+    expect(stops()).toBe(2)
   })
 })
 

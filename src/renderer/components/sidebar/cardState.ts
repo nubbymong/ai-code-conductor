@@ -9,6 +9,19 @@ import { CARD_ALERTS, type CardConn, type CardState, type GroupFlags } from './B
 import { configIsPersistent, resolveTransportBadge } from './transportBadge'
 
 /**
+ * Whether a card draws its session working (owner call 2026-08-27; D52): an
+ * agent session whose output is moving, or whose sub-flows run, that is
+ * neither asleep nor asking for you. A still state (#555). The one rule: the
+ * card (SessionRow) and the list of sessions the window tells main it draws
+ * working (lib/sessionsAtWork.ts, which keeps Vision's browser for a page such
+ * a session holds, 2.1.3-beta.42 #787) both read it, then rank it with
+ * cardStateOf below.
+ */
+export function cardWorking(input: { agent: boolean; outputMoving: boolean; asleep: boolean; needsAttention: boolean }): boolean {
+  return input.agent && input.outputMoving && !input.asleep && !input.needsAttention
+}
+
+/**
  * One state at a time, the worst first (mockup v7 R.RANK): an error, the
  * Watchdog giving up and a lost connection outrank needs you, and an ended
  * process does too; needs you outranks a Watchdog retry; then working,

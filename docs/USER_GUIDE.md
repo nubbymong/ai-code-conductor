@@ -513,9 +513,14 @@ is short, the sections scroll under the overlay's head.
   browser** and **Stop browser** for Vision's browser: Start ends the one the
   app started, if it still runs, and starts it again, except while Vision or
   Agent tools is off, when it says *Vision is off* or *Agent tools are off*
-  (turning either off stops the browser, and turning it back on starts it);
+  (turning either off stops the browser, and turning it back on starts nothing: the next vision call does);
   Stop ends it for this run. One that failed says Not started or Not stopped, and the reason shows
-  when you point at that note. The event log lists its starts with their port, a start that failed
+  when you point at that note. The row's **Browser** figure reads *Idle* until an
+  agent first uses a vision tool: the browser starts then (that call waits for
+  it, up to 30 seconds) and ends 15 minutes after the last vision call, once no
+  session that holds a page in it is working; while it starts the row draws a
+  moving line. A browser you started with Start stays until Stop, until Vision
+  or Agent tools go off, or until the app quits. The event log lists its starts with their port, a start that failed
   and why, Relaunch and a stop, and, under This computer, the session
   helper's own: starting, ready, failed or not installed with the reason, and
   off.

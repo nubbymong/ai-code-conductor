@@ -122,7 +122,7 @@ vi.mock('electron', () => ({
   BrowserWindow: class {},
   nativeImage: {},
 }))
-vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 19333, startBrowserAtBoot: vi.fn(async () => {}) }))
+vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 19333, startVisionBrowser: vi.fn(async () => {}) }))
 vi.mock('../../../src/main/conductor-tools-switch', () => ({
   readConductorToolSwitches: () => ({ master: true, switches: {} }),
   visionBrowserWanted: () => sys.wanted,
@@ -603,7 +603,7 @@ describe.each([
 describe.each([['win32', CHROME], ['linux', LINUX_CHROME]] as const)('%s: a start that waits for a debug port that is held', (platform, chrome) => {
   // freeDebugPort looks again every 150 ms for up to 5 s. A start overtaken meanwhile must end
   // with the cancel at the next look, not go on polling and then say the port is held (which
-  // startBrowserAtBoot logs as a failure of a vision that does start).
+  // startVisionBrowser logs as a failure of a vision that does start).
   beforeEach(() => {
     setPlatform(platform)
     sys.present = new Set([HELPER, chrome])

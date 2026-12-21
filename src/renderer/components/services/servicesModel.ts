@@ -11,7 +11,7 @@
  * a reason line is data (the words main or the system gave) or one of
  * D57's lines (src/shared/machine-reason-words.ts).
  */
-import { SERVICE_ID, HELPER_HEALTH_RECONNECT_MS, HELPER_HEALTH_THIS_COMPUTER } from '../../../shared/service-health'
+import { SERVICE_ID, HELPER_HEALTH_RECONNECT_MS, HELPER_HEALTH_THIS_COMPUTER, VISION_BROWSER_WORD, VISION_BROWSER_HINT } from '../../../shared/service-health'
 import type {
   AppUsage, HelperHealthEvent, HelperHealthMachine, MachineUsage, UsageFigure, HelperHealthSnapshot, ServiceHealth, ServiceId, ServiceLogEntry,
 } from '../../../shared/service-health'
@@ -205,6 +205,11 @@ export function serviceFigures(s: ServiceHealth, now: number): Figure[] {
     out.push(own.includes('childStalls')
       ? { k: 'Jank', v: `${s.mainLoopStallsLastMin}/${s.childLoopStallsLastMin}`, title: 'Stalls in the last minute: app / child', hot: s.mainLoopStallsLastMin + s.childLoopStallsLastMin > 0 }
       : { k: 'Jank', v: String(s.mainLoopStallsLastMin), title: 'Stalls in the last minute: app', hot: s.mainLoopStallsLastMin > 0 })
+  }
+  // The MCP server row also says where Vision's browser is (2.1.3-beta.42, #787): a word, still, with no
+  // tone of its own: Idle is a normal state, not a fault, and a row that is down says why in its reason.
+  if (s.id === SERVICE_ID.mcp && s.browser !== undefined) {
+    out.push({ k: 'Browser', v: VISION_BROWSER_WORD[s.browser], title: VISION_BROWSER_HINT[s.browser] })
   }
   const m = s.measured
   if (m) {

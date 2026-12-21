@@ -30,36 +30,37 @@ const FIRST_REVIEW = `${cap(SECOND)} review`
 const SECOND_REVIEW = `${cap(DEFAULT_PROVIDER_ID)} review`
 
 describe('the Vision browser follows its switch: what every surface says', () => {
-  it('the tip: the browser runs while Vision and Agent tools are on, and stops when either goes off', () => {
+  it('the tip: the browser starts at the first vision call and ends after 15 minutes, and stops when either switch goes off', () => {
     const tip = TIPS_LIBRARY.find((t) => t.variants.primary.title === 'Agent tools')!.variants.primary.body
-    expect(tip).toContain('The app runs its headless Chrome/Edge while **Vision** and **Agent tools** are on, and stops it when either goes off')
+    expect(tip).toContain('The app starts its headless Chrome/Edge at the first vision call, not when it starts, ends it 15 minutes after the last one once no session holding a page in it is working, and stops it when **Vision** or **Agent tools** goes off')
     expect(tip).toContain('Start browser says why while a switch is off')
     expect(tip).not.toContain('starts its headless Chrome/Edge when it starts')
+    expect(tip).not.toContain('runs its headless Chrome/Edge while')
   })
 
   it('the Feature Guide (Ask Conductor answers from it): the services card and the tools card', () => {
     const services = section('services')
-    expect(services).toContain('(while Vision and Agent tools are on, the app starts it when it starts, and again when it stops, up to four times in a row)')
-    expect(services).toContain('Start browser is refused while a switch is off, and says Vision is off or Agent tools are off (turning either off stops the browser, and turning it back on starts it)')
+    expect(services).toContain('(while Vision and Agent tools are on, the app starts the browser when an agent first uses a vision tool, not when the app starts, ends it 15 minutes after the last vision call once no session that holds a page in it is working, and starts it again if it stops by itself in between, up to four times in a row)')
+    expect(services).toContain('Start browser is refused while a switch is off, and says Vision is off or Agent tools are off (turning either off stops the browser, and turning it back on starts nothing: the next vision call does)')
     expect(services).not.toContain('(the app starts it when it starts, and again')
     // The sentence the existing Stop browser pin reads whole is untouched.
     expect(services).toContain('Stop browser ends it for this run; one that failed says Not started or Not stopped')
     const tools = section('tools')
-    expect(tools).toContain('Vision on runs its browser, and Vision off stops it (so does turning Agent tools off); a vision tool a session calls after that says which switch is off.')
+    expect(tools).toContain('Vision off stops the browser (so does turning Agent tools off); a vision tool a session calls after that says which switch is off.')
   })
 
   it('the README and the user guide', () => {
     const readme = read('README.md')
-    expect(readme).toContain('Vision on runs its browser and Vision off stops it')
+    expect(readme).toContain('Vision on lets its browser run, starting at the first vision call and ending 15 minutes after the last once no session holding a page in it is working, and Vision off stops it')
     expect(readme).toContain('Start browser says why while Vision or Agent tools is off')
     const guide = read('docs/USER_GUIDE.md')
-    expect(guide).toContain('except while Vision or Agent tools is off, when it says *Vision is off* or *Agent tools are off* (turning either off stops the browser, and turning it back on starts it)')
+    expect(guide).toContain('except while Vision or Agent tools is off, when it says *Vision is off* or *Agent tools are off* (turning either off stops the browser, and turning it back on starts nothing: the next vision call does)')
   })
 
   it('the training step: the browser rule in its summary, with and without the first assistant', () => {
     const step = trainingSteps.find((s) => s.id === 'vision')!
-    expect(step.summary).toContain('Vision on runs its browser and off stops it.')
-    expect(step.withoutClaude!.summary).toContain('Vision on runs its browser and off stops it.')
+    expect(step.summary).toContain('Vision on lets its browser run, starting at the first vision call and ending 15 minutes after the last once no session holding a page in it is working; off stops it.')
+    expect(step.withoutClaude!.summary).toContain('Vision on lets its browser run, starting at the first vision call and ending 15 minutes after the last once no session holding a page in it is working; off stops it.')
   })
 })
 
