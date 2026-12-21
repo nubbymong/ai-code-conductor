@@ -268,3 +268,118 @@ describe('the hand-over: the mark goes to its place, or the plain fade', () => {
     expect(dockLoads()).toBe(0)
   })
 })
+
+describe('the keyboard stays off the app while the splash stands', () => {
+  // A start that restores with nothing asked runs under the splash, and the front tab takes the focus the moment its window is the ACTIVE one,
+  // so a blind Enter or Escape would go into a session that cannot be seen. The app's window is therefore shown without being made active while a
+  // splash is up, and is given the keyboard when the splash is gone, whatever ended it.
+  const ofApp = (what: string): ReturnType<typeof world.of> => world.of(`window${app.id}`, what)
+
+  beforeEach(async () => {
+    await open()
+    makeApp({ x: 200, y: 100, width: 1400, height: 900 })
+  })
+
+  it('is shown under the splash but not made the active window: the keyboard stays in the splash', () => {
+    mod.revealAppWindow(app as never, { maximize: false })
+    expect(app.visible).toBe(true)
+    expect(ofApp('showInactive')).toHaveLength(1)
+    expect(ofApp('show')).toHaveLength(0)
+    expect(app.active).toBe(false)
+    expect(splash.active).toBe(true)
+    mod.splashWord(false)
+    runTo(5000)
+    expect(app.active, 'still under the splash 200 ms before its end').toBe(false)
+    expect(ofApp('focus')).toHaveLength(0)
+  })
+
+  it('a maximised window is maximised first and shown the same way', () => {
+    mod.revealAppWindow(app as never, { maximize: true })
+    expect(app.maximized).toBe(true)
+    expect(ofApp('showInactive')).toHaveLength(1)
+    expect(ofApp('show')).toHaveLength(0)
+  })
+
+  it.each([
+    ['the hand-over into the app', (): void => { mod.splashWord(false); runTo(5200); runFor(2000) }],
+    ['the hand-over into a cover', (): void => { mod.splashWord(true); runTo(5200); runFor(3000) }],
+    ['the 15 s backstop', (): void => { runTo(15_000); runFor(2000) }],
+    ['a splash page that did not load', (): void => { runTo(1000); splash.webContents.emit('did-fail-load', {}, -2); runFor(2000) }],
+    ['a splash page that died', (): void => { runTo(1000); splash.webContents.emit('render-process-gone'); runFor(2000) }],
+  ])('gives the app window the keyboard when the splash is gone: %s', (_name, end) => {
+    mod.revealAppWindow(app as never, { maximize: false })
+    end()
+    expect(splash.destroyed).toBe(true)
+    expect(app.active).toBe(true)
+    expect(ofApp('focus')).toHaveLength(1)
+    const log = world.log.map((e) => `${e.who}:${e.what}`)
+    expect(log.indexOf(`window${app.id}:focus`), 'after the splash is destroyed, not before').toBeGreaterThan(log.indexOf(`window${splash.id}:destroy`))
+  })
+
+  it('in the still form (a swap) too', () => {
+    world.reducedMotion = true
+    mod.createSplashWindow()
+    const still = world.windows[world.windows.length - 1]
+    still.emit('ready-to-show')
+    mod.revealAppWindow(app as never, { maximize: false })
+    mod.splashWord(false)
+    runFor(2000)
+    expect(still.destroyed).toBe(true)
+    expect(app.active).toBe(true)
+  })
+
+  it('a splash that is already fading when the window is shown: still not active until it is gone', () => {
+    mod.splashWord(false)
+    runTo(5200)
+    expect(world.of(`window${splash.id}`, 'setOpacity').length).toBeGreaterThan(0)
+    expect(splash.destroyed).toBe(false)
+    mod.revealAppWindow(app as never, { maximize: false })
+    expect(ofApp('show')).toHaveLength(0)
+    expect(app.active).toBe(false)
+    runFor(2000)
+    expect(app.active).toBe(true)
+  })
+
+  it('with no splash up the window is shown as before: made the active window at once', async () => {
+    world.reset()
+    vi.resetModules()
+    mod = await import('../../../src/main/splash-window')
+    makeApp({ x: 200, y: 100, width: 1400, height: 900 })
+    mod.revealAppWindow(app as never, { maximize: false })
+    expect(ofApp('show')).toHaveLength(1)
+    expect(ofApp('showInactive')).toHaveLength(0)
+    expect(app.active).toBe(true)
+  })
+
+  it('a splash that is already gone when the window is shown: shown as before, and no second focus later', () => {
+    mod.splashWord(false)
+    runTo(5200)
+    runFor(2000)
+    expect(splash.destroyed).toBe(true)
+    mod.revealAppWindow(app as never, { maximize: false })
+    expect(ofApp('show')).toHaveLength(1)
+    expect(app.active).toBe(true)
+    expect(ofApp('focus')).toHaveLength(0)
+  })
+
+  it('a window that is minimised when the splash ends is not pulled up', () => {
+    mod.revealAppWindow(app as never, { maximize: false })
+    app.minimized = true
+    mod.splashWord(false)
+    runTo(5200)
+    runFor(2000)
+    expect(splash.destroyed).toBe(true)
+    expect(app.active).toBe(false)
+    expect(ofApp('focus')).toHaveLength(0)
+  })
+
+  it('a window destroyed under the splash is not asked for the focus', () => {
+    mod.revealAppWindow(app as never, { maximize: false })
+    app.destroy()
+    mod.splashWord(false)
+    runTo(5200)
+    runFor(2000)
+    expect(splash.destroyed).toBe(true)
+    expect(ofApp('focus')).toHaveLength(0)
+  })
+})

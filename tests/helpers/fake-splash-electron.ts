@@ -65,6 +65,9 @@ export class FakeBrowserWindow {
   readonly opts: Record<string, unknown>
   destroyed = false
   visible = false
+  /** The window the keyboard is in: made so by show() and by focus(), not by showInactive(). */
+  active = false
+  minimized = false
   maximized = false
   opacity = 1
   alwaysOnTop: boolean
@@ -132,9 +135,16 @@ export class FakeBrowserWindow {
     return Promise.resolve()
   }
 
-  show(): void { this.visible = true; this.note('show') }
+  show(): void { this.visible = true; this.active = true; this.note('show') }
   showInactive(): void { this.visible = true; this.note('showInactive') }
-  hide(): void { this.visible = false; this.note('hide') }
+  hide(): void { this.visible = false; this.active = false; this.note('hide') }
+  /** Takes the keyboard when it is shown and not minimised (the real call does nothing for a hidden window). */
+  focus(): void {
+    this.note('focus')
+    if (this.visible && !this.minimized && !this.destroyed) this.active = true
+  }
+  isFocused(): boolean { return this.active && !this.destroyed }
+  isMinimized(): boolean { return this.minimized }
   isVisible(): boolean { return this.visible && !this.destroyed }
   isDestroyed(): boolean { return this.destroyed }
   isMaximized(): boolean { return this.maximized }
