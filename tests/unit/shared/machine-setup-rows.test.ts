@@ -202,6 +202,28 @@ describe.each(['wait', 'never', 'none'] as const)('page kind %s: never drawn', (
   })
 })
 
+// Review of stage 8, NIT 6: the guard "the machine answered" is in each rule of Works (answers, key, assistant, kept, engine); a machine
+// that does not answer (its last try got no answer, or it has had no Check) names nothing that needs it to answer, on each system. Before
+// this test only Connect and the Windows hooks name were looked at, so a rule that lost its guard would still have passed.
+describe('a machine that does not answer names nothing in Works that needs it to answer', () => {
+  const docker = (tool: string) => ({ at: 1, tools: [{ tool, installed: true, running: true, counted: true, count: 1, runningCount: 1 }] })
+  const CASES = {
+    mac: { rec: (over: Record<string, unknown>) => mac({ desktop: 'missing', sleep: 'not-read' }, { tools: docker('docker'), ...over }), up: ['Connect', 'Status line and hooks', 'Containers'] },
+    windows: { rec: (over: Record<string, unknown>) => windows({ sshStart: 'missing', sleep: 'not-read' }, { signIn: 'key', persistentCode: 'persistent-kept', tools: docker('docker-desktop'), ...over }), up: ['Connect with a key', 'Session kept', 'Status line and hooks', 'Containers'] },
+    linux: { rec: (over: Record<string, unknown>) => linux({ sleep: 'missing' }, { tools: docker('docker'), ...over }), up: ['Session kept', 'Containers'] },
+  } as const
+
+  it.each(Object.keys(CASES) as Array<keyof typeof CASES>)('%s: with every signal present and the machine answering, Works names them; with no answer, none', (system) => {
+    const { rec, up } = CASES[system]
+    expect(works(setupModelOf(rec({})))).toEqual(up)
+    for (const down of [{ reachable: false }, { checked: false }, { checked: false, reachable: false }]) {
+      const m = setupModelOf(rec(down))
+      expect(m?.rows.length, JSON.stringify(down)).toBeGreaterThan(0)
+      expect(works(m), JSON.stringify(down)).toEqual([])
+    }
+  })
+})
+
 describe('page kind none and the nothing-missing machine: nothing extra is drawn', () => {
   it('a machine with nothing missing has no model, so no section and no count', () => {
     expect(setupModelOf(mac({ desktop: 'fine', sleep: 'fine' }))).toBeNull()
