@@ -77,7 +77,7 @@ describe('app:ready, as main reads it', () => {
 
   it('is wired in index.ts to the splash\'s reading of the word and the app\'s own window, read each time', () => {
     const src = mainIndexSource()
-    expect(src).toMatch(/registerAppReadyHandlers\(\(\) => mainWindow, splashWord\)/)
+    expect(/registerAppReadyHandlers\(\(\) => mainWindow, splashWord\)/.test(src)).toBe(true)
   })
 
   it('the handler module reads the boolean and nothing else: no other channel, no window of its own to ask for', () => {
