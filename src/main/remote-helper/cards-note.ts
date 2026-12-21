@@ -4,7 +4,7 @@
  * `noteSavedCards(state)` reads the cards out of the state the app saved or loaded (reach-cards.ts readCards) and hands the list to
  * the cards of the machines' owner. It is called where the app's save already feeds the session helper and the record of sessions
  * (session-helper/app-wiring.ts noteSessionHelperTabs, which reads the same list), and at the first load of the saved state
- * (index.ts's session:load handler). The owner of the tries is made later (setRemoteHelperDeps, at start-up), so the list read first
+ * (index.ts wraps the app's load of the saved state with `noteCardsOnLoad`, so the session:load handler stays as it was). The owner of the tries is made later (setRemoteHelperDeps, at start-up), so the list read first
  * is kept and handed over when the cards bind.
  *
  * A small module on purpose: the two callers are in files that must not import the machines' whole module, and nothing here reaches
@@ -21,6 +21,15 @@ const EMPTY: CardsView = { ready: [], ended: [] }
 
 let target: CardsNoteTarget | null = null
 let last: CardRef[] | null = null
+
+/** A load of the saved state that tells what it read to the cards, and answers exactly what the load answered (never throws of its own). */
+export function noteCardsOnLoad<S>(load: () => Promise<S>): () => Promise<S> {
+  return async () => {
+    const state = await load()
+    noteSavedCards(state)
+    return state
+  }
+}
 
 /** The cards of the owner are made (or taken away: null). A list read before is handed over now. */
 export function bindCards(cards: CardsNoteTarget | null): void {

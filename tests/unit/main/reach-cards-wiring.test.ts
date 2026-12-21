@@ -54,12 +54,12 @@ describe('the save', () => {
 describe('index.ts', () => {
   const src = readFileSync(join(ROOT, 'src', 'main', 'index.ts'), 'utf8').replace(/\r\n/g, '\n')
 
-  it('the first load of the saved state is read for its cards, in the session:load handler, before it is answered', () => {
+  it('the first load of the saved state is read for its cards: the app\'s load is wrapped once, after the records wrap it, and the session:load handler answers what it answers', () => {
+    expect(src).toMatch(/\nsessionDurability\.loadNewest = seedConfigAccountsOnLoad\(loadOrHelperRecords\(sessionDurability\.loadNewest\)\)\n(?:\/\/[^\n]*\n)*sessionDurability\.loadNewest = noteCardsOnLoad\(sessionDurability\.loadNewest\)\n/)
+    expect(src.match(/noteCardsOnLoad\(/g)).toHaveLength(1)
     const m = /ipcMain\.handle\('session:load', async \(\) => \{([\s\S]*?)\n  \}\)/.exec(src)
     expect(m, 'the session:load handler is there').not.toBeNull()
-    const body = m![1]
-    expect(body).toMatch(/noteSavedCards\(/)
-    expect(body.indexOf('noteSavedCards(')).toBeLessThan(body.lastIndexOf('return'))
+    expect(m![1]).toContain('return sessionDurability.loadNewest()')
   })
 
   it('the main window is handed to lookWhenFront, once, where it is made; the window sends nothing to ask for it', () => {

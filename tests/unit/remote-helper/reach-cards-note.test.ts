@@ -9,8 +9,8 @@
  * Mutants this must catch: a save that is not read; a load that is not read; a list lost because the owner was not there yet; one
  * that throws into the save; a card list kept after a save that holds none; a press for an id that was not read.
  */
-import { describe, it, expect, beforeEach } from 'vitest'
-import { bindCards, cardsView, lookWhenFront, noteSavedCards, pressCard, refreshCards, _resetCardsNoteForTest, type CardsNoteTarget } from '../../../src/main/remote-helper/cards-note'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { bindCards, cardsView, lookWhenFront, noteCardsOnLoad, noteSavedCards, pressCard, refreshCards, _resetCardsNoteForTest, type CardsNoteTarget } from '../../../src/main/remote-helper/cards-note'
 
 const A = 'a'.repeat(32)
 const card = (id: string, did = A): Record<string, unknown> => ({ sessionId: id, host: 'h', username: 'u', remotePath: '~', mux: 'helper', did, label: id, detachedAt: 1 })
@@ -71,6 +71,27 @@ describe('the saved state is read for its cards', () => {
     for (const s of [null, undefined, 3, 'x', [], { detachedRemotes: 'x' }]) expect(() => noteSavedCards(s)).not.toThrow()
     bindCards({ ...fakeTarget(), set() { throw new Error('boom') } })
     expect(() => noteSavedCards({ sessions: [], detachedRemotes: [card('c1')] })).not.toThrow()
+  })
+})
+
+describe('the load of the saved state', () => {
+  it('answers exactly what the load answered, and tells what it read to the cards', async () => {
+    const t = fakeTarget()
+    bindCards(t)
+    const state = { sessions: [], detachedRemotes: [card('c1')] }
+    const load = vi.fn(async () => state)
+    expect(await noteCardsOnLoad(load)()).toBe(state)
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(t.sets).toEqual([[{ id: 'c1', did: A }]])
+  })
+
+  it('a load that answers nothing is answered nothing, and a load that fails fails the same way: the cards are not asked', async () => {
+    const t = fakeTarget()
+    bindCards(t)
+    expect(await noteCardsOnLoad(async () => null)()).toBeNull()
+    const boom = new Error('read failed')
+    await expect(noteCardsOnLoad(async () => { throw boom })()).rejects.toBe(boom)
+    expect(t.sets).toEqual([[]])
   })
 })
 
