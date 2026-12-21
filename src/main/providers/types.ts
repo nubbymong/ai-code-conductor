@@ -351,8 +351,9 @@ export interface RemoteAccountUsage {
   /** PARI42 D18: the tab has sent a status (any frame of its status line, with or without a window in it, also the one its holder
    *  kept and replays at an attach), told after the tab's session on its account is open. A provider that counts a session's account
    *  in use only while the session reports (Claude Code's, whose status line the app can switch off: the session then runs on the
-   *  user's own and sends the app none) holds the account from this on, until the tab's next start or end. Absent: the tab's open
-   *  session is counted from its start (tabSession) as before. */
+   *  user's own and sends the app none) holds the account from this on, until the tab's next start or end. Absent: nothing says that
+   *  the tab reports, so a source whose tabSession opens the tab through that store (noteHelperTabSession) never has it counted:
+   *  such a source must tell its statuses here too. */
   tabStatus?(tabId: string): void | Promise<void>
 }
 
