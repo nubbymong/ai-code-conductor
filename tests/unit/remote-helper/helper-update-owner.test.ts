@@ -15,7 +15,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { IPC } from '../../../src/shared/ipc-channels'
 import { readHelperUpdateNotice, type HelperUpdateNotice } from '../../../src/shared/helper-update'
 import { createReach, type Reach } from '../../../src/main/remote-helper/reach'
-import { HelperUpdateWait, resetHelperUpdates, takeRetryPress, waitForHelperUpdate, type HelperUpdateDeps, type UpdateOwner } from '../../../src/main/remote-helper/helper-update'
+import { HelperUpdateWait, resetHelperUpdates, shellReadThisRun, takeRetryPress, waitForHelperUpdate, type HelperUpdateDeps, type UpdateOwner } from '../../../src/main/remote-helper/helper-update'
 import type { HelperUpdateResult, RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { FakeClock, fakeLook, helperDidNotRun, holder, listedWith, notReached, settle, tickOwner, type FakeMachine } from './reach-fixtures'
 
@@ -137,6 +137,23 @@ describe('a kept tab whose update did not reach its machine waits on the owner',
     expect(w.state.installs).toBe(1)
     for (let i = 0; i < 10; i++) expect(sent.filter((n) => n.sessionId === `t${i}`).at(-1)).toEqual({ sessionId: `t${i}`, state: 'updated', attachOnly: true })
     expect(w.reach.snapshot()).toMatchObject({ waiters: 0, timers: 0 })
+    for (const p of ptys) p.kill()
+  })
+
+  it('a route that reads the machine\'s ssh shell: when it answers only the first of ten waiting tabs makes the full Check, the others find the shell read', async () => {
+    const w = world()
+    const ptys = Array.from({ length: 10 }, (_, i) => waitForHelperUpdate(win, w.deps, `t${i}`, M, { cols: 80, rows: 24, readShell: true, owner: ownerOf(w.reach, [], [], `s${i}`) }))
+    await tickOwner(w.clock, 0)
+    await tickOwner(w.clock, 30 * S)
+    // The machine was out: the shared first round and the machine's first try read nothing (their asks said so, as the user's own start does).
+    expect(w.state.reads).toEqual([true, true])
+    expect(shellReadThisRun(DID)).toBe(false)
+    w.state.up = true
+    await tickOwner(w.clock, 120 * S)
+    // The first tab's update read it (a Check that passed); each after it finds the read done and asks no Check again (a full Check is several ssh round trips).
+    expect(w.state.reads.slice(2)).toEqual([true, ...Array(9).fill(false)])
+    expect(shellReadThisRun(DID)).toBe(true)
+    for (let i = 0; i < 10; i++) expect(sent.filter((n) => n.sessionId === `t${i}`).at(-1)).toEqual({ sessionId: `t${i}`, state: 'updated', attachOnly: true })
     for (const p of ptys) p.kill()
   })
 
