@@ -794,13 +794,15 @@ describe('Pick a conversation on a tab on another machine (D28, D40)', () => {
   // open the CLI's own list (main's package says the same: tests/wp1/provider-conformance.test.ts). A harness that does not say so (a
   // third assistant that has no such list) is offered nothing there. Mutant: the choice offered for every tab on a machine.
   it('a harness whose descriptor does not list conversations on a machine has no choice there, kept or not', () => {
-    const d = getRendererProvider('codex') as { remoteConversationList?: true }
+    // Claude Code's plain Restart resumes by id and opens no list, so on a machine the choice is the descriptor's word alone (a Codex
+    // tab is offered it anyway, as on this computer: restartPicksConversation).
+    const d = getRendererProvider('claude') as { remoteConversationList?: true }
     const was = d.remoteConversationList
-    expect(was, 'the Codex descriptor says it lists conversations on a machine').toBe(true)
+    expect(was, 'the Claude Code descriptor says it lists conversations on a machine').toBe(true)
     delete d.remoteConversationList
     try {
       for (const sshConfig of [KEPT_ON, AWAY]) {
-        renderWith(makeSession({ provider: 'codex', sshConfig }), true)
+        renderWith(makeSession({ provider: 'claude', sshConfig }), true)
         act(() => { control().click() })
         expect(warning()).not.toBeNull()
         expect(pickChoice()).toBeNull()

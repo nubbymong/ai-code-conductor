@@ -45,6 +45,7 @@ import { machineCliVersion } from '../utils/hostProviderAccounts'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { restartPicksConversation } from '../utils/launchAccount'
+import { tryGetRendererProvider } from '../providers/core'
 import {
   RESTART_WORDS,
   hasReconnect,
@@ -199,7 +200,9 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   // restarts: lib/remoteProgramRestart.ts), so even a tab its machine keeps
   // has a list to open. The plain Restart carries no pick: it resumes the
   // conversation by its id.
-  const offerPick = harness && session.kind !== 'ask' && (kind === 'remote' || !restartPicksConversation(session.provider))
+  // Whether a harness lists its conversations on a machine is its descriptor's word, never its name (remoteConversationList).
+  const listsOnMachine = tryGetRendererProvider(provider)?.remoteConversationList === true
+  const offerPick = harness && session.kind !== 'ask' && ((kind === 'remote' && listsOnMachine) || !restartPicksConversation(session.provider))
   const btnRef = useRef<HTMLButtonElement>(null)
   const latestSession = useRef(session)
   latestSession.current = session

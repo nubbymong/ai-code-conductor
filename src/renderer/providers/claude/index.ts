@@ -38,6 +38,8 @@ export const claudeDescriptor: RendererProviderDescriptor = {
   // Main starts Claude Code in a sign-in tab, so
   // the user only signs in, when it asks or with /login.
   localSignInTab: true,
+  // 2.1.3-beta.42 (PARI42 PR 4, D28): on another machine its launch opens its own list for a pick (main's package: resumeArgs).
+  remoteConversationList: true,
   // Claude Code's footer says "Update installed ... restart to
   // apply" once it has updated itself; 2.1.3-beta.34 (Restart session v2):
   // the status line's one Restart then says the update is waiting, on every
