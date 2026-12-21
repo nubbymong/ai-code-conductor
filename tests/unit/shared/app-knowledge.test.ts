@@ -5105,6 +5105,14 @@ describe('2.1.3-beta.40 (the release sweep): known issues with a workaround, and
     for (const must of ['it never starts a program', 'Conversation resumed', 'A press on a card in Remote Resumable, and Re-attach, only attach too', 'an update the machine answered and failed keeps Retry']) expect(sessions, must).toContain(must)
   })
 
+  // The Machines page section says what a tab does when a helper update could not reach the machine, as the sessions paragraph and the User guide do:
+  // a tab its machine keeps waits and then only attaches, so the older "starts nothing and says Helper update failed, with Retry" is no longer all of it.
+  it('the Machines page says a kept tab waits for the machine when its helper update could not reach it, and a new tab still says Helper update failed', () => {
+    const machines = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body
+    expect(machines).toContain('If that fails, a tab starts nothing and says Helper update failed, with Retry.')
+    expect(machines).toContain('A tab that has run there, one its machine keeps (from 2.1.3-beta.42), does not say that when the update could not reach the machine at all: it waits for the machine, the machine is updated when it answers, and the tab then only attaches; a new tab that has not run there yet still says it, with Retry.')
+  })
+
   it('Keep for counts from when the app was last open, and a gap of more than 60 days waits again', () => {
     const flat = (s: string) => s.replace(/\s+/g, ' ')
     const line = changelog.find((e) => e.version === '2.1.3-beta.40')!.changes.find((c) => c.description.startsWith('Keep for removes'))!.description
