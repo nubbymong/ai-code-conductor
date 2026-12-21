@@ -2652,6 +2652,20 @@
    "why": "After a far restart the machines are read again so the control no longer shows the update it applied."
   },
   {
+   "file": "src/renderer/lib/restore-run-app.ts",
+   "in": "machineKeyOf",
+   "asks": "!s?.sshConfig",
+   "entry": "K13",
+   "why": "A restored tab's machine, as the run groups the tabs: a tab with a connection record is on a machine (its host and port), any other is this computer and has none; the machine is asked once and answers for all its tabs."
+  },
+  {
+   "file": "src/renderer/lib/restore-run-app.ts",
+   "in": "wouldAskTab",
+   "asks": "!!s.sshConfig",
+   "entry": "K14",
+   "why": "The run reads the account choice the way a start asks it (the same rule, shouldGateAccountChoice): never for a tab on a machine, whose account is the machine's (D50)."
+  },
+  {
    "file": "src/renderer/lib/session-capabilities.ts",
    "in": "sessionCapabilities",
    "asks": "session?.sessionType === 'ssh'",
