@@ -387,7 +387,7 @@ describe('a press on a card that already waits on a look the 10 seconds deferred
     expect(r.counter.starts).toHaveLength(2)
   })
 
-  it('a second press while its look is in flight is the same look: never two at once', async () => {
+  it('two presses at once (before the owner\'s timer fires) make one look', async () => {
     const r = rig({ [A]: { answer: () => listedWith([holder('sid-c2')]), lookMs: 500 } })
     const asked = r.reach.ask(A)
     await r.clock.advance(500)
@@ -403,6 +403,30 @@ describe('a press on a card that already waits on a look the 10 seconds deferred
     expect(r.counter.starts.length).toBe(before + 1)
     expect(r.counter.maxInFlight).toBeLessThanOrEqual(1)
     await r.clock.advance(HOUR)
+    expect(r.cards.view()).toEqual({ ready: ['c2'], ended: ['c1'] })
+  })
+
+  it('a second press while its look is IN FLIGHT (500 ms into it) never makes a second look beside it: the looks run one after the other', async () => {
+    const r = rig({ [A]: { answer: () => listedWith([holder('sid-c2')]), lookMs: 500 } })
+    const asked = r.reach.ask(A)
+    await r.clock.advance(500)
+    await asked
+    await r.clock.advance(2 * S)
+    r.cards.set(refsOf('c1', 'c2'))
+    await r.clock.advance(0)
+    await r.clock.advance(3 * S)
+    const before = r.counter.starts.length
+    expect(r.cards.press('c1')).toBe('started')
+    // The press's timer fires and its look begins (it takes 500 ms): the card is pressed again in the middle of it.
+    await r.clock.advance(100)
+    expect(r.counter.starts.length, 'the first press looks now').toBe(before + 1)
+    expect(r.counter.inFlight, 'the look is open').toBe(1)
+    expect(r.cards.press('c1')).toBe('started')
+    await r.clock.advance(100)
+    expect(r.counter.maxInFlight, 'never two at once').toBeLessThanOrEqual(1)
+    await r.clock.advance(HOUR)
+    expect(r.counter.maxInFlight, 'never two at once, in the end either').toBeLessThanOrEqual(1)
+    expect(r.counter.starts.length - before, 'at most one more look for the second press, after the first').toBeLessThanOrEqual(2)
     expect(r.cards.view()).toEqual({ ready: ['c2'], ended: ['c1'] })
   })
 })
