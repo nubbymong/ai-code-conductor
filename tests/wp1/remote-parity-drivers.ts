@@ -7,22 +7,22 @@
 //    added to the local mapping with no value in the recording is still found; remote names count when the mapping gives them a
 //    value from the recording, which holds every field the assistant sends.
 //  - start: the names of the settings, permissions, variables and flags one start is given, the local side read from the source of
-//    the functions that build it and the remote side from the real launch on a fixture machine (scan B). Both packages have a local
-//    launch group; what differs is the row. Claude Code keeps its `claude-shell` row, so pty-manager runs its prologue and its finish
-//    and then calls the package's start with the finished environment: its driver reads the builder, the account's launch, the finish
-//    and the package's own start function. The second assistant has no row, so pty-manager calls its package's start first: its
-//    driver reads the builder and that start function, and not the finish. The list of every function a start passes its environment
-//    into, and which of them are read, is in ADR-067 (what a driver does not read) and in the fragment of the pull request.
+//    the functions that build it and the remote side from the real launch on a fixture machine (scan B). Each driver names its start's
+//    call list (`calls`): every function the start passes its environment through, from pty-manager's spawnPtyResolved down to the
+//    spawn, read by the one reader of variables (variablesSetBy) or not read with the reason a reviewer can check in its code. Both
+//    packages have a local launch group; what differs is the row. Claude Code keeps its `claude-shell` row, so pty-manager runs its
+//    prologue and its finish and then calls the package's start with the finished environment; the second assistant has no row, so
+//    pty-manager calls its package's start first, and the finish is not on its list.
 // Nothing here starts a process, reads a file or opens a connection: the local mapping of Claude Code is the text of its
 // status line script, taken from the source as the template writes it and read by its syntax tree.
 import { ROOT, keyName, parseSource, walk, type N } from '../unit/architecture/renderer-scan'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { join, posix } from 'node:path'
 import { CLAUDE_STATUS_KEEP, claudeRemoteStatusLine } from '../../src/main/providers/claude/remote-launch'
 import { CODEX_REMOTE_STATUS_KEEP, codexRemoteStatusLine } from '../../src/main/providers/codex/remote-status'
 import { mapTokenCountToStatusline, withAllowance } from '../../src/main/providers/codex/telemetry'
 import { normaliseCodexRateLimits } from '../../src/main/providers/codex/rate-limits'
-import { claudeProtectiveEnv } from '../../src/main/providers/claude/spawn'
+import { commandSecretEnvName } from '../../src/shared/command-secret'
 import { SHIM_GATHER_JS, SHIM_STATUS_URL_JS } from '../../src/main/providers/claude/statusline-gather'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
@@ -206,8 +206,8 @@ export const RECORDED_STATUSES: Readonly<Record<string, Obj>> = { claude: CLAUDE
 // of the start set: its program's arguments, the variables of the launch (the provider's and the terminal's), and the files it
 // sends. The local side is what the local launch code names, read from its source: the launch writes a settings file under the
 // owner's folder (with its permissions hardened), builds a shell's environment from the login shell and types a line into a
-// terminal, none of which a unit test may do; so the names it sets are read from the functions that set them, and the ones that
-// come from a function that can be called without a process (the protective variables) are called.
+// terminal, none of which a unit test may do; so the names it sets are read from the functions that set them, each named on the
+// start's call list (below) and read by the one reader of variables, variablesSetBy.
 // ---------------------------------------------------------------------------------------------------------------------------
 
 /** The text of every string and template piece in a node, comments left out (the syntax tree has none). */
@@ -220,25 +220,24 @@ function literalsIn(node: N): string[] {
   return out
 }
 
-const programOf = (file: string): N => parseSource(readFileSync(join(ROOT, file), 'utf8'), file)
-
-/** A function (declaration or `export function`) of a file by name, as a node. */
-function functionNamed(program: N, name: string): N {
-  let found = null as N | null
-  walk(program, (n) => { if (found === null && n.type === 'FunctionDeclaration' && n.id?.name === name) found = n })
-  if (found === null) throw new Error(`the function ${name} was not found`)
-  return found
+const PROGRAMS = new Map<string, N>()
+/** A file of the repository as a syntax tree, parsed once. */
+const programOf = (file: string): N => {
+  let program = PROGRAMS.get(file)
+  if (program === undefined) PROGRAMS.set(file, (program = parseSource(readFileSync(join(ROOT, file), 'utf8'), file)))
+  return program
 }
 
-/** The upper-case names a function sets: `x.NAME = ...` and `{ NAME: ... }` of at least five characters. */
-function upperNamesSet(fn: N): string[] {
-  const names = new Set<string>()
-  const ok = (s: string): boolean => /^[A-Z][A-Z0-9_]{4,}$/.test(s)
-  walk(fn, (n) => {
-    if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression' && !n.left.computed && n.left.property?.type === 'Identifier' && ok(n.left.property.name)) names.add(n.left.property.name as string)
-    if (n.type === 'ObjectProperty' && !n.computed && n.key?.type === 'Identifier' && ok(n.key.name)) names.add(n.key.name as string)
+/** A function of a file by name, as a node: a declaration (exported or not), or a method of a class or an object. */
+function functionNamed(program: N, name: string): N {
+  let found = null as N | null
+  walk(program, (n) => {
+    if (found !== null) return
+    if (n.type === 'FunctionDeclaration' && n.id?.name === name) found = n
+    else if ((n.type === 'ClassMethod' || n.type === 'ObjectMethod') && n.computed !== true && keyName(n.key) === name) found = n
   })
-  return [...names]
+  if (found === null) throw new Error(`the function ${name} was not found`)
+  return found
 }
 
 /** The long flags a source's strings and templates name: `--word`, at the start of a string or after a space. */
@@ -269,19 +268,6 @@ export interface StartNames {
   readonly flags: string[]
 }
 
-/** The upper-case variables pty-manager finishes Claude Code's local start with: spawnPtyResolved finishes the environment that
- *  start's builder returned (the config folder for the resume list, the project gate's folders, the worktree the session designates,
- *  the git ceiling of an Ask session). That finish is the last branch of the function and belongs to the row Claude Code keeps
- *  (`claude-shell`): a start with no row leaves through `localLaunch.local.start` before it and is not finished there. Both packages
- *  have a local launch group, so the difference is the row and not the group: scan B counts these on Claude Code's local side ONLY, and
- *  reads each provider's own start function for what that function sets (ownLaunchNamesOf). A remote start is finished by the session
- *  helper's launch instead, so each of these is a name only the local side has unless the launch there sets it. */
-export function localLaunchFinishNames(): string[] {
-  const names = envMembersSet(functionNamed(programOf('src/main/pty-manager.ts'), 'spawnPtyResolved'))
-  if (names.length < 2) throw new Error('the local launch\'s finishing of the environment was not found in pty-manager.ts')
-  return names
-}
-
 /** The `const NAME = '...'` strings of the top level of a program (exported or not; a `let` is no constant), so a key that names a constant is read as its text. */
 export function stringConstantsOf(program: N): Record<string, string> {
   const out: Record<string, string> = {}
@@ -293,31 +279,44 @@ export function stringConstantsOf(program: N): Record<string, string> {
   return out
 }
 
-/** The same for the top level of some files, together. A name that two of them give two texts is refused: a key naming it would be
- *  read as one of them without saying which. */
-function stringConstants(files: readonly string[]): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const file of files) {
-    for (const [name, text] of Object.entries(stringConstantsOf(programOf(file)))) {
-      if (name in out && out[name] !== text) throw new Error(`the constant ${name} has two texts in the files read together (${file}): a key that names it cannot be read`)
-      out[name] = text
-    }
-  }
-  return out
+/** The file of the repository an import of `file` names (`./x`, `../y/z`): the `.ts` or `.tsx` file, or the folder's index. */
+function importedFile(file: string, source: string): string | null {
+  const base = posix.join(posix.dirname(file), source)
+  for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) if (existsSync(join(ROOT, candidate))) return candidate
+  return null
 }
 
-/** The name a variable of this kind has: the upper-case kind of four characters or more, or a lower-case one with an underscore
- *  (`npm_config_userconfig`). Anything else a write names is not a variable of the environment. */
-const isVariableName = (s: string): boolean => /^(?:[A-Z][A-Z0-9_]{3,}|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$/.test(s)
+/** The text of a name `file` imports from a file of the repository, when that file declares it as a top-level string constant. */
+function importedConstant(program: N, file: string, name: string): string | undefined {
+  for (const s of (program.body ?? []) as N[]) {
+    if (s.type !== 'ImportDeclaration' || s.importKind === 'type' || !String(s.source?.value).startsWith('.')) continue
+    for (const spec of s.specifiers ?? []) {
+      if (spec.type !== 'ImportSpecifier' || spec.local?.name !== name) continue
+      const from = importedFile(file, s.source.value as string)
+      const imported = spec.imported === undefined ? undefined : keyName(spec.imported)
+      return from === null || imported === undefined ? undefined : stringConstantsOf(programOf(from))[imported]
+    }
+  }
+  return undefined
+}
 
-/** Keys held in a variable of their own function whose text the syntax tree does not give, by function and variable, with the
- *  variable each stands for. The one place there is: the account's launch looks up the spelling the environment already has for
- *  PATH (`Path` or `PATH`) and adds the redirected home's bin folder under it; both sides have PATH, so it is no difference. A key
- *  that is not a constant of the files read together and not named here is reported as unreadable, never left out. */
-const KEYS_HELD: Readonly<Record<string, string>> = { 'profileHomeLaunchBase:pathKey': 'PATH' }
+// ---- The one reader of the variables a function sets -----------------------------------------------------------------------
+// Every driver reads the variables of a start through variablesSetBy, and no other function here decides which names a function
+// sets (remote-parity-drivers.test.ts holds that: a second one fails). Four rounds of review found a reader beside the shared one
+// that left a write out without saying so, one step further along each time; there is one reader now, and its steps below.
+
+/** A name a variable of an environment has by its spelling alone: upper-case (`PATH`, `CCC_X`, `X`), or lower-case with an underscore
+ *  (`npm_config_userconfig`). It makes an object literal an environment, and, where a reading is held to environments, it counts a
+ *  write onto any object. Any other name (`Path`, `NoDefaultCurrentDirectoryInExePath`) is a variable too where it is written onto
+ *  an environment: Windows reads a name in any case. */
+const spelledAsVariable = (s: string): boolean => /^(?:[A-Z_][A-Z0-9_]*|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$/.test(s)
+
+/** A node without what is said of its type (`x as T`, `x!`, `x satisfies T`, `<T>x`). */
+const bare = (n: N | undefined): N | undefined => (n !== undefined && /^(?:TSAsExpression|TSNonNullExpression|TSSatisfiesExpression|TSTypeAssertion)$/.test(n.type) ? bare(n.expression) : n)
 
 /** A node's text as a key or an object is written, for the name an unreadable key is reported by. */
-function writtenAs(n: N | undefined): string {
+function writtenAs(node: N | undefined): string {
+  const n = bare(node)
   if (n === undefined) return ''
   if (n.type === 'Identifier') return n.name as string
   if (n.type === 'StringLiteral') return JSON.stringify(n.value)
@@ -327,97 +326,297 @@ function writtenAs(n: N | undefined): string {
   return n.type
 }
 
-/** What a computed key of a write onto an environment (`x[key] = ...`, `{ [key]: ... }`) stands for, the one step every reader of
- *  variables shares: a string, a family built in a template (named by its text before the first hole and a star), a constant of
- *  `constants` (read as its text), or a key held by hand (KEYS_HELD) gives its name, when the name is one of a variable; an array
- *  index gives none; every other key is a name this scan cannot read and is reported as one, `<unreadable x[key]>`, which reaches the
- *  scan's findings like any variable the list does not name. */
-function computedKeyNames(key: N, object: N | undefined, fnName: string, constants: Readonly<Record<string, string>>): string[] {
-  if (key.type === 'NumericLiteral') return []
-  if (key.type === 'StringLiteral') return isVariableName(key.value) ? [key.value as string] : []
-  if (key.type === 'TemplateLiteral') {
-    const head = (key.quasis[0]?.value.cooked ?? '') as string
-    if (key.expressions.length === 0) return isVariableName(head) ? [head] : []
-    if (/^[A-Za-z][A-Za-z0-9_]*_$/.test(head)) return [`${head}*`]
-  }
-  if (key.type === 'Identifier') {
-    const text = constants[key.name as string] ?? KEYS_HELD[`${fnName}:${key.name as string}`]
-    if (text !== undefined) return isVariableName(text) ? [text] : []
-  }
-  return [`<unreadable ${writtenAs(object)}[${writtenAs(key)}]>`]
+/** Whether a node is written as an environment: its text ends in `env`, in any case (`env`, `finalSpawnEnv`, `i.env`, `process.env`). */
+const namesAnEnvironment = (n: N | undefined): boolean => /env$/i.test(writtenAs(n))
+
+/** The family of the Button secrets' variables, as the function that names them gives it (src/shared/command-secret.ts
+ *  commandSecretEnvName: the family's first letters, then the button's id). */
+export const BUTTON_SECRET_FAMILY = `${(commandSecretEnvName('id') ?? '<no family>id').slice(0, -'id'.length)}*`
+
+/** What a key held by hand stands for, with the reason read from its code:
+ *   - `name`: the one variable it is;
+ *   - `family`: one family of variables, written by its first letters and a star, and the call the key is made by, which must be the
+ *     key's own declaration in its function (`const name = commandSecretEnvName(id)`), so the hold covers no key made another way;
+ *   - `copies`: the key is the variable of a loop over the names of the object named (`for (const k of Object.keys(env))`, or the
+ *     first of `for (const [k, v] of Object.entries(env))`), which must be in its function: a copy writes names that object has
+ *     already, each read where it is set, and adds none. */
+export type Held =
+  | { readonly name: string; readonly why: string }
+  | { readonly family: string; readonly madeBy: string; readonly why: string }
+  | { readonly copies: string; readonly why: string }
+
+/** Keys whose text the syntax tree does not give, each held for ONE variable of ONE function (`function:variable`), so a hold cannot
+ *  cover another function or another key. A held family or copy whose condition does not hold in its function, and a key held for
+ *  none, are reported as unreadable. */
+export const KEYS_HELD: Readonly<Record<string, Held>> = {
+  'profileHomeLaunchBase:pathKey': { name: 'PATH', why: 'the spelling the environment already has for PATH (Path or PATH), under which the account\'s launch adds the redirected home\'s bin folder; both sides have PATH' },
+  'buildClaudeLocalSpawn:name': { family: BUTTON_SECRET_FAMILY, madeBy: 'commandSecretEnvName', why: 'one variable for each Button secret of a terminal tab, named from the button\'s id by commandSecretEnvName' },
+  'withFullyQualifiedProgramLookup:key': { copies: 'out', why: 'it rewrites the folders of the one name among its own whose upper case is PATH, in the spelling that name has' },
+  'withoutCurrentFolderLookup:k': { copies: 'env', why: 'it copies the environment it is handed, but for the lookup setting in another spelling, and then sets that setting in one' },
+  'askGitEnvironment:k': { copies: 'env', why: 'it copies the environment it is handed, but for the variables that name a repository, and then sets the git ceiling' },
+  'claudeDirectStart:name': { copies: 'direct.env', why: 'it copies the direct launch\'s own environment, which buildClaudeDirectLaunch sets and the driver reads' },
 }
 
-/** The names of the variables a function sets, however it spells them: `x.NAME = ...`, a key `{ NAME: ... }`, a computed key
- *  (computedKeyNames: a string, a template family, a constant of `constants`, one held by hand, or reported as unreadable). */
-export function variablesSetBy(fn: N, constants: Readonly<Record<string, string>> = {}): string[] {
-  const names = new Set<string>()
-  const fnName = (fn.id?.name as string | undefined) ?? '<anonymous>'
+/** Whether `name` is, in `fn`, the variable of a loop over the names of `from`: `for (const name of Object.keys(from))`, or the
+ *  first of `for (const [name, value] of Object.entries(from))`. */
+function loopsOverNamesOf(fn: N, name: string, from: string): boolean {
+  let found = false
   walk(fn, (n) => {
+    if (found || n.type !== 'ForOfStatement') return
+    const id = n.left?.declarations?.[0]?.id
+    const bound = id?.type === 'Identifier' ? id.name : id?.type === 'ArrayPattern' ? id.elements?.[0]?.name : undefined
+    const call = bare(n.right)
+    const over = call?.type === 'CallExpression' && /^Object\.(?:keys|entries)$/.test(writtenAs(call.callee)) ? writtenAs(call.arguments[0]) : undefined
+    if (bound === name && over === from) found = true
+  })
+  return found
+}
+
+/** Whether `name` is declared in `fn` from a call of `callee` (`const name = callee(...)`). */
+function declaredFromCall(fn: N, name: string, callee: string): boolean {
+  let found = false
+  walk(fn, (n) => { if (n.type === 'VariableDeclarator' && n.id?.name === name && bare(n.init)?.type === 'CallExpression' && writtenAs(bare(n.init)!.callee) === callee) found = true })
+  return found
+}
+
+/** What the one reader knows of the function it reads: its node and name, and the text of a constant a key names. */
+interface KeyContext {
+  readonly fn: N
+  readonly fnName: string
+  readonly constant: (name: string) => string | undefined
+}
+
+/** What a computed key of a write onto an environment (`x[key] = ...`, `{ [key]: ... }`, a setter's name argument) stands for, the
+ *  one reader's step for a key: a string gives its text; a template its text, or with holes a family (its text before the first hole
+ *  and a star); a constant (of the file, of a file it imports it from, or given) its text; a key held by hand (KEYS_HELD) what it
+ *  holds; an array index none. Every other key is a name the reader cannot read, and is reported as one, `<unreadable x[key]>`, which
+ *  reaches scan B's findings like any variable the list does not name. */
+function computedKeyNames(keyNode: N, object: N | undefined, at: KeyContext): string[] {
+  const key = bare(keyNode) as N
+  const unreadable = [`<unreadable ${writtenAs(object)}[${writtenAs(key)}]>`]
+  if (key.type === 'NumericLiteral') return []
+  if (key.type === 'StringLiteral') return key.value === '' ? unreadable : [key.value as string]
+  if (key.type === 'TemplateLiteral') {
+    const head = (key.quasis[0]?.value.cooked ?? '') as string
+    if (key.expressions.length === 0) return head === '' ? unreadable : [head]
+    return /^[A-Za-z_][A-Za-z0-9_]*_$/.test(head) ? [`${head}*`] : unreadable
+  }
+  if (key.type !== 'Identifier') return unreadable
+  const text = at.constant(key.name as string)
+  if (text !== undefined) return text === '' ? unreadable : [text]
+  const held = KEYS_HELD[`${at.fnName}:${key.name as string}`]
+  if (held === undefined) return unreadable
+  if ('name' in held) return [held.name]
+  if ('family' in held) return declaredFromCall(at.fn, key.name as string, held.madeBy) ? [held.family] : unreadable
+  return loopsOverNamesOf(at.fn, key.name as string, held.copies) ? [] : unreadable
+}
+
+/** The setters of a program, the one reader's step for a call: each top-level function that writes onto an object a key it is handed
+ *  (`function setOwned(env, name, value) { env[name] = value }`), with the place of that argument. A call of one writes the key its
+ *  caller hands it, which is read at the call like any computed key. */
+function settersOf(program: N | undefined): Readonly<Record<string, number>> {
+  const out: Record<string, number> = {}
+  for (const s of (program?.body ?? []) as N[]) {
+    const fn = s.type === 'ExportNamedDeclaration' ? s.declaration : s
+    if (fn?.type !== 'FunctionDeclaration' || fn.id === null || fn.id === undefined) continue
+    const params = (fn.params as N[]).map((p) => (p.type === 'Identifier' ? (p.name as string) : ''))
+    walk(fn, (n) => {
+      if (n.type !== 'AssignmentExpression' || n.left?.type !== 'MemberExpression' || n.left.computed !== true) return
+      const key = bare(n.left.property)
+      const at = key?.type === 'Identifier' ? params.indexOf(key.name as string) : -1
+      if (at >= 0) out[fn.id.name as string] = at
+    })
+  }
+  return out
+}
+
+/** Whether an object literal is an environment, the one reader's step for a literal: it has a computed key or a key spelled as a
+ *  variable, it spreads an object written as an environment, or it stands where an environment goes (the value of a name or a field
+ *  written as one, or a later argument of `Object.assign` onto one). The other literals of a start are the options of a call. */
+function isEnvironmentLiteral(n: N, parent: N | null): boolean {
+  for (const p of n.properties as N[]) {
+    if (p.type === 'SpreadElement' && namesAnEnvironment(p.argument)) return true
+    if (p.type === 'ObjectProperty' && (p.computed === true || spelledAsVariable(keyName(p.key) ?? ''))) return true
+  }
+  if (parent?.type === 'VariableDeclarator') return parent.init === n && namesAnEnvironment(parent.id)
+  if (parent?.type === 'AssignmentExpression') return parent.right === n && namesAnEnvironment(parent.left)
+  if (parent?.type === 'ObjectProperty') return parent.value === n && parent.computed !== true && namesAnEnvironment(parent.key)
+  if (parent?.type === 'CallExpression') return writtenAs(parent.callee) === 'Object.assign' && (parent.arguments as N[]).indexOf(n) > 0 && namesAnEnvironment(parent.arguments[0])
+  return false
+}
+
+/** How a function is read by the one reader. */
+export interface Reading {
+  /** Texts of constants a key may name, beside the program's own (which win) and the ones its file imports. */
+  readonly constants?: Readonly<Record<string, string>>
+  /** The program the function is in: its own constants and its setters. */
+  readonly program?: N
+  /** The program's file in the repository: the constants it imports from other files of the repository. */
+  readonly file?: string
+  /** Held to environments (the finish, a long function that also writes the launch's own records): a written name counts only onto an
+   *  object written as an environment, or when it is spelled as a variable. Otherwise every object a function writes is one. */
+  readonly environmentsOnly?: boolean
+}
+
+/**
+ * THE ONE READER: the names of the variables a function sets, however it spells them. A write onto an object (`x.NAME = ...`, and
+ * `x[key] = ...` through computedKeyNames), a call of a setter of its program (settersOf: its name argument, read as a key), and the
+ * keys of an object literal that is an environment (isEnvironmentLiteral: `{ NAME: ... }`, `{ [key]: ... }`). A name of any case and
+ * any length counts; a key it cannot read is a finding, `<unreadable x[key]>`, never left out. Unless `environmentsOnly`, every object
+ * a function writes is taken for an environment (in the functions of a start each one is), so a write onto another object is a finding
+ * a person reads, not a name left out.
+ * What it cannot see: a key of a literal that is no environment by those signs, whose name is not spelled as a variable (a
+ * `{ Path: x }` handed back with no sign); under `environmentsOnly`, a name not spelled as a variable written onto an object not written
+ * as an environment; a write in a function the call list does not read.
+ */
+export function variablesSetBy(fn: N, reading: Reading = {}): string[] {
+  const names = new Set<string>()
+  const own = reading.program === undefined ? {} : stringConstantsOf(reading.program)
+  const at: KeyContext = {
+    fn,
+    fnName: (fn.id?.name as string | undefined) ?? (fn.key === undefined ? undefined : keyName(fn.key)) ?? '<anonymous>',
+    constant: (name) => own[name] ?? reading.constants?.[name] ?? (reading.program !== undefined && reading.file !== undefined ? importedConstant(reading.program, reading.file, name) : undefined),
+  }
+  const setters = settersOf(reading.program)
+  walk(fn, (n, parent) => {
     if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression') {
       const p = n.left.property as N | undefined
-      if (n.left.computed && p !== undefined) for (const name of computedKeyNames(p, n.left.object, fnName, constants)) names.add(name)
-      else if (p?.type === 'Identifier' && isVariableName(p.name)) names.add(p.name as string)
+      if (p === undefined) return
+      if (n.left.computed === true) { for (const name of computedKeyNames(p, n.left.object, at)) names.add(name); return }
+      const name = p.type === 'Identifier' ? (p.name as string) : undefined
+      if (name !== undefined && (reading.environmentsOnly !== true || namesAnEnvironment(n.left.object) || spelledAsVariable(name))) names.add(name)
     }
-    if (n.type === 'ObjectProperty') {
-      if (n.computed) for (const name of computedKeyNames(n.key, undefined, fnName, constants)) names.add(name)
-      else {
-        const name = keyName(n.key)
-        if (name !== undefined && isVariableName(name)) names.add(name)
+    if (n.type === 'CallExpression' && n.callee?.type === 'Identifier' && (n.callee.name as string) in setters) {
+      const key = n.arguments[setters[n.callee.name as string]] as N | undefined
+      for (const name of key === undefined ? [`<unreadable ${n.callee.name as string}()>`] : computedKeyNames(key, n.arguments[0], at)) names.add(name)
+    }
+    if (n.type === 'ObjectExpression' && isEnvironmentLiteral(n, parent)) {
+      for (const p of n.properties as N[]) {
+        if (p.type !== 'ObjectProperty') continue
+        const keys = p.computed === true ? computedKeyNames(p.key, undefined, at) : [keyName(p.key)].filter((k): k is string => k !== undefined && k !== '')
+        for (const name of keys) names.add(name)
       }
     }
   })
   return [...names]
 }
 
-/** The variables a package's own start function sets on the environment it spawns with, read by the same reader the account's launch
- *  is read with. `fnName` is the function of `program` that the package's local launch group names as its start; a key that names a
- *  constant is read through the program's own constants and `others` (the constants of the files it imports them from). Both packages
- *  have such a start; what differs is whether pty-manager finishes the environment first (the row Claude Code keeps) or not. */
+/** The variables a package's own start function sets on the environment it spawns with, read by the one reader. `fnName` is the
+ *  function of `program` that the package's local launch group names as its start; a key that names a constant is read through the
+ *  program's own constants and `others` (the constants of the files it imports them from). */
 export function ownLaunchNamesOf(program: N, fnName: string, others: Readonly<Record<string, string>> = {}): string[] {
-  return variablesSetBy(functionNamed(program, fnName), { ...others, ...stringConstantsOf(program) }).sort()
+  return variablesSetBy(functionNamed(program, fnName), { program, constants: others }).sort()
 }
+
+// ---- The call list of each local start ---------------------------------------------------------------------------------------
+
+/** One function a local start passes its environment through, from pty-manager's spawnPtyResolved down to the spawn: read by the one
+ *  reader (`all`: every object it writes is an environment; `environments`: held to environments), or not (`no`), with the reason a
+ *  reviewer can check in its code. The test holds that every function named here is still in its file. */
+export type CallRow =
+  | { readonly file: string; readonly fn: string; readonly read: 'all' | 'environments' }
+  | { readonly file: string; readonly fn: string; readonly read: 'no'; readonly why: string }
+
+const CLAUDE_SPAWN = 'src/main/providers/claude/spawn.ts'
+const WINDOWS_PROGRAMS = 'src/main/windows-programs.ts'
+const ACCOUNT_PROFILES = 'src/main/account-profiles.ts'
+const PTY_MANAGER = 'src/main/pty-manager.ts'
+const CLAUDE_DIRECT = 'src/main/claude-direct-launch.ts'
+const SESSION_HELPER = 'src/main/session-helper/manager.ts'
 
 /** The functions of account-profiles.ts that make up the local launch of an account: withProfileHome composes it through the
  *  other three (the home and the stores it moves, the base it starts from, the git and npm files it points back at). */
 const ACCOUNT_LAUNCH_FUNCTIONS = ['withProfileHome', 'profileHomeLaunchBase', 'profileRealmSet', 'sharedConfigPins']
 
-/** The variables a local start of Claude Code is given to keep its account apart from the others: the home the CLI runs in, the
- *  stores moved with it, and the git and npm files pointed back at the real home. Read from the functions that set them, the way
- *  the finish of the launch is read, since the launch cannot be run here (it needs the account's folders and checks them). A
- *  machine keeps an account apart another way (its own folder, named by CLAUDE_CONFIG_DIR, in a home that is not redirected). */
-export function localAccountNames(program: N = programOf('src/main/account-profiles.ts')): string[] {
+/** The spawn of a local session's PTY, the last step of both starts. */
+const SPAWN_ROWS: readonly CallRow[] = [
+  { file: SESSION_HELPER, fn: 'spawnAgentPty', read: 'no', why: 'it spawns with node-pty or through the local session helper\'s holder, which copies the environment it is handed and, on a Unix computer, sets PWD and TERM as node-pty does' },
+]
+
+/** Claude Code's local start, in its order: pty-manager keeps its row (`claude-shell`), so the package builds the environment, the
+ *  account's launch and pty-manager's finish come next, and the package's own start function is called last. */
+export const CLAUDE_LOCAL_START: readonly CallRow[] = [
+  { file: 'src/main/providers/claude/index.ts', fn: 'buildSpawnCommand', read: 'no', why: 'the package\'s method: it refuses a remote tab and hands the options to buildClaudeLocalSpawn, which is read; it writes nothing' },
+  { file: CLAUDE_SPAWN, fn: 'buildClaudeLocalSpawn', read: 'all' },
+  { file: CLAUDE_SPAWN, fn: 'claudeProtectiveEnv', read: 'all' },
+  { file: CLAUDE_SPAWN, fn: 'claudeTerminalTabEnv', read: 'no', why: 'it hands back what claudeProtectiveEnv (read) gives for the settings; it writes nothing itself' },
+  { file: CLAUDE_SPAWN, fn: 'withAskModPluginDir', read: 'all' },
+  { file: WINDOWS_PROGRAMS, fn: 'withFullyQualifiedProgramLookup', read: 'all' },
+  { file: WINDOWS_PROGRAMS, fn: 'withoutCurrentFolderLookup', read: 'all' },
+  { file: CLAUDE_SPAWN, fn: 'elevatedKeptVariables', read: 'no', why: 'it reads four names of the environment and gives NAME=value words for sudo to run; it writes no environment' },
+  ...ACCOUNT_LAUNCH_FUNCTIONS.map((fn): CallRow => ({ file: ACCOUNT_PROFILES, fn, read: 'all' })),
+  { file: 'src/main/providers/core/registry.ts', fn: 'realmEnvForProvider', read: 'no', why: 'it hands the base and the patch withProfileHome builds (profileRealmSet\'s names, read) to applyRealmEnvPatch, with the package\'s ambient and owned names; it writes nothing' },
+  { file: 'src/shared/providers/realm-env.ts', fn: 'applyRealmEnvPatch', read: 'no', why: 'it copies the base, takes the package\'s ambient authority variables away and sets the names of the patch it is handed, which are read where the patch is built' },
+  { file: PTY_MANAGER, fn: 'spawnPtyResolved', read: 'environments' },
+  { file: PTY_MANAGER, fn: 'askGitEnvironment', read: 'all' },
+  { file: 'src/main/providers/claude/local-launch.ts', fn: 'startClaudeLocalLaunch', read: 'all' },
+  { file: CLAUDE_DIRECT, fn: 'claudeDirectStart', read: 'all' },
+  { file: CLAUDE_DIRECT, fn: 'buildClaudeDirectLaunch', read: 'all' },
+  { file: 'src/main/login-env.ts', fn: 'withProfileDifference', read: 'no', why: 'it sets the names the user\'s PowerShell profile changes, read from that profile at the launch: data and not code, so no list can name them; then withFullyQualifiedProgramLookup (read) again' },
+  { file: CLAUDE_DIRECT, fn: 'claudeShellLine', read: 'no', why: 'it builds the line typed into the shell from the environment, which it reads; it writes none (the line names a variable and sets none)' },
+  { file: CLAUDE_DIRECT, fn: 'claudeShellLineTextRoom', read: 'no', why: 'it measures the opening text\'s room on the same line, reading the environment; it writes none' },
+  ...SPAWN_ROWS,
+  { file: SESSION_HELPER, fn: 'spawnPlainPty', read: 'no', why: 'a terminal or sign-in tab\'s spawn, which starts no provider: node-pty or the holder, as spawnAgentPty, with the environment buildClaudeLocalSpawn (read) gave' },
+  { file: 'src/main/sessions/launch-bindings.ts', fn: 'takeOverKeptLaunch', read: 'no', why: 'it hands back a session that is held already, with the launch it was started with; it builds no environment' },
+]
+
+/** The names the functions of a call list that are read set, each read by the one reader with its own file's constants (and the
+ *  files it imports them from) and setters. `load` gives a file's syntax tree (the repository's by default). */
+export function namesSetAlong(rows: readonly CallRow[], load: (file: string) => N = programOf): string[] {
   const names = new Set<string>()
-  const constants = stringConstantsOf(program)
-  for (const fn of ACCOUNT_LAUNCH_FUNCTIONS) for (const v of variablesSetBy(functionNamed(program, fn), constants)) names.add(v)
+  for (const row of rows) {
+    if (row.read === 'no') continue
+    const program = load(row.file)
+    for (const n of variablesSetBy(functionNamed(program, row.fn), { program, file: row.file, environmentsOnly: row.read === 'environments' })) names.add(n)
+  }
   return [...names].sort()
 }
 
-/** The local start of Claude Code, as its source names it: its builder, the finish pty-manager gives it, its account's launch, and its
- *  package's own start function, which pty-manager calls last with the finished environment (providers/claude/local-launch.ts
- *  startClaudeLocalLaunch: it sets the agent templates' variable and the tab name's, through constants of two other files, and the
- *  opening text's; its flags are read from the whole file below). */
-export function claudeLocalStartNames(): StartNames {
-  const settingsProgram = programOf('src/main/hooks/per-session-settings.ts')
-  const writer = functionNamed(settingsProgram, 'writeLocalSessionSettings')
+/** Whether each function of a call list is still in its file, read or not: the names of the ones that are not (renamed or gone). */
+export function callRowsMissing(rows: readonly CallRow[], load: (file: string) => N = programOf): string[] {
+  return rows.flatMap((row) => { try { functionNamed(load(row.file), row.fn); return [] } catch { return [`${row.file} ${row.fn}`] } })
+}
+
+/** The variables pty-manager finishes Claude Code's local start with: spawnPtyResolved finishes the environment that start's builder
+ *  returned (the config folder for the resume list, the project gate's folders, the worktree the session designates, the git ceiling
+ *  of an Ask session). That finish is the last branch of the function and belongs to the row Claude Code keeps (`claude-shell`): a
+ *  start with no row leaves through `localLaunch.local.start` before it and is not finished there. So scan B counts these on Claude
+ *  Code's local side ONLY. A remote start is finished by the session helper's launch instead. */
+export function localLaunchFinishNames(): string[] {
+  const names = namesSetAlong(CLAUDE_LOCAL_START.filter((row) => row.fn === 'spawnPtyResolved'))
+  if (names.length < 2) throw new Error('the local launch\'s finishing of the environment was not found in pty-manager.ts')
+  return names
+}
+
+/** The variables a local start of Claude Code is given to keep its account apart from the others: the home the CLI runs in, the
+ *  stores moved with it, and the git and npm files pointed back at the real home. Read from the functions that set them by the one
+ *  reader, since the launch cannot be run here (it needs the account's folders and checks them). A machine keeps an account apart
+ *  another way (its own folder, named by CLAUDE_CONFIG_DIR, in a home that is not redirected). */
+export function localAccountNames(program?: N): string[] {
+  const rows = ACCOUNT_LAUNCH_FUNCTIONS.map((fn): CallRow => ({ file: ACCOUNT_PROFILES, fn, read: 'all' }))
+  return namesSetAlong(rows, program === undefined ? programOf : () => program)
+}
+
+/** The keys a function sets on a session's settings file, `sesCfg.key = ...`: settings, not variables. */
+function settingsKeysSet(writer: N): string[] {
   const keys = new Set<string>()
   walk(writer, (n) => {
     if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression' && n.left.object?.name === 'sesCfg' && !n.left.computed) keys.add(n.left.property.name as string)
   })
+  return [...keys]
+}
+
+/** The local start of Claude Code, as its source names it: the settings file's keys and permissions, the variables of its call list
+ *  (CLAUDE_LOCAL_START, read by the one reader), and the flags of its command builder and of its package's own start. */
+export function claudeLocalStartNames(): StartNames {
+  const settingsProgram = programOf('src/main/hooks/per-session-settings.ts')
+  const keys = new Set<string>(settingsKeysSet(functionNamed(settingsProgram, 'writeLocalSessionSettings')))
   // The hooks block is overlaid on this same file by the hook writer (session-hooks-writer.ts injectHooks) for every local session.
   keys.add('hooks')
   const allow = [...stringArrayConst(settingsProgram, 'CANVAS_TOOL_PERMISSIONS'), ...stringArrayConst(settingsProgram, 'ASK_TOOL_PERMISSIONS')]
-  const spawn = programOf('src/main/providers/claude/spawn.ts')
-  const env = new Set<string>(upperNamesSet(functionNamed(spawn, 'buildClaudeLocalSpawn')))
-  for (const n of localLaunchFinishNames()) env.add(n)
-  for (const n of localAccountNames()) env.add(n)
-  for (const n of Object.keys(claudeProtectiveEnv({ classicTerminalCopyPaste: true, clickableQuestions: false, disableBackgroundTasks: true }))) env.add(n)
-  // The package's own start: the variables it sets through the constants the two modules it imports them from declare.
-  const launchFile = 'src/main/providers/claude/local-launch.ts'
-  const imported = stringConstants(['src/main/terminal-launch-line.ts', 'src/main/session-name-launch.ts'])
-  for (const n of ownLaunchNamesOf(programOf(launchFile), 'startClaudeLocalLaunch', imported)) env.add(n)
   const flags = new Set<string>()
-  for (const file of ['src/main/spawn-claude-command.ts', launchFile]) for (const f of flagsInLiterals(literalsIn(programOf(file)))) flags.add(f)
-  return { settings: [...keys].sort(), allow: allow.sort(), env: [...env].sort(), flags: [...flags].sort() }
+  for (const file of ['src/main/spawn-claude-command.ts', 'src/main/providers/claude/local-launch.ts']) for (const f of flagsInLiterals(literalsIn(programOf(file)))) flags.add(f)
+  return { settings: [...keys].sort(), allow: allow.sort(), env: namesSetAlong(CLAUDE_LOCAL_START), flags: [...flags].sort() }
 }
 
 const SHA = 'a'.repeat(64)
@@ -454,30 +653,16 @@ export function claudeRemoteStartNames(launch: ReturnType<typeof claudeRemoteSta
   }
 }
 
+
 // ---------------------------------------------------------------------------------------------------------------------------
 // The second provider's start. Its local launch (buildCodexSpawn) reads this computer's tool server, the deployed hook forwarder,
 // the resume list's node and the files under the owner's folder, and takes a path of this computer's for each, so as for the first
-// provider's the names are read from the functions that build it: the variables its own code sets (`setOwned(env, NAME, ...)`, `x.NAME =`)
-// in every route it has, and the `-c key` pairs and long flags its own literals name. What its flags get from the shared builders
+// provider's the variables are read from the functions on its call list by the one reader (its setter `setOwned` is read at each
+// call), and the `-c` keys and long flags from its builders' own literals. What its flags get from the shared builders
 // (session-flags.ts, hooks.ts: the model, the sandbox, the tool server's entries, the hooks) both launches call, so nothing there is
 // read here. This provider has no row in pty-manager (Claude Code keeps `claude-shell`), so pty-manager calls its package's own local
-// launch group first and does not finish the environment for it: the variables that launch sets itself (the worktree it designates)
-// are read from its start function, beside spawn.ts. The remote side is the real launch on a fixture machine.
+// launch group first and does not finish the environment for it. The remote side is the real launch on a fixture machine.
 // ---------------------------------------------------------------------------------------------------------------------------
-
-/** The names a function sets on an environment with `setOwned(env, NAME, ...)`: NAME a string, or a constant of `constants`. */
-function setOwnedNames(fn: N, constants: Readonly<Record<string, string>>): string[] {
-  const names = new Set<string>()
-  walk(fn, (n) => {
-    if (n.type === 'CallExpression' && n.callee?.type === 'Identifier' && n.callee.name === 'setOwned') {
-      const arg = n.arguments[1]
-      if (arg?.type === 'StringLiteral') names.add(arg.value as string)
-      else if (arg?.type === 'Identifier' && arg.name in constants) names.add(constants[arg.name as string])
-      else throw new Error('setOwned names a variable this scan cannot read in ' + (fn.id?.name ?? 'a function'))
-    }
-  })
-  return [...names]
-}
 
 /** The `-c key` of every `'-c', 'key=value'` pair a function writes into a list or a call (the value a string or a template). */
 function dashCKeysIn(fn: N): string[] {
@@ -497,32 +682,34 @@ function dashCKeysIn(fn: N): string[] {
   return [...keys]
 }
 
-/** The upper-case names a function sets on an object whose name ends in Env (`finalSpawnEnv.CCC_X = ...`). */
-function envMembersSet(fn: N): string[] {
-  const names = new Set<string>()
-  walk(fn, (n) => {
-    if (n.type === 'AssignmentExpression' && n.left?.type === 'MemberExpression' && !n.left.computed && n.left.object?.type === 'Identifier' && /Env$/.test(n.left.object.name as string) && /^[A-Z][A-Z0-9_]{4,}$/.test(n.left.property?.name ?? '')) names.add(n.left.property.name as string)
-  })
-  return [...names]
-}
+const CODEX_SPAWN = 'src/main/providers/codex/spawn.ts'
 
-/** The second provider's local start, as its source names it. */
+/** The second provider's local start, in its order: no row in pty-manager, so its package's start function is called first; it takes
+ *  the account's realm environment, has the package build the launch, and spawns. */
+export const CODEX_LOCAL_START: readonly CallRow[] = [
+  { file: 'src/main/providers/codex/local-launch.ts', fn: 'startCodexLocalLaunch', read: 'all' },
+  { file: 'src/main/providers/core/accounts-service.ts', fn: 'prepareLaunch', read: 'no', why: 'it builds the account\'s realm environment with realmEnvForProvider, whose patch sets the account folder (CODEX_HOME, the driver\'s inherited name: its remote launch sets it too)' },
+  { file: 'src/main/canvas/codex-canvas-launch.ts', fn: 'prepareCodexCanvasLaunch', read: 'no', why: 'it gives the worktree the session designates and the skills folder; the launch sets the worktree\'s variable itself (read there); it writes no environment' },
+  { file: 'src/main/providers/codex/index.ts', fn: 'buildSpawnCommand', read: 'no', why: 'the package\'s method: it hands the options to buildCodexSpawn, which is read; it writes nothing' },
+  { file: CODEX_SPAWN, fn: 'buildCodexSpawn', read: 'all' },
+  { file: CODEX_SPAWN, fn: 'buildCodexSpawnCommand', read: 'all' },
+  { file: CODEX_SPAWN, fn: 'setOwned', read: 'no', why: 'a setter: it writes the name it is handed and no name of its own; the one reader reads that name at each call in the functions it reads' },
+  { file: CODEX_SPAWN, fn: 'dropVariable', read: 'no', why: 'it takes a name away, in every spelling on Windows; it sets none' },
+  { file: CODEX_SPAWN, fn: 'codexCmdExeTarget', read: 'no', why: 'it reads the environment for cmd.exe\'s path and gives a command line; it writes no environment' },
+  { file: 'src/main/providers/codex/cli-runner.ts', fn: 'codexShellEnv', read: 'no', why: 'it gives the two names cmd.exe is found by, read from the environment, for the command line; it writes no environment' },
+  { file: CODEX_SPAWN, fn: 'pickerNodeFor', read: 'no', why: 'it reads the environment for the node that runs the resume list; it writes none' },
+  ...SPAWN_ROWS,
+]
+
+/** The second provider's local start, as its source names it: the variables of its call list, and its builders' flags. */
 export function codexLocalStartNames(): StartNames {
-  const file = 'src/main/providers/codex/spawn.ts'
-  const program = programOf(file)
-  const fns = ['buildCodexSpawn', 'buildCodexSpawnCommand'].map((n) => functionNamed(program, n))
-  const constants = stringConstants([file, 'src/main/providers/codex/hooks.ts'])
-  // This start leaves through its package's local launch, not through pty-manager's finish (which is Claude Code's): what the
-  // launch itself sets (the worktree it designates for the session) is read where it is set, beside what its builders set.
-  const env = new Set<string>(ownLaunchNamesOf(programOf('src/main/providers/codex/local-launch.ts'), 'startCodexLocalLaunch'))
+  const program = programOf(CODEX_SPAWN)
   const flags = new Set<string>()
-  for (const fn of fns) {
-    for (const n of setOwnedNames(fn, constants)) env.add(n)
-    for (const n of upperNamesSet(fn)) env.add(n)
+  for (const fn of ['buildCodexSpawn', 'buildCodexSpawnCommand'].map((n) => functionNamed(program, n))) {
     for (const k of dashCKeysIn(fn)) flags.add(`-c ${k}`)
     for (const f of flagsInLiterals(literalsIn(fn))) flags.add(f)
   }
-  return { settings: [], allow: [], env: [...env].sort(), flags: [...flags].sort() }
+  return { settings: [], allow: [], env: namesSetAlong(CODEX_LOCAL_START), flags: [...flags].sort() }
 }
 
 /** A machine as its last Check records it, with Codex found on it. */
@@ -567,14 +754,15 @@ export const secondRemoteStartNames = codexRemoteStartNames
 export const secondLocalStartNames = codexLocalStartNames
 
 export interface StartDriver {
-  /** What the local start names, read from the source of the functions that build it AND of whatever finishes it: each driver reads the
-   *  code its own start passes through. Both packages have a local launch group, so each driver reads its package's start function;
-   *  what differs is the row: Claude Code keeps `claude-shell`, so pty-manager's prologue and finish come before its start function
-   *  (the driver reads those too), and the second assistant has no row, so its start function is called first and the finish is
-   *  never read for it. */
+  /** What the local start names, read from the source of the functions on its call list (`calls`) by the one reader, and of its
+   *  settings and flags. Both packages have a local launch group, so each call list holds its package's start function; what differs
+   *  is the row: Claude Code keeps `claude-shell`, so pty-manager's prologue and finish come before its start function (its list has
+   *  them), and the second assistant has no row, so its start function is called first and the finish is not on its list. */
   readonly local: () => StartNames
   /** What the remote start names, from the real launch on a fixture machine. */
   readonly remote: () => StartNames
+  /** Every function the local start passes its environment through, read (by the one reader) or not (with its reason). */
+  readonly calls: readonly CallRow[]
   /** Variables both starts have though no function of the start names them: here the second assistant's account folder, which
    *  the realm patch of its package sets locally (the patch sets the home and nothing else) and its remote launch sets from the
    *  account's folder on the machine. Claude Code's account folder is NOT here: its two sides keep an account apart in different
@@ -592,13 +780,20 @@ export const START_DRIVERS: Readonly<Record<string, StartDriver>> = {
   claude: {
     local: () => claudeLocalStartNames(),
     remote: () => claudeRemoteStartNames(),
+    calls: CLAUDE_LOCAL_START,
     inherited: [],
     localOnly: [],
-    control: { localSettings: ['statusLine'], localEnv: ['USERPROFILE', 'ANTHROPIC_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_*', 'npm_config_userconfig', 'CCC_AGENTS', 'CCC_SESSION_NAME'], remoteSettings: ['statusLine'], remoteFlags: ['--settings', '--mcp-config', '--effort', '--model', '--permission-mode', '--name', '--resume'] },
+    control: {
+      localSettings: ['statusLine'],
+      localEnv: ['USERPROFILE', 'ANTHROPIC_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_*', 'npm_config_userconfig', 'CCC_AGENTS', 'CCC_SESSION_NAME', 'NoDefaultCurrentDirectoryInExePath', 'CCC_CLAUDE_BIN', 'CLAUDE_CODE_PLUGIN_DIRS', BUTTON_SECRET_FAMILY],
+      remoteSettings: ['statusLine'],
+      remoteFlags: ['--settings', '--mcp-config', '--effort', '--model', '--permission-mode', '--name', '--resume'],
+    },
   },
   codex: {
     local: () => codexLocalStartNames(),
     remote: () => codexRemoteStartNames(undefined, codexLocalStartNames().flags.filter((f) => f.startsWith('-c ')).map((f) => f.slice(3))),
+    calls: CODEX_LOCAL_START,
     inherited: ['CODEX_HOME'],
     localOnly: ['flags'],
     control: { localSettings: [], localEnv: ['CCC_SESSION_WORKTREE'], remoteSettings: [], remoteFlags: ['--sandbox', '--ask-for-approval', '-c model_reasoning_effort', '-c features.daemon_auto_start'] },

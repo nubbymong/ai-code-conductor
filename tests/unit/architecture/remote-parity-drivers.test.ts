@@ -96,7 +96,7 @@ describe('the variables that keep an account apart on a local start are read fro
     function sharedConfigPins(home) { const pins = {}; pins.GIT_CONFIG_GLOBAL = 'g'; pins.npm_config_userconfig = 'n'; pins[\`GIT_CONFIG_KEY_\${count}\`] = 'k'; pins['GIT_CONFIG_COUNT'] = '1'; return pins }
   `, 'made-up.ts')
 
-  it('reads a key, a member, a name in quotes, a family built in a template, a lower-case name and the one key held by hand (PATH); not a camel-case key', () => {
+  it('reads a key, a member, a name in quotes, a family built in a template, a lower-case name and the one key held by hand (PATH); not the options of a call', () => {
     expect(localAccountNames(accountSource())).toEqual(['ANTHROPIC_CONFIG_DIR', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_*', 'HOME', 'PATH', 'USERPROFILE', 'npm_config_userconfig'])
   })
 
@@ -114,9 +114,11 @@ describe('the variables that keep an account apart on a local start are read fro
     expect(() => localAccountNames(parseSource('function withProfileHome() {}', 'made-up.ts'))).toThrow(/profileHomeLaunchBase was not found/)
   })
 
-  it('variablesSetBy ignores what is not named like a variable', () => {
-    const fn = parseSource("function f(x) { x.set = 1; x.pinnedCli = 2; x.ID = 3; return { launchId: 1, set: x, A_B: 2 } }", 'made-up.ts')
-    expect(variablesSetBy(fn)).toEqual([])
+  it('held to environments, a field of an object that is no environment is no variable, and the options of a call are not read', () => {
+    const fn = parseSource("function f(x) { x.set = 1; x.pinnedCli = 2; return { launchId: 1, set: x } }", 'made-up.ts')
+    expect(variablesSetBy(fn, { environmentsOnly: true })).toEqual([])
+    // Not held: every object a function of a start writes is taken for an environment, so a write onto another one is a finding a person reads.
+    expect(variablesSetBy(fn).sort()).toEqual(['pinnedCli', 'set'])
   })
 
   it('a name held in a variable that no constant gives is reported as one the scan cannot read, never skipped in silence', () => {
@@ -149,12 +151,12 @@ describe('the variables pty-manager finishes a start with are those of one start
     expect(START_DRIVERS.claude.local().env, 'the finish of pty-manager is read for the start that passes through it').toContain('CCC_SESSION_WORKTREE')
   })
 
-  it('a launch function is read by its own name: a member, a key and a name in quotes; not a lower-case name or another function', () => {
+  it('a launch function is read by its own name: a member, a key, a name in quotes and a lower-case name; not another function', () => {
     const program = parseSource(`
       function startSecondLaunch(request, core) { const env = { CCC_FROM_KEY: 1 }; (env as Record<string, string>).CCC_SESSION_WORKTREE = w; env['CCC_QUOTED_NAME'] = 'x'; env.lower = 1 }
       function startOtherLaunch(request) { env.CCC_NOT_THIS_ONE = 1 }
     `, 'made-up.ts')
-    expect(ownLaunchNamesOf(program, 'startSecondLaunch')).toEqual(['CCC_FROM_KEY', 'CCC_QUOTED_NAME', 'CCC_SESSION_WORKTREE'])
+    expect(ownLaunchNamesOf(program, 'startSecondLaunch')).toEqual(['CCC_FROM_KEY', 'CCC_QUOTED_NAME', 'CCC_SESSION_WORKTREE', 'lower'])
   })
 
   it('a launch function that is gone ends the scan, named', () => {
