@@ -11,6 +11,8 @@
  *    never tells it to pass a path; the two parameters say the same;
  *  - a call that names `htmlPath` anyway (a model that did not read the text) is refused before anything is read, in words that
  *    name the way that works; the page sent as `html` renders as ever;
+ *  - a built directory (uat) is refused the same way: the tool's own text says it is not available to such a session yet (D43), so a call
+ *    that names one is refused before anything is rendered, in words that say the page goes as html;
  *  - for a session on this computer nothing changes: the text is byte for byte what it was, the file is read, the roots refusal is
  *    unchanged;
  *  - the answer to "is this session on another machine" is main's own record (fail closed: a lookup that throws counts as another
@@ -80,6 +82,34 @@ describe('D20: a file render from a session on another machine', () => {
     expect(out.isError).toBe(true)
     expect(out.text).toContain('another machine')
     expect(d.render).not.toHaveBeenCalled()
+  })
+
+  // The tool's own text for such a session says that a built directory (uat) is not available to it yet (D43), so the call is refused in
+  // the same words rather than reaching the roots check.
+  it('uat: a built directory is refused before anything is rendered, and the refusal says the page goes as html', async () => {
+    const d = deps({ onAnotherMachine: () => true })
+    const out = await runCanvasRender({ mode: 'uat', distRoot: '/home/dev/proj/dist', title: 'A build' }, 'sess-remote', d)
+    expect(out.isError).toBe(true)
+    expect(out.text).toContain('another machine')
+    expect(out.text).toContain('`uat`')
+    expect(out.text).toContain('`html`')
+    expect(out.text).not.toContain('/home/dev/proj/dist')
+    expect(d.render).not.toHaveBeenCalled()
+    // A record that cannot be read counts as another machine, as for a path.
+    const broken = deps({ onAnotherMachine: () => { throw new Error('no record') } })
+    const refused = await runCanvasRender({ mode: 'uat', distRoot: '/home/dev/proj/dist' }, 'sess-bound', broken)
+    expect(refused.isError).toBe(true)
+    expect(refused.text).toContain('another machine')
+    expect(broken.render).not.toHaveBeenCalled()
+  })
+
+  it('uat: a session on this computer is not refused for where it runs', async () => {
+    for (const onAnotherMachine of [undefined, () => false]) {
+      const d = deps({ ...(onAnotherMachine ? { onAnotherMachine } : {}) })
+      const out = await runCanvasRender({ mode: 'uat', distRoot: '/home/dev/proj/dist', title: 'A build' }, 'sess-local', d)
+      expect(out.text).not.toContain('another machine')
+      expect(d.render).toHaveBeenCalledTimes(1)
+    }
   })
 
   it('the question is asked of main\'s record with the bound session, and a record that cannot be read counts as another machine', async () => {
