@@ -32,20 +32,41 @@ methods and fails on a new long one with no job. The build counts its runs once 
 `building {done,total}` on the existing `new-messages` event, at most 4 a second and never while no view follows; the
 list's first answer carries `done` and `total` too, so the first paint has its number.
 
+**The list while it builds** (`transcripts-db.ts`, the approved design's Logs building row: `Earlier 215` appears as soon
+as the list has read it, its count rises, and it opens as it does today). While `meta('conversations')` is not `done`, the
+index answers the groups, a group's rows and a conversation's head from what the build has made so far: a group holds the
+conversations of the runs taken in up to the last step, with its count now, and that count may still rise at the next
+step (a later run joins one of its conversations or adds one). The build goes oldest first, so the older groups fill
+first and the newest come last. Each step is one transaction in the worker's one thread, so a read sees whole runs. What
+the delete by age counts (Size, Keep for) stays unknown until the build is done, and Delete all names no count meanwhile.
+The page reads the list again at most every `LIST_REFRESH_MS` (2 s) on a building push; the read runs in the worker,
+between two build steps, never on main.
+
 **Who shows it.** The Logs page's list, a session's pane and the Size line in Settings read the Services row's state from the
 title bar's store (`src/renderer/lib/logging-service.ts`); nothing new is asked of main. Silent: the part's column, whole and
 amber, `Transcripts not answering`, with `Restart` (the Services row's own). After the press: `Restarting transcripts`, the
 light travelling, the clock started again from the press. They read again by themselves when it listens. The list while it
-builds: `Building list`, `339 of 1,380 sessions`, the groups the answer holds beneath it; a failed build keeps Retry. The Size
+builds: `Building list`, `339 of 1,380 sessions`, the groups read so far beneath it, each count rising; a failed build keeps Retry. The Size
 line says `Not answering` with Restart, and `Restarting`, where it said Unavailable for this and for a read that failed (that
 still says Unavailable). The Services row says `not answering` and `No answer since HH:MM`, the title bar says `Not answering`
 in amber at once (it ranks after Down and before Degraded), and the state log writes its one line at each change.
 The design's mockup says "Logging" and "Restart logging"; the app says Transcripts since #824, so the words are
 `Transcripts not answering`, `Restart` and `Restarting transcripts`.
 
+**Every Services row that restarts moves** (a deliberate visible change beyond Transcripts, kept on the owner's widening of
+#823: anything working at this layer shows that something is happening). The waiting part's line runs alone on the lower
+edge of any row in `restarting`: the hooks gateway and Tokenomics after their process ended, Transcripts after an end or a
+press of Restart, and the MCP server while its Relaunch starts it again. The row's own pill is the word, `restarting`, the
+same for each (its process is being started again; the MCP server's press says `Relaunching` as the button's own word).
+A test lists the four producers of the state in main and fails when another file starts to say it. A `starting` row
+still has no line. Both readers of `ServiceState` (the pill, the title bar) now name every state and end in a never
+check, so typecheck finds a reader a new state would miss.
+
 **Counts.** Mounts of the part 58 to 60 in 36 to 37 files (the Services row's restarting edge, and the Size line's
 Restarting edge); registry places 58 to 60, drawn at once 29 to 31 (20 press, 6 to 8 status, 3 step). New tests: 125
-(supervisor 53, worker 30, job helper 4, native build count 4, readers 14, page 9, pane 4, Settings 4, the whole case 3).
+(supervisor 53, worker 30, job helper 4, native build count 4, readers 14, page 9, pane 4, Settings 4, the whole case 3);
+the review's round adds 16, so 141 (supervisor 57, worker 34, native build count 6, readers 17, page 10, the transport's
+gate 1, the e2e busy check 1; the whole case reads Settings' Size line in an existing test).
 Mutants, each alone and each red: the second miss dropped; the late-timer rule dropped; pong only at the build's end; busy
 with no limit; busy ended by the first word; a question with the default limit that holds nothing; a question behind the
 ping that holds; follow not posted again after a silence; `rejectAllPending` left out; progress sent with no view on screen.
@@ -55,15 +76,28 @@ The WP1 manifest's path digest is unchanged (1282 paths), so nothing was rebound
 code of its own for it (it read a failed read as Could not load, which stays for every other failure and is no longer drawn
 beside a silent or restarting service); the 15 s limit stays as each question's own bound, and a hung process is now named
 when it runs out. Nothing of the sort was deleted. (2) `ConductorServicesPanel.tsx` is under `components/`, not
-`components/services/`. (3) The "busy leaves the process before a synchronous block ends" test cannot run in a unit test (the
-isolation guard refuses a worker thread); the helper's order is pinned as a pure unit test, and the native build-count test is
-in CI only. (4) A restart from a healthy row reads `restarting`, not `starting`; two existing tests followed. (5) The check
-of `Still loading` for a build that moves rests on the part's own rule (a number shown is not late), not a new test.
+`components/services/`. (3) The "busy leaves the process before a synchronous block ends" proof is an Electron-run
+check, not a native unit test (the isolation guard refuses a worker thread, and the question is Electron's utility process
+pipe): the Logs spec's last test, below. The helper's order is pinned by a unit test too. (4) A restart from a healthy row reads `restarting`, not `starting`; two existing tests followed. (5) The check
+of `Still loading` for a build that moves rests on the part's own rule (a number shown is not late), not a new test. (6) The
+plan's "lists what is there as each group becomes whole (the groups the answer already holds)" rested on a premise that was
+stale at the base: the index answered no group until the build was done, so the list under Building list was empty in the
+app and drawn only in a page test's mock. The index now answers them while it builds (the rule above), and the page test
+answers in that shape.
 
-**Not run on a development machine.** The three native worker tests (`transcripts-build-progress.native.test.ts` and the
-existing native files, which the new `building` event and `progress` field touch), and Electron's utilityProcess pipe: that
-a `pong` posted from the worker thread leaves it between two steps of a build is proved with a MessageChannel in a unit test,
-not through utilityProcess. If a system shows the pong held until a synchronous block ends, the job starts one loop turn later.
+**Not run on a development machine.** The native tests (`transcripts-build-progress.native.test.ts`, with the list
+while it builds, and the existing native files, which the new `building` event and `progress` field touch) and the
+Electron-run busy check: CI only.
+
+**The busy check** (`tests/e2e/logs-page.spec.ts`, its last test, run by the dispatched Snap e2e job). An app of its own
+under the e2e gate (`CCC_E2E_WATCHDOG=1`, the e2e data folder, not packaged). Through the global `index.ts` sets only then
+(`__cccTranscriptsHoldForTest`), the Transcripts process holds itself for 50 s in one synchronous call behind its job helper,
+started on its next turn as a timer's job is, so no question of main's holds the count. Main stamps when `busy` and `done`
+arrived, the process when its call began and ended (`Date.now()` on one machine). Judged: busy at least 1 s before the
+call ended, done after it, and in a hold longer than the ask's slowest naming (40 s) no ping and no silence, the row
+listening after. If it ever shows busy arriving late, the fallback is the plan's: the timer-driven jobs post busy and
+start on the next `setImmediate`. The process takes the hold only when its own environment carries the same gate
+(`holdForTestAllowed`), and answers anyone else as for an unknown kind.
 
 **User-facing surfaces.** Changelog and `CHANGELOG.md`: one line under 2.1.3-beta.42. App knowledge: the Services pill's news
 and ranking (Not answering), the Building list sentence (the count), and the troubleshooting line for Transcripts not
@@ -71,7 +105,9 @@ answering; the folded-bar tip and `docs/USER_GUIDE.md` say the same where they l
 Size line's Restart. Tour, Feature Guide cards, README: nothing to change (no page or control is new).
 
 **ADR-009.** The process's own message types only (`ping`, `pong`, `busy`, `done`); no new channel to the window (the
-existing `new-messages` event gains an optional `building` of two numbers); no preload, MCP, PTY, credential, updater or
+existing `new-messages` event gains an optional `building` of two numbers; the e2e check's `hold-for-test` query is asked
+by main only under its e2e gate, never in a packaged app, and taken by the process only under the same gate of its own
+environment: try it in a packaged app with those two variables set, and from anything but main); no preload, MCP, PTY, credential, updater or
 `webPreferences` change; no new dependency. No adversarial pass is run for this beta; the live SSH matrix is not owed.
 
 **Left for PR 5 to PR 8, and what PR 5 can read.** PR 5 (closing and updating steps) reads the supervisor's state
