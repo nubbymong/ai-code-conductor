@@ -91,8 +91,7 @@ card's id (`card:` and the id), a card id of a machine that was removed, of a tm
 not a string; the deleted channels invoked by name (no handler may answer, and the preload must not expose them); a saved state with thousands of cards,
 device ids of machines the app has not added, ids with odd characters, duplicates and cards that name an open tab's id (at most 200 are read, none
 dials an address, and an id main did not read is `gone`); a window that sends saves in a loop (the owner's one look at a time and its 10 second rule must
-hold, and `readCards` must stay cheap); a press repeated at speed on a card whose machine refuses the saved password (the press is the user's own and
-asks the owner to try now and the password to be tried again: look at what a rapid run of presses can cost an account); a card whose
+hold, and `readCards` must stay cheap); retries or presses used to lock an account; a card whose
 `resumeUuid` or `resumeCwd` is forged in the saved state (main's spawn door must check them again as it does a tab's); the Ended press made attach-only or
 the Resumable press made to launch (`mayLaunch` is spent by the one press and never kept for a later start); a card Ended by a look that began before the
 wait or before the session's launch (the owner's rule must hold for a card as for a tab); a list that names another card's session. The pass itself is
