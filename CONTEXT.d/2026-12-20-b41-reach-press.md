@@ -11,7 +11,7 @@ is gone by its first attach, each stand Ended (they used to stand in no list, so
 at a link that came up or a Check that passed with no press (a test now pins it); and the sentences on which press answers restart were
 rewritten from the code. A fourth round closed the third race of that kind (a restored tab's look record whose holder is ending at
 its first attach, which answers `not found`: it now stands Ended too), added a partner-terminal test beside each of the three, and took a
-retry out of a live paste check (a busy answer is not repeated until it is sent).
+retry out of a live paste check (a paste the door answers busy is no longer made again; check 7 pastes once).
 
 ### What was built (commits on feat/b41-reach-press, after PR 2's tip)
 
