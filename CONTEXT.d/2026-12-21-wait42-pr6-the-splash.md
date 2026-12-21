@@ -58,7 +58,7 @@ window navigate to anything but its bundled page (the query, the fragment, `will
 `still` values as markup; a send of `splash-gone` from the renderer side; a forged `?splash=1` that holds a gate forever.
 
 **What differs from the plan.** (1) Plan line numbers were stale; places were found by name. (2) PR 5 passes `--ccc-update`, not `--updated`; nothing here touches
-that. (3) The plan's "no word means false for the 0.3 s rule": the rule applies only when the LAST word is true. (4) The hold is released by the preload's latch
+that. (3) The 0.3 s rule is read as applying only while the LAST word is true (a restore that ended by itself under the wait is no wait). (4) The hold is released by the preload's latch
 and by the window's own 20 s fallback, not by main alone, so a lost word cannot hold a screen for good. (5) Under the splash the app behind is not made inert (the
 window's own buttons must stay usable: the user can close during the splash, as on the loading screen); the held pages simply are not drawn.
 
