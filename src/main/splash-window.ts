@@ -345,6 +345,11 @@ export function closeSplashWindow(): void {
  * Under a splash the window is shown WITHOUT being made the active window (showInactive), so the keyboard stays in the splash: a start that
  * restores with nothing asked runs under it, its front tab takes the focus the moment the window is the active one, and a blind Enter or Escape
  * would go into a session that cannot be seen. It is made the active window when the splash is gone, whatever ended it (giveKeyboardToApp).
+ *
+ * Showing it inactive is not enough on every system, so the keyboard is also given back to the splash when the app window holds it after the
+ * show: Electron's maximize() of a window that is not shown SHOWS it and, on Windows (ShowWindow with SW_SHOWMAXIMIZED, then Activate) and
+ * Linux, activates it too (the showInactive() after it then changes nothing), and showInactive() is not supported on Wayland. The renderer's
+ * side holds the rest: a terminal does not take the focus while the splash is up (splash-hold.ts).
  */
 export function revealAppWindow(main: BrowserWindow, opts: { maximize: boolean }): void {
   // Maximize BEFORE show to avoid flash of non-maximized window
@@ -354,6 +359,9 @@ export function revealAppWindow(main: BrowserWindow, opts: { maximize: boolean }
   if (underSplash) {
     main.showInactive()
     keyboardOwedTo = main
+    try {
+      if (main.isFocused() && !win.isDestroyed()) win.focus()
+    } catch { /* a splash that will not take the keyboard back: the window is still shown and followed, and the renderer holds its terminals */ }
   } else {
     main.show()
   }
