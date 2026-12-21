@@ -248,7 +248,7 @@ export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   if (reach) {
     const owner = reach
     reachPush = createReachPush({
-      clock: d.reachClock ?? systemReachClock(),
+      clock: d?.reachClock ?? systemReachClock(),
       machines: () => owner.machines(),
       tabs: () => tabsStanding(),
       cards: () => cardsView(),
