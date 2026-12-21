@@ -68,7 +68,7 @@ describe('reachChangedHover', () => {
 
 describe('the words are in the table only', () => {
   it('the files that draw them hold none as text and reach the table', () => {
-    for (const rel of ['src/renderer/utils/reachToast.ts', 'src/renderer/components/sidebar/RemoteResumableSection.tsx', 'src/renderer/components/machines/Cards.tsx']) {
+    for (const rel of ['src/renderer/utils/reachToast.ts', 'src/renderer/components/sidebar/LeftRunningSection.tsx', 'src/renderer/components/machines/Cards.tsx']) {
       const src = read(rel)
       expect(src, rel).not.toContain('Address changed')
       expect(src, rel).not.toContain('Possible cause')

@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 /**
- * Remote Resumable — the resume surface (SSH Persistent, Phase 3).
+ * Left running — the resume surface (SSH Persistent, Phase 3), named and drawn as the approved "Machine setup and Left running" v1
+ * (2.1.3-beta.42, lane REACH41, PR 7): the group is Left running, a card is a session card with one status, the machine it is on and
+ * the harness, and says no user name, no address (the machine's name as the Machines page has it) and no age.
  *
  * What these pin, in the order the owner-signed-off UX states it:
  *   - the section is EVIDENCE, not furniture: no entries, no section;
  *   - a card of a session kept under tmux (an older file) has NO state word, and a click resumes it with the ORIGINAL id + reconnect
  *     and consumes the entry, with nothing asked of main first (2.1.3-beta.42, REACH41 PR 5: the card by its state, and the press by
- *     state, are in remote-resumable-cards.test.tsx; the window no longer pings, probes or verifies);
+ *     state, are in left-running-cards.test.tsx; the window no longer pings, probes or verifies);
  *   - right-click Remove kills the remote first, and a kill FAILURE still drops
  *     the card — a card the user cannot get rid of is the worse bug;
  *   - a deleted saved config renders and offers Remove instead of crashing;
@@ -67,9 +69,11 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', async () => {
   return { useAccountProfilesStore: create(() => ({ profiles: [] })) }
 })
 
-const { default: RemoteResumableSection } = await import('../../../src/renderer/components/sidebar/RemoteResumableSection')
+const { default: LeftRunningSection } = await import('../../../src/renderer/components/sidebar/LeftRunningSection')
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
-const { _resetReachForTest } = await import('../../../src/renderer/stores/reachStore')
+const { applyReachView, _resetReachForTest } = await import('../../../src/renderer/stores/reachStore')
+const { EMPTY_REACH_VIEW } = await import('../../../src/shared/reach-view')
+const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 const { useSshEndNoticeStore } = await import('../../../src/renderer/stores/sshEndNoticeStore')
@@ -107,10 +111,10 @@ let container: HTMLDivElement
 let root: Root
 const revealed: string[] = []
 
-async function mount(props: Partial<React.ComponentProps<typeof RemoteResumableSection>> = {}) {
+async function mount(props: Partial<React.ComponentProps<typeof LeftRunningSection>> = {}) {
   await act(async () => {
     root.render(
-      <RemoteResumableSection
+      <LeftRunningSection
         liveSessionIds={props.liveSessionIds ?? []}
         onRevealSession={props.onRevealSession ?? ((id: string) => { revealed.push(id) })}
       />,
@@ -127,7 +131,7 @@ async function unmount() {
 // (ui/PagePortal.tsx): queries go to the document, where the container is.
 const q = (sel: string) => document.querySelector(sel) as HTMLElement | null
 const qa = (sel: string) => [...document.querySelectorAll(sel)] as HTMLElement[]
-const cards = () => qa('[data-testid="remote-resumable-card"]')
+const cards = () => qa('[data-testid="left-running-card"]')
 const click = async (el: HTMLElement | null) => {
   expect(el, 'element to click exists').toBeTruthy()
   await act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
@@ -146,6 +150,7 @@ beforeEach(() => {
   revealed.length = 0
   endRemote.mockResolvedValue(undefined)
   useDetachedRemotesStore.setState({ entries: [] })
+  useHostAccountsStore.setState({ loaded: true, machines: [] })
   _resetReachForTest()
   useConfigStore.setState({ configs: [cfg()] })
   useSettingsStore.setState((s: any) => ({ settings: { ...s.settings, remoteResumableCollapsed: false } }))
@@ -160,18 +165,20 @@ afterEach(async () => {
 })
 /* ── the section itself ───────────────────────────────────────────────────── */
 
-describe('Remote Resumable — presence', () => {
+describe('Left running — presence', () => {
   it('renders nothing when the registry is empty', async () => {
     await mount()
-    expect(q('[data-testid="remote-resumable"]')).toBeNull()
+    expect(q('[data-testid="left-running"]')).toBeNull()
   })
 
   it('renders the header, the count and one card per entry once entries exist', async () => {
     useDetachedRemotesStore.setState({ entries: [entry(), entry({ sessionId: 'det-2', label: 'Web Server' })] })
     await mount()
-    expect(q('[data-testid="remote-resumable"]')).toBeTruthy()
-    expect(q('[data-testid="remote-resumable-header"]')?.textContent).toContain('Remote Resumable')
-    expect(q('[data-testid="remote-resumable-count"]')?.textContent).toBe('2')
+    expect(q('[data-testid="left-running"]')).toBeTruthy()
+    expect(q('[data-testid="left-running-header"]')?.textContent).toContain('Left running')
+    expect(q('[data-testid="left-running-header"]')?.textContent).not.toContain('Remote Resumable')
+    expect(q('[data-testid="left-running-header"]')?.getAttribute('aria-label')).toBe('Collapse Left running')
+    expect(q('[data-testid="left-running-count"]')?.textContent).toBe('2')
     expect(cards()).toHaveLength(2)
   })
 
@@ -187,26 +194,78 @@ describe('Remote Resumable — presence', () => {
     await mount()
     const card = cards()[0]
     expect(card.tagName).toBe('BUTTON')
-    expect(card.getAttribute('aria-label')).toBe('Resume Pi-Miner on dev@pi.local')
+    // The name, the machine it is on (no user name), and the word its press says: what the approved mockup's card says to a screen reader.
+    expect(card.getAttribute('aria-label')).toBe('Pi-Miner, pi.local, Open')
   })
 
-  it('shows the account dot and a mono host line with the detached age', async () => {
+  it('shows no account, no age, no user name and no address: the name, one machine line and the harness', async () => {
     useDetachedRemotesStore.setState({ entries: [entry({ accountEmail: 'a@b.com' })] })
     await mount()
-    expect(q('[data-testid="rr-account-dot"]')).toBeTruthy()
-    expect(cards()[0].textContent).toContain('dev@pi.local · left 12m ago')
+    expect(q('[data-testid="rr-account-dot"]')).toBeNull()
+    const card = cards()[0]
+    expect(card.textContent).not.toMatch(/ago|left \d/)
+    for (const t of [card.textContent ?? '', card.title, card.getAttribute('aria-label') ?? '']) {
+      expect(t).not.toContain('dev@')
+      expect(t).not.toContain('a@b.com')
+    }
+    expect(q('[data-testid="left-running-machine"]')?.textContent).toBe('pi.local')
+    expect(q('[data-testid="left-running-harness"]')).toBeTruthy()
+  })
+
+  it('names the machine as the Machines page does: the user\'s name for it, else its own host name', async () => {
+    const DID = '0123456789abcdef0123456789abcdef'
+    useHostAccountsStore.setState({ loaded: true, machines: [{ did: DID, label: 'pi.local', hostName: 'raspberrypi', customName: false } as any] })
+    useDetachedRemotesStore.setState({ entries: [entry({ sessionId: 'kept-1', mux: 'helper', did: DID })] })
+    await mount()
+    expect(q('[data-testid="left-running-machine"]')?.textContent).toBe('raspberrypi')
+    useHostAccountsStore.setState({ machines: [{ did: DID, label: 'The Pi in the shed', hostName: 'raspberrypi', customName: true } as any] })
+    await mount()
+    expect(q('[data-testid="left-running-machine"]')?.textContent).toBe('The Pi in the shed')
+  })
+
+  it('shows no address where the machine has no name: an address is never the name on a card', async () => {
+    useDetachedRemotesStore.setState({ entries: [entry({ host: '192.0.2.44' })] })
+    await mount()
+    expect(cards()[0].textContent).not.toContain('192.0.2.44')
+    expect(cards()[0].title).not.toContain('192.0.2.44')
+    expect(cards()[0].getAttribute('aria-label')).not.toContain('192.0.2.44')
+  })
+
+  it('draws the group as a session card group: the card has the session card\'s own class and the colour of its config', async () => {
+    useDetachedRemotesStore.setState({ entries: [entry()] })
+    await mount()
+    const card = cards()[0]
+    expect(card.classList.contains('session-card')).toBe(true)
+    expect(card.classList.contains('lr-card')).toBe(true)
+    expect(card.getAttribute('style') ?? '').toMatch(/--sc:\s*\d+ \d+ \d+/)
+    expect(card.className).not.toContain('rr-card')
+  })
+
+  it('the newest left comes first, and a state never moves a card', async () => {
+    const DID = '0123456789abcdef0123456789abcdef'
+    useDetachedRemotesStore.setState({ entries: [
+      entry({ sessionId: 'a', label: 'Old', mux: 'helper', did: DID, detachedAt: 1_000 }),
+      entry({ sessionId: 'b', label: 'Newest', mux: 'helper', did: DID, detachedAt: 3_000 }),
+      entry({ sessionId: 'c', label: 'Middle', mux: 'helper', did: DID, detachedAt: 2_000 }),
+    ] })
+    await mount()
+    expect(cards().map((c) => c.dataset.sessionId)).toEqual(['b', 'c', 'a'])
+    await act(async () => { applyReachView({ ...EMPTY_REACH_VIEW, machines: [{ did: DID, state: 'unreachable', since: 1 }], cards: { ready: [], ended: ['c'] } } as any) })
+    expect(cards().map((c) => c.dataset.sessionId)).toEqual(['b', 'c', 'a'])
   })
 })
 
 /* ── a card of a session kept under tmux ──────────────────────────────────── */
 
-describe('Remote Resumable — a tmux card', () => {
-  it('has no state word: no pill, no host-check mark', async () => {
+describe('Left running — a tmux card', () => {
+  it('has no state word: no status, no breathing dot, and the cap of its press', async () => {
     useDetachedRemotesStore.setState({ entries: [entry()] })
     await mount()
-    expect(qa('[data-testid^="rr-pill-"]')).toHaveLength(0)
-    expect(q('[data-testid="rr-host-checking"]')).toBeNull()
+    expect(qa('[data-testid="left-running-state"]')).toHaveLength(0)
+    expect(q('.rr-host-check')).toBeNull()
     expect(cards()[0].dataset.state).toBeUndefined()
+    expect(q('[data-testid="left-running-cap"]')?.textContent).toBe('Open')
+    expect(cards()[0].title).toBe('Open')
   })
 
   it('a click resumes with the ORIGINAL id + reconnect, drops the entry and reveals the tile, asking main nothing first', async () => {
@@ -267,23 +326,25 @@ describe('Remote Resumable — a tmux card', () => {
 
 /* ── right-click ──────────────────────────────────────────────────────────── */
 
-describe('Remote Resumable — context menu', () => {
-  it('right-click opens Resume + Remove', async () => {
+describe('Left running — context menu', () => {
+  it('right-click opens Open + Remove', async () => {
     useDetachedRemotesStore.setState({ entries: [entry()] })
     await mount()
     await rightClick(cards()[0])
-    expect(q('[data-testid="rr-context-menu"]')).toBeTruthy()
+    expect(q('[data-testid="left-running-menu"]')).toBeTruthy()
+    expect(q('[data-testid="left-running-menu-open"]')?.textContent).toContain('Open')
+    expect(q('[data-testid="left-running-menu-remove"]')?.textContent).toContain('Remove')
     // Drawn on the page, not inside the panel's size container (PagePortal).
-    expect(container.contains(q('[data-testid="rr-context-menu"]'))).toBe(false)
-    expect(q('[data-testid="rr-ctx-resume"]')).toBeTruthy()
-    expect(q('[data-testid="rr-ctx-remove"]')).toBeTruthy()
+    expect(container.contains(q('[data-testid="left-running-menu"]'))).toBe(false)
+    expect(q('[data-testid="left-running-menu-open"]')).toBeTruthy()
+    expect(q('[data-testid="left-running-menu-remove"]')).toBeTruthy()
   })
 
   it('Remove KILLS the remote first, then drops the entry', async () => {
     useDetachedRemotesStore.setState({ entries: [entry()] })
     await mount()
     await rightClick(cards()[0])
-    await click(q('[data-testid="rr-ctx-remove"]'))
+    await click(q('[data-testid="left-running-menu-remove"]'))
     // Phase 3.5: BOTH ids. Main has no captured target for a DETACHED remote
     // (killPty dropped it), so without the configId to rebuild the connection
     // from the saved config the kill is a silent no-op and the remote lives on.
@@ -297,7 +358,7 @@ describe('Remote Resumable — context menu', () => {
     useDetachedRemotesStore.setState({ entries: [entry({ configId: 'cfgdeleted' })] })
     await mount()
     await rightClick(cards()[0])
-    await click(q('[data-testid="rr-ctx-remove"]'))
+    await click(q('[data-testid="left-running-menu-remove"]'))
     expect(endRemote).toHaveBeenCalledWith({ sessionId: 'det-1', configId: 'cfgrecreated' })
   })
 
@@ -306,7 +367,7 @@ describe('Remote Resumable — context menu', () => {
     endRemote.mockRejectedValue(new Error('host unreachable'))
     await mount()
     await rightClick(cards()[0])
-    await click(q('[data-testid="rr-ctx-remove"]'))
+    await click(q('[data-testid="left-running-menu-remove"]'))
     expect(endRemote).toHaveBeenCalledWith({ sessionId: 'det-1', configId: 'cfg-1' })
     expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
   })
@@ -322,7 +383,7 @@ describe('Remote Resumable — context menu', () => {
     endRemote.mockResolvedValue({ outcome: 'container-needs-sudo', container: { engine: 'podman', name: 'ccc-test', host: 'box' } } as never)
     await mount()
     await rightClick(cards()[0])
-    await click(q('[data-testid="rr-ctx-remove"]'))
+    await click(q('[data-testid="left-running-menu-remove"]'))
     await act(async () => { await Promise.resolve() })
     expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
     expect(useSshEndNoticeStore.getState().notices.map((n) => n.command)).toEqual([
@@ -344,7 +405,7 @@ describe('Remote Resumable — context menu', () => {
     endRemote.mockResolvedValue({ outcome } as never)
     await mount()
     await rightClick(cards()[0])
-    await click(q('[data-testid="rr-ctx-remove"]'))
+    await click(q('[data-testid="left-running-menu-remove"]'))
     await act(async () => { await Promise.resolve() })
     expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
     expect(useSshEndNoticeStore.getState().notices).toMatchObject([{ kind: 'tmux', host: 'dev@pi.local', command: "tmux kill-session -t '=ccc-det-1'" }])
@@ -357,7 +418,7 @@ describe('Remote Resumable — context menu', () => {
     endRemote.mockResolvedValue({ outcome: 'completed' } as never)
     await mount()
     await rightClick(cards()[0])
-    await click(q('[data-testid="rr-ctx-remove"]'))
+    await click(q('[data-testid="left-running-menu-remove"]'))
     await act(async () => { await Promise.resolve() })
     expect(useSshEndNoticeStore.getState().notices).toEqual([])
   })
@@ -373,7 +434,7 @@ describe('Remote Resumable — context menu', () => {
     await mount()
     persistSessionState.mockClear()
     await rightClick(cards()[0])
-    await click(q('[data-testid="rr-ctx-remove"]'))
+    await click(q('[data-testid="left-running-menu-remove"]'))
     expect(endRemote).toHaveBeenCalledTimes(1)
     expect(entriesAtEnd).toBe(1)
     expect(persistSessionState).toHaveBeenCalled()
@@ -381,18 +442,32 @@ describe('Remote Resumable — context menu', () => {
     expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
   })
 
-  it('Resume from the menu is the same press as a click', async () => {
+  it('Shift+F10 and the Menu key open the same menu from the keyboard, and Escape puts the focus back on the card', async () => {
+    useDetachedRemotesStore.setState({ entries: [entry()] })
+    await mount()
+    const card = cards()[0]
+    card.focus()
+    await act(async () => { card.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true })) })
+    expect(q('[data-testid="left-running-menu"]')).toBeTruthy()
+    expect(q('[data-testid="left-running-menu-open"]')).toBeTruthy()
+    await act(async () => { q('[data-testid="left-running-menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    expect(q('[data-testid="left-running-menu"]')).toBeNull()
+    await act(async () => { card.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true })) })
+    expect(q('[data-testid="left-running-menu"]')).toBeTruthy()
+  })
+
+  it('Open from the menu is the same press as a click', async () => {
     useDetachedRemotesStore.setState({ entries: [entry()] })
     await mount()
     await rightClick(cards()[0])
-    await click(q('[data-testid="rr-ctx-resume"]'))
+    await click(q('[data-testid="left-running-menu-open"]'))
     expect(addSession.mock.calls[0][0].id).toBe('det-1')
   })
 })
 
 /* ── deleted saved config ─────────────────────────────────────────────────── */
 
-describe('Remote Resumable — deleted saved config', () => {
+describe('Left running — deleted saved config', () => {
   it('renders the card from the recorded label and offers Remove instead of resuming', async () => {
     useConfigStore.setState({ configs: [] })
     useDetachedRemotesStore.setState({ entries: [entry()] })
@@ -423,9 +498,9 @@ describe('Remote Resumable — deleted saved config', () => {
     await mount()
     await rightClick(cards()[0])
     // Refused the one way an item is (the one menu part): aria-disabled, with its why.
-    expect(q('[data-testid="rr-ctx-resume"]')!.getAttribute('aria-disabled')).toBe('true')
-    expect(q('[data-testid="rr-ctx-resume-why"]')!.textContent).toBe('Config deleted')
-    await click(q('[data-testid="rr-ctx-remove"]'))
+    expect(q('[data-testid="left-running-menu-open"]')!.getAttribute('aria-disabled')).toBe('true')
+    expect(q('[data-testid="left-running-menu-open-why"]')!.textContent).toBe('Config deleted')
+    await click(q('[data-testid="left-running-menu-remove"]'))
     expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
   })
 
@@ -440,7 +515,7 @@ describe('Remote Resumable — deleted saved config', () => {
 })
 /* ── wiring: nothing of its own ───────────────────────────────────────────── */
 
-describe('Remote Resumable — wiring', () => {
+describe('Left running — wiring', () => {
   it('asks main nothing at mount, at a re-render, at a collapse or at a window focus: no probe, no ping, no timer', async () => {
     useDetachedRemotesStore.setState({ entries: [entry()] })
     vi.useFakeTimers()
@@ -464,13 +539,13 @@ describe('Remote Resumable — wiring', () => {
     expect(cards()).toHaveLength(1)
     await act(async () => { useSettingsStore.getState().updateSettings({ remoteResumableCollapsed: true }) })
     expect(cards()).toHaveLength(0)
-    expect(q('[data-testid="remote-resumable-count"]')?.textContent).toBe('1')
+    expect(q('[data-testid="left-running-count"]')?.textContent).toBe('1')
   })
 })
 
 /* ── #54: the saved config was EDITED to point elsewhere ───────────────────── */
 
-describe('Remote Resumable — retargeted saved config (#54)', () => {
+describe('Left running — retargeted saved config (#54)', () => {
   const recorded = () => entry({ port: 22, runtime: { type: 'host' } })
   const movedAway = () => cfg({ sshConfig: { host: 'other.box', port: 2222, username: 'dev', remotePath: '~/work' } })
 
@@ -533,11 +608,11 @@ describe('Remote Resumable — retargeted saved config (#54)', () => {
   it('context menu: Resume is disabled with the retargeted reason; Remove forgets without an end call', async () => {
     await mount()
     await rightClick(cards()[0])
-    const resume = q('[data-testid="rr-ctx-resume"]') as HTMLButtonElement
+    const resume = q('[data-testid="left-running-menu-open"]') as HTMLButtonElement
     expect(resume.getAttribute('aria-disabled')).toBe('true')
-    expect(q('[data-testid="rr-ctx-resume-why"]')!.textContent).toBe('Config changed')
+    expect(q('[data-testid="left-running-menu-open-why"]')!.textContent).toBe('Config changed')
     expect(resume.title).toMatch(/different destination/)
-    await click(q('[data-testid="rr-ctx-remove"]'))
+    await click(q('[data-testid="left-running-menu-remove"]'))
     expect(endRemote).not.toHaveBeenCalled()
     expect(useDetachedRemotesStore.getState().entries).toEqual([])
   })

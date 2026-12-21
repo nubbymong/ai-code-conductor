@@ -1,27 +1,30 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.42 (lane REACH41, PR 5, step 4): the left-running card by its state, and what a press on it does.
+ * 2.1.3-beta.42 (lane REACH41, PR 5, step 4; PR 7 names and draws it): the Left running card by its state, and what a press on it does.
  *
  * The card reads what main says (the one reach view: shared/reach-view.ts, stores/reachStore.ts) and asks nothing itself: no ping, no
- * liveness probe, no timer, no verify at a click. A helper card (a session its machine's helper keeps) stands in ONE of five states,
- * worked out from that view:
- *   Resumable   its machine is not in trouble (the session was there at the last look, or no look has answered yet);
- *   Checking    a try is open, or the machine's quick tries run (a card has no link, so Reconnecting reads Checking);
- *   Unreachable the last try did not reach it, and the app keeps trying;
+ * liveness probe, no verify at a click. A helper card (a session its machine's helper keeps) stands in ONE of five states, worked out
+ * from that view, and says it once, as one status (a dot and a word):
+ *   Ready       its machine is not in trouble (the session was there at the last look, or no look has answered yet); the cap Open;
+ *   Checking    a try is open, or the machine's quick tries run (a card has no link, so Reconnecting reads Checking); the dot breathes;
+ *   Unreachable the last try did not reach it, and the app keeps trying; "Next try N min" on the second row;
  *   Needs Check the app has stopped trying (a refused sign-in, a changed host key): only a press or a Check starts again;
- *   Ended       the machine answered and does not hold the session. Ended stays until Remove: no later list brings it back.
+ *   Ended       the machine answered and does not hold the session; hollow dot; the cap Continue. Ended stays until Remove.
  * A card of a session kept under tmux (a 2.1.2 file, an early beta) has NO state word and opens exactly as it always did.
  *
  * The press, by state:
- *   Resumable           the attach-only start (the tab can only attach, never launch), with no verify first;
- *   Checking, Unreachable, Needs Check   the owner tries the machine now (the press door, by the card's id); no tab opens;
+ *   Ready               the attach-only start (the tab can only attach, never launch), with no verify first;
+ *   Unreachable, Needs Check   the owner tries the machine now (the press door, by the card's id); no tab opens;
+ *   Checking            nothing (a try is open already);
  *   Ended               a start of the user's own: reconnect, the card's own conversation, and NOT attach-only (it says Conversation
  *                       resumed as the same press on a tab does); the dead-session dialog and Start new are gone;
  *   no state (tmux)     as before: reattach with reconnect, no kept mark, no attach-only.
+ * The menu, by state: Checking: Remove; Unreachable and Needs Check: Try now, Remove; Ready: Open, Remove; Ended: Continue, Remove.
  * The deleted-config and retargeted dialogs stay, and so does Remove's End, on an Ended card as on any other (an End of a session that is gone ends nothing).
  *
- * Mutants this must catch: a verify, ping or timer in the card; Ended brought back by a ready list; Ended opened attach-only; a Resumable
- * press that launches; a card that names a state for a tmux card; a press that opens a tab for a machine that is out; the dead dialog.
+ * Mutants this must catch: a verify, ping or timer in the card; Ended brought back by a ready list; Ended opened attach-only; a Ready
+ * press that launches; a card that names a state for a tmux card; a press that opens a tab for a machine that is out; a press on Checking
+ * that asks again; the dead dialog; a state that moves a card; a user name or an address on the card.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -85,9 +88,10 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', async () => {
   return { useAccountProfilesStore: create(() => ({ profiles: [] })) }
 })
 
-const { default: RemoteResumableSection } = await import('../../../src/renderer/components/sidebar/RemoteResumableSection')
+const { default: LeftRunningSection } = await import('../../../src/renderer/components/sidebar/LeftRunningSection')
 const { useDetachedRemotesStore, sanitizeRestoredDetachedRemotes } = await import('../../../src/renderer/stores/detachedRemotesStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 const { applyReachView, _resetReachForTest } = await import('../../../src/renderer/stores/reachStore')
 const { takeAttachOnly, forgetAttachOnly } = await import('../../../src/renderer/utils/attachOnly')
@@ -125,12 +129,12 @@ const revealed: string[] = []
 
 async function mount(liveSessionIds: string[] = []) {
   await act(async () => {
-    root.render(<RemoteResumableSection liveSessionIds={liveSessionIds} onRevealSession={(id: string) => { revealed.push(id) }} />)
+    root.render(<LeftRunningSection liveSessionIds={liveSessionIds} onRevealSession={(id: string) => { revealed.push(id) }} />)
   })
 }
 const q = (sel: string) => document.querySelector(sel) as HTMLElement | null
 const qa = (sel: string) => [...document.querySelectorAll(sel)] as HTMLElement[]
-const cards = () => qa('[data-testid="remote-resumable-card"]')
+const cards = () => qa('[data-testid="left-running-card"]')
 const click = async (el: HTMLElement | null) => {
   expect(el, 'element to click exists').toBeTruthy()
   await act(async () => { el!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
@@ -139,7 +143,8 @@ const rightClick = async (el: HTMLElement | null) => {
   expect(el, 'element to right-click exists').toBeTruthy()
   await act(async () => { el!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 20 })) })
 }
-const pills = () => qa('[data-testid^="rr-pill-"]').map((p) => p.dataset.testid)
+const states = () => qa('[data-testid="left-running-state"]').map((p) => p.dataset.lr)
+const words = () => qa('[data-testid="left-running-state"]').map((p) => p.textContent)
 
 beforeEach(() => {
   for (const id of ['det-1', 'det-2']) forgetAttachOnly(id)
@@ -151,6 +156,7 @@ beforeEach(() => {
   revealed.length = 0
   _resetReachForTest()
   useDetachedRemotesStore.setState({ entries: [] })
+  useHostAccountsStore.setState({ loaded: true, machines: [] })
   useConfigStore.setState({ configs: [cfg()] })
   useSettingsStore.setState((s: any) => ({ settings: { ...s.settings, remoteResumableCollapsed: false } }))
   container = document.createElement('div')
@@ -164,52 +170,117 @@ afterEach(async () => {
 })
 
 describe('the card by its state', () => {
-  it('no word from main yet: Resumable (a session is taken to be there until a look says it is not)', async () => {
+  it('no word from main yet: Ready (a session is taken to be there until a look says it is not), with the cap Open', async () => {
     useDetachedRemotesStore.setState({ entries: [helper()] })
     await mount()
-    expect(pills()).toEqual(['rr-pill-resumable'])
-    expect(cards()[0].dataset.state).toBe('resumable')
+    expect(states()).toEqual(['ready'])
+    expect(words()).toEqual(['Ready'])
+    expect(cards()[0].dataset.state).toBe('ready')
+    expect(q('[data-testid="left-running-cap"]')?.textContent).toBe('Open')
+    expect(cards()[0].title).toBe('Open')
+    expect(cards()[0].getAttribute('aria-label')).toBe('Pi-Miner, pi.local, Ready, Open')
   })
 
-  it('the machine lists the session (ready): Resumable', async () => {
+  it('the machine lists the session (ready): Ready', async () => {
     useDetachedRemotesStore.setState({ entries: [helper()] })
     say({ ready: ['det-1'] })
     await mount()
-    expect(pills()).toEqual(['rr-pill-resumable'])
+    expect(states()).toEqual(['ready'])
+    expect(words()).toEqual(['Ready'])
   })
 
-  it('the quick tries of a machine that stopped answering, and a try open now, both read Checking: a card has no link to reconnect', async () => {
+  it('the quick tries of a machine that stopped answering, and a try open now, both read Checking: no cap, no next try, and the one breathing dot', async () => {
     useDetachedRemotesStore.setState({ entries: [helper()] })
     await mount()
     for (const m of ['reconnecting', 'checking'] as const) {
       await act(async () => { say({ machine: m }) })
-      expect(pills(), m).toEqual(['rr-pill-checking'])
-      expect(cards()[0].textContent).toContain('Checking')
+      expect(states(), m).toEqual(['checking'])
+      expect(words(), m).toEqual(['Checking'])
+      expect(q('[data-testid="left-running-cap"]'), m).toBeNull()
+      expect(q('[data-testid="left-running-next"]'), m).toBeNull()
+      expect(cards()[0].getAttribute('aria-label'), m).toBe('Pi-Miner, pi.local, Checking')
     }
-    // The held word has the one small pulsing mark on the host line (the waiting-words list names it).
-    expect(q('[data-testid="rr-host-checking"]')).toBeTruthy()
+    // The dot breathes (the one motion; the same beat and the same stop under reduced motion as the bottom bar's), on Checking alone.
+    expect(q('[data-testid="left-running-dot"]')!.classList.contains('rr-host-check')).toBe(true)
+    for (const s of [{ ready: ['det-1'] }, { machine: 'unreachable' as const }, { machine: 'needs-check' as const }, { ended: ['det-1'] }]) {
+      await act(async () => { say(s) })
+      expect(q('[data-testid="left-running-dot"]')!.classList.contains('rr-host-check'), JSON.stringify(s)).toBe(false)
+    }
   })
 
-  it('unreachable reads Unreachable with the danger tint; needs-check reads Needs Check; neither pulses', async () => {
+  it('every state says its one word once: a dot and a word in one status, and the tone of the state', async () => {
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    await mount()
+    const seen: Record<string, string> = {}
+    for (const [name, s] of [['ready', { ready: ['det-1'] }], ['checking', { machine: 'checking' as const }], ['unreachable', { machine: 'unreachable' as const }], ['needs-check', { machine: 'needs-check' as const }], ['ended', { ended: ['det-1'] }]] as const) {
+      await act(async () => { say(s as any) })
+      const st = q('[data-testid="left-running-state"]')!
+      expect(st.querySelectorAll('[data-testid="left-running-dot"]')).toHaveLength(1)
+      expect(st.textContent).toBe({ ready: 'Ready', checking: 'Checking', unreachable: 'Unreachable', 'needs-check': 'Needs Check', ended: 'Ended' }[name])
+      expect(cards()[0].textContent!.match(new RegExp(st.textContent!, 'g'))).toHaveLength(1)
+      seen[name] = st.dataset.tone ?? ''
+    }
+    // Ready is the success tone, Unreachable the danger tone, Needs Check the warning tone; Checking and Ended are neutral.
+    expect(seen).toEqual({ ready: 'success', checking: 'neutral', unreachable: 'danger', 'needs-check': 'warning', ended: 'neutral' })
+  })
+
+  it('Ended has a hollow dot and the cap Continue; Unreachable and Needs Check have no cap, and a press says Try now', async () => {
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    await mount()
+    await act(async () => { say({ ended: ['det-1'] }) })
+    expect(q('[data-testid="left-running-dot"]')!.dataset.hollow).toBe('')
+    expect(q('[data-testid="left-running-cap"]')?.textContent).toBe('Continue')
+    expect(cards()[0].title).toBe('Continue')
+    expect(cards()[0].getAttribute('aria-label')).toBe('Pi-Miner, pi.local, Ended, Continue')
+    for (const m of ['unreachable', 'needs-check'] as const) {
+      await act(async () => { say({ machine: m }) })
+      expect(q('[data-testid="left-running-cap"]'), m).toBeNull()
+      expect(q('[data-testid="left-running-dot"]')!.dataset.hollow, m).toBeUndefined()
+      expect(cards()[0].title, m).toBe('Try now')
+    }
+  })
+
+  it('Unreachable says when the next try is, in whole minutes rounded up, from the time main gives; Needs Check says none', async () => {
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    await mount()
+    const at = (ms: number | undefined, state: MachineState = 'unreachable'): Promise<void> => act(async () => {
+      applyReachView({ ...EMPTY_REACH_VIEW, machines: [{ did: DID, state, since: 1, ...(ms !== undefined ? { nextAt: Date.now() + ms } : {}) }] } as any)
+    })
+    const next = (): string | undefined => q('[data-testid="left-running-next"]')?.textContent ?? undefined
+    await at(4 * 60_000); expect(next()).toBe('Next try 4 min')
+    await at(3 * 60_000 + 1); expect(next()).toBe('Next try 4 min')
+    await at(3 * 60_000 - 1); expect(next()).toBe('Next try 3 min')
+    await at(61_000); expect(next()).toBe('Next try 2 min')
+    await at(1_000); expect(next()).toBe('Next try 1 min')
+    expect(cards()[0].getAttribute('aria-label')).toBe('Pi-Miner, pi.local, Unreachable, Next try 1 min')
+    // No time given, or one that is past: nothing is said that is not known.
+    await at(undefined); expect(next()).toBeUndefined()
+    await at(-5_000); expect(next()).toBeUndefined()
+    // The app has stopped trying: no next try to say.
+    await at(4 * 60_000, 'needs-check'); expect(next()).toBeUndefined()
+    // Not on any other state.
+    await at(4 * 60_000, 'checking'); expect(next()).toBeUndefined()
+  })
+
+  it('unreachable reads Unreachable in the danger tone; needs-check reads Needs Check in the warning tone', async () => {
     useDetachedRemotesStore.setState({ entries: [helper()] })
     await mount()
     await act(async () => { say({ machine: 'unreachable' }) })
-    expect(pills()).toEqual(['rr-pill-unreachable'])
-    expect(cards()[0].getAttribute('style')).toContain('var(--status-danger)')
-    expect(q('[data-testid="rr-host-checking"]')).toBeNull()
+    expect(states()).toEqual(['unreachable'])
+    expect(q('[data-testid="left-running-state"]')!.dataset.tone).toBe('danger')
     await act(async () => { say({ machine: 'needs-check' }) })
-    expect(pills()).toEqual(['rr-pill-needs-check'])
-    expect(cards()[0].textContent).toContain('Needs Check')
-    expect(q('[data-testid="rr-host-checking"]')).toBeNull()
+    expect(states()).toEqual(['needs-check'])
+    expect(words()).toEqual(['Needs Check'])
+    expect(q('[data-testid="left-running-state"]')!.dataset.tone).toBe('warning')
   })
 
-  it('the hover of a card whose machine is out says how far the last try got, in the words the tab and the Machines page use; the pill stays one word', async () => {
+  it('the hover of a card whose machine is out says how far the last try got, in the words the tab and the Machines page use; the status stays one word', async () => {
     useDetachedRemotesStore.setState({ entries: [helper()] })
     await mount()
     const said = (how: string, machineState: MachineState = 'unreachable'): Promise<void> => act(async () => { say({ machine: machineState, how }) })
     const NO_WORD = ['No answer', 'Name not found', 'SSH refused', 'Ping only']
     await said('silent')
-    expect(cards()[0].title).toContain('No answer')
+    expect(cards()[0].title).toBe('Try now \u00b7 No answer')
     expect(cards()[0].getAttribute('aria-label')).toContain('No answer')
     expect(cards()[0].textContent).not.toContain('No answer')
     await said('name')
@@ -218,10 +289,11 @@ describe('the card by its state', () => {
     expect(cards()[0].title).toContain('SSH refused')
     await said('ping')
     expect(cards()[0].title).toContain('Ping only')
+    // Checking holds the last words too, with no press word: a press does nothing there.
     await said('silent', 'checking')
-    expect(cards()[0].title).toContain('No answer')
+    expect(cards()[0].title).toBe('No answer')
     await said('silent', 'needs-check')
-    expect(cards()[0].title).toContain('No answer')
+    expect(cards()[0].title).toBe('Try now \u00b7 No answer')
     // A try that ended with no detail word says none: lost, and the final answers, which are Needs Check's own state.
     for (const how of ['lost', 'sign-in', 'host-key', 'this-pc', 'helper']) {
       await said(how)
@@ -256,33 +328,31 @@ describe('the card by its state', () => {
     expect(cards()[0].title).not.toContain('Address changed')
   })
 
-  it('the hover and the accessible name say no inside word and none the mockup still decides: not "main", not "try now"; they say the card can check again', async () => {
-    useDetachedRemotesStore.setState({ entries: [helper()] })
+  it('the hover, the accessible name and the card say no user name, no address and no inside word, in any state', async () => {
+    useDetachedRemotesStore.setState({ entries: [helper({ accountEmail: 'a@b.com' })] })
     await mount()
-    for (const m of ['checking', 'reconnecting', 'unreachable', 'needs-check'] as const) {
-      await act(async () => { say({ machine: m, how: 'silent' }) })
-      const texts = [cards()[0].title, cards()[0].getAttribute('aria-label') ?? '']
+    for (const s of [{ ready: ['det-1'] }, { machine: 'checking' as const, how: 'silent' }, { machine: 'reconnecting' as const, how: 'silent' }, { machine: 'unreachable' as const, how: 'silent' }, { machine: 'needs-check' as const, how: 'silent' }, { ended: ['det-1'] }]) {
+      await act(async () => { say(s as any) })
+      const texts = [cards()[0].title, cards()[0].getAttribute('aria-label') ?? '', cards()[0].textContent ?? '']
       for (const t of texts) {
-        expect(t, m).not.toMatch(/\bmain\b/i)
-        expect(t, m).not.toMatch(/try now/i)
-        expect(t, m).toMatch(/check again/i)
-        expect(t, m).toContain('Pi-Miner')
+        expect(t, JSON.stringify(s)).not.toMatch(/\bmain\b/i)
+        expect(t, JSON.stringify(s)).not.toContain('dev@')
+        expect(t, JSON.stringify(s)).not.toContain('a@b.com')
+        expect(t, JSON.stringify(s)).not.toMatch(/\bago\b/)
       }
-      expect(cards()[0].title, m).toContain('dev@pi.local')
+      expect(cards()[0].getAttribute('aria-label'), JSON.stringify(s)).toContain('Pi-Miner')
     }
-    // The pill and the host line carry the one word only, as before.
-    expect(cards()[0].textContent).not.toMatch(/check again/i)
   })
 
   it('Ended wins over everything and STAYS: the machine back, a ready list naming it, a machine in trouble: still Ended, until Remove', async () => {
     useDetachedRemotesStore.setState({ entries: [helper()] })
     say({ ended: ['det-1'] })
     await mount()
-    expect(pills()).toEqual(['rr-pill-ended'])
+    expect(states()).toEqual(['ended'])
     await act(async () => { say({ ended: ['det-1'], machine: 'unreachable' }) })
-    expect(pills()).toEqual(['rr-pill-ended'])
+    expect(states()).toEqual(['ended'])
     await act(async () => { say({ ready: ['det-1'], ended: ['det-1'] }) })
-    expect(pills()).toEqual(['rr-pill-ended'])
+    expect(states()).toEqual(['ended'])
     expect(cards()).toHaveLength(1)
   })
 
@@ -290,7 +360,7 @@ describe('the card by its state', () => {
     useDetachedRemotesStore.setState({ entries: [helper({ did: 'f'.repeat(32) })] })
     say({ machine: 'unreachable' })
     await mount()
-    expect(pills()).toEqual(['rr-pill-resumable'])
+    expect(states()).toEqual(['ready'])
   })
 
   it('a card with no machine (a tmux or psmux card from a 2.1.2 file) has NO state word and is never asked after', async () => {
@@ -299,7 +369,7 @@ describe('the card by its state', () => {
     say({ machine: 'unreachable', ended: ['det-2', 'det-3'] })
     await mount()
     expect(cards()).toHaveLength(2)
-    expect(pills()).toEqual([])
+    expect(states()).toEqual([])
     expect(cards().map((c) => c.dataset.state)).toEqual([undefined, undefined])
   })
 
@@ -307,7 +377,7 @@ describe('the card by its state', () => {
     const beta31 = JSON.parse(JSON.stringify([tmux({ port: 22, runtime: { type: 'host' }, accountEmail: 'a@b.com' })]))
     useDetachedRemotesStore.getState().hydrate(beta31)
     await mount()
-    expect(pills()).toEqual([])
+    expect(states()).toEqual([])
     expect(cards()).toHaveLength(1)
   })
 
@@ -317,10 +387,106 @@ describe('the card by its state', () => {
     expect(onRemoteReach).toHaveBeenCalledTimes(1)
     expect(readRemoteReach).toHaveBeenCalledTimes(1)
   })
+
+  it('the harness mark is the config\'s own harness, named for a screen reader, with no user name or address', async () => {
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    await mount()
+    const h = q('[data-testid="left-running-harness"]')!
+    expect(h.dataset.harness).toBe('claude')
+    expect(h.getAttribute('role')).toBe('img')
+    expect(h.getAttribute('aria-label')).toBe('Claude')
+    useConfigStore.setState({ configs: [cfg({ provider: 'codex' })] })
+    await mount()
+    expect(q('[data-testid="left-running-harness"]')!.dataset.harness).toBe('codex')
+    // A card whose config is gone shows none: its harness is not known.
+    useConfigStore.setState({ configs: [] })
+    await mount()
+    expect(q('[data-testid="left-running-harness"]')).toBeNull()
+  })
+})
+
+describe('the minute clock for Next try', () => {
+  /** The window's visibility, as the card reads it. */
+  let visible = true
+  beforeEach(() => {
+    visible = true
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (visible ? 'visible' : 'hidden') })
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => !visible })
+    vi.useFakeTimers({ now: 1_800_000_000_000 })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    delete (document as any).visibilityState
+    delete (document as any).hidden
+  })
+  const outFor = (ms: number): Promise<void> => act(async () => { applyReachView({ ...EMPTY_REACH_VIEW, machines: [{ did: DID, state: 'unreachable', since: 1, nextAt: Date.now() + ms }] } as any) })
+  const next = (): string | undefined => q('[data-testid="left-running-next"]')?.textContent ?? undefined
+
+  it('redraws once a minute while an Unreachable card is on screen, and tries nothing', async () => {
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    await mount()
+    await outFor(4 * 60_000)
+    expect(next()).toBe('Next try 4 min')
+    expect(vi.getTimerCount()).toBe(1)
+    await act(async () => { vi.advanceTimersByTime(59_999) })
+    expect(next()).toBe('Next try 4 min')
+    await act(async () => { vi.advanceTimersByTime(1) })
+    expect(next()).toBe('Next try 3 min')
+    await act(async () => { vi.advanceTimersByTime(60_000) })
+    expect(next()).toBe('Next try 2 min')
+    // A clock that tries nothing: no press door, no read, no ping, no listener added.
+    expect(reconnectHeld).not.toHaveBeenCalled()
+    expect(readRemoteReach).toHaveBeenCalledTimes(1)
+    expect(endTab).not.toHaveBeenCalled()
+  })
+
+  it('has no timer for a card that is not Unreachable, a card with no time to say, or none at all', async () => {
+    await mount()
+    expect(vi.getTimerCount()).toBe(0)
+    useDetachedRemotesStore.setState({ entries: [helper(), tmux()] })
+    await mount()
+    for (const s of [{}, { ready: ['det-1'] }, { machine: 'checking' as const }, { machine: 'needs-check' as const }, { ended: ['det-1'] }]) {
+      await act(async () => { say(s as any) })
+      expect(vi.getTimerCount(), JSON.stringify(s)).toBe(0)
+    }
+    // Unreachable with no time main gives: nothing to count down.
+    await act(async () => { say({ machine: 'unreachable' }) })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stops when the card leaves Unreachable, when the section is folded away, and when it goes', async () => {
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    await mount()
+    await outFor(4 * 60_000)
+    expect(vi.getTimerCount()).toBe(1)
+    await act(async () => { say({ ready: ['det-1'] }) })
+    expect(vi.getTimerCount()).toBe(0)
+    await outFor(4 * 60_000)
+    expect(vi.getTimerCount()).toBe(1)
+    await act(async () => { useSettingsStore.getState().updateSettings({ remoteResumableCollapsed: true }) })
+    expect(vi.getTimerCount()).toBe(0)
+    await act(async () => { useSettingsStore.getState().updateSettings({ remoteResumableCollapsed: false }) })
+    expect(vi.getTimerCount()).toBe(1)
+    await act(async () => { root.unmount() })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('does not run while the window is hidden, and reads the time at once when it is shown again', async () => {
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    await mount()
+    await outFor(4 * 60_000)
+    expect(vi.getTimerCount()).toBe(1)
+    await act(async () => { visible = false; document.dispatchEvent(new Event('visibilitychange')) })
+    expect(vi.getTimerCount()).toBe(0)
+    await act(async () => { vi.advanceTimersByTime(3 * 60_000) })
+    await act(async () => { visible = true; document.dispatchEvent(new Event('visibilitychange')) })
+    expect(next()).toBe('Next try 1 min')
+    expect(vi.getTimerCount()).toBe(1)
+  })
 })
 
 describe('the press', () => {
-  it('Resumable: the attach-only start on the original id, marked as kept on its machine, with no verify and nothing asked of main first', async () => {
+  it('Ready: the attach-only start on the original id, marked as kept on its machine, with no verify and nothing asked of main first', async () => {
     useDetachedRemotesStore.setState({ entries: [helper()] })
     say({ ready: ['det-1'] })
     await mount()
@@ -334,8 +500,21 @@ describe('the press', () => {
     expect(revealed).toEqual(['det-1'])
   })
 
-  it('Checking, Unreachable and Needs Check: the owner tries the machine now, by the card\'s id; no tab opens and the card stays', async () => {
-    for (const m of ['checking', 'reconnecting', 'unreachable', 'needs-check'] as const) {
+  it('Checking: a press does nothing, asks nobody and opens nothing (a try is open already)', async () => {
+    for (const m of ['checking', 'reconnecting'] as const) {
+      useDetachedRemotesStore.setState({ entries: [helper()] })
+      say({ machine: m })
+      await mount()
+      await click(cards()[0])
+      expect(reconnectHeld, m).not.toHaveBeenCalled()
+      expect(addSession, m).not.toHaveBeenCalled()
+      expect(useDetachedRemotesStore.getState().entries, m).toHaveLength(1)
+      expect(revealed).toEqual([])
+    }
+  })
+
+  it('Unreachable and Needs Check: the owner tries the machine now, by the card\'s id; no tab opens and the card stays', async () => {
+    for (const m of ['unreachable', 'needs-check'] as const) {
       reconnectHeld.mockClear()
       useDetachedRemotesStore.setState({ entries: [helper()] })
       say({ machine: m })
@@ -348,7 +527,7 @@ describe('the press', () => {
     }
   })
 
-  it('a press main answers gone (it read no such card) opens the card the way a Resumable one opens: attach-only', async () => {
+  it('a press main answers gone (it read no such card) opens the card the way a Ready one opens: attach-only', async () => {
     reconnectHeld.mockResolvedValue('gone')
     useDetachedRemotesStore.setState({ entries: [helper()] })
     say({ machine: 'unreachable' })
@@ -428,7 +607,7 @@ describe('Remove', () => {
     say({ ready: ['det-1'] })
     await mount()
     await rightClick(cards()[0])
-    await click(q('[data-testid="rr-ctx-remove"]'))
+    await click(q('[data-testid="left-running-menu-remove"]'))
     expect(endTab).toHaveBeenCalledWith('det-1', DID)
     expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
     expect(persistSessionState).toHaveBeenCalled()
@@ -439,7 +618,7 @@ describe('Remove', () => {
     say({ ended: ['det-1'] })
     await mount()
     await rightClick(cards()[0])
-    await click(q('[data-testid="rr-ctx-remove"]'))
+    await click(q('[data-testid="left-running-menu-remove"]'))
     expect(endTab).toHaveBeenCalledWith('det-1', DID)
     expect(endRemote).not.toHaveBeenCalled()
     expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
@@ -462,19 +641,75 @@ describe('Remove', () => {
     say({ ended: ['det-1'] })
     await mount()
     await rightClick(cards()[0])
-    await click(q('[data-testid="rr-ctx-remove"]'))
+    await click(q('[data-testid="left-running-menu-remove"]'))
     expect(endTab).toHaveBeenCalledTimes(1)
     expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
   })
 
-  it('the menu\'s Resume on an Ended card is the same press as a click', async () => {
+  it('the menu\'s Continue on an Ended card is the same press as a click', async () => {
     useDetachedRemotesStore.setState({ entries: [helper({ resumeUuid: U1, resumeCwd: '/work/a' })] })
     say({ ended: ['det-1'] })
     await mount()
     await rightClick(cards()[0])
-    await click(q('[data-testid="rr-ctx-resume"]'))
+    await click(q('[data-testid="left-running-menu-continue"]'))
     expect(addSession.mock.calls[0][0]).toMatchObject({ id: 'det-1', resumeUuid: U1 })
     expect(takeAttachOnly('det-1')).toBe(false)
+  })
+})
+
+describe('the menu, by state', () => {
+  const items = () => qa('[data-testid="left-running-menu"] [role^="menuitem"]').map((i) => [i.dataset.testid, i.textContent?.trim()])
+
+  it('Checking: Remove alone; Unreachable and Needs Check: Try now, then Remove; Ready: Open, Remove; Ended: Continue, Remove', async () => {
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    await mount()
+    const cases: Array<[string, any, Array<[string, string]>]> = [
+      ['checking', { machine: 'checking' }, [['left-running-menu-remove', 'Remove']]],
+      ['reconnecting', { machine: 'reconnecting' }, [['left-running-menu-remove', 'Remove']]],
+      ['unreachable', { machine: 'unreachable' }, [['left-running-menu-try', 'Try now'], ['left-running-menu-remove', 'Remove']]],
+      ['needs-check', { machine: 'needs-check' }, [['left-running-menu-try', 'Try now'], ['left-running-menu-remove', 'Remove']]],
+      ['ready', { ready: ['det-1'] }, [['left-running-menu-open', 'Open'], ['left-running-menu-remove', 'Remove']]],
+      ['ended', { ended: ['det-1'] }, [['left-running-menu-continue', 'Continue'], ['left-running-menu-remove', 'Remove']]],
+    ]
+    for (const [name, s, want] of cases) {
+      await act(async () => { say(s) })
+      await rightClick(cards()[0])
+      expect(items(), name).toEqual(want)
+      await act(async () => { q('[data-testid="left-running-menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+      expect(q('[data-testid="left-running-menu"]'), name).toBeNull()
+    }
+  })
+
+  it('Try now is the same press as a click on an Unreachable card', async () => {
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    say({ machine: 'unreachable' })
+    await mount()
+    await rightClick(cards()[0])
+    await click(q('[data-testid="left-running-menu-try"]'))
+    expect(reconnectHeld).toHaveBeenCalledWith('det-1')
+    expect(addSession).not.toHaveBeenCalled()
+    expect(useDetachedRemotesStore.getState().entries).toHaveLength(1)
+  })
+
+  it('Remove on a card that reads Checking ends it through its machine and forgets it, as on any other', async () => {
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    say({ machine: 'checking' })
+    await mount()
+    await rightClick(cards()[0])
+    await click(q('[data-testid="left-running-menu-remove"]'))
+    expect(endTab).toHaveBeenCalledWith('det-1', DID)
+    expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
+  })
+
+  it('a card whose saved config is gone has no cap: its press asks about Remove, and its menu refuses the press with its why', async () => {
+    useConfigStore.setState({ configs: [] })
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    say({ ready: ['det-1'] })
+    await mount()
+    expect(q('[data-testid="left-running-cap"]')).toBeNull()
+    await rightClick(cards()[0])
+    expect(q('[data-testid="left-running-menu-open"]')!.getAttribute('aria-disabled')).toBe('true')
+    expect(q('[data-testid="left-running-menu-open-why"]')!.textContent).toBe('Config deleted')
   })
 })
 
