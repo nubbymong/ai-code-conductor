@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT, parseSource, walk } from './renderer-scan'
-import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, ownLaunchNamesOf, stringConstantsOf, variablesSetBy, callRowsMissing, namesSetAlong, type CallRow } from '../../wp1/remote-parity-drivers'
+import { START_DRIVERS, secondRemoteStartNames, secondLocalStartNames, localLaunchFinishNames, localAccountNames, ownLaunchNamesOf, stringConstantsOf, variablesSetBy, callRowsMissing, namesSetAlong, CALLS_HELD, type CallRow } from '../../wp1/remote-parity-drivers'
 import { commandSecretEnvName } from '../../../src/shared/command-secret'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 
@@ -91,6 +91,7 @@ describe('a local -c key names a remote one only on a boundary', () => {
 describe('the variables that keep an account apart on a local start are read from the functions that set them', () => {
   /** The four functions of the account's launch, made up, with one more line wherever a test puts it. */
   const accountSource = (inRealmSet = ''): ReturnType<typeof parseSource> => parseSource(`
+    import { realmEnvForProvider } from './providers'
     function withProfileHome(env, home) { const next = { ...env, USERPROFILE: home }; if (linux) next.HOME = home; return realmEnvForProvider('x', next, { set: realmSet }) }
     function profileHomeLaunchBase(env, home) { const next = { ...env, ...sharedConfigPins(home) }; const pathKey = Object.keys(next).find((k) => k.toLowerCase() === 'path') ?? 'PATH'; next[pathKey] = 'p'; return next }
     function profileRealmSet(home) { const realmSet = { USERPROFILE: home }; realmSet.ANTHROPIC_CONFIG_DIR = 'a'; ${inRealmSet} return realmSet }
@@ -224,9 +225,12 @@ const LOOKS_AT_WRITES = new Set(['AssignmentExpression', 'ObjectProperty', 'Obje
 /** The one reader of variables, and its own steps: each step is used by the one reader and its steps only. */
 const ONE_READER = 'variablesSetBy'
 const ITS_STEPS = [
-  'computedKeyNames', 'settersOf', 'isEnvironmentLiteral', 'literalKeyNames', 'heldAt', 'copiedAsHeld', 'importedFrom', 'recordAt', 'mentionsAnEnvironment',
+  'computedKeyNames', 'settersOf', 'isEnvironmentLiteral', 'literalKeyNames', 'heldAt', 'copiedAsHeld', 'recordAt', 'mentionsAnEnvironment',
   'bindingsIn', 'namesBound', 'setAgain', 'writeTarget', 'membersWritten', 'parentsIn', 'sitsIn', 'rootName', 'sameShape', 'shapeOf', 'writtenAs',
   'namesAnEnvironment', 'spelledAsVariable', 'bare',
+  // The allow-list (the seventh round): every use of an environment, proven or a finding, and the calls it proves by their one binding.
+  'handedOn', 'unprovenSource', 'literalsOf', 'reached', 'heldCallAt', 'onTheCallList', 'ownFunctionAt', 'globalObjectCall', 'rootOf',
+  'functionAt', 'isFunction', 'fileDeclaring', 'bindingIndex', 'declaredIn', 'bindingOf', 'topLevelIn',
 ]
 /** The other functions that look at writes, each reading names that are no variable, of the one object it names. */
 const OTHER_READERS: Readonly<Record<string, string>> = {
@@ -378,7 +382,7 @@ describe('the one reader reads every name a start can set', () => {
     const program = parseSource("function withoutCurrentFolderLookup(env) { const out = {}; for (const [k, v] of Object.entries(env)) if (k !== 'X') out[k] = v; out.NoDefaultCurrentDirectoryInExePath = '1'; return out }", 'made-up.ts')
     expect(ownLaunchNamesOf(program, 'withoutCurrentFolderLookup')).toEqual(['NoDefaultCurrentDirectoryInExePath'])
     const noLoop = parseSource("function withoutCurrentFolderLookup(env) { const out = {}; const k = pick(env); out[k] = 'v'; return out }", 'made-up.ts')
-    expect(ownLaunchNamesOf(noLoop, 'withoutCurrentFolderLookup')).toEqual(['<unreadable out[k]>'])
+    expect(ownLaunchNamesOf(noLoop, 'withoutCurrentFolderLookup'), 'the key unread, and the environment handed to a function that is not proven').toEqual(['<unreadable env in pick() at line 1>', '<unreadable out[k]>'])
   })
 })
 
@@ -401,7 +405,7 @@ describe('the one reader fails closed: every shortcut it takes is proven at the 
     const lookup = "const pathKey = Object.keys(next).find((k) => k.toLowerCase() === 'path') ?? 'PATH'"
     const read = (body: string): string[] => ownLaunchNamesOf(parseSource(`function profileHomeLaunchBase(next) { ${body} }`, 'made-up.ts'), 'profileHomeLaunchBase')
     expect(read(`${lookup}; next[pathKey] = 'p'`)).toEqual(['PATH'])
-    expect(read("const pathKey = pick(next); next[pathKey] = 'p'"), 'made another way').toEqual(['<unreadable next[pathKey]>'])
+    expect(read("const pathKey = pick(next); next[pathKey] = 'p'"), 'made another way (and the environment handed to a function that is not proven)').toEqual(['<unreadable next in pick() at line 1>', '<unreadable next[pathKey]>'])
     expect(read(`${lookup}; next[pathKey] = 'p'; { const pathKey = 'CCC_OTHER'; next[pathKey] = 'q' }`), 'a second binding of the same name').toEqual(['<unreadable next[pathKey]>'])
     expect(read("next[pathKey] = 'p'"), 'no binding in the function').toEqual(['<unreadable next[pathKey]>'])
   })
@@ -410,7 +414,7 @@ describe('the one reader fails closed: every shortcut it takes is proven at the 
     const records = { 'run.logSup': 'the run\'s logging supervisor' }
     const read = (src: string, held: Record<string, string> = records): string[] => variablesSetBy(parseSource(src, 'made-up.ts'), { records: held }).sort()
     expect(read("function spawnPtyResolved(o) { let run = null; run = adopt(o); run.logSup = 1 }"), 'the record at its write').toEqual([])
-    expect(read("function spawnPtyResolved(o) { let run = null; run = adopt(o); run.logSup = 1; run.logLater = 2; other.lowername = 3 }"), 'a write no record names, onto any object').toEqual(['logLater', 'lowername'])
+    expect(read("function spawnPtyResolved(o) { let run = null; run = adopt(o); run.logSup = 1; run.logLater = 2; other.lowername = 3 }"), 'a write no record names, onto any object (and what the object so written is made of, by a call that is not proven)').toEqual(['<unreadable adopt() in run at line 1>', 'logLater', 'lowername'])
     expect(read("function spawnPtyResolved(o, finalSpawnEnv) { const run = finalSpawnEnv; run.logSup = 1 }"), 'its root is an environment').toEqual(['logSup'])
     expect(read("function spawnPtyResolved(o, finalSpawnEnv) { let run = null; run = finalSpawnEnv; run.logSup = 1 }"), 'its root is set from an environment').toEqual(['logSup'])
     expect(read("function spawnPtyResolved(o) { run.logSup = 1 }"), 'its root is not bound in the function').toEqual(['logSup'])
@@ -424,8 +428,8 @@ describe('the one reader fails closed: every shortcut it takes is proven at the 
     expect(read("function setVar(env, name, value) { name = 'CCC_X'; env[name] = value } function build(env) { setVar(env, 'CCC_SET', '1') }"), 'its key is set again').toEqual(['<unreadable setVar()>'])
     expect(read("function setVar(env, name, value) { env[name] = value; env.CCC_ALSO = '1' } function build(env) { setVar(env, 'CCC_SET', '1') }"), 'it writes another name too').toEqual(['<unreadable setVar()>'])
     expect(read(`${setter} function build(env, setVar) { setVar(env, 'CCC_SET', '1') }`), 'shadowed in the function').toEqual(['<unreadable setVar()>'])
-    expect(read(`${setter} function build(env) { const put = setVar; put(env, 'CCC_SET', '1') }`), 'handed on as a value').toEqual(['<unreadable setVar>'])
-    expect(read(`${setter} function build(env) { setVar.call(null, env, 'CCC_SET', '1') }`), 'called another way').toEqual(['<unreadable setVar>'])
+    expect(read(`${setter} function build(env) { const put = setVar; put(env, 'CCC_SET', '1') }`), 'handed on as a value (and the environment handed to it)').toEqual(['<unreadable env in put() at line 1>', '<unreadable setVar>'])
+    expect(read(`${setter} function build(env) { setVar.call(null, env, 'CCC_SET', '1') }`), 'called another way (and the environment handed to it)').toEqual(['<unreadable env in setVar.call() at line 1>', '<unreadable setVar>'])
   })
 
   it('a setter written as a top-level const arrow or function expression is read at each call, like a declaration (P15)', () => {
@@ -512,6 +516,28 @@ describe('the one reader reads by an allow-list: a use it cannot prove is a find
     const setter = 'function setVar(env, name, value) { env[name] = value }'
     const around = parseSource(`${setter} function outer(setVar) { function build(env) { setVar(env, 'CCC_SET', '1') } return build }`, 'made-up.ts')
     expect(ownLaunchNamesOf(around, 'build'), 'a setter shadowed by a parameter of a function around the one read').toEqual(['<unreadable setVar()>'])
+  })
+
+  it('a call held by hand is held where its function calls it, by that text, and stands for a function of the same start\'s call list', () => {
+    /** The text of a callee as the holds write it (`provider.localLaunch.start`), or nothing for another shape. */
+    const textOf = (n: ReturnType<typeof parseSource> | undefined): string | undefined =>
+      n?.type === 'Identifier' ? n.name : n?.type === 'MemberExpression' && n.computed !== true && n.property?.type === 'Identifier' ? (textOf(n.object) === undefined ? undefined : `${textOf(n.object)}.${n.property.name}`) : undefined
+    /** Whether the function a row names calls `callee` by that text. */
+    const calls = (row: CallRow, callee: string): boolean => {
+      let fn: ReturnType<typeof parseSource> | undefined
+      walk(parseSource(readFileSync(join(ROOT, row.file), 'utf8'), row.file), (n) => {
+        if (fn === undefined && ((n.type === 'FunctionDeclaration' && n.id?.name === row.fn) || (n.type === 'VariableDeclarator' && n.id?.name === row.fn && /Function/.test(n.init?.type ?? '')))) fn = n
+      })
+      let found = false
+      if (fn !== undefined) walk(fn, (n) => { if (n.type === 'CallExpression' && textOf(n.callee) === callee) found = true })
+      return found
+    }
+    const stale = Object.entries(CALLS_HELD).filter(([key, held]) => {
+      const fn = key.slice(0, key.indexOf(':'))
+      const callee = key.slice(key.indexOf(':') + 1)
+      return !Object.values(START_DRIVERS).map((driver) => driver.calls).some((rows) => rows.some((row) => row.fn === fn && row.read === 'all' && rows.some((r) => r.fn === held.is) && calls(row, callee)))
+    }).map(([key]) => key)
+    expect(stale, 'a call held for a function no start reads, a call it no longer makes, or one standing for a function off its list').toEqual([])
   })
 })
 
