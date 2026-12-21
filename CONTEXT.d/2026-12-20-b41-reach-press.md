@@ -107,12 +107,13 @@ the session back in place, on the same terminal and holder (`retake`). The paths
 3. The user's Restart (the status line, the toast's Restart on Ended or Launch not made, the Restart control, a sign-in notice's retry, a
    switch of account, a helper update's own Restart, the sandbox notice): `restartSessionNow`, listed in remote-starts.test.ts with its reason.
    With `replaceKept` it ends the kept session first and then starts; an attach-only start ignores it.
-4. The press (Reconnect) on a tab, when the door answers `restart` (pressRemoteTab): nothing is held to attach to and the tab's start ended
-   with nothing started on an answer of the machine's or the app's own. That is a tab that stands as Launch not made (the machine answered and
-   lists no session of a tab that never ran), or one that stands in no list after its start ended at its first step: the launcher's
-   refusal or a failed hash, a holder of another kind or another refusal at the start's first step, a final answer of ssh at a start that had not waited (a refused sign-in, a changed
-   host key, a setting of ssh here: the tab ends as it always did), or a machine the user removed while the tab waited (the machine is no
-   longer the app's). A kept tab's session that is over stands Ended and the press answers `ended`, whether the machine's look or the
+4. The press (Reconnect) on a tab, when the door answers `restart` (pressRemoteTab): a kept tab with no live terminal and no standing, so
+   nothing the app can attach to. Two cases, each named on its own. The tab's start ended with nothing started on an answer of the
+   machine's or the app's own: a tab that stands as Launch not made (the machine answered and lists no session of a tab that never ran),
+   or one that stands in no list after its start ended at its first step: the launcher's refusal or a failed hash, a holder of another
+   kind or another refusal at the start's first step, a final answer of ssh at a start that had not waited (a refused sign-in, a changed
+   host key, a setting of ssh here: the tab ends as it always did). Or the tab's machine was removed by the user while the tab waited,
+   whether or not the tab had run (the machine is no longer the app's; the Restart it leads to finds no machine). A kept tab's session that is over stands Ended and the press answers `ended`, whether the machine's look or the
    tab's own attach found it so (no holder runs for it any more, or its holder answers the attach `not found`: the session is ending).
    Three attaches that used to leave the tab in no list stand Ended too, each with a test in reach-stays.test.ts: a holder that is ending
    as a linked tab attaches it again ("a holder that is ending as a linked kept tab attaches it again"); a take-over's first attach (a

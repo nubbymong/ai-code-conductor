@@ -295,8 +295,9 @@ export function remoteReachView(): ReachView {
  * only attaches or says what the tab's own control is; it never starts a program. Answers: `started` (a tab that waits for its
  * machine: the owner tries it now; a session another connection took: taken back in place, on the same terminal and holder; an
  * attached tab: its link made again to the same holder), `linked` (attached already), `ended` (its session is over there),
- * `restart` (nothing is held to attach to and the tab's start ended with nothing started: the tab's own Restart, the user's own
- * start, is the way on; a session another connection took never answers it), `gone` (not a tab of another machine, or it is closing).
+ * `restart` (a kept tab with no live terminal and no standing, so nothing the app can attach to: its start ended with nothing started,
+ * or its machine was removed while it waited; the tab's own Restart, the user's own start, is the way on; a session another connection
+ * took never answers it), `gone` (not a tab of another machine, or it is closing).
  */
 export function pressRemoteTab(sessionId: string): HeldReconnectAnswer {
   const part = transportOf(sessionId)
@@ -314,8 +315,8 @@ export function pressRemoteTab(sessionId: string): HeldReconnectAnswer {
   if (stand === 'taken') return open?.retake() ? 'started' : 'gone'
   // Attached: the connection is closed and made again to the same holder (nothing is held or launched).
   if (open) return open.linkUp ? (open.linkAgain() ? 'started' : 'linked') : 'gone'
-  // A kept tab's start that ended with nothing started (a refusal of its own): its Restart is the way on. A tab that is not kept is
-  // not the press's (its Check and Restart are as they were).
+  // A kept tab with no live terminal and no standing: its start ended with nothing started (a refusal of its own), or its machine was
+  // removed while it waited. Its Restart is the way on. A tab that is not kept is not the press's (its Check and Restart are as they were).
   return part?.started && keptOn.has(sessionId) ? 'restart' : 'gone'
 }
 

@@ -76,10 +76,12 @@ there, or attaches a tab to something it was not).
    machines nothing waits on, and a start that waited (or took a kept session over) whose attach fails for any other reason, or gets no
    answer, goes back to the owner.
    What the press answers. `started`, `linked` and `ended` start nothing. `restart` (the window then runs the tab's own Restart, the
-   user's own start) is for a tab with nothing held to attach to whose start ended with nothing started on an answer of the machine's or
-   the app's own: a tab that stands as Launch not made, or one that stands in no list after its start ended at its first step (the
-   launcher's refusal or a failed hash, a holder of another kind or another refusal at the start's first step, a final answer of ssh at a
-   start that had not waited, a machine the user removed while the tab waited). A kept tab's session that is over stands Ended and the
+   user's own start) is for a kept tab with no live terminal and no standing, so nothing the app can attach to. Two cases, each named on
+   its own. The tab's start ended with nothing started on an answer of the machine's or the app's own: a tab that stands as Launch not
+   made, or one that stands in no list after its start ended at its first step (the launcher's refusal or a failed hash, a holder of
+   another kind or another refusal at the start's first step, a final answer of ssh at a start that had not waited). Or the tab's machine
+   was removed by the user while the tab waited, whether or not the tab had run: it stands in no list, no machine is left to attach to,
+   and nothing starts from the press (the Restart it leads to finds no machine). A kept tab's session that is over stands Ended and the
    press answers `ended`, whether the look or the tab's own attach found it so: no holder runs for it any more, or its holder answers the
    attach `not found` (the session is ending). Three attaches that used to leave the tab in no list now say it, each with a test in
    reach-stays.test.ts: a holder that is ending as a linked tab attaches it again ("a holder that is ending as a linked kept tab attaches
