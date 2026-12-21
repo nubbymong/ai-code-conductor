@@ -2958,6 +2958,13 @@
    "why": "A machine tab may attach to a kept session unless its config says not detachable; a local tab has nothing to attach to."
   },
   {
+   "file": "src/renderer/utils/ownAddress.ts",
+   "in": "ownAddressOfAnotherMachine",
+   "asks": "tabRunsOnAMachine(tabId)",
+   "entry": "D11",
+   "why": "The browser pane's address rule in the window: an address that names this computer itself (isThisMachinesOwnAddress, the one table of hosts) is not taken for a tab whose own type says it runs on a machine, because there it means that machine's server and this computer's browser would show this computer's own page of that port. The store's navigate, the address bar, a page button and the page watch of a command all ask through this one function, so each of them is covered by this line; a tab on this computer opens its own localhost as ever. Closed in this base by PARI42 PR 7; the pane's doors in main answer the same rule from their own records (ipc/terminal-link-handlers.ts)."
+  },
+  {
    "file": "src/renderer/utils/partnerShell.ts",
    "in": "partnerIsFar",
    "asks": "session?.sessionType === 'ssh'",
