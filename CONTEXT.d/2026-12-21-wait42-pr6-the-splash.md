@@ -1,7 +1,7 @@
 ## 2026-12-21 -- The splash (2.1.3-beta.42, #825, PR 6 of 8)
 
 The splash is the approved "Restoring sessions" v3 drawing, 5.2 s from its first frame, on the spot where the app's window opens, with the app's window
-shown UNDER it from the window's own ready-to-show. Under the splash the window draws only its ground and its buttons, the app, or (PR 7) the Restoring
+shown UNDER it from the window's own ready-to-show (shown, but not made the active window: see The keyboard). Under the splash the window draws only its ground and its buttons, the app, or (PR 7) the Restoring
 cover; nothing that waits for the user is drawn or takes a key until the splash is gone. PR 7 (the Restoring cover and its turn) and PR 8 (the Resume
 window) are not started: `appReadyWord` takes a `restoring` input that App passes as false until PR 7's turn exists, so the word is never true and every
 hand-over today is the plain fade.
@@ -14,8 +14,15 @@ swapped with no fade; no WebGL context is made. The no-WebGL form of the page ke
 
 **Place.** The splash opens on the middle of the bounds the app's window will take, from the same `clampToVisibleDisplay(loadWindowState())` the window
 uses (the work area of its screen for a maximised window), held whole on that screen; where holding it whole moves it off the middle, the hand-over is the
-plain fade (so is Wayland). At `ready-to-show` the app window is maximised if it was, shown, and the splash becomes its child, stops being always on top,
-and follows its move, resize, maximise, unmaximise and restore.
+plain fade (so is Wayland). At `ready-to-show` the app window is maximised if it was, shown (with `showInactive()` while a splash is up, `show()` when none is), and the splash becomes its
+child, stops being always on top, and follows its move, resize, maximise, unmaximise and restore.
+
+**The keyboard.** A start that restores with nothing asked (a crash restart with kept tabs, an update with no notes due) runs under the splash, and the front
+tab's terminal takes the focus the moment its window is the active one. So the app window is NOT made the active window while a splash is up; the keyboard
+stays in the splash, where a blind Enter or Escape does nothing. `giveKeyboardToApp` (in the splash window's `closed` handler, so for every end: the
+hand-over both ways, the still swap, the backstop, a page that did not load or died) makes it active, once, before `splash-gone` is said, and not for a window
+that is gone or minimised. This is the plan's own rule (a blind Enter answers no question that cannot be seen) reached through the window's activation, not
+through the page. The user can still click into the app window under the splash (its buttons stay live): that is a choice, not a blind key.
 
 **Hand-over.** A true last word: main loads the same splash page with the fragment `#dock` (through the one `loadFile`; a hash change, no reload); the page
 glides the mark 450 ms to the cover's place (the empty 40 x 40 place of the line's block), then main fades the window (the existing 310 ms). A false word, the
@@ -60,13 +67,26 @@ window navigate to anything but its bundled page (the query, the fragment, `will
 **What differs from the plan.** (1) Plan line numbers were stale; places were found by name. (2) PR 5 passes `--ccc-update`, not `--updated`; nothing here touches
 that. (3) The 0.3 s rule is read as applying only while the LAST word is true (a restore that ended by itself under the wait is no wait). (4) The hold is released by the preload's latch
 and by the window's own 20 s fallback, not by main alone, so a lost word cannot hold a screen for good. (5) Under the splash the app behind is not made inert (the
-window's own buttons must stay usable: the user can close during the splash, as on the loading screen); the held pages simply are not drawn.
+window's own buttons must stay usable: the user can close during the splash, as on the loading screen); the held pages simply are not drawn. (6) The line's
+light is started on the clock (minus `Date.now() mod 1600` ms) in `splash-info.js`, the classic script that runs at parse time, not in the module
+`splash.js`, which waits for its three.js import and would start the light first and move it later.
 
-**Tests.** Red first (4 commits), then green. New: `splash-window-time`, `splash-window-place`, `splash-gone`, `app-ready-channel`, `splash-readings`,
+**Tests.** Red first (5 commits, then 3 more in the review round: the keyboard, the light's phase, the one pair of least-size constants), then green. New: `splash-window-time`, `splash-window-place`, `splash-gone`, `app-ready-channel`, `splash-readings`,
 `splash-page-line`, `splash-page-script`, `preload-app-ready`, `app-steps-splash`, `boot-gate-app-ready`, `splash-hold`, and the e2e spec `splash-forced.spec.ts`
 (the one place the splash is forced on; two steps in the Snap e2e job, its timeout 216 / 248 / 263). Changed because their pins moved: `preload-app-steps`,
-`shared/app-steps` (splash-gone is a step now), `app-lifecycle-wiring` (the resume gate split), `splash-assets-guard` (asset list), `snap-e2e-job` (sum and steps).
+`shared/app-steps` (splash-gone is a step now), `app-lifecycle-wiring` (the resume gate split), `boot-overlay-wiring`, `hello-codex.acceptance` and
+`onboarding-focus-trap` (the hold in App.tsx; moved in `809fb7643`), `splash-assets-guard` (asset list), `snap-e2e-job` (sum and steps), and `splash-window-time`
+(its red cases were mended in the green commit `294277ee6`; and in the review round its two pins of the window's show read `showInactive` now).
+Commit order on this branch, for whoever bisects it: `17cc8623e` changed App.tsx and moved only the `app-lifecycle-wiring` pin, so `boot-overlay-wiring`,
+`hello-codex.acceptance` and `onboarding-focus-trap` stay red from there until `809fb7643`; the tip is green. The branch is pushed and is not rewritten; a later
+lane moves a pin in the commit that breaks it.
 Mutants (each red under its test): the second after ready put back; the centre of the primary screen; always-on-top left; the first word kept when a later one
 differs; the backstop ending the splash without splash-gone; the prompt for saved sessions drawn under the splash; the waiting block drawn under it; app:ready
 taken from any sender; no splash=1 in the address; splash-gone kept as a last step; the 0.3 s rule removed; a restore outranking a gate. Probes of altered source
 ran with `--fsModuleCache=false`.
+
+**Hand-on to PR 7 (the Restoring cover).** (1) `appReadyWord` returns false whenever `pickBootGate` is not null; the restoring turn will be a boot gate
+once PR 7 adds it, so the function must be reshaped to let that one turn say true. (2) The cover's light must start the way the page's does, at minus
+`Date.now() mod 1600` ms (see `splash-info.js`), or the mark docks onto a light out of phase by up to 1.6 s; the `#dock` glide's target is the empty 40 x 40
+mark place of the page's line block. (3) While the splash stands the app window has no keyboard (see The keyboard): a cover or a window that takes the focus
+"at the word" gets it when the window is made active, right after `splash-gone`.
