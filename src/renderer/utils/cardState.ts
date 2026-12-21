@@ -16,6 +16,7 @@
  */
 import type { DetachedRemote } from '../../shared/types'
 import type { ReachView } from '../../shared/reach-view'
+import { filterLiveEntries } from './detachedRemotes'
 
 export type CardState = 'ready' | 'checking' | 'unreachable' | 'needs-check' | 'ended'
 
@@ -49,13 +50,10 @@ export function cardStateOf(entry: Pick<DetachedRemote, 'sessionId' | 'mux' | 'd
  * keeps (a card of a session kept under tmux is never asked after) that is not open as a tab, with its machine's device id and the name
  * the card shows. Its state is main's (cardStateOf); this only says which cards there are.
  */
-export function leftRunningOf<T extends Pick<DetachedRemote, 'sessionId' | 'mux' | 'did' | 'label'>>(entries: ReadonlyArray<T>, liveSessionIds: ReadonlySet<string>): Array<{ id: string; did: string; name: string }> {
-  const out: Array<{ id: string; did: string; name: string }> = []
-  for (const e of entries) {
-    if (!isHelperCard(e) || liveSessionIds.has(e.sessionId)) continue
-    out.push({ id: e.sessionId, did: e.did as string, name: e.label || e.sessionId })
-  }
-  return out
+export function leftRunningOf(entries: ReadonlyArray<DetachedRemote>, liveSessionIds: ReadonlySet<string>): Array<{ id: string; did: string; name: string }> {
+  return filterLiveEntries([...entries], liveSessionIds)
+    .filter(isHelperCard)
+    .map((e) => ({ id: e.sessionId, did: e.did as string, name: e.label || e.sessionId }))
 }
 
 /** The cards whose session the machine LISTED at its last look and that stand Ready now: what the amber counters count. */
