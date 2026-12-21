@@ -488,4 +488,104 @@ describe('a delete while the build runs', () => {
     expect(titles().join('|')).not.toContain('login form')
     expect(idOfFile(FILE_D)).toBeDefined()
   })
+
+  /*
+   * messages.id has no AUTOINCREMENT: a row stored now gets the highest id left, plus one. So when the build deletes rows (its own
+   * take of a deleted file, a second delete, Delete all, the clean-up) and they were the highest ones, the ids they held are given
+   * out again, and work written after the delete reads as older than the delete's mark and would be taken. The mark is therefore
+   * lowered to the highest id left after every such delete, which keeps what is below it true: every row that existed at the
+   * delete and is still there is at or below it, and every row stored later is above it.
+   */
+  const LAST: Row[] = [[6010, 'user', 'a prompt on the deleted file, stored after every other run'], [6020, 'assistant', 'and its reply']]
+  const AFTER_TAKE: Row[] = [[7110, 'user', 'a prompt written after the build took the last run'], [7120, 'assistant', 'its reply, on the same file']]
+  const AFTER_TAKE_PROMPT = AFTER_TAKE[0][2]
+  const asRows = (list: Row[], from = 0): Array<{ idx: number; ts: number; role: string; kind: string; content: string }> =>
+    list.map(([ts, role, content], i) => ({ idx: from + i, ts: T + ts, role, kind: 'message', content }))
+  /** The second delete of the highest rows: the first conversation is deleted, the build goes on, the conversation that holds the
+   *  highest ids is deleted too, and nothing is left, so the next row stored is given id 1 again. */
+  const deleteTwiceLeavingNothing = (): void => {
+    db.buildStep(1, deps) // run 1: the conversation on the first file
+    expect(db.deleteConversation(idOfFile(FILE_A)!)).toMatchObject({ deleted: true })
+    db.buildStep(3, deps) // runs 2 and 3 are taken, run 4 is built as a conversation of its own, which holds the highest ids
+    expect(db.deleteConversation(idOfFile(FILE_C)!)).toMatchObject({ deleted: true })
+  }
+
+  it('the build\'s own take of the highest rows hands their ids out again: a run that starts after the take is kept', () => {
+    // a later run on the deleted file, stored after every other run, holds the highest ids
+    const last = seedRunOn('last', FILE_A, '/work/alpha', 6000, LAST)
+    db.buildStep(1, deps)
+    expect(db.deleteConversation(idOfFile(FILE_A)!)).toMatchObject({ deleted: true })
+    // the build takes runs 2, 3, 4 and then that run, and nothing was stored in between
+    for (let i = 0; i < 4; i++) db.buildStep(1, deps)
+    expect(rowsOf(last)).toBe(0)
+    const r5 = seedRunOn('r5', FILE_A, '/work/alpha', 7000, AFTER_TAKE)
+    finish()
+    expect(rowsOf(r5)).toBe(2)
+    expect(titles()).toEqual([AFTER_TAKE_PROMPT, 'a separate topic about the caching layer please'])
+    expect(titles().join('|')).not.toContain('login form')
+  })
+
+  it('the same, for a restored session that was idle at the delete and writes after the take', () => {
+    const last = seedRunOn('last', FILE_A, '/work/alpha', 6000, LAST)
+    const r5 = seedRunOn('r5', FILE_A, '/work/alpha', 7000, [], 'running')
+    db.buildStep(1, deps)
+    expect(db.deleteConversation(idOfFile(FILE_A)!)).toMatchObject({ deleted: true })
+    for (let i = 0; i < 4; i++) db.buildStep(1, deps)
+    expect(rowsOf(last)).toBe(0)
+    db.appendMessages(r5, asRows(AFTER_TAKE))
+    db.closeRun('s-r5', T + 7900, 'exited')
+    finish()
+    expect(rowsOf(r5)).toBe(2)
+    expect(titles()).toEqual([AFTER_TAKE_PROMPT, 'a separate topic about the caching layer please'])
+  })
+
+  it('a second delete of the highest rows hands their ids out again: a run written after it on the first deleted file is kept', () => {
+    deleteTwiceLeavingNothing()
+    const r5 = seedRunOn('r5', FILE_A, '/work/alpha', 5000, LATER)
+    finish()
+    expect(rowsOf(r5)).toBe(2)
+    expect(titles()).toEqual([LATER_PROMPT])
+  })
+
+  it('the same for the fingerprints: a replay of the first conversation written after the second delete is not a carrier of it', () => {
+    deleteTwiceLeavingNothing()
+    const FILE_D = `/home/dev/projects/alpha/${ID(104)}.jsonl`
+    const r5 = seedRunOn('r5', FILE_D, '/work/alpha', 5000, RUN1)
+    finish()
+    expect(rowsOf(r5)).toBe(RUN1.length)
+    expect(idOfFile(FILE_D)).toBeDefined()
+  })
+
+  it('Delete all while the list builds hands the highest ids out again too: a run written after it is kept', () => {
+    db.buildStep(1, deps)
+    expect(db.deleteConversation(idOfFile(FILE_A)!)).toMatchObject({ deleted: true })
+    db.buildStep(3, deps)
+    expect(db.clearAll().deletedMessages).toBeGreaterThan(0)
+    const r5 = seedRunOn('r5', FILE_A, '/work/alpha', 5000, LATER)
+    finish()
+    expect(rowsOf(r5)).toBe(2)
+    expect(titles()).toEqual([LATER_PROMPT])
+  })
+
+  it('the clean-up of empty rows, run while the list builds, hands the highest ids out again too: a run written after it is kept', () => {
+    // two empty rows of no kind, stored after everything, as an older build left them, with the one-time clean-up pending over them
+    db.appendMessages(sessions.r4, [
+      { idx: 2, ts: T + 4030, role: 'assistant', kind: 'unknown', content: '' },
+      { idx: 3, ts: T + 4040, role: 'assistant', kind: 'unknown', content: '' },
+    ])
+    db.close()
+    const raw = new Database(dbPath)
+    try {
+      raw.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('cleanup', 'pending')`).run()
+      raw.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('cleanupCursor', '1000')`).run()
+    } finally { raw.close() }
+    db = openTranscriptsDb(dbPath)
+    db.buildStep(1, deps)
+    expect(db.deleteConversation(idOfFile(FILE_A)!)).toMatchObject({ deleted: true })
+    expect(db.cleanupStep(5000)).toMatchObject({ removed: 2 })
+    const r5 = seedRunOn('r5', FILE_A, '/work/alpha', 5000, LATER)
+    finish()
+    expect(rowsOf(r5)).toBe(2)
+    expect(titles()).toContain(LATER_PROMPT)
+  })
 })
