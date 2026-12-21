@@ -3,8 +3,9 @@
 // The call that holds is the creation of the process itself: the system reads the whole new file before it lets it run, which held the
 // main process for 2.1 s (and for up to 5 s no tick) in both real updates measured. detached-start.ts does it on a one-shot worker thread,
 // and this file holds the two halves:
-//  - the worker's body (detached-start-worker.cjs), run for real on this thread with a stand-in for its port: the program it starts
-//    here is a harmless stand-in, this Node itself running a one-line script, never an installer;
+//  - the worker's body (detached-start-worker.cjs), run on this thread with a stand-in for its port AND for child_process: no program is
+//    started here. The three cases that start a real program (this Node, running a one-line script) are detached-start-real.test.ts's,
+//    which stays off the owner's machine;
 //  - the main side (detached-start.ts) with a stand-in for the Worker class (the test isolation guard refuses an eval worker thread):
 //    what the worker is given, what it answers, and what the app does with no answer, an error, a worker that failed before it took the
 //    start and one that died after.
@@ -12,8 +13,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const h = vi.hoisted(() => ({
@@ -41,23 +40,19 @@ vi.mock('node:worker_threads', async (importOriginal) => {
 import { DETACHED_START_LIMIT_MS, DETACHED_START_WORKER_SOURCE, startDetached } from '../../../src/main/detached-start'
 
 const nodeRequire = createRequire(import.meta.url)
-let dir = ''
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'ccc-detached-start-'))
   h.made = []
   h.throwOnStart = false
 })
 afterEach(() => {
   vi.useRealTimers()
-  delete process.env.CCC_DETACHED_PROBE
-  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
 // ── The body of the worker ──────────────────────────────────────────────────
 
 interface Call { file: string; args: string[]; options: Record<string, unknown>; postedBefore: string[] }
 
-/** The worker's text as the worker runs it, on this thread: `workerData` and `parentPort` are the stand-in's. `cp` stands in for child_process. */
+/** The worker's text as the worker runs it, on this thread: `workerData` and `parentPort` are the stand-in's. `cp` stands in for child_process (a case that gives none starts nothing: it is refused). */
 function runBody(workerData: unknown, cp?: (calls: Call[], posted: unknown[]) => unknown) {
   const posted: Array<{ at?: string; [k: string]: unknown }> = []
   const calls: Call[] = []
@@ -66,7 +61,10 @@ function runBody(workerData: unknown, cp?: (calls: Call[], posted: unknown[]) =>
   const stand = cp ? cp(calls, posted) : undefined
   const fakeRequire = (id: string) => {
     if (id === 'node:worker_threads') return { workerData, parentPort }
-    if (id === 'node:child_process' && stand) return stand
+    if (id === 'node:child_process') {
+      if (stand) return stand
+      throw new Error('no program is started in this file: a real start is detached-start-real.test.ts\'s')
+    }
     return nodeRequire(id)
   }
   new Function('require', DETACHED_START_WORKER_SOURCE)(fakeRequire)
@@ -117,27 +115,6 @@ describe('the worker body (detached-start-worker.cjs)', () => {
     const run = runBody({ file: 'C:/stage/Setup.exe', args: [] }, () => ({ spawn: () => { throw Object.assign(new Error('spawn UNKNOWN'), { code: 'UNKNOWN' }) } }))
     expect(run.posted).toEqual([{ at: 'taken' }, { at: 'error', code: 'UNKNOWN', message: 'spawn UNKNOWN' }])
   })
-
-  it('starts a real program, which is this Node itself, and answers started', async () => {
-    const out = join(dir, 'ran.txt')
-    const run = runBody({ file: process.execPath, args: ['-e', `require('fs').writeFileSync(${JSON.stringify(out)}, 'ran')`] })
-    await vi.waitFor(() => expect(run.posted.map((m) => m.at)).toEqual(['taken', 'started']), { timeout: 10_000 })
-    await vi.waitFor(() => expect(existsSync(out)).toBe(true), { timeout: 10_000 })
-  }, 20_000)
-
-  it('a real program that is not there is an ENOENT error with its text, as the start reports it today', async () => {
-    const run = runBody({ file: join(dir, 'no-such-setup.exe'), args: [] })
-    await vi.waitFor(() => expect(run.posted.map((m) => m.at)).toEqual(['taken', 'error']), { timeout: 10_000 })
-    expect(run.posted[1].code).toBe('ENOENT')
-    expect(String(run.posted[1].message)).toMatch(/ENOENT/)
-  }, 20_000)
-
-  it('the program gets the environment of the app (a Setup without its temp folder would not start), not an empty one', async () => {
-    process.env.CCC_DETACHED_PROBE = 'from-the-app'
-    const out = join(dir, 'probe.txt')
-    runBody({ file: process.execPath, args: ['-e', `require('fs').writeFileSync(${JSON.stringify(out)}, process.env.CCC_DETACHED_PROBE || 'missing')`] })
-    await vi.waitFor(() => expect(existsSync(out) && readFileSync(out, 'utf8')).toBe('from-the-app'), { timeout: 10_000 })
-  }, 20_000)
 
   it('hands the call the whole environment it runs with, as the option the start reads', () => {
     const run = runBody({ file: 'C:/stage/Setup.exe', args: [] }, fakeProcess(() => {}))
@@ -296,7 +273,7 @@ describe('the main side (detached-start.ts)', () => {
     expect(outcome).toBe('pending')
   })
 
-  it('MAIN\'S TIMERS RUN while the start is under way: a start that takes 2 s holds nothing here, and a timer made at the same time fires on its time', async () => {
+  it('main WAITS ON MESSAGES while the start is under way, so its own timers run meanwhile: with a fake worker that answers after 2 s, a timer made at the same time fires on its time (that no start is made on this thread is the next case)', async () => {
     const start = startDetached('C:/stage/Setup.exe', [], { startHere: vi.fn() })
     let ticks = 0
     const timer = setInterval(() => { ticks++ }, 100)
