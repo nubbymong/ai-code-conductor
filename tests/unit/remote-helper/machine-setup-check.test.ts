@@ -121,7 +121,11 @@ describe('a Mac\'s Check keeps its desktop sign-in and its sleep', () => {
 
   it('the number is never in the log line, and never on a view', async () => {
     const { record, m } = await added(MAC, says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep                10') }))
-    expect(logs.join('\n')).not.toMatch(/600|sleepSeconds/)
+    // The machine's own 8-character id is in every line and may hold any digits (here it starts 600): it is taken out first, and the number is
+    // looked for as plain digits (a leak such as '600s' is no word of its own).
+    const text = logs.join('\n').replace(/\b[0-9a-f]{8}\b/g, '<id>')
+    expect(text).toContain('<id>')
+    expect(text).not.toMatch(/600|sleepSeconds/)
     expect(JSON.stringify(m.views(() => SHA))).not.toMatch(/sleepSeconds|\b600\b/)
     expect(record.setup?.sleepSeconds).toBe(600)
   })
