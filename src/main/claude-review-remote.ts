@@ -34,17 +34,24 @@ import { machineName, type RemoteMachineRecord } from './remote-helper/machines'
 import { hostHelperRow } from './remote-helper/manifest'
 import { RUN_OUTPUT_MAX, hostReviewPaths } from './remote-helper/review'
 import type { RemoteReviewTarget } from './remote-helper/review-sessions'
-import { REMOTE_REVIEW_PROVEN, provenFor, type RemoteReviewDeps, type RemoteReviewHost } from './codex-review-remote'
+import { REMOTE_REVIEW_PROVEN, provenFor, type RemoteReviewDeps, type RemoteReviewHost, type RemoteReviewProof } from './codex-review-remote'
 import {
   MAX_REVIEWS_PER_SESSION, REVIEW_TIMEOUT_MS, TIMEOUT_SECONDS_MAX, buildClaudePrompt, chooseClaudeReview, claudeRanOn, formatTimeoutForMessage, reviewArgsSchema, reviewsInFlight,
   type ReviewPick, type ReviewToolResult,
 } from './review-request'
 
 /** Whether a registered remote session's connection is offered claude_review:
- *  its machine's record names Claude Code (its last Check found it there). */
-export function remoteClaudeReviewOffered(target: RemoteReviewTarget | null, host: Pick<RemoteReviewHost, 'machine'> | null): boolean {
+ *  its machine's record names Claude Code (its last Check found it there) AND
+ *  a review is proven on that kind of machine, by the record the refusal
+ *  itself reads (provenFor; 2.1.3-beta.42, PARI42 PR 7, D21), so a tool that
+ *  could only be refused is not shown. Asked by name it is still refused,
+ *  with the reason (runRemoteClaudeReview). */
+export function remoteClaudeReviewOffered(target: RemoteReviewTarget | null, host: Pick<RemoteReviewHost, 'machine'> | null, proven: RemoteReviewProof = REMOTE_REVIEW_PROVEN): boolean {
   if (!target || !host) return false
-  try { return !!host.machine(target.did)?.claudePath } catch { return false }
+  try {
+    const m = host.machine(target.did)
+    return !!m?.claudePath && provenFor(proven, m) !== null
+  } catch { return false }
 }
 
 export const REMOTE_CLAUDE_REVIEW_NOT_ENABLED = 'Claude review is not enabled for this session. On another machine it is available to a Codex session through the session helper, with a real project folder there, while Claude review is on (the Agent tools page), once that machine\'s last Check found Claude Code there.'
