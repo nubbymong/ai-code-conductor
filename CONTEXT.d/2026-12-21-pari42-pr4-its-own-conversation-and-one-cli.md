@@ -36,7 +36,7 @@ partner terminal, or a tab whose conversation just began (read at the start's ow
 not one its own CLI's SessionStart wrote while the start ran, so a start that carries nothing still says the word). The package says what its launch carries through a new descriptor member
 (`resumeArgs`), so core names no assistant. TerminalView reads the word first on a tab on a machine too (it was read only for a
 local tab). "Conversation resumed" is said only for a start that carried an id. The word offers Pick one only where the package's own
-launch can open a list for a pick (its `resumeArgs({ pickConversation: true })` is not empty, asked by the start as the launch asks it):
+launch can open a list for a pick (its `resumeArgs({ pickConversation: true, reconnect: true })` is not empty, asked by the start as the launch asks it):
 for a package that names its tabs' conversations but opens no list, the start sends the word without the action
 (`RESUME_NOT_FOUND_NO_LIST_NOTE`, `conversationWord`'s input `canPick`), since a press would only restart into another new conversation.
 Claude Code and Codex both list, so for them nothing changes; a unit start with a fake third package pins it.
@@ -64,7 +64,12 @@ pins it. End now marks the session ending from the ask
 now exported) is asked BEFORE main, so a refused Restart leaves no mark for Reconnect to run into; a Restart that fails after main's
 ok takes the mark back through the same door with a second argument that is only the literal `false`
 (`RemoteHelperPty.keepAtRestart` clears a live tab's end at its kill). The plain branch in `remoteProgramRestart.ts` and the
-`plain` answer in `restartRun.ts` are gone, so an update is applied there too.
+`plain` answer in `restartRun.ts` are gone, so an update is applied there too. For that reason the Feature Guide's known issue of
+beta.40 (Restart to Update on a tab on another machine that had ended attached to the program still running there and kept the old
+version) is deleted from `app-knowledge.ts`, and two pins say it is gone (`app-knowledge.test.ts`, `disconnected-reconnect-copy.test.ts`);
+the beta.40 changelog line stays as that release said it. The issues this PR closes are 806 and 829: the lane's merge commit subject
+names 829 and another number that belongs to a later PR of this lane, so the squash title and the issue labels credit this PR to 806 and
+829, and `in-beta` goes on 806 when it reaches beta.
 
 **The dialogs (D29).** `closeDialogText.ts` has a new kind, `sshResumes`: an SSH Persistent tab through the helper that its machine
 does not keep says it restarts and picks up its conversation, in both dialogs. It is read from what the window holds for such a tab:
