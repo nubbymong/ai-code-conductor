@@ -1,5 +1,6 @@
 import { WindowDragStrip, WINDOW_DRAG_STRIP_CLEARANCE } from './WindowControls'
 import { WaitCover } from './ui/Waiting'
+import { useSplashUp } from '../lib/splash-hold'
 
 /**
  * App's own Loading screen (the waiting part, a cover), shown while it checks the setup state and
@@ -10,8 +11,13 @@ import { WaitCover } from './ui/Waiting'
  * top left), and a bar to drag the window by on every platform. Before, this
  * screen had none of them. Nothing runs yet, so Close is the plain window
  * close. The screen keeps the strip's height clear at its top.
+ *
+ * Under the splash (2.1.3-beta.42, WAIT42 PR 6, #825) the window draws its ground and its
+ * buttons only; the waiting block comes at the splash's end (splash-hold.ts), at once,
+ * on a cover. A start with no splash draws it from the first frame.
  */
 export function AppLoadingScreen() {
+  const splashUp = useSplashUp()
   return (
     <div
       className="relative flex flex-col h-screen bg-base text-text items-center justify-center"
@@ -19,7 +25,7 @@ export function AppLoadingScreen() {
       data-testid="app-loading"
     >
       <WindowDragStrip />
-      <WaitCover word="Loading" testId="app-loading-wait" />
+      {!splashUp && <WaitCover word="Loading" testId="app-loading-wait" />}
     </div>
   )
 }

@@ -165,6 +165,13 @@ export interface ElectronAPI {
     on: (cb: (step: AppStep) => void) => () => void
     forget: () => void
   }
+  /** The window says it is ready (2.1.3-beta.42, WAIT42 PR 6): one boolean, one way, whether a restore of the sessions is under way. */
+  appReady: (restoring: boolean) => void
+  /** The splash: `gone` is true once main has said its window is destroyed (a latch); `onGone` calls back once at that word, or at once. */
+  splash: {
+    gone: () => boolean
+    onGone: (cb: () => void) => () => void
+  }
   /** The Agent tools page (2.1.3-beta.38): for each of its rows, the ids of
    *  the sessions using it now (the page groups them by machine); null when
    *  main does not answer. */

@@ -203,3 +203,38 @@ export function bootChain(s: BootGateState): { gate: BootGate | null; helloCodex
 export function launchDialogsSuppressed(gate: BootGate | null): boolean {
   return gate !== null && gate !== 'resume'
 }
+
+/**
+ * What App knows when it says app:ready (2.1.3-beta.42, WAIT42 PR 6, #825): the two answers it holds before any boot gate is read, the
+ * boot gates' own state, and whether the restoring turn's run is under way (PR 7: never true until a turn restores).
+ */
+export interface AppReadyState {
+  /** null while the setup state loads. */
+  setupComplete: boolean | null
+  /** The command-line set-up page is up. */
+  needsCliSetup: boolean
+  boot: BootGateState
+  /** The restoring turn is the one that stands and its run is under way. */
+  restoring: boolean
+}
+
+/**
+ * The word the window says to the splash, as one pure function beside pickBootGate:
+ *   null   nothing yet: the setup state, the config or the check for old transcripts is still loading
+ *   false  no restore is under way: a screen that needs the user is due (the first-run set-up, the command-line set-up, any boot gate, or one
+ *          that is a timer away), or there is nothing to restore
+ *   true   a restore is under way and nothing needs the user first
+ * The first word says the window is ready; the splash hands over on the last word it has when its time is up, and a restore never outranks a
+ * screen that needs the user (a plain fade then, not the glide to a cover that would not be there).
+ */
+export function appReadyWord(s: AppReadyState): boolean | null {
+  if (s.setupComplete === null) return null
+  // The first-run set-up is returned early by App, before any boot gate is read.
+  if (s.setupComplete === false) return false
+  if (!s.boot.configLoaded || s.boot.logsWipeBytes === null) return null
+  if (s.needsCliSetup) return false
+  if (pickBootGate(s.boot) !== null) return false
+  // A gate whose own timer has not fired yet (the release notes, the GitHub page) is still a screen that needs the user.
+  if (s.boot.whatsNewDue || s.boot.githubOnboardingDue) return false
+  return s.restoring
+}

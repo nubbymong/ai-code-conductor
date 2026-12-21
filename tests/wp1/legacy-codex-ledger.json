@@ -9768,6 +9768,16 @@
       "note": "created by the first-start warm-up change (ADR-025); the P13 hit is the CLI runner and a codex.exe name in its cases"
     },
     {
+      "path": "tests/unit/main/mcp-test-port.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new #831 (2.1.3-beta.42, after the WP1 baseline, WP1.68) test helper: one port range per MCP server test file, stepped on a restart, a refused port passed over; its range table names conductor-mcp-codex-browser as a file name only; tests/unit/meta/mcp-test-ports.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/main/memory-account-ipc.test.ts",
       "predicates": [
         "P13"
@@ -10801,6 +10811,16 @@
       "disposition": "replace",
       "evidence": "existing test retained unchanged for Claude's store; WP2 PR 4 P4.4 (row 55): a describe block for an account's own memories folder on PB6's layout (a nested file listed, .git never listed or opened, no link followed, bounded) (WP1.33); tests/unit/memory-scanner.test.ts",
       "note": "baseline file; the new block uses the in-memory file system"
+    },
+    {
+      "path": "tests/unit/meta/mcp-test-ports.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new #831 (2.1.3-beta.42, after the WP1 baseline, WP1.68) meta test: every MCP server test file that chooses its port starts through its own range; it names conductor-mcp-codex-browser and conductor-mcp-codex-heal as file names only; tests/unit/meta/mcp-test-ports.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/model-colors-refactor.test.ts",
@@ -12566,6 +12586,16 @@
       "note": "created by the 2.1.3-beta.28 surface sweep"
     },
     {
+      "path": "tests/unit/renderer/boot-gate-app-ready.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane WAIT42 PR 6 (issue 825): the unit test of appReadyWord, the word the app window sends the splash (src/renderer/utils/bootGates.ts), by the same boot-gate inputs pickBootGate reads; a screen that needs the user is false, loading is null, a restore under way is the only true; no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/boot-gate-app-ready.test.ts",
+      "note": "P13: the Codex introduction and the Codex set-up are two of the boot-gate inputs the word is tested against; no Codex code path, nothing here starts Codex"
+    },
+    {
       "path": "tests/unit/renderer/boot-gates.test.ts",
       "predicates": [
         "P13"
@@ -14205,6 +14235,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/splash-hold.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane WAIT42 PR 6 (issue 825): the unit test of what the app window draws while the splash is up (src/renderer/lib/splash-hold.ts and App.tsx): the hold, its 20 s fallback, the latch, the held launch dialogs including the Codex introduction, and the turn of the resume prompt; no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/splash-hold.test.tsx",
+      "note": "P13: the Codex introduction is one of the held launch dialogs the test names; no Codex code path, nothing here starts Codex"
+    },
+    {
       "path": "tests/unit/renderer/status-strip-review-count-remote.test.tsx",
       "predicates": [
         "P05",
@@ -15274,26 +15314,6 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP12 (owner decisions 2026-09-26, Q1.4 and Q1.5; the approved canvas \"Tokenomics with two providers\", option A) test (tests/unit/tokenomicsStore-mp12.test.ts): the store's provider and account filters, the accounts the usage has, and the account-sorting progress (WP1.2)",
       "note": "created by WP2 usage track MP12"
-    },
-    {
-      "path": "tests/unit/main/mcp-test-port.ts",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "new #831 (2.1.3-beta.42, after the WP1 baseline, WP1.68) test helper: one port range per MCP server test file, stepped on a restart, a refused port passed over; its range table names conductor-mcp-codex-browser as a file name only; tests/unit/meta/mcp-test-ports.test.ts",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/meta/mcp-test-ports.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "new #831 (2.1.3-beta.42, after the WP1 baseline, WP1.68) meta test: every MCP server test file that chooses its port starts through its own range; it names conductor-mcp-codex-browser and conductor-mcp-codex-heal as file names only; tests/unit/meta/mcp-test-ports.test.ts",
-      "note": ""
     }
   ]
 }

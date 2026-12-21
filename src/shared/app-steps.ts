@@ -12,6 +12,7 @@
  *   checking-download the downloaded installer's digest is checked
  *   keeping           an update lets go of `kept` held sessions and ends the rest
  *   opening-setup     the installer is started; the last word there can be before the app ends
+ *   splash-gone       the splash's window is destroyed, however it ended (2.1.3-beta.42, WAIT42 PR 6): what the window held back for it comes now
  *
  * Every number is a whole number inside a bound; a value that does not parse makes the whole step not parse, and the window
  * drops it (appStepFrom answers null). Main parses what it is about to send through the same function, so a step the window
@@ -27,6 +28,7 @@ export const APP_STEP_NAMES = [
   'checking-download',
   'keeping',
   'opening-setup',
+  'splash-gone',
 ] as const
 
 export type AppStepName = (typeof APP_STEP_NAMES)[number]
@@ -39,6 +41,7 @@ export type AppStep =
   | { step: 'checking-download' }
   | { step: 'keeping'; kept: number }
   | { step: 'opening-setup' }
+  | { step: 'splash-gone' }
 
 /** The most sessions a count may name. */
 export const APP_STEP_MAX_SESSIONS = 10_000
@@ -63,6 +66,7 @@ const KEYS: Record<AppStepName, readonly string[]> = {
   'checking-download': ['step'],
   keeping: ['step', 'kept'],
   'opening-setup': ['step'],
+  'splash-gone': ['step'],
 }
 
 /** What a quit says of the sessions it ends: `total` to close, `closed` of them closed so far, `kept` more let go of and running on. */
@@ -84,6 +88,7 @@ export function appStepFrom(raw: unknown): AppStep | null {
     case 'checking-release':
     case 'checking-download':
     case 'opening-setup':
+    case 'splash-gone':
       return { step: name as 'saving' }
     case 'sessions': {
       const { closed, kept, total } = raw

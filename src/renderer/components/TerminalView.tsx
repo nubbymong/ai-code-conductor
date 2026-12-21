@@ -39,6 +39,7 @@ import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/heldTerminalLost'
 import { listenForHelperUpdates } from '../utils/helperUpdate'
 import { sayRouteNote } from '../lib/routeStateToast'
+import { focusUnlessSplash } from '../lib/splash-hold'
 import { sayConversationNotFound } from '../lib/conversationNotFoundToast'
 import { readResumeNotFoundNote } from '../../shared/resume-not-found'
 import { OPENING_TEXT_NOT_SENT_NOTE } from '../../shared/opening-text-note'
@@ -514,7 +515,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // requestAnimationFrame so React has time to unmount the overlay
       // and yield the focus stack before we grab it.
       requestAnimationFrame(() => {
-        try { terminalRef.current?.focus() } catch { /* ignore */ }
+        try { focusUnlessSplash(terminalRef.current) } catch { /* ignore */ }
       })
     })
     // main's catch-up answer carries the hold
@@ -549,7 +550,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // Don't yank focus out of a real input the user is working in.
       if (isOrdinaryEditable(document.activeElement as HTMLElement | null)) return
       requestAnimationFrame(() => {
-        try { terminalRef.current?.focus() } catch { /* ignore */ }
+        try { focusUnlessSplash(terminalRef.current) } catch { /* ignore */ }
       })
     }
     window.addEventListener('focus', onWindowFocus)
@@ -559,6 +560,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // re-pressing the still-focused button. Unlike onWindowFocus this skips
     // the editable guard — the dispatch IS the explicit intent — but never
     // fires over a modal's focus trap, and only for THIS session's terminal.
+    // It follows the user's own press (every sender is a click or a menu
+    // choice), like a click on the terminal, so the start screen does not
+    // hold it: the command is already written into the session, and a
+    // keyboard left on the pressed chip would send it again at the next Enter.
     const onFocusRequest = (ev: Event) => {
       const want = (ev as CustomEvent<{ sessionId?: string }>).detail?.sessionId
       if (want !== sessionId) return
@@ -1284,7 +1289,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // review, finding 5).
       if (isActiveRef.current && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
         requestAnimationFrame(() => {
-          try { term?.focus() } catch { /* ignore */ }
+          // Not under the splash (splash-hold.ts): the front tab takes it at the word (useActiveTabEffect).
+          try { focusUnlessSplash(term) } catch { /* ignore */ }
         })
       }
 

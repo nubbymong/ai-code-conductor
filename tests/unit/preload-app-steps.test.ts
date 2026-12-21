@@ -58,7 +58,7 @@ describe('the app-step channel in the preload', () => {
     const seen: Step[] = []
     const off = api.steps.on((s) => seen.push(s))
     seen.length = 0
-    for (const raw of [{ step: 'splash-gone' }, { step: 'sessions', closed: 9, kept: 0, total: 2 }, { step: 'downloading', done: -1, total: null }, 'saving', null, undefined, { step: 'opening-setup', extra: 1 }]) deliver(raw)
+    for (const raw of [{ step: 'no-such-step' }, { step: 'sessions', closed: 9, kept: 0, total: 2 }, { step: 'downloading', done: -1, total: null }, 'saving', null, undefined, { step: 'opening-setup', extra: 1 }]) deliver(raw)
     expect(seen).toEqual([])
     const late: Step[] = []
     api.steps.on((s) => late.push(s))()

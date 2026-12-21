@@ -384,9 +384,10 @@ describe('Hello Codex: when it shows', () => {
     // And App passes exactly those answers to the host.
     const app = src('src/renderer/App.tsx')
     expect(app).toContain('const boot = bootChain(bootGateState)')
-    expect(app).toContain('const bootGate = boot.gate')
-    expect(app).toContain('gatesClear={boot.helloCodexGatesClear}')
-    expect(app).toContain('takeoverTurn={boot.helloCodexTurn}')
+    // 2.1.3-beta.42 (WAIT42 PR 6): the turn that stands is turnGate; under a splash the host is told neither (nothing that waits is drawn behind it).
+    expect(app).toContain('const turnGate = boot.gate')
+    expect(app).toContain('gatesClear={boot.helloCodexGatesClear && !splashUp}')
+    expect(app).toContain('takeoverTurn={boot.helloCodexTurn && !splashUp}')
     expect(app).toContain('helloCodexOpen: helloCodexTakeoverOpen,')
     // The readiness rule itself.
     expect(helloCodexTakeoverReady({ due: true, open: null, gatesClear: true, overlays: 0 })).toBe(true)
