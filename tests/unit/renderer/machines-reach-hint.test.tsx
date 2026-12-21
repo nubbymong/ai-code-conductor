@@ -115,3 +115,49 @@ describe('Address changed', () => {
     expect($('machine-address-changed')).not.toBeNull()
   })
 })
+
+// REVIEW ROUND: the owner's own view decides the card's state while it tries a machine. A machine whose last Check passed and whose
+// address changed since is silent now: the card must not say Reachable beside No answer and Address changed.
+describe('the owner decides the page\'s state while it tries a machine', () => {
+  const changed = { was: '192.0.2.7', now: '198.51.100.9' }
+  const stateOf = (name: string): string | null => card(name).getAttribute('data-state')
+  const wordOf = (name: string): string => visible(within(card(name), 'remote-machine-state')) ?? ''
+
+  it('a machine whose record says Reachable reads Not reachable (the page\'s word) while the owner says it is out, with the row under it', async () => {
+    install({ remote: remoteState(MACHINES) })
+    await mount(page())
+    expect(stateOf('build-box')).toBe('reachable')
+    await say([out(did('a'), { changed })])
+    expect(stateOf('build-box')).toBe('down')
+    expect(wordOf('build-box')).toBe('Not reachable')
+    expect(visible(within(card('build-box'), 'machine-reach-how'))).toBe('No answer')
+    expect(visible(within(card('build-box'), 'machine-address-changed'))).toBe('Address changed')
+    // Quick tries read the same: the machine does not answer now.
+    await say([out(did('a'), { state: 'reconnecting', changed })])
+    expect(stateOf('build-box')).toBe('down')
+    // The view lets go of it: the page reads what the record says again.
+    await say([])
+    expect(stateOf('build-box')).toBe('reachable')
+    expect(within(card('build-box'), 'machine-reach-row')).toBeNull()
+  })
+
+  it('a try that runs now reads Checking, with the row kept so it does not blink', async () => {
+    install({ remote: remoteState(MACHINES) })
+    await mount(page())
+    await say([out(did('a'), { state: 'checking', changed })])
+    expect(stateOf('build-box')).toBe('checking')
+    expect(visible(within(card('build-box'), 'machine-address-changed'))).toBe('Address changed')
+  })
+
+  it('the contexts and their counts follow it: a machine that is out is counted under Not reachable, and filtered out of Reachable', async () => {
+    install({ remote: remoteState(MACHINES) })
+    await mount(page())
+    expect(visible($('machines-context-reachable-count'))).toBe('1')
+    await say([out(did('a'), { changed })])
+    expect($('machines-context-reachable-count')).toBeNull()
+    expect(visible($('machines-context-down-count'))).toBe('2')
+    // A try that runs now keeps it where it is settled (a Check that runs does not move a card out of its context either).
+    await say([out(did('a'), { state: 'checking' })])
+    expect(visible($('machines-context-down-count'))).toBe('2')
+  })
+})
