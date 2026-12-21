@@ -81,6 +81,7 @@ import {
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
 import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, isWindowsOuterShell, type HostFlavour, type WindowsJobReading, type WindowsOuterShell } from './host-flavour'
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
+import { isIpAddressText, sameAddress } from '../../shared/machine-reach'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
 import type { MachineToolsReading } from '../../shared/machine-tools'
 import { REMOTE_MEMORY_TIMEOUT_MS, readMemoryLine } from '../memory-remote'
@@ -178,6 +179,14 @@ export interface RemoteMachineRecord {
    *  a session there sweeps again (sweepEarlier), with no user step; the
    *  sweep itself keeps any copy a kept session still names. Absent: none. */
   earlierKept?: number
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 6): the address THIS computer reached the machine from at its last success, as text (an IP
+   * address, at most 45 characters: shared/machine-reach.ts isIpAddressText). Kept only in this computer's own records file, never the shared resources
+   * folder, and shown only in the app's own window (the Machines page's hint "Address changed", while the machine is out). Read
+   * strictly: anything that is not an address is dropped. Written after a success, and only when it differs (noteSeenFrom).
+   * Absent: none remembered yet.
+   */
+  seenFrom?: string
   /** 2.1.3-beta.23: what the last probe that answered
    *  read of the machine's system (os-release.ts), for its card's mark and
    *  name, kept so the card shows it while the machine is off. Absent on a
@@ -729,6 +738,7 @@ function readRecord(v: unknown, log?: (line: string) => void): RemoteMachineReco
     ...(!windows && r.wslOwnServer === true ? { wslOwnServer: true as const } : {}),
     check: { at: check.at, ok: check.ok, ...(typeof check.detail === 'string' ? { detail: check.detail.slice(0, 300) } : {}), ...(check.unreachable === true ? { unreachable: true as const } : {}) },
     ...(typeof r.earlierKept === 'number' && Number.isInteger(r.earlierKept) && r.earlierKept > 0 && r.earlierKept <= EARLIER_COPIES_MAX ? { earlierKept: r.earlierKept } : {}),
+    ...(isIpAddressText(r.seenFrom) ? { seenFrom: r.seenFrom } : {}),
     ...readSystemFields(r, check.at, check.ok),
     ...(r.logind && typeof r.logind === 'object' ? { logind: readLogind((r.logind as Record<string, unknown>).kill, (r.logind as Record<string, unknown>).exclude, (r.logind as Record<string, unknown>).linger) } : {}),
     ...readReviewFields(r, flavour),
@@ -1560,7 +1570,8 @@ export function helperHasTools(version: string): boolean {
  *  now, past what the probe made: how it signs in, its key file (step
  *  L5.5), and its host keys where this Check read none. */
 function withConnectOf(rec: RemoteMachineRecord, cur: RemoteMachineRecord): RemoteMachineRecord {
-  return { ...rec, ...(cur.signIn ? { signIn: cur.signIn } : {}), ...(cur.keyFile ? { keyFile: cur.keyFile } : {}), ...(!rec.hostKeys && cur.hostKeys ? { hostKeys: cur.hostKeys } : {}) }
+  // 2.1.3-beta.42: and the address it was last reached from (a Check makes its record afresh from its probe).
+  return { ...rec, ...(cur.signIn ? { signIn: cur.signIn } : {}), ...(cur.keyFile ? { keyFile: cur.keyFile } : {}), ...(!rec.hostKeys && cur.hostKeys ? { hostKeys: cur.hostKeys } : {}), ...(cur.seenFrom ? { seenFrom: cur.seenFrom } : {}) }
 }
 
 /** 2.1.3-beta.39: `rec` with the container entries of `from` (a Check makes its
@@ -1713,6 +1724,23 @@ export class RemoteMachines {
     f.machines = f.machines.map((x) => (x.did === did ? { ...x, check: { at: x.check.at, ok: true } } : x))
     this.saveSoon(f, `${did.slice(0, 8)}'s reachability`)
     this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${did.slice(0, 8)}): a look listed its sessions there, so its last Check's "not reached" no longer stands`)
+  }
+
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 6): a try of this machine succeeded, from `address` (this computer's address towards it, read
+   * by reach-address.ts): the record keeps it, so a later outage can say whether this computer's address has changed since.
+   * Written only when it differs (the same address, or the same first 64 bits of an IPv6 one, is the same place), so a machine
+   * that answers all day makes no write. Nothing is written for a value that is no address or a machine that is not added. The
+   * log line names the machine and never the address: the address goes to this computer's own record and the app's own window only.
+   */
+  noteSeenFrom(did: string, address: string): void {
+    if (typeof did !== 'string' || !DID_RE.test(did) || !isIpAddressText(address)) return
+    const f = this.load(true)
+    const m = f.machines.find((x) => x.did === did)
+    if (!m || (m.seenFrom !== undefined && sameAddress(m.seenFrom, address))) return
+    f.machines = f.machines.map((x) => (x.did === did ? { ...x, seenFrom: address } : x))
+    this.saveSoon(f, `${did.slice(0, 8)}'s address`)
+    this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${did.slice(0, 8)}): the record keeps the address this computer reached it from, ${m.seenFrom === undefined ? 'the first' : 'a new one'}`)
   }
 
   /** The machine added for this host, port and user. */
