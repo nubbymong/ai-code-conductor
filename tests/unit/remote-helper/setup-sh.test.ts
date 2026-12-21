@@ -1,8 +1,8 @@
-// HOST QUARANTINE: starts real processes (/bin/sh running the setup script, with stand-in launchctl, pmset, loginctl and uname first on PATH, one of them held open for a minute). [CI] [VM] only -- never run on the owner's machine.
+// HOST QUARANTINE: starts real processes (/bin/sh running the setup script, with stand-in launchctl, pmset, loginctl, systemctl and uname first on PATH, one of them held open for a minute). [CI] [VM] only -- never run on the owner's machine.
 /**
  * 2.1.3-beta.42 (lane MACP41, stage 7): the POSIX `setup` script on a real
  * /bin/sh, as the Check runs it (`/bin/sh -c '<text>' aicc <N> <D> <I>`), with
- * stand-ins for the four programs it asks. The stand-ins print the texts the
+ * stand-ins for the five programs it asks. The stand-ins print the texts the
  * real ones printed when measured, so what is proven here is the script's own
  * work (which program it runs, with which words, what it prints of the answer,
  * how it ends a read that hangs) and that the app's reader takes what it prints;

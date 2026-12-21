@@ -78,19 +78,114 @@ export function macSleepOf(line: string | undefined): SetupState {
 
 /** What logind may do when every session is idle (logind.conf IdleAction): these do nothing to the machine. */
 const IDLE_NO_SLEEP: readonly string[] = ['ignore', 'lock']
-/** ... and these suspend, hibernate or end it, after which nothing reaches it. */
-const IDLE_SLEEPS: readonly string[] = ['suspend', 'hibernate', 'hybrid-sleep', 'suspend-then-hibernate', 'poweroff', 'halt', 'reboot', 'kexec']
+/** ... these suspend or hibernate it (`sleep` is systemd 256's, with SleepOperation=): masking the sleep targets stops every one of them. */
+const IDLE_SLEEPS: readonly string[] = ['suspend', 'hibernate', 'hybrid-sleep', 'suspend-then-hibernate', 'sleep']
+/** ... and these end it, which no mask on the sleep targets stops. */
+const IDLE_ENDS: readonly string[] = ['poweroff', 'halt', 'reboot', 'kexec']
 
 /**
- * A Linux machine's sleep: logind's IdleAction, the one word
- * `loginctl show-session -p IdleAction --value` prints. Any word this build
- * does not list is not read (a newer logind's), never missing.
+ * What logind alone says of a Linux machine's sleep: its IdleAction word, as
+ * `loginctl show-session -p IdleAction` prints it. Any word this build does not
+ * list is not read (a newer logind's), never missing. Not the machine's whole
+ * answer: linuxSleepOf adds the sleep targets and the sessions.
  */
 export function idleActionOf(word: string | undefined): SetupState {
   const w = typeof word === 'string' ? word.trim() : ''
   if (IDLE_NO_SLEEP.includes(w)) return 'fine'
-  if (IDLE_SLEEPS.includes(w)) return 'missing'
+  if (IDLE_SLEEPS.includes(w) || IDLE_ENDS.includes(w)) return 'missing'
   return 'not-read'
+}
+
+/**
+ * The two manager properties `loginctl show-session -p IdleAction -p IdleActionUSec`
+ * prints (no session is named, so these are logind's own), one `Key=value` line
+ * each, in either order. Exactly these two keys, each at most once, and the
+ * action not empty; any other line makes the whole answer none. `after` is the
+ * timespan as systemd prints it (`30min`), unread here.
+ */
+export function idleReadOf(text: string | undefined): { action: string; after?: string } | null {
+  if (typeof text !== 'string') return null
+  let action: string | undefined
+  let after: string | undefined
+  for (const line of text.split(/\r?\n/)) {
+    if (line === '') continue
+    const m = /^(IdleAction|IdleActionUSec)=(.*)$/.exec(line)
+    if (!m) return null
+    if (m[1] === 'IdleAction') {
+      if (action !== undefined) return null
+      action = m[2]
+    } else {
+      if (after !== undefined) return null
+      after = m[2]
+    }
+  }
+  if (!action) return null
+  return after === undefined ? { action } : { action, after }
+}
+
+/**
+ * Whether both sleep targets are masked: `systemctl is-enabled sleep.target
+ * suspend.target` printed the word `masked` once for each, and nothing else.
+ * A masked unit cannot be started, so nothing suspends or hibernates the
+ * machine (logind's idle action, a desktop's own setting or a lid alike). A
+ * runtime mask, a unit that is static or enabled, or no answer is not masked.
+ */
+export function sleepTargetsMaskedOf(text: string | undefined): boolean {
+  if (typeof text !== 'string') return false
+  const lines = text.split(/\r?\n/)
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  return lines.length === 2 && lines.every((l) => l === 'masked')
+}
+
+export type DesktopSessions = 'yes' | 'no' | 'unknown'
+const SESSION_TYPES: readonly string[] = ['unspecified', 'tty', 'x11', 'wayland', 'mir', 'web']
+const DESKTOP_TYPES: readonly string[] = ['x11', 'wayland', 'mir']
+
+/**
+ * Whether the machine has a desktop session (logind's `Type` of any of its
+ * sessions is x11, wayland or mir: a person's, or a login screen's). The script
+ * prints `ok` when it could list the sessions and read every one's type, then
+ * one `Type=<word>` line for each, every line ended by its line end. Anything
+ * else (no `ok`, a type this build does not know, a line cut short, another
+ * line) is unknown, not none: a machine that could not be asked has no
+ * desktop session only by that machine's say.
+ */
+export function desktopSessionsOf(text: string | undefined): DesktopSessions {
+  if (typeof text !== 'string' || !text.endsWith('\n')) return 'unknown'
+  const lines = text.slice(0, -1).split('\n')
+  if (lines[0] !== 'ok') return 'unknown'
+  let desktop = false
+  for (const line of lines.slice(1)) {
+    const m = /^Type=(.*)$/.exec(line)
+    if (!m || !SESSION_TYPES.includes(m[1])) return 'unknown'
+    if (DESKTOP_TYPES.includes(m[1])) desktop = true
+  }
+  return desktop ? 'yes' : 'no'
+}
+
+/**
+ * A Linux machine's sleep, from three reads: logind's idle action, the two
+ * sleep targets and the sessions. logind alone says only what logind does:
+ *  - an idle action that ends the machine (power off, halt, reboot, kexec) is
+ *    missing, whatever the targets are;
+ *  - one that suspends or hibernates it is missing, unless both sleep targets
+ *    are masked (then nothing can, and it is fine);
+ *  - ignore or lock is fine when the targets are masked, or when no desktop
+ *    session is there to sleep the machine by its own setting (GNOME's
+ *    Automatic Suspend, which no reading sees); with one there, or with no
+ *    answer about sessions, it is not read: fine would be a claim with no proof.
+ * No idle action read, or a word this build does not know, is not read.
+ */
+export function linuxSleepOf(idle: string | undefined, masked: string | undefined, sessions: string | undefined): SetupState {
+  const read = idleReadOf(idle)
+  if (!read) return 'not-read'
+  const w = read.action
+  if (IDLE_ENDS.includes(w)) return 'missing'
+  const sleeps = IDLE_SLEEPS.includes(w)
+  if (!sleeps && !IDLE_NO_SLEEP.includes(w)) return 'not-read'
+  if (sleepTargetsMaskedOf(masked)) return 'fine'
+  if (sleeps) return 'missing'
+  return desktopSessionsOf(sessions) === 'no' ? 'fine' : 'not-read'
 }
 
 /**

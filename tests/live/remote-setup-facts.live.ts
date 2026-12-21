@@ -102,8 +102,10 @@ describe('F25: what the setup script reads on this system', () => {
       tool('pmset -g', 'pmset -g 2>&1')
       tool('pmset -g custom (the sleep line of each power source)', 'pmset -g custom 2>&1 | grep -E "^[A-Za-z]|^ *sleep "')
     } else if (platform === 'linux') {
-      tool('loginctl show-session -p IdleAction --value', 'loginctl show-session -p IdleAction --value; echo "exit $?"')
-      tool('loginctl show-session -p IdleActionUSec --value', 'loginctl show-session -p IdleActionUSec --value; echo "exit $?"')
+      tool('loginctl show-session -p IdleAction -p IdleActionUSec (the manager\'s two properties)', 'loginctl show-session -p IdleAction -p IdleActionUSec; echo "exit $?"')
+      tool('systemctl is-enabled sleep.target suspend.target', 'systemctl is-enabled sleep.target suspend.target 2>&1; echo "exit $?"')
+      tool('loginctl list-sessions --no-legend', 'loginctl list-sessions --no-legend 2>&1; echo "exit $?"')
+      tool('the type of each session', 'for s in $(loginctl list-sessions --no-legend 2>/dev/null | while read -r a b; do echo "$a"; done); do loginctl show-session "$s" -p Type 2>&1; done; echo "exit $?"')
     } else {
       tool('the sshd service\'s Start value', "[Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\sshd', 'Start', 'none')")
       tool('the sshd service\'s state and start type', "Get-Service sshd | Select-Object Status, StartType | Format-List | Out-String")
@@ -165,7 +167,8 @@ describe('F25: what the setup script reads on this system', () => {
       if (SYSTEM === 'Darwin' && r.states.sleep === 'fine') expect(text).toMatch(/^\s*sleep\s+0\b/m)
       if (SYSTEM === 'Windows' && r.states.sshStart === 'fine') expect(text).toMatch(/^2\s*$/m)
       if (SYSTEM === 'Windows' && r.states.sleep === 'fine') expect(text).toMatch(/Current AC Power Setting Index: 0x00000000|0x00000000\s*$/m)
-      if (SYSTEM === 'Linux' && r.states.sleep === 'fine') expect(text).toMatch(/\b(ignore|lock)\b/)
+      // Linux: fine needs logind's own word AND (both sleep targets masked, or the types of the sessions with no desktop among them).
+      if (SYSTEM === 'Linux' && r.states.sleep === 'fine') expect(text).toMatch(/IdleAction=(ignore|lock|suspend|hibernate|hybrid-sleep|suspend-then-hibernate|sleep)\b/)
     }
   })
 

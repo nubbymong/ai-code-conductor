@@ -577,20 +577,28 @@ export const LOGIND_READS: readonly string[] = [
 /**
  * 2.1.3-beta.42 (lane MACP41, stage 7): the setup script's reads, each only
  * an ask (`launchctl print`, `pmset -g custom`, `loginctl show-session`): nothing is
- * set, started, stopped or written. Each runs under `timeout 5` where there is
+ * set, started, stopped or written. Each runs under `timeout 3` where there is
  * a `timeout` (a Mac has none; the exec's own limit, REMOTE_SETUP_TIMEOUT_MS,
  * ends a read that hangs there). A read that exits non-zero gives no value, so
  * what it printed with that exit is not used. The host's words never reach the
  * output as text: the desktop is its exit status (digits), the others are hex
- * of one line, cut at 200 and 64 bytes. `u` is the user's id (CHECKS). A Linux
- * laptop's lid setting is not read.
+ * of one line, cut at 200, 128 and 64 bytes, or only the words `ok` and `Type=`
+ * and a type kept to the session types. `u` is the user's id (CHECKS). A Linux
+ * laptop's lid setting is not read. A Linux machine's reads (four, 12 seconds
+ * at the most, inside the exec's 15) are logind's two idle properties, whether
+ * both sleep targets are masked (`systemctl is-enabled`, which prints masked
+ * with an exit of 1, so its exit is not used) and the types of the sessions
+ * (their ids kept to letters and digits, sixteen at the most).
  */
 export const SETUP_READS: readonly string[] = [
-  'W=command; command -v timeout >/dev/null 2>&1 && W="timeout 5"',
+  'W=command; command -v timeout >/dev/null 2>&1 && W="timeout 3"',
   'os=$(uname -s)',
   '[ "$os" = Darwin ] && { $W launchctl print "gui/$u" >/dev/null 2>&1 </dev/null; r setup-desktop $?; }',
   '[ "$os" = Darwin ] && { p=$($W pmset -g custom 2>/dev/null </dev/null) || p=; r setup-pmset "$(echo "$p" | sed -n "/^AC Power:/,/^[^ ]/p" | grep "^ *sleep " | head -n 1 | head -c 200 | hx)"; }',
-  '[ "$os" = Linux ] && { i=$($W loginctl show-session -p IdleAction --value 2>/dev/null </dev/null) || i=; r setup-idle "$(printf "%s" "$i" | head -n 1 | head -c 64 | hx)"; }',
+  '[ "$os" = Linux ] && { i=$($W loginctl show-session -p IdleAction -p IdleActionUSec 2>/dev/null </dev/null) || i=; r setup-idle "$(printf "%s" "$i" | head -n 2 | head -c 128 | hx)"; }',
+  '[ "$os" = Linux ] && { m=$($W systemctl is-enabled sleep.target suspend.target 2>/dev/null </dev/null); r setup-masked "$(printf "%s" "$m" | head -n 2 | head -c 64 | hx)"; }',
+  'gs() { l=$($W loginctl list-sessions --no-legend 2>/dev/null </dev/null) || return 1; ids=$(echo "$l" | head -n 16 | while read -r a b; do case "$a" in ""|*[!A-Za-z0-9]*) ;; *) printf "%s " "$a";; esac; done); if [ -n "$ids" ]; then t=$($W loginctl show-session $ids -p Type 2>/dev/null </dev/null) || return 1; fi; echo ok; echo "$t" | grep "^Type="; return 0; }',
+  '[ "$os" = Linux ] && r setup-sessions "$(gs | head -n 17 | head -c 300 | hx)"',
 ]
 
 /** `hx`: standard input as one run of lower-case hex (the probe's system
