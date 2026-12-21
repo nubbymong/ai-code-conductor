@@ -26,14 +26,15 @@
 //! The Linux part (stages 5 and 6). A launch whose assistant runs programs
 //! (`programs`, `programs-path`) is given, in `bin` of the session's own
 //! folder, the two scripts that stand in for `xclip` and `wl-paste`
-//! (`standin_script`): byte for byte what the app's `files` script writes
-//! today, pinned by `fixtures/standin.json` on both sides. The folder and each
+//! (`standin_script`): byte for byte what the app's `files` script wrote
+//! through 2.1.3-beta.41 (the app writes none now), pinned by
+//! `fixtures/standin.json` on both sides. The folder and each
 //! script are the owner's alone (0700); a folder that is not that, or a link
 //! in its place, is `not-private`; a script's place that holds a folder, a
 //! socket or another thing that is neither a plain file nor a link is left as
 //! it is and is `in-the-way`; a plain file there that is not the script (other
 //! bytes, another mode, an earlier release's helper path) or a link is
-//! replaced by the new script, as the app's own script moves over either,
+//! replaced by the new script, as the app's own script moved over either,
 //! and nothing is written through a link; scripts already there with the
 //! same bytes are found and left. A folder name the scripts cannot hold (a
 //! quote, a backslash, a colon, a control character) makes nothing and is
@@ -238,12 +239,13 @@ fn refusal(code: &'static str, re: Option<u64>, text: &str, why: Option<&'static
 // ── The four steps ──────────────────────────────────────────────────────────
 
 /// At launch: what this system makes for the session's reader, and why it
-/// could not (the closed words `no-reader` carries). A Mac makes nothing, and
-/// Windows keeps what it does today (the app writes the scripts). On Linux
-/// (lane MACP41, stage 5) a launch whose assistant runs programs (`programs`,
+/// could not (the closed words `no-reader` carries). A Mac and Windows make
+/// nothing here (a Windows holder serves the clipboard when it delivers). On
+/// Linux (lane MACP41, stages 5 and 6; the holder writes the scripts, the app
+/// none) a launch whose assistant runs programs (`programs`,
 /// `programs-path`) is given the two stand-in scripts in `bin` of the
 /// session's own folder (`prepare_with`), byte for byte what the app's
-/// `files` script writes; a launch with no reader is given nothing, and one
+/// `files` script wrote through 2.1.3-beta.41; a launch with no reader is given nothing, and one
 /// whose assistant reads the clipboard itself (`clipboard`) is given its
 /// socket by the launch (serve.rs), not here. `store` is the holder's own
 /// store, `sid` its session, and `env` the launch's environment, which
@@ -382,7 +384,7 @@ mod stand_in {
         Missing,
         /// A plain file that is the script: the same bytes, this user's, the owner's mode.
         Same,
-        /// A plain file that is not, or a link: the new script's rename replaces it, as the app's own moves over either.
+        /// A plain file that is not, or a link: the new script's rename replaces it, as the app's own script did through 2.1.3-beta.41.
         Replace,
         /// A folder, a socket, a pipe or a device: left as it is.
         Blocked,
@@ -441,7 +443,7 @@ mod stand_in {
         }
     }
 
-    /// The real `tool`: what the app's `files` script finds with
+    /// The real `tool`: what the app's `files` script found (through 2.1.3-beta.41) with
     /// `command -v`, here on the holder's own search path: the first plain
     /// file with an execute bit in an absolute entry. None when there is
     /// none, when it is one of the scripts, or when its path cannot be
