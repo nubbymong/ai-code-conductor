@@ -10,6 +10,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import React from 'react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { expectPart, startKit, type Kit } from './waiting-places-kit'
 import { RestoringCover, RESTORING_WORDS, trayColumns, COVER_NAMES_MAX } from '../../../src/renderer/components/RestoringCover'
 import { RESTORE_LIMITS, type Chip, type RestoreView } from '../../../src/renderer/lib/restore-run'
@@ -158,5 +160,18 @@ describe('the tray', () => {
     expect(tray.getAttribute('role')).toBe('list')
     expect(tray.getAttribute('data-cols')).toBe('2')
     expect(all('[data-testid="restoring-chip"]').every((r) => r.getAttribute('role') === 'listitem')).toBe(true)
+  })
+})
+
+describe('the cover moves only as the splash does', () => {
+  // Motion rule: working marks hold still; only the approved splash and the waiting part move. The cover adds no motion of its own: its light is
+  // the waiting part's, started at the clock's place so the splash's mark docks onto it; once it ended with a kept one the light stops.
+  const css = readFileSync(join(process.cwd(), 'src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
+  const block = css.slice(css.indexOf('.rs-cover {'), css.indexOf('/* Reduced motion: the light stands still'))
+
+  it('its rules set no animation but the light\'s phase, and the rest it stands in', () => {
+    const declared = [...block.matchAll(/animation[a-z-]*\s*:\s*([^;]+);/g)].map((m) => m[0])
+    expect(declared).toEqual(['animation-delay: var(--wt-phase, 0ms);', 'animation: none;'])
+    expect(block).not.toMatch(/@keyframes/)
   })
 })

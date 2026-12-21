@@ -294,7 +294,7 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Tabs follow the sidebar.', desc: 'The tabs follow the sidebar\'s order as it changes, and Ctrl+1 to 9 and Ctrl+Tab follow it too.' },
       // 2.1.3-beta.34: the one Restart, the restore notice and the session name.
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'One Restart.', desc: 'Restart, at the right of every session\'s status line, replaces its update pill and Restart menu.' },
-      { since: '2.1.3-beta.34', upgradeOnly: true, title: 'A notice after an update.', desc: 'After Keep running, a notice says what came back; Start the rest starts every tab still waiting.' },
+      { since: '2.1.3-beta.34', upgradeOnly: true, title: 'A notice after an update.', desc: 'After Keep running, a notice names a session that stopped in the update.' },
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Tab name, session name.', desc: 'Claude Code starts with the tab\'s name, and /rename in it renames the tab.', needsClaude: true },
       // 2.1.3-beta.36: the second partner terminal and where a button runs.
       { since: '2.1.3-beta.36', upgradeOnly: true, title: 'A partner on This computer.', desc: 'A session on another machine has a second partner terminal here; Partner opens a menu of the two.' },
