@@ -8,15 +8,16 @@ second assistant's half) and D46 (the worktree variable) as `missing` with a rea
 
 **One function writes the settings of both starts (D17, D44).** `src/main/hooks/session-settings.ts` `sessionSettings` is the pure
 body of what `writeLocalSessionSettings` wrote; the local tests are unchanged. `claudeRemoteSettings(..., app)` calls it, so the
-workflows switch, the status line kept when off, the three allow entries for the canvas and ask tools, a malformed `permissions`
-value left alone and `deny` left alone are one rule. `claudeRemoteSettingsApp(o)` says which of the app's tools the start names.
+workflows switch, the status line kept when off, the three allow entries for the canvas reading tools (canvas_snapshot, canvas_review, canvas_inbox; canvas_render still asks, and Ask Conductor's own tool is never sent to a machine), a malformed `permissions`
+value left alone and `deny` left alone are one rule. `claudeRemoteSettingsApp(o)` maps the app's three switches to the function's inputs: the workflows switch, the status line switch and whether the app serves its tools to the session.
 
 **An account with only a machine tab is checked in the background (D18).** `account-usage.ts` `statusSeenOnMachine` (a per-tab
 store, listed in `tests/wp1/session-contract.json`, not held 119): a tab on a machine that has sent no status line in this run does
 not count as an open session of its account, also after an app restart and an attach, so the background check reads it; from its first
-status it does not, and a new start clears the mark. One question in `openSessionsOn` for both sides. The plan said the name, the
-conversation and the limits have another source; the name and the conversation id come only from the status line frame, so a tab with
-the status line off loses them there as a local one does (the parity text says so).
+status it does not, and a new start clears the mark. One question in `openSessionsOn` for both sides. With the app's status
+line off, a tab loses what only that line carries (context, cost, model and the session's name after a rename), as a local one does; it keeps
+its conversation, which comes from its hook events (`claudeRemoteConversation`, kept by the tab's signals), and its account's limits still
+reach the strip from this computer's reading of the account (the parity text says so).
 
 **The canvas and browser skills on a machine (D45, the first assistant's half).** `src/main/canvas/canvas-plugin-text.ts` is the pure
 text of the plugin (plugin.json and three skills), moved byte for byte out of `canvas-plugin.ts` (SHA-256 of each pinned in
@@ -53,7 +54,7 @@ reason. The strip asks for the review count of a tab on a machine as for a local
 three allow entries, now the same as a local start's (try a `permissions` value of another type, an allow list that already holds the
 entries, a `deny` the user wrote); (2) the environment and arguments of a CLI started on a machine: `--plugin-dir`, the app's session
 id variable (try a session id with a space or a newline; it is the app's own id, never taken from the machine); (3) the two fixed
-scripts: a new `plugin` script in each table with a closed five-value pattern for its names (try a name outside the four, a path,
+scripts: a new `plugin` script in each table with a closed pattern of the four names (`PLUGIN_NAMES_RE`) (try a name outside the four, a path,
 a name with a control character, a run before the session folder exists, a link in the folder); (4) the tool server's serve option
 `toolsChanged` (try a stream given back to a run that did not attach, a second connection, a package that does not list again);
 (5) status input from a machine: `effort.level` and `fast_mode` and the Codex counts are untrusted (try an object, a huge
