@@ -109,7 +109,9 @@ describe('F25: what the setup script reads on this system', () => {
     } else {
       tool('the sshd service\'s Start value', "[Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\sshd', 'Start', 'none')")
       tool('the sshd service\'s state and start type', "Get-Service sshd | Select-Object Status, StartType | Format-List | Out-String")
+      tool('the processes named sshd (a count)', "@(Get-Process -Name sshd -ErrorAction SilentlyContinue).Count")
       tool('powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE', '& "$env:SystemRoot\\System32\\powercfg.exe" /query SCHEME_CURRENT 238c9fa8-0aad-41ed-83f4-97be242c8f20 29f6c1db-86da-48c5-9fdb-f2b67b1f44da 2>&1 | Out-String')
+      tool('powercfg /query SCHEME_CURRENT SUB_SLEEP HIBERNATEIDLE', '& "$env:SystemRoot\\System32\\powercfg.exe" /query SCHEME_CURRENT 238c9fa8-0aad-41ed-83f4-97be242c8f20 9d7815a6-7ee4-497e-8888-515a05f02364 2>&1 | Out-String')
     }
     const d = readings[readings.length - 1]
     // The script must have ended ok: a refusal or a crash is a fault to read, not a state.
@@ -160,15 +162,37 @@ describe('F25: what the setup script reads on this system', () => {
     }
   }, 300_000)
 
+  /** The raw text of one tool's evidence (the first whose name starts so), or none. */
+  const evidenceOf = (what: string): string => evidence.find((e) => e.what.startsWith(what))?.text ?? ''
+  /**
+   * powercfg's five values (the lowest, the highest, the step, then the AC and the DC index) of one tool's evidence, by their place at the
+   * ends of its lines, whatever language its labels are in. A check that matched "0x00000000" at any line end would pass on the line
+   * "Minimum Possible Setting: 0x00000000", which every PC prints (review of stage 7).
+   */
+  const fiveValues = (what: string): string[] => [...evidenceOf(what).matchAll(/0x[0-9a-fA-F]{8}(?=[ \t]*$)/gm)].map((m) => m[0].toLowerCase())
+
   it('a state is fine only with the tool\'s own words to show it', () => {
     for (const r of readings.filter((x) => x.route === 'direct')) {
       const text = evidence.map((e) => `${e.what}\n${e.text}`).join('\n')
       if (SYSTEM === 'Darwin' && r.states.desktop === 'fine') expect(text).toMatch(/exit 0/)
-      if (SYSTEM === 'Darwin' && r.states.sleep === 'fine') expect(text).toMatch(/^\s*sleep\s+0\b/m)
+      // The AC Power block's own sleep line of `pmset -g custom` (the evidence keeps each block's header and its sleep line).
+      if (SYSTEM === 'Darwin' && r.states.sleep === 'fine') expect(evidenceOf('pmset -g custom')).toMatch(/AC Power:\s*\n\s*sleep\s+0\b/)
       if (SYSTEM === 'Windows' && r.states.sshStart === 'fine') expect(text).toMatch(/^2\s*$/m)
-      if (SYSTEM === 'Windows' && r.states.sleep === 'fine') expect(text).toMatch(/Current AC Power Setting Index: 0x00000000|0x00000000\s*$/m)
+      // A start only counts with an sshd process there: the count the tool printed is a number above 0.
+      if (SYSTEM === 'Windows' && r.states.sshStart !== undefined && r.states.sshStart !== 'not-read') expect(evidenceOf('the processes named sshd'), 'an sshd process').toMatch(/^[1-9]\d*\s*$/)
+      // The AC index of the sleep timer (the fourth of the five values) and of the hibernate timer are both 0.
+      if (SYSTEM === 'Windows' && r.states.sleep === 'fine') {
+        expect(fiveValues('powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE'), 'sleep timer, five values').toHaveLength(5)
+        expect(fiveValues('powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE')[3], 'sleep timer, AC index').toBe('0x00000000')
+        expect(fiveValues('powercfg /query SCHEME_CURRENT SUB_SLEEP HIBERNATEIDLE')[3], 'hibernate timer, AC index').toBe('0x00000000')
+      }
       // Linux: fine needs logind's own word AND (both sleep targets masked, or the types of the sessions with no desktop among them).
-      if (SYSTEM === 'Linux' && r.states.sleep === 'fine') expect(text).toMatch(/IdleAction=(ignore|lock|suspend|hibernate|hybrid-sleep|suspend-then-hibernate|sleep)\b/)
+      if (SYSTEM === 'Linux' && r.states.sleep === 'fine') {
+        expect(text).toMatch(/IdleAction=(ignore|lock|suspend|hibernate|hybrid-sleep|suspend-then-hibernate|sleep)\b/)
+        const masked = /^masked\nmasked$/m.test(evidenceOf('systemctl is-enabled'))
+        const desktop = /^Type=(x11|wayland|mir)$/m.test(evidenceOf('the type of each session'))
+        expect(masked || !desktop, 'both sleep targets masked, or no desktop session').toBe(true)
+      }
     }
   })
 
