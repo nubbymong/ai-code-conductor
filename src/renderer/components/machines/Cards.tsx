@@ -256,9 +256,7 @@ export function RemoteCard({ m, state, current, stepBack = false, rows, accounts
       {(howWord || reach?.changed) && (
         <div className="flex items-center gap-2 mt-1 min-w-0 text-[12px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid="machine-reach-row">
           {howWord && <span className="min-w-0 truncate" data-testid="machine-reach-how">{howWord}</span>}
-          {reach?.changed && (
-            <span className="shrink-0" style={{ color: 'var(--status-warning)' }} title={reachChangedHover(reach.changed)} data-testid="machine-address-changed">{REACH_HINT_WORDS.changed}</span>
-          )}
+          {reach?.changed && <StateTag tone="amber" word={REACH_HINT_WORDS.changed} title={reachChangedHover(reach.changed)} testId="machine-address-changed" />}
         </div>
       )}
       {facts.length > 0 && (
