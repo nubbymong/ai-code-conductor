@@ -321,6 +321,11 @@ describe('the one reader reads every name a start can set', () => {
     expect(ownLaunchNamesOf(madeOtherwise, 'buildClaudeLocalSpawn'), 'the hold covers no key made another way').toEqual(['<unreadable env[name]>'])
   })
 
+  it('a for-of variable named like a held family key is reported as unreadable, not a crash (its declarator has no initialiser)', () => {
+    const program = parseSource("function buildClaudeLocalSpawn(opts) { for (const name of ['A']) env[name] = '1' }", 'made-up.ts')
+    expect(ownLaunchNamesOf(program, 'buildClaudeLocalSpawn')).toEqual(['<unreadable env[name]>'])
+  })
+
   it('a copy held by hand adds no name where its key is the variable of a loop over the names it copies, and is unread anywhere else', () => {
     const program = parseSource("function withoutCurrentFolderLookup(env) { const out = {}; for (const [k, v] of Object.entries(env)) if (k !== 'X') out[k] = v; out.NoDefaultCurrentDirectoryInExePath = '1'; return out }", 'made-up.ts')
     expect(ownLaunchNamesOf(program, 'withoutCurrentFolderLookup')).toEqual(['NoDefaultCurrentDirectoryInExePath'])
