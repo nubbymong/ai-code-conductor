@@ -3456,12 +3456,20 @@ from those commands is the session's own picture, which they can read
 through the socket as Claude Code's commands read it through the `xclip`
 stand-in: the same reach, for a picture the user sent into that session.
 What it would spare is bounded by the holder (a held connection ends after
-10 s quiet or 60 s), and the app's paste route says it plainly: a paste that
-shows no `[Image #N]` within 10 s says Codex did not show the picture, that
-a command Codex is running may be reading its clipboard there, and to press
-Alt+V again once it finishes, and types nothing more. A user who wants the
-commands without them sets `shell_environment_policy` in Codex's own config
-on that machine.
+10 s quiet or 60 s). The app's paste route said it plainly through beta.41: a
+paste that showed no `[Image #N]` within 10 s said Codex did not show the
+picture, that a command Codex is running may be reading its clipboard there,
+and to press Alt+V again once it finishes, and typed nothing more. From
+2.1.3-beta.42 (lane MACP41, stage 6) that line is the hint of a session kept
+from beta.25 to beta.41 only (the route sends it when it sent a PNG only,
+`pngOnly`). A session of a holder of this build gets the route's one line,
+the same on every machine (the session did not show it, press Alt+V in the
+session), because the route knows no system and the holder alone knows that
+this one serves a socket; the cause is in the app's Known issues (the entry
+for a Codex session on a Linux machine), and stage 10 decides whether the hint
+says it again in words that name no system. A user who wants the commands
+without them sets `shell_environment_policy` in Codex's own config on that
+machine.
 
 The socket goes at the session's end, with its short name when it has one,
 and with the session folder (`unsession`; a Check's `sweep`). Code: `helper/src/wayland.rs`, its tests

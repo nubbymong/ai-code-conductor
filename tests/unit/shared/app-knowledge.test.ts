@@ -3480,7 +3480,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(all).not.toContain('about its offer of a newer model')
     // The model check that stays: once Codex has reported the session's model after a turn.
     // CXF38: or a model the app's model list names (remote-helper tabModels).
-    expect(remote).toContain("once Codex has reported the session's model after a turn, that prompt must also name it, the model the config names, or a model the app's model list names (just after you pick, in Codex's picker, which Model and Effort open, a model the app's model list does not name, they wait for its next turn to report it, and a picture you paste with Alt+V or Ctrl+V in the terminal then still reaches Codex, but the app may say Codex did not show it: do not paste it again, or the picture is pasted twice)")
+    expect(remote).toContain("once Codex has reported the session's model after a turn, that prompt must also name it, the model the config names, or a model the app's model list names (just after you pick, in Codex's picker, which Model and Effort open, a model the app's model list does not name, they wait for its next turn to report it, and a picture you paste with Alt+V or Ctrl+V in the terminal then still reaches Codex, but the app may say the session did not show it: do not paste it again, or the picture is pasted twice)")
     // Ctrl+V with only a picture on the clipboard takes the same press as Alt+V (terminalKeybindings.ts),
     // so the warning names both and no longer tells the reader to press Alt+V alone again.
     expect(remote).not.toContain('do not press Alt+V again')
