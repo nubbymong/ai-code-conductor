@@ -45,7 +45,7 @@
  * look, the address reader and the machine's record are passed in.
  */
 import * as os from 'os'
-import { isFinalReach, REACH_WORDS, type ReachState } from '../../shared/machine-reach'
+import { first64, isFinalReach, REACH_WORDS, type ReachState } from '../../shared/machine-reach'
 import type { HolderRecord } from '../session-helper/protocol'
 import type { KeptListing } from './kept'
 
@@ -376,17 +376,6 @@ export function addressSignature(ifaces: Readonly<Record<string, ReadonlyArray<{
     }
   }
   return [...out].sort().join(',')
-}
-
-/** The first four groups of an IPv6 address, written in full. */
-function first64(address: string): string {
-  const [head, tail] = address.split('::')
-  const groups = (s: string): string[] => (s === '' ? [] : s.split(':'))
-  const left = groups(head)
-  const right = tail === undefined ? [] : groups(tail)
-  const zeros = tail === undefined ? [] : Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0')
-  const full = [...left, ...zeros, ...right].slice(0, 4)
-  return full.map((g) => g.toLowerCase().padStart(4, '0')).join(':')
 }
 
 export function createReach(deps: ReachDeps): Reach {

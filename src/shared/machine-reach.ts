@@ -79,3 +79,62 @@ export const REACH_WORDS: Readonly<Record<ReachState, string | null>> = {
   'this-pc': null,
   helper: null,
 }
+
+// ── this computer's address (2.1.3-beta.42, lane REACH41, PR 6) ─────────────────────────────────────────────────────────
+
+const IPV4_RE = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/
+
+function isIpv6Text(s: string): boolean {
+  if (!/^[0-9A-Fa-f:.]+$/.test(s) || !s.includes(':')) return false
+  let t = s
+  // A dotted IPv4 at the very end stands for the last two groups.
+  if (t.includes('.')) {
+    const cut = t.lastIndexOf(':')
+    if (!IPV4_RE.test(t.slice(cut + 1))) return false
+    t = `${t.slice(0, cut + 1)}0:0`
+  }
+  const dbl = t.indexOf('::')
+  if (dbl !== t.lastIndexOf('::')) return false
+  const groups = (p: string): string[] => (p === '' ? [] : p.split(':'))
+  const ok = (g: string[]): boolean => g.every((x) => /^[0-9A-Fa-f]{1,4}$/.test(x))
+  if (dbl < 0) {
+    const g = groups(t)
+    return g.length === 8 && ok(g)
+  }
+  const left = groups(t.slice(0, dbl))
+  const right = groups(t.slice(dbl + 2))
+  return left.length + right.length <= 7 && ok(left) && ok(right)
+}
+
+/**
+ * An IP address as text, as the machine's record and the window's view may hold one: IPv4 dotted with no leading zero, or IPv6
+ * (hex groups, one `::`, a dotted IPv4 at the end), at most 45 characters (the longest an address has). No scope (`%eth0`), no
+ * brackets, no port, no prefix length, no host name, no space: a value that is anything else is not an address and is not kept.
+ */
+export function isIpAddressText(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length === 0 || v.length > 45) return false
+  return IPV4_RE.test(v) || isIpv6Text(v)
+}
+
+/** The first four groups of an IPv6 address, written in full: the part of it that names the network (the rest rotates by itself). */
+export function first64(address: string): string {
+  const [head, tail] = address.split('::')
+  const groups = (s: string): string[] => (s === '' ? [] : s.split(':'))
+  const left = groups(head)
+  const right = tail === undefined ? [] : groups(tail)
+  const zeros = tail === undefined ? [] : Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0')
+  const full = [...left, ...zeros, ...right].slice(0, 4)
+  return full.map((g) => g.toLowerCase().padStart(4, '0')).join(':')
+}
+
+/**
+ * Do two addresses name the same place on the network? IPv4: only when equal. IPv6: when their first 64 bits are, so the privacy
+ * address that rotates by itself is no change. An IPv4 and an IPv6 address are never the same, and a value that is not an address
+ * is the same as nothing.
+ */
+export function sameAddress(a: string, b: string): boolean {
+  if (!isIpAddressText(a) || !isIpAddressText(b)) return false
+  const six = a.includes(':')
+  if (six !== b.includes(':')) return false
+  return six ? first64(a) === first64(b) : a === b
+}
