@@ -65,6 +65,13 @@ const KEYS: Record<AppStepName, readonly string[]> = {
   'opening-setup': ['step'],
 }
 
+/** What a quit says of the sessions it ends: `total` to close, `closed` of them closed so far, `kept` more let go of and running on. */
+export interface SessionsProgress {
+  total: number
+  closed: number
+  kept: number
+}
+
 /** The step a value is, or null when it is not one (a name not in the union, a key too many or too few, a number out of its bound). */
 export function appStepFrom(raw: unknown): AppStep | null {
   if (!isPlain(raw)) return null

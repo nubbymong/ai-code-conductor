@@ -7,7 +7,8 @@ import type { AccountLease } from './providers/core'
 import { isProviderId, type RealmOwnership, type ProviderId, type ProjectGateResult } from '../shared/providers'
 import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'
 import type { SSHOptions } from './ssh-options'
-import { remoteHelperPty } from './remote-helper'
+import { keptThroughQuit, remoteHelperPty } from './remote-helper'
+import type { SessionsProgress } from '../shared/app-steps'
 import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, resizeRunScreens, sendExitKeys } from './session-input'
 
 import * as os from 'os'
@@ -2480,8 +2481,13 @@ export function gracefulExitPty(sessionId: string, timeoutMs = 5000): Promise<vo
 /**
  * Gracefully exit all PTY sessions.
  * Returns when all have exited or timed out.
+ *
+ * 2.1.3-beta.42 (WAIT42 PR 5, #823): `progress`, one optional callback, tells the cover of a close how far the quit is. It is called once with the whole
+ * count BEFORE the first session is asked to end (a session its machine keeps, an SSH Persistent tab's, is let go of and not ended: it is counted in
+ * `kept` and left out of `total`), then after each session's own promise with one more closed. A session force killed at the cap is closed too. A
+ * callback that throws stops nothing; with none given nothing is said and the quit is what it was.
  */
-export async function gracefulExitAllPty(timeoutMs = 5000): Promise<void> {
+export async function gracefulExitAllPty(timeoutMs = 5000, progress?: (p: SessionsProgress) => void): Promise<void> {
   // ADR-009 adversarial review (Lens C, R3 BLOCKER U13): cancel any spawn parked
   // on a refresh wait first -- it has no PTY to end, but left armed its
   // deferred spawn would start a PTY after this graceful shutdown returns. A
@@ -2492,7 +2498,17 @@ export async function gracefulExitAllPty(timeoutMs = 5000): Promise<void> {
   if (sessionIds.length === 0) return
 
   logInfo(`[pty-manager] Gracefully exiting ${sessionIds.length} sessions...`)
-  await Promise.all(sessionIds.map(id => gracefulExitPty(id, timeoutMs)))
+  // Said before anything is asked of a session, so the cover has the right word while the first of them is still ending.
+  const kept = new Set(sessionIds.filter((id) => keptThroughQuit(currentRun(id)?.ptyProcess)))
+  const say = (closed: number): void => {
+    try { progress?.({ total: sessionIds.length - kept.size, closed, kept: kept.size }) } catch { /* a word on a cover never stops a quit */ }
+  }
+  let closed = 0
+  say(closed)
+  await Promise.all(sessionIds.map(async (id) => {
+    await gracefulExitPty(id, timeoutMs)
+    if (!kept.has(id)) say(++closed)
+  }))
   logInfo('[pty-manager] All sessions exited')
 }
 

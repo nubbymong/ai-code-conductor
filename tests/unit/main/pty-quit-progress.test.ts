@@ -175,7 +175,8 @@ describe('gracefulExitAllPty tells the progress of a quit (2.1.3-beta.42, WAIT42
     const a = launch('quit-prog-a')
     const b = launch('quit-prog-b')
     const said: Array<Progress & { keysWritten: number }> = []
-    const done = gracefulExitAllPty(5000, (p) => said.push({ ...p, keysWritten: a.writes.length + b.writes.length }))
+    const before = a.writes.length + b.writes.length // what the launch itself typed
+    const done = gracefulExitAllPty(5000, (p) => said.push({ ...p, keysWritten: a.writes.length + b.writes.length - before }))
     expect(said, 'the count is out before any session got its exit keys').toEqual([{ total: 2, closed: 0, kept: 0, keysWritten: 0 }])
     await vi.advanceTimersByTimeAsync(400)
     ends(a)

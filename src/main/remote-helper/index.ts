@@ -1165,6 +1165,15 @@ export function sudoLaunchOf(helper: Pick<RemoteHelperCommands, 'helperPath' | '
 }
 
 /**
+ * 2.1.3-beta.42 (WAIT42 PR 5): whether this terminal is a remote session its machine keeps until it is ended (an SSH Persistent tab's, or one a
+ * tab attached to): a quit lets go of it and does not end it, so a close counts it as kept, never as closed. Read before the quit asks any session
+ * to end; a terminal that is not a remote helper's reads false.
+ */
+export function keptThroughQuit(pty: unknown): boolean {
+  return pty instanceof RemoteHelperPty && pty.untilEnded
+}
+
+/**
  * The SSH branch's one question: this tab through the session helper, which
  * is the only path an SSH tab has (2.1.3-beta.40: the old SSH path is
  * deleted). One log line says why. Nothing here throws into the spawn: records
