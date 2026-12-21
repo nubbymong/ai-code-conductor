@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-21T16:42:31.559Z",
-  "head": "c3544e00fb88e75a26007e382e6cee3ef53986db",
-  "tree": "75f9a0c7d2ccde12a5843179e7a5f7979a5da656",
+  "generatedAt": "2026-12-21T17:44:38.896Z",
+  "head": "ad829a34af5418eb8c5bba3768e481aaf329bd09",
+  "tree": "65058ffc01a55ce3aa846fbd91c67d9ded6915aa",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6030,
-  "excludedFileCount": 1108,
-  "scannedFileCount": 4922,
+  "trackedFileCount": 6041,
+  "excludedFileCount": 1109,
+  "scannedFileCount": 4932,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1293,
-  "pathDigest": "06ee5f8fbabe2a09b34aba10bec9aa5b22dc26070c380946656f3ab982a115a5",
+  "matchedPathCount": 1298,
+  "pathDigest": "32162b3bbdc5cf32b772ee3017f8f66b9b7c0fc255ce0de08556f7124fa4716c",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -8098,7 +8098,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 102
+      "lineCount": 124
     },
     {
       "path": "tests/unit/remote-helper/kept-gone-exit-status-real.test.ts",
@@ -8140,7 +8140,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 121
+      "lineCount": 123
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route.test.ts",
@@ -8580,7 +8580,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 13
+      "lineCount": 16
     },
     {
       "path": "tests/unit/renderer/cloud-agent-codex.test.tsx",
