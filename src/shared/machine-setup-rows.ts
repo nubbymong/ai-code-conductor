@@ -150,9 +150,9 @@ const ENGINES: readonly string[] = ['docker', 'podman', 'docker-desktop']
 
 const keptSeconds = (n: unknown): number | undefined => (typeof n === 'number' && Number.isSafeInteger(n) && n >= 1 && n <= SLEEP_SECONDS_MAX ? n : undefined)
 
-/** The state a row says: the time only where the Check kept one beside a missing sleep. */
+/** The state a row says (called for a reading that is missing): the time only where the Check kept one for it (readSetup keeps one beside a missing sleep alone). */
 function stateOf(words: SetupWords, reading: SetupReading | undefined, setup: MachineSetupView): string {
-  const seconds = reading === 'sleep' && setupStateOf(setup, 'sleep') === 'missing' ? keptSeconds(setup.sleepSeconds) : undefined
+  const seconds = reading === 'sleep' ? keptSeconds(setup.sleepSeconds) : undefined
   if (seconds !== undefined && words.stateTimed) return words.stateTimed.replace('{time}', sleepTimeText(seconds))
   return words.state ?? words.name
 }
