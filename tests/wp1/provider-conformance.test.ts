@@ -158,6 +158,16 @@ describe.each(cases)('provider conformance: $id', ({ id, create, descriptor, amb
     expect(descriptor.remoteHelperOnly === true).toBe(id === 'codex')
   })
 
+  // 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): the Restart warning offers Pick a conversation on a tab on another machine only for a
+  // harness whose descriptor says its launch there can open its own list (never by the harness's name), and main's package says the
+  // same: its resume arguments for a pick are not empty. A third assistant says so by naming that member, and by nothing else.
+  // Mutation to prove this can fail: drop remoteConversationList from either descriptor, or set it on a package with no resumeArgs.
+  it("renderer descriptor: lists conversations on another machine exactly when the main package's remote launch opens its own list there", () => {
+    const opensList = (pkg.session.remoteLaunch?.resumeArgs?.({ pickConversation: true, reconnect: true }) ?? []).length > 0
+    expect(descriptor.remoteConversationList === true).toBe(opensList)
+    expect(opensList, `${id} opens its own list on another machine`).toBe(true)
+  })
+
   it('renderer descriptor: actions derive from the main capabilities on every platform; nothing unwired is enabled; experimental stays off and labelled', () => {
     for (const platform of PLATFORMS) {
       const actions = descriptor.actions({ platform, capabilities: pkg.capabilities, installation: { enabled: true, discoveryState: 'missing', setupState: 'needs-install' } })

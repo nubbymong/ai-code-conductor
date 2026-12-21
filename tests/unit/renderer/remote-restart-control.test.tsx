@@ -71,6 +71,7 @@ const { useProviderAccountsStore } = await import('../../../src/renderer/stores/
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resumePicker')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
+const { getRendererProvider } = await import('../../../src/renderer/providers/core')
 // The names and the update rule are each provider's own word (its renderer
 // descriptor), as the app composes them at load.
 composeRendererProviders()
@@ -788,6 +789,27 @@ describe('Pick a conversation on a tab on another machine (D28, D40)', () => {
       })
     }
   }
+
+  // The choice on a machine is the harness's own word, never its name: the descriptor's remoteConversationList says its launch there can
+  // open the CLI's own list (main's package says the same: tests/wp1/provider-conformance.test.ts). A harness that does not say so (a
+  // third assistant that has no such list) is offered nothing there. Mutant: the choice offered for every tab on a machine.
+  it('a harness whose descriptor does not list conversations on a machine has no choice there, kept or not', () => {
+    const d = getRendererProvider('codex') as { remoteConversationList?: true }
+    const was = d.remoteConversationList
+    expect(was, 'the Codex descriptor says it lists conversations on a machine').toBe(true)
+    delete d.remoteConversationList
+    try {
+      for (const sshConfig of [KEPT_ON, AWAY]) {
+        renderWith(makeSession({ provider: 'codex', sshConfig }), true)
+        act(() => { control().click() })
+        expect(warning()).not.toBeNull()
+        expect(pickChoice()).toBeNull()
+        press('restart-warning-cancel')
+      }
+    } finally {
+      d.remoteConversationList = was
+    }
+  })
 
   it('no choice where a Restart already resumes by id or there is nothing to resume: a Claude tab here, a shell-only tab and an Ask tab', () => {
     const cases: Array<[string, Partial<Session>, boolean]> = [
