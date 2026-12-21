@@ -1,0 +1,41 @@
+## 2026-12-21 -- Five tests that pass only sometimes (2.1.3-beta.42, #832, #833, #834, #835, #836, FLAKE42 PR 1)
+
+A test that passes only sometimes is a finding. Each item below was taken to its cause. Three are mended, each with a red commit that fails on the old
+code every time and a fix commit after it. Two are not mended here (#835, #833): each would need a retry, a longer wait or a change the lane does not
+allow, and the reason is written under it. No commit adds a wait, a retry, a raised bound, a skip or a loosened assertion.
+
+**#834 (helper, the picture turn).** `Turn::held()` says false once the lock is cleared from the state (`free_if_due`), and clearing it only closed the
+holder's descriptor. The system's lock belongs to the open file description, not to the descriptor: a child forked by another thread of the helper (a
+session start, `pty/unix.rs`, spawns with `pre_exec`, so by fork) holds a copy of every descriptor until its exec, and the lock stayed taken that long after
+`held()` read false. A second `take` then got `busy` at the moment the first turn had just ended. `Lock` now has a `Drop` that calls `unlock` (LOCK_UN)
+before the descriptor closes, which frees the description for every copy at once. The red keeps a duplicate of the lock's descriptor open across the
+release (a test-only seam, for the folder lock and the file lock). It could not be run here (no cargo on this PC): the helper job is its run. The picture
+turn is the image paste of #813, which is the headline of the beta.42 entry, so no line of its own is owed.
+
+**#832 (attach-only, `tests/unit/remote-helper/attach-only.test.ts`).** The proof waited for the standing and then asserted the exit at once. The standing
+is stamped synchronously in `RemoteHelperPty.noSession` and the exit is the notice terminal's own zero-delay timer (`NoticePty`), a later task. That is the
+product's order, and no reader of the standing acts as if the exit were there (`pressRemoteTab`, `tabsStanding`, the renderer's reach stores): the standing
+is kept after the exit until the tab is forgotten or restarted. So the test waits for the exit, then checks that the standing is still the one that ended the
+start. The red holds that timer back with a spy, armed once the tab stands.
+
+**#836 (renderer unit tests).** The test 'a PLAN pins the pointer to BROWSE' in `canvas-xray-pane.test.tsx` rendered the pane twice and kept one root, so the
+first pane stayed mounted with its waiting part's moments registered with the one timer; a file that ends before the 5 s moment lets the timer fire into a
+torn-down page ("window is not defined"). Each test file runs in a process of its own, so the file named in the error was the one that leaked.
+`waitDeadlinesLeft()` (a reading for tests, in `components/ui/Waiting.tsx`) and a teardown check in that file fail at the test that leaves a part mounted;
+that test now unmounts the first pane; `tests/helpers/waiting-guard.ts` (a setup file) fails any renderer test file that ends with a moment still
+registered. The 208 renderer test files whose imports reach `Waiting.tsx` pass with it on. The product's timer is not changed.
+
+**#835 (helper hook mode, macOS under Rosetta): not changed.** `hook::run` stamps its 2 s deadline as its first line and waits for it on the main thread
+alone, in `recv_timeout` steps of at most 100 ms, whatever the worker is doing; the worker's read of standard input is cut at the same deadline, and nothing
+before `run` in `main` does more than read the environment. So the process's own time from `run` is 2 s plus the scheduler's lateness. The failing run
+measured 2.64 s from before the spawn, on the x86-64 helper run under Rosetta on an arm64 runner (the job's own step name), where the start before `main` and
+the end after it belong to the translator and the runner. `HOOK_BOUND` and `DEADLINE` are kept. Open for the main session: whether the deadline should
+count from the process's birth (its start time is known, `pids.rs`), at the cost of a shorter window for the event on a slow start.
+
+**#833 (device check, two tabs): not changed.** A tab's own end removes its session folder with one `unsession` once the holder has answered `term.end`
+(`session.ts` `ending()`, `removeFolder`). The holder answers before it drops its record (`serve.rs` `carry_out_end`: `say_ended`, then `store::remove`), and
+`unsession` keeps a folder whose holder still has a record (`held`; the next Check takes it). End (`endKept`) asks again after `held`
+(`END_FOLDER_RETRY_MS`); the tab's own end does not, by design (`end-folder-held.test.ts`). That order is the only way the folder can be left that the code
+shows, and the live case then waits 10 s for something that only a later Check does. It is not proven: the failed run's log holds no line from the app, so
+"the folder was not removed (its holder still runs)" was not seen. The mends are a retry (not allowed here) or the record dropped before the answer (a change
+to the holder's order, in Rust, with a red that needs the store's lock held by the test; no cargo here). Both are for the main session to rule on.
