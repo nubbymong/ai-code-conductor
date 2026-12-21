@@ -3,8 +3,8 @@
 When a machine does not answer, the app now says how far its last try got, and it can tell a machine that answers a ping but not SSH
 from one that answers nothing (Ping only). It also remembers the address this computer reached each machine from, and when the machine is
 out and this computer's address towards it is no longer that one, it says Address changed, with both addresses and one thing it could be
-(a firewall rule that allows only the old address, worded as POSSIBLE) on the Machines page's hover. The words are one table
-(src/shared/machine-reach.ts `REACH_WORDS`, `REACH_HINT_WORDS`, `reachHover`, `reachChangedHover`) so PR 7 changes them in one place.
+(a firewall rule that allows only the old address, worded as POSSIBLE) on the Machines page's hover. The words are one module, two tables
+(src/shared/machine-reach.ts: `REACH_WORDS`, keyed by a try's state, and `REACH_HINT_WORDS` for the address hint, which are not states and so cannot be keys of the first; `reachHover` and `reachChangedHover` join them), and no screen holds a word of its own (a source pin in machine-reach-hint-words.test.ts), so PR 7 changes them all in that one file.
 
 ### What was built (commits on feat/b41-reach-address, on PR 5's tip in the aggregate)
 
