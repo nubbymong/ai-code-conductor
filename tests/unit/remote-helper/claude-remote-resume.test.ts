@@ -244,6 +244,24 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     expect(remoteTabResumeTarget(id)).toBeUndefined()
   })
 
+  // 2.1.3-beta.42 (PARI42 PR 4, ADR-009: an id read back from a store a machine wrote): a restored tab's saved conversation id is checked
+  // against the CLI's own form when the tab's record takes it, not only where the launch line is built: one of another form is never kept
+  // for the tab, never saved again, and never reaches its launch.
+  it('a restored tab whose saved id is not of the CLI\'s own form keeps none: it is not saved again, and its start carries no id', async () => {
+    const bad = ['--dangerously-skip-permissions', `${ONE} --continue`, `${ONE}\n`, '../../etc/passwd', `"${ONE}"`, '', `${ONE}${'a'.repeat(4096)}`]
+    for (const [i, uuid] of bad.entries()) {
+      const id = `cl-saved-hostile-${i}`
+      forgetRemoteHelperTab(id)
+      const t = await started(id, SSH_TAB, { resume: { uuid, cwd: '/home/dev/work' } })
+      expect(remoteTabConversation(id), JSON.stringify(uuid).slice(0, 40)).toBeUndefined()
+      expect(remoteTabResumeTarget(id), JSON.stringify(uuid).slice(0, 40)).toBeUndefined()
+      const args = argv(t.holder)
+      expect(args).not.toContain('--continue')
+      expect(args.some((a) => a.includes('dangerously') || a.includes('passwd'))).toBe(false)
+      await closed(id, t)
+    }
+  })
+
   // A tab nothing was typed in. Its
   // SessionStart names a conversation with no transcript yet, which
   // `--resume <id>` would not find: its Restart begins a new conversation

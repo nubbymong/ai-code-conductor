@@ -360,6 +360,9 @@ describe('Restart Claude Code on its machine', () => {
     expect(logs.some((l) => l.includes('is restarted on its machine at the user\'s ask'))).toBe(false)
     tab.kill()
     await until('its holder ended', () => h.current().ended)
+    // 2.1.3-beta.42 (D5): with no link now it is still a sign-in tab, so no mark is taken for it either.
+    expect(restartRemoteProgram(id).ok).toBe(false)
+    expect(logs.some((l) => l.includes('is restarted on its machine at the user\'s ask'))).toBe(false)
     forgetRemoteHelperTab(id)
   })
 
