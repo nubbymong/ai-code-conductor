@@ -1,0 +1,64 @@
+// @vitest-environment jsdom
+//
+// The guard that no test file ends with a waiting part mounted (tests/helpers/waiting-guard.ts, #836): what it counts, and that the count
+// goes down to 0 only when the part unmounts. The file's own afterAll of the guard then runs here too: this file ends clean.
+
+import { describe, it, expect, afterEach } from 'vitest'
+import React, { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { WaitColumn, WaitCover, waitDeadlinesLeft } from '../../../src/renderer/components/ui/Waiting'
+import { waitingMomentsLeft } from '../../helpers/waiting-guard'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+const roots: Array<{ root: Root; box: HTMLElement }> = []
+
+async function mount(node: React.ReactElement): Promise<Root> {
+  const box = document.createElement('div')
+  document.body.appendChild(box)
+  const root = createRoot(box)
+  roots.push({ root, box })
+  await act(async () => { root.render(node) })
+  return root
+}
+
+afterEach(async () => {
+  for (const { root, box } of roots.splice(0)) {
+    await act(async () => root.unmount())
+    box.remove()
+  }
+})
+
+describe('the count the guard reads', () => {
+  it('is 0 with nothing mounted', async () => {
+    expect(waitDeadlinesLeft()).toBe(0)
+    expect(await waitingMomentsLeft()).toBe(0)
+  })
+
+  it('counts the moments of a part that waits, and is the same number the guard reads', async () => {
+    await mount(<WaitColumn word="Loading" />)
+    // Drawn at 300 ms and late at 5 s: two moments, none of them yet.
+    expect(waitDeadlinesLeft()).toBeGreaterThan(0)
+    expect(await waitingMomentsLeft()).toBe(waitDeadlinesLeft())
+  })
+
+  it('goes back to 0 when the part unmounts, and only then', async () => {
+    const first = await mount(<WaitColumn word="Loading" />)
+    const second = await mount(<WaitCover word="Closing" />)
+    const both = waitDeadlinesLeft()
+    expect(both).toBeGreaterThan(0)
+    await act(async () => first.unmount())
+    const rest = waitDeadlinesLeft()
+    expect(rest, 'the second part still holds its moments').toBeGreaterThan(0)
+    expect(rest).toBeLessThan(both)
+    await act(async () => second.unmount())
+    expect(waitDeadlinesLeft()).toBe(0)
+    expect(await waitingMomentsLeft()).toBe(0)
+  })
+
+  it('a part whose moments have all passed holds none, mounted or not', async () => {
+    // A cover with a known state is drawn from the start and is not late: nothing is left to fire.
+    await mount(<WaitColumn word="Done" state="done" />)
+    expect(waitDeadlinesLeft()).toBe(0)
+  })
+})

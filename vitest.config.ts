@@ -56,7 +56,8 @@ export default defineConfig({
     exclude: [...configDefaults.exclude, '**/*.native.test.{ts,tsx}', ...quarantineExclude(__dirname, process.env)],
     environment: 'node',
     // home-isolation FIRST: tests never act on a real home (tests/helpers/home-isolation.ts).
-    setupFiles: ['tests/helpers/home-isolation.ts', 'tests/unit/setup.ts'],
+    // waiting-guard LAST: a file that ends with a waiting part still mounted fails in its own afterAll (tests/helpers/waiting-guard.ts, #836).
+    setupFiles: ['tests/helpers/home-isolation.ts', 'tests/unit/setup.ts', 'tests/helpers/waiting-guard.ts'],
     // Forks, not worker threads: a worker thread keeps its own copy of the environment,
     // so the home redirect above would not reach os.homedir() (home-isolation.ts checks).
     pool: 'forks',
