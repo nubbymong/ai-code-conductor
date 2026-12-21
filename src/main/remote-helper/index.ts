@@ -1008,6 +1008,10 @@ export interface RemoteSpawnOptions {
    *  HOST_SIGN_IN_SPAWN_FIELD): a sign-in tab for `profileId` on the tab's
    *  machine. */
   remoteAccountSignIn?: boolean
+  /** 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach (ipc/pty-handlers.ts spawnOptionsSchema.attachOnly: a strict
+   *  true, with ssh and the kept mark). It is read as exactly `true` and nothing else, and taken only on the route of a tab its
+   *  machine keeps (startThroughHelper): it reaches the driver as RemoteSessionOptions.attachOnly, which never holds or launches. */
+  attachOnly?: true
 }
 
 /** 2.1.3-beta.20 section 3: the providers whose accounts sign in on hosts,
@@ -1192,7 +1196,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   const d = deps
   const ssh = options.ssh
   // 2.1.3-beta.20 section 3.1.4: a sign-in tab only ever goes through the helper.
-  if (ssh && options.remoteAccountSignIn === true) return signInPty(win, sessionId, options, ssh, cols, rows)
+  // 2.1.3-beta.42 (REACH41 PR 4): a start that can only attach starts nothing here: a sign-in tab runs a program, and the door refuses the pair too.
+  if (ssh && options.remoteAccountSignIn === true) return options.attachOnly === true ? machinesUnavailableNotStarted(win, sessionId, ATTACH_ONLY_REFUSED, cols, rows) : signInPty(win, sessionId, options, ssh, cols, rows)
   // The launch is the tab's provider's, asked through the registry by its id.
   const providerId = options.provider ?? DEFAULT_PROVIDER_ID
   const provider = tryGetProvider(providerId)
@@ -1320,6 +1325,15 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     return cannotTake(`the session helper's records could not be read (${(err as Error).message})`, HELPER_ONLY_STEP.launch)
   }
   if (route.via === 'nothing') return startsNothing(route)
+  // 2.1.3-beta.42 (lane REACH41, PR 4): the spawn flag `attachOnly` (a strict `true`, anything else is no flag) makes this start one
+  // that only attaches to the session its machine keeps for the tab, and says so when there is none: it never holds, launches or ends
+  // anything (session.ts RemoteDriver.attachOnly). It is taken only on the route of a tab its machine keeps, where a start can attach:
+  // the tab's kept mark, a holder that runs until it is ended, on the machine itself (no container and no step), and not under tmux.
+  // Any other route starts nothing with it (Launch not made), whatever the window sent: the window can only take a start's rights away.
+  const attachOnly = options.attachOnly === true
+  if (attachOnly && !(marked && route.kind === 'until-ended' && route.container === undefined && route.step === undefined && route.tmux === undefined && route.noReattach !== true)) {
+    return cannotTake(ATTACH_ONLY_REFUSED, MARKED_STEP.restart)
+  }
   // 2.1.3-beta.32 (lane L15): another helper file there. The
   // tab waits while the app installs this build's, with no user step, then
   // starts again by its own Restart (helper-update.ts), which attaches a kept
@@ -1448,12 +1462,14 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       ...(sudo ? { sudo } : {}),
       // Never attached to the session its CLI's Restart ended.
       ...(replacing ? { replaceKept: true } : {}),
+      // 2.1.3-beta.42 (lane REACH41, PR 4): the flag, on the route that keeps the session (above): the driver only attaches, from its first step.
+      ...(attachOnly ? { attachOnly: true as const } : {}),
       // 2.1.3-beta.42 (lane REACH41, PR 3): a restored tab's first start (never a later Restart: its mark is made at the end of this
       // start, lastPath) asks the machine's one owner of the tries for a look shared with the others of its machine; the app
       // knows a session of this tab ran there when it showed it this run, it is a Re-attach, or a conversation of it is saved; where
       // the tab stands for the window (waiting, taken, ended, launch not made) is told as it changes. A press on a session another
-      // connection took takes it back in place (the same terminal and holder) and makes no start; the driver's attachOnly is set in
-      // one place only, waitToAttach, when this start's first try did not reach its machine.
+      // connection took takes it back in place (the same terminal and holder) and makes no start; the driver's attachOnly is set by the
+      // spawn flag (above) from its first step, and by waitToAttach when this start's first try did not reach its machine.
       ...(restoredTabs.has(sessionId) && !lastPath.has(sessionId) ? { restored: true } : {}),
       ...(kind === 'until-ended' && (keptShown.has(sessionId) || ssh.reconnect === true || conversations.has(sessionId)) ? { ranBefore: true } : {}),
       ...(kind === 'until-ended' ? { onStanding: (s: DriverStanding | null) => setStanding(sessionId, s), onNothing: nothingReporter(win, sessionId) } : {}),
@@ -2041,6 +2057,9 @@ function savedConversation(resume: RemoteSpawnOptions['resume']): string | undef
  *  same words on every system from 2.1.3-beta.30, where the
  *  deps are plugged in on each. */
 const HELPER_NOT_READY = 'the session helper is not ready on this computer yet'
+
+/** 2.1.3-beta.42 (lane REACH41, PR 4): why a start that can only attach (the spawn flag) was refused on a route that keeps no session of the tab to attach to. Its tab's state is Launch not made, and its own Restart starts it. */
+const ATTACH_ONLY_REFUSED = 'this start only attaches to a session its machine keeps for the tab, and this tab keeps none'
 
 /** A note that stands as a tab's terminal (NoticePty): what it says reaches
  *  the tab through the one output pipeline (session-output.ts), as a helper

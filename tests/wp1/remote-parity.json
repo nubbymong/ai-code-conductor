@@ -1276,6 +1276,13 @@
   },
   {
    "file": "src/main/ipc/pty-handlers.ts",
+   "in": "<module>",
+   "asks": "!opts.ssh",
+   "entry": "K13",
+   "why": "The flag that makes a start only attach to the session its machine keeps is refused for a start with no connection: a local tab has no machine and no kept session to attach to, so the door says so rather than letting the flag do nothing."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
    "in": "savedSshPingHosts",
    "asks": "cfg.sessionType !== 'ssh'",
    "entry": "K13",

@@ -258,6 +258,8 @@ export interface ElectronAPI {
       remoteAccountSignIn?: true
       /** A sign-in tab on this computer: main starts the installed Claude Code in it, so the user only signs in, when it asks or with /login. */
       localAccountSignIn?: true
+      /** 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach to the session its machine keeps for this tab, never launching one (a strict `true`: the spawn door refuses any other value, and it needs ssh and the kept mark). */
+      attachOnly?: true
       ssh?: {
         host: string
         port: number

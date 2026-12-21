@@ -469,6 +469,16 @@ export const spawnOptionsSchema = z.object({
   // that tab before anything starts (local-sign-in-tab's
   // assertSignInTabAccountActive).
   localAccountSignIn: z.literal(true).optional(),
+  // 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach. The window sends it for a start that must never
+  // launch a program on a machine: a press on a left-running card, a Re-attach, and the start that follows a helper update
+  // the app's own try ran (renderer/utils/attachOnly.ts). Main reads it as "this start attaches to the session its machine
+  // keeps for this tab, or says there is none, and starts nothing" (remote-helper/index.ts startThroughHelper,
+  // session.ts RemoteDriver.attachOnly). It can only TAKE a start's rights away, never add one, so the door is strict: a
+  // literal `true` (false, a string or a number is refused, not read as absent), only with `ssh` and the tab's kept mark
+  // (`remoteVia`: a tab its machine keeps), and never with a Terminal only or partner tab, or a sign-in tab of either kind:
+  // none of them has a kept session to attach to. A route that is not a kept one (a container and its step, a tab under
+  // tmux) is refused in main (index.ts), where the route is known.
+  attachOnly: z.literal(true).optional(),
   // Session kind flag: an Ask Conductor one-shot. Used only to keep a watchdog
   // off that ephemeral surface (#266 MAJOR-5); no spawn coordinate.
   isAsk: z.boolean().optional(),
@@ -582,6 +592,19 @@ export const spawnOptionsSchema = z.object({
   // launch.
   accountFromDefault: z.boolean().optional(),
 }).superRefine((opts, ctx) => {
+  // 2.1.3-beta.42 (lane REACH41, PR 4): see `attachOnly` above. One issue, on the field.
+  if (opts && opts.attachOnly === true) {
+    const why = !opts.ssh
+      ? 'it is for a tab on another machine'
+      : opts.remoteVia !== 'helper'
+        ? 'it is for a tab its machine keeps (the kept mark)'
+        : opts.shellOnly === true || opts.plainTerminal === true
+          ? 'a Terminal only tab keeps no session to attach to'
+          : opts.remoteAccountSignIn === true || opts.localAccountSignIn === true
+            ? 'a sign-in tab starts a program, it does not attach'
+            : null
+    if (why) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `attachOnly is refused: ${why}`, path: ['attachOnly'] })
+  }
   // The words' rule, against the kind of machine
   // the launch runs on (a drive path is a folder of the session's own on a Mac or Linux
   // machine: the request's remote OS here is the resolved one, as the spawn
@@ -1090,6 +1113,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     remoteAccountSignIn?: true
     /** A sign-in tab on this computer (spawnOptionsSchema.localAccountSignIn). */
     localAccountSignIn?: true
+    /** 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach (spawnOptionsSchema.attachOnly). */
+    attachOnly?: true
     ssh?: RendererSSHOptions
     shellOnly?: boolean
     /** A Terminal only tab or a partner terminal (spawnOptionsSchema.plainTerminal). */
