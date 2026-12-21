@@ -158,12 +158,8 @@
   {
    "id": "D18",
    "what": "The setting that turns the status line off",
-   "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 6",
-   "why": "Here: src/main/providers/claude/local-launch.ts leaves the user's own in place. On a machine: src/main/providers/claude/remote-launch.ts always replaces it. Closed by PARI42 PR 6: Keep the user's own when it is off; check first that the name, conversation and limits have another source."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 6, in two halves: the app's setting that turns its status line off keeps the user's own status line in the machine's session settings, as the local launch does (the one function, hooks/session-settings.ts sessionSettings); and a tab on a machine holds its account on the Accounts page only once it has sent a status in this run and this start, the question openSessionsOn asks of this computer's sessions and of the tabs on machines alike (usage/account-usage.ts noteHelperTabStatus), so an account only such a tab is open on is read by the background check, also after an app restart and an attach. What the tab loses with the app's status line off is what a local session loses: the figures only that line carries (context, cost, model, and the session's name after a rename). Its account label and the account's own limits still reach the strip from this computer's reading of the account, which a start delivers without a status."
   },
   {
    "id": "D19",

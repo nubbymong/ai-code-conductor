@@ -311,6 +311,8 @@ const CLAUDE_ACCOUNT_USAGE: RemoteAccountUsage = Object.freeze({
   staleReadingShown: true,
   tabSession: async (tabId: string, profileId: string | null) => { (await import('../../usage/account-usage')).noteHelperTabSession(tabId, profileId) },
   tabReading: async (tabId: string, profileId: string, buckets: UsageBucket[]) => { (await import('../../usage/account-usage')).recordHelperTabUsage(tabId, profileId, buckets) },
+  // PARI42 D18: with the app's status line off the tab is sent none and holds nothing; from its first status it holds the account.
+  tabStatus: async (tabId: string) => { (await import('../../usage/account-usage')).noteHelperTabStatus(tabId) },
 })
 
 /** One settings file's text as an object; null for a file not read, not

@@ -95,7 +95,7 @@ const usage = await import('../../src/main/usage/account-usage')
 ;(await import('../../src/main/usage/account-usage')).setClaudeUsageRead((await import('../../src/main/providers/claude/usage-read')).claudeUsageRead)
 const {
   fetchAccountUsage, accountUsageNow, recordLiveUsageForSession, setLiveUsageTranscriptProfile, setLiveUsageSessionReports,
-  noteHelperTabSession, recordHelperTabUsage, mergeReadings, statusLineCacheKey, stopAccountUsageChecker,
+  noteHelperTabSession, noteHelperTabStatus, recordHelperTabUsage, mergeReadings, statusLineCacheKey, stopAccountUsageChecker,
   SNAPSHOT_SAVE_DELAY_MS, _resetLiveUsageForTest, _resetSnapshotsForTest, _resetUsageCheckerForTest, setClaudeAccountDataAllowed,
 } = usage
 
@@ -323,12 +323,15 @@ describe('two open sessions: a window only the older one reports keeps that sess
 })
 
 describe('a helper tab that ends and starts again with the same id (#509 recheck)', () => {
-  it('ended, then started on the same account: waits for its session\'s first reading until its first frame', async () => {
+  it('ended, then started on the same account: holds nothing until its first status, then waits for its session\'s first reading until its first frame', async () => {
     writeCreds(Date.now() + HOUR)
     noteHelperTabSession('tab-1', P)
     recordHelperTabUsage('tab-1', P, [five(41)])
     noteHelperTabSession('tab-1', null)
     noteHelperTabSession('tab-1', P)
+    // PARI42 D18: a start that has sent no status holds no account; the earlier start's reading is the account's last.
+    expect((await accountUsageNow(P)).inSession).toBeUndefined()
+    noteHelperTabStatus('tab-1')
     const before = await accountUsageNow(P)
     expect(before).toMatchObject({ inSession: true, sessionReading: false })
     recordHelperTabUsage('tab-1', P, [five(42)])
@@ -342,6 +345,7 @@ describe('a helper tab that ends and starts again with the same id (#509 recheck
     noteHelperTabSession('tab-1', P)
     recordHelperTabUsage('tab-1', P, [five(41)])
     noteHelperTabSession('tab-1', P)
+    noteHelperTabStatus('tab-1') // the new start's first status, with no window in it
     const r = await accountUsageNow(P)
     expect(r).toMatchObject({ inSession: true, sessionReading: false })
     // The earlier reading is still the account's last reading, with its time.
