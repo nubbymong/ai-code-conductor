@@ -584,6 +584,11 @@ export interface ProviderRemoteLaunch {
    *  be resumed yet (Claude Code: its SessionStart at a start or a /clear,
    *  before any transcript), so a tab keeps the one it can carry on. */
   conversationOf?(payload: Readonly<Record<string, unknown>>): string | null
+  /** 2.1.3-beta.42 (PARI42 PR 5, D8): true when one hook event of the tab, as its launch's keep-list cut it, says that a sign-in
+   *  finished inside the session (Claude Code's authentication-complete notification, which its /login ends with). Core then reads
+   *  the tab's machine once, and the tab takes the account that read finds for it (remote-helper/sign-in-notice.ts). Untrusted input
+   *  from the host: it can only ask for that one bounded read. Absent: the provider names no such event, and its tabs are not watched. */
+  signInDone?(event: Readonly<{ kind: string; payload: Readonly<Record<string, unknown>> }>): boolean
   /** The provider's resume by id finds a
    *  conversation only from the folder it ran in (Claude Code keeps its
    *  conversations by project folder), so core hands its next launch the

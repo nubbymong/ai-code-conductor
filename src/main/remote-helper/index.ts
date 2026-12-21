@@ -95,6 +95,7 @@ import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisR
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
+import { watchingSignIn } from './sign-in-notice'
 import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
 import { updateOnMachine } from './program-update'
 import { UPDATE_FAILURE_WORDS, type ProgramUpdateResult } from '../../shared/program-update'
@@ -1469,7 +1470,10 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       ...(run ? { container: containerStartOf(d, win, sessionId, m, run, ssh.sudoPassword, (dm) => { const rebuilt = launchFor(dm); return { plan: rebuilt, spec: rebuilt.spec } }) } : {}),
       ...(run && route.step && run.postCommand !== undefined ? { step: containerStepOf(d, sessionId, m, run.postCommand, route.step, settings, cols, rows) } : {}),
       ...(anchored ? { anchored: true } : {}),
-      ...(d.signals ? { signals: notingTyping(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home)) : d.signals) } : {}),
+      // 2.1.3-beta.42 (PARI42 PR 5, D8): a sign-in inside the session (its provider's notice) reads this machine once, and the tab takes the
+      // account found. None for a tab apart (a container: its account is the container's, which that read does not see; PR 8's
+      // `limits.read` is its door), and none for a provider that names no notice or has no accounts on hosts.
+      ...(d.signals ? { signals: notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home)) : d.signals, remote, accounts && !apart ? { machine: m, accounts, profileId, usage: () => remote.accountUsage?.() } : undefined, { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log })) } : {}),
       ...(account ? { account } : {}),
       ...(sudo ? { sudo } : {}),
       // Never attached to the session its CLI's Restart ended.

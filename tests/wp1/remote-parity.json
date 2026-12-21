@@ -55,15 +55,8 @@
   {
    "id": "D8",
    "what": "The account shown after /login in the session",
-   "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 5",
-   "why": "Here: src/main/claude-account-identity.ts looks every 5 seconds. On a machine: Read at a start or an attach only: src/main/remote-helper/signals.ts, src/main/session-signals/helper-status.ts. The comment at src/renderer/hooks/useStatuslineSubscription.ts is out of date. The status itself differs the same way: the local status line script sets accountEmail from the signed-in file at every status (src/main/providers/claude/statusline-gather.ts), while a remote tab has it only from main, which stamps what the account read at a start or an attach gave (src/main/session-signals/helper-status.ts helperAccountFields); scan A finds it as a field of the local status the machine does not send. That name stays found when PR 5 closes the freshness gap: scan A reads the mapping of the status the machine sends (the keep list, then claudeRemoteStatusLine), which has no accountEmail, and main adds the field afterwards to every status it delivers for a remote tab (helperAccountFields, called from src/main/session-signals/helper-status.ts), from the account that was read, which PR 5 makes current. So PR 5 moves the name to a natural entry when it moves this one to same: a remote tab gets the field by main’s stamp from the account read on the machine, not in the status the machine sends. Closed by PARI42 PR 5: Read the account again when the session's events show a sign-in, or every few minutes while it works.",
-   "scans": [
-    "A:claude:accountEmail"
-   ]
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 5: a tab on a machine takes the account a sign-in inside its session leaves it on, as a local tab does. The tab's own hook events carry the notice its provider names (ProviderRemoteLaunch.signInDone: Claude Code's authentication-complete notification), src/main/remote-helper/sign-in-notice.ts reads the machine's accounts once on it (the read a sign-in tab's end makes, at most once a minute for a machine, the tab held to agreement with its account's held reading until the read says) and src/main/session-signals/helper-status.ts moveHelperAccount hands the tab the account found: its label, its figures' account and the launch's record, so that a later attach to the kept session after the app starts again is on the new account and files nothing under the earlier one. A tab in a container is not read this way (its account is the container's). The notice a typed /login ends with is the CLI's own and is not proven by CI."
   },
   {
    "id": "D9",
@@ -608,7 +601,10 @@
    "what": "Account shown as loading at a start",
    "state": "different",
    "natural": true,
-   "why": "Natural, by reason: A link takes time. Here: Read from a file here. On a machine: Up to 20 s, read over the link."
+   "why": "Natural, by reason: A link takes time. Here: Read from a file here. On a machine: Up to 20 s, read over the link. Scan A finds one more difference of the same kind: the local status line script sets accountEmail from the signed-in file at every status (src/main/providers/claude/statusline-gather.ts), while a remote tab has the field from main's stamp (helperAccountFields, src/main/session-signals/helper-status.ts) of the account read on the machine, at a start, at an attach and when the session's own sign-in notice arrives (D8), never in the status the machine sends.",
+   "scans": [
+    "A:claude:accountEmail"
+   ]
   },
   {
    "id": "D68",

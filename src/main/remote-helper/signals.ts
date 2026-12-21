@@ -84,8 +84,9 @@ export interface RemoteSignalDeps {
   started?(appPtyId: string, kind: 'launch' | 'attach', machineId: string): void
   /** 2.1.3-beta.42 (PARI42 PR 5, D8): the account the tab's own session signed in as after its start, read once on its machine
    *  (./sign-in-notice.ts), and the machine's did: the tab takes it as its account and its launch's (session-signals/helper-status.ts
-   *  moveHelperAccount). 'same': it was the account the tab is on, so nothing moved. Absent: not told. */
-  moved?(appPtyId: string, read: { account: string }, usage: RemoteAccountUsage | undefined, machineId: string): 'moved' | 'same'
+   *  moveHelperAccount). 'same': it was the account the tab is on, so nothing moved; 'unusable': the tab has no
+   *  account record or the read named no label, so nothing moved either (and the tab stays held to agreement). Absent: not told. */
+  moved?(appPtyId: string, read: { account: string }, usage: RemoteAccountUsage | undefined, machineId: string): 'moved' | 'same' | 'unusable'
   /** A link of the tab's came back (a connection after its first, of the same
    *  start), and the first status on it is one this tab has not had: its
    *  holder sends the newest status it kept right after the ack, so that one

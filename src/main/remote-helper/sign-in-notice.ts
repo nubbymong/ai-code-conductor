@@ -1,18 +1,126 @@
 /**
  * 2.1.3-beta.42 (PARI42 PR 5, D8): the account a tab on a machine runs on after a sign-in inside its session.
- * Not built yet: the tests for it (tests/unit/remote-helper/sign-in-notice.test.ts) fail on this.
+ *
+ * A tab's account is read on its machine at each start (host-reads.ts), and the one its session was LAUNCHED on is kept
+ * (tab-launch-account.ts), so that a later attach files its figures under the account the session runs on. A /login typed in the
+ * session changes the account it runs on, and until now nothing said so until the tab started again: the label, the figures' account
+ * and the kept launch all named the account before the sign-in.
+ *
+ * watchingSignIn wraps a tab's signals. When one of the tab's own hook events is the sign-in notice its provider package names
+ * (ProviderRemoteLaunch.signInDone: Claude Code's authentication-complete notification), it:
+ *  1. holds the tab's figures to agreement with its account's held reading from that moment (setFilesOnAgreement), so that a figure
+ *     of the new account is not filed under the old one while the machine is read;
+ *  2. reads the accounts of the tab's machine ONCE (the read a sign-in tab's end makes, host-accounts.ts readMachineAccounts: no new
+ *     script, no new capability of the helper), at most once a minute for a machine whatever tab the notice is of;
+ *  3. takes the account that read found for the tab (its own folder's, or the machine's own sign-in for a tab on that) and hands it
+ *     to the tab (RemoteSignalDeps.moved: its label, its figures' account, and the launch's record, session-signals/helper-status.ts
+ *     moveHelperAccount), which also makes a later attach file under it and not under the account before.
+ * A read that fails, or names nobody, changes neither the tab nor its record, and the tab stays on agreement. A read that finds
+ * the account the tab is on puts the filing back as it was. Only the tab's own notice moves it: another tab on the machine, and the
+ * folder's sign-in done elsewhere, never do.
+ *
+ * A tab in a container makes no read here (its account is the container's, which this read does not see; the container's own door is
+ * PR 8's, `limits.read`): the caller hands none, and the signals come back as they are.
+ *
+ * The notice is untrusted input from the machine: it can only ask for that one bounded read, and what the read finds is passed
+ * through the same gates every account label is (host-accounts.ts identityOf, then sanitiseRemoteAccountEmail).
  */
+import type { HostMachineAccounts } from '../../shared/host-accounts'
+import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteAccounts } from '../providers/types'
+import type { RemoteMachineRecord } from './machines'
 import type { RemoteSignalDeps } from './signals'
+import { filesOnAgreement, setFilesOnAgreement } from './tab-launch-account'
 
 /** At most one read of a machine this often, whatever tab the notice is of. */
 export const SIGN_IN_READ_EVERY_MS = 60_000
 
+/** When each machine's accounts were last read for a notice (its did; at most the number of machines added). */
+const lastReadAt = new Map<string, number>()
+
 /** For tests: every machine's last read forgotten. */
 export function _resetSignInReadsForTest(): void {
-  /* nothing yet */
+  lastReadAt.clear()
 }
 
-/** The tab's signals, as they are. */
-export function watchingSignIn(signals: RemoteSignalDeps, _via: unknown, _tab: unknown, _deps: unknown): RemoteSignalDeps {
-  return signals
+/** What the wrapper needs to know of the tab it watches. */
+export interface SignInTab {
+  /** The machine it runs on. */
+  machine: RemoteMachineRecord
+  /** Its provider's accounts as they sign in on a host. */
+  accounts: RemoteAccounts
+  /** The account folder it runs in (its profile id), or none on the machine's own sign-in. */
+  profileId: string | undefined
+  /** The provider package's usage source for the account the tab moves to (RemoteSignals.account hands it with each start's read). */
+  usage(): RemoteAccountUsage | undefined
+  /** The tab is still open: a notice that comes, or a read that answers, after it ended changes nothing. Absent: it is. */
+  open?(): boolean
+}
+
+export interface SignInDeps {
+  /** The one read of a machine's accounts (host-accounts.ts readMachineAccounts). */
+  read(machine: RemoteMachineRecord, accounts: RemoteAccounts): Promise<HostMachineAccounts>
+  now?(): number
+  log(message: string): void
+}
+
+/** The account a read of the machine found for the tab: its own folder's when it is signed in there (as the account this computer
+ *  holds for the folder, or as another), the machine's own sign-in for a tab on that. None for a read that did not answer, a
+ *  folder not signed in, and a sign-in that names nobody. */
+function accountOf(found: HostMachineAccounts, profileId: string | undefined): string | null {
+  if (!found.ok) return null
+  if (profileId === undefined) return found.own?.credentials === true ? found.own.identity : null
+  const a = found.accounts.find((x) => x.profileId === profileId)
+  if (!a || (a.state !== 'signed-in-here' && a.state !== 'someone-else')) return null
+  return a.facts?.identity ?? null
+}
+
+/** One notice of one tab: hold its figures to agreement, read its machine once, and hand the tab the account found. */
+async function onNotice(appPtyId: string, signals: RemoteSignalDeps, tab: SignInTab, deps: SignInDeps): Promise<void> {
+  const before = filesOnAgreement(appPtyId)
+  setFilesOnAgreement(appPtyId, true)
+  const did = tab.machine.did
+  const at = deps.now?.() ?? Date.now()
+  const last = lastReadAt.get(did)
+  if (last !== undefined && at - last < SIGN_IN_READ_EVERY_MS) {
+    deps.log(`[remote-helper] ${appPtyId}: a sign-in in the session, and its machine was read less than a minute ago: not read again, the tab files on agreement`)
+    return
+  }
+  lastReadAt.set(did, at)
+  let found: HostMachineAccounts
+  try {
+    found = await deps.read(tab.machine, tab.accounts)
+  } catch (err) {
+    deps.log(`[remote-helper] ${appPtyId}: the accounts on its machine did not read after a sign-in in the session (${(err as Error).message})`)
+    return
+  }
+  if (tab.open && !tab.open()) return
+  const account = accountOf(found, tab.profileId)
+  if (!account) {
+    deps.log(`[remote-helper] ${appPtyId}: after a sign-in in the session, the machine's read names no account for the tab: it stays as it was, on agreement`)
+    return
+  }
+  const how = signals.moved?.(appPtyId, { account }, tab.usage(), did)
+  if (how === 'same') setFilesOnAgreement(appPtyId, before)
+}
+
+/**
+ * The tab's signals, watched for its provider's sign-in notice. `tab` is none for a tab that makes no read here (a tab in a
+ * container, or a provider with no accounts on hosts): the signals come back as they are, and so for a provider that names no
+ * notice.
+ */
+export function watchingSignIn(signals: RemoteSignalDeps, via: Pick<ProviderRemoteLaunch, 'signInDone'>, tab: SignInTab | undefined, deps: SignInDeps): RemoteSignalDeps {
+  const done = via.signInDone
+  if (!tab || typeof done !== 'function') return signals
+  return {
+    ...signals,
+    event: (appPtyId, e) => {
+      signals.event(appPtyId, e)
+      let notice = false
+      try { notice = done.call(via, e) === true } catch { notice = false }
+      if (!notice || (tab.open && !tab.open())) return
+      void onNotice(appPtyId, signals, tab, deps).catch((err) => {
+        deps.log(`[remote-helper] ${appPtyId}: a sign-in in the session did not reach the tab (${(err as Error).message})`)
+      })
+    },
+  }
 }

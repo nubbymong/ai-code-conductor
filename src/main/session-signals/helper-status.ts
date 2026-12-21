@@ -3,6 +3,7 @@
 // the account that tab runs on (2.1.3-beta.40, lane LEG39, PR 6: moved here from
 // statusline-watcher.ts as it was; the status line's window is now the one
 // status-post.ts holds).
+import { canonicaliseEmail } from '../../shared/account-chip-color'
 import { REMOTE_ACCOUNT_NOT_SHOWN, type RemoteAccountNotShown, type RemoteUsageNotShown, type StatuslineData } from '../../shared/types'
 import type { RemoteAccountUsage } from '../providers/types'
 import { EXTRA_USAGE_OFF, RemoteTabUsageReader, heldProfileFor, helperFrameBuckets } from '../usage/remote-tab-usage'
@@ -561,9 +562,25 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   await readHelperUsage(appPtyId, gen)
 }
 
-/** 2.1.3-beta.42 (PARI42 PR 5, D8): not built yet. */
-export function moveHelperAccount(_appPtyId: string, _read: { account: string }, _usage: RemoteAccountUsage | undefined, _machineId: string): 'moved' | 'same' {
-  return 'same'
+/**
+ * 2.1.3-beta.42 (PARI42 PR 5, D8): the account a tab's session runs on changed inside it (a /login typed in the session; its machine
+ * was read again, remote-helper/sign-in-notice.ts), and `read` names the new account. The tab takes it as a launch would: its label
+ * and its figures' account are the new account's, and its launch's record is rewritten to the account this computer holds for it
+ * (or none), so that the next attach to the kept session, after the app starts again, is on the new account and files nothing under
+ * the earlier one. The earlier account's last windows are neither drawn nor filed under the new one (setHelperAccount keeps them as
+ * the earlier ones, D9), the tab's session on the earlier account is ended, and its figures are filed as any launch's are.
+ *
+ * 'same': the new account is the one the tab is on already (by the canonical form of its email), so nothing changed. 'unusable': the
+ * tab has no account record (it ended), or the read named no label the strip can draw: nothing changed.
+ */
+export function moveHelperAccount(appPtyId: string, read: { account: string }, usage: RemoteAccountUsage | undefined, machineId: string): 'moved' | 'same' | 'unusable' {
+  const email = sanitiseRemoteAccountEmail(read.account)
+  const st = helperAccounts.get(appPtyId)
+  if (!email || !st) return 'unusable'
+  if (st.email !== undefined && canonicaliseEmail(st.email) === canonicaliseEmail(email)) return 'same'
+  setHelperAccount(appPtyId, { account: email }, usage)
+  noteHelperStart(appPtyId, 'launch', machineId)
+  return 'moved'
 }
 
 /** Whether a start names the same account as the earlier start of its tab:
