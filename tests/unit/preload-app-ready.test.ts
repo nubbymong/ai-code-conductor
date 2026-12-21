@@ -93,12 +93,19 @@ describe('the splash is gone, in the preload', () => {
     api = fresh
   })
 
-  it('a word that is not exactly the step is not the splash being gone', () => {
-    const fresh = vi.fn()
-    api.splash.onGone(fresh)()
-    expect(fresh).toHaveBeenCalledTimes(1) // gone already above: the latch holds; nothing below may un-gone or re-fire it
-    deliver({ step: 'splash-gone', extra: 1 })
-    deliver({ step: 'Splash-gone' })
-    expect(api.splash.gone()).toBe(true)
+  it('a word that is not exactly the step is not the splash being gone: a preload that took one would say it was, with no splash gone', async () => {
+    // A preload of its own, so that nothing has been said before it (the latch of the others is set for good).
+    vi.resetModules()
+    el.listeners.clear()
+    await import('../../src/preload/index')
+    const fresh = el.exposed.electronAPI as typeof api
+    const told = vi.fn()
+    fresh.splash.onGone(told)
+    for (const bad of [{ step: 'Splash-gone' }, { step: 'splash-gone ' }, { step: 'splash_gone' }, { step: 5 }, { step: null }, { name: 'splash-gone' }, 'splash-gone', ['splash-gone'], [{ step: 'splash-gone' }], null, undefined, 7]) deliver(bad)
+    expect(fresh.splash.gone()).toBe(false)
+    expect(told).not.toHaveBeenCalled()
+    deliver({ step: 'splash-gone' })
+    expect(fresh.splash.gone()).toBe(true)
+    expect(told).toHaveBeenCalledTimes(1)
   })
 })

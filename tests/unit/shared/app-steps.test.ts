@@ -10,7 +10,7 @@ import {
 } from '../../../src/shared/app-steps'
 
 describe('the closed union of steps', () => {
-  it('has exactly the seven names of the plan, in the order a close or an update walks them', () => {
+  it('has exactly the eight names, in the order a close or an update walks them, and splash-gone last', () => {
     expect([...APP_STEP_NAMES]).toEqual(['saving', 'sessions', 'checking-release', 'downloading', 'checking-download', 'keeping', 'opening-setup', 'splash-gone'])
   })
 
