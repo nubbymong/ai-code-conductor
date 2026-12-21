@@ -53,6 +53,7 @@ import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } f
 import type { ModelRegistry } from '../../shared/model-registry'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../../shared/clipboard-paste'
 import type { UpdateKeepCounts, UpdateKeepTabs } from '../../shared/update-keep'
+import type { AppStep } from '../../shared/app-steps'
 import type { HandoverOutcome, HandoverTab } from '../../shared/update-handover'
 export type { ModelRegistry } from '../../shared/model-registry'
 import type {
@@ -158,6 +159,12 @@ export interface ElectronAPI {
    *  header of this computer's partner terminal; null when main does not
    *  answer. Asked once, on demand (utils/homeFolder.ts). */
   appHomeDir: () => Promise<string | null>
+  /** The step a close or an update is on (2.1.3-beta.42, WAIT42 PR 5): main tells it one way, before the step's work starts, and the
+   *  cover says it. `on` hands a subscriber the last step that parsed at once, then each new one; `forget` drops the kept one. */
+  steps: {
+    on: (cb: (step: AppStep) => void) => () => void
+    forget: () => void
+  }
   /** The Agent tools page (2.1.3-beta.38): for each of its rows, the ids of
    *  the sessions using it now (the page groups them by machine); null when
    *  main does not answer. */

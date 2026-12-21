@@ -24,6 +24,7 @@ import { registerClipboardHandlers } from './ipc/clipboard-handlers'
 import { registerPasteHandlers, sessionWhere } from './ipc/paste-handlers'
 import { registerAppHomeHandlers } from './ipc/app-home-handlers'
 import { registerAgentToolsHandlers } from './ipc/agent-tools-handlers'
+import { setStepWindow } from './app-steps'
 import { buildAndSetAppMenu } from './app-menu'
 import { registerLogs2Handlers, registerLogsWipeHandlers } from './ipc/logs2-handlers'
 import { initIndexingGaps, flushIndexingGaps } from './logging/indexing-gaps'
@@ -368,6 +369,8 @@ function registerMainWindowIpc(): void {
   registerAppHomeHandlers(() => mainWindow)
   // 2.1.3-beta.38: the Agent tools page's one reading (the sessions using each tool).
   registerAgentToolsHandlers(() => mainWindow)
+  // 2.1.3-beta.42 (WAIT42 PR 5): the one window that hears the steps of a close or an update (app-steps.ts), read per call.
+  setStepWindow(() => mainWindow)
 
   // Encrypted credential storage using safeStorage. save/delete are keyed to the
   // app's own id shape (credentials-handlers.ts): a renderer can address the
