@@ -1749,3 +1749,128 @@ describe('GlobalLogsView: the open conversation (head, view, panes)', () => {
     expect(facts(container)).toEqual([])
   })
 })
+
+// WAIT42 PR 4 (#823): the list says how far the build is, and the page says when Transcripts does not answer.
+// The state is the Services row's own (the title bar's feed reads it from main's push); the page asks for nothing new.
+import { useTitleStatusStore } from '../../../src/renderer/stores/titleStatusStore'
+import type { ServiceHealth } from '../../../src/shared/service-health'
+import { createInitialHealth } from '../../../src/shared/service-health'
+
+describe('GlobalLogsView: how far the build is (WAIT42 PR 4)', () => {
+  const buildingAnswer = (done: number, total: number) => ({ ...recentGroups(), building: true, done, total })
+
+  it('while the list builds: Building list, the count in sessions, and the groups it has beneath it', async () => {
+    groupsFn.mockResolvedValue(buildingAnswer(339, 1380))
+    const { container } = await mount(<GlobalLogsView />)
+    await act(async () => { await wait(330) })
+    const w = container.querySelector('[data-testid="logs-list-wait"]')!
+    expect(w.getAttribute('data-wait-form')).toBe('column')
+    expect(w.querySelector('output')!.textContent).toBe('Building list')
+    expect(w.querySelector('[data-wait-number]')!.textContent).toBe('339 of 1,380 sessions')
+    // the groups the answer holds are listed under it, in the list, and the line is the one wait of the page's list
+    expect(allById(container, 'log-group').length).toBeGreaterThan(0)
+    expect(container.querySelectorAll('[data-testid="logs-list-wait"]')).toHaveLength(1)
+    expect(w.compareDocumentPosition(allById(container, 'log-group')[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a push of the build\'s count moves the number at once, and the list is read again at the refresh', async () => {
+    groupsFn.mockResolvedValue(buildingAnswer(339, 1380))
+    const { container } = await mount(<GlobalLogsView />)
+    await act(async () => { await wait(330) })
+    const reads = groupsFn.mock.calls.length
+    await act(async () => { push({ sessionId: '', configId: null, count: 0, conversationId: null, building: { done: 800, total: 1380 } }); await wait(20) })
+    expect(container.querySelector('[data-testid="logs-list-wait"] [data-wait-number]')!.textContent).toBe('800 of 1,380 sessions')
+    expect(groupsFn.mock.calls.length).toBe(reads)
+    groupsFn.mockResolvedValue(buildingAnswer(900, 1380))
+    await act(async () => { await wait(LIST_REFRESH_MS + 60) })
+    expect(groupsFn.mock.calls.length).toBeGreaterThan(reads)
+    expect(container.querySelector('[data-testid="logs-list-wait"] [data-wait-number]')!.textContent).toBe('900 of 1,380 sessions')
+  })
+
+  it('a list that is built carries no count, and a failed build keeps its Retry', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    expect(container.querySelector('[data-testid="logs-list-wait"]')).toBeNull()
+    groupsFn.mockResolvedValue({ building: true, failed: true, groups: [] })
+    await act(async () => { push({ sessionId: '', configId: null, count: 0, conversationId: null, built: true }); await wait(40) })
+    expect(container.textContent).toContain('Could not load')
+    expect(button(container, 'Retry')).toBeTruthy()
+  })
+})
+
+describe('GlobalLogsView: Transcripts not answering (WAIT42 PR 4)', () => {
+  const logging = (state: ServiceHealth['state'], over: Partial<ServiceHealth> = {}): ServiceHealth =>
+    ({ ...createInitialHealth('logging', 'Transcripts', 'utility-process'), state, pid: 4242, ...over })
+  const say = async (state: ServiceHealth['state'], over: Partial<ServiceHealth> = {}) => {
+    await act(async () => { useTitleStatusStore.setState({ snap: { capturedAt: 1, services: [logging(state, over)], log: [] } }); await wait(20) })
+  }
+  const restart = vi.fn().mockResolvedValue({ ok: true })
+  beforeEach(() => {
+    restart.mockClear()
+    ;(globalThis as any).window.electronAPI.serviceHealth = { restart }
+  })
+  afterEach(() => { useTitleStatusStore.setState({ snap: null }) })
+
+  it('says Transcripts not answering in the amber line, whole, with one action: Restart', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await say('not-answering', { silentSince: 1_000 })
+    const w = container.querySelector('[data-testid="logs-list-wait"]') as HTMLElement
+    expect(w.getAttribute('data-wait-form')).toBe('column')
+    expect(w.getAttribute('data-s')).toBe('stuck')
+    expect(w.querySelector('output')!.textContent).toBe('Transcripts not answering')
+    // drawn at once (a known state), with no light travelling
+    expect(w.querySelector('[data-testid="wait-action"]')!.textContent).toBe('Restart')
+    // the page's other waits and failures are not said beside it
+    expect(container.querySelector('[data-testid="logs-page-wait"]')).toBeNull()
+    expect(container.textContent).not.toMatch(/Could not load|No conversations yet|Building list/)
+    expect(allById(container, 'log-group')).toHaveLength(0)
+  })
+
+  it('Restart restarts Transcripts and nothing else', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await say('not-answering', { silentSince: 1_000 })
+    await click(container.querySelector('[data-testid="logs-list-wait"] [data-testid="wait-action"]')!)
+    expect(restart).toHaveBeenCalledTimes(1)
+    expect(restart).toHaveBeenCalledWith('logging')
+  })
+
+  it('after the press it says Restarting transcripts, the light travelling, with no action', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await say('not-answering', { silentSince: 1_000 })
+    await say('restarting')
+    await act(async () => { await wait(330) })
+    const w = container.querySelector('[data-testid="logs-list-wait"]') as HTMLElement
+    expect(w.getAttribute('data-s')).toBe('work')
+    expect(w.querySelector('output')!.textContent).toBe('Restarting transcripts')
+    expect(w.querySelector('[data-testid="wait-action"]')).toBeNull()
+    expect(w.querySelector('.wt-light')).not.toBeNull()
+  })
+
+  it('when it listens again the list is read again and the groups come back', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await say('not-answering', { silentSince: 1_000 })
+    expect(allById(container, 'log-group')).toHaveLength(0)
+    const reads = groupsFn.mock.calls.length
+    await say('restarting')
+    await say('listening')
+    await act(async () => { await wait(60) })
+    expect(groupsFn.mock.calls.length).toBeGreaterThan(reads)
+    expect(container.querySelector('[data-testid="logs-list-wait"]')).toBeNull()
+    expect(allById(container, 'log-group').length).toBeGreaterThan(0)
+  })
+
+  it('a service that listens, or is not read yet, changes nothing of the page', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    expect(container.querySelector('[data-testid="logs-list-wait"]')).toBeNull()
+    await say('listening')
+    expect(container.querySelector('[data-testid="logs-list-wait"]')).toBeNull()
+    expect(allById(container, 'log-group').length).toBeGreaterThan(0)
+  })
+
+  it('chips and search stay usable beside it', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await say('not-answering', { silentSince: 1_000 })
+    expect(button(container, 'Projects')).toBeTruthy()
+    expect(searchBox(container)).toBeTruthy()
+    expect((searchBox(container) as HTMLInputElement).disabled).toBe(false)
+  })
+})
