@@ -1,0 +1,130 @@
+// HOST QUARANTINE: starts real processes (/bin/sh running the setup script, with stand-in launchctl, pmset, loginctl and uname first on PATH, one of them held open for a minute). [CI] [VM] only -- never run on the owner's machine.
+/**
+ * 2.1.3-beta.42 (lane MACP41, stage 7): the POSIX `setup` script on a real
+ * /bin/sh, as the Check runs it (`/bin/sh -c '<text>' aicc <N> <D> <I>`), with
+ * stand-ins for the four programs it asks. The stand-ins print the texts the
+ * real ones printed when measured, so what is proven here is the script's own
+ * work (which program it runs, with which words, what it prints of the answer,
+ * how it ends a read that hangs) and that the app's reader takes what it prints;
+ * what the real programs print on real machines is the live job's (F25).
+ *
+ * Each run has only PATH (stand-ins first, then /usr/bin and /bin), HOME (the
+ * runner's own, which the script's first checks accept) and the case's words.
+ * Skipped where there is no /bin/sh (Windows).
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { spawnSync } from 'child_process'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import { scriptText } from '../../../src/main/remote-helper/scripts'
+import { readScriptResult } from '../../../src/main/remote-helper/ssh-exec'
+import { setupFromAnswer } from '../../../src/main/remote-helper/setup-reads'
+
+const POSIX = process.platform !== 'win32' && fs.existsSync('/bin/sh')
+const N = '0123456789abcdef0123456789abcdef'
+const D = 'a'.repeat(32)
+const I = 'b'.repeat(32)
+const HAS_TIMEOUT = POSIX && spawnSync('/bin/sh', ['-c', 'command -v timeout'], { encoding: 'utf8' }).status === 0
+
+/** `pmset -g` as a Mac prints it (the documented lines), with the three other lines that hold the word sleep. */
+const PMSET_SLEEPS = [
+  'System-wide power settings:',
+  'Currently in use:',
+  ' standby              1',
+  ' Sleep On Power Button 1',
+  ' hibernatefile        /var/vm/sleepimage',
+  ' disksleep            10',
+  ' sleep                1 (sleep prevented by powerd, sharingd)',
+  ' displaysleep         2',
+  ' lowpowermode         0',
+].join('\n')
+const PMSET_NEVER = PMSET_SLEEPS.replace(/ sleep {16}1 \(.*\)/, ' sleep                0')
+
+describe.skipIf(!POSIX)('the setup script on a real sh', () => {
+  let root = ''
+  let bin = ''
+  let log = ''
+  beforeAll(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-setup-sh-'))
+    bin = path.join(root, 'bin')
+    log = path.join(root, 'asked')
+    fs.mkdirSync(bin)
+    const stub = (name: string, body: string[]) => fs.writeFileSync(path.join(bin, name), ['#!/bin/sh', `echo "${name} $*" >> "$STUB_LOG"`, ...body, ''].join('\n'), { mode: 0o755 })
+    // uname: the case's system. launchctl: the case's exit and words, or held open. pmset: the case's text. loginctl: IdleAction only.
+    fs.writeFileSync(path.join(bin, 'uname'), '#!/bin/sh\n[ "$1" = -s ] && { echo "$STUB_OS"; exit 0; }\nexec /usr/bin/uname "$@"\n', { mode: 0o755 })
+    stub('launchctl', ['[ -z "$STUB_HANG" ] || exec sleep 60', 'printf "%s\\n" "$STUB_LAUNCHCTL_TEXT"', 'exit "${STUB_LAUNCHCTL_EXIT:-0}"'])
+    stub('pmset', ['[ -z "$STUB_HANG" ] || exec sleep 60', 'echo "Warning: Idle sleep timer is not set (stand-in)" >&2', 'printf "%s\\n" "$STUB_PMSET_TEXT"', 'exit "${STUB_PMSET_EXIT:-0}"'])
+    stub('loginctl', ['[ "$*" = "show-session -p IdleAction --value" ] || exit 2', '[ -z "$STUB_HANG" ] || exec sleep 60', 'printf "%s\\n" "$STUB_IDLE"', 'exit "${STUB_IDLE_EXIT:-0}"'])
+  })
+  afterAll(() => { if (root.startsWith(path.join(os.tmpdir(), 'aicc-setup-sh-'))) fs.rmSync(root, { recursive: true, force: true }) })
+
+  function run(env: Record<string, string>, timeoutMs = 20_000) {
+    fs.rmSync(log, { force: true })
+    const t0 = Date.now()
+    const r = spawnSync('/bin/sh', ['-c', scriptText('setup'), 'aicc', N, D, I], {
+      encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: os.homedir(), STUB_LOG: log, ...env },
+    })
+    const asked = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : []
+    return { stdout: r.stdout, stderr: r.stderr, code: r.status, ms: Date.now() - t0, asked, res: readScriptResult(r.stdout, N) }
+  }
+  const MAC = { STUB_OS: 'Darwin', STUB_LAUNCHCTL_TEXT: 'gui/501 = {', STUB_LAUNCHCTL_EXIT: '0', STUB_PMSET_TEXT: PMSET_NEVER }
+
+  it('a Mac with its desktop signed in and sleep 0: asks launchctl for gui/<its uid> and pmset -g, and the app reads fine and fine', () => {
+    const r = run(MAC)
+    expect(r.code).toBe(0)
+    expect(r.res?.ok).toBe(true)
+    expect(r.asked).toEqual([`launchctl print gui/${process.getuid?.()}`, 'pmset -g'])
+    expect(setupFromAnswer('Darwin', r.res!.values)).toEqual({ desktop: 'fine', sleep: 'fine' })
+  })
+
+  it('a Mac with no desktop (launchctl exits 125 with its words) and a sleep of 1 minute: missing and missing', () => {
+    const r = run({ ...MAC, STUB_LAUNCHCTL_EXIT: '125', STUB_LAUNCHCTL_TEXT: 'Could not print domain: 125: Domain does not support specified action', STUB_PMSET_TEXT: PMSET_SLEEPS })
+    expect(setupFromAnswer('Darwin', r.res!.values)).toEqual({ desktop: 'missing', sleep: 'missing' })
+  })
+
+  it('the sleep line is the `sleep` line only: not displaysleep, not disksleep, not Sleep On Power Button', () => {
+    const r = run({ ...MAC, STUB_PMSET_TEXT: PMSET_SLEEPS.replace(' sleep                1 (sleep prevented by powerd, sharingd)', ' hibernatemode        3') })
+    expect(setupFromAnswer('Darwin', r.res!.values).sleep).toBe('not-read')
+  })
+
+  it('launchctl or pmset that fail with any other exit: not read, never missing', () => {
+    const r = run({ ...MAC, STUB_LAUNCHCTL_EXIT: '127', STUB_PMSET_EXIT: '1', STUB_PMSET_TEXT: PMSET_SLEEPS })
+    expect(r.res?.ok).toBe(true)
+    expect(setupFromAnswer('Darwin', r.res!.values)).toEqual({ desktop: 'not-read', sleep: 'not-read' })
+  })
+
+  it('a Linux machine: asks loginctl for IdleAction only, nothing of launchctl or pmset, and the app reads ignore as fine and suspend as missing', () => {
+    const a = run({ STUB_OS: 'Linux', STUB_IDLE: 'ignore' })
+    expect(a.asked).toEqual(['loginctl show-session -p IdleAction --value'])
+    expect(setupFromAnswer('Linux', a.res!.values)).toEqual({ sleep: 'fine' })
+    const b = run({ STUB_OS: 'Linux', STUB_IDLE: 'suspend' })
+    expect(setupFromAnswer('Linux', b.res!.values)).toEqual({ sleep: 'missing' })
+  })
+
+  it('a Linux machine with no loginctl answer (an empty line, or an exit of 1 that still printed a word): not read', () => {
+    expect(setupFromAnswer('Linux', run({ STUB_OS: 'Linux', STUB_IDLE: '' }).res!.values)).toEqual({ sleep: 'not-read' })
+    expect(setupFromAnswer('Linux', run({ STUB_OS: 'Linux', STUB_IDLE: 'suspend', STUB_IDLE_EXIT: '1' }).res!.values)).toEqual({ sleep: 'not-read' })
+  })
+
+  it('another system (FreeBSD): nothing is asked, and the script still ends ok', () => {
+    const r = run({ STUB_OS: 'FreeBSD' })
+    expect(r.asked).toEqual([])
+    expect(r.res?.ok).toBe(true)
+  })
+
+  it('nothing the programs print reaches the output as text: every host value is hex or the exit number', () => {
+    const r = run({ ...MAC, STUB_LAUNCHCTL_TEXT: 'SECRET-LAUNCHCTL-WORDS', STUB_PMSET_TEXT: ` sleep 1 (SECRET-PMSET-WORDS /Users/someone)` })
+    expect(r.stdout).not.toMatch(/SECRET|someone|gui\//)
+    for (const line of r.stdout.split('\n').filter((l) => /^AICC-RESULT \S+ setup-/.test(l))) expect(line, line).toMatch(/^AICC-RESULT [0-9a-f]{32} setup-(desktop \d{1,3}|pmset [0-9a-f]*|idle [0-9a-f]*)$/)
+    expect(r.stderr).toBe('')
+  })
+
+  it.skipIf(!HAS_TIMEOUT)('a read that never ends is ended at the script\'s own bound (timeout 5), and is not read, never missing', () => {
+    const r = run({ ...MAC, STUB_HANG: '1' }, 40_000)
+    expect(r.ms).toBeLessThan(20_000)
+    expect(r.res?.ok).toBe(true)
+    expect(setupFromAnswer('Darwin', r.res!.values)).toEqual({ desktop: 'not-read', sleep: 'not-read' })
+  })
+})
