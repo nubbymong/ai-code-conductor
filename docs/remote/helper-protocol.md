@@ -1151,7 +1151,7 @@ program and its arguments are the CLI's launch exactly as without the
 command, and the wrapper is the app's fixed text (`POST_CONNECT_CLI_WRAPPER`):
 
 ```
-aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; case $- in *a*) aicc_sudo_a=1; set +a ;; *) aicc_sudo_a= ;; esac; aicc_sudo=${AICC_SUDO_TOKEN-}; aicc_sudo_store=${AICC_SUDO_STORE-}; aicc_sudo_sid=${AICC_SUDO_SESSION-}; aicc_sudo_pass=${AICC_SUDO_ASKPASS-}; unset AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION AICC_SUDO_ASKPASS; case $aicc_sudo in '') ;; *) unalias sudo 2>/dev/null; eval 'sudo() ( case ${#}:${1-} in 1:-k|1:-K|1:-V|1:-h|1:--reset-timestamp|1:--remove-timestamp|1:--version|1:--help) command sudo "$@" ;; *) AICC_SUDO_TOKEN=$aicc_sudo; AICC_SUDO_STORE=$aicc_sudo_store; AICC_SUDO_SESSION=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS; unset AICC_ASKPASS_TOKEN AICC_ASKPASS_ENDPOINT; command sudo -A "$@" ;; esac; )' ;; esac; case $aicc_sudo_a in 1) set -a ;; esac; unset aicc_sudo_a; aicc_sh=$0; aicc_dir=$1; aicc_bin=$2; aicc_cli=$3; shift 3; aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\'*) aicc_q=$aicc_q${aicc_a%%\'*}"'\''"; aicc_a=${aicc_a#*\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q; set --; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\r\n' "$1" "$aicc_cli" "${2-}"; set -- "$aicc_sh"; [ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap 'aicc_plain "The post-connect command was stopped"' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap 'aicc_plain "The post-connect command was stopped"' INT; fi; eval "$aicc_post_connect"; aicc_status=$?; trap - INT EXIT HUP; [ -z "${aicc_sudo-}" ] || unset -f sudo; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config's After connecting, run, and $aicc_cli starts anyway." ;; esac; cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"; case $aicc_bin in '') ;; *) PATH="$aicc_bin${PATH:+:$PATH}"; export PATH ;; esac; eval "set -- $aicc_exec"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$@"
+aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; case $- in *a*) aicc_sudo_a=1; set +a ;; *) aicc_sudo_a= ;; esac; aicc_sudo=${AICC_SUDO_TOKEN-}; aicc_sudo_store=${AICC_SUDO_STORE-}; aicc_sudo_sid=${AICC_SUDO_SESSION-}; aicc_sudo_pass=${AICC_SUDO_ASKPASS-}; unset AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION AICC_SUDO_ASKPASS; case $aicc_sudo in '') ;; *) unalias sudo 2>/dev/null; eval 'sudo() ( case ${#}:${1-} in 1:-k|1:-K|1:-V|1:-h|1:--reset-timestamp|1:--remove-timestamp|1:--version|1:--help) command sudo "$@" ;; *) AICC_SUDO_TOKEN=$aicc_sudo; AICC_SUDO_STORE=$aicc_sudo_store; AICC_SUDO_SESSION=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS; unset AICC_ASKPASS_TOKEN AICC_ASKPASS_ENDPOINT; command sudo -A "$@" ;; esac; )' ;; esac; case $aicc_sudo_a in 1) set -a ;; esac; unset aicc_sudo_a; aicc_sh=$0; aicc_dir=$1; aicc_bin=$2; aicc_cli=$3; shift 3; aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\'*) aicc_q=$aicc_q${aicc_a%%\'*}"'\''"; aicc_a=${aicc_a#*\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q; set --; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\r\n' "$1" "$aicc_cli" "${2-}"; set -- "$aicc_sh"; [ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap 'aicc_plain "The post-connect command was stopped"' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap 'aicc_plain "The post-connect command was stopped"' INT; fi; eval "$aicc_post_connect"; aicc_status=$?; trap - INT EXIT HUP; [ -z "${aicc_sudo-}" ] || unset -f sudo; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config's After connecting, run, and $aicc_cli starts anyway." ;; esac; cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"; case $aicc_bin in '') ;; *) if [ -d "$aicc_bin" ]; then PATH="$aicc_bin${PATH:+:$PATH}"; export PATH; fi ;; esac; eval "set -- $aicc_exec"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$@"
 ```
 
 Its `cwd` is the home folder, where the usual path types the command at the
@@ -1200,7 +1200,7 @@ folder or empty, the CLI's name, its program and its arguments, each in single q
 status as its first argument:
 
 ```
-aicc_status=$1; aicc_hand=$AICC_POST_CONNECT_HAND; unset AICC_POST_CONNECT_TAIL AICC_POST_CONNECT_HAND; eval "set -- $aicc_hand"; unset aicc_hand; aicc_sh=$1; aicc_dir=$2; aicc_bin=$3; aicc_cli=$4; shift 4; aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\'*) aicc_q=$aicc_q${aicc_a%%\'*}"'\''"; aicc_a=${aicc_a#*\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q; set --; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\r\n' "$1" "$aicc_cli" "${2-}"; set -- "$aicc_sh"; [ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config's After connecting, run, and $aicc_cli starts anyway." ;; esac; cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"; case $aicc_bin in '') ;; *) PATH="$aicc_bin${PATH:+:$PATH}"; export PATH ;; esac; eval "set -- $aicc_exec"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$@"
+aicc_status=$1; aicc_hand=$AICC_POST_CONNECT_HAND; unset AICC_POST_CONNECT_TAIL AICC_POST_CONNECT_HAND; eval "set -- $aicc_hand"; unset aicc_hand; aicc_sh=$1; aicc_dir=$2; aicc_bin=$3; aicc_cli=$4; shift 4; aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\'*) aicc_q=$aicc_q${aicc_a%%\'*}"'\''"; aicc_a=${aicc_a#*\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q; set --; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\r\n' "$1" "$aicc_cli" "${2-}"; set -- "$aicc_sh"; [ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config's After connecting, run, and $aicc_cli starts anyway." ;; esac; cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"; case $aicc_bin in '') ;; *) if [ -d "$aicc_bin" ]; then PATH="$aicc_bin${PATH:+:$PATH}"; export PATH; fi ;; esac; eval "set -- $aicc_exec"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$@"
 ```
 
 On status 0 it goes to the session's folder, puts the stand-in first on `PATH`
@@ -1552,7 +1552,6 @@ has seen; a gap is logged, and noted on the session if a hook event was lost.
 | --- | --- | --- |
 | hello; a one-shot exec | 20 s; 60 s, from ssh start, paused while an askpass prompt is open | `no-hello`; ssh stopped, exec failed |
 | the one-shot run mode (`run`, section 4; from 2.1.3-beta.21) | the review's own timeout (300 s default, at most 900 s, `src/main/review-request.ts:15`, `:20-21`, `:43`) plus 30 s, from ssh start: the exec's own `timeoutMs` (`src/main/remote-helper/ssh-exec.ts:285`), not the one-shot exec's 60 s (`EXEC_TIMEOUT_MS`, `:171`). The run mode itself ends the program at the review's own timeout after its start (`--timeout`) | ssh stopped, exec failed; the run mode ends the program's group (on Windows its job, at the next write that fails) when its standard output closes |
-| the `standin` read at an attach to a kept session (section 15's clipboard stand-in; from 2.1.3-beta.25) | 10 s, from ssh start (`STANDIN_READ_MS`, `src/main/remote-helper/session.ts`), just over ssh's 8 s `ConnectTimeout`: it runs before the terminal is shown | ssh stopped; read as no answer, so the tab's image paste is not available, and the attach goes on |
 | a reply; `probe`, `session.prepare`, `session.start`, `session.end` | 10 s; 30 s | `timeout` |
 | `file.put` (section 15) | 30 s between chunks; reply 10 s after the last | `timeout`, partial file removed |
 | heartbeat; helper with no frame from the app | `ping` every 15 s; 60 s | no `pong` in 45 s: link dropped; the relay exits, the holder stays (from 2.1.3-beta.24 a clock holder on This computer stays past its away time while the app process that launched it, or last attached to it naming itself, runs, section 15's `appPid`, so a stalled app finds it and attaches again) |
@@ -3226,68 +3225,60 @@ sends `file.put`.
 **The clipboard stand-in (from 2.1.3-beta.21; ADR-032; probe PR1 passed on
 the Rocky test host, 28 Nov 2026).**
 On a Linux host Claude Code reads a picture by running `xclip` or `wl-paste`,
-which it finds by `PATH` (ADR-032's table). For a helper tab whose Claude
-package's remote launch asks for the stand-in, the `files` fixed script
-(section 1's session files; its values gain this build's helper folder and
-`clip`, or `none`) writes, after the session's files, two scripts, `xclip` and
-`wl-paste`, into `sessions/<sid>/bin/` (the folder 0700, each script 0700, not
-the 0600 of the other session files, section 1; each written to a staging name
-and moved over its own), each of two lines:
+which it finds by `PATH` (ADR-032's table). The stand-in is two scripts,
+`xclip` and `wl-paste`, in `sessions/<sid>/bin/` (the folder 0700, each script
+0700, not the 0600 of the other session files, section 1). Until
+2.1.3-beta.41 the app wrote them, through the `files` fixed script (its values
+then carried this build's helper folder and `clip`, or `none`); from
+2.1.3-beta.42 (lane MACP41, stage 6) the holder writes them itself, from the
+launch's `pictures` (the Linux part of the picture request, below), and the
+app's script table has no stand-in value in `files`, no `standin` script and
+no `wlsock` script. Each script is two lines:
 
 ```
 #!/bin/sh
 exec '<helper>' clip --store '<store>' --session '<sid>' --as <name> [--real '<path>'] -- "$@"
 ```
 
-`<helper>` and `<store>` are the session's helper and store paths, built from
-`$HOME` as the fixed scripts build them (section 4), and `<name>` is the
-script's own name. A link alone could not name the session: the CLI runs it by
-`PATH` as `xclip`, and `/proc/self/exe` is the helper binary. `--real` is the
-absolute path of the real tool of that name, as the fixed script's own
-`command -v` finds it outside the session's `bin/` when it writes the scripts,
-and is left out when there is none. No path holding a single quote, a
-backslash or a control character is written: with such a helper, store or
-`bin/` path no `bin/` is written, and image paste in that tab shows as not
-available yet;
-with such a real tool, `--real` is left out. The script text holds no quote
-or backslash (section 4), so the single quote, double quote and backslash the
-two lines hold and the checks compare come from awk's `printf` by their codes,
-checked by their bytes first; with no awk, no `bin/` is written either. The
-`files` exec answers `clip ok`, or `clip <why>` for a stand-in not written,
-which fails nothing: the session starts, and the tab's image paste is not
-available. The launch then puts
-`sessions/<sid>/bin` first on `PATH`: core's `remoteLaunchSpec`
-(`src/main/remote-helper/session.ts`, through `clipStandInFolder`) does it
-inside the `-c` wrapper text, after the rc files, when the Claude package's
-remote launch asks for the stand-in (`clipStandIn`, a `RemoteLaunch` field,
-not a variable: `remoteLaunchSpec`'s check of the provider's environment
-refuses a variable the launch sets itself, `PATH` among them); for a login
-shell outside the sh family (no wrapper: neither `PLAIN_WRAPPER` nor the
-stand-in's) the folder goes in front of the host account's `PATH`
-(`hostAccountEnv`), where no rc file runs. The wrapper text
+`<helper>` and `<store>` are the session's helper and store paths, `<name>` is
+the script's own name. A link alone could not name the session: the CLI runs
+it by `PATH` as `xclip`, and `/proc/self/exe` is the helper binary. `--real` is
+the absolute path of the real tool of that name, as the holder finds it on its
+own `PATH` outside the session's `bin/`, and is left out when there is none. No
+path holding a single quote, a backslash, a colon or a control character is
+written (the closed set has no word of its own for it: `io`, below). The
+launch puts `sessions/<sid>/bin` first on `PATH` where that folder is there:
+core's `remoteLaunchSpec` (`src/main/remote-helper/session.ts`, through
+`pictureBinFolder`) does it inside the `-c` wrapper text, after the rc files,
+when the Claude package's remote launch says its CLI runs clipboard programs
+(`pictures: 'programs'`, a `RemoteLaunch` field, not a variable:
+`remoteLaunchSpec`'s check of the provider's environment refuses a variable
+the launch sets itself, `PATH` among them). The wrapper text
 (`CLIP_STAND_IN_WRAPPER`) is
-`PATH="$1${PATH:+:$PATH}"; export PATH; shift; exec "$0" "$@"`, the folder
-the first argument after the program, so no host path is in the text and an
-empty `PATH` gets no trailing colon. A folder that holds a colon, a single
-quote, a backslash or a control character gets no stand-in, and neither does
-a host that is not Linux (the machine's recorded system; Claude Code on macOS
-reads the pasteboard, not `xclip`): its `files` exec is asked for `none`.
+`if [ -d "$1" ]; then PATH="$1${PATH:+:$PATH}"; export PATH; fi; shift; exec "$0" "$@"`,
+the folder the first argument after the program, so no host path is in the
+text and an empty `PATH` gets no trailing colon. The test `[ -d ... ]` is the
+whole of the app's part: a folder the holder never made (a Mac's, a session
+with no pictures, a name the scripts cannot hold) changes nothing, and the
+same text is sent whatever the machine's system. The same step is in each
+form that runs shell text (after a post-connect command, the tail of fish and
+csh, the shell the command opened: each guarded the same way). Where no shell
+text runs (a login shell outside the sh family with no command: the program
+starts itself) the launch says `programs-path` instead, and the holder puts
+`bin/` first on the program's `PATH` itself when it made the scripts. A folder
+that holds a colon, a single quote, a backslash or a control character gets
+no `bin` argument; the session starts, the holder answers `file.put` with
+`no-reader` and `why` `io`, and the tab says so (the picture paragraph below).
+`bin/` is removed with the session's folder, by the app's `unsession` (one
+owner: the holder's end removes `paste/` only).
 
 A start that attaches to a session kept until it is ended runs no `files`
-exec. From 2.1.3-beta.25, when its own launch would ask
-for the stand-in, it runs the fixed `standin` script instead (its one value
-the session id), which writes nothing: it answers `clip ok` when
-`sessions/<sid>/` and its `bin/` are private real folders of the user's (as
-the fixed scripts check one, section 1) and `xclip` and `wl-paste` there are
-each a regular file, not a link, that the user may run and that names the
-session; else `clip <why>` (`no-session-folder`, `no-bin`, `no-script`,
-`other-session`), and `end ok` either way. The launch that wrote those
-scripts put `bin/` first on its CLI's `PATH`, so `clip ok` means the kept
-session's image paste reads the pictures the tab sends. Any other answer, or
-none, leaves the tab's image paste not available; the attach goes on. The
-read runs before the terminal is shown, bounded by its own `timeoutMs`, 10 s
-(`STANDIN_READ_MS`, `src/main/remote-helper/session.ts`), not the one-shot
-exec's 60 s; a read past it counts as no answer.
+exec and, from 2.1.3-beta.42, no read of the stand-in or the socket: the
+holder's hello says whether it takes pictures (`picture`; a holder kept from
+2.1.3-beta.25 to beta.41 offers `wayland` or, on Windows, `clipboard`, and
+serves the tab by what its own launch made, a PNG only for a CLI that reads
+the clipboard itself), and a holder that offers none of them is told so in
+the paste hint ("start this tab again to paste pictures into it").
 
 ```
 aicc-helper clip --store <folder> --session <sid> --as xclip|wl-paste [--real <path>] -- [args...]
@@ -3336,15 +3327,15 @@ Windows a command line it takes exits 1; one it does not take exits 2.
 `bin/` goes with the session folder at the session's end.
 Code: `helper/src/clip.rs`, its tests `helper/tests/clip.rs`.
 
-From helper 0.5.0 (lane MACP41 stage 5) a Linux holder can write the same two
+From helper 0.5.0 (lane MACP41 stage 5) a Linux holder writes the same two
 scripts itself, from a launch's `pictures` (the Linux part of the picture
-request, below). Its text is the app's, byte for byte: both are held to
-`helper/fixtures/standin.json` (the app's two `echo` lines of the `files` script,
-expanded with each vector's values, in `tests/unit/remote-helper/clip-stand-in-fixture.test.ts`
-and, on a real `sh`, `clip-stand-in-sh.test.ts`; the holder's
-`picture::standin_script`, in `helper/tests/fixtures.rs`). The app still writes
-the scripts, and the holder finds them and leaves them when they are the same
-bytes, and replaces them when they are not, as the app's own script does.
+request, below), and from stage 6 (2.1.3-beta.42) the app writes none. Its
+text is what the app's `files` script wrote through beta.41, byte for byte:
+both were held to `helper/fixtures/standin.json` (the two `echo` lines of the
+old `files` script, expanded with each vector's values; the holder's
+`picture::standin_script`, in `helper/tests/fixtures.rs`). A kept session
+whose scripts an earlier launch wrote has scripts of the same bytes, and the
+holder finds them and leaves them, or replaces them when they are not.
 
 **The data-control socket (capability `wayland`, from 2.1.3-beta.25, Linux
 only; ADR-032 R4; probe PR2 passed on the Rocky test host, 1 Dec 2026).**
@@ -3476,27 +3467,27 @@ The socket goes at the session's end, with its short name when it has one,
 and with the session folder (`unsession`; a Check's `sweep`). Code: `helper/src/wayland.rs`, its tests
 `helper/tests/wayland.rs`.
 
-The app's side (2.1.3-beta.25 plan phase 5): a Codex
-session's launch on a Linux machine asks for the socket (`wayland: true`)
-only from a holder whose hello offers `wayland`, and only when its `env`
-names neither variable the holder sets; otherwise it goes without the
-field, as before, and starts. It reads `term.launched.wayland`: with `ok`
-the tab's paste is served through the socket, and with any other answer, or
-none, the session still runs and a paste says image paste is not available
-in it, and why (the paste hint). An attach to a session kept for the tab
-sends no launch, so it reads whether that session's `wl` is there with the
-`wlsock` fixed script: `wl ok` only for a socket of the user's own, mode
-0600 and no link, in the session's private folder; it writes nothing and
-connects to nothing, and any other answer, or none, is not available. The
-paste route sends the picture by `file.put` as a PNG only (the socket
-offers no JPEG: a picture whose PNG is over 20 MiB is too large to send),
-presses Ctrl+V, Codex's own key there, on the holder's screen, and types
-the sentence and Enter once Codex's composer shows `[Image #N]` there, by
-Codex's run screen's stricter check (the footer names the tab's model once
-Codex has reported it after a turn, and before that any model with one of
-Codex's levels).
-Code: `src/main/remote-helper/session.ts` (launchWayland, waylandLaunched,
-readKeptWayland), `src/main/paste/helper-route.ts`; tests:
+The app's side. From 2.1.3-beta.25 to beta.41 (plan phase 5) a Codex session's
+launch on a Linux machine asked for the socket (`wayland: true`) only from a
+holder whose hello offered `wayland`, read `term.launched.wayland`, and, at an
+attach to a session kept for the tab, read whether that session's `wl` was
+there with the `wlsock` fixed script. From 2.1.3-beta.42 (lane MACP41, stage 6)
+it asks by `pictures: 'clipboard'` (the picture request, below), to a holder
+that offers `picture`, and reads nothing more: a Linux holder makes the socket
+for that launch, a launch that could not be given it is `no-reader` with its
+`why` at the first `file.put`, and the app has no `wlsock` script. A launch's
+`wayland` member is still read by the holder (an app of before sends it); the
+app sends none. A holder kept from beta.25 to beta.41 offers `wayland`, not
+`picture`: the tab is served through the socket its own launch made, and the
+paste route sends a PNG only to it (a picture whose PNG is over 20 MiB is too
+large to send). The paste route sends the picture by `file.put`, presses
+Ctrl+V, Codex's own key there, on the holder's screen, and types the sentence
+and Enter once Codex's composer shows `[Image #N]` there, by Codex's run
+screen's stricter check (the footer names the tab's model once Codex has
+reported it after a turn, and before that any model with one of Codex's
+levels).
+Code: `src/main/remote-helper/session.ts` (pictureFrom),
+`src/main/paste/helper-route.ts`; tests:
 `tests/unit/remote-helper/remote-codex-paste.test.ts`, and a run with a
 real Codex 0.157.1 through a holder in `tests/live/remote-paste.live.ts`
 (CI's `remote-helper-e2e` job).
@@ -3819,15 +3810,15 @@ offers `picture`, `file.stored` means the picture is where the session's
 assistant reads it. Where it is, and what the holder does to put it there, is
 that system's own part (`helper/src/picture.rs`: `prepare`, `ready`, `turn`,
 `deliver`); the app chooses nothing by system. A holder offers `picture` only
-once its system's part is complete: a Mac and Windows from helper 0.5.0; Linux
-keeps what it does (the `wayland` capability, and the stand-in above) until its
-part moves behind it: its holder has the part since stage 5 of the lane (below)
-and does not offer `picture` yet. Windows' `clipboard` is no longer offered by any holder
-of helper 0.5.0. The app acks nothing for it,
-and an ack of it changes nothing, as for `wayland` and `clipboard`. From helper
+once its system's part is complete: a Mac, Windows and, from stage 6 of the lane
+(2.1.3-beta.42), Linux. Windows' `clipboard` and Linux's `wayland` are no
+longer offered by any holder of helper 0.5.0 (a holder kept from before still
+offers them, and the app serves its tab as it was). The app acks nothing for
+it, and an ack of it changes nothing, as it did for `wayland` and
+`clipboard`. From helper
 0.5.0 one list of capabilities serves every system, with the system's own at
 index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
-"status","paste","app", <wayland | clipboard | picture>, "sudo","inbox","health",
+"status","paste","app", <picture>, "sudo","inbox","health",
 "usage"]`. The vectors are `helper/fixtures/local.json` `picture`, read by
 `helper/tests/fixtures.rs` and `tests/unit/main/session-helper-protocol.test.ts`.
 
@@ -3842,8 +3833,13 @@ index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
   (the Linux part, below), and on Linux `"clipboard"` beside an `env` that names
   `WAYLAND_DISPLAY` or `DBUS_SESSION_BUS_ADDRESS` (in any case) is `bad-field`,
   as `wayland` is: the holder sets both for it. An app sends `pictures` to a holder that offers
-  `picture` and never to one that offers `clipboard`, which is a Windows holder
-  of helper 0.4.0 and before, served as it was.
+  `picture` and never to one that offers `clipboard` or `wayland` (a Windows
+  holder of helper 0.4.0 and before; a Linux holder of beta.25 to beta.41),
+  served as it was. From 2.1.3-beta.42 every launch of the app that has a CLI
+  reading a picture carries it, on every system: `programs` for Claude Code,
+  `programs-path` where the launch runs no shell text (a login shell outside the
+  sh family and no post-connect command: the holder puts `bin` first on the
+  program's `PATH`), `clipboard` for Codex.
 - **`file.done`** `{t, put}`, from the app, no answer: `put` is the id of the
   `file.put` whose turn may end (an even whole number up to 2^53 - 1, else
   `bad-field`). It counts only from the connection that sent that picture, only
@@ -3911,11 +3907,10 @@ index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
   above; owner and mode are not read on Windows). The Windows part does not
   look at the desktop: the clipboard it writes is its own window station's, as
   the bullet above sets out.
-- **The Linux part (from helper 0.5.0; lane MACP41 stage 5; not offered yet).**
-  A Linux holder reads `pictures` and acts on it, but does not offer `picture`:
-  the app still writes the stand-in itself (above), so a launch from the app
-  never carries `pictures` to it and nothing a tab does changes by this stage.
-  A launch that does carry it (a direct request) is given:
+- **The Linux part (from helper 0.5.0; lane MACP41 stages 5 and 6).**
+  A Linux holder reads `pictures` and acts on it, and from stage 6
+  (2.1.3-beta.42) offers `picture`: the app writes no stand-in and no socket of
+  its own, and every launch of the app carries `pictures`. A launch is given:
   for `programs` and `programs-path`, the two scripts of the stand-in above in
   `sessions/<sid>/bin/` beside the store, byte for byte the app's text, with
   `<helper>` the file the holder runs, as its own folder spells it (the app's
@@ -3949,8 +3944,18 @@ index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
   first. For `clipboard` the holder makes
   the session's data-control socket as for `wayland` (the launch's reply carries
   the `wayland` word only if the launch asked for it) and sets the same two
-  variables. What could not be made is `no-reader`'s `why` on a holder that
-  offers `picture`; Linux does not yet, and `file.put` there reads it nowhere.
+  variables. What could not be made is `no-reader`'s `why`: `file.put` answers
+  it before any byte, for a session whose launch asked for a reader and could
+  not be given one (a launch that named none takes the put). The picture a
+  `file.put` brings stays under its name in the session's `paste/` folder,
+  0600, for the scripts and the socket to read (the next one replaces it, as
+  above; `paste/` goes with the holder's end, `bin/` with the session's
+  folder, by the app's `unsession`); bytes that do not begin as the name's
+  type are `wrong-type` and nothing is kept; a session that reads the
+  clipboard itself (the socket serves a PNG only) refuses a `.jpg` name
+  `wrong-type` before a byte. The bytes are checked before the hash, so a
+  picture that is both the wrong type and the wrong hash is `wrong-type` on
+  Linux. Nothing is delivered after `file.stored` and there is no turn.
 - **The turn.** A Mac's clipboard is shared by every session of the account, so
   the helper, not the app, keeps one picture at a time per account: an
   exclusive, non-waiting lock (`flock`) on the helper's own run folder
