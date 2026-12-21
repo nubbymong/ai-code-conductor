@@ -41,7 +41,7 @@ out and this computer's address towards it is no longer that one, it says Addres
   the hover words (No answer, a middle dot, Address changed), never an address.
 - The Machines page's card state follows the owner while it lists the machine (review round; machines/model.ts `remoteState`, `inContext`, `contextCounts`, read from `MachinesPage`): a machine the owner says is out
   (`reconnecting`, `unreachable`) reads Not reachable (the page's word until PR 7), one it is trying now reads Checking, and its context (and the contexts' counts) follow, a try that runs now never moving it
-  out of its context. Before, a machine that passed a Check and then went silent (the owner's own #810 case) read Reachable in green with No answer and Address changed under it while the tab said
+  out of its context. Before, a machine that passed a Check and then went silent (the case #810 reported) read Reachable in green with No answer and Address changed under it while the tab said
   Unreachable. The row (`machine-reach-row`) is drawn only on a card that reads Not reachable or Checking. `needs-check` is NOT taken from the owner: its reasons (a refused sign-in, a changed host key) have no
   words yet (REACH_WORDS says none, and the bar's Needs Check line names the record's reason, which would be a wrong one), so a machine the owner stopped for such a reason still reads what its record says on
   the page until the words sweep in PR 7. The Services card keeps its own reading (it is not one of the five places).
