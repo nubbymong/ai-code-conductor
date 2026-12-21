@@ -23,7 +23,8 @@
  * (`pictures: 'programs'`) names that to the holder, which makes the two
  * scripts, `xclip` and `wl-paste`, in the session's `bin/` folder there. The
  * launch's own text puts that folder first on the CLI's PATH where it is there
- * (`[ -d ]`, so a folder never made changes nothing): inside the `-c` wrapper,
+ * (`[ -d ] && [ ! -L ]`: a folder never made, or a link in its place, which
+ * the holder refuses too, changes nothing): inside the `-c` wrapper,
  * after the rc files, for a login shell of the sh family
  * (CLIP_STAND_IN_WRAPPER), else, where no shell text runs, the holder does it
  * (`pictures: 'programs-path'`). The CLI's own image paste then reads the
@@ -225,14 +226,14 @@ export const PLAIN_WRAPPER = 'exec "$0" "$@"'
  * clipboard stand-in): the `-c` text for a launch whose CLI reads a picture
  * through the stand-in. After the rc files it puts the session's bin/ folder
  * first on PATH, where that folder is (the holder makes it; 2.1.3-beta.42, lane
- * MACP41 stage 6: a folder that was never made, or was taken away, changes
- * nothing, as a start with no stand-in), then starts the program as
+ * MACP41 stage 6: a folder that was never made, or was taken away, or a link
+ * in its place, changes nothing, as a start with no stand-in), then starts the program as
  * PLAIN_WRAPPER does. The folder is the first argument after the program (`$1`,
  * shifted off before the exec), so no host path is in the text; an empty PATH
  * gets the folder alone, never a trailing colon, which would put the working
  * folder on PATH.
  */
-export const CLIP_STAND_IN_WRAPPER = 'if [ -d "$1" ]; then PATH="$1${PATH:+:$PATH}"; export PATH; fi; shift; exec "$0" "$@"'
+export const CLIP_STAND_IN_WRAPPER = 'if [ -d "$1" ] && [ ! -L "$1" ]; then PATH="$1${PATH:+:$PATH}"; export PATH; fi; shift; exec "$0" "$@"'
 
 /** What the stand-in's folder may not hold: PATH's separator, a control
  *  character, a single quote and a backslash (the holder's own scripts hold
@@ -429,7 +430,8 @@ export class WindowsStartRefused extends Error {
  * `programs`, with `sessionFolder` the session's own folder on the host)
  * gets that folder's bin/ first on PATH where it is there (pictureBinFolder;
  * 2.1.3-beta.42, lane MACP41 stage 6: the holder makes it, so the text
- * guards it with `[ -d ]`): inside the `-c` wrapper, after the rc files
+ * guards it with `[ -d ] && [ ! -L ]`, a folder and no link, as the holder's own
+ * check of it): inside the `-c` wrapper, after the rc files
  * (CLIP_STAND_IN_WRAPPER, the folder its first argument after the program),
  * for a login shell of the sh family. A launch outside it, which runs no rc
  * file here, is asked of the holder instead (`pictures: 'programs-path'`: the
@@ -1022,7 +1024,7 @@ function opensCliStart(folder: string, bin: string | null, program: string, args
     ...(defaulted.length > 0 ? [`export ${defaulted.join(' ')}`] : []),
     ...(names.length > 0 ? [`export ${names.map((k) => `${k}=${bashLiteral(vars[k])}`).join(' ')}`] : []),
     // Where the folder is (the holder makes it: lane MACP41, stage 6), as the other forms put it.
-    ...(bin ? [`if [ -d ${bashLiteral(bin)} ]; then PATH=${bashLiteral(bin)}"\${PATH:+:$PATH}"; export PATH; fi`] : []),
+    ...(bin ? [`if [ -d ${bashLiteral(bin)} ] && [ ! -L ${bashLiteral(bin)} ]; then PATH=${bashLiteral(bin)}"\${PATH:+:$PATH}"; export PATH; fi`] : []),
     `exec ${[program, ...args].map(bashLiteral).join(' ')}`,
   ].join('; ')
 }
@@ -1056,7 +1058,7 @@ const CLI_PLAIN_FUNCTION = `aicc_plain() { printf '\\r\\n[%s, so %s was not star
 const CLI_AFTER_COMMAND: readonly string[] = [
   `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " ${HARMLESS_FAILURE_HINT}" ;; esac`,
   `cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"`,
-  `case $aicc_bin in '') ;; *) if [ -d "$aicc_bin" ]; then PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH; fi ;; esac`,
+  `case $aicc_bin in '') ;; *) if [ -d "$aicc_bin" ] && [ ! -L "$aicc_bin" ]; then PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH; fi ;; esac`,
   'eval "set -- $aicc_exec"',
   `unset ${WRAPPER_VARIABLES}`,
   forgetOnBash('exit logout aicc_plain'),

@@ -442,8 +442,9 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   names and compares the arguments the helper gets. For `programs-path` the
   holder also puts that folder first on the program's `PATH` once the scripts
   are there, made or found (the folder was checked as private and the user's
-  own); for `programs` the launch's own text puts it first, where it is there
-  (`[ -d ]`). A picture put by `file.put` is stored in the session's `paste/`
+  own); for `programs` the launch's own text puts it first, where it is a folder
+  and no link (`[ -d ] && [ ! -L ]`, the same refusal of a link as the
+  holder's, which writes nothing through one). A picture put by `file.put` is stored in the session's `paste/`
   (0600, the one picture kept, 20 MiB at most, as on the other systems), and
   stays there for the scripts and the socket to read until the next picture or
   the holder's end; its first bytes are checked against its name's type before
