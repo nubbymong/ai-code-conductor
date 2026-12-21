@@ -410,14 +410,36 @@ describe('Remove', () => {
     expect(persistSessionState).toHaveBeenCalled()
   })
 
-  it('an Ended card has nothing to end: it is only forgotten', async () => {
+  it('an Ended card is ended through its machine too, then forgotten: a holder with nothing launched in it or an away clock reads Ended and is still there', async () => {
     useDetachedRemotesStore.setState({ entries: [helper()] })
     say({ ended: ['det-1'] })
     await mount()
     await rightClick(cards()[0])
     await click(q('[data-testid="rr-ctx-remove"]'))
-    expect(endTab).not.toHaveBeenCalled()
+    expect(endTab).toHaveBeenCalledWith('det-1', DID)
     expect(endRemote).not.toHaveBeenCalled()
+    expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
+  })
+
+  it('the same from the dialog of a card whose saved config was deleted: Remove ends it through its machine, then forgets it', async () => {
+    useConfigStore.setState({ configs: [] })
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    say({ ended: ['det-1'] })
+    await mount()
+    await click(cards()[0])
+    await click(q('[data-testid="rr-missing-remove"]'))
+    expect(endTab).toHaveBeenCalledWith('det-1', DID)
+    expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
+  })
+
+  it('an End that does not reach its machine (it answers an error) never keeps the card', async () => {
+    endTab.mockRejectedValue(new Error('no route'))
+    useDetachedRemotesStore.setState({ entries: [helper()] })
+    say({ ended: ['det-1'] })
+    await mount()
+    await rightClick(cards()[0])
+    await click(q('[data-testid="rr-ctx-remove"]'))
+    expect(endTab).toHaveBeenCalledTimes(1)
     expect(useDetachedRemotesStore.getState().entries).toHaveLength(0)
   })
 
