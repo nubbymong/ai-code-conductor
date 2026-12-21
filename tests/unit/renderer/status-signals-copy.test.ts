@@ -71,9 +71,9 @@ describe('the lost machine, Not reporting and Copy report, said right on every s
     expect(lines).toContain('with a Copy report in its header')
   })
 
-  it('the README says a lost machine once', () => {
+  it('the README says an unreachable machine once', () => {
     expect(readme.split('A machine you added that is unreachable shows in the title bar').length - 1).toBe(1)
-    expect(readme).toContain('with its session, only while a tab is open on it. **Reconnect** shows while it is unreachable, and two or more machines are one part that says how many.')
+    expect(readme).toContain('with its session, only while a tab is open on it or a session you left running waits for it. **Reconnect** shows while it is unreachable, and two or more machines are one part that says how many.')
   })
 })
 
