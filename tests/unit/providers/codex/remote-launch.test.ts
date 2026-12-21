@@ -374,11 +374,11 @@ describe('the conversation: resumed by the id its hook events named', () => {
     expect(codexRemoteArgs(opts(co, { conversation: ID, reconnect: true }), HELPER)).toEqual(['resume', ID, ...fresh])
   })
 
-  it('a reconnect with none known continues the newest there; a new tab starts fresh; an id of another shape is never put on the line', () => {
+  it('a reconnect with none known starts a new conversation, never the newest there; a new tab starts fresh; an id of another shape is never put on the line', () => {
     const fresh = codexRemoteArgs(opts(co), HELPER)
-    expect(codexRemoteArgs(opts(co, { reconnect: true }), HELPER)).toEqual(['resume', '--last', ...fresh])
+    expect(codexRemoteArgs(opts(co, { reconnect: true }), HELPER)).toEqual(fresh)
     expect(codexRemoteArgs(opts(co, { conversation: '--last; rm -rf ~' }), HELPER)).toEqual(fresh)
-    expect(codexRemoteArgs(opts(co, { conversation: '../x', reconnect: true }), HELPER)).toEqual(['resume', '--last', ...fresh])
+    expect(codexRemoteArgs(opts(co, { conversation: '../x', reconnect: true }), HELPER)).toEqual(fresh)
   })
 
   // Review round 2 (finding 1): Restart and pick a conversation is honoured

@@ -128,15 +128,17 @@ export function claudeSignInDone(event: Readonly<{ kind: string; payload: Readon
 /** Where a launch starts in the conversation.
  *  Restart and pick a conversation: `--resume` alone, Claude Code's
  *  own list of the folder's conversations. A reconnect: `--resume <id>` for
- *  the one the tab's hook events named (core hands it only for the launch's
- *  own folder: resumesInItsFolder), so two tabs of one config in one folder
- *  each carry on with their own, as a local tab resumes by id; `--continue`
- *  (the newest in that folder) only when no id is known. Any other launch:
- *  nothing (a new conversation). */
+ *  the one the tab's own events and statuses named (core hands it only for the
+ *  launch's own folder: resumesInItsFolder), so two tabs of one config in one
+ *  folder each carry on with their own, as a local tab resumes by id. Never the
+ *  newest one in the folder (2.1.3-beta.42, PARI42 PR 4, D4): with no id of
+ *  Claude Code's own form known, the launch carries nothing and begins a new
+ *  conversation, and core says so in the tab (remote-helper/conversation-word.ts).
+ *  Any other launch: nothing (a new conversation). */
 export function claudeRemoteResume(o: Pick<RemoteLaunchOptions, 'conversation' | 'reconnect' | 'pickConversation'>): string[] {
   if (o.pickConversation === true) return ['--resume']
   if (!o.reconnect) return []
-  return typeof o.conversation === 'string' && CLAUDE_CONVERSATION_ID_RE.test(o.conversation) ? ['--resume', o.conversation] : ['--continue']
+  return typeof o.conversation === 'string' && CLAUDE_CONVERSATION_ID_RE.test(o.conversation) ? ['--resume', o.conversation] : []
 }
 
 /** The CLI's arguments: the config's effort, model, permission mode and extra

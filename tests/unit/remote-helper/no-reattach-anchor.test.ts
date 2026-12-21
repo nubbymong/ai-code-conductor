@@ -123,6 +123,8 @@ const anchorChild = (): FakeChild => ssh.children[ssh.calls.findIndex((c) => c.s
 const open = (c: FakeChild): boolean => c.exitCode === null && c.signalCode === null
 
 /** Starts tab `id` against a new holder and waits for its launch and attach. */
+/** A conversation a restored tab was saved on, which the start keeps for its next launch (2.1.3-beta.42: a launch carries on by id, never by being the newest). */
+const SAVED = { uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: '/home/dev/work' }
 async function started(id: string, s: SSHOptions = PERSISTENT, extra: Record<string, unknown> = {}): Promise<{ holder: FakeHolder; pty: RemoteHelperPty; shown: () => string }> {
   const holder = new FakeHolder(remoteSessionId(id), id, store)
   host(holder)
@@ -234,20 +236,22 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
     forgetRemoteHelperTab(id)
   })
 
-  it('a Restart after it showed its session carries on its conversation (--continue); a close and a new start does not', async () => {
+  it('a Restart after it showed its session carries on its own conversation, by id; a close and a new start does not', async () => {
     const id = 'nr-restart'
     forgetRemoteHelperTab(id)
-    const first = await started(id)
-    expect(argv(first.holder)).not.toContain('--continue')
+    const first = await started(id, PERSISTENT, { resume: SAVED })
+    expect(argv(first.holder)).not.toContain('--resume')
     first.pty.kill()
     forgetRemoteHelperTab(id, true)
     await until('the first holder ended', () => first.holder.ended)
     const second = await started(id)
-    expect(argv(second.holder)).toContain('--continue')
+    expect(argv(second.holder)).toContain(SAVED.uuid)
+    expect(argv(second.holder)).not.toContain('--continue')
     second.pty.kill()
     forgetRemoteHelperTab(id)
     await until('the second holder ended', () => second.holder.ended)
     const third = await started(id)
+    expect(argv(third.holder)).not.toContain('--resume')
     expect(argv(third.holder)).not.toContain('--continue')
     third.pty.kill()
     forgetRemoteHelperTab(id)
@@ -257,9 +261,10 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
     const id = 'nr-restored'
     forgetRemoteHelperTab(id)
     noteRestoredRemoteTabs([{ id }])
-    const tab = await started(id)
+    const tab = await started(id, PERSISTENT, { resume: SAVED })
     try {
-      expect(argv(tab.holder)).toContain('--continue')
+      expect(argv(tab.holder)).toContain(SAVED.uuid)
+      expect(argv(tab.holder)).not.toContain('--continue')
       expect(ssh.scripts()).toContain('anchor')
     } finally {
       tab.pty.kill()

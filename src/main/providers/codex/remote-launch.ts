@@ -19,8 +19,8 @@
 //   switch and the user's own extra arguments. Exact resume, as here:
 //   `resume <id>` first, for the conversation the tab's own hook events
 //   named (core keeps it across a Restart: RemoteLaunchOptions.conversation);
-//   a reconnect with none known continues the newest one there (`resume
-//   --last`, as Claude Code's launch there takes `--continue`). A Restart
+//   a reconnect with none known begins a new one and says so (2.1.3-beta.42:
+//   never `resume --last`, the newest one there). A Restart
 //   and pick a conversation opens Codex's own list there (`resume` alone),
 //   never the conversation the tab was on: the list the resume picker shows
 //   here is a program of this computer's, which does not run there.
@@ -141,11 +141,13 @@ function toolSwitchesOf(settings: RemoteLaunchOptions['settings']): ConductorToo
 /** Where the launch starts in the conversation: `resume` alone (Codex's own
  *  list of conversations) when the user asked to pick one, `resume <id>` for
  *  the one the tab's hook events named (an id of Codex's own shape only),
- *  `resume --last` for a reconnect with none known, nothing for a new one. */
+ *  nothing otherwise. Never `resume --last`, the newest one (2.1.3-beta.42,
+ *  PARI42 PR 4, D4): a reconnect with none known begins a new conversation, and
+ *  core says so in the tab (remote-helper/conversation-word.ts). */
 export function codexRemoteResume(o: Pick<RemoteLaunchOptions, 'conversation' | 'reconnect' | 'pickConversation'>): string[] {
   if (o.pickConversation === true) return ['resume']
   if (typeof o.conversation === 'string' && CODEX_CONVERSATION_ID_RE.test(o.conversation)) return ['resume', o.conversation]
-  return o.reconnect ? ['resume', '--last'] : []
+  return []
 }
 
 /** The CLI's arguments on the host (see the top of this file for what each

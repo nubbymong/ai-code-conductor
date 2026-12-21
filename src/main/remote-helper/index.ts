@@ -534,8 +534,10 @@ const keptShown = new Set<string>()
 /** 2.1.3-beta.25: the tabs with the away clock (whose
  *  Connection is SSH) whose terminal attached at least once this run, by app
  *  session id, until the tab is closed. A Restart ends such a tab's holder,
- *  so its next start launches again on its conversation (--continue); a tab
- *  whose first start failed starts fresh. */
+ *  so its next start launches again on its conversation (`--resume <id>`,
+ *  the one its own events and statuses named; with none known a new one,
+ *  said in the tab: never the newest); a tab whose first start failed
+ *  starts fresh. */
 const clockShown = new Set<string>()
 /** 2.1.3-beta.25 phase 2: the conversation each tab's CLI is on, by app
  *  session id, as its provider read it from the tab's newest hook event that
@@ -555,11 +557,10 @@ const conversations = new Map<string, { id: string; cwd: string }>()
  *  refusal (fresh-conversation.ts). But a start that is refused (its
  *  provider is off, another copy of its config runs, its account is not
  *  signed in there) leaves the tab with no conversation of its own, and a
- *  later plain Restart would carry on with `--continue`, the newest
- *  conversation in its folder: the one the user chose not to carry on. So
- *  every start of the tab until it has one of its own begins a new
- *  conversation, as the asked one would have. It can only remove a
- *  resume, never add one. */
+ *  later plain Restart would carry on with the conversation the tab was on:
+ *  the one the user chose not to carry on. So every start of the tab until it
+ *  has one of its own begins a new conversation, as the asked one would have.
+ *  It can only remove a resume, never add one. */
 const freshAsked = new Set<string>()
 /** beta.33 lane V5: each tab's start's account, and the
  *  carry of its workflow journals a Switch Account that carried its
@@ -763,9 +764,9 @@ const programRestarts = new Set<string>()
  * does (its kill, then its start): that kill ends the session there
  * whatever its kind (RemoteHelperPty.endAtRestart; an SSH Persistent tab's
  * Restart otherwise attaches to it again), and that start launches the CLI
- * again on the conversation the tab is on (`--resume <id>`, else
- * `--continue`, as a reconnect does: the tab showed its session, so its next
- * start resumes), with the tab's account, folder and options, never
+ * again on the conversation the tab is on (`--resume <id>`, the id its own
+ * events and statuses named; with none known a new conversation, said in the
+ * tab, never the newest one in the folder), with the tab's account, folder and options, never
  * attaching to the session that ran (replaceKept). Refused, with why, for a
  * tab not open through the helper now, a plain terminal or a sign-in tab,
  * and one whose CLI has not shown yet. Nothing is ended here.
@@ -1466,8 +1467,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, conversations.get(sessionId)) : undefined
     // A provider that resumes by id only in
     // the folder the conversation ran in (Claude Code) is handed it only for
-    // a launch in that folder; a reconnect elsewhere carries on with the
-    // newest one there, as before.
+    // a launch in that folder; a reconnect elsewhere begins a new conversation
+    // there (2.1.3-beta.42: never the newest one in the folder).
     const sameFolder = !kept || remote.resumesInItsFolder !== true || kept.cwd === remoteCwd(sshHere.remotePath, mm.home)
     if (!sameFolder) d.log(`[remote-helper] ${sessionId}: its conversation ran in another folder on its machine, so this start does not resume it by id`)
     const conversation = kept && sameFolder ? kept.id : undefined
@@ -1702,7 +1703,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     }
   })
   // The tab showed its session: a kept tab's, or (2.1.3-beta.25)
-  // one with the away clock's, for its next start's --continue.
+  // one with the away clock's, for its next start's resume.
   const noteShown = (): void => {
     if (!pty.everShown) return
     if (pty.untilEnded) keptShown.add(sessionId)

@@ -169,7 +169,7 @@ export function switchClaudeTabBack(session: Session, restart: Restart): boolean
  *  next start would reconnect to the conversation it ran (the latch a run
  *  that reached its CLI sets), so the latch is let go as well, as the helper
  *  switch's new conversation does: the usual SSH path then starts its CLI
- *  with no --continue, and a helper tab's launch resumes none. */
+ *  with no --continue, and a helper tab's launch resumes none (and never the newest). */
 export function startClaudeTabAfresh(session: Session, restart: Restart): boolean {
   const went = restart(session.sshConfig ? { sshReachedClaudeRunning: false } : undefined, { freshConversation: true })
   if (went) switchedFrom.delete(session.id)

@@ -543,7 +543,7 @@ describe('a Codex SSH tab through the session helper', () => {
     expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper`) && l.includes('not kept (no re-attach'))).toBe(true)
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)
-    // One restored with no conversation saved carries on with the newest there, as a kept one's does.
+    // One restored with no conversation saved begins a new one (2.1.3-beta.42: never the newest there).
     const id2 = 'cx-anchored-2'
     const second = new FakeHolder(remoteSessionId(id2), id2, store)
     forgetRemoteHelperTab(id2)
@@ -555,7 +555,9 @@ describe('a Codex SSH tab through the session helper', () => {
     noteRestoredRemoteTabs([{ id: id2 }])
     spawnPty(tabWin, id2, { ssh: { ...SSH_TAB, detachable: true }, cols: 100, rows: 30, ...CODEX, configId: 'cfg-codex' })
     await until(() => second.attached !== null && second.launch !== null)
-    expect((second.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', '--last'])
+    expect((second.launch as { argv: string[] }).argv[4]).toBe(MACHINE.codex!.path)
+    expect((second.launch as { argv: string[] }).argv).not.toContain('--last')
+    expect((second.launch as { argv: string[] }).argv).not.toContain('resume')
     await endRemoteTab(id2)
     forgetRemoteHelperTab(id2)
   })
@@ -597,7 +599,7 @@ describe('a Codex SSH tab through the session helper', () => {
     forgetRemoteHelperTab(id)
   })
 
-  it('a restored tab\'s saved conversation of another shape is never put on the line: a new conversation, or --last for a kept one', async () => {
+  it('a restored tab\'s saved conversation of another shape is never put on the line: a new conversation, never --last', async () => {
     store = mkdtempSync(join(tmpdir(), 'rh-codex-restored-bad-'))
     const id = 'cx-restored-bad'
     const holder = new FakeHolder(remoteSessionId(id), id, store)
@@ -607,7 +609,9 @@ describe('a Codex SSH tab through the session helper', () => {
     noteRestoredRemoteTabs([{ id }])
     spawnPty(tabWin, id, { ssh: { ...SSH_TAB, detachable: true }, cols: 100, rows: 30, ...CODEX, remoteVia: 'helper', resume: { uuid: '--last; rm -rf ~', cwd: '/home/ops' } })
     await until(() => holder.attached !== null && holder.launch !== null)
-    expect((holder.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', '--last'])
+    expect((holder.launch as { argv: string[] }).argv[4]).toBe(MACHINE.codex!.path)
+    expect((holder.launch as { argv: string[] }).argv).not.toContain('--last')
+    expect((holder.launch as { argv: string[] }).argv).not.toContain('resume')
     expect(remoteTabResumeTarget(id)).toBeUndefined()
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)

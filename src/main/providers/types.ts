@@ -593,9 +593,9 @@ export interface ProviderRemoteLaunch {
    *  conversation only from the folder it ran in (Claude Code keeps its
    *  conversations by project folder), so core hands its next launch the
    *  kept id only when the launch starts in the folder that conversation ran
-   *  in; otherwise none, and a reconnect carries on with the newest one in
-   *  the launch's folder. Absent or false: the id goes whatever the folder
-   *  (Codex finds a conversation by its id alone). */
+   *  in; otherwise none, and the launch begins a new conversation in that
+   *  folder (2.1.3-beta.42: never the newest one there). Absent or false: the
+   *  id goes whatever the folder (Codex finds a conversation by its id alone). */
   resumesInItsFolder?: boolean
   /** 2.1.3-beta.33: the CLI's own folder in the
    *  machine's home folder whose `projects/<project folder>/<conversation>/
