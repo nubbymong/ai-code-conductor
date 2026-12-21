@@ -75,9 +75,9 @@ describe('transcripts-worker follow (LG1)', () => {
     const send = (m: ToTranscriptsWorker | { type: 'follow'; on: boolean }): void => fake.post(m as ToTranscriptsWorker)
     /** The posts that stored lines (a tail that starts posts one too, with count 0). */
     const stored = (): number => out.filter((m) => m.type === 'new-messages' && m.count > 0).length
-    /** The tails that started: the one-time build's `built` notice is a count 0 post too (it starts at ready now), and is not one. */
+    /** The tails that started: the one-time build's `built` notice and its `building` count are count 0 posts too, and are not one. */
     const starts = (): Extract<FromTranscriptsWorker, { type: 'new-messages' }>[] =>
-      out.filter((m): m is Extract<FromTranscriptsWorker, { type: 'new-messages' }> => m.type === 'new-messages' && m.count === 0 && !m.built)
+      out.filter((m): m is Extract<FromTranscriptsWorker, { type: 'new-messages' }> => m.type === 'new-messages' && m.count === 0 && !m.built && !m.building)
     return { worker, out, beats, send, stored, starts }
   }
   type H = ReturnType<typeof makeWorker>
