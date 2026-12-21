@@ -23,7 +23,7 @@ Pictures, Linux paste and the other stages are not touched. The helper's version
     targets are masked: then it cannot, and it is fine. `ignore` and `lock` are fine when the targets are masked or no session is x11,
     wayland or mir; with a desktop session there, or no answer about sessions, they are NOT READ (a desktop's own automatic suspend, GNOME's
     Power setting, is not seen, so fine would be a claim with no proof). Anything else is not read. A laptop's lid setting is NOT a reading.
-    Four rules from the second review round (the recheck of the first fix):
+    Rules from the second review round (the recheck of the first fix), one of them (infinity) re-ruled in the third:
     - A WSL distribution added through its own ssh server (the probe's word, `wslOwnServer`) and a machine whose detect read exits 0 (a
       container with a systemd of its own: LXC, nspawn, Docker with systemd) read sleep as NOT READ for every idle action: its logind says
       nothing of the machine it runs on (the PC that sleeps is the Windows host or the container's host). A detect read that exits 1 (no
@@ -32,10 +32,19 @@ Pictures, Linux paste and the other stages are not touched. The helper's version
       not known and `ignore` reads NOT READ (before, the first sixteen ids were asked and "no desktop session" came from part of a list;
       every tab and every Check is its own logind session, so seventeen is ordinary). The app also reads more than sixteen `Type=` lines as
       not known. Such an id is still never handed to a command.
-    - An idle action of any kind with an `IdleActionUSec` of `0` or `infinity` is never taken by logind (it returns at once for 0, and an
-      infinite wait never ends), so it is read as `ignore` is: fine with the targets masked or no desktop session, not read with one, and
-      never missing. (Before, a suspend with either value read missing, which would have told a person to change a machine that stays up.)
-      Any other wait reads as before. The record keeps no number for them.
+    - An idle action of any kind with an `IdleActionUSec` of `0` is never taken by logind (`manager_dispatch_idle_action`, in systemd's
+      `src/login/logind.c`, returns at once for a value of 0 or less, as it does for `ignore`), so it is read as `ignore` is: fine with the
+      targets masked or no desktop session, not read with one, and never missing. (Before, a suspend with a wait of 0 read missing, which
+      would have told a person to change a machine that stays up.) Any other wait reads as before. The record keeps no number for it.
+    - `IdleActionUSec=infinity` is NOT "never" (third review round; the second round had read it so). The same function adds the wait to the
+      time the manager went idle with plain unsigned `+`, and `USEC_INFINITY` is nowhere in that file: infinity is the largest number, the
+      sum wraps to one less than the idle time, and the action is taken AT ONCE when the manager is idle (an idle desktop session, on every
+      version; nobody logged in, on systemd main). Only while a tty or unspecified session holds the machine is it never. The Check reads
+      neither the systemd version nor a desktop's idle hint, so it cannot tell which. So: infinity with an action that sleeps (`suspend`,
+      `hibernate`, `hybrid-sleep`, `suspend-then-hibernate`, `sleep`) is NOT READ, except with both sleep targets masked, which stays fine
+      (nothing can sleep the machine); infinity with an action that ends the machine (`poweroff`, `halt`, `reboot`, `kexec`) is NOT READ
+      always (masked sleep targets do not stop it). Never missing for infinity, and never fine but for the masked-sleep case. The record
+      keeps no number for it.
     - A `systemctl` that is not there (exit 127, nothing printed: an elogind machine has loginctl and none) is told from one that is there
       and gave no answer. Not there: the targets cannot be masked, so a suspend is missing, as before. No answer (no words, one word, a cut
       word, an error, out of time, no exit line): the read failed, so a suspend or hibernate is NOT READ, never missing. The script prints
@@ -78,7 +87,7 @@ Nothing. `RemoteMachineView` is unchanged: no screen reads the field. The five s
 card) and stage 9 (what to do about each) have something true to show. The length of a sleep that reads missing is kept
 (`sleepSeconds`: the mockup's "Sleeps after 10 min"). Not kept, and so not available to stage 8: powercfg's battery (DC) value,
 whether a Windows start of 2 is delayed, a Linux desktop's own automatic suspend (a Linux machine with a desktop session reads as not
-read, never as fine), and whether Windows hibernation is on. A suspend with an `IdleActionUSec` of `0` or `infinity` is not missing (logind never takes it): it reads as `ignore` does, with no number. A WSL distribution or a container reads sleep as not read.
+read, never as fine), and whether Windows hibernation is on. A suspend with an `IdleActionUSec` of `0` is not missing (logind never takes it): it reads as `ignore` does, with no number. With `infinity` it is not read (logind may take it at once or never), fine only with both sleep targets masked. A WSL distribution or a container reads sleep as not read.
 
 ### ADR-009 note (the adversarial pass is held for the release candidate; this lists what it must attack)
 
@@ -132,11 +141,16 @@ Five commits of tests alone (5d43f115f, 92f6ab73f, e7d110980, 31f684dbe, 9394d28
   AC index by its place, not by a match on any line that ends in zeros).
 - The second review round's tests (the recheck of the first fix), each red first and its own commit: the log test's machine id (every id the
   test file draws now starts `600f312d`, so the old match failed on every run until the id was taken out; it no longer fails by chance),
-  an idle wait of `0` or `infinity`, a systemctl that is not there against one that gave no answer (parser, record, the script's own text
+  an idle wait of `0` or `infinity` (the `infinity` half was re-ruled in the third round, below), a systemctl that is not there against one that gave no answer (parser, record, the script's own text
   and, on a real sh, exits 127, 1 and a hang ended at `timeout 3`), seventeen and twenty-two sessions, exactly sixteen, and hostile ids
   (never handed to a command, and then no `ok`), and a WSL distribution and a container (the probe's word, and the detect read's exit
   of 0, 1, 127 and 124, through the parser, the record and the real sh). `setup-sh.test.ts` is HOST QUARANTINE: it was not run on the
   owner's machine; the script's text was checked with `sh -n` and `bash --posix -n`, and its session function with function stand-ins.
+- The third review round's tests, red first and its own commit: an idle wait of `infinity` for every action that sleeps and every action that
+  ends the machine, with the sleep targets masked, open, with no systemctl, with no answer and with no exit line, each with no session, a
+  text login, a desktop and no answer about sessions (not read everywhere, fine only for a sleeping action with both targets masked, never
+  missing), over the whole product as well; `0` keeps its own block. Two mutants, each red: no not-read for a sleeping action with
+  infinity (2 failed), infinity with an ending action read as missing (3).
 - Mutants, each red under the tests: an unknown launchctl exit read as missing (13 failed), a failed Check forgetting the earlier
   reading (1), the host in the log line (4), a failed exec read as missing (8).
 
