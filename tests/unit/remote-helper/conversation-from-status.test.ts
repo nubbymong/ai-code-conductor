@@ -201,7 +201,9 @@ describe('a tab whose hook events named no conversation', () => {
     await closed(id, second)
   })
 
-  it('also across an app restart: the saved conversation is what the restored tab carries on with', async () => {
+  // The restored tab's launch is the same one a hook event's id takes (resumes by the saved id on the routes that carry on:
+  // kept-sessions.test.ts, no-reattach-anchor.test.ts); what this proves is that the status's id is what a save writes and a restore keeps.
+  it('also across an app restart: the save writes it, and the restored tab keeps it', async () => {
     const id = 'cs-across'
     forgetRemoteHelperTab(id)
     const first = await started(id)
@@ -213,7 +215,8 @@ describe('a tab whose hook events named no conversation', () => {
     // The next run: the tab is restored with what the save wrote.
     noteRestoredRemoteTabs([{ id }])
     const next = await started(id, SSH_TAB, { resume: saved })
-    expect(resumeOf(argv(next.holder))).toEqual(['--resume', ONE])
+    expect(remoteTabConversation(id)).toBe(ONE)
+    expect(remoteTabResumeTarget(id)).toEqual(saved)
     await closed(id, next)
   })
 

@@ -584,6 +584,17 @@ export interface ProviderRemoteLaunch {
    *  be resumed yet (Claude Code: its SessionStart at a start or a /clear,
    *  before any transcript), so a tab keeps the one it can carry on. */
   conversationOf?(payload: Readonly<Record<string, unknown>>): string | null
+  /** 2.1.3-beta.42 (PARI42 PR 4, D4): the conversation one status of the tab names, as an id the provider's own resume takes, or null:
+   *  a second source for a tab whose hook events were never heard. Only when the status shows the conversation has a transcript to
+   *  find (Claude Code: tokens above 0), and only an id of the provider's own shape; the status was read by the provider's own
+   *  `statusLine` first. Untrusted input from the host. Core keeps it as it keeps a hook event's, but never an id that an event
+   *  named as one with no turn since (`emptyConversationOf`). Absent: the provider's statuses name none. */
+  conversationOfStatus?(line: Readonly<RemoteStatusLine>): string | null
+  /** 2.1.3-beta.42 (PARI42 PR 4, D4): the conversation one hook event of the tab says has just begun and has no turn yet (Claude
+   *  Code: a SessionStart at a start or a /clear), as an id of the provider's own shape, or null. Core remembers it for the tab until a
+   *  turn names a conversation: a tab whose conversation is empty has nothing to lose at its Restart (no word is said), and a status
+   *  that names it with a stale figure is not taken for a conversation with a transcript. Untrusted input from the host. Absent: none. */
+  emptyConversationOf?(payload: Readonly<Record<string, unknown>>): string | null
   /** 2.1.3-beta.42 (PARI42 PR 5, D8): true when one hook event of the tab, as its launch's keep-list cut it, says that a sign-in
    *  finished inside the session (Claude Code's authentication-complete notification, which its /login ends with). Core then reads
    *  the tab's machine once, and the tab takes the account that read finds for it (remote-helper/sign-in-notice.ts). Untrusted input

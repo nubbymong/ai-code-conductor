@@ -118,6 +118,26 @@ export function claudeRemoteConversation(payload: Readonly<Record<string, unknow
   return typeof kind === 'string' && CLAUDE_TURN_EVENTS.has(kind) ? id : null
 }
 
+/** The conversation a status names, once it shows the conversation has a transcript: tokens above 0, which Claude Code reports only
+ *  after a turn (its `current_usage` is null before the first). The line's id was read by `claudeRemoteStatusLine` from `session_id`
+ *  and is of Claude Code's own shape only; checked again here, so no other path to this function puts another shape on a line.
+ *  2.1.3-beta.42 (PARI42 PR 4, D4). */
+export function claudeRemoteStatusConversation(line: Readonly<RemoteStatusLine>): string | null {
+  const id = line.conversationId
+  if (typeof id !== 'string' || !CLAUDE_CONVERSATION_ID_RE.test(id)) return null
+  const shown = (typeof line.inputTokens === 'number' && line.inputTokens > 0) || (typeof line.outputTokens === 'number' && line.outputTokens > 0)
+  return shown ? id : null
+}
+
+/** The conversation one hook event says has just begun: a SessionStart at a start or a /clear (`source` startup or clear), before any
+ *  transcript of it. Not a resumed one (its transcript is there), not a compaction (the same conversation goes on), and not an
+ *  event of another kind. Only an id of Claude Code's own shape. 2.1.3-beta.42 (PARI42 PR 4, D4). */
+export function claudeRemoteEmptyConversation(payload: Readonly<Record<string, unknown>>): string | null {
+  const id = payload.session_id
+  if (typeof id !== 'string' || !CLAUDE_CONVERSATION_ID_RE.test(id)) return null
+  return payload.hook_event_name === 'SessionStart' && (payload.source === 'startup' || payload.source === 'clear') ? id : null
+}
+
 /** 2.1.3-beta.42 (PARI42 PR 5, D8): the notice a /login inside the session ends with: a Notification event whose kind is
  *  `auth_success` (Claude Code's own docs name it: "Authentication completes"). One value of that one field; any other kind of
  *  notification, and the same word in another event or of another shape, is not it. */
@@ -627,6 +647,10 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   // Its hook events name its conversation,
   // which a reconnect resumes by id, in the folder it ran in.
   conversationOf: claudeRemoteConversation,
+  // 2.1.3-beta.42 (PARI42 PR 4, D4): and its status line names it once a turn has been, so a tab whose hook events were never heard still
+  // carries on by id; a SessionStart at a start or a /clear is a conversation with no turn yet.
+  conversationOfStatus: claudeRemoteStatusConversation,
+  emptyConversationOf: claudeRemoteEmptyConversation,
   // A /login inside the session ends with its notice, and the tab takes the account the machine then names.
   signInDone: claudeSignInDone,
   resumesInItsFolder: true,

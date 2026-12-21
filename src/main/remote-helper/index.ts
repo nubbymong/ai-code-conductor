@@ -547,8 +547,18 @@ const clockShown = new Set<string>()
  *  tab's folder on its machine; until the tab is closed. A Restart keeps it, so the
  *  tab's next launch carries on with it, and each save of the app's tabs
  *  writes it to the tab's record (remoteTabResumeTarget), so a tab the next
- *  run restores carries on with it too. */
-const conversations = new Map<string, { id: string; cwd: string }>()
+ *  run restores carries on with it too. 2.1.3-beta.42 (PARI42 PR 4, D4): the tab's
+ *  status line names it too, once it shows tokens (ProviderRemoteLaunch.conversationOfStatus),
+ *  for a tab whose hook events were never heard; `did` is the machine it was learned on
+ *  (none for a restored tab's saved one: its config's own machine), and a start on another
+ *  machine lets it go rather than put it on that machine's launch line. */
+const conversations = new Map<string, { id: string; cwd: string; did?: string }>()
+/** 2.1.3-beta.42 (PARI42 PR 4, D4): the conversation each tab's CLI has just begun and has no turn in yet, by app session id
+ *  (ProviderRemoteLaunch.emptyConversationOf: Claude Code's SessionStart at a start or a /clear), until a turn or a status with
+ *  tokens names a conversation for the tab, the tab starts a new conversation on purpose, or it is closed. A Restart keeps it. A tab
+ *  in it has nothing to lose at its next start, so no word is said (conversation-word.ts), and a status that names it with a stale
+ *  figure is not taken for a conversation with a transcript. */
+const emptyConversations = new Map<string, string>()
 /** L5.2; plan D32: the tabs that asked for a new conversation
  *  at main's spawn door (a Switch Account's "Start a new conversation",
  *  the spawn option `freshConversation`), by app session id, until a hook
@@ -568,6 +578,7 @@ const freshAsked = new Set<string>()
 const journalCarries = new RemoteJournalCarries((msg) => deps?.log(msg))
 onFreshStart((sessionId, options) => {
   conversations.delete(sessionId)
+  emptyConversations.delete(sessionId)
   // Only a start through here can take it, so only a tab on another machine keeps it.
   if ((options as { readonly ssh?: unknown }).ssh) freshAsked.add(sessionId)
 })
@@ -664,6 +675,7 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   keptShown.delete(sessionId)
   clockShown.delete(sessionId)
   conversations.delete(sessionId)
+  emptyConversations.delete(sessionId)
   statusModels.delete(sessionId)
   promptsSeen.delete(sessionId)
   programRestarts.delete(sessionId)
@@ -1471,7 +1483,13 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // there (2.1.3-beta.42: never the newest one in the folder).
     const sameFolder = !kept || remote.resumesInItsFolder !== true || kept.cwd === remoteCwd(sshHere.remotePath, mm.home)
     if (!sameFolder) d.log(`[remote-helper] ${sessionId}: its conversation ran in another folder on its machine, so this start does not resume it by id`)
-    const conversation = kept && sameFolder ? kept.id : undefined
+    // 2.1.3-beta.42 (PARI42 PR 4, D4): an id learned on another machine is never put on this one's launch line, and is let go.
+    const sameMachine = !kept?.did || kept.did === mm.did
+    if (!sameMachine) {
+      d.log(`[remote-helper] ${sessionId}: its conversation was learned on another machine, so this start does not resume it by id`)
+      conversations.delete(sessionId)
+    }
+    const conversation = kept && sameFolder && sameMachine ? kept.id : undefined
     // 2.1.3-beta.26: one sudo token for this start, in both
     // launches a tab on an account may run.
     // None for a container config (its saved password is the engine's), on the container route and on the tmux route alike.
@@ -1507,7 +1525,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // account found, with the usage source of the launch the start made (the driver's current plan: a tab bound to the machine's own
       // sign-in started on that, not on its account folder's plan). None for a tab apart (a container: its account is the container's, which
       // that read does not see; PR 8's `limits.read` is its door), and none for a provider that names no notice or has no accounts on hosts.
-      ...(d.signals ? { signals: notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home)) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log })) } : {}),
+      ...(d.signals ? { signals: notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home), mm.did) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log })) } : {}),
       ...(account ? { account } : {}),
       ...(sudo ? { sudo } : {}),
       // Never attached to the session its CLI's Restart ended.
@@ -1921,18 +1939,37 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
 /** 2.1.3-beta.25 phase 2: a tab's signals, with the conversation each of its
  *  hook events names (the provider's conversationOf, on the event as cut to
  *  its launch's keep-list) kept for the tab while it is open, with its
- *  folder on its machine (`cwd`); a late event of a tab already closed keeps
- *  nothing. */
-function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunch, cwd: string): RemoteSignalDeps {
+ *  folder on its machine (`cwd`) and the machine (`did`); a late event of a
+ *  tab already closed keeps nothing. 2.1.3-beta.42 (PARI42 PR 4, D4): and the
+ *  conversation its status lines name once they show tokens. */
+function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunch, cwd: string, did: string): RemoteSignalDeps {
+  /** The tab has a conversation of its own now: not empty, and no new one asked for (freshAsked). */
+  const keep = (appPtyId: string, id: string): void => {
+    conversations.set(appPtyId, { id, cwd, did })
+    emptyConversations.delete(appPtyId)
+    freshAsked.delete(appPtyId)
+  }
   return {
     ...signals,
+    // 2.1.3-beta.42 (PARI42 PR 4, D4): a status that shows tokens names its conversation too, for a tab whose hook events were never
+    // heard; never one that an event said has no turn yet (a stale figure after a /clear), never for a tab no longer open.
+    status: (appPtyId, line) => {
+      let id: string | null = null
+      try { id = via.conversationOfStatus?.(line) ?? null } catch { id = null }
+      if (id && lastPath.has(appPtyId) && emptyConversations.get(appPtyId) !== id) keep(appPtyId, id)
+      signals.status(appPtyId, line)
+    },
     event: (appPtyId, e) => {
       let id: string | null = null
       try { id = via.conversationOf?.(e.payload) ?? null } catch { id = null }
+      if (!id && lastPath.has(appPtyId)) {
+        // A conversation just begun, with no turn yet: nothing of it to lose, and no id to resume.
+        let empty: string | null = null
+        try { empty = via.emptyConversationOf?.(e.payload) ?? null } catch { empty = null }
+        if (empty) emptyConversations.set(appPtyId, empty)
+      }
       if (id && lastPath.has(appPtyId)) {
-        conversations.set(appPtyId, { id, cwd })
-        // The tab has a conversation of its own now (freshAsked).
-        freshAsked.delete(appPtyId)
+        keep(appPtyId, id)
         // The id a switched start goes on under takes its
         // journals; a prompt on the carried id itself means the CLI stayed on
         // it. Never in the way of the tab's signal below.
