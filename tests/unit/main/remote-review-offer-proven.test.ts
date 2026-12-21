@@ -29,6 +29,7 @@ import { codexRemoteReview } from '../../../src/main/providers/codex/remote-revi
 import { claudeRemoteReview } from '../../../src/main/providers/claude/remote-review'
 import { mergeRegistry, type ModelRegistry } from '../../../src/shared/model-registry'
 import registryJson from '../../../resources/model-registry.json'
+import { changelog } from '../../../src/renderer/changelog'
 
 const SHA = 'a'.repeat(64)
 const REGISTRY = mergeRegistry(registryJson as unknown as ModelRegistry, null)
@@ -179,6 +180,13 @@ describe('D21: a review is offered exactly where its refusal would not come (eve
     expect(remoteClaudeReviewOffered(TARGET, null, EVERY_ROW_PROVEN)).toBe(false)
     // A machine that is no longer on the list is not offered it either.
     expect(remoteReviewOffered({ did: 'ffffffffffffffffffffffffffffffff', cwd: '/x' }, hostOf(m), EVERY_ROW_PROVEN)).toBe(false)
+  })
+
+  it('the beta.42 changelog line says what the agent meets: the tool is not there, and no reply says why', () => {
+    const line = changelog.find((e) => e.version === '2.1.3-beta.42')!.changes.find((c) => c.description.startsWith('A review is offered to a session on a machine only where'))!
+    expect(line, 'the D21 line is in the beta.42 entry').toBeDefined()
+    expect(line.description).not.toContain('it still says why')
+    expect(line.description).toContain('does not have the tool')
   })
 
   it('a record or a machine that throws offers nothing and does not throw', () => {

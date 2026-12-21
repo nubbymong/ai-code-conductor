@@ -379,7 +379,7 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
   // beside its other pins, so this file names no assistant but Claude Code.
   it('the Code review and Settings cards place the preview on every system and name a Windows machine', () => {
     expect(card('code-review')).toContain('on a Linux machine (a preview) can ask for a')
-    expect(card('code-review')).toContain('Linux x86-64 machines so far (a Mac or a Windows machine refuses it)')
+    expect(card('code-review')).toContain('Linux x86-64 machines so far (a Mac or a Windows machine is not offered it)')
     // 2.1.3-beta.38 (the remote cutover, ADR-046): no switch to name as a third preview.
     expect(card('settings')).toContain('Remote sessions have no switch: a Claude Code SSH tab, or a ')
     expect(card('settings')).not.toContain('A third preview, **Remote sessions through the session helper**')
@@ -424,7 +424,7 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
     ]) expect(w, part).toContain(part)
     expect(g).toContain('runs on this computer, or, as a preview in the app on every system,')
     expect(g).not.toContain('with the remote sessions preview turned on')
-    expect(g).toContain('An arm64 machine, a Mac or a Windows machine refuses with a reason until it is proven there')
+    expect(g).toContain('An arm64 machine, a Mac or a Windows machine is not offered the review until it is proven there')
     expect(g).not.toMatch(/Windows only, off by default|\(Windows, a preview, off by default\)|On Windows, with \*Remote sessions through the session helper\* on/)
   })
 })
