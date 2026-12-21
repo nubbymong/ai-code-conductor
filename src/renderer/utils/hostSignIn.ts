@@ -31,9 +31,8 @@ import { reportSpawnEnd } from './spawnEndNotice'
 import { hasSpawned } from '../ptyTracker'
 import { signInTabStartsClaude } from './signInBanner'
 import { usePasteHintStore } from '../stores/pasteHintStore'
-import { TOAST_MS, TOAST_WORDS } from '../lib/tab-toast-words'
-import { parentOfPartnerPtyId } from '../../shared/multi-spawn-rule'
-import type { TerminalLinkWhy } from '../../shared/terminal-link'
+import { TOAST_MS } from '../lib/tab-toast-words'
+import { sayLinkNotOpened } from './linkNotOpened'
 import { NORMAL_WINDOW_WORD } from '../components/accounts/words'
 
 /** The account's name as the app's lists name it (its profile's name, else
@@ -196,23 +195,8 @@ export function openHostTabLink(sessionId: string, href: string): void {
   }, () => sayLinkNotOpened(sessionId))
 }
 
-/**
- * A link clicked in a terminal that did not open, said once in the tab's own
- * toast (MACU42 pull request 1): "On the other machine" for an address of this
- * computer printed in a session on another machine, "Not opened" for any other
- * reason. Never silence. `ptyId` is the terminal's: a partner terminal's
- * notice goes to its tab.
- */
-export function sayLinkNotOpened(ptyId: string, why: TerminalLinkWhy = 'refused'): void {
-  const tabId = parentOfPartnerPtyId(ptyId) ?? ptyId
-  const away = why === 'other-machine'
-  usePasteHintStore.getState().notify(tabId, {
-    text: away ? TOAST_WORDS.linkOtherMachine : TOAST_WORDS.linkNotOpened,
-    title: away ? 'Not opened here: the address is that machine\'s own' : undefined,
-    tone: 'info',
-    ms: TOAST_MS.paste,
-  })
-}
+/** A link that did not open, said once in the tab's own toast (utils/linkNotOpened.ts; the same name as ever). */
+export { sayLinkNotOpened }
 
 /** How a sign-in tab ends (D49): it closes, or it stays with one reason line. */
 export type SignInTabEnd = { close: true } | { close: false; reason: string }

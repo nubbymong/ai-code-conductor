@@ -77,13 +77,8 @@
   {
    "id": "D11",
    "what": "An address on localhost, opened from a page button, the browser pane or the agent's browser tools",
-   "state": "different",
-   "issues": [
-    788,
-    829
-   ],
-   "closes": "PARI42 PR 7",
-   "why": "Here: src/renderer/components/CommandBar.tsx: this computer, which is where the session's server runs. On a machine: The same code, so still this computer. src/main/conductor-mcp-server.ts does not tell the agent so. Closed by PARI42 PR 7: Use MACU42's localhost rule in these three places too, and say it in the tool's text."
+   "state": "same",
+   "why": "Here: an address that names the computer it is read on (localhost, 127.0.0.1, [::1], 0.0.0.0 and the spellings the URL parser folds to them) opens from a page button, the browser pane and the agent's browser tools for a session on this computer. On a machine, since PARI42 PR 7, the same address opens nothing and says On the other machine (the pane's bar and the tab's toast; src/renderer/components/CommandBar.tsx, src/renderer/components/WebviewPane.tsx, src/renderer/stores/webviewStore.ts), main's pane doors refuse it (src/main/ipc/webview-handlers.ts), and the agent's tools (open_in_app_browser and vision_navigate, src/main/conductor-mcp-server.ts) refuse it and say in one sentence in their own text that localhost is the app's computer. The rule is the one MACU42 PR 1 gave the terminal's links (S13), isThisMachinesOwnAddress in src/shared/terminal-link.ts, so there is no second table of hosts. Tested in tests/unit/main/webview-own-address-door.test.ts, tests/unit/renderer/webview-own-address-tab.test.tsx, tests/unit/renderer/commandbar-own-address.test.tsx and tests/unit/main/conductor-mcp-own-address.test.ts."
   },
   {
    "id": "D12",
@@ -113,7 +108,7 @@
    "id": "D14",
    "what": "Claude effort level",
    "state": "same",
-   "why": "Here: src/main/providers/claude/statusline.ts gives the effort level from every status. On a machine, since PARI42 PR 6, it is kept from every status (CLAUDE_STATUS_KEEP in src/main/providers/claude/remote-launch.ts) and mapped as a short plain lower-case word (a level the app does not know yet is passed on, as the local line passes it on; anything that is not a word is dropped), so a /effort made in the session reaches the strip at the next status; hook events carry it too (src/main/effort-tracker.ts). Tested in tests/unit/remote-helper/claude-remote-status-effort.test.ts."
+   "why": "Here: src/main/providers/claude/statusline.ts gives the effort level from every status. On a machine, since PARI42 PR 6, it is kept from every status (CLAUDE_STATUS_KEEP in src/main/providers/claude/remote-launch.ts) and mapped as a short plain lower-case word (the one bound in src/shared/effort-word.ts, which the Codex mapping takes too since PARI42 PR 7; a level the app does not know yet is passed on, as the local line passes it on; anything that is not a word is dropped), so a /effort made in the session reaches the strip at the next status; hook events carry it too (src/main/effort-tracker.ts). Tested in tests/unit/remote-helper/claude-remote-status-effort.test.ts."
   },
   {
    "id": "D15",
@@ -146,32 +141,25 @@
   {
    "id": "D19",
    "what": "The Index logs row in a Codex config for a machine",
-   "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 7",
-   "why": "Here: src/renderer/providers/codex/index.ts: shown, and it works. On a machine: The same line shows it for a machine too, where src/main/logging/should-register-run.ts never indexes. Claude's row is local only (src/renderer/providers/claude/config-form.ts). Closed by PARI42 PR 7: Show it for this computer only until remote transcripts exist."
+   "state": "same",
+   "why": "Here: src/renderer/providers/claude/config-form.ts draws the Index transcripts row for this computer only. On a machine, since PARI42 PR 7, Codex's editor part (src/renderer/providers/codex/index.ts) says the same, because src/main/logging/should-register-run.ts never indexes a session on a machine, so a switch for it would set nothing. It comes back with the transcripts of a machine (D25). Tested in tests/unit/renderer/config-editor-index-row-this-computer.test.ts, over every assistant."
   },
   {
    "id": "D20",
    "what": "canvas_render of a file",
    "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 7",
-   "why": "Here: src/main/canvas-mcp-tool.ts: reads the file in the session's folder. On a machine: src/main/canvas-mcp-tool.ts and src/main/canvas/canvas-store.ts refuse every path, in words about registered folders; the tool's text still prefers a file (src/main/remote-helper/remote-tools.ts). Closed by PARI42 PR 7: For a remote session say: send the page as text."
+   "natural": true,
+   "why": "Natural, by reason: The app reads files of this computer only, and a file a session wrote on another machine is on that machine. Here: canvas_render reads htmlPath inside the session's folder (src/main/canvas-mcp-tool.ts). On a machine, since PARI42 PR 7: the tool's own text says first to send the page as html and no longer tells it to pass a path, a path named anyway is refused before anything is read in words that name html, and the tool list says the same (src/main/remote-helper/remote-tools.ts). Tested in tests/unit/main/canvas-render-another-machine.test.ts. A built directory (uat) is refused for such a session in the same words, as the tool's own text says it is not available to it yet (the same test file); serving one is D43."
   },
   {
    "id": "D21",
-   "what": "Reviews offered where they are always refused",
-   "state": "different",
+   "what": "Reviews on a machine of a kind no probe has passed on",
+   "state": "missing",
    "issues": [
     829
    ],
-   "closes": "PARI42 PR 7",
-   "why": "Here: A review on this computer runs where the tool is offered. On a machine: src/main/codex-review-remote.ts and src/main/claude-review-remote.ts: offered on every machine that has the reviewer, run only on Linux x64. Closed by PARI42 PR 7: Offer it only where it is proven; then prove the others."
+   "closes": "later",
+   "why": "Here: A review on this computer runs where the tool is offered. On a machine, since PARI42 PR 7: codex_review and claude_review are offered to a session on a machine only where the probes PV1 and PV2 passed (REMOTE_REVIEW_PROVEN in src/main/codex-review-remote.ts: Linux x86-64 today), by the record the refusal itself reads (src/main/codex-review-remote.ts, src/main/claude-review-remote.ts), so an agent on a Mac, on Windows or on Linux arm64 is not shown a tool that could only refuse: the tool is not on its list, so a call by name is the host's answer for a tool it does not have, and the refusal with the reason (still in both reviews) stays as defence in depth, reached only if the record changes after the offer. Tested over every machine kind in tests/unit/main/remote-review-offer-proven.test.ts. No pull request of beta.42 proves the other kinds; it stays listed with its issue. Mend when built: run the probes on each kind and record the PASS."
   },
   {
    "id": "D22",
@@ -185,13 +173,13 @@
   },
   {
    "id": "D23",
-   "what": "The Insights page does not say that it covers this computer only",
-   "state": "different",
+   "what": "The Insights page covers this computer only",
+   "state": "missing",
    "issues": [
     829
    ],
-   "closes": "PARI42 PR 7",
-   "why": "Here: src/main/insights-runner.ts: its own sessions. On a machine: Remote sessions are not read, and src/renderer/components/InsightsPage.tsx has no word of it. The Tokenomics page says This computer (src/renderer/components/tokenomics/tk-labels.ts). Closed by PARI42 PR 7: Put This computer in its header, as Tokenomics does."
+   "closes": "later",
+   "why": "Here: src/main/insights-runner.ts reads the sessions of this computer. On a machine: the sessions on a machine are not read (their transcripts stay there, D25). Since PARI42 PR 7 the header of src/renderer/components/InsightsPage.tsx says This computer, in the words of the Tokenomics page (src/renderer/components/tokenomics/tk-labels.ts), with and without reports; tested in tests/unit/renderer/insights-header-this-computer.test.tsx. No pull request of beta.42 reads the sessions of a machine; it stays listed with its issue. Mend when built: read a machine's transcripts, with D25."
   },
   {
    "id": "D24",
@@ -371,7 +359,7 @@
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/canvas-mcp-tool.ts. On a machine: src/main/canvas/canvas-store.ts: only folders of this computer. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: A plan of its own, after the round on tool rules."
+   "why": "Here: src/main/canvas-mcp-tool.ts. On a machine: src/main/canvas/canvas-store.ts: only folders of this computer, so since PARI42 PR 7 a uat render from a session on a machine is refused (src/main/canvas-mcp-tool.ts runCanvasRender) and the page goes as html. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: A plan of its own, after the round on tool rules."
   },
   {
    "id": "D44",
@@ -531,12 +519,9 @@
   {
    "id": "D60",
    "what": "New cloud agent from a saved config (found by the checker)",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 7",
-   "why": "Here: src/renderer/components/NewAgentDialog.tsx. On a machine: Same lines list local configs only. Closed by PARI42 PR 7: Say it in the list."
+   "state": "different",
+   "natural": true,
+   "why": "Natural, by reason: A cloud agent runs on this computer, in a folder of this computer, so only the configs of this computer can start one. Here: src/renderer/components/NewAgentDialog.tsx lists the saved configs of this computer. On a machine, since PARI42 PR 7: a config for a machine is not offered and the list says This computer only, as a heading over its options, and the heading stays when none is left to list. Tested in tests/unit/renderer/cloud-agent-config-list-this-computer.test.tsx."
   },
   {
    "id": "D61",
@@ -1625,6 +1610,13 @@
   },
   {
    "file": "src/renderer/components/CommandBar.tsx",
+   "in": "CommandBar",
+   "asks": "useRunsOnAMachine(webviewKey)",
+   "entry": "D11",
+   "why": "The bar's probe of the pages its commands watch leaves out an address that names this computer itself (localhost, 127.0.0.1, [::1], 0.0.0.0) for a tab whose own type says it runs on a machine: such an address there means that machine's server, which this computer's browser cannot reach, so probing it would show this computer's own page of that port. Closed in this base by PARI42 PR 7; a press says so in the tab's toast (refuseOwnAddressOfAnotherMachine), the probe says nothing."
+  },
+  {
+   "file": "src/renderer/components/CommandBar.tsx",
    "in": "syncDecision",
    "asks": "caps.runsOn(cmd.target || 'claude', place) === 'remote'",
    "entry": "D71",
@@ -2393,10 +2385,10 @@
   },
   {
    "file": "src/renderer/hooks/useRunsOnAMachine.ts",
-   "in": "useRunsOnAMachine",
-   "asks": "s.sessions.find((x) => x.id === sessionId)?.sessionType === 'ssh'",
+   "in": "onAMachine",
+   "asks": "sessions.find((x) => x.id === sessionId)?.sessionType === 'ssh'",
    "entry": "D1",
-   "why": "The window's own question, from the type of the tab in the store: it holds a question back for a tab opened on a machine a second ago, which main's records do not hold yet. It never answers for main, whose guard decides every question that does arrive from its own records."
+   "why": "The window's own question, from the type of the tab in the store: it holds a question back for a tab opened on a machine a second ago, which main's records do not hold yet. It never answers for main, whose guard decides every question that does arrive from its own records. One rule for the hook and for the code that decides at a click (tabRunsOnAMachine: the browser pane's bar, navigate and page button, D11), so the two cannot read a tab two ways."
   },
   {
    "file": "src/renderer/hooks/useStatuslineSubscription.ts",
@@ -2926,6 +2918,13 @@
    "asks": "!!sshConfig",
    "entry": "K13",
    "why": "A machine tab may attach to a kept session unless its config says not detachable; a local tab has nothing to attach to."
+  },
+  {
+   "file": "src/renderer/utils/ownAddress.ts",
+   "in": "tabOwnAddressOnAMachine",
+   "asks": "tabRunsOnAMachine(tabId)",
+   "entry": "D11",
+   "why": "The browser pane's address rule in the window: an address that names this computer itself (isThisMachinesOwnAddress, the one table of hosts) is not taken for a tab whose own type says it runs on a machine, because there it means that machine's server and this computer's browser would show this computer's own page of that port. The store's navigate, the address bar, a page button and the page watch of a command all ask through this one function, so each of them is covered by this line; a tab on this computer opens its own localhost as ever. Closed in this base by PARI42 PR 7; the pane's doors in main answer the same rule from their own records (ipc/terminal-link-handlers.ts)."
   },
   {
    "file": "src/renderer/utils/partnerShell.ts",

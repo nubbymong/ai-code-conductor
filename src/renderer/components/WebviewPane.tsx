@@ -9,6 +9,8 @@ import { useProviderAccountsStore, accountDisplayName } from '../stores/provider
 import { codexWebActionAccountId } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
 import { normaliseBrowserInput, shortUrlLabel } from '../../shared/browser-url'
+import { tabOwnAddressOnAMachine } from '../utils/ownAddress'
+import { TOAST_WORDS } from '../lib/tab-toast-words'
 import heroUrl from '../assets/aicc-browser-http.svg'
 import { WaitEdge } from './ui/Waiting'
 
@@ -710,6 +712,8 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   const go = (raw: string) => {
     const result = normaliseBrowserInput(raw)
     if (!result.ok) { setAddressError(result.error); return }
+    // D11 (PARI42 PR 7): an address of this computer's own is not one a tab on another machine can show; say so where the user typed it.
+    if (tabOwnAddressOnAMachine(sessionId, result.url)) { setAddressError(TOAST_WORDS.linkOtherMachine); return }
     setAddressError(null)
     setAddressEditing(false)
     addressRef.current?.blur()

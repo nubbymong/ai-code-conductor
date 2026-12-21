@@ -30,7 +30,7 @@ import type { RemoteToolRow } from './remote-helper/remote-tools'
 import {
   REVIEW_TIMEOUT_MS, TIMEOUT_SECONDS_MIN, TIMEOUT_SECONDS_MAX, formatTimeoutForMessage, reviewArgsSchema, buildClaudePrompt, buildCodexPrompt, chooseCodexReview, chooseClaudeReview, claudeReviewEnvironment, codexRanOn, claudeRanOn, codexReviewChoiceText, claudeReviewChoiceText, MAX_REVIEWS_PER_SESSION, reviewsInFlight, type ReviewArgs, type ReviewToolResult, type ReviewMaterial, type ReviewPick, type ReviewPickResult,
 } from './review-request'
-import { REMOTE_REVIEW_NOT_ENABLED, remoteReviewOffered, runRemoteCodexReview, type RemoteReviewDeps, type RemoteReviewHost } from './codex-review-remote'
+import { REMOTE_REVIEW_NOT_ENABLED, remoteReviewOffered, runRemoteCodexReview, type RemoteReviewDeps, type RemoteReviewHost, type RemoteReviewProof } from './codex-review-remote'
 import { REMOTE_CLAUDE_REVIEW_NOT_ENABLED, remoteClaudeReviewOffered, runRemoteClaudeReview } from './claude-review-remote'
 
 /** `ranOn` null: the reviewer never started, so the footer names no model. */
@@ -581,9 +581,10 @@ function runningAppRemoteDeps(host: RemoteReviewHost | null): RemoteReviewDeps |
 }
 
 /** Whether a registered remote tab's connection is offered codex_review: its
- *  machine's record names Codex (its last Check found it there). */
-export function remoteCodexReviewOffered(target: RemoteReviewTarget | null, host: Pick<RemoteReviewHost, 'machine'> | null = remoteReviewHost): boolean {
-  return remoteReviewOffered(target, host)
+ *  machine's record names Codex (its last Check found it there) and a review is
+ *  proven on that kind of machine (codex-review-remote.ts remoteReviewOffered). */
+export function remoteCodexReviewOffered(target: RemoteReviewTarget | null, host: Pick<RemoteReviewHost, 'machine'> | null = remoteReviewHost, proven?: RemoteReviewProof): boolean {
+  return remoteReviewOffered(target, host, proven)
 }
 
 /**
@@ -663,9 +664,10 @@ export function remoteClaudeReviewReady(
   target: RemoteReviewTarget | null,
   host: Pick<RemoteReviewHost, 'machine'> | null = remoteReviewHost,
   launchRefusal: (providerId: ProviderId) => ProviderLaunchRefusal | null = providerProbeRefusal,
+  proven?: RemoteReviewProof,
 ): boolean {
   if (launchRefusal('claude') !== null) return false
-  return remoteClaudeReviewOffered(target, host)
+  return remoteClaudeReviewOffered(target, host, proven)
 }
 
 /**

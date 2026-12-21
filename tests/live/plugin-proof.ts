@@ -18,10 +18,11 @@
  * properly encoded", its line cut).
  */
 import { PLUGIN_FLAT_NAMES, PLUGIN_TREE } from '../../src/main/canvas/canvas-plugin-text'
+import { WINDOWS_PRIVATE_DROP, WINDOWS_PRIVATE_LEFT } from '../../src/main/remote-helper/scripts-windows'
 import { fitToCommandLine, type WindowsHostTools } from './host-tools'
 
-/** The tools the proof reads with. */
-export type ProofTool = 'text' | 'exists' | 'ownerAndAccess'
+/** The tools the proof reads with ('account' reads the signed-in account's own id, no path). */
+export type ProofTool = 'text' | 'exists' | 'ownerAndAccess' | 'account'
 
 /** One ssh call: the tool, the paths it reads, and its script body for windowsCommand. */
 export interface ProofRead {
@@ -41,7 +42,7 @@ export interface PluginProof {
   readonly files: readonly string[]
   /** The flat names the session's files went by, which the plugin step moves. */
   readonly flat: readonly string[]
-  /** Everything to read, each its own ssh call, none longer than cmd.exe takes. */
+  /** Everything to read, each its own ssh call, none longer than cmd.exe takes. The account's id is read once, last (`accountSidOf`). */
   readonly reads: readonly ProofRead[]
 }
 
@@ -59,6 +60,37 @@ export function pluginProofReads(tools: WindowsHostTools, sessionFolder: string)
     folders,
     files,
     flat,
-    reads: [...reads('text', files), ...reads('exists', [...folders, ...files, ...flat]), ...reads('ownerAndAccess', [sessionFolder, ...folders])],
+    reads: [...reads('text', files), ...reads('exists', [...folders, ...files, ...flat]), ...reads('ownerAndAccess', [sessionFolder, ...folders]), { tool: 'account', paths: [], body: ACCOUNT_SID_READ }],
   }
+}
+
+/**
+ * The signed-in account's own id, printed as `AICC-SID <id>`: one short line, far inside a command line cmd.exe takes. The access lists the
+ * proof reads carry this id as a number, and the script's own check (AiccPv, src/main/remote-helper/scripts-windows.ts) takes it as LA before
+ * it asks whether a list is private, so the proof needs it to ask the same question.
+ */
+const ACCOUNT_SID_READ: readonly string[] = ["[Console]::Out.WriteLine('AICC-SID ' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)"]
+
+/** The id the account's read printed. Refuses an answer with none, with two, or with a word that is not an id. */
+export function accountSidOf(out: Buffer | string): string {
+  const text = Buffer.isBuffer(out) ? out.toString('utf8') : out
+  const ids = text.split(/\r?\n/).filter((l) => l.startsWith('AICC-SID')).map((l) => l.slice('AICC-SID'.length).trim())
+  if (ids.length === 0) throw new Error('the account\'s read printed no account id')
+  if (ids.length > 1) throw new Error(`the account's read printed more than one account id: ${ids.join(', ')}`)
+  if (!/^S-1-\d+(?:-\d+)+$/.test(ids[0])) throw new Error(`the account's read printed a word that is not an id: ${ids[0]}`)
+  return ids[0]
+}
+
+/**
+ * The folders among `paths` whose access list is not private, by the two patterns the script itself makes its check with (WINDOWS_PRIVATE_DROP
+ * and WINDOWS_PRIVATE_LEFT, as tests/unit/remote-helper/windows-scripts-real-ps.test.ts reads the same lists): the account's id taken as LA,
+ * the entries of SY, BA, LA and CO dropped, and what is left a known owner and at most deny entries. A path with no list read is named too.
+ */
+export function notPrivateFolders(accountSid: string, read: ReadonlyMap<string, { readonly sddl: string }>, paths: readonly string[]): string[] {
+  const drop = new RegExp(WINDOWS_PRIVATE_DROP, 'g')
+  const left = new RegExp(WINDOWS_PRIVATE_LEFT)
+  return paths.filter((p) => {
+    const sddl = read.get(p)?.sddl ?? ''
+    return sddl === '' || !left.test(sddl.split(accountSid).join('LA').replace(drop, ''))
+  })
 }

@@ -1750,7 +1750,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 85
+      "lineCount": 86
     },
     {
       "path": "src/main/codex-review-remote.ts",
@@ -1759,7 +1759,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 72
+      "lineCount": 73
     },
     {
       "path": "src/main/codex-review-usage.ts",
@@ -2149,7 +2149,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 4
+      "lineCount": 3
     },
     {
       "path": "src/main/providers/claude/remote-review.ts",
@@ -4167,6 +4167,13 @@
     },
     {
       "path": "src/shared/container-command.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 2
+    },
+    {
+      "path": "src/shared/effort-word.ts",
       "predicates": [
         "P14"
       ],
@@ -6856,6 +6863,14 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/main/remote-review-offer-proven.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "lineCount": 19
+    },
+    {
       "path": "tests/unit/main/review-provider-off.test.ts",
       "predicates": [
         "P04",
@@ -8022,6 +8037,13 @@
       "lineCount": 181
     },
     {
+      "path": "tests/unit/providers/effort-word-bound.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 15
+    },
+    {
       "path": "tests/unit/providers/host-color-scheme.test.ts",
       "predicates": [
         "P13"
@@ -8593,6 +8615,14 @@
       "lineCount": 68
     },
     {
+      "path": "tests/unit/renderer/cloud-agent-config-list-this-computer.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 5
+    },
+    {
       "path": "tests/unit/renderer/cloud-agent-retry-copy.test.tsx",
       "predicates": [
         "P05",
@@ -8809,6 +8839,13 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/renderer/config-editor-index-row-this-computer.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 7
+    },
+    {
       "path": "tests/unit/renderer/config-row-persistent-title.test.tsx",
       "predicates": [
         "P05",
@@ -8965,6 +9002,13 @@
         "P13"
       ],
       "lineCount": 135
+    },
+    {
+      "path": "tests/unit/renderer/insights-header-this-computer.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/renderer/insights-no-iframe.test.tsx",

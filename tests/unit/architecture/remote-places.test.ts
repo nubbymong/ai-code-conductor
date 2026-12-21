@@ -108,11 +108,19 @@ describe('ssh on a start\'s options', () => {
 
 describe('a call of a name that asks', () => {
   it('each of the names, called or the callee of a call', () => {
-    for (const name of ['isRemoteHelperTab', 'runsThroughRemoteHelper', 'useHelperTabHost', 'restartTabKind', 'isFarKind', 'runsElsewhere', 'cliSignInOf', 'useRunsOnAMachine']) {
+    for (const name of ['isRemoteHelperTab', 'runsThroughRemoteHelper', 'useHelperTabHost', 'restartTabKind', 'isFarKind', 'runsElsewhere', 'cliSignInOf', 'useRunsOnAMachine', 'tabRunsOnAMachine']) {
       expect(asks(`function f(id) { return ${name}(id) }`), name).toEqual([`${name}(id)`])
       expect(asks(`function f(id, m) { return m.${name}(id) }`), name).toEqual([`m.${name}(id)`])
     }
     expect(asks(`function f(d, id) { return (d.throughHelper ?? runsThroughRemoteHelper)(id) }`)).toEqual(['(d.throughHelper ?? runsThroughRemoteHelper)(id)'])
+  })
+
+  it('the window\'s own question asked at a click, outside React: a call of tabRunsOnAMachine is a place, as the hook\'s call is (the browser pane\'s address rule, D11)', () => {
+    const own = placesIn(`export function tabOwnAddressOnAMachine(tabId, url) { return isOwn(url) && tabRunsOnAMachine(tabId) }`, 'src/renderer/utils/fixture.ts')
+    expect(own.map((p) => [p.in, p.asks, p.how])).toEqual([['tabOwnAddressOnAMachine', 'tabRunsOnAMachine(tabId)', 'call']])
+    // A new caller anywhere in src is found too, so remote-parity.test.ts asks for its line: it cannot add a difference unseen.
+    expect(tsx(`export function Pane({ tabId }) { return tabRunsOnAMachine(tabId) ? null : <b /> }`).map((p) => p.asks)).toEqual(['tabRunsOnAMachine(tabId)'])
+    expect(asks(`function f(id) { const on = tabRunsOnAMachine(id); return on }`)).toEqual(['tabRunsOnAMachine(id)'])
   })
 
   it('a restart kind: the kind asked, and the call that says it', () => {

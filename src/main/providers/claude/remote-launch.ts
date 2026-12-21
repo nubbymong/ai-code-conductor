@@ -58,6 +58,7 @@ import { pluginFlatFiles } from '../../canvas/canvas-plugin-text'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
 import { SHARED_DIR_NAMES, underHostHome } from '../../../shared/account-folder'
 import { DEFAULT_CLI_AUTH_METHOD, isCliAuthMethod } from '../../../shared/account-web-session'
+import { effortWord } from '../../../shared/effort-word'
 import { isOpaqueId } from '../../../shared/providers/ids'
 import { sanitizeClaudeManagedSettings } from './managed-launch'
 import { claudeImagePasteKey } from './clipboard-paste'
@@ -491,14 +492,6 @@ export const CLAUDE_HOOK_KEEP: readonly string[] = [
   'transcript_path', 'agent_id', 'effort.level', 'error', 'reason', 'error_type', 'source',
 ]
 
-/** An effort level from a machine, bounded by its SHAPE: a short plain word, lower case: a letter, then letters, digits, `_` or `-`,
- *  32 characters at most. The Codex mapping bounds its own effort word by another shape (codex/remote-status.ts EFFORT_RE: 1 to 16
- *  letters, no digit, `_` or `-`), so there are two shapes for one kind of word; one shared bound is owed in PARI42 PR 7. Not by a
- *  list of the words known today: the local status line passes the level on unchanged and
- *  effort-tracker.ts passes an unknown level on to the strip (a fixed set re-creates its documented restore crash), so a level Claude Code
- *  adds later must reach a tab on a machine as it reaches a local one, and the strip's pill shows an unknown word as it is. */
-const EFFORT_RE = /^[a-z][a-z0-9_-]{0,31}$/
-
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined)
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
@@ -538,7 +531,7 @@ export function claudeRemoteStatusLine(payload: Readonly<Record<string, unknown>
     model: str(m.display_name) ?? str(m.id),
     modelId: str(m.id),
     // 2.1.3-beta.42 (PARI42 PR 6, D14, D42): as the local line takes them (statusline.ts), from untrusted input: a short plain word, a boolean.
-    effortLevel: typeof effort.level === 'string' && EFFORT_RE.test(effort.level) ? effort.level : undefined,
+    effortLevel: effortWord(effort.level),
     fastMode: typeof payload.fast_mode === 'boolean' ? payload.fast_mode : undefined,
     contextUsedPercent: num(cw.used_percentage),
     contextRemainingPercent: num(cw.remaining_percentage),

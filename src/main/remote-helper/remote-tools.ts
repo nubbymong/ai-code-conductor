@@ -49,7 +49,7 @@ const OWN_PAGE = 'on the bound session\'s own pinned browser target'
 export const REMOTE_TOOLS: readonly RemoteToolRow[] = Object.freeze([
   { name: 'vision_status', class: 'browser', servedToRemote: true, args: 'none' },
   { name: 'vision_screenshot', class: 'browser', servedToRemote: true, args: `saveTo, optional: a new .jpg or .png file in the session's own project folder, its worktree or the temp folder, refused for a session on another machine (picture-save.ts); ${OWN_PAGE}` },
-  { name: 'vision_navigate', class: 'browser', servedToRemote: true, args: `url: a string, the page to open; ${OWN_PAGE}` },
+  { name: 'vision_navigate', class: 'browser', servedToRemote: true, args: `url: a string, the page to open (an address of this computer's own, localhost and the like, is refused: the browser is this computer's); ${OWN_PAGE}` },
   { name: 'vision_click', class: 'browser', servedToRemote: true, args: `target: a CSS selector, or x,y; ${OWN_PAGE}` },
   { name: 'vision_type', class: 'browser', servedToRemote: true, args: `selector and text; ${OWN_PAGE}` },
   { name: 'vision_eval', class: 'local', servedToRemote: true, args: `expression: script evaluated in the page; ${OWN_PAGE}` },
@@ -65,12 +65,12 @@ export const REMOTE_TOOLS: readonly RemoteToolRow[] = Object.freeze([
   { name: 'vision_reload', class: 'browser', servedToRemote: true, args: `none; ${OWN_PAGE}` },
   { name: 'vision_scroll', class: 'browser', servedToRemote: true, args: `direction (up, down, left or right) and pixels, both optional; ${OWN_PAGE}` },
   { name: 'vision_setViewport', class: 'browser', servedToRemote: true, args: `width and height, and deviceScaleFactor, optional; ${OWN_PAGE}` },
-  { name: 'open_in_app_browser', class: 'browser', servedToRemote: true, args: 'url: http or https only; sessionId, optional, and only the bound session (decideAgentBrowserPush)' },
+  { name: 'open_in_app_browser', class: 'browser', servedToRemote: true, args: 'url: http or https only, and not an address of this computer\'s own (localhost and the like are refused: the browser is this computer\'s); sessionId, optional, and only the bound session (decideAgentBrowserPush)' },
   // Offered to the Ask Conductor session alone (ask-conductor/app-state-tool.ts
   // offerAppStateTool), which runs on this computer: no remote session has it.
   { name: 'app_state', class: 'local', servedToRemote: false, args: 'none; the bound session must be the Ask Conductor session' },
   { name: 'canvas_snapshot', class: 'canvas', servedToRemote: true, args: 'canvasId, versionId and scope, optional: only a canvas the bound session owns' },
-  { name: 'canvas_render', class: 'canvas', servedToRemote: true, args: 'mode (design, plan or uat); html inline, or htmlPath inside the bound session\'s own project folder; the bound session\'s own canvas' },
+  { name: 'canvas_render', class: 'canvas', servedToRemote: true, args: 'mode (design or plan); the page as html inline (htmlPath is refused: a file the session wrote on its machine is not read here, and uat serves a built directory of this computer only); the bound session\'s own canvas' },
   { name: 'canvas_review', class: 'canvas', servedToRemote: true, args: 'a review of the bound session\'s own canvas, by its id' },
   { name: 'canvas_resolve', class: 'canvas', servedToRemote: true, args: 'notes of a review of the bound session\'s own canvas, by their ids' },
   { name: 'canvas_verdict', class: 'canvas', servedToRemote: true, args: 'a review of the bound session\'s own canvas, by its id, and the verdict' },

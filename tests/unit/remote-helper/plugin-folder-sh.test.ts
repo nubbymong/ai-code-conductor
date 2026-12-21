@@ -8,8 +8,10 @@ vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_
  *  - the tree is exactly .claude-plugin/plugin.json and skills/<name>/SKILL.md under the session folder's plugin/, each folder 0700
  *    and each file 0600, owned by the one that ran it, with the flat names gone and nothing else made;
  *  - a name outside the closed four is refused by the script itself (`bad-plugin-name`: the value's pattern is checked in the app,
- *    and the script does not trust it), a file missing from the session folder is refused (`plugin-file-missing`), and so is a
- *    folder, or a link, where a file or folder of the tree goes; nothing outside the session folder is written;
+ *    and the script does not trust it), a file missing from the session folder is refused (`plugin-file-missing`); a folder, or a
+ *    link to one, where a file goes is refused (`file-is-a-folder`) and a link where a folder goes is refused
+ *    (`plugin-folder-not-private`); a link where a file goes, or a dangling one, is replaced by the move, since rename does not follow
+ *    it, and the file lands in the private 0700 tree; nothing outside the session folder is written;
  *  - run again, the files there are replaced (a Restart of the tab), and the unsession script removes the tree with the folder.
  *
  * Each run has only HOME and PATH. The homes are new folders in the CI runner's own temp folder (RUNNER_TEMP), as the stand-in's

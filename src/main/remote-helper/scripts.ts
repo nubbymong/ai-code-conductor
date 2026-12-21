@@ -1234,10 +1234,12 @@ const SPECS = {
    *  (`.claude-plugin/plugin.json`, `skills/<name>/SKILL.md`), the folders made 0700 and checked private one by one (`pv`), the
    *  file moved with `mv -f` over the one a Restart of the tab left (its mode stays the 0600 it was written with, the umask 077).
    *  Every name is judged by the script's own `case` before anything is made or moved (an arm for each of the four, `*)` refuses:
-   *  no other name is made into a path), a name whose file is not a plain file of the folder, a folder or a link where a file or
-   *  folder of the tree goes, and a session folder that is not there or not private are each refused by name. Nothing is deleted:
-   *  the whole folder, plugin/ with it, goes with the session (`unsession`, and `sweep` for one left behind). Writes nothing
-   *  outside the session's folder. */
+   *  no other name is made into a path), a name whose file is not a plain file of the folder, and a session folder that is not there
+   *  or not private are each refused by name. In the tree itself: a folder, or a link to one, where a file goes is refused
+   *  (`file-is-a-folder`, because `[ -d ]` follows the link); a link where a folder goes is refused (`plugin-folder-not-private`); a
+   *  link where a file goes, or a dangling one, is replaced by the move, since `rename` does not follow it, and the file lands in the
+   *  private 0700 tree. Nothing else is deleted: the whole folder, plugin/ with it, goes with the session (`unsession`, and `sweep`
+   *  for one left behind). Writes nothing outside the session's folder. */
   plugin: {
     values: [SESSION, { name: 'plugin files', re: PLUGIN_NAMES_RE }],
     text: join([

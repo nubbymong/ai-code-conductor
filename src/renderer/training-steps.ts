@@ -376,7 +376,7 @@ export const trainingSteps: TrainingStep[] = [
       'Each direction has **its own switch** on the Agent tools page; when a review cannot run, its row says why in one word, and pointing at the switch says the whole reason',
       'Codex reviews run on a Codex account added in this app; a sign-in that must be confirmed at each launch cannot review',
       'Offered only while a review could run, and skipped when the working directory is missing or is your home folder',
-      'A Claude Code tab through the session helper on a Linux machine (a preview) can ask for a Codex review too, and it runs **on that machine**, with Codex installed and signed in there and on that machine\'s own sign-in; so can a Codex session there ask for a Claude review, on that machine\'s own Claude Code sign-in. Linux x86-64 machines so far (a Mac or a Windows machine refuses it), and the last line names the machine',
+      'A Claude Code tab through the session helper on a Linux machine (a preview) can ask for a Codex review too, and it runs **on that machine**, with Codex installed and signed in there and on that machine\'s own sign-in; so can a Codex session there ask for a Claude review, on that machine\'s own Claude Code sign-in. Linux x86-64 machines so far (a Mac or a Windows machine is not offered it), and the last line names the machine',
       'On macOS, Claude reviews use your normal Claude sign-in',
     ],
     howToTrigger: [

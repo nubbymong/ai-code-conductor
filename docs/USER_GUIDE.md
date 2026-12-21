@@ -1295,7 +1295,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   on the machine's own Codex sign-in, not one of your Codex accounts. Codex must
   be installed and signed in on the machine, and its last Check must have found
   it. The reply's last line names the machine, the model and the effort. An
-  arm64 machine, a Mac or a Windows machine refuses with a reason until it is
+  arm64 machine, a Mac or a Windows machine is not offered the review until it is
   proven there. A Codex session through the session helper on such
   a machine can ask for a Claude review the same way: it runs there, on the
   machine's own Claude Code sign-in, when its last Check found Claude Code.

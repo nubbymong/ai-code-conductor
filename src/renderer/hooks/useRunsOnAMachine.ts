@@ -17,5 +17,19 @@ import { useSessionStore } from '../stores/sessionStore'
  * a machine here, and main decides for it.
  */
 export function useRunsOnAMachine(sessionId: string): boolean {
-  return useSessionStore((s) => s.sessions.find((x) => x.id === sessionId)?.sessionType === 'ssh')
+  return useSessionStore((s) => onAMachine(s.sessions, sessionId))
+}
+
+/**
+ * The same question, asked once and not followed (2.1.3-beta.42, PARI42 PR 7, D11): for the code that decides at a click or a call (the browser
+ * pane's address bar and navigate, a page button) and is not a component. One rule for both, so the hook and this cannot read a tab two ways.
+ * A tab the store does not hold is not on a machine here.
+ */
+export function tabRunsOnAMachine(sessionId: string): boolean {
+  return onAMachine(useSessionStore.getState().sessions, sessionId)
+}
+
+/** The window's own question: the type of the tab in the store. */
+function onAMachine(sessions: ReadonlyArray<{ id: string; sessionType?: string }>, sessionId: string): boolean {
+  return sessions.find((x) => x.id === sessionId)?.sessionType === 'ssh'
 }

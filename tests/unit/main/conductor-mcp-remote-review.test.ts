@@ -259,3 +259,35 @@ describe('claude_review for a Codex session through the session helper', () => {
     expect((await link.tools()).map((t) => t.name)).not.toContain('claude_review')
   })
 })
+
+// 2.1.3-beta.42 (lane PARI42, PR 7, D21): on a machine of a kind no probe has passed on, the tool is not on the session's tool list at
+// all. A call by name is therefore answered by the host as for any tool it does not have, and never with the reason of the proof: what
+// the changelog, the known issues and the guide say about it is this, and the run-time refusal (runRemoteCodexReview and
+// runRemoteClaudeReview, which tests/unit/main/remote-review-offer-proven.test.ts drives directly) stays behind it as defence in depth.
+describe('a session on a machine of a kind no probe has passed on', () => {
+  const MAC: RemoteMachineRecord = { ...MACHINE, os: 'Darwin', arch: 'arm64', home: '/Users/dev', helper: { ...MACHINE.helper!, path: 'macos-arm64/aicc-helper' } }
+
+  it('is not offered codex_review, and a call by name is the host\'s answer for a tool it does not have, not the reason of the proof', async () => {
+    machine.value = MAC
+    expect(sessions.registerRemoteReviewSession('rr-mcp-u1', { did: MACHINE.did, cwd: '/Users/dev/proj' }, MAC.home)).toBe(true)
+    const link = stream('rr-mcp-u1')
+    expect((await link.tools()).map((t) => t.name)).not.toContain('codex_review')
+    const answer = await link.call(3, 'tools/call', { name: 'codex_review', arguments: { mode: 'working' } })
+    expect(Boolean(answer.error) || answer.result?.isError === true).toBe(true)
+    expect(JSON.stringify(answer)).not.toMatch(/have not been proven/)
+    expect(read).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('is not offered claude_review to a Codex session either, and a call by name is not answered with the reason of the proof', async () => {
+    machine.value = MAC
+    expect(sessions.registerRemoteReviewSession('rr-mcp-u2', { did: MACHINE.did, cwd: '/Users/dev/proj' }, MAC.home)).toBe(true)
+    const link = stream('rr-mcp-u2', 'codex')
+    expect((await link.tools()).map((t) => t.name)).not.toContain('claude_review')
+    const answer = await link.call(3, 'tools/call', { name: 'claude_review', arguments: { mode: 'working' } })
+    expect(Boolean(answer.error) || answer.result?.isError === true).toBe(true)
+    expect(JSON.stringify(answer)).not.toMatch(/have not been proven/)
+    expect(read).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+  })
+})

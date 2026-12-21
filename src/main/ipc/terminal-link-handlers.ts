@@ -60,6 +60,22 @@ function terminalRunsOnAMachine(ptyId: string, deps: TerminalLinkDeps): boolean 
 }
 
 /**
+ * Does an address of this computer's own (localhost, 127.0.0.1, any spelling the URL parser folds to them) belong to a session on another
+ * machine? The browser pane's doors ask it (2.1.3-beta.42, PARI42 PR 7, D11, ipc/webview-handlers.ts): the pane is this computer's browser, so
+ * the address of a dev server on the session's machine is not one it can show. The same rule and the same two records as the terminal's door,
+ * through terminalRunsOnAMachine, so there is no second table of hosts and no second reading of where a session runs. A record that cannot be
+ * read counts as another machine: an own address is never opened on a guess. Any other address needs no record.
+ */
+export function ownAddressOfAnotherMachine(href: unknown, sessionId: string, deps: TerminalLinkDeps = realDeps()): boolean {
+  if (!isThisMachinesOwnAddress(href)) return false
+  try {
+    return terminalRunsOnAMachine(sessionId, deps)
+  } catch {
+    return true
+  }
+}
+
+/**
  * The check and the open for one click: `url` is the window's text, `sessionId`
  * the id of the terminal it was clicked in (a session's, or its partner's).
  */

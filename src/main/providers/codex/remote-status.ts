@@ -25,6 +25,7 @@
 import { normaliseCodexRateLimits, isoFromEpochMs, CODEX_DEFAULT_LIMIT_ID } from './rate-limits'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
 import { computeCodexCostUsd } from './pricing'
+import { effortWord } from '../../../shared/effort-word'
 import type { RemoteStatusLine } from '../types'
 
 /** What of a hook event the app keeps for a Codex session on another machine. */
@@ -70,8 +71,6 @@ export const CODEX_REMOTE_STATUS_KEEP: readonly string[] = [
 
 /** A model as Codex names it (the launch's own model charset). */
 const MODEL_RE = /^[A-Za-z0-9._:-]{1,64}$/
-/** An effort level: a short plain word. */
-const EFFORT_RE = /^[a-z]{1,16}$/
 /** The reading's time: an ISO instant in UTC, as Codex stamps each line. */
 const AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/
 /** A plan as Codex names it. */
@@ -119,7 +118,8 @@ export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>
   const s: RemoteStatusLine = {}
   const model = label(payload.model, MODEL_RE)
   if (model) s.model = model
-  const effort = label(payload.effort, EFFORT_RE)
+  // The one bound for an effort word from a machine (shared/effort-word.ts), the same the Claude Code mapping takes.
+  const effort = effortWord(payload.effort)
   if (effort) s.reasoningEffort = effort
   const tokens = objectAt(payload.tokens)
   const output = count(tokens.output)

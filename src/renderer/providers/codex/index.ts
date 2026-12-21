@@ -185,7 +185,9 @@ const CODEX_PRESETS: readonly PermissionChoice[] = [
 type Opts = NonNullable<TerminalConfig['codexOptions']>
 
 const codexConfigForm: ConfigForm<TerminalConfig> = {
-  rows: { 'field-account': 'both', 'account-confirm': 'local', 'session-logs': 'both' },
+  // 2.1.3-beta.42 (PARI42 PR 7, D19): Index transcripts is this computer's, as Claude Code's is: a session on a machine is never indexed
+  // (main/logging/should-register-run.ts), so a switch for it would set nothing. It comes back with the transcripts of a machine (D25).
+  rows: { 'field-account': 'both', 'account-confirm': 'local', 'session-logs': 'local' },
   optionPlaces: {
     model: 'field-model',
     reasoningEffort: 'field-effort',

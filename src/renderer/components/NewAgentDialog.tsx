@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { useConfigStore } from '../stores/configStore'
-import { useCloudAgentStore, agentLaunchBlockedReason, CODEX_AUTO_LABEL, CODEX_AGENT_WINDOWS_NOTE, CONFIRM_SIGN_IN } from '../stores/cloudAgentStore'
+import { useCloudAgentStore, agentLaunchBlockedReason, CODEX_AUTO_LABEL, CODEX_AGENT_WINDOWS_NOTE, CONFIRM_SIGN_IN, CLOUD_AGENT_CONFIGS_SCOPE } from '../stores/cloudAgentStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useProviderAccountsStore, externalSignInRetiring } from '../stores/providerAccountsStore'
@@ -232,9 +232,11 @@ export default function NewAgentDialog({ onClose, initialName, initialDescriptio
                 style={DIALOG_INPUT_STYLE}
               >
                 <option value="">Select a config...</option>
-                {localConfigs.map(c => (
-                  <option key={c.id} value={c.id}>{c.label} - {c.workingDirectory}</option>
-                ))}
+                <optgroup label={CLOUD_AGENT_CONFIGS_SCOPE}>
+                  {localConfigs.map(c => (
+                    <option key={c.id} value={c.id}>{c.label} - {c.workingDirectory}</option>
+                  ))}
+                </optgroup>
               </select>
               <DialogButton
                 variant="secondary"

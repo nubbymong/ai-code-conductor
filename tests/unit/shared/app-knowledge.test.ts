@@ -3340,7 +3340,10 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   it('says a review from a helper tab runs on its machine, on Linux x86-64, and what is refused', () => {
     const k = issue('Code review (preview): a review asked for from a Claude Code tab through the session helper runs on that tab')!
     expect(k).toContain("runs on that tab's machine, but only on a Linux x86-64 machine so far")
-    expect(k).toContain('On a Linux arm64 machine, such as a Raspberry Pi, the review is refused, the reply says that reviews there have not been proven yet, and nothing runs there or on this computer.')
+    expect(k).toContain('On a Linux arm64 machine, such as a Raspberry Pi, a session is not offered the review tool, so nothing asks for a review and nothing runs there or on this computer.')
+    // 2.1.3-beta.42 (PARI42 PR 7, D21): the tool is not on the session's list, so there is no reply that says why.
+    expect(k).not.toContain('the reply says that reviews there have not been proven yet')
+    expect(k).toContain('On a Mac you added, Apple silicon or Intel, the tool is not offered either')
     // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so there is no entry for a review refused on it.
     expect(issue('Code review (preview): a tab on the usual SSH path')).toBeUndefined()
     const own = issue('Code review (preview): a review on a machine uses that machine')!
