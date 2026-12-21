@@ -99,6 +99,8 @@ describe('ConfigEditGuardDialog', () => {
     const affected = q('[data-testid="cfg-guard-affected"]')?.textContent ?? ''
     expect(affected).toMatch(/a live session/)
     expect(affected).toMatch(/2 sessions left running/)
+    // The group is named Left running (REACH41); the retired word is not kept beside it, and a card that ended cannot be resumed at all.
+    expect(affected).not.toMatch(/resumable/i)
   })
 
   it('Edit anyway fires onProceed; Cancel fires onCancel', async () => {
