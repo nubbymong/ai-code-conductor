@@ -49,8 +49,8 @@ and the Copied word are in the existing tables); the page's own words (Setup, Wo
   "/etc/systemd/logind.conf > IdleAction=ignore", then, after "On a GNOME desktop", "Power > Power Saving Options > Automatic Suspend".
 - `reading`, read as met: no row, a name in Works: Mac and Windows Stay awake as "No idle sleep" (what was read: the Check read the sleep
   setting, not that the machine stays awake), Mac Image paste ("Image paste", hover "Image paste and Snap"), Windows Connect.
-- `already`: a name in Works where the machine's own record says it works, and never a row. Status line and hooks (Mac: the Check found
-  the assistant; Windows: the Check passed), Session kept (Windows: its card says kept; Linux: its card has no line against it),
+- `already`: a name in Works where the machine's own record says it works, and never a row. Status line and hooks (Mac and Windows: the Check found
+  the assistant, so a Windows PC whose Check passed with no Claude Code found is not named, as a Mac in that state is not), Session kept (Windows: its card says kept; Linux: its card has no line against it),
   Containers (the tools reading shows Docker, Podman or Docker Desktop installed and running).
 - `failure-words`: named in Works while it works (Connect on a Mac while the machine answers; Connect with a key on a Windows PC that
   signs in by key and answers), otherwise only the built refusal words, which are stage 9's.
@@ -77,7 +77,8 @@ and the Copied word are in the existing tables); the page's own words (Setup, Wo
   nothing to show, and Works is drawn only inside Setup), so the page makes no claim there. No new read was added (ruling).
 - A Mac's and a Windows PC's sleep readings are of the adapter's and the plugged-in setting; a laptop's battery setting is not read.
   "No idle sleep" in Works says so in its hover ("The value for when it is plugged in"), for both.
-- The Windows Status line and hooks row has no signal in the record of its own; it is named in Works while the machine's Check passed.
+- The Windows Status line and hooks name has no signal in the record of its own: it rests on the Check having found the assistant, as a
+  Mac's does (review of stage 8, NIT 4).
 - A machine that does not answer keeps the rows of its last Check (a sleeping machine is the likeliest reason it is out), and Works
   names nothing that needs it to answer.
 

@@ -50,8 +50,6 @@ export type SetupWorksRule =
   | 'kept'
   /** Its tools reading shows a container engine running. */
   | 'engine'
-  /** It answered: the need is nothing the machine can lack. */
-  | 'checked'
 
 export interface SetupTableRow {
   readonly system: SetupSystem
@@ -91,7 +89,7 @@ export const SETUP_TABLE: readonly SetupTableRow[] = Object.freeze([
   row('windows', 'Stay awake', 'reading', { need: 'windows.stay-awake', reading: 'sleep' }),
   row('windows', 'Read and write project folders', 'never'),
   row('windows', 'Image paste and Snap', 'none'),
-  row('windows', 'Status line and hooks', 'already', { need: 'windows.hooks', works: 'checked' }),
+  row('windows', 'Status line and hooks', 'already', { need: 'windows.hooks', works: 'assistant' }),
   row('windows', 'Sign in: Claude Code', 'none'),
   row('windows', 'Sign in: Codex', 'none'),
   row('windows', 'Browser tools', 'none'),
@@ -171,7 +169,6 @@ function worksNow(rule: SetupWorksRule | undefined, m: SetupInput, system: Setup
     case 'assistant': return answers && !m.noClaudeNote && !m.noCliNote
     case 'kept': return system === 'windows' ? answers && m.persistentCode === 'persistent-kept' : answers && !m.persistentCode && !m.persistentNote
     case 'engine': return answers && !!m.tools?.tools?.some((t) => ENGINES.includes(t.tool) && t.installed === true && t.running === true)
-    case 'checked': return answers
     default: return false
   }
 }
