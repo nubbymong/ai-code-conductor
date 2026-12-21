@@ -1385,7 +1385,8 @@
 ; ============================================================
 ; The pages below need two answers: is this the elevated inner instance
 ; (${UAC_IsInnerInstance}, the UAC plugin), and did the updater start this run
-; (${isUpdated}, which electron-builder builds on the StdUtils plugin). Both
+; (${isUpdated}, which electron-builder builds on the StdUtils plugin, or the
+; app's own --ccc-update, asked of the same plugin in the same way). Both
 ; plugins live in electron-builder's nsis-resources folder, not in NSIS's own
 ; Plugins folder. electron-builder adds that folder to the plugin path and
 ; includes this file from two tasks that run at the same time (app-builder-lib
@@ -1422,7 +1423,39 @@
     ${If} ${isUpdated}
       StrCpy $cccIsUpdated 1
     ${EndIf}
+    ${StdUtils.TestParameter} $R9 "ccc-update"
+    ${If} $R9 == "true"
+      StrCpy $cccIsUpdated 1
+    ${EndIf}
     Pop $R9
+  !endif
+!macroend
+
+; ============================================================
+; THE KIND OF INSTALL an update the app started replaces
+; ============================================================
+; electron-builder's install mode page ("Choose Installation Options") shows
+; every time Setup is not told the kind: the skip for exactly one recorded kind
+; is the uninstaller's alone (multiUserUi.nsh, under BUILD_UNINSTALLER). The app
+; names no kind on its command line (a guess from where it sits is wrong for an
+; install put in a folder of the user's own choice), so an update the app started
+; takes it from what Setup read as it began: initMultiUser sets
+; $hasPerMachineInstallation and $hasPerUserInstallation from the install records
+; under HKLM and HKCU. With exactly one recorded, this hook (electron-builder
+; calls it from the page, before the page decides) forces that kind, as /allusers
+; and /currentuser would; with both recorded, or neither, the page asks as it
+; always did. A Setup run by a person is never told: $cccIsUpdated is 0.
+!macro customInstallMode
+  !ifndef BUILD_UNINSTALLER
+    ${If} $cccIsUpdated == 1
+      ${If} $hasPerMachineInstallation == "1"
+      ${AndIf} $hasPerUserInstallation == "0"
+        StrCpy $isForceMachineInstall "1"
+      ${ElseIf} $hasPerUserInstallation == "1"
+      ${AndIf} $hasPerMachineInstallation == "0"
+        StrCpy $isForceCurrentInstall "1"
+      ${EndIf}
+    ${EndIf}
   !endif
 !macroend
 
@@ -1512,7 +1545,7 @@
     File "/oname=$PLUGINSDIR\ccc-emblem.bmp" "${CCC_ART_DIR}\emblem.bmp"
 
     ; The splash fade, on a FRESH install only. An update the app starts
-    ; passes --updated (src/main/ipc/update-handlers.ts, installer-arguments.ts),
+    ; passes --ccc-update (src/main/ipc/update-handlers.ts, installer-arguments.ts),
     ; which preInit records as $cccIsUpdated: the first test below. An update
     ; started by hand, or by an app older than the one that passes it, is told
     ; apart by what is already on the machine instead: a recorded data folder
@@ -1553,7 +1586,7 @@
   ; and disables its Back button there to match: Back from it would skip this
   ; page backwards and end Setup.
   ;
-  ; An update the app started (--updated, $cccIsUpdated) skips it as well, and
+  ; An update the app started (--ccc-update, $cccIsUpdated) skips it as well, and
   ; so opens on Installing: the page tells a person what Setup is about to do,
   ; and an update has just been asked for in the app. A person who runs Setup
   ; gets it, whatever else they are installing over.
@@ -1638,7 +1671,7 @@ Page custom DataDirPage DataDirPageLeave
 Page custom ResourcesDirPage ResourcesDirPageLeave
 
 ; --- Data Directory Page ---
-; Skipped by an update the app started (--updated, $cccIsUpdated) when a data
+; Skipped by an update the app started (--ccc-update, $cccIsUpdated) when a data
 ; folder is recorded under any brand key, read the way the page reads its own
 ; default: the page would only show that folder, and Next keeps it. With no
 ; recorded folder, or with no update flag, the page is shown as it always was.
@@ -1792,7 +1825,7 @@ FunctionEnd
 ; its plugin folders are on the path, so ${StdUtils.ExecShellAsUser} compiles
 ; here as it does there. The page is its own for a person who ran Setup: the
 ; same StartApp, the same Run checkbox. For an update the app started
-; (--updated, $cccIsUpdated) the page is skipped and the app is started by the
+; (--ccc-update, $cccIsUpdated) the page is skipped and the app is started by the
 ; same StartApp, so an update needs no press after Installing: Setup ends and
 ; the app is back. electron-builder's --force-run does nothing in a Setup with
 ; pages (installSection.nsh: only when silent), so the app does not pass it.

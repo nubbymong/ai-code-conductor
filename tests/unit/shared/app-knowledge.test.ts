@@ -2004,7 +2004,7 @@ describe('known issue: a Windows data or resources folder path outside plain Eng
     expect(nsh).toContain('MUI_HEADER_TEXT "Resources folder"')
     // Both pages show on every run of the installer by hand, an install over
     // the same version included. Each skips itself only for an update the app
-    // started (--updated, recorded by preInit as $cccIsUpdated) whose folder
+    // started (--ccc-update, recorded by preInit as $cccIsUpdated) whose folder
     // is already recorded: its one Abort sits under that answer, ahead of
     // anything the page draws, and nothing a person starts Setup with reaches it.
     expect(nsh).toContain('\nPage custom DataDirPage DataDirPageLeave\n')
