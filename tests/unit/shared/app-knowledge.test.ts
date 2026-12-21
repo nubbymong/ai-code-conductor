@@ -5202,7 +5202,7 @@ describe('a tab on a machine and its conversation (2.1.3-beta.42, PARI42 PR 4)',
     expect(issue).toContain('through the session helper')
     expect(issue).toContain('begins a new conversation')
     expect(issue).toContain('says nothing')
-    expect(issue).toContain('Workaround: press Restart and pick a conversation')
+    expect(issue).toContain('Workaround: press Restart, then choose Pick a conversation in its warning')
   })
 
   it('says the dialogs name the SSH session a machine does not keep as one that picks up its conversation', () => {
