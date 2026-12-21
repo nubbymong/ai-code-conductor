@@ -271,3 +271,49 @@ describe('a press and a wake start a tab\'s own count of attaches that failed on
     expect(ta.state).toBe('pending')
   })
 })
+
+// REACH41 PR 6, merge check: a machine that needed a Check is held with the word of the final answer that stopped it (how). A press
+// that lets go of it with no tab waiting (a new tab on a machine that answers: the app presses, then waits) must let go of that word
+// too: how is the owner's sign that the machine is out (the Machines page reads Checking with how as Not reachable), and a machine
+// that answers has none.
+describe('a press out of Needs Check with nothing waiting lets go of how the machine was stopped', () => {
+  it('a kept tab that stays is refused its sign-in and closed; then a press and a new tab on a machine that answers: no how while it attaches, and none after', async () => {
+    let state: 'refuses' | 'answers' = 'refuses'
+    const m: FakeMachine = { answer: () => (state === 'refuses' ? notReached('sign-in', 'it refused the sign-in') : listedWith([])), lookMs: 0 }
+    const r = rig({ m })
+    const first = fakeWaiter(r.clock, { id: 'tab-1', did: 'm', stays: true, script: [machineLost] })
+    track(r.reach.wait(first))
+    await settle()
+    await r.clock.advance(1 * S)
+    expect(r.reach.stateOf('m')).toMatchObject({ mode: 'needs-check', how: 'sign-in' })
+    // The user closes that tab: nothing waits, and the machine is still at Needs Check, still with its reason.
+    r.reach.leave('tab-1')
+    await settle()
+    expect(r.reach.stateOf('m')).toMatchObject({ mode: 'needs-check', how: 'sign-in', waiting: 0 })
+    // It answers now. The user opens a new tab there: the app presses, then waits.
+    state = 'answers'
+    r.reach.press('m')
+    const second = fakeWaiter(r.clock, { id: 'tab-2', did: 'm', attemptMs: 2 * S })
+    const t2 = track(r.reach.wait(second))
+    await settle()
+    // The attach is open on a machine that answers: it is not held as stopped.
+    expect(r.reach.stateOf('m')).toMatchObject({ mode: 'up', busy: true, how: null })
+    expect(r.reach.machines().find((x) => x.did === 'm')).toMatchObject({ mode: 'up', busy: true, how: null })
+    await r.clock.advance(3 * S)
+    expect(t2.state).toBe('resolved')
+    expect(r.reach.stateOf('m')).toMatchObject({ mode: 'up', how: null })
+  })
+
+  it('a press out of Needs Check with a tab still waiting starts a new outage as before: the machine is out, its tries run again', async () => {
+    const m: FakeMachine = { answer: () => notReached('sign-in', 'it refused the sign-in'), lookMs: 0 }
+    const r = rig({ m })
+    const a = fakeWaiter(r.clock, { id: 'a', did: 'm', stays: true, script: [machineLost] })
+    track(r.reach.wait(a))
+    await settle()
+    await r.clock.advance(1 * S)
+    expect(r.reach.stateOf('m')).toMatchObject({ mode: 'needs-check', how: 'sign-in', waiting: 1 })
+    r.reach.press('m')
+    await settle()
+    expect(r.reach.stateOf('m')).toMatchObject({ mode: 'out', waiting: 1 })
+  })
+})
