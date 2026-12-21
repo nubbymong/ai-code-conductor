@@ -143,6 +143,29 @@ feature and the three hovers its scan reads; the knowledge-section ceiling falls
 the section leads the bar, so a user finds it alone. No known-issues entry: the limits above are named in the guide paragraph, and none
 has a workaround other than the row's own place.
 
+### Review of stage 8: what the fix round changed
+
+An independent review of the nine commits found three MINOR and four NIT points. Each was closed with a red test first, then the fix, in
+its own pair of commits (the last of them a test alone, shown by mutants).
+
+- A Mac's Stay awake row says "Sleeps when idle" and never a time (pmset's sleep is the system idle timer, kept at 1 minute while the
+  display decides when the Mac sleeps). This takes the time off the approved mockup's Mac row; the rule that a row says only what was
+  read decided it. A Windows PC keeps "Sleeps after 10 min".
+- A Linux row says "Idle action on", or "Idle action: 30 min" (logind's own term, no verb, the same words with and without a time and
+  within four words), because the Check reads an idle action that suspends and one that powers off as the same state.
+- A Mac laptop's place (System Settings, Battery, Options) is a second drawn place, "On a laptop", and the guide paragraph names it;
+  "No idle sleep" in Works says in its hover that it is the plugged-in value (Mac and Windows).
+- Windows Status line and hooks is named in Works only where the Check found the assistant, as on a Mac; the rule only it used is gone.
+- Public text says Check again runs that machine's Check again and changes no setting there (a Check may put this build's helper on the
+  machine): the changelog, the guide paragraph, the guided tour, this fragment and the section's comment, read by one test.
+- The "machine answered" guard of each rule of Works is shown by six mutants, each red. The screen test's red-first assertion "no
+  overflow-hidden anywhere above the text" had been narrowed to "up to the section" in the feat commit (the bar's body is a scroll
+  container); that is now said in the test commit's message.
+- The screen reader's joiners are in the page's words table, a refused copy says Not copied (a new renderer-only reason word), steps
+  before the last do not wrap inside themselves, and the count's accessible name starts with "Setup:".
+
+No IPC channel, preload or probe script changed in this round either.
+
 ### Open for stage 9
 
 The tab notice and its Open Machines button, and the failure words that name a setting (Connect, Connect with a key) when a start is
