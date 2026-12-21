@@ -15,6 +15,7 @@ import { describe, it, expect } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
+import { changelog } from '../../../src/renderer/changelog'
 
 const ROOT = path.resolve(__dirname, '..', '..', '..')
 const SRC = path.join(ROOT, 'src')
@@ -126,9 +127,21 @@ describe('Remote Resumable and Not reachable are gone from what a user reads', (
   })
 
   it('the changelog is the one record that keeps the old words, and the entry of this release uses the new ones', () => {
-    const changelog = fs.readFileSync(path.join(SRC, 'renderer', 'changelog.ts'), 'utf8')
-    expect(OLD_GROUP.test(changelog)).toBe(true) // old entries, as written
-    expect(changelog).toContain('Left running')
+    const source = fs.readFileSync(path.join(SRC, 'renderer', 'changelog.ts'), 'utf8')
+    expect(OLD_GROUP.test(source)).toBe(true) // old entries, as written
+    expect(source).toContain('Left running')
+  })
+
+  it('the entry of this release, which has not shipped, names the old group only in the rename\'s own line and never says Not reachable', () => {
+    const entry = changelog.find((e) => e.version === '2.1.3-beta.42')!
+    expect(entry).toBeTruthy()
+    const text = [entry.highlights ?? '', ...(entry.warnings ?? []), ...entry.changes.map((c) => c.description)].join('\n')
+    // The rename's own line says what the group was called: that one mention is the whole allowance.
+    const allowed = '(it was Remote Resumable)'
+    expect(text.split(allowed).length - 1, 'the rename line says what the group was called, once').toBe(1)
+    const rest = text.split(allowed).join('')
+    expect(rest.match(new RegExp(OLD_GROUP.source, 'gi')) ?? [], 'Remote Resumable in the entry of this release').toEqual([])
+    expect(rest.match(new RegExp(OLD_MACHINE_WORD.source, 'g')) ?? [], 'Not reachable in the entry of this release').toEqual([])
   })
 })
 
