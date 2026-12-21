@@ -486,13 +486,9 @@ export const HOOK_KINDS_OFFERED_WITH = STATUS_CAP
  *  away clock; an attach that names it puts it in place of the one before.
  *  Only offered; the app sends the field and acks nothing for it. */
 export const APP_CAP = 'app'
-/** 2.1.3-beta.25 plan phase 5 (ADR-032 R4; helper/src/serve.rs WAYLAND_CAP;
- *  docs/remote/helper-protocol.md, the data-control socket): the capability
- *  whose offer says a holder on Linux takes `wayland` in a launch, the ask
- *  for the session's private Wayland data-control socket, which Codex reads
- *  a picture from. Only offered; the app sends the field and acks nothing
- *  for it. A holder from before it refuses the field (`bad-field`), so the
- *  app sends it only to a holder that offers this. */
+/** 2.1.3-beta.25 to beta.41 (ADR-032 R4): what a Linux holder offered until helper 0.5.0, which offers `picture` there
+ *  instead. Only read, from a holder kept from before: its own scripts and its own socket serve the tab
+ *  (remote-helper/session.ts, the old-holder rule). The app sends no `wayland` in a launch any more. */
 export const WAYLAND_CAP = 'wayland'
 /** 2.1.3-beta.30 (plan step L4.6): what a Windows holder offered until helper 0.5.0, which offers `picture` there
  *  instead. Only read, from a holder kept from before: it puts each stored picture on its clipboard (remote-helper/session.ts). */
@@ -503,17 +499,15 @@ export const CLIPBOARD_CAP = 'clipboard'
  *  complete, so `file.stored` means the picture is where the session's
  *  assistant reads it, and the holder keeps the turn on a clipboard the
  *  account's sessions share (a Windows holder has put it on its clipboard, and
- *  removed the file). Offered by a Mac holder first, then Windows (stage 4);
- *  Linux offers it when its part moves behind it. Only offered: the app acks
- *  nothing for it. */
+ *  removed the file). Offered by a Mac holder first, then Windows (stage 4)
+ *  and Linux (stage 6). Only offered: the app acks nothing for it. */
 export const PICTURE_CAP = 'picture'
 /** How a launch says its assistant reads a picture (`pictures`, helper
  *  0.5.0): it runs clipboard programs, the same with this launch running no
  *  shell text, or it reads the system's clipboard itself. */
 export const PICTURE_READERS = ['programs', 'programs-path', 'clipboard'] as const
 export type PictureReader = (typeof PICTURE_READERS)[number]
-/** The closed words `no-reader` carries as `why` (those `term.launched`
- *  carries for a socket that could not be made, `WAYLAND_ANSWERS`). */
+/** The closed words `no-reader` carries as `why`. */
 export const PICTURE_NO_READER_WHYS = ['path-too-long', 'not-private', 'in-the-way', 'io'] as const
 export type PictureNoReaderWhy = (typeof PICTURE_NO_READER_WHYS)[number]
 /** The closed answers a holder gives a `file.put` besides today's, helper 0.5.0. */
@@ -531,20 +525,6 @@ export const PICTURE_KEY_WINDOW_MS = 15_000
  *  answer. */
 export function fileDoneFrame(put: number): { t: 'file.done'; put: number } {
   return { t: 'file.done', put }
-}
-/** What `term.launched` says of the socket a launch asked for: `ok`, or why
- *  there is none (the program still started, without `WAYLAND_DISPLAY`). */
-export const WAYLAND_ANSWERS = ['ok', 'path-too-long', 'not-private', 'in-the-way', 'io'] as const
-export type WaylandAnswer = (typeof WAYLAND_ANSWERS)[number]
-/** The variables the holder sets for a launch that asks for the socket: a
- *  launch whose `env` names either (in any case) is refused, so it is not
- *  asked then. */
-export const WAYLAND_SET_ENV_RE = /^(?:WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS)$/i
-
-/** The socket's answer in a reply to a launch that asked for it, or null
- *  when the reply carries none, or one that is not one of its words. */
-export function readWaylandAnswer(value: unknown): WaylandAnswer | null {
-  return typeof value === 'string' && (WAYLAND_ANSWERS as readonly string[]).includes(value) ? (value as WaylandAnswer) : null
 }
 /** The variables a held session's launch names its hook mode by when its CLI
  *  runs that mode from its own environment (2.1.3-beta.18, ADR-030 S12: its
@@ -1115,6 +1095,13 @@ export interface LaunchSpec {
   /** Windows only: run on the bundled ConPTY beside the helper. */
   conpty?: 'bundled'
   /**
+   * Lane MACP41 (stage 6): how this launch's assistant reads a picture, as the session helper is told in `term.launch`
+   * (`pictures`), for a holder that offers `picture`. The provider says `programs` or `clipboard`; the launch says
+   * `programs-path` where no shell text runs (the program starts itself, so only the holder can put the session's
+   * `bin` first on its PATH). Absent: this launch asks for no pictures.
+   */
+  pictures?: PictureReader
+  /**
    * Windows only (2.1.3-beta.30, plan C11, helper step L4.7): `own`, the
    * program's environment is the holder's own (the ssh logon's, built on the
    * host) with `env` laid over it, names compared without case. A Windows
@@ -1230,6 +1217,8 @@ export function checkLaunch(spec: LaunchSpec, os: HelperOs): { code: 'bad-field'
       }
     }
   }
+  // Lane MACP41 (stage 6): how the CLI reads a picture, one of the helper's three words (helper/src/request.rs).
+  if (spec.pictures !== undefined && !(PICTURE_READERS as readonly unknown[]).includes(spec.pictures)) return bad('a way to read a picture that is not one of the three')
   return null
 }
 

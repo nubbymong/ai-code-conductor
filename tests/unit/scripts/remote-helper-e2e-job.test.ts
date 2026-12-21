@@ -1705,9 +1705,9 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(live).toContain("const signed = spawnSync('codesign', ['--force', '--sign', '-', file], { encoding: 'utf8', timeout: 120_000 })")
     expect(live).toContain(`const found = sshRun('exec "$SHELL" -ilc "command -v tmux || echo none" </dev/null 2>/dev/null')`)
     expect(live).not.toMatch(/sshRun\(['`]tmux /)
-    // The fake CLI's folder by its physical path (a Mac's TMPDIR is reached through a link), and the clipboard stand-in a Linux host's only (session.ts clipStandInFolder).
+    // The fake CLI's folder by its physical path (a Mac's TMPDIR is reached through a link).
     expect(live).toContain(`&& chmod 700 "$d/aicc-fake-cli" && cd "$d" && pwd -P', fs.readFileSync(fakeCli))`)
-    expect(live).toContain("const standIn = LEG.os === 'Linux'")
+    expect(live).not.toContain("const standIn = LEG.os === 'Linux'")
     // The killed-tree test requires its exec's answer and no running process of the tree, not the kill's own status (run 47363670354).
     expect(live).toContain("      expect(said[0], `the kill's exec did not answer: ${killed.err.slice(-300)}`).toMatch(/^kill [0-9]+$/)")
     expect(live).toContain("      expect(said.slice(1).filter((l) => l !== 'ps ran'), 'a process of the killed tree still runs').toEqual([])")
@@ -1723,10 +1723,9 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(live.match(/await ctrlCThenShell\(/g)).toHaveLength(2)
     expect(live).toMatch(/await untilHost\('the command\\'s sleep to run on the host', running\('sleep 117'\), '1'\)\n(?:(?![^\n]*ctrlCThenShell)[^\n]*\n)*\s+const shellMs = await ctrlCThenShell\(/)
     expect(live).toMatch(/await untilHost\('the typed sleep to run on the host', running\('sleep 116'\), '1'\)\n(?:(?![^\n]*ctrlCThenShell)[^\n]*\n)*\s+const typedMs = await ctrlCThenShell\(/)
-    expect(live.match(/\.clipStandInReady, standInLines\(\)\)\.toBe\(standIn\)/g)).toHaveLength(2)
-    // 2.1.3-beta.42 (MACP41): a Mac has no stand-in, but its holder offers the picture request, so its tab is ready for pictures.
-    expect(live).toContain("expect(second.pasteStandIn, standInLines()).toBe(standIn || LEG.os === 'Darwin')")
-    expect(live).not.toMatch(/(clipStandInReady|pasteStandIn), standInLines\(\)\)\.toBe\(true\)/)
+    // 2.1.3-beta.42 (MACP41, stage 6): the holder offers the picture request on every system, so the tab is ready for pictures on a Linux host as on a Mac, kept or not; the app reads nothing for it.
+    expect(live.match(/expect\((?:first|second)\.pasteStandIn, pictureLines\(\)\)\.toBe\(true\)/g)).toHaveLength(2)
+    expect(live).not.toMatch(/clipStandInReady|standInLines/)
   })
 
   it('runs the folder check after the device check: its own live file, retries off, the entry\'s helper and its manifest, its own report that must show a pass; never on the Linux job', () => {

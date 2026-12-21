@@ -51,14 +51,17 @@
  * which removes none, so a folder a quit leaves goes, named, at the next
  * Check (at most SWEEP_SESSIONS_MAX a Check). From
  * 2.1.3-beta.21 (ADR-032) a session's folder may also hold `bin/` (0700), the
- * clipboard stand-in's two scripts the `files` script writes there
- * (CLIP_STAND_IN); it goes with the folder. From 2.1.3-beta.25
- * a start that attaches to a kept session reads whether
- * they are still there (`standin`, which writes nothing). From 2.1.3-beta.25
- * plan phase 5 (ADR-032 R4) a session's folder may also hold `wl`, the
- * session's private Wayland data-control socket, which the holder itself
- * makes for a launch that asks (Codex's); a start that attaches to a kept
- * session reads whether it is there (`wlsock`, which writes nothing).
+ * clipboard stand-in's two scripts; it goes with the folder (`unsession`).
+ * Until 2.1.3-beta.41 the `files` script wrote them there and a start that
+ * attached to a kept session read whether they were still there (`standin`);
+ * from 2.1.3-beta.42 (lane MACP41, stage 6) the session helper makes them
+ * itself, for a launch that names its CLI's way to read a picture
+ * (`pictures`), and this table has neither the writer nor the reader. From
+ * 2.1.3-beta.25 plan phase 5 (ADR-032 R4) a session's folder may also hold
+ * `wl`, the session's private Wayland data-control socket, which the holder
+ * itself makes for a launch that asks (from stage 6: a CLI that reads the
+ * clipboard itself, `pictures: 'clipboard'`); the table's own read of it
+ * (`wlsock`) went the same way.
  *
  * From 2.1.3-beta.20 (section 3, Sign in on this machine) each account
  * signed in on the machine has a folder of its own,
@@ -340,7 +343,7 @@ export const HELPER_FOLDER_ERE = '[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.]+)?-[0-9
  *  left in place) that no kept session uses go. A kept session's CLI runs the
  *  helper by the path its launch wrote into the session's own folder
  *  (`sessions/<sid>/`: settings.json with the status line and the hooks,
- *  mcp.json, and the clipboard stand-in's scripts), so an earlier folder stays
+ *  mcp.json, and the clipboard stand-in's scripts, which the holder writes), so an earlier folder stays
  *  while the folder of any session whose holder has a record in the store
  *  names it: `grep -F` for `/helper/<folder>/`, and any answer but "not
  *  there" (a session folder that is missing or does not read included) keeps
@@ -454,45 +457,6 @@ export const FIELD_FILE_RE = /^(?!\.\.?(?:\/|$))[A-Za-z0-9._-]{1,128}(?:\/(?!\.\
 export const FIELD_KEY_RE = /^[A-Za-z0-9_-]{1,64}(?:\.[A-Za-z0-9_-]{1,64}){0,15}$/
 /** The most a field read answers: the helper's field mode prints at most 1 KiB. */
 export const FIELD_VALUE_MAX = 1024
-
-/**
- * 2.1.3-beta.21 (ADR-032; docs/remote/helper-protocol.md section 15): the
- * clipboard stand-in's two scripts, `xclip` and `wl-paste`, which the `files`
- * script writes into the session's `bin/` folder (0700, each script 0700,
- * written to a staging name and moved over its own) when the launch asks for
- * them (`C` is `clip`). Each is two lines:
- *
- *   #!/bin/sh
- *   exec '<helper>' clip --store '<store>' --session '<sid>' --as <name> [--real '<path>'] -- "$@"
- *
- * `<helper>` is this build's helper (`G`, its folder) and `<store>` the store,
- * both built from `$HOME`; `--real` is the real tool of that name as `command
- * -v` finds it on the exec's PATH outside `bin/`, left out when there is none
- * or its path holds a single quote, a backslash or a control character. With
- * such a helper, store or `bin/` path no script is written. The script text
- * cannot hold the single quote, double quote and backslash those lines need
- * and the checks compare (section 4), so awk prints each by its code
- * (`printf("%c", n)`) and their bytes are checked first. A stand-in that
- * cannot be written is said (`clip <why>`) and fails nothing: the session
- * starts, and its image paste is not available. `clip ok` once both are in
- * place.
- */
-const CLIP_STAND_IN = [
-  'cb() { v="$"; q=$(LC_ALL=C awk -v f=%c "BEGIN{printf(f,39)}" </dev/null 2>/dev/null); w=$(LC_ALL=C awk -v f=%c "BEGIN{printf(f,34)}" </dev/null 2>/dev/null); b=$(LC_ALL=C awk -v f=%c "BEGIN{printf(f,92)}" </dev/null 2>/dev/null)',
-  '[ "$(printf "%s%s%s" "$q" "$w" "$b" | od -A n -t x1 | tr -d "[:space:]")" = 27225c ] || { r clip no-awk; return 0; }',
-  'case "$G" in */*|.*|"") r clip bad-helper-folder; return 0;; esac',
-  'P=$A/helper/$G/aicc-helper; Y=$A/store; B=$Q/bin',
-  'for x in "$P" "$Y" "$B"; do case "$x" in *"$q"*|*"$b"*|*[[:cntrl:]]*) r clip bad-path; return 0;; esac; done',
-  '[ -e "$B" ] || [ -L "$B" ] || mkdir "$B" || { r clip cannot-make-bin; return 0; }',
-  'pv "$B" || { r clip bin-not-private; return 0; }',
-  'for t in xclip wl-paste; do R=$(command -v "$t" 2>/dev/null); case "$R" in /*) ;; *) R=;; esac; case "$R" in "$B"/*|*"$q"*|*"$b"*|*[[:cntrl:]]*) R=;; esac; j=; [ -n "$R" ] && j=" --real $q$R$q"; W=$B/.$t.$N; if [ -d "$B/$t" ] && [ ! -L "$B/$t" ]; then r clip bin-file-is-a-folder; return 0; fi; { echo "#!/bin/sh"; echo "exec $q$P$q clip --store $q$Y$q --session $q$X$q --as $t$j -- $w${v}@$w"; } > "$W" || { rm -f -- "$W"; r clip cannot-write; return 0; }; chmod 700 "$W" || { rm -f -- "$W"; r clip cannot-set-mode; return 0; }; mv -f -- "$W" "$B/$t" || { rm -f -- "$W"; r clip cannot-place; return 0; }; done',
-  'r clip ok; }',
-  '[ "$C" = clip ] && cb',
-]
-
-/** The `files` script's stand-in value: `clip` writes the clipboard
- *  stand-in (CLIP_STAND_IN), `none` does not. */
-export const STAND_IN_RE = /^(clip|none)$/
 
 /** A session's files as the `files` script takes them: `<name>:<size>` for
  *  each, joined by commas, in the order their bytes follow on standard input.
@@ -1200,18 +1164,18 @@ const SPECS = {
    *  the layout (FILES_LAYOUT_RE): the bytes follow in its order. All of them
    *  are read into a staging file first and checked for their size; each file
    *  is then cut from it into a staging name and moved over its own name.
-   *  2.1.3-beta.21: then, when `C` is `clip`, the clipboard stand-in's two
-   *  scripts into the session's `bin/` folder (CLIP_STAND_IN), naming the
-   *  helper in this build's folder `G`. */
+   *  Until 2.1.3-beta.41 a `clip` value then wrote the clipboard stand-in's
+   *  two scripts into the session's `bin/` folder; from 2.1.3-beta.42 (lane
+   *  MACP41, stage 6) the session helper writes them, so this script takes the
+   *  session and the layout only. */
   files: {
-    values: [SESSION, { name: 'file layout', re: FILES_LAYOUT_RE }, FOLDER, { name: 'clipboard stand-in', re: STAND_IN_RE }],
+    values: [SESSION, { name: 'file layout', re: FILES_LAYOUT_RE }],
     text: join([
-      'N=$1; D=$2; I=$3; X=$4; L=$5; G=$6; C=$7',
+      'N=$1; D=$2; I=$3; X=$4; L=$5',
       ...CHECKS,
       ...EXISTING,
       'umask 077',
       `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
-      'case "$C" in clip|none) ;; *) no bad-stand-in;; esac',
       'S=$A/sessions; Q=$S/$X',
       '[ -e "$S" ] || [ -L "$S" ] || mkdir "$S" || no cannot-make-sessions-folder',
       'pv "$S" || no sessions-folder-not-private',
@@ -1225,7 +1189,6 @@ const SPECS = {
       '[ "$n" -eq "$z" ] || { rm -f -- "$T"; no short-upload; }',
       'p=0; for e in "$@"; do m=${e%%:*}; s=${e##*:}; F=$Q/.$m.$N; if [ -d "$Q/$m" ] && [ ! -L "$Q/$m" ]; then rm -f -- "$T"; no file-is-a-folder; fi; tail -c +$((p+1)) "$T" | head -c "$s" > "$F"; k=$(wc -c < "$F"); k=$((k+0)); if [ "$k" -ne "$s" ]; then rm -f -- "$F" "$T"; no short-file; fi; mv -f -- "$F" "$Q/$m" || { rm -f -- "$F" "$T"; no cannot-place; }; p=$((p+s)); done',
       'rm -f -- "$T"',
-      ...CLIP_STAND_IN,
       'r end ok',
     ]),
   },
@@ -1256,54 +1219,6 @@ const SPECS = {
       'for m in "$@"; do pd "$m"; done',
       'mq "$R"',
       'for m in "$@"; do pd "$m"; [ -f "$Q/$m" ] && [ ! -L "$Q/$m" ] || no plugin-file-missing; y=${d%/*}; case "$y" in */*) mq "$R/${y%%/*}";; esac; mq "$R/$y"; [ -d "$R/$d" ] && no file-is-a-folder; mv -f -- "$Q/$m" "$R/$d" || no cannot-place; done',
-      'r end ok',
-    ]),
-  },
-  /** 2.1.3-beta.25: whether the clipboard stand-in a
-   *  kept session's own launch wrote (`files`, CLIP_STAND_IN) is still in its
-   *  `bin/` folder, read when a start attaches to that session (an attach
-   *  writes no files). `clip ok` when the session's folder and its `bin/`
-   *  are private real folders of the user's, and `xclip` and `wl-paste`
-   *  there are each a regular file, not a link, the user may run, that
-   *  names this session; else `clip <why>`. Writes nothing. */
-  standin: {
-    values: [SESSION],
-    text: join([
-      'N=$1; D=$2; I=$3; X=$4',
-      ...CHECKS,
-      ...EXISTING,
-      `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
-      'Q=$A/sessions/$X; B=$Q/bin',
-      'sn() { r clip "$1"; r end ok; exit 0; }',
-      'pv "$Q" || sn no-session-folder',
-      'pv "$B" || sn no-bin',
-      'for t in xclip wl-paste; do [ -f "$B/$t" ] && [ ! -L "$B/$t" ] && [ -x "$B/$t" ] || sn no-script; grep -q -F -e "$X" -- "$B/$t" 2>/dev/null || sn other-session; done',
-      'r clip ok',
-      'r end ok',
-    ]),
-  },
-  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4): whether the data-control
-   *  socket a kept session's holder made for its launch (`wl` in the
-   *  session's folder, docs/remote/helper-protocol.md, the data-control
-   *  socket) is still there, read when a start attaches to that session (an
-   *  attach sends no launch, so no answer names it). `wl ok` when the
-   *  session's folder is a private real folder of the user's and `wl` in it
-   *  is a socket of the user's, not a link; else `wl <why>`. Writes nothing,
-   *  and never connects to the socket. */
-  wlsock: {
-    values: [SESSION],
-    text: join([
-      'N=$1; D=$2; I=$3; X=$4',
-      ...CHECKS,
-      ...EXISTING,
-      `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
-      'Q=$A/sessions/$X; W=$Q/wl',
-      'sn() { r wl "$1"; r end ok; exit 0; }',
-      'pv "$Q" || sn no-session-folder',
-      'set -- $(ls -ldn "$W" 2>/dev/null)',
-      'case "$1" in srw-------|srw-------.) ;; s*) sn not-private;; l*) sn link;; "") sn no-socket;; *) sn not-a-socket;; esac',
-      '[ "$3" = "$u" ] || sn other-user',
-      'r wl ok',
       'r end ok',
     ]),
   },

@@ -165,7 +165,7 @@ describe('the launch table: each shape with the step, and without it', () => {
   })
 
   it('with the clipboard stand-in: the step first, then the stand-in\'s own wrapper, its folder after the name', () => {
-    const cli = { ...CLI, clipStandIn: true as const }
+    const cli = { ...CLI, pictures: 'programs' as const }
     const spec = remoteLaunchSpec(LINUX, cli, {}, '~', 100, 30, folder, undefined, undefined, sid)
     expect(spec.argv).toEqual(['/bin/bash', '-il', '-c', `${TMUX_REATTACH_STEP}; ${CLIP_STAND_IN_WRAPPER}`, CLI.program, sid, `${folder}/bin`, ...CLI.args])
     // Without the step it is the stand-in's launch as it was.

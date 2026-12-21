@@ -341,7 +341,7 @@ const pasteOf = (pty: RemoteHelperPty): HelperTabPaste => ({
   standIn: pty.pasteStandIn,
   key: pty.imagePasteKey,
   put: (bytes, kind) => pty.putPicture(bytes, kind),
-  ...(pty.pasteByDataControl ? { dataControl: true } : {}),
+  ...(pty.pasteByPngOnly ? { pngOnly: true } : {}),
   ...(pty.pasteNotAvailable !== undefined ? { notAvailable: pty.pasteNotAvailable } : {}),
 })
 

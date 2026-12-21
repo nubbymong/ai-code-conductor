@@ -53,7 +53,8 @@
 //   file there: codexAccountField), the bars of its limits by model (this
 //   computer's current reading of the tab's account, else the machine's own
 //   five-hour and weekly figures: codexAccountUsage) and image paste (the
-//   session's data-control socket: `wayland`, Ctrl+V) are plan phase 5's.
+//   session's data-control socket, from lane MACP41 asked by `pictures:
+//   'clipboard'`, Ctrl+V) are plan phase 5's.
 // - Its account (2.1.3-beta.25 plan phase 4): as Claude
 //   Code's accounts on a machine since 2.1.3-beta.20. A tab whose Codex
 //   account (its registry id, `providerAccountId`) is signed in on the
@@ -500,14 +501,14 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
       // holder's screen there, so the tab's connection asks for it.
       readsScreen: true,
       // Plan phase 5 (ADR-032 R4): Codex reads a picture from a Wayland
-      // compositor's data-control protocol, so the launch asks the holder for
-      // the session's private socket (core asks only a Linux holder that takes
-      // it), and the app's image paste presses Codex's own key there, Ctrl+V.
-      // 2.1.3-beta.30 (lane L8 part 2, step L8.3): on a Windows machine Codex
-      // reads it from that machine's clipboard, where the holder puts it
-      // (the field asks for nothing there), and its key is its Windows one.
-      wayland: true,
-      // Lane MACP41: and, for a holder that offers `picture` (a Mac's first), it reads the system's clipboard itself.
+      // compositor's data-control protocol, and the app's image paste presses
+      // Codex's own key there, Ctrl+V. 2.1.3-beta.30 (lane L8 part 2, step
+      // L8.3): on a Windows machine Codex reads it from that machine's
+      // clipboard, where the holder puts it, and its key is its Windows one.
+      // Lane MACP41: it reads the system's clipboard itself, and the holder
+      // makes what that needs where it offers `picture`: on a Linux holder the
+      // session's private data-control socket (stage 6; a holder kept from
+      // before offers `wayland` and gets none from this launch: PNG only).
       pictures: 'clipboard',
       imagePasteKey: codexImagePasteKey(m.flavour === 'windows' ? 'win32' : 'linux'),
       // Plan phase 3: a Plan mode launch starts read-only (codexLeadingFlags),

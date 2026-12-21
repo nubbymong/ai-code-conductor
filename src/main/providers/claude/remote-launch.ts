@@ -36,11 +36,12 @@
 // shared/account-folder.ts, and CLAUDE.md), and `claude auth logout`.
 //
 // 2.1.3-beta.21 (ADR-032): on a Linux host Claude Code reads a picture by
-// running `xclip` or `wl-paste`, found by PATH, so a session's launch asks
-// for the session helper's clipboard stand-in (`clipStandIn`): core writes
-// its two scripts into the session's bin/ folder and puts that folder first
-// on the CLI's PATH, and the picture the app sends with `file.put` is what
-// the CLI's own image paste reads. A sign-in launch reads no picture.
+// running `xclip` or `wl-paste`, found by PATH, so a session's launch says it
+// reads pictures through programs (`pictures: 'programs'`, lane MACP41): the
+// session helper makes the two scripts in the session's bin/ folder, core puts
+// that folder first on the CLI's PATH where it is there, and the picture the
+// app sends with `file.put` is what the CLI's own image paste reads. A
+// sign-in launch reads no picture.
 //
 // The key the app sends for that paste (2.1.3-beta.21, plan block 5.1; ADR-032
 // row 14): Claude Code's `chat:imagePaste`, Ctrl+V on a Linux host, unless the
@@ -643,8 +644,7 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
     ...(o.tools ? { pluginFiles: true } : {}),
     statusKeep: CLAUDE_STATUS_KEEP,
     hookKeep: CLAUDE_HOOK_KEEP,
-    clipStandIn: true,
-    // Lane MACP41: how it reads a picture, for a holder that offers `picture` (a Mac's first).
+    // Lane MACP41: how it reads a picture, for a holder that offers `picture` (every system's).
     pictures: 'programs',
     imagePasteKey: claudeRemotePasteKey(o, m, reads),
   }),

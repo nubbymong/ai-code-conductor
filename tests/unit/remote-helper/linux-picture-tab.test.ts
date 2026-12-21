@@ -255,7 +255,9 @@ describe('a Linux holder that offers picture: the launch names pictures, and the
     const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper' }, 100, 30) as unknown as RemoteHelperPty
     await until('attached again', () => holder.attached !== null)
     expect(second.attachedToKept).toBe(true)
-    expect(ssh.calls.slice(before).map((c) => c.script)).toEqual(['reads', 'field', 'hold', 'list', 'bridge'])
+    // The host reads (`reads`, `field`) are the start's own and may be served from what an earlier start read; what this pins is
+    // that nothing is read of a stand-in or a socket (the `standin` and `wlsock` execs of before) and nothing is written.
+    expect(ssh.calls.slice(before).map((c) => c.script).filter((s) => s !== 'reads' && s !== 'field')).toEqual(['hold', 'list', 'bridge'])
     const tab = remoteTabPaste(id)!
     expect(tab.standIn).toBe(true)
     expect(tab).not.toHaveProperty('notAvailable')
@@ -304,7 +306,6 @@ describe('a holder from before (it offers wayland, not picture): its own scripts
     const tab = remoteTabPaste(id)!
     expect(tab.standIn).toBe(true)
     expect(tab.pngOnly).toBe(true)
-    expect(tab).not.toHaveProperty('dataControl')
     const big = route('sent', picture(Buffer.alloc(PASTE_PICTURE_MAX + 1), Buffer.from('jpeg')))
     expect(await big.r.paste(id, press(id))).toMatchObject({ outcome: 'not-pasted', reason: 'too-large' })
     expect(holder.pictures).toEqual([])
@@ -345,7 +346,7 @@ describe('a holder from before (it offers wayland, not picture): its own scripts
     const before = ssh.calls.length
     const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper', ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('attached again', () => holder.attached !== null)
-    expect(ssh.calls.slice(before).map((c) => c.script)).toEqual(['reads', 'field', 'hold', 'list', 'bridge'])
+    expect(ssh.calls.slice(before).map((c) => c.script).filter((s) => s !== 'reads' && s !== 'field')).toEqual(['hold', 'list', 'bridge'])
     expect(remoteTabPaste(id)!.standIn).toBe(true)
     second.kill()
     await until('let go again', () => holder.attached === null)

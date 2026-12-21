@@ -155,8 +155,10 @@ describe('a folder the scripts cannot hold still starts the session, without the
   })
 
   it('no session folder named (a start with no folder of its own): the plain wrapper and no folder, as a launch that names none', () => {
-    expect(launch(LINUX, PROGRAMS, undefined).argv.slice(3, 5)).toEqual([PLAIN_WRAPPER, CLI.program])
-    expect(launch(FISH, PROGRAMS, undefined).env.PATH).toBe(LINUX.path)
+    // (`launch` fills a missing folder with the usual one, so these call the function itself.)
+    const none = (m: RemoteMachineRecord) => remoteLaunchSpec(m, PROGRAMS as never, TERMINAL, '~/work', 100, 30, undefined)
+    expect(none(LINUX).argv.slice(3, 5)).toEqual([PLAIN_WRAPPER, CLI.program])
+    expect(none(FISH).env.PATH).toBe(LINUX.path)
   })
 
   it('a plain space, an accent and a trailing slash are fine', () => {

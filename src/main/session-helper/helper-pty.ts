@@ -197,22 +197,6 @@ export interface HelperPtyDriver {
    *  which cannot see this process, or one whose hello does not offer
    *  `app`). */
   appPid?(conn: HolderConnection): number | undefined
-  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4): the launch on `conn`, with
-   *  `env` as it goes, asks its holder for the session's private Wayland
-   *  data-control socket (`wayland`: true), for a CLI that reads a picture
-   *  from it (Codex on Linux). False or absent: the frame as before. Only
-   *  true for a holder whose hello offers `wayland` and an `env` that names
-   *  neither variable the holder sets (protocol.ts WAYLAND_SET_ENV_RE), so a
-   *  launch is never refused for it. */
-  launchWayland?(conn: HolderConnection, env: Readonly<Record<string, string>>): boolean
-  /** What the holder's `term.launched` said of that socket (`wayland`, as it
-   *  came: the driver reads it), for a launch that asked; never otherwise. */
-  waylandLaunched?(answer: unknown): void
-  /** Lane MACP41 (stage 2, helper 0.5.0): how the CLI of this launch reads a
-   *  picture (`pictures` in `term.launch`), or none. Only given for a holder
-   *  whose hello offers `picture`: a holder from before it refuses the field
-   *  (`bad-field`), so the launch never names it there. */
-  launchPictures?(conn: HolderConnection): PictureReader | undefined
   /** 2.1.3-beta.31: the launch on `conn` asks its holder to
    *  keep the session's canvas decisions (`inbox`: true). Only true for a
    *  connection that acked `inbox` (so its holder takes the field), for a
@@ -958,18 +942,9 @@ export class HelperPty implements IPty {
     }
     const appPid = this.appPidFor(conn, 'the launch')
     const env = hooks ? hooks.env : this.spec.env
-    let wayland = false
-    try {
-      wayland = this.driver.launchWayland?.(conn, env) === true
-    } catch (err) {
-      this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
-    }
-    let pictures: PictureReader | undefined
-    try {
-      pictures = conn.picture ? this.driver.launchPictures?.(conn) : undefined
-    } catch (err) {
-      this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
-    }
+    // Lane MACP41: how the CLI of this launch reads a picture (the spec's `pictures`), only for a holder whose hello offers
+    // `picture`: a holder from before it refuses the field (`bad-field`), so the launch never names it there.
+    const pictures: PictureReader | undefined = conn.picture ? this.spec.pictures : undefined
     let inbox = false
     try {
       inbox = conn.inbox && this.driver.launchInbox?.(conn) === true
@@ -1005,9 +980,6 @@ export class HelperPty implements IPty {
         ...(hooks ? { hookKinds: [...hooks.hookKinds] } : {}),
         // 2.1.3-beta.24: only for a holder on this computer that takes it.
         ...(appPid !== undefined ? { appPid } : {}),
-        // 2.1.3-beta.25 plan phase 5: only for a launch that asks for the
-        // data-control socket, to a holder that takes it.
-        ...(wayland ? { wayland: true } : {}),
         // Lane MACP41: only for a launch whose CLI reads a picture, to a holder that offers `picture`.
         ...(pictures !== undefined ? { pictures } : {}),
         // 2.1.3-beta.31: only for a launch that asks its
@@ -1016,13 +988,6 @@ export class HelperPty implements IPty {
         ...(inbox ? { inbox: true } : {}),
       })
       if (typeof launched.pid === 'number') this.childPid = launched.pid
-      if (wayland) {
-        try {
-          this.driver.waylandLaunched?.(launched.wayland)
-        } catch (err) {
-          this.driver.log(`[session-helper] ${this.sid}: after the launch: ${(err as Error).message}`)
-        }
-      }
     } catch (err) {
       // The usual start that follows reads the files as the spawn wrote them.
       try {
