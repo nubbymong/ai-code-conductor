@@ -493,7 +493,9 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
           tools={m.tools}
           toolsAge={m.tools && notToday(m.tools.at, remote.now) ? seenText(m.tools.at, remote.now) : null}
           busy={working}
-          checking={st === 'checking'}
+          // Only the user's own Check closes the bar's Check: the owner's tries (a look it runs by itself, on a machine that answers
+          // too) show in the state word and leave the button open (REACH41 PR 6, review round 2).
+          checking={remote.checking.has(m.did)}
           accounts={{
             rows: accountRows,
             open: accountsOpen,

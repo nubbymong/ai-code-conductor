@@ -41,12 +41,16 @@ export const REMOTE_STATE_TONES: Readonly<Record<RemoteState, DotTone>> = Object
 /**
  * What main's owner of the tries says of a machine it lists (shared/reach-view.ts, stores/reachStore.ts): the machine does not answer
  * now (`reconnecting`, `unreachable`) or a try runs now (`checking`). 2.1.3-beta.42 (REACH41 PR 6, review round): while it lists the
- * machine its word decides the page's, over the record's last Check, so a machine that passed a Check before this computer's address
- * changed does not read Reachable beside No answer and Address changed. `needs-check` is left to the record: the owner's reasons
- * (a refused sign-in, a changed host key) have no words of their own until the words sweep (PR 7), and the bar's line for Needs
- * Check names the record's reason.
+ * machine as out its word decides the page's, over the record's last Check, so a machine that passed a Check before this computer's
+ * address changed does not read Reachable beside No answer and Address changed. `needs-check` is left to the record: the owner's
+ * reasons (a refused sign-in, a changed host key) have no words of their own until the words sweep (PR 7), and the bar's line for
+ * Needs Check names the record's reason.
+ *
+ * `how` says whether the owner holds the machine as out: an out machine always has one (the last try's word); a machine that answers,
+ * and an entry held only so that Checking can be seen, have none. The owner says Checking for any machine with a wait on it while a
+ * look runs, one that answers included, so a Checking with no `how` is no sign that the machine is out.
  */
-export type OwnerReading = Pick<ReachViewMachine, 'state'>
+export type OwnerReading = Pick<ReachViewMachine, 'state' | 'how'>
 
 /** A machine's state from its record: not reachable at its last Check;
  *  reachable but not checked by this build (another helper file there, a
@@ -84,13 +88,16 @@ export const MACHINE_CONTEXTS: ReadonlyArray<{ key: MachineContext; word: string
 )
 
 /** A machine's settled state: what a try that runs now (a Check, or the owner's) does not move. A machine the owner lists as out is
- *  settled as not reachable, whatever its record's last Check said. */
+ *  settled as not reachable, whatever its record's last Check said; so is one it tries now when its reading says the machine is out
+ *  (it carries `how`). A try of the owner's on a machine that answers (no `how`) settles by the record, as a Check that runs does. */
 function settledState(m: Pick<RemoteMachineView, 'reachable' | 'checked'>, owner?: OwnerReading): Exclude<RemoteState, 'checking'> {
-  return remoteState(m, false, owner?.state === 'checking' ? { state: 'unreachable' } : owner) as Exclude<RemoteState, 'checking'>
+  const settled: OwnerReading | undefined = owner?.state === 'checking' ? (owner.how !== undefined ? { state: 'unreachable' } : undefined) : owner
+  return remoteState(m, false, settled) as Exclude<RemoteState, 'checking'>
 }
 
-/** Is a machine in a context? By its settled state: a Check that runs now
- *  does not move its card out of the context it is in. */
+/** Is a machine in a context? By its settled state: a try that runs now (a
+ *  Check, or one of the owner's on a machine that answers) does not move its
+ *  card out of the context it is in. */
 export function inContext(m: Pick<RemoteMachineView, 'reachable' | 'checked'>, ctx: MachineContext, owner?: OwnerReading): boolean {
   return ctx === 'all' || settledState(m, owner) === ctx
 }

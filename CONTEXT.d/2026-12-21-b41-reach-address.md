@@ -40,8 +40,10 @@ out and this computer's address towards it is no longer that one, it says Addres
   NOT_YET), its hover holding both addresses and the possible cause. The tab's notice (utils/reachToast.ts) and the left-running card (RemoteResumableSection.tsx) say only
   the hover words (No answer, a middle dot, Address changed), never an address.
 - The Machines page's card state follows the owner while it lists the machine (review round; machines/model.ts `remoteState`, `inContext`, `contextCounts`, read from `MachinesPage`): a machine the owner says is out
-  (`reconnecting`, `unreachable`) reads Not reachable (the page's word until PR 7), one it is trying now reads Checking, and its context (and the contexts' counts) follow, a try that runs now never moving it
-  out of its context. Before, a machine that passed a Check and then went silent (the case #810 reported) read Reachable in green with No answer and Address changed under it while the tab said
+  (`reconnecting`, `unreachable`) reads Not reachable (the page's word until PR 7), one it is trying now reads Checking, and its context (and the contexts' counts) follow its settled state. A try that runs now
+  moves a card out of its context only when the owner's reading says the machine is out (it carries `how`, the last try's word: an out machine always has one); the owner also says Checking for a machine that answers
+  (a new card, the focus refresh, a card press, start-up, the one-second hold), and that one settles by its record, as a Check that runs does, so it keeps its context and its count. The bar's Check closes only
+  for the user's own Check (`remote.checking`), never for the owner's tries. Before, a machine that passed a Check and then went silent (the case #810 reported) read Reachable in green with No answer and Address changed under it while the tab said
   Unreachable. The row (`machine-reach-row`) is drawn only on a card that reads Not reachable or Checking. `needs-check` is NOT taken from the owner: its reasons (a refused sign-in, a changed host key) have no
   words yet (REACH_WORDS says none, and the bar's Needs Check line names the record's reason, which would be a wrong one), so a machine the owner stopped for such a reason still reads what its record says on
   the page until the words sweep in PR 7. The Services card keeps its own reading (it is not one of the five places).
