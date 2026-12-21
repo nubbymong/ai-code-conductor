@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { useConfigStore } from '../stores/configStore'
-import { useCloudAgentStore, agentLaunchBlockedReason, CODEX_AUTO_LABEL, CODEX_AGENT_WINDOWS_NOTE, CONFIRM_SIGN_IN, CLOUD_AGENT_CONFIGS_SCOPE } from '../stores/cloudAgentStore'
+import { useCloudAgentStore, agentLaunchBlockedReason, CODEX_AUTO_LABEL, CODEX_AGENT_WINDOWS_NOTE, CONFIRM_SIGN_IN, CLOUD_AGENT_CONFIGS_SCOPE, CLOUD_AGENT_NO_CONFIGS } from '../stores/cloudAgentStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useProviderAccountsStore, externalSignInRetiring } from '../stores/providerAccountsStore'
@@ -231,7 +231,7 @@ export default function NewAgentDialog({ onClose, initialName, initialDescriptio
                 className={DIALOG_INPUT_CLASS.replace('w-full', 'flex-1')}
                 style={DIALOG_INPUT_STYLE}
               >
-                <option value="">Select a config...</option>
+                <option value="">{localConfigs.length > 0 ? 'Select a config...' : CLOUD_AGENT_NO_CONFIGS}</option>
                 {localConfigs.length > 0 && (
                   <optgroup label={CLOUD_AGENT_CONFIGS_SCOPE}>
                     {localConfigs.map(c => (

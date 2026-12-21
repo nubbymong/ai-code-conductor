@@ -35,6 +35,8 @@ export const CODEX_AGENT_WINDOWS_NOTE = 'On Windows, the run takes the sandbox t
 /** The heading over the New agent dialog's list of saved configs (2.1.3-beta.42, PARI42 PR 7, D60): a cloud agent runs on this computer, in a
  *  folder of this computer, so only the configs of this computer are offered. A state, said as the app says one, not a sentence. */
 export const CLOUD_AGENT_CONFIGS_SCOPE = 'This computer only'
+/** The list's one choice when no saved config is on this computer (none saved, or only configs for a machine, which a cloud agent cannot use), so an empty list still says why. */
+export const CLOUD_AGENT_NO_CONFIGS = 'No saved config on this computer'
 /** Dispatch waits for the per-run confirmation of an unverified sign-in. */
 export const CONFIRM_SIGN_IN = 'Confirm the sign-in for this run to continue.'
 
