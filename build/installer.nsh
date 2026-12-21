@@ -1831,10 +1831,12 @@ FunctionEnd
 ; same StartApp, so an update needs no press after Installing: Setup ends and
 ; the app is back. electron-builder's --force-run does nothing in a Setup with
 ; pages (installSection.nsh: only when silent), so the app does not pass it.
-; A silent run (/S, which the app never makes) is electron-builder's: this page
-; function starts nothing then, so the stock rule stands (a silent assisted
-; Setup starts the app only for --force-run) and CI's silent legs, which pass
-; the app's flag, do not start the app a second time.
+; A silent run (/S, which the app never makes) is electron-builder's: a silent
+; assisted Setup starts the app only for --force-run. NSIS runs no page function
+; in a silent run, so CccFinishPre is never called under /S and CI's silent legs,
+; which pass the app's flag, do not start the app a second time because of that.
+; The ${AndIfNot} ${Silent} line changes nothing today: it only guards a future
+; change that would call this function in a silent run.
 ; Shortcuts are not touched here: StartApp reads $launchLink as it always did.
 !macro customFinishPage
   !ifndef HIDE_RUN_AFTER_FINISH

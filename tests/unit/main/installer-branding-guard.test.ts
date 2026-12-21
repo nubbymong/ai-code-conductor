@@ -5930,9 +5930,10 @@ describe('installer: an update the app started skips the pages it has no need of
     ])
     // It is a hook macro, inserted by electron-builder after its plugin folders are on the path: never inserted from this file.
     expect(lines.filter((l) => !l.macro && /customFinishPage/.test(l.code))).toEqual([])
-    // A silent run is electron-builder's, untouched: whether or not NSIS calls a page's Pre function in a silent run, ours starts nothing then (the
-    // stock assisted Setup starts the app silently only for --force-run, in its own install section), so a silent Setup the CI legs run with the
-    // app's flag does not start the app a second time. The force-run flag is read nowhere in the macro; Silent only in that one Pre function.
+    // A silent run is electron-builder's, untouched (the stock assisted Setup starts the app silently only for --force-run, in its own install
+    // section). NSIS runs no page function in a silent run, so the Silent line in the Pre function changes nothing today: it is pinned so that a
+    // future change which does call the function in a silent run still starts nothing, and a silent Setup the CI legs run with the app's flag
+    // does not start the app a second time. The force-run flag is read nowhere in the macro; Silent only in that one Pre function.
     expect(body.filter((c) => /\$\{isForceRun\}/.test(c))).toEqual([])
     expect(body.filter((c) => /\$\{Silent\}/.test(c))).toEqual(['${AndIfNot} ${Silent}'])
   })
