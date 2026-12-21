@@ -368,8 +368,11 @@ instance of it. You can run many sessions from the same config.
   helper) and then restarts; an update that fails ends nothing, and **Restart
   without update** is in its More menu. A tab its machine keeps has
   **Reconnect** beside Restart, which attaches to the session there again, as
-  it runs. When the link stays down and every try to attach again has failed,
-  the tab says *Disconnected*, and Reconnect is the control to press.
+  it runs. When the link drops, the app goes on trying the machine by itself and
+  the tab says where it waits (*Reconnecting*, *Unreachable* or *Needs Check*);
+  Reconnect attaches again at once and never starts a program. A session that
+  ended there while the tab waited reads *Ended*, with Restart. *Disconnected*
+  is for a session another connection took.
   Codex has no install step on a Windows machine, nor when it was
   installed with OpenAI's own installer: install its update yourself, press
   **Check** on the Machines page so the app reads the new version, then press

@@ -44,6 +44,8 @@ import { readResumeNotFoundNote } from '../../shared/resume-not-found'
 import { OPENING_TEXT_NOT_SENT_NOTE } from '../../shared/opening-text-note'
 import { listenForHeldLinks } from '../utils/heldLink'
 import { keptLinkEndsExit, listenForKeptLinks } from '../utils/keptLink'
+import { listenForReach } from '../stores/reachStore'
+import { listenForReachToasts } from '../utils/reachToast'
 import { heldBackStyle, isStartAwaited, linkAtStart, noteOutputBeforeLanding, noteStartAnswered, noteStartIssued, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
 import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
@@ -474,7 +476,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     if (!ssh) return
     // How the session helper holds the session its
     // start started (any other flow state, the usual path's, says neither).
-    const noteHold = (msg: { state: string; nothing?: true; anchored?: true; noReattach?: true }) => {
+    const noteHold = (msg: { state: string; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }) => {
+      // A clear says only that a tab that waited attached: how the helper holds its session is not in it (2.1.3-beta.42).
+      if (msg.clear === true) return
       const through = msg.state === SSH_THROUGH_HELPER && msg.nothing !== true
       noteHelperHold(sessionId, through ? { anchored: msg.anchored === true, notKept: msg.noReattach === true } : {})
     }
@@ -489,7 +493,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // has no route note. It is a refusal for the tab's own header dot; a
       // partner terminal's is not its tab's. Read from the push only: the
       // catch-up answer (below) may be an earlier start's.
-      if (msg.nothing === true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, 'refused')
+      if (msg.nothing === true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, msg.unreached === true ? 'unreached' : 'refused')
+      // 2.1.3-beta.42 (PR 3): a tab that waited for its machine attached after all, or its refusal is a later one: the earlier reading goes.
+      if (msg.clear === true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().clearNothing(sessionId)
       // 2.1.3-beta.19: a session the session helper keeps until it is ended: the tab is marked.
       if (msg.kept) { markKeptByHelper(sessionId, msg.kept.did); return }
       if (msg.state !== 'claude-running') return
@@ -736,6 +742,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // 2.1.3-beta.40 (issue 805): and the one for a tab on another machine whose
     // re-attach gave up, which is Disconnected with Reconnect (utils/keptLink.ts).
     listenForKeptLinks()
+    // 2.1.3-beta.42 (lane REACH41, PR 3): and the one for the machines tabs wait for and the tabs that wait (stores/reachStore.ts).
+    listenForReach()
+    listenForReachToasts()
 
     let term: Terminal | null = null
     let fitAddon: FitAddon | null = null

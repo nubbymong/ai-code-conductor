@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStoreWithEqualityFn } from 'zustand/traditional'
 import { useSessionStore } from '../../stores/sessionStore'
+import { useReachStore } from '../../stores/reachStore'
 import { ENDED_TAB_SESSION_FIELDS, sessionsEqualOn } from '../../lib/sessionsOn'
 import { HELPER_HEALTH_CLOSED_EVERY_MS, HELPER_HEALTH_READ_EVERY_MS } from '../../../shared/service-health'
 import type { HelperHealthSnapshot, ServiceHealth } from '../../../shared/service-health'
 import type { MachineStatus } from '../../../shared/machines'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
-import { SERVICES_MACHINES_EVERY_READS, endedTabsByMachine, helperCards, waitStarts } from './servicesModel'
+import { SERVICES_MACHINES_EVERY_READS, endedTabsByMachine, helperCards, reachStatesOf, waitStarts } from './servicesModel'
 import type { HelperCardModel } from './servicesModel'
 import { useLatestHelperCards } from './latestHelperCards'
 
@@ -42,6 +43,7 @@ export function useHelperCards(open: boolean, helperRow: ServiceHealth | undefin
   const [status, setStatus] = useState<MachineStatus | null>(null)
   const [machines, setMachines] = useState<RemoteMachineView[]>([])
   const sessions = useStoreWithEqualityFn(useSessionStore, (s) => s.sessions, SAME_ENDED_TABS)
+  const reach = useReachStore((s) => s.view.machines)
   // When each machine was first read with tabs open and no link (waitStarts), as the overlay keeps it.
   const waits = useRef<ReadonlyMap<string, number>>(new Map())
 
@@ -72,8 +74,9 @@ export function useHelperCards(open: boolean, helperRow: ServiceHealth | undefin
       platform: window.electronPlatform,
       waitingSince: waits.current,
       endedTabs: endedTabsByMachine(sessions, machines),
+      reach: reachStatesOf(reach),
     })
-  }, [helpers, status, machines, helperRow, sessions])
+  }, [helpers, status, machines, helperRow, sessions, reach])
 
   useEffect(() => { useLatestHelperCards.setState({ cards }) }, [cards])
 

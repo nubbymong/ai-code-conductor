@@ -4,6 +4,7 @@ import { REMOTE_ROUTE_NOTE_MAX } from '../shared/remote-machines'
 import { USAGE_MACHINE_KEY_MAX } from '../shared/service-health'
 import { readHelperUpdateNotice } from '../shared/helper-update'
 import { readHeldLinkWord, readHeldReconnectAnswer, type HeldLinkWord, type HeldReconnectAnswer } from '../shared/held-link'
+import { readReachView, type ReachView } from '../shared/reach-view'
 import { readLinkRetryWord, type LinkRetryWord } from '../shared/link-retry'
 import { randomId } from '../shared/id'
 import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
@@ -380,6 +381,10 @@ export interface ElectronAPI {
      *  (lib/linkRetry.ts). One channel for every tab; only a word
      *  readLinkRetryWord reads reaches the callback. */
     onLinkRetry: (callback: (word: LinkRetryWord) => void) => () => void
+    /** 2.1.3-beta.42: the machines tabs wait for and the tabs that wait, were taken, ended or never launched, on change (shared/reach-view.ts). */
+    onRemoteReach: (callback: (view: ReachView) => void) => () => void
+    /** The same view once, for a window that reloaded; the empty view when main sends nothing it can read. */
+    readRemoteReach: () => Promise<ReachView>
     /** 2.1.3-beta.34 (Restart session v2): the status line's Reconnect on
      *  such a tab whose link is off. Only the tab's id goes; its terminal
      *  attaches again to the session its holder kept, and nothing is ended
@@ -408,12 +413,12 @@ export interface ElectronAPI {
     /** One-shot query of the current flow state, used to recover from
      * a missed initial push (renderer subscribes after main has already
      * emitted). */
-    getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }>
+    getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }>
     /** Subscribe to flow-state changes for a session. A tab through the
      *  session helper: `anchored`, its session is
      *  held by a connection kept open for it and ends with it; `noReattach`,
      *  an SSH Persistent tab its machine does not keep. */
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }) => void) => () => void
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }) => void) => () => void
     /** SSH tmux enhancement (items 8/9/10): subscribe to per-session
      *  persistence + remote-account descriptors pushed by main. */
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) => () => void
@@ -1367,6 +1372,11 @@ const electronAPI: ElectronAPI = {
       const word = readLinkRetryWord(raw)
       if (word) callback(word)
     }),
+    onRemoteReach: (callback) => onChannel(IPC.REMOTE_REACH, (raw: unknown) => {
+      const view = readReachView(raw)
+      if (view) callback(view)
+    }),
+    readRemoteReach: async () => readReachView(await ipcRenderer.invoke(IPC.REMOTE_REACH_READ)) ?? { machines: [], waiting: [], taken: [], ended: [], notMade: [] },
     reconnectHeld: async (sessionId) => readHeldReconnectAnswer(await ipcRenderer.invoke(IPC.PTY_RECONNECT_HELD, sessionId)),
   },
   ptyIntegrity: {
@@ -1388,7 +1398,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.SSH_FLOW_SKIP, sessionId),
     getState: (sessionId: string) =>
       ipcRenderer.invoke(IPC.SSH_FLOW_GET_STATE, sessionId),
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }) => void) =>
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }) => void) =>
       onChannel(`${IPC.SSH_FLOW_STATE}:${sessionId}`, callback),
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) =>
       onChannel(`${IPC.SSH_SESSION_INFO}:${sessionId}`, callback),

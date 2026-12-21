@@ -2,11 +2,11 @@ import React from 'react'
 import type { Session } from '../stores/sessionStore'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { useRestartFlowStore } from '../stores/restartFlowStore'
-import { restartSessionNow } from '../hooks/useRestartSession'
 import { RESTART_RAISED_STYLE, isRestarting } from './RestartWord'
 import { RESTART_WORDS } from '../lib/restartControl'
 import { heldReconnectOf, reconnectHeldTab, useHeldLinkStore } from '../utils/heldLink'
-import { reconnectKeptTab, useKeptLinkStore } from '../utils/keptLink'
+import { pressFarTab, reconnectKeptTab, useKeptLinkStore } from '../utils/keptLink'
+import { standingIn, useReachStore } from '../stores/reachStore'
 
 /**
  * Then 2.1.3-beta.34 (the approved "Restart session" mockup
@@ -23,9 +23,14 @@ import { reconnectKeptTab, useKeptLinkStore } from '../utils/keptLink'
  * session its machine keeps, nothing there is ended, and its partner
  * terminal runs on. It takes no press while the tab restarts, re-attaches or
  * its link is off, except once its re-attach gave up (2.1.3-beta.40, issue
- * 805: Disconnected, utils/keptLink.ts): raised and live then, the one
- * control that is. HeldReconnect, below, is the same button on a tab this
- * computer's session helper holds.
+ * 805: Disconnected, utils/keptLink.ts), while it waits for its machine, and
+ * while a session another connection took stays off (2.1.3-beta.42): raised
+ * and live then, the one control that is. Its press goes to main's door only
+ * (pressFarTab): it tries the machine now or attaches to the same holder, and
+ * never starts a program; the door answers `restart` only for a start that
+ * was refused or a launch that was not made, which runs the tab's own Restart.
+ * HeldReconnect, below, is the same button on a tab this computer's session
+ * helper holds.
  */
 export function RemoteReconnect({ session, pillClass }: { session: Session; pillClass: string }) {
   const linked = useTabLinkStore((s) => !!s.links[session.id])
@@ -35,11 +40,16 @@ export function RemoteReconnect({ session, pillClass }: { session: Session; pill
   // holds Restart back, as it does a held tab's HeldReconnect below).
   const kept = useKeptLinkStore((s) => s.off[session.id] !== undefined)
   const off = useTabLinkStore((s) => s.links[session.id] === 'off')
-  const live = kept && off
+  // 2.1.3-beta.42: a tab that waits for its machine, or that another connection took, is pressable too: the press goes to main's door
+  // only (it tries the machine now, or attaches the tab to the same holder), and never starts a program by itself.
+  const standing = useReachStore((s) => standingIn(s.view, session.id))
+  const live = (kept && off) || standing === 'waiting' || standing === 'taken'
   const reconnect = () => {
-    if (live) { reconnectKeptTab(session.id); return }
+    if (kept && off) { reconnectKeptTab(session.id); return }
+    if (live) { void pressFarTab(session.id); return }
     if (isRestarting(session.id) || useTabLinkStore.getState().links[session.id]) return
-    restartSessionNow(session, undefined, { keepPartner: true })
+    // Not attached and in none of main's lists (a start that was refused, a launch not made): the door says `restart` and the tab's own Restart runs.
+    void pressFarTab(session.id)
   }
   return (
     <button

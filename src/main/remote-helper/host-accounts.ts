@@ -47,7 +47,8 @@ import { HOST_ACCOUNTS_FOLDER, NOT_HELD_ACCOUNT, folderOfStart, hostAccountNamer
 import { canonicaliseEmail } from '../../shared/account-chip-color'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { ACCOUNT_PROFILE_RE, HOST_READ_MAX } from './scripts'
-import { afterHashLine, markedLines, newNonce, notStartedLogLine, readHashLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
+import { afterHashLine, markedLines, newNonce, notStartedLogLine, reachOf, readHashLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
+import type { ReachState } from '../../shared/machine-reach'
 import { launchHash, refusalText, type RemoteMachineRecord } from './machines'
 import { scriptHostOf } from './kept'
 import { hostFlavour } from './host-flavour'
@@ -322,6 +323,15 @@ export function accountsValues(m: Pick<RemoteMachineRecord, 'helper' | 'flavour'
  * and tells the listener the machine's accounts. Never throws.
  */
 export async function readMachineAccounts(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<HostMachineAccounts> {
+  return (await readMachineAccountsReach(ctx, m, via)).accounts
+}
+
+/**
+ * 2.1.3-beta.42 (REACH41 PR 3, review round): the read above, and how far ssh got when the read did not reach the machine
+ * (`reach`, reachOf: no route, no answer, a refused sign-in; never set for an answer of the machine's own, however unwelcome).
+ * A tab's start reads it, to wait for a machine it did not reach instead of ending as if its accounts were refused.
+ */
+export async function readMachineAccountsReach(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<{ accounts: HostMachineAccounts; reach?: ReachState }> {
   const at = ctx.now?.() ?? Date.now()
   const answered = await runAccountsRead(ctx, m, via)
   const provider = via.provider
@@ -342,10 +352,10 @@ export async function readMachineAccounts(ctx: HostAccountsContext, m: RemoteMac
   }
   const out = machineAccounts(m.did, profiles, provider)
   try { listener?.(out) } catch { /* the listener's own */ }
-  return out
+  return { accounts: out, ...(!answered.ok && answered.reach !== undefined ? { reach: answered.reach } : {}) }
 }
 
-async function runAccountsRead(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<{ ok: true; read: SignInsRead } | { ok: false; why: string }> {
+async function runAccountsRead(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<{ ok: true; read: SignInsRead } | { ok: false; why: string; reach?: ReachState }> {
   try {
     const nonce = newNonce()
     // 2.1.3-beta.30 (lane L6's fix round): the machine's own table (kept.ts
@@ -355,7 +365,7 @@ async function runAccountsRead(ctx: HostAccountsContext, m: RemoteMachineRecord,
     const r = await runScript(ctx.runner, targetOf(m), 'accounts', values, { ...windowsLoaded(m, 'accounts', values), host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
-    if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}` }
+    if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}`, ...(reachOf(r) !== null ? { reach: reachOf(r)! } : {}) }
     const result = readScriptResult(r.stdout, nonce)
     if (result && !result.ok) return { ok: false, why: `${m.host} did not read its accounts: ${refusalText(result.refused)}; press Check on the Machines page` }
     const hash = readHashLine(r.stdout, nonce)
@@ -510,7 +520,7 @@ export function settingsInput(settings: string | null | 'keep'): { value: string
  * the CLI's own folder (the provider's links) and its settings copy. Never
  * throws.
  */
-export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep'): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere' } | { ok: false; why: string; gone?: true; refused?: string }> {
+export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep'): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere' } | { ok: false; why: string; gone?: true; refused?: string; reach?: ReachState }> {
   try {
     // 2.1.3-beta.25 phase 4: a provider with no settings copy keeps its CLI's own file there.
     const { value, stdin } = settingsInput(via.settingsCopy ? settings : 'keep')
@@ -525,7 +535,8 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     const r = await runScript(ctx.runner, targetOf(m), 'account', values, windows ? { ...windowsLoaded(m, 'account', values), host: scriptHostOf(m) } : { ...(stdin ? { stdin } : {}), host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
-    if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}` }
+    // 2.1.3-beta.42 (REACH41 PR 3, review round): how far ssh got, so a start that did not reach its machine here waits for it (never set for an answer of the machine's own).
+    if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}`, ...(reachOf(r) !== null ? { reach: reachOf(r)! } : {}) }
     const result = readScriptResult(r.stdout, nonce)
     if (!result) return { ok: false, why: `${m.host} did not answer the session helper's write of the account's folder` }
     if (!result.ok) return { ok: false, why: `the account's folder on ${m.host} was not ${mode === 'make' ? 'made' : mode === 'adopt' ? 'adopted' : 'brought up to date'}: ${refusalText(result.refused)}`, ...(result.refused ? { refused: result.refused } : {}) }

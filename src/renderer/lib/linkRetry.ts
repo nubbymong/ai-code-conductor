@@ -25,6 +25,11 @@
  * No timer or listener runs at rest: the one timeout of an incident is armed by
  * its `retrying` and gone with it; a Reconnect pressed holds one guard timeout
  * until the tab says a word.
+ *
+ * 2.1.3-beta.42 (lane REACH41, PR 3): a tab its machine keeps that waits for it is read from main's view (stores/reachStore.ts) with the
+ * same 10 s: it is on the part only once it has waited LINK_WAIT_MS (`waited`, one timeout for each tab that waits, gone with its
+ * wait), so a try that comes and goes is never news and a Checking never makes the part slide out; Unreachable and Needs Check are
+ * news at once and keep the tab on the part through the Checking of the try that follows.
  */
 import { create } from 'zustand'
 import type { LinkRetryWord } from '../../shared/link-retry'
@@ -34,7 +39,11 @@ import { machineShownName } from '../../shared/container-rows'
 import { HELPER_HEALTH_THIS_COMPUTER } from '../../shared/service-health'
 import { tabMachineKey, type HelperCardModel } from '../components/services/servicesModel'
 import { useSessionStore } from '../stores/sessionStore'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { reconnectHeldTab, useHeldLinkStore } from '../utils/heldLink'
+import { pressFarTab } from '../utils/keptLink'
+import { tabMachineIn, tabStanding, useReachStore } from '../stores/reachStore'
+import type { ReachView } from '../../shared/reach-view'
 import { appRouteActionDeps, routeActionRun, type RouteActionDeps } from './routeStateToast'
 
 /** How long a link may be on its way back before the title bar says so. */
@@ -57,14 +66,53 @@ interface LinkRetryStore {
   /** The tabs whose Reconnect was pressed and has not been answered by a word of the tab's (or
    *  the Check's failure): the part says Reconnecting for them, with no button. */
   pressed: Record<string, true>
+  /** The tabs main lists as waiting for their machine that are news to the part: they have waited LINK_WAIT_MS, or their machine is out or needs a Check. */
+  waited: Record<string, true>
 }
 
-export const useLinkRetryStore = create<LinkRetryStore>(() => ({ incidents: {}, pressed: {} }))
+export const useLinkRetryStore = create<LinkRetryStore>(() => ({ incidents: {}, pressed: {}, waited: {} }))
 
 /** The one timeout of each incident that has not been shown yet. */
 const waits = new Map<string, ReturnType<typeof setTimeout>>()
 /** The one guard timeout of each pressed Reconnect. */
 const presses = new Map<string, ReturnType<typeof setTimeout>>()
+/** The one timeout of each tab main lists as waiting that has not been on the part yet. */
+const reachWaits = new Map<string, ReturnType<typeof setTimeout>>()
+
+function setWaited(ids: readonly string[], on: boolean): void {
+  const cur = useLinkRetryStore.getState().waited
+  if (ids.every((id) => (cur[id] === true) === on)) return
+  const next = { ...cur }
+  for (const id of ids) { if (on) next[id] = true; else delete next[id] }
+  useLinkRetryStore.setState({ waited: next })
+}
+
+/** What a view of main's makes of the tabs that wait: each starts its 10 s, a tab whose machine is out or needs a Check is on the part now, a tab that left the list loses both. */
+function followReach(view: ReachView): void {
+  const waiting = new Set(view.waiting)
+  const sessions = useSessionStore.getState().sessions
+  const machines = useHostAccountsStore.getState().machines
+  const held = useHeldLinkStore.getState().tabs
+  const now: string[] = []
+  for (const id of waiting) {
+    // The tab's machine as the part finds it (tabMachineKey: by its device id, else by its target); its remoteDid while the machines
+    // are not read yet.
+    const s = sessions.find((x) => x.id === id)
+    const m = tabMachineIn(view, id, s ? tabMachineKey(s, machines, held) ?? s.remoteDid : undefined)
+    if (m && (m.state === 'unreachable' || m.state === 'needs-check')) now.push(id)
+    else if (!reachWaits.has(id) && useLinkRetryStore.getState().waited[id] !== true) {
+      reachWaits.set(id, setTimeout(() => {
+        reachWaits.delete(id)
+        if (useReachStore.getState().view.waiting.includes(id)) setWaited([id], true)
+      }, LINK_WAIT_MS))
+    }
+  }
+  for (const id of now) { const t = reachWaits.get(id); if (t !== undefined) { clearTimeout(t); reachWaits.delete(id) } }
+  setWaited(now, true)
+  for (const [id, t] of reachWaits) if (!waiting.has(id)) { clearTimeout(t); reachWaits.delete(id) }
+  const gone = Object.keys(useLinkRetryStore.getState().waited).filter((id) => !waiting.has(id))
+  if (gone.length > 0) setWaited(gone, false)
+}
 
 function releasePressed(id: string): void {
   const t = presses.get(id)
@@ -158,17 +206,22 @@ function clearAll(): void {
   waits.clear()
   for (const t of presses.values()) clearTimeout(t)
   presses.clear()
-  useLinkRetryStore.setState({ incidents: {}, pressed: {} })
+  for (const t of reachWaits.values()) clearTimeout(t)
+  reachWaits.clear()
+  useLinkRetryStore.setState({ incidents: {}, pressed: {}, waited: {} })
 }
 
 /** Main's words on tabs' retries, heard for as long as this runs (the title bar
  *  sets it up once), and a tab that leaves the session store ends its incident.
  *  Answers what lets go of both. */
 export function listenForLinkRetry(api: { onLinkRetry?: (cb: (w: LinkRetryWord) => void) => () => void } | undefined = window.electronAPI?.pty): () => void {
-  if (typeof api?.onLinkRetry !== 'function') return () => {}
+  // Main's view of the tabs that wait (a tab its machine keeps): followed whether or not the tab's own words are heard.
+  followReach(useReachStore.getState().view)
+  const stopReach = useReachStore.subscribe((s, prev) => { if (s.view !== prev.view) followReach(s.view) })
+  if (typeof api?.onLinkRetry !== 'function') return () => { stopReach(); clearAll() }
   const off = api.onLinkRetry((w) => linkRetryWord(w))
   const stop = useSessionStore.subscribe((s, prev) => { if (s.sessions !== prev.sessions) dropClosedTabs(s.sessions) })
-  return () => { off(); stop(); clearAll() }
+  return () => { off(); stop(); stopReach(); clearAll() }
 }
 
 /** Tests: forget every incident and its timeout. */
@@ -180,11 +233,13 @@ export function _resetLinkRetryForTest(): void {
 // ── The machine part ───────────────────────────────────────────────────────
 
 /** How a machine stands, worst first. */
-export type MachineState = 'unreachable' | 'reconnecting' | 'not-reporting'
+export type MachineState = 'needs-check' | 'unreachable' | 'checking' | 'reconnecting' | 'not-reporting'
 
 /** The words the part says, as the approved mockup writes them. */
 export const MACHINE_STATE_WORDS: Readonly<Record<MachineState, string>> = {
+  'needs-check': 'Needs Check',
   unreachable: 'Unreachable',
+  checking: 'Checking',
   reconnecting: 'Reconnecting',
   'not-reporting': 'Not reporting',
 }
@@ -193,7 +248,7 @@ export const MACHINE_STATE_WORDS: Readonly<Record<MachineState, string>> = {
  *  Disconnected), where the mockup drew only another machine. */
 export const LOCAL_UNREACHABLE_WORD = 'Disconnected'
 
-const RANK: Readonly<Record<MachineState, number>> = { unreachable: 3, reconnecting: 2, 'not-reporting': 1 }
+const RANK: Readonly<Record<MachineState, number>> = { 'needs-check': 4, unreachable: 3, checking: 2, reconnecting: 2, 'not-reporting': 1 }
 
 /** The key of the one part that stands for two machines or more. */
 export const FOLDED_KEY = '*'
@@ -242,9 +297,13 @@ export interface MachinePart {
 }
 
 export interface MachinePartInput {
+  /** 2.1.3-beta.42: what main says of the machines tabs wait for and the tabs that wait (stores/reachStore.ts). */
+  reach?: ReachView
   incidents: Readonly<Record<string, LinkIncident>>
   /** The tabs whose Reconnect was pressed and not answered yet (useLinkRetryStore.pressed). */
   pressed?: Readonly<Record<string, unknown>>
+  /** The tabs main lists as waiting that are news to the part (useLinkRetryStore.waited): without a tab here its Reconnecting and Checking say nothing. */
+  waited?: Readonly<Record<string, unknown>>
   /** The open tabs, in tab order. */
   sessions: readonly PartSession[]
   machines: readonly RemoteMachineView[]
@@ -274,6 +333,17 @@ function cardSays(card: HelperCardModel | undefined, s: PartSession): MachineSta
   return null
 }
 
+/** What main says for a tab that waits for its machine: the machine's state as the part names it; a machine that answers (its tabs are attaching) is Reconnecting.
+ *  Unreachable and Needs Check are news at once; Reconnecting and Checking only for a tab that has waited (LINK_WAIT_MS): a try never slides the part out. */
+function waitingSays(reach: ReachView | undefined, tabId: string, key: string, waited: MachinePartInput['waited']): MachineState | null {
+  if (!reach || !reach.waiting.includes(tabId)) return null
+  const m = tabMachineIn(reach, tabId, key)
+  if (m?.state === 'needs-check') return 'needs-check'
+  if (m?.state === 'unreachable') return 'unreachable'
+  if (waited?.[tabId] === undefined) return null
+  return m?.state === 'checking' ? 'checking' : 'reconnecting'
+}
+
 function worse(a: MachineState | null, b: MachineState | null): MachineState | null {
   if (a && b) return RANK[a] >= RANK[b] ? a : b
   return a ?? b
@@ -299,7 +369,8 @@ export function machinePartsOf(input: MachinePartInput): MachinePart[] {
     if (key === null) continue
     const incident = input.incidents[s.id]
     const own: MachineState | null = incident?.shown ? (incident.word === 'gaveup' ? 'unreachable' : 'reconnecting') : null
-    let state = worse(own, cardSays(cardOf.get(key), s))
+    // 2.1.3-beta.42: a tab its machine keeps that waits for it says what main says of the machine (it is never 'gaveup' for it).
+    let state = worse(worse(own, waitingSays(input.reach, s.id, key, input.waited)), cardSays(cardOf.get(key), s))
     // A Reconnect pressed on a tab that is lost: it is on its way back, and says so with no button.
     if (state === 'unreachable' && input.pressed?.[s.id] !== undefined) state = 'reconnecting'
     if (!state) continue
@@ -320,7 +391,7 @@ export function machinePartsOf(input: MachinePartInput): MachinePart[] {
       kind: machine ? machine.kind : thisComputerKind(undefined, input.platform),
       state,
       word,
-      tabs: tabs.filter((t) => t.state === state).map((t) => ({ id: t.id, name: t.name, machine: key, reconnect: state === 'unreachable' })),
+      tabs: tabs.filter((t) => t.state === state).map((t) => ({ id: t.id, name: t.name, machine: key, reconnect: state === 'unreachable' || state === 'needs-check' })),
       machines: 1,
     })
   }
@@ -376,6 +447,12 @@ export function reconnectPart(part: Pick<MachinePart, 'tabs'>): void {
         // Its answer was not "started" (no word follows): the held link says so by no longer waiting for one.
         if (useHeldLinkStore.getState().tabs[t.id]?.pressed !== true) releasePressed(t.id)
       })
+      continue
+    }
+    // 2.1.3-beta.42: a tab its machine keeps (main lists it) is pressed through main's door only; the Check and the Restart are for
+    // the tabs that are not kept.
+    if (tabStanding(t.id) !== null) {
+      void pressFarTab(t.id).then((answer) => { if (answer !== 'started') releasePressed(t.id) })
       continue
     }
     const base = appRouteActionDeps()

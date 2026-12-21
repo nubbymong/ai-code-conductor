@@ -19,7 +19,7 @@ import { StatusFlyout, type FlyRow } from './statuses/StatusFlyout'
 import { ProviderCap, ProviderLogo, ProviderParts, type ProviderSpec } from './statuses/ProviderCap'
 import { STATUS_LONG_LABELS, STATUS_PART_TONE, statusIsWell, statusWord, type ComponentStatus } from './statuses/StatusPill'
 import { useAnnouncer } from './statuses/useAnnouncer'
-import { announcementsOf, APP_STATUS_GROUP, dotOf, groupOnBar, isPinned, partOnBar, type PartTone, type StatusGroup, type StatusPart } from '../lib/titleStatus'
+import { announcementsOf, APP_STATUS_GROUP, machineStatusPart, dotOf, groupOnBar, isPinned, partOnBar, type PartTone, type StatusGroup, type StatusPart } from '../lib/titleStatus'
 import { isServicesNews, isServicesUnread, type Tone } from '../lib/services-reading'
 
 interface Props {
@@ -287,9 +287,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
       label: 'AI Code Conductor',
       on: true,
       parts: [
-        ...machines.map((m): StatusPart => ({
-          id: `machine:${m.key}`, tone: m.state === 'unreachable' ? 'down' : 'warn', news: true, word: m.word, say: `${m.name} ${m.word}`, key: `machine:${m.key}|${m.state}`,
-        })),
+        ...machines.map(machineStatusPart),
         servicesPart,
         sentinelPart,
       ],

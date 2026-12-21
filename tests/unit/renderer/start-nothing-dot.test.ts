@@ -5,13 +5,13 @@
  *
  * A start that main refused is never green. The header's dot is a ring
  * (hollow) for a refusal: a provider that is off, a refusal of the route,
- * another start in the way. It is red when the machine was not reached, but
- * nothing reports that yet (TerminalView says `refused` only, and only for a
- * refusal said before the start connects: a start that failed at its hold, the
- * machine not reached or reached and refusing there, reaches the window as a
- * note and an exit; the lane's third part reports both kinds, red and a
- * ring), so the store and the dot are tested for it here and no start
- * produces it. The next start clears the reading, so a tab
+ * another start in the way. It is red when the machine was not reached. A
+ * start that failed at its hold reaches the window as a note and an exit; since
+ * PR 3 main also says how it ended in the flow state it pushes (red where the
+ * machine was not reached, a ring where it answered and refused: tested in
+ * tests/unit/remote-helper/reach-dot.test.ts and terminalview-start-nothing-dot.test.tsx),
+ * and a tab that is already running reads main's view of it (reach-header-dot.test.tsx).
+ * The store and the dot are tested for both readings here. The next start clears the reading, so a tab
  * that is tried again is not drawn from the last try; the tab's link keeps its
  * own priority (off is red, attaching or restarting is grey: a start in
  * flight).

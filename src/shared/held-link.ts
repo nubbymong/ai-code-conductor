@@ -21,9 +21,12 @@ export interface HeldLinkWord {
 }
 
 /** What a Reconnect pressed on a tab did: `started`, its terminal attaches
- *  again; `linked`, its link was not off, so nothing was needed; `gone`, it
- *  is over, ending, let go of, or not held at all. */
-export type HeldReconnectAnswer = 'started' | 'linked' | 'gone'
+ *  again (or, for a tab that waits for its machine, the machine is tried now); `linked`, its link was not off, so nothing
+ *  was needed; `ended`, its session is over there (the tab says Ended, and its Restart is live); `restart`, nothing
+ *  of it is held to attach to and the tab's own Restart is what starts it (a launch that was not made, a start that was
+ *  refused, a session another connection took, which then attaches only); `gone`, it is over, ending, let go of, or not
+ *  held at all. */
+export type HeldReconnectAnswer = 'started' | 'linked' | 'ended' | 'restart' | 'gone'
 
 const LINKS: readonly string[] = ['up', 'off', 'none']
 
@@ -39,5 +42,5 @@ export function readHeldLinkWord(raw: unknown): HeldLinkWord | null {
 
 /** An answer main gave, as it is; anything else reads as `gone`. */
 export function readHeldReconnectAnswer(raw: unknown): HeldReconnectAnswer {
-  return raw === 'started' || raw === 'linked' ? raw : 'gone'
+  return raw === 'started' || raw === 'linked' || raw === 'ended' || raw === 'restart' ? raw : 'gone'
 }

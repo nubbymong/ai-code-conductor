@@ -40,7 +40,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
   return { DEFAULT_STATUS_LINE, useSettingsStore }
 })
 vi.mock('../../../src/renderer/hooks/useCodexReviewUsage', () => ({ useCodexReviewUsage: () => null }))
-vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: vi.fn(), recover: vi.fn() }) }))
+vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: vi.fn() }) }))
 ;(globalThis as any).window.electronAPI = { pty: { write: vi.fn() } }
 
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')

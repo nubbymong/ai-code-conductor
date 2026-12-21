@@ -9,21 +9,16 @@
  * with: the opposite of what the owner chose. So a plain Restart of such a
  * tab takes the Not now mark off and leaves the account for the dialog to
  * ask; a Restart that names an account itself (a Switch account) has chosen
- * it, and does not ask; a Recover takes the mark off and carries on with the
- * account the tab has, as a Recover always does, with no question. The real session store, gate
- * store and Restart; the terminal's own views are not drawn.
+ * it, and does not ask. The real session store, gate store and Restart; the terminal's own
+ * views are not drawn. (The Recover of useRestartSession went with lane REACH41, PR 3: nothing
+ * called it, so its case here went too.)
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import React from 'react'
-import { createRoot, type Root } from 'react-dom/client'
-import { act } from 'react'
-
-;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const kill = vi.fn()
 ;(window as any).electronAPI = { pty: { kill, write: vi.fn() } }
 
-const { restartSessionNow, useRestartSession } = await import('../../../src/renderer/hooks/useRestartSession')
+const { restartSessionNow } = await import('../../../src/renderer/hooks/useRestartSession')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useAccountGateStore, GATE_NOT_NOW } = await import('../../../src/renderer/stores/accountGateStore')
 const { clearSpawned } = await import('../../../src/renderer/ptyTracker')
@@ -144,22 +139,6 @@ describe('a Restart of a tab answered Not now', () => {
     void gate().requestChoice('s-1', 'api-server', 'p2')
     gate().notNow()
     expect(gate().predetermined).toEqual(['s-2'])
-  })
-})
-
-describe('a Recover of a tab answered Not now', () => {
-  it('takes the mark off, and carries on with the account it has, as a Recover always does', () => {
-    let recover: () => void = () => {}
-    function Probe() { recover = useRestartSession(useSessionStore.getState().getSession('s-1')).recover; return null }
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root: Root = createRoot(container)
-    act(() => { root.render(<Probe />) })
-    act(() => { recover() })
-    expect(gate().isNotNow('s-1')).toBe(false)
-    expect(gate().predetermined).toEqual(['s-1'])
-    act(() => { root.unmount() })
-    container.remove()
   })
 })
 

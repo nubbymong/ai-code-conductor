@@ -357,6 +357,8 @@ const WIN_RELAUNCH_USER_DATA = 'electron-userdata-relaunched'
 
 const KEY = { id: 'cfg-e2e-app-key', label: 'E2E key' }
 const POST = { id: 'cfg-e2e-app-post', label: 'E2E post-connect' }
+/** E3c (2.1.3-beta.42, lane REACH41, PR 3): a second SSH Persistent tab, whose session is ended while its machine is out, so the key tab's program (the later cases use it) is left alone. */
+const GONE = { id: 'cfg-e2e-app-gone', label: 'E2E ended meanwhile' }
 /** E20 (2.1.3-beta.42, lane MACP41, stage 3): a Claude Code config on the machine whose post-connect command makes the fake CLI draw Claude Code's prompt box, so the app's paste route reads it ready. */
 const PICTURE = { id: 'cfg-e2e-app-picture', label: 'E2E picture' }
 // Of the app's own id shape (plain letters and digits): the credentials door takes no other key (src/main/credential-key.ts).
@@ -658,6 +660,8 @@ function seed(dir: string): void {
   const configs: Array<Record<string, unknown>> = [
     // SSH Persistent (no `detachable`): kept by the helper until it is ended.
     { ...base, id: KEY.id, label: KEY.label, sshConfig: ssh(hosts.port) },
+    // E3c: the same, a tab of its own.
+    { ...base, id: GONE.id, label: GONE.label, sshConfig: ssh(hosts.port) },
     // SSH (detachable off), with a post-connect command (in the machine's ssh shell's words).
     { ...base, id: POST.id, label: POST.label, sshConfig: ssh(hosts.port, { detachable: false, postCommand: SAY.postConnect() }) },
     // E20 (lane MACP41, stage 3): SSH (detachable off), the fake CLI drawn as Claude Code by its post-connect command.
@@ -828,6 +832,12 @@ async function screenOf(page: Page, ptyId: string): Promise<string> {
   const rows = await page.evaluate((id) => Array.from(document.querySelectorAll(`[data-terminal-session="${id}"] .xterm-rows > div`))
     .map((row) => (row.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\s+$/, '')), ptyId)
   return rows.join('\n')
+}
+
+/** 2.1.3-beta.42 (REACH41, PR 3): the word on tab `ptyId`'s toast, or '' where it shows none. */
+async function tabWord(page: Page, ptyId: string): Promise<string> {
+  const word = page.locator(`[data-testid="tab-toast-anchor"][data-session="${ptyId}"] [data-testid="tab-toast-text"]`).first()
+  return ((await word.textContent({ timeout: 1_000 }).catch(() => null)) ?? '').trim()
 }
 
 /** Type into a session as its terminal does (the renderer's own pty write). */
@@ -1772,6 +1782,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const sshd = (script: string): number | null => spawnSync('bash', ['-c', script], { env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SSHD_DIR }, encoding: 'utf8', timeout: 30_000 }).status
     const listening = (): boolean => spawnSync('bash', ['-c', 'nc -z 127.0.0.1 2222'], { timeout: 10_000 }).status === 0
     let stopped = false
+    const words = new Set<string>()
     try {
       // The sshd stops (the connections it already carries stay), then the tab's own link is cut: every new connection is refused.
       expect(sshd('sudo -n kill "$(cat "$SSHD_DIR/sshd.pid")"'), 'the sshd was not stopped').toBe(0)
@@ -1781,7 +1792,8 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       for (const link of bridgeSsh(appPid(), sid)) process.kill(link.pid, 'SIGTERM')
       // Past the quick tries: the owner says so in the app's own log, and goes on by the minute.
       const quick = Date.now() + 240_000
-      while (Date.now() < quick && !mainLines.slice(from).some((l) => l.includes('still not reached after its quick tries'))) await sleep(1000)
+      // The tab says where it waits (REACH41 PR 3): one toast, its word changing in place, never a word per try.
+      while (Date.now() < quick && !mainLines.slice(from).some((l) => l.includes('still not reached after its quick tries'))) { const w = await tabWord(page, id); if (w) words.add(w); await sleep(1000) }
       note('E3b-owner', mainLines.slice(from).filter((l) => l.includes('[remote-helper]')).slice(-12))
       expect(mainLines.slice(from).some((l) => l.includes('still not reached after its quick tries')), 'the owner did not report its quick tries over within 240 s').toBe(true)
     } finally {
@@ -1797,11 +1809,68 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     while (Date.now() < back && !mainLines.slice(from).some((l) => l.includes('reached again'))) await sleep(1000)
     note('E3b-back', mainLines.slice(from).filter((l) => l.includes('[remote-helper]')).slice(-12))
     expect(mainLines.slice(from).some((l) => l.includes('reached again')), 'the owner did not report the machine reached again within 150 s').toBe(true)
+    // The words the tab showed while it waited are the machine's own (shared/machine-reach.ts), and the toast is gone once the link is back.
+    note('E3b-words', [...words])
+    expect([...words].every((w) => ['Reconnecting', 'Checking', 'Unreachable', 'Needs Check'].includes(w)), `a word on the tab that is not the machine's: ${[...words].join(', ')}`).toBe(true)
+    expect(words.size, 'the tab said nothing of where it waited').toBeGreaterThan(0)
+    for (let i = 0; i < 60 && (await tabWord(page, id)) !== ''; i++) await sleep(500)
+    expect(await tabWord(page, id), 'the toast stayed after the link was back').toBe('')
     await type(page, id, 'after-outage\r')
     const screen = await shows(page, id, 'echo: after-outage', 'E3b-after', 60_000)
     // The same program: no second banner, so nothing was launched; and the earlier line is still its own.
     expect(banners(screen), 'a second banner: a program was launched').toBe(before)
     expect(screen).toContain('echo: before-outage')
+  })
+
+  // E3c (2.1.3-beta.42, lane REACH41, PR 3): the same outage, and the session ends on the machine meanwhile (its holder is stopped). The
+  // tab ends as what it is, Ended with Restart, and nothing is launched there by the app: no holder of its session runs after the
+  // machine is back. Linux only, as E3b (the job stops and starts its own sshd).
+  if (SSHD_DIR !== '') test('E3c: a kept tab whose session ended while its machine was out: Ended, and no program is launched there', async () => {
+    test.setTimeout(480_000)
+    const page = pageOf()
+    const did = run.did!
+    const holdersBefore = new Set(heldOf(did).map((p) => p.pid))
+    const from = mainLines.length
+    const id = await launchConfig(page, GONE.label)
+    const route = await routeOf(id, from)
+    expect(route.line, 'not kept until it is ended').toContain(', kept until it is ended')
+    await shows(page, id, 'FAKE-CLI READY', 'E3c-banner', 60_000)
+    const mine = () => heldOf(did).filter((p) => !holdersBefore.has(p.pid))
+    expect(mine().length, 'the tab\'s holder is not running on the machine').toBeGreaterThan(0)
+    const sshd = (script: string): number | null => spawnSync('bash', ['-c', script], { env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SSHD_DIR }, encoding: 'utf8', timeout: 30_000 }).status
+    const listening = (): boolean => spawnSync('bash', ['-c', 'nc -z 127.0.0.1 2222'], { timeout: 10_000 }).status === 0
+    const quickFrom = mainLines.length
+    let stopped = false
+    try {
+      expect(sshd('sudo -n kill "$(cat "$SSHD_DIR/sshd.pid")"'), 'the sshd was not stopped').toBe(0)
+      stopped = true
+      for (let i = 0; i < 40 && listening(); i++) await sleep(250)
+      expect(listening(), 'the sshd still listens').toBe(false)
+      for (const link of bridgeSsh(appPid(), route.helperSid)) process.kill(link.pid, 'SIGTERM')
+      // Its session ends on the machine while nothing can reach it.
+      for (const h of mine()) process.kill(h.pid, 'SIGTERM')
+      for (let i = 0; i < 60 && mine().length > 0; i++) await sleep(500)
+      expect(mine().length, 'the tab\'s holder did not stop').toBe(0)
+      const quick = Date.now() + 240_000
+      while (Date.now() < quick && !mainLines.slice(quickFrom).some((l) => l.includes('still not reached after its quick tries'))) await sleep(1000)
+    } finally {
+      if (stopped) {
+        sshd('sudo -n "$(command -v sshd)" -f "$SSHD_DIR/sshd_config" -E "$SSHD_DIR/sshd.log"')
+        for (let i = 0; i < 40 && !listening(); i++) await sleep(250)
+      }
+    }
+    expect(listening(), 'the sshd did not start again').toBe(true)
+    // No press: the owner's next try finds the machine, lists no session of the tab, and the tab says Ended.
+    const back = Date.now() + 150_000
+    let word = ''
+    while (Date.now() < back && word !== 'Ended') { word = await tabWord(page, id); await sleep(1000) }
+    note('E3c-lines', mainLines.slice(quickFrom).filter((l) => l.includes('[remote-helper]')).slice(-12))
+    expect(word, 'the tab did not say Ended within 150 s').toBe('Ended')
+    // Nothing was launched there: no holder of its session runs, and none started after the word.
+    await sleep(5_000)
+    expect(mine().length, 'a program was launched there by the app').toBe(0)
+    // A kept tab asks End or Leave running when it is closed, whatever it reads (a tab that never ran asks nothing); the user ends it.
+    await closeTab(page, GONE.label, true)
   })
 
   test('E5: a tab whose config has a post-connect command runs it first; its program sees what the command exported', async () => {

@@ -14,11 +14,10 @@
  *   toast, and the link goes only if this set it (a helper update's off is
  *   not this's).
  * - A word of an earlier terminal of the tab never overrides a later one's.
- * - Reconnect (the toast's or the status line's) restarts the tab once,
- *   keeping its partner terminal; a second press does nothing; a Restart the
- *   tab refuses leaves it Disconnected with Reconnect live. A Reconnect that
- *   finds the machine still down ends at Disconnected again (a later
- *   terminal's `gaveup`).
+ * - Reconnect (the toast's or the status line's) goes to main's door once (2.1.3-beta.42, REACH41 PR 3): `restart` runs the
+ *   tab's own Restart keeping its partner terminal, `started`, `linked` and `ended` run no Restart (the tab's words come from main's
+ *   view), `gone` changes nothing and leaves it Disconnected with Reconnect live; a second press does nothing once the tab
+ *   is not Disconnected. A Reconnect that finds the machine still down ends at Disconnected again (a later terminal's `gaveup`).
  * - The exit of the terminal whose `gaveup` set the tab off writes no line, whatever
  *   its code (a NoticePty of main's, naming the steps, ends with 1; a lost
  *   link ends with -1), while the tab is Disconnected and in the session run
@@ -43,6 +42,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 
 const restartSessionNow = vi.fn((..._a: unknown[]) => true)
+const reconnectHeld = vi.fn(async (_id: string): Promise<string> => 'restart')
+const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ restartSessionNow: (...a: unknown[]) => restartSessionNow(...a) }))
 
 const { keptLinkWord, reconnectKeptTab, keptLinkEndsExit, listenForKeptLinks, useKeptLinkStore, KEPT_LINK_WHY, KEPT_LINK_ORIGIN, _resetKeptLinksForTest } = await import('../../../src/renderer/utils/keptLink')
@@ -68,6 +69,9 @@ beforeEach(() => {
   _resetKeptLinksForTest()
   restartSessionNow.mockReset()
   restartSessionNow.mockImplementation(() => true)
+  reconnectHeld.mockReset()
+  reconnectHeld.mockImplementation(async () => 'restart')
+  ;(window as unknown as { electronAPI: unknown }).electronAPI = { pty: { reconnectHeld: (id: string) => reconnectHeld(id) } }
   useTabLinkStore.setState({ links: {} })
   usePasteHintStore.setState({ notices: {}, held: {}, hints: {}, queued: {} })
   useSessionStore.setState({ sessions: [farTab()], activeSessionId: ID, isRestoring: false })
@@ -167,9 +171,12 @@ describe('its link back', () => {
 })
 
 describe('Reconnect', () => {
-  it('the toast\'s action restarts the tab once, keeping its partner terminal; the toast goes and a second press does nothing', () => {
+  it('the toast\'s action asks main\'s door once; restart runs the tab\'s own Restart keeping its partner terminal; the toast goes and a second press does nothing', async () => {
     say('gaveup')
     toast()!.action!.run()
+    await flush()
+    expect(reconnectHeld).toHaveBeenCalledTimes(1)
+    expect(reconnectHeld).toHaveBeenCalledWith(ID)
     expect(restartSessionNow).toHaveBeenCalledTimes(1)
     const [tab, overrides, options] = restartSessionNow.mock.calls[0]
     expect(tab).toMatchObject({ id: ID })
@@ -178,38 +185,63 @@ describe('Reconnect', () => {
     expect(toast()).toBeUndefined()
     expect(useKeptLinkStore.getState().off[ID]).toBeUndefined()
     reconnectKeptTab(ID)
+    await flush()
+    expect(reconnectHeld).toHaveBeenCalledTimes(1)
     expect(restartSessionNow).toHaveBeenCalledTimes(1)
   })
 
-  it('does nothing for a tab that is not Disconnected', () => {
+  for (const answer of ['started', 'linked', 'ended'] as const) {
+    it(`the door says ${answer}: no Restart runs, and the tab is not Disconnected any more (its words are main's view)`, async () => {
+      say('gaveup')
+      reconnectHeld.mockImplementation(async () => answer)
+      reconnectKeptTab(ID)
+      await flush()
+      expect(restartSessionNow).not.toHaveBeenCalled()
+      expect(toast()).toBeUndefined()
+      expect(useKeptLinkStore.getState().off[ID]).toBeUndefined()
+      expect(link()).toBeUndefined()
+    })
+  }
+
+  it('does nothing for a tab that is not Disconnected', async () => {
     reconnectKeptTab(ID)
+    await flush()
+    expect(reconnectHeld).not.toHaveBeenCalled()
     expect(restartSessionNow).not.toHaveBeenCalled()
   })
 
-  it('does nothing, and forgets the loss, when the link is no longer off (another Reconnect started it again)', () => {
+  it('does nothing, and forgets the loss, when the link is no longer off (another Reconnect started it again)', async () => {
     say('gaveup')
     useTabLinkStore.getState().set(ID, 'attaching')
     reconnectKeptTab(ID)
+    await flush()
+    expect(reconnectHeld).not.toHaveBeenCalled()
     expect(restartSessionNow).not.toHaveBeenCalled()
     expect(useKeptLinkStore.getState().off[ID]).toBeUndefined()
     expect(toast()).toBeUndefined()
   })
 
-  it('a Restart the tab refuses leaves it Disconnected, with Reconnect live and its toast', () => {
+  it('a door that says gone, or cannot be reached, changes nothing: the tab stays Disconnected, Reconnect live and its toast', async () => {
     say('gaveup')
-    restartSessionNow.mockImplementationOnce(() => false)
+    reconnectHeld.mockImplementationOnce(async () => 'gone')
     reconnectKeptTab(ID)
-    expect(restartSessionNow).toHaveBeenCalledTimes(1)
+    await flush()
+    expect(restartSessionNow).not.toHaveBeenCalled()
     expect(useKeptLinkStore.getState().off[ID]).toMatchObject({ terminal: 1 })
     expect(link()).toBe('off')
     expect(toast()).toMatchObject({ text: 'Disconnected', action: { label: 'Reconnect' } })
+    reconnectHeld.mockImplementationOnce(async () => { throw new Error('no door') })
     reconnectKeptTab(ID)
-    expect(restartSessionNow).toHaveBeenCalledTimes(2)
+    await flush()
+    expect(reconnectHeld).toHaveBeenCalledTimes(2)
+    expect(link()).toBe('off')
+    expect(restartSessionNow).not.toHaveBeenCalled()
   })
 
-  it('with its machine still down, the next terminal gives up again: Disconnected again, Reconnect live', () => {
+  it('with its machine still down, the next terminal gives up again: Disconnected again, Reconnect live', async () => {
     say('gaveup', 1)
     reconnectKeptTab(ID)
+    await flush()
     expect(toast()).toBeUndefined()
     // The new terminal's own first attach failed.
     say('gaveup', 2)
@@ -217,7 +249,8 @@ describe('Reconnect', () => {
     expect(useKeptLinkStore.getState().off[ID]).toMatchObject({ terminal: 2 })
     expect(toast()).toMatchObject({ text: 'Disconnected', action: { label: 'Reconnect' } })
     toast()!.action!.run()
-    expect(restartSessionNow).toHaveBeenCalledTimes(2)
+    await flush()
+    expect(reconnectHeld).toHaveBeenCalledTimes(2)
   })
 
   it('the toast is said on the tab\'s session run alone (created at, session generation), so its partner terminal\'s restart does not resolve it', () => {
@@ -237,9 +270,10 @@ describe('the exit of the loss', () => {
     expect(keptLinkEndsExit('other')).toBe(false)
   })
 
-  it('is an exit like any other once the tab is not Disconnected: a press, or its link back', () => {
+  it('is an exit like any other once the tab is not Disconnected: a press, or its link back', async () => {
     say('gaveup')
     reconnectKeptTab(ID)
+    await flush()
     expect(keptLinkEndsExit(ID)).toBe(false)
     say('gaveup', 2)
     expect(keptLinkEndsExit(ID)).toBe(true)

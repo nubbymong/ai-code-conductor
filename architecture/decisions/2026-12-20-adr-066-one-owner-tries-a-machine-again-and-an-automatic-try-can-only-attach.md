@@ -1,8 +1,9 @@
 # ADR-066: One owner tries a machine again, and a try the app makes by itself can only attach
 
-- Status: Accepted (2.1.3-beta.42, lane REACH41, PR 2)
+- Status: Accepted (2.1.3-beta.42, lane REACH41, PR 2; amended by PR 3: items 3 and 4 and the last consequence below)
 - Date: 2026-12-20
 - Related: CONTEXT.d/2026-12-20-b41-reach-owner.md (what was built, the measured cost, what is left);
+  CONTEXT.d/2026-12-20-b41-reach-press.md (PR 3: the start that waits and the press that only attaches);
   CONTEXT.d/2026-12-19-b41-reach-words.md (the reading of how far a connection got, PR 1);
   src/main/remote-helper/reach.ts; ADR-009 (the adversarial pass, asked for the remote helper's link path).
 
@@ -43,12 +44,54 @@ there, or attaches a tab to something it was not).
    is named, only the owner's own clock makes a try, and reach.ts names nothing that can start. A tab whose
    session is not listed on a machine that answers is ended as it always was (the session is over there), but only
    by a look that began after the tab began waiting and after its last launch or attach; an older look looks again.
+   PR 3 puts the same rule in the start itself: a start made with `attachOnly` (set in one place, `waitToAttach`, when a start's first try
+   did not reach its machine; the press on a session another connection took makes no start, it takes the session back in place on the
+   same terminal and holder) takes its place at the head of `startHolder`, which is the one caller of the exec that holds a
+   session, and there it attaches to the session the machine keeps (`machineHolds`, one function that says whether a machine still holds a
+   saved session with no start behind it) or says Ended (Launch not made for a tab that never ran): it never holds, launches, refreshes the
+   account folder or ends anything. The first start of a tab the user opens, restores or restarts is the user's own and may start a program
+   as before: a restored tab asks its machine for one look shared with the machine's other restored tabs, attaches from that look's own
+   record where the session is kept (no hold exec), and starts its program where the machine answers and keeps none (as every earlier build
+   did); a restored tab whose machine does not answer
+   waits and only attaches. Only a start or a Restart the user made themselves can start a program, and an architecture test names every
+   caller of a tab's Restart with one of three reasons (a press; it carries on the start the user made before any try failed; this computer
+   only).
 4. **A machine that answered and said no is not tried again by itself.** A refused sign-in, a changed host key,
-   and a setting of ssh on this computer are final: the machine is marked Needs Check and its waiters end. A
+   and a setting of ssh on this computer are final: the machine is marked Needs Check and no try is made by itself. A
+   wait of a tab that is not kept, or of a start that has not waited, ends with the answer; a kept tab's wait, and a start that waited, STAY
+   parked on the screen, reading Needs Check, and a press (or a passed Check, a link, a list that answered) goes on from there. A
    helper that did not run three times in a row are the same; a link that came up (a tab's start) lets a machine go
-   as a passed Check does. An attach that fails on one tab's own account is
-   that tab's alone: a kept tab ends at its third failure in a row while the machine answers, a tab that is not kept at
-   its 95 seconds, and the machine is never marked for it. Only a press (opening a tab there, Retry), a passed Check or a link that came up lets it be tried again.
+   as a passed Check does. An attach that fails on one tab's own account is that tab's alone, and the machine is never marked for it: a tab
+   that is not kept ends when its own quick tries are spent (about 95 seconds). A kept tab (a wait that `stays`) is not ended there: at its
+   third failure in a row it is parked ALONE: no more tries for it, its standing stays waiting (the tab is still the session's, which the
+   machine may still list), and the window reads Needs Check for that tab only (the view's `check` list of tab ids). A press (it resets
+   the tab's count), a passed Check or a link that came up lets it be tried again, with no press needed for the last two; a list that
+   answered does not (tests in reach.test.ts and reach-stays.test.ts).
+   PR 3 (the third refusal in a row): the count is the tab's own, whatever the machine's list answered between (a look that lists resets
+   the machine's own count, never the tab's), so one tab the helper refuses cannot be retried for a night while a list of the machine
+   keeps answering. And a list that succeeded lets go of a machine that needed a Check: the Check was asked of a machine that has since
+   answered.
+   What ends a wait that `stays`: the tab leaving (closed, restarted), a machine the user removed, and the machine's own word that the
+   session is gone (Ended for a tab that ran, Launch not made for one that never did). The cap on the owner's entries makes room from
+   machines nothing waits on, and a start that waited (or took a kept session over) whose attach fails for any other reason, or gets no
+   answer, goes back to the owner.
+   What the press answers. `started`, `linked` and `ended` start nothing. `restart` (the window then runs the tab's own Restart, the
+   user's own start) is for a kept tab with no live terminal and no standing, so nothing the app can attach to. Two cases, each named on
+   its own. The tab's start ended with nothing started on an answer of the machine's or the app's own: a tab that stands as Launch not
+   made, or one that stands in no list after its start ended at its first step (the launcher's refusal or a failed hash, a holder of
+   another kind or another refusal at the start's first step, a final answer of ssh at a start that had not waited). Or the tab's machine
+   was removed by the user while the tab waited, whether or not the tab had run: it stands in no list, no machine is left to attach to,
+   and nothing starts from the press (the Restart it leads to finds no machine). A kept tab's session that is over stands Ended and the
+   press answers `ended`, whether the look or the tab's own attach found it so: no holder runs for it any more, or its holder answers the
+   attach `not found` (the session is ending). Three attaches that used to leave the tab in no list now say it, each with a test in
+   reach-stays.test.ts: a holder that is ending as a linked tab attaches it again ("a holder that is ending as a linked kept tab attaches
+   it again"); a take-over's first attach (a restored tab's look record, or the kept session a start's hold found) whose holder is gone
+   ("a restored tab whose look listed its session, and whose holder is gone by its first attach"); and the same first attach answered
+   `not found` ("... and whose holder is ending at its first attach"); the hold's way has a test of each ("a start whose hold finds its
+   session kept"). A partner terminal of a kept config does not wait on the owner and
+   keeps PR 2's way for all three (no Ended, no words of a session that is over), with a test for each in the same file. The Restart a press runs is a plain one (no `replaceKept`: only Restart Claude Code or Codex on its machine sets it), so
+   where the machine still holds the tab's session (its program launched, kept until it is ended) that Restart attaches to it, and it
+   starts a program where the machine holds none.
 5. **A tab that is not kept does what it did.** A plain or partner terminal, a container tab and its step, a tab
    under tmux and a machine whose logind ends the user's processes keep their 95 seconds and their words, count
    their own failed tries, and are never settled by the machine's list. They join their host machine's
@@ -66,7 +109,7 @@ there, or attaches a tab to something it was not).
 
 - A kept tab comes back by itself when its machine does, to the same program, with nothing pressed. Until the
   next part of the lane (PR 3) the tab reads Disconnected while it waits, and its Reconnect is still the restart
-  it was. PR 3 gives the start that waits and the press that only attaches.
+  it was. PR 3 gives the start that waits and the press that only attaches; Disconnected is then for a session another connection took.
 - The cost is bounded and was measured on a fake clock for a night: 12 hours, two machines that never answer, ten
   tabs: 159 tries a machine (318 ssh in all), never more than two at once, one timer, six log lines, two entries.
   The plan's estimate was about 320 and six. The fragment has the numbers.
@@ -77,11 +120,16 @@ there, or attaches a tab to something it was not).
   that can only attach), and the architecture test then holds both ends.
 - The owner's own time never goes back (a clock set back counts as no time passed), a suspend makes no new try and the
   resume looks at once, and a tab's link that comes up tells the owner (`linked`): these keep the count above true.
-- The line a kept tab leaves when it is let go of names every end it can have but one (another tab, a refused sign-in, a
-  host key, this computer's ssh settings, a helper that did not run); a machine removed while the tab waited has a line of
-  its own that says that and gives no advice.
+- A kept tab is no longer let go of with a long sentence: its words are the toast's and the status line's (PR 3). A machine removed while the
+  tab waited has a line of its own that says that and gives no advice.
 - A look that is final for one tab (its session is gone) ends only that tab. A late answer settles nobody: every
   wait that is over settles nobody (an attach that returns after it is closed), a look that was left is marked dead, and a
   removed machine keeps an empty entry while its open attach runs and loses it at the next sweep after that attach has ended.
-- What this does not do: it does not say anything on screen beyond what a tab said before, it does not touch
-  the machines' cards, and it does not make a start wait. Those are the later parts of the lane.
+- What PR 2 alone did not do, and PR 3 does in the same beta: the tab says where it waits (Reconnecting, Checking, Unreachable, Needs Check,
+  Ended, Launch not made), in one notice that changes in place, and the machine's card says the same; a start that cannot reach its machine
+  waits instead of ending; the press on a waiting tab is a door that only attaches (`pty:reconnectHeld`, answers started, linked, ended,
+  restart, gone). A start that failed before it connected gives a red dot where the machine was not reached and a ring where it answered
+  and refused, never green; a tab that waits reads red for as long as it waits, and a tab already running reads main's view of it and of its
+  machine (amber while it reconnects or checks, red unreachable, amber Needs Check, red taken, a ring Ended). The title bar's Statuses slides
+  out for a waiting tab after 10 seconds, at once for Unreachable and Needs Check, never for a single try; its live region says an outage
+  once. A program that exits by itself under a linked tab shows as on this computer (no Ended notice, no ring; the press answers ended).

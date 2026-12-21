@@ -8,6 +8,7 @@ import { sidebarSessionOrder } from '../../lib/sessionOrder'
 import { machinePartsOf, useLinkRetryStore, type MachinePart } from '../../lib/linkRetry'
 import { MACHINE_PART_SESSION_FIELDS, sessionsEqualOn } from '../../lib/sessionsOn'
 import { useLatestHelperCards } from '../services/latestHelperCards'
+import { useReachStore } from '../../stores/reachStore'
 
 // The sessions are read through the fields the parts show (lib/sessionsOn.ts), not whole: a status line replaces the list on
 // every tick, and a line that changes none of them must not run the parts again, here or in either of the two readers.
@@ -22,6 +23,7 @@ const SAME_PART_SESSIONS = sessionsEqualOn(MACHINE_PART_SESSION_FIELDS)
 export function useMachineParts(): MachinePart[] {
   const incidents = useLinkRetryStore((s) => s.incidents)
   const pressed = useLinkRetryStore((s) => s.pressed)
+  const waited = useLinkRetryStore((s) => s.waited)
   const sessions = useStoreWithEqualityFn(useSessionStore, (s) => s.sessions, SAME_PART_SESSIONS)
   const configs = useConfigStore((s) => s.configs)
   const groups = useConfigStore((s) => s.groups)
@@ -29,17 +31,20 @@ export function useMachineParts(): MachinePart[] {
   const machines = useHostAccountsStore((s) => s.machines)
   const heldLinks = useHeldLinkStore((s) => s.tabs)
   const cards = useLatestHelperCards((s) => s.cards)
+  const reach = useReachStore((s) => s.view)
   return useMemo(
     () => machinePartsOf({
       incidents,
       pressed,
+      waited,
       // The tabs in the order of the tab bar, so the first of a machine's is the first on the bar.
       sessions: sidebarSessionOrder(sessions, { configs, groups, sections }),
       machines,
       heldLinks,
       cards,
+      reach,
       platform: window.electronPlatform,
     }),
-    [incidents, pressed, sessions, configs, groups, sections, machines, heldLinks, cards],
+    [incidents, pressed, waited, sessions, configs, groups, sections, machines, heldLinks, cards, reach],
   )
 }

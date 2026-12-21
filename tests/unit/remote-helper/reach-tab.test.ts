@@ -4,7 +4,7 @@
  * after its own 95 s. Against a fake ssh and a fake holder; the owner's clock is a fake one (nothing waits for real, but the
  * fake ssh's own I/O is real, a few milliseconds each).
  *
- * - the quick tries over, the tab stays, reads Disconnected once (`gaveup`), and is attached again by itself when its
+ * - the quick tries over, the tab stays and stands as waiting (main's view, PR 3: it says no `gaveup` of itself), and is attached again by itself when its
  *   machine answers (`back`); nothing is started: no hold, no launch;
  * - its session gone from the machine's list ends it as it always did (the session is over there);
  * - ten tabs on one dead machine make one try, not ten: one list for each try, one attach of a tab's own;
@@ -103,11 +103,12 @@ function world(ids: string[]) {
 function tab(w: ReturnType<typeof world>, id: string, reach: ReturnType<typeof testReach>) {
   const s = signals()
   const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
-  const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: w.ssh, spec, kind: 'until-ended', signals: s.deps, log: (m) => logs.push(m), reach })
+  const standing: Array<string | null> = []
+  const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: w.ssh, spec, kind: 'until-ended', signals: s.deps, log: (m) => logs.push(m), reach, onStanding: (x) => { standing.push(x) } })
   const seen = { exit: null as number | null, shown: '' }
   pty.onData((d) => { seen.shown += d })
   pty.onExit((e) => { seen.exit = e.exitCode })
-  return { pty, seen, signals: s }
+  return { pty, seen, signals: s, standing }
 }
 
 async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> {
@@ -130,7 +131,7 @@ function words(id: string): string[] {
 }
 
 describe('a tab its machine keeps waits on the machine\'s one owner of the tries', () => {
-  it('past the quick tries it stays, reads Disconnected once, and attaches again by itself when its machine answers: nothing is started', async () => {
+  it('past the quick tries it stays, stands as waiting, says no Disconnected, and attaches again by itself when its machine answers: nothing is started', async () => {
     const id = 'reach-stays'
     const said = words(id)
     const w = world([id])
@@ -148,10 +149,12 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     await tick(clock, 94 * S, 1 * S)
     expect(said).toEqual(['retrying'])
     await tick(clock, 2 * S, 1 * S)
-    expect(said).toEqual(['retrying', 'gaveup'])
+    // It stands as waiting for its machine (main's view says so), and says no `gaveup`: Disconnected with a Reconnect that restarts is gone.
+    expect(said).toEqual(['retrying'])
+    expect(t.standing.at(-1)).toBe('waiting')
     // Two hours of silence: it waits, says nothing more, and ends nothing.
     await tick(clock, 2 * HOUR, 5 * MIN)
-    expect(said.filter((x) => x === 'gaveup')).toHaveLength(1)
+    expect(said.filter((x) => x === 'gaveup')).toHaveLength(0)
     expect(t.seen.exit).toBeNull()
     expect(holder.endsAsked).toBe(0)
     // The machine answers: its next try attaches it, on the holder it has.
@@ -182,7 +185,7 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     holder.attached!.close()
     await tick(clock, 0)
     await tick(clock, 200 * S)
-    expect(said).toEqual(['retrying', 'gaveup'])
+    expect(said).toEqual(['retrying'])
     // The machine is back, the tab attached; 10 s later the link drops again.
     w.state.up = true
     for (let i = 0; i < 40 && holder.attached === null; i++) await tick(clock, 5 * S)
@@ -192,7 +195,8 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     holder.attached!.close()
     await tick(clock, 0)
     await tick(clock, 2 * HOUR)
-    expect(said.slice(-2)).toEqual(['retrying', 'gaveup'])
+    expect(said.slice(-2)).toEqual(['back', 'retrying'])
+    expect(t.standing.at(-1)).toBe('waiting')
     expect(t.seen.exit).toBeNull()
     // Four megabytes typed while it waits: a megabyte is kept, the rest is dropped, as for a tab whose link is off.
     const typedBefore = holder.input.reduce((n, b) => n + b.length, 0)
@@ -300,7 +304,7 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     for (const x of tabs) x.pty.kill()
   })
 
-  it('a refused sign-in ends the tab at once, as a final answer did, and no try follows by itself, however long', async () => {
+  it('a refused sign-in parks the tab (it does not exit), and no try follows by itself, however long; a press goes on, and the machine back, it attaches to the same holder', async () => {
     const id = 'reach-final'
     const w = world([id])
     const clock = new FakeClock()
@@ -312,11 +316,27 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     w.state.stderr = 'dev@pi.lan: Permission denied (publickey).\r\n'
     holder.attached!.close()
     await tick(clock, 0)
-    await until('the tab ended', () => t.seen.exit !== null)
+    await until('the machine needs a Check', () => reach.stateOf(MACHINE.did)?.mode === 'needs-check')
     const execs = w.ssh.calls.length
     await tick(clock, 12 * HOUR, 30 * MIN)
+    // The tab stays (its terminal did not exit) and nothing is tried: the wait is parked, with no timer.
+    expect(t.seen.exit).toBeNull()
     expect(w.ssh.calls.length).toBe(execs)
-    expect(reach.snapshot()).toMatchObject({ waiters: 0, timers: 0 })
+    expect(reach.snapshot()).toMatchObject({ waiters: 1, timers: 0 })
+    // A press goes on through the owner; still refused, it parks again with no tries by itself.
+    reach.press(MACHINE.did)
+    await tick(clock, 30 * S, 1 * S)
+    expect(reach.stateOf(MACHINE.did)?.mode).toBe('needs-check')
+    expect(t.seen.exit).toBeNull()
+    // The machine back, a press: the same holder is attached to.
+    w.state.up = true
+    w.state.stderr = ''
+    reach.press(MACHINE.did)
+    await tick(clock, 70 * S, 1 * S)
+    await until('attached again', () => holder.attached !== null)
+    expect(t.seen.exit).toBeNull()
+    expect(count(w, 'hold')).toBe(1)
+    t.pty.kill()
   })
 
   it('a tab closed while it waits ends its wait, and nothing stays armed', async () => {
@@ -386,7 +406,7 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     expect(w.ssh.calls.length).toBe(execs)
   })
 
-  it('a session another connection took never waits on the owner: the tab is let go of as it was, and nothing is asked of the machine', async () => {
+  it('a session another connection took never waits on the owner: the tab stays as taken, and nothing is asked of the machine', async () => {
     const id = 'reach-taken'
     const w = world([id])
     const clock = new FakeClock()
@@ -397,8 +417,10 @@ describe('a tab its machine keeps waits on the machine\'s one owner of the tries
     const lists = count(w, 'list')
     holder.attached!.sendJson({ t: 'error', code: 'replaced', text: 'a newer connection attached to this terminal' })
     holder.attached!.close()
-    await until('the tab ended', () => t.seen.exit !== null)
-    expect(t.seen.shown).toContain('no longer attached')
+    await until('the tab stands as taken', () => t.standing.at(-1) === 'taken')
+    // 2.1.3-beta.42 (PR 3): the terminal STAYS (a press attaches it to the same holder in place), the sentence of its own is gone, and the machine is asked nothing.
+    expect(t.seen.exit).toBeNull()
+    expect(t.seen.shown).not.toContain('no longer attached')
     expect(reach.snapshot()).toMatchObject({ waiters: 0, timers: 0, flights: 0 })
     await tick(clock, 10 * MIN, 1 * MIN)
     expect(count(w, 'list')).toBe(lists)

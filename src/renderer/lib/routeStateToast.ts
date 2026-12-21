@@ -31,6 +31,8 @@ import { endRemoteAndClose } from '../stores/sshCloseStore'
 import { sessionMachine } from '../utils/hostAccounts'
 import { OPEN_MACHINES_EVENT, type OpenMachinesDetail } from '../components/machines/useMachineFocus'
 import { tabRunStamp } from '../components/TabToast'
+import { pressFarTab } from '../utils/keptLink'
+import { tabStanding } from '../stores/reachStore'
 import { LAUNCH_NOTE_MS } from './tab-toast-words'
 import { terminalNoteLine } from '../utils/launchNote'
 
@@ -45,6 +47,10 @@ export interface RouteActionDeps {
   check: (did: string) => Promise<RemoteActionResult | undefined>
   /** Terminal `ptyId` (a tab's, or its partner's) starts again by its own Restart. */
   restart: (ptyId: string) => boolean
+  /** 2.1.3-beta.42: the press on a tab of another machine that main keeps in its lists (the door only). */
+  press?: (tabId: string) => Promise<unknown>
+  /** 2.1.3-beta.42: whether main keeps the tab in one of its lists (waiting, taken, ended, launch not made): a tab its machine keeps. */
+  kept?: (tabId: string) => boolean
   /** The tab's session under tmux ended, and the tab closed. */
   end: (tabId: string) => Promise<void>
   openMachines: (detail: OpenMachinesDetail) => void
@@ -63,6 +69,8 @@ export function appRouteActionDeps(): RouteActionDeps {
       return parent ? restartPartnerNow(tab, undefined, { place: partnerPlaceOfPtyId(ptyId) ?? 'session' }) : restartSessionNow(tab, undefined, { keepPartner: true })
     },
     end: (tabId) => endRemoteAndClose(tabId),
+    press: (tabId) => pressFarTab(tabId),
+    kept: (tabId) => tabStanding(tabId) !== null,
     openMachines: (detail) => { window.dispatchEvent(new CustomEvent(OPEN_MACHINES_EVENT, { detail })) },
     editConfig: (configId) => { window.dispatchEvent(new CustomEvent(EDIT_CONFIG_EVENT, { detail: { configId } })) },
   }
@@ -80,10 +88,12 @@ export function routeActionRun(action: RemoteRouteAction, ptyId: string, deps: R
     if (action === 'retry') { deps.restart(ptyId); return }
     if (action === 'end') { void deps.end(tabId).catch(() => {}); return }
     // Check: its machine's, then the tab's Restart; a tab no added machine is
-    // found for opens the Machines page, where Check is.
+    // found for opens the Machines page, where Check is. A tab its machine keeps (main lists it) is pressed instead of restarted:
+    // the press only attaches, or says the tab's own Restart is the way on (2.1.3-beta.42).
     const did = deps.machineOf(tab)
     if (!did) { deps.openMachines({}); return }
-    void deps.check(did).catch(() => undefined).then(() => { deps.restart(ptyId) })
+    const kept = deps.kept?.(tabId) === true && deps.press !== undefined
+    void deps.check(did).catch(() => undefined).then(() => { if (kept) void deps.press!(tabId); else deps.restart(ptyId) })
   }
 }
 

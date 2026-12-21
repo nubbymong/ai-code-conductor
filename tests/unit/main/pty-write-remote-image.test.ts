@@ -38,6 +38,10 @@ vi.mock('../../../src/main/remote-helper', () => ({
     return did ? { state: 'through-helper', kept: { did } } : { state: 'through-helper' }
   },
   forgetRemoteHelperTab: (id: string) => { order.push(`forget ${id}`) },
+  // 2.1.3-beta.42 (REACH41 PR 3): the handlers set the window's push of where tabs wait; this case reads none of it.
+  setRemoteReachSink: vi.fn(),
+  remoteReachView: () => null,
+  pressRemoteTab: () => 'gone',
 }))
 vi.mock('../../../src/main/debug-capture', () => ({ logUserInput: vi.fn(), isDebugModeEnabled: () => false }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))

@@ -24,17 +24,21 @@
  * that started nothing ended (`nothing`): any refusal main reports (`refused`:
  * the route's, a provider that is off, a start that was in the way), or the
  * machine not being reached (`unreached`). The header's dot reads both
- * (dotOf). Only `refused` has a producer in this PR (TerminalView), and only
- * for a refusal said before the start connects. A start that fails at its hold
- * reaches the window as a note and an exit, with no word of how it ended, so
- * nothing says `unreached` (the machine did not answer) yet, nor `refused` for
- * a machine that answered and refused there (a hash check that failed, a
- * launcher that refused, a refused sign-in); the lane's third part reports
- * both from main. The tab's next start clears the reading.
+ * (dotOf). In PR 1 only `refused` had a producer (TerminalView), for a refusal said
+ * before the start connects. PR 3 adds main's own word for a start that fails at its
+ * hold or waits for its machine (flow state `nothing` with `unreached`: red where
+ * the machine was not reached; without it: a ring where it answered and refused), and
+ * `clear` when a tab that waited attached. The tab's next start clears the reading. A tab that waits for its machine reads `unreached`
+ * (red) for as long as it waits, whatever word the last try had; the ring is for a start that ENDED on the machine's own answer.
+ *
+ * A tab that is already running and loses its link has no start to report: it waits for its machine's one owner of the tries, and the
+ * header reads main's view of it instead (reachDot, below), in the plan's colours: Reconnecting and Checking amber,
+ * Unreachable red, Needs Check amber, a session another connection took red, Ended and Launch not made a ring.
  */
 import type { CSSProperties } from 'react'
 import { create } from 'zustand'
 import { LINK_WORDS } from '../lib/tab-toast-words'
+import type { ReachViewState, TabStanding } from '../../shared/reach-view'
 
 export type TabLinkState = 'attaching' | 'restarting' | 'off'
 
@@ -55,6 +59,8 @@ interface TabLinkStore {
   set: (tabId: string, state: TabLinkState | null) => void
   /** The tab's start started nothing, for `how`. A reading that the machine was not reached stands: a refusal said after it does not soften it. */
   noteNothing: (tabId: string, how: NothingStarted) => void
+  /** The tab's start reached its machine after all (it waited, and attached): the reading goes. */
+  clearNothing: (tabId: string) => void
 }
 
 export const useTabLinkStore = create<TabLinkStore>((set) => ({
@@ -77,6 +83,14 @@ export const useTabLinkStore = create<TabLinkStore>((set) => ({
       const was = s.nothing[tabId]
       if (was === how || was === 'unreached') return s
       return { nothing: { ...s.nothing, [tabId]: how } }
+    })
+  },
+  clearNothing: (tabId) => {
+    set((s) => {
+      if (s.nothing[tabId] === undefined) return s
+      const nothing = { ...s.nothing }
+      delete nothing[tabId]
+      return { nothing }
     })
   },
 }))
@@ -158,16 +172,34 @@ export function linkAtStart(prev: TabLinkState | undefined, reattaches: boolean)
 }
 
 /**
- * The dot of a tab's machine part in the header (SessionHeader's SSH and
- * Local groups) from its link and how its last start that started nothing
- * ended. A link that is off is red, as it was. A start that main refused is
- * never green: a ring (hollow). Red is for a machine that was not reached,
- * once something reports it, and a start that failed at its hold is not
- * reported yet, whatever the kind (see the module's comment). A start in flight
- * (attaching, restarting) is grey. Else green.
+ * What main's view of a tab of another machine makes of the header's dot (the plan's words, section 5): a tab that waits for its machine
+ * reads by the machine's state, Reconnecting and Checking amber, Unreachable red, Needs Check amber; a session another connection took is
+ * red (Disconnected); a session that is over there (Ended), and a launch that was not made, are a ring. Null for a tab that stands in
+ * none of main's lists (it reads by its own link), and for a machine whose state is not known yet (a tab that waits is amber meanwhile).
  */
-export function dotOf(link: TabLinkState | undefined, nothing: NothingStarted | undefined): 'ok' | 'wait' | 'down' | 'off' {
-  if (link === 'off' || nothing === 'unreached') return 'down'
+export function reachDot(standing: TabStanding | null, machine: ReachViewState | undefined): 'warn' | 'down' | 'off' | null {
+  switch (standing) {
+    case 'taken': return 'down'
+    case 'ended':
+    case 'notMade': return 'off'
+    case 'waiting': return machine === 'unreachable' ? 'down' : 'warn'
+    default: return null
+  }
+}
+
+/**
+ * The dot of a tab's machine part in the header (SessionHeader's SSH and Local groups) from its link, how its last start that started
+ * nothing ended, and (a tab of another machine) where main's view stands it. A start that main did not reach its machine for
+ * (`unreached`: it never started, or waits to) is red, whatever the tries say. Else a tab main lists (waiting, taken, ended, launch not
+ * made) reads by that list (reachDot). A link that is off is red, as it was. A start that main refused is never green: a ring
+ * (hollow). A start in flight (attaching, restarting) is grey. Else green.
+ */
+export function dotOf(link: TabLinkState | undefined, nothing: NothingStarted | undefined, reach?: { standing: TabStanding | null; machine?: ReachViewState }): 'ok' | 'wait' | 'down' | 'off' | 'warn' {
+  // A tab that waits for a machine that then needs a Check has been answered (a refused sign-in, a changed host key): main's word is the later one.
+  if (nothing === 'unreached') return reach?.standing === 'waiting' && reach.machine === 'needs-check' ? 'warn' : 'down'
+  const r = reach ? reachDot(reach.standing, reach.machine) : null
+  if (r) return r
+  if (link === 'off') return 'down'
   if (link) return 'wait'
   return nothing === 'refused' ? 'off' : 'ok'
 }

@@ -301,6 +301,8 @@ const REMOTE: Fam = {
     sessionEndings: 'gone', 'hooks heard': 'gone', 'hooks helperRuns': 'gone',
     // The tab's: forgetRemoteHelperTab, a close only.
     signInTabs: 'close', freshAsked: 'close', programRestarts: 'close', statusModels: 'close', promptsSeen: 'close',
+    // 2.1.3-beta.42 (REACH41 PR 3): where the tab stands for the window: the tab's transport part, gone at a close.
+    standings: 'close',
     lastPath: 'close', restoredTabs: 'close', keptOn: 'close', keptShown: 'close', clockShown: 'close', conversations: 'close',
     // The account a helper tab's session is open on (claude-account-identity.ts): T5's clearClaudeAccount.
     'identity remoteProfileBySession': 'end',
@@ -1200,6 +1202,7 @@ describe('the two class tables', () => {
 const NOT_HELD: Record<string, string> = {
   'remote heldAs': 'set only for a hold anchored by a kept exec or an SSH Persistent tab its machine does not keep (index.ts noteHeldAs); neither here',
   'remote signInTabs': 'set by a sign-in tab on another machine (index.ts remoteSignInPty), which needs an account profile there; the sign-in tab is driven on this computer (teardown-ledger-part-2.test.ts)',
+  'remote standings': 'set by a kept tab whose machine does not answer at its start, whose session is over, or whose launch was not made (index.ts setStanding); driven, and let go of by a close, in tests/unit/remote-helper/reach-press-door.test.ts',
   'remote programRestarts': 'set by a Restart of the CLI on its machine (restartRemoteProgram), itself an ending this file does not drive; the next start takes it',
   'manager recordsDue': 'a look on one turn of the microtasks (manager.ts recordDue): emptied on that turn, before any read here',
 }

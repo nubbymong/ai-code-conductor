@@ -858,6 +858,9 @@ describe('a picture into a Claude Code tab, a Codex tab and two tabs at once, th
         const typed: string[] = []
         try {
           await until('the holder to take pictures', () => pty.pasteStandIn, 90_000)
+          // The holder says it takes pictures at the connection's open, before its term.attach is answered: the paste waits for the
+          // tab to be attached, as a paste into a session on screen is (before that the tab is not connected, and says so).
+          await until('the tab to be attached', () => pty.linkUp, 90_000)
           const route = helperPasteRoute({
             tab: () => ({ standIn: pty.pasteStandIn, key: { bytes: KEY, chord: 'ctrl+v', from: 'default' }, put: (bytes, kind) => pty.putPicture(bytes, kind) }),
             readPicture: async () => asPicture(PIC_A),

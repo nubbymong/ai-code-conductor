@@ -81,9 +81,8 @@ vi.mock('../../../src/renderer/hooks/useCodexReviewUsage', () => ({
 }))
 
 const mockRestart = vi.fn()
-const mockRecover = vi.fn()
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
-  useRestartSession: () => ({ restart: mockRestart, recover: mockRecover }),
+  useRestartSession: () => ({ restart: mockRestart }),
   // 2.1.3-beta.34 (Restart session v2): the warning's Restart restarts the tab.
   restartSessionNow: (...a: unknown[]) => { mockRestart(...a); return true },
 }))

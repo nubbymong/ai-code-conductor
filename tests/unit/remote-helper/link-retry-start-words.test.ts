@@ -27,7 +27,7 @@ import { join } from 'path'
 import type { IPty } from 'node-pty'
 import type { RemoteAccounts, SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
-import { forgetRemoteHelperTab, remoteHelperPty as remoteHelperDoor, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { forgetRemoteHelperTab, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperPty as remoteHelperDoor, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
 import { RemoteHelperPty, machineStepLaunchSpec, remoteSessionId, stepPtyId, type ContainerStart } from '../../../src/main/remote-helper/session'
@@ -389,14 +389,92 @@ describe('the note a tab ends on names the control that takes a press: Reconnect
   describe('a tab its machine keeps, no answer from the machine: Restart is held back', () => {
     beforeEach(() => { machine = KEEPS })
 
-    it('its accounts could not be read (no route to the machine)', async () => {
+    it('its accounts could not be read (no route to the machine): its start waits for its machine as a tab tied to no account does (it ends nothing, says nothing more, and a press tries the machine now)', async () => {
       const id = 'note-kept-unread'
       await lose(id, kept)
-      const { words, note } = await startAgain(id, kept)
-      expect(words).toEqual(['retrying', 'gaveup'])
-      expect(note).toContain(UNREAD)
-      expect(note).toContain('Press Check on the Machines page, then Reconnect.')
-      expect(note).not.toContain('Restart')
+      // 2.1.3-beta.42 (PR 3, review round): the accounts read that never reached the machine says nothing of its accounts, so the tab waits.
+      const second = start(id, kept)
+      let note = ''
+      second.onData((d) => { note += d })
+      await until(() => pressRemoteTab(id) === 'started', 20_000, 'the start waits')
+      await pause(250)
+      expect(wordsOf(id)).toEqual(['retrying'])
+      expect(note).toBe('')
+      second.kill()
+      forgetRemoteHelperTab(id)
+    }, 40_000)
+
+    it('its machine answers later with its account signed out there: it attaches to its kept session (the attach starts no CLI, so the account is not asked), and launches nothing', async () => {
+      const id = 'note-kept-unread-later'
+      const first = start(id, kept)
+      await until(() => launchOf() !== null, 8000, 'the first launch')
+      const kept1 = holder
+      first.kill()
+      await pause(100)
+      ssh.host = down()
+      // A start of the tab, with its machine down: it waits.
+      const second = remoteHelperPty(win, id, { ssh: KEPT_TAB, ...onAccount, remoteVia: 'helper' } as never, 100, 30)!
+      let exit: unknown = null
+      second.onExit((e) => { exit = e })
+      await until(() => pressRemoteTab(id) === 'started', 20_000, 'the start waits')
+      expect(exit).toBeNull()
+      // The machine is back: it holds the session, and the account is signed out there now.
+      folders.delete('profile-personal')
+      const listed = { ...kept1.record(), endpoint: `/tmp/aicc-1000/${kept1.sid}-0123456789abcdef.sock`, away: null, lifetime: 'until-ended' }
+      ssh.host = up((c) => (c.script === 'list' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: [listed], removed: 0, skipped: 0 })}\n` } : undefined))
+      const began = Date.now()
+      while (kept1.attached === null && Date.now() - began < 20_000) { pressRemoteTab(id); await pause(100) }
+      expect(kept1.attached).not.toBeNull()
+      expect(exit).toBeNull()
+      expect(kept1.requests.filter((r) => r.t === 'term.launch')).toHaveLength(1)
+      second.kill()
+      forgetRemoteHelperTab(id)
+    }, 40_000)
+
+    it('its accounts read answered and no route reaches the machine at its account folder\'s refresh: it waits for its machine too, ends nothing, and launches nothing', async () => {
+      const id = 'note-kept-refresh-down'
+      ssh.host = up((c) => (c.script === 'account' || c.script === 'list' ? DOWN : undefined))
+      const pty = start(id, kept)
+      let note = ''
+      let exit: unknown = null
+      pty.onData((d) => { note += d })
+      pty.onExit((e) => { exit = e })
+      await until(() => pressRemoteTab(id) === 'started', 20_000, 'the start waits')
+      await pause(250)
+      expect(exit).toBeNull()
+      expect(note).toBe('')
+      expect(launchOf()).toBeNull()
+      pty.kill()
+      forgetRemoteHelperTab(id)
+    }, 40_000)
+
+    it('the machine\'s own refusal of the account folder\'s refresh ends the start as it always did (it answered): nothing waits', async () => {
+      const id = 'note-kept-refresh-refused'
+      ssh.host = up((c) => (c.script === 'account' ? { stdout: result(c.values[0], {}, 'refused no-space-left') } : undefined))
+      const pty = start(id, kept)
+      let exit: unknown = null
+      pty.onExit((e) => { exit = e })
+      await until(() => exit !== null, 20_000, 'the start ends')
+      expect(pressRemoteTab(id)).not.toBe('started')
+      expect(launchOf()).toBeNull()
+      pty.kill()
+      forgetRemoteHelperTab(id)
+    }, 40_000)
+
+    it('three restored tabs on the account with its machine silent: one look between them, no accounts read of their own, and all three wait', async () => {
+      const ids = ['note-kept-restored-a', 'note-kept-restored-b', 'note-kept-restored-c']
+      for (const id of ids) forgetRemoteHelperTab(id)
+      noteRestoredRemoteTabs(ids.map((id) => ({ id })))
+      ssh.host = down()
+      const ptys = ids.map((id) => start(id, { ...kept, remoteVia: 'helper' }))
+      await until(() => ids.every((id) => pressRemoteTab(id) === 'started'), 20_000, 'all of them wait')
+      expect(ssh.calls.filter((c) => c.script === 'hold')).toHaveLength(0)
+      // One look between the three, and the first that waits makes its own first attach (the machine's first try, which reads its
+      // accounts and lists once more): never one of each for every tab.
+      expect(ssh.calls.filter((c) => c.script === 'accounts').length).toBeLessThanOrEqual(1)
+      expect(ssh.calls.filter((c) => c.script === 'list').length).toBeLessThanOrEqual(3)
+      for (const p of ptys) p.kill()
+      for (const id of ids) forgetRemoteHelperTab(id)
     }, 40_000)
 
     it('its account is stopped on this computer (the machine is not read)', async () => {
@@ -421,13 +499,19 @@ describe('the note a tab ends on names the control that takes a press: Reconnect
       } finally { read.mockRestore() }
     }, 40_000)
 
-    it('control: it is tied to no account (the generic note)', async () => {
+    it('control: it is tied to no account: its start waits for its machine (it ends nothing, says nothing more, and a press tries the machine now)', async () => {
       const id = 'note-kept-plain'
       await lose(id, { ssh: KEPT_TAB })
-      const { words, note } = await startAgain(id, { ssh: KEPT_TAB })
-      expect(words).toEqual(['retrying', 'gaveup'])
-      expect(note).toContain('Press Check on the Machines page, then Reconnect; a session it keeps there is listed on that page, with End.')
-      expect(note).not.toContain('Restart')
+      // 2.1.3-beta.42 (PR 3): a start that does not reach the machine waits for it and only attaches; it no longer ends with a note.
+      const second = start(id, { ssh: KEPT_TAB })
+      let note = ''
+      second.onData((d) => { note += d })
+      await until(() => pressRemoteTab(id) === 'started', 20_000, 'the start waits')
+      await pause(250)
+      expect(wordsOf(id)).toEqual(['retrying'])
+      expect(note).toBe('')
+      second.kill()
+      forgetRemoteHelperTab(id)
     }, 40_000)
   })
 

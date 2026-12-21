@@ -33,7 +33,7 @@ import * as path from 'path'
 import type { RemoteStatusLine, SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { endRemoteSession, endRemoteTab, forgetRemoteHelperTab, listRemoteSessions, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness, remoteHelperPty, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { endRemoteSession, endRemoteTab, forgetRemoteHelperTab, listRemoteSessions, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperFlowState, remoteHelperLiveness, remoteHelperPty, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
 import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId } from '../../../src/main/remote-helper/session'
 import { untilEnded } from '../../../src/main/remote-helper/kept'
 import { readListing, readRecord } from '../../../src/main/session-helper/protocol'
@@ -365,24 +365,30 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     forgetRemoteHelperTab(id)
   })
 
-  it('a kept tab whose start fails names the steps that reach it again, never the usual SSH path', async () => {
+  // 2.1.3-beta.42 (REACH41 PR 3): a start whose machine does not answer is no longer an exit with a note. The tab waits
+  // for its machine (the owner tries it again), writes nothing, never goes down the usual SSH path, and a press on it
+  // (the door) only asks the owner to try now.
+  it('a kept tab whose machine does not answer waits for it: no note, never the usual SSH path, and a press only asks for a try', async () => {
     const id = 'kept-fail'
     forgetRemoteHelperTab(id)
     plugIn(signals().deps)
     ssh.host = { answer: (c) => (c.script === 'reads' ? { stdout: result(c.values[0], {}) } : { code: 255, stderr: 'ssh: connect to host pi.lan port 22: Connection timed out' }) }
     const pty = remoteHelperPty(win, id, { ssh: PERSISTENT }, 100, 30)!
     let out = ''
+    let exited = false
     pty.onData((d) => { out += d })
-    await until('the note', () => out.includes('could not start through the session helper'))
-    // Reconnect is the one live control of a tab whose link is off, and a Reconnect that finds the machine
-    // still down ends here: the notice names it, never a Restart that is held back (issue 805, review MAJOR 1).
-    expect(out).toContain('. Press Check on the Machines page, then Reconnect; a session it keeps there is listed on that page, with End.]')
+    pty.onExit(() => { exited = true })
+    await until('the tab waits for its machine', () => pressRemoteTab(id) === 'started')
+    await new Promise((r) => setTimeout(r, 100))
+    expect(exited).toBe(false)
+    expect(out).not.toContain('could not start through the session helper')
     expect(out).not.toContain('then Restart')
     expect(out).not.toContain('usual SSH path')
+    pty.kill()
     forgetRemoteHelperTab(id)
   })
 
-  it('a link that ssh itself stops lets go of it: no term.end, even when the link is back for the end; the app is told its holder runs on', async () => {
+  it('a link that ssh itself stops keeps the tab waiting (Needs Check), and closing it then lets go of its holder: no term.end, even when the link is back for the end', async () => {
     const id = 'kept-lost'
     const holder = holderFor(id)
     const s = signals()
@@ -408,26 +414,27 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     await until('attached', () => holder.attached !== null)
     // The link drops on the holder's side.
     holder.attached!.close()
-    await until('given up', () => exit !== null)
-    // The tab says, before its exit, that its session runs on and how to reach it.
-    // Reconnect is the re-attach (Restart session v2: Restart ends the CLI on the machine), so the line names it, never Restart (issue 805).
-    // The words are true of every end this tab can have: another tab took it, or ssh stopped it (this case: this computer's ssh settings;
-    // also a refused sign-in or a changed host key), or the session helper there did not run.
-    expect(shownAtExit).toContain('[This tab is no longer attached to its session on pi.lan (another tab took it, or ssh stopped it: a refused sign-in, a changed host key or this computer\'s ssh settings, or its session helper there did not run). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]')
-    expect(shownAtExit).not.toContain('Restart attaches')
+    await until('ssh stopped it', () => bridges >= 2)
+    // 2.1.3-beta.42 (REACH41 PR 3, review round): the tab does not exit at this answer (a refused sign-in, a changed host key, this
+    // computer's ssh settings): it stays, its link off, and says nothing of its own. The words are the toast's and the status line's.
+    await new Promise((r) => setTimeout(r, 300))
+    expect(exit).toBeNull()
+    expect(shown).not.toContain('is no longer attached')
+    expect(shown).not.toContain('another tab took it')
+    expect(shown).not.toContain('Restart attaches')
+    // Closed while it waits: it lets go of its holder (the link is back by now), and nothing is ended.
+    pty.kill()
+    await until('the tab ended', () => exit !== null)
     // Time for any end it might send over the link that is back.
     await new Promise((r) => setTimeout(r, 150))
+    expect(shownAtExit).not.toContain('is no longer attached')
     expect(holder.endsAsked).toBe(0)
     expect(holder.ended).toBe(false)
-    // The account its launch was on stays kept for the Restart's attach.
-    await until('the tab\'s end told', () => s.endings.length > 0)
-    expect(s.endings).toEqual([[id, true]])
   })
 
-  // 2.1.3-beta.40 (issue 805, review NIT 3): the tab's strip reads Disconnected with Reconnect from the `gaveup` word, so
-  // main says it BEFORE the text the tab writes and before the exit, which carries no exit line of Restart's (the exit
-  // is -1 for a tab kept until it is ended, and the tab draws nothing for it).
-  it('a link that ssh itself stops says gaveup before the tab\'s note and before its exit', async () => {
+  // 2.1.3-beta.42 (REACH41 PR 3, review round): a link that ssh itself stops no longer says `gaveup` or exits: the tab stays,
+  // and where it stands is main's view of its machine (Needs Check), not a word of its terminal's.
+  it('a link that ssh itself stops says no gaveup, writes no note and does not exit: the tab stays', async () => {
     const id = 'kept-lost-order'
     const holder = holderFor(id)
     const s = signals()
@@ -451,11 +458,14 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
       pty.onExit((e) => { exit = e.exitCode; events.push(`exit:${e.exitCode}`) })
       await until('attached', () => holder.attached !== null)
       holder.attached!.close()
-      await until('given up', () => exit !== null)
-      expect(events.filter((e) => e === 'word:gaveup')).toHaveLength(1)
-      expect(events.indexOf('word:gaveup')).toBeLessThan(events.indexOf('note'))
-      expect(events.indexOf('note')).toBeLessThan(events.findIndex((e) => e.startsWith('exit:')))
-      expect(events.filter((e) => e.startsWith('exit:'))).toHaveLength(1)
+      await until('ssh stopped it', () => bridges >= 2)
+      await new Promise((r) => setTimeout(r, 300))
+      expect(exit).toBeNull()
+      expect(events).not.toContain('word:gaveup')
+      expect(events).not.toContain('note')
+      expect(events.filter((e) => e.startsWith('exit:'))).toHaveLength(0)
+      pty.kill()
+      await until('the tab ended', () => exit !== null)
     } finally {
       setLinkRetryNotice(undefined)
     }
@@ -505,11 +515,9 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     const id = 'kept-first-fail'
     forgetRemoteHelperTab(id)
     plugIn(signals().deps)
-    // The first start: the hold gets no answer.
+    // The first start: the hold gets no answer; the tab waits for its machine (2.1.3-beta.42: no note, no exit).
     const pty = remoteHelperPty(win, id, { ssh: PERSISTENT }, 100, 30)!
-    let out = ''
-    pty.onData((d) => { out += d })
-    await until('the note', () => out.includes('could not start through the session helper'))
+    await until('the tab waits for its machine', () => pressRemoteTab(id) === 'started')
     pty.kill()
     forgetRemoteHelperTab(id, true)
     // The host answers now; the Restart carries the tab's mark.

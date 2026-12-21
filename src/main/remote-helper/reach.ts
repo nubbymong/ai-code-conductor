@@ -23,11 +23,16 @@
  * user's that sits in front of ssh may say anything) doubles its 5 minutes each
  * time, up to 15, so no kind of try goes on at a steady rate for ever. A final
  * answer (sign-in refused, host key, ssh's own configuration) stops at once; a
- * helper that did not run stops at the third in a row. Stopped is Needs Check: only
- * a press, a Check that succeeded or a link that came up starts again, so an account
- * is never locked out by retries. An attach that fails on its own tab's account (its
+ * helper that did not run stops at the third in a row, and so does a tab the helper refuses three times in a row, whatever the
+ * machine's list answered between (a look that lists resets the machine's count of such refusals, never the tab's own). Stopped is
+ * Needs Check: only a press, a Check that succeeded, a link that came up or a list that answered starts again, so an account
+ * is never locked out by retries. A waiter that `stays` (a kept tab: its terminal is shown, or its start already waited) is not ended by
+ * a stop: it is parked, with no tries, and the same four things go on from there; a tab that is not kept ends as it always did. An attach that fails on its own tab's account (its
  * container stopped, its holder said nothing) says nothing of the machine: it
- * counts for that tab alone, and the other tabs go on.
+ * counts for that tab alone, and the other tabs go on. A kept tab whose own attach fails three times in a row while the machine
+ * answers is parked ALONE (REACH_ATTACH_TRIES): it still waits, nothing is tried for it by itself, the machine is not marked, and
+ * that tab alone reads Needs Check (`parked`); a press, a Check that passed or a link that came up goes on from there. A list
+ * that answered does not: it lists the session the tab could not attach to.
  *
  * ONE TIMER for the whole app, armed only while some machine is out and
  * something waits on it. It fires at the earliest due time or after 60 s,
@@ -98,7 +103,7 @@ export const REACH_LINK_HELD_MS = 60_000
 const WAKE_ONE_MS = 30_000
 /** A helper that did not run, in a row, this many times is final. */
 export const REACH_HELPER_TRIES = 3
-/** A tab its machine keeps whose own attach fails this many times in a row, while the machine answers, ends alone. */
+/** A tab its machine keeps whose own attach fails this many times in a row, while the machine answers, is parked alone (it stays, untried). */
 export const REACH_ATTACH_TRIES = 3
 /** The most machines the owner keeps an entry for. */
 const ENTRIES_MAX = 256
@@ -148,6 +153,13 @@ export interface ReachWaiter<C> {
   slowed?(): void
   /** A connection an attempt made after the wait was over: closed here. */
   discard?(c: C): void
+  /**
+   * A kept tab whose terminal is shown, or whose start already waited: a final answer (a refused sign-in, a changed host key, ssh's own
+   * configuration, a helper that refused three times) does NOT end its wait. It stays, with no tries, until a press, a Check that
+   * passed, a link that came up or a list that answered goes on (the machine reads Needs Check meanwhile). Its tab keeps its terminal,
+   * and nothing starts. Not set for a tab that is not kept, which ends as it always did.
+   */
+  readonly stays?: boolean
 }
 
 /** What a wait ends with when its tab leaves (closed, ended, restarted) or its machine is removed. */
@@ -173,6 +185,8 @@ export interface ReachDeps {
   givenUp(did: string): void
   /** A look listed the machine's sessions: its record's unreachable mark is stale (machines.ts noteLookAnswered). */
   reached?(did: string): void
+  /** Something the window reads of a machine changed (a try opened or ended, a state, a wait began or ended): called after the owner re-armed. Cheap; the one that listens compares. */
+  changed?(): void
   log(message: string): void
 }
 
@@ -194,9 +208,24 @@ export interface ReachMachineState {
   dueAt: number | null // when something is next due for the tabs that wait (the schedule, a look owed, a tab's own quick time)
 }
 
+/** One machine as the window will read it (src/main/remote-helper/reach-push.ts makes the words of it). */
+export interface ReachMachineView {
+  did: string
+  mode: 'up' | 'out' | 'needs-check'
+  how: ReachState | null
+  /** The quick tries are still running (the first of the schedule), not the minute ones or the slow ones. */
+  quick: boolean
+  nextAt: number | null
+  waiting: number
+  /** A look or an attach of this machine is open now. */
+  busy: boolean
+}
+
 export interface Reach {
   /** The owner's clock. */
   now(): number
+  /** The machines with a wait on them or that are not up, for the window's words (read-only). */
+  machines(): ReachMachineView[]
   /**
    * A tab's link dropped. The wait ends with the connection its attempt made, or the error the tab's own wait ends with:
    * its session is gone, a final answer, its tries spent (a tab that is not kept), or ReachLeft. `overBudget`: the tab's own
@@ -207,6 +236,8 @@ export interface Reach {
   leave(id: string): void
   /** The machine was removed: every wait on it ends now and its late answer settles nobody. */
   forget(did: string): void
+  /** The tabs parked alone (their own attach failed REACH_ATTACH_TRIES times in a row while their machine answered): they still wait. */
+  parked(): string[]
   /** An asker's look: the one in flight, an answer less than 10 s old, or a new one. A look cut by a sleep reads "not reached"; null: the machine is not known. */
   ask(did: string): Promise<ReachLook | null>
   /**
@@ -239,8 +270,12 @@ interface Waiter<C> {
   reject(e: unknown): void
   /** Failed tries counted for a waiter that is not kept (its own quick times, from its own drop). */
   tries: number
-  /** Attaches in a row that failed on this tab's own account while the machine answered (a kept tab: the third ends it). */
+  /** Attaches in a row that failed on this tab's own account while the machine answered (a kept tab: the third parks it). */
   own: number
+  /** A kept tab that stays, parked alone at its third own failure in a row: it waits, and nothing is tried for it by itself. */
+  parked: boolean
+  /** Attaches in a row the helper refused for this tab, whatever its machine's list said between (a look that lists resets the machine's count, never this one): the third stops it. */
+  refused: number
   /** When its own next quick time is. */
   dueAt: number
   lastError: unknown
@@ -371,8 +406,11 @@ export function createReach(deps: ReachDeps): Reach {
     for (const [did, e] of entries) {
       if (e.mode === 'up' && e.waiters.size === 0 && !e.flight && !e.attaching && (e.lastUpAt === null || t - e.lastUpAt >= REACH_LINK_HELD_MS) && (e.answer === null || t - e.answer.endedAt >= REACH_ANSWER_FRESH_MS)) entries.delete(did)
     }
+    // Room is made from the machines nothing waits on, oldest first: a wait is never ended to make room (its tab would stand in no
+    // list, with no proof its session is over). Entries with a wait are as many as the tabs that wait, so none past that is kept.
     while (entries.size >= ENTRIES_MAX) {
-      const first = entries.keys().next().value as string | undefined
+      let first: string | undefined
+      for (const [did, x] of entries) if (x.waiters.size === 0) { first = did; break }
       if (first === undefined) break
       forgetEntry(entries.get(first)!, new ReachLeft('the machine is no longer tracked'))
       entries.delete(first)
@@ -389,7 +427,13 @@ export function createReach(deps: ReachDeps): Reach {
 
   const ordered = (e: Entry): Array<Waiter<unknown>> => {
     const front = deps.front?.() ?? null
-    return [...e.waiters.values()].filter((x) => !x.settled).sort((a, b) => (a.w.id === front ? -1 : b.w.id === front ? 1 : a.order - b.order))
+    return [...e.waiters.values()].filter((x) => !x.settled && !x.parked).sort((a, b) => (a.w.id === front ? -1 : b.w.id === front ? 1 : a.order - b.order))
+  }
+
+  /** Something waits that the owner tries for: a wait that is not parked alone. A machine whose only waits are parked is tried for nobody. */
+  const hasLive = (e: Entry): boolean => {
+    for (const x of e.waiters.values()) if (!x.settled && !x.parked) return true
+    return false
   }
 
   // ── settling a wait ────────────────────────────────────────────────────────
@@ -398,6 +442,9 @@ export function createReach(deps: ReachDeps): Reach {
     wt.settled = true
     if (e.waiters.get(wt.w.id) === wt) e.waiters.delete(wt.w.id)
     if (byWaiter.get(wt.w.id) === e.did) byWaiter.delete(wt.w.id)
+    // The last wait the owner tries for is over, however it ended (a tab that left, a round that settled it, a final answer): a look owed
+    // to waits is owed to nobody, and the next tab to drop on this machine does not find one due. A wait parked alone is owed none.
+    if (!hasLive(e)) e.extraAt = null
   }
   function resolveWait(e: Entry, wt: Waiter<unknown>, c: unknown): void {
     if (wt.settled) { try { wt.w.discard?.(c as never) } catch { /* closed */ } return }
@@ -451,7 +498,7 @@ export function createReach(deps: ReachDeps): Reach {
     e.upStep = e.step
     e.nextAt = null
     // A look owed to a wait that no look could settle yet (one that began too early) stays owed.
-    if (e.waiters.size === 0) e.extraAt = null
+    if (!hasLive(e)) e.extraAt = null
     e.helperRun = 0
     if (was === 'out') log(`[remote-helper] ${deps.label(e.did)}: reached again`)
     rearm()
@@ -510,13 +557,14 @@ export function createReach(deps: ReachDeps): Reach {
     e.nextAt = null
     e.extraAt = null
     log(`[remote-helper] ${deps.label(e.did)}: stopped trying (${how === 'helper' ? 'its session helper did not run' : 'a final answer'}); it needs a Check`)
-    for (const wt of [...e.waiters.values()]) rejectWait(e, wt, wt.w.final(how, cause ?? wt.lastError))
+    // A wait that stays is parked: no more tries by itself, and a press, a Check that passed, a link or a list that answered goes on.
+    for (const wt of [...e.waiters.values()]) if (wt.w.stays !== true) rejectWait(e, wt, wt.w.final(how, cause ?? wt.lastError))
     rearm()
   }
 
-  /** An entry the timer serves: something waits, and the machine is out or a look is owed. */
+  /** An entry the timer serves: something waits that is tried for, and the machine is out or a look is owed. */
   function active(e: Entry): boolean {
-    return e.waiters.size > 0 && (e.mode === 'out' || e.extraAt !== null) && !busy(e)
+    return hasLive(e) && (e.mode === 'out' || e.extraAt !== null) && !busy(e)
   }
 
   /** A try is under way for it: it arms the timer again itself when it ends, so the timer has nothing to wake it for. */
@@ -537,11 +585,12 @@ export function createReach(deps: ReachDeps): Reach {
     let due = Infinity
     for (const e of entries.values()) {
       // THE RULE, held here for every entry: a tab that waits has a try open, a look owed or a time on the clock; one left with none is owed a look now.
-      if (e.waiters.size > 0 && e.mode === 'up' && !busy(e) && e.extraAt === null) owe(e, now())
+      if (hasLive(e) && e.mode === 'up' && !busy(e) && e.extraAt === null) owe(e, now())
       if (active(e)) due = Math.min(due, dueOf(e))
     }
     if (due === Infinity) {
       if (timer !== undefined) { clock.clearTimer(timer); timer = undefined }
+      notify()
       return
     }
     const t = now()
@@ -551,6 +600,12 @@ export function createReach(deps: ReachDeps): Reach {
     if (lastSig === null) lastSig = safeAddresses()
     timerAt = Math.max(at, t)
     timer = clock.setTimer(onFire, Math.max(0, at - t))
+    notify()
+  }
+
+  /** The window's words may have changed: told after every re-arm, and the one that listens compares (reach-push.ts). */
+  function notify(): void {
+    try { deps.changed?.() } catch { /* the window's own */ }
   }
 
   function safeAddresses(): string {
@@ -590,7 +645,7 @@ export function createReach(deps: ReachDeps): Reach {
       e.quickSaid = false
       e.minuteSaid = false
       e.givenUpSaid = false
-      for (const wt of e.waiters.values()) { wt.slowedSaid = false; wt.own = 0; if (!wt.w.kept) wt.tries = 0; wt.dueAt = t }
+      for (const wt of e.waiters.values()) { wt.slowedSaid = false; wt.own = 0; wt.refused = 0; if (!wt.w.kept) wt.tries = 0; wt.dueAt = t }
     }
   }
 
@@ -625,6 +680,9 @@ export function createReach(deps: ReachDeps): Reach {
       flight.look = look // every asker that joined is answered by it, whatever became of the entry meanwhile
       if (!look) { forgetEntry(e, new ReachLeft('the machine is no longer known', true)); return }
       e.lastTryEnd = now()
+      // A list that answered proves the sign-in works, as a link that came up does (linked): a machine that needed a Check is let go of.
+      // One that failed, or was cut (a dead look returns above), lets go of nothing.
+      if (look.listing.ok && e.mode === 'needs-check') releaseCheck(e, 'a list answered')
       e.answer = flight.stale ? null : { startedAt, endedAt: e.lastTryEnd, look }
       // A run of attaches is open: it settles the waits. A look made beside it answers its askers only, and no second run starts.
       if (e.attaching) {
@@ -638,8 +696,8 @@ export function createReach(deps: ReachDeps): Reach {
 
   async function afterLook(e: Entry, look: ReachLook, startedAt: number, scheduled: boolean): Promise<void> {
     const l = look.listing
-    // Asked about and nothing waits: the answer is the asker's, and the entry keeps the news only.
-    if (e.waiters.size === 0) {
+    // Asked about and nothing waits that is tried for (a wait parked alone is not): the answer is the asker's, and the entry keeps the news only.
+    if (!hasLive(e)) {
       if (l.ok) try { deps.reached?.(e.did) } catch { /* the record's own */ }
       return
     }
@@ -660,7 +718,7 @@ export function createReach(deps: ReachDeps): Reach {
     missed(e, 'helper', l.why, scheduled, false)
     // For a tab that is not kept a look says one thing: the machine answers.
     await attachRun(e, () => settleRound(e, null, startedAt, true))
-    if (e.waiters.size === 0 && e.mode === 'out') recover(e)
+    if (!hasLive(e) && e.mode === 'out') recover(e)
     else rearm()
   }
 
@@ -675,8 +733,8 @@ export function createReach(deps: ReachDeps): Reach {
       for (const wt of e.waiters.values()) wt.own = 0 // not reached: a tab's failures of its own in a row (counted while it answers) start again
       countTry(e, why)
     }
-    // Every wait that was out ended with its own tries spent (tabs that are not kept): nothing waits, so nothing is tried.
-    if (e.waiters.size === 0) { quiet(e); return }
+    // Every wait that was out ended with its own tries spent (tabs that are not kept), or is parked alone: nothing is tried.
+    if (!hasLive(e)) { quiet(e); return }
     if (scheduled || e.nextAt === null || e.nextAt <= e.lastTryEnd) advance(e)
     rearm()
   }
@@ -735,7 +793,7 @@ export function createReach(deps: ReachDeps): Reach {
       const r = await attemptFor(e, wt)
       if (r === 'stop') return stopped ? 'aborted' : 'failed'
     }
-    if (lookAgain && e.waiters.size > 0) {
+    if (lookAgain && hasLive(e)) {
       // The owner looks again at once; one that is needed again and again waits REACH_EXTRA_GAP_MS between, so no reading of the
       // clock can make it a loop.
       e.repeats += 1
@@ -756,16 +814,22 @@ export function createReach(deps: ReachDeps): Reach {
 
   /**
    * An attach that failed on the tab's own account (its container stopped, its holder said no hello) says nothing of the machine:
-   * the machine answered. It counts for that tab alone, and the round goes on with the others. A tab its machine keeps ends, with
-   * its own final answer, at the third in a row (REACH_ATTACH_TRIES); a tab that is not kept counts one of its own quick tries and
-   * ends as it always did when they are spent. The tab's next attach is owed a look at its own quick time. An attempt made before
-   * that time came (a round for the others) is not one of the tab's tries.
+   * the machine answered. It counts for that tab alone, and the round goes on with the others. A tab its machine keeps is parked
+   * alone at the third in a row (REACH_ATTACH_TRIES): it stays (its wait is not ended, so its terminal neither exits nor stands in
+   * no list), nothing is tried for it by itself, and the machine is not marked; a press, a Check that passed or a link that came
+   * up goes on from there (unpark). One that does not stay ends with its own final answer. A tab that is not kept counts one of its
+   * own quick tries and ends as it always did when they are spent. The tab's next attach is owed a look at its own quick time. An
+   * attempt made before that time came (a round for the others) is not one of the tab's tries.
    */
   function ownFailure(e: Entry, wt: Waiter<unknown>, err: unknown, began: number): void {
     if (wt.dueAt <= began) {
       if (wt.w.kept) {
         wt.own += 1
-        if (wt.own >= REACH_ATTACH_TRIES) { rejectWait(e, wt, wt.w.final('helper', err)); return }
+        if (wt.own >= REACH_ATTACH_TRIES) {
+          if (wt.w.stays === true) { park(e, wt); return }
+          rejectWait(e, wt, wt.w.final('helper', err))
+          return
+        }
       } else {
         wt.tries += 1
         if (wt.tries > sched.quickMs.length) {
@@ -808,8 +872,11 @@ export function createReach(deps: ReachDeps): Reach {
           missed(e, f.how, (err as Error).message, true)
           return 'stop'
         case 'helper':
+          wt.refused += 1
           e.helperRun += 1
-          if (e.helperRun >= REACH_HELPER_TRIES) { finalAnswer(e, 'helper', err); return 'stop' }
+          // The third refusal in a row for this tab stops it, whatever the machine's list answered between: a look that lists resets the
+          // machine's count (helperRun), never the tab's own.
+          if (e.helperRun >= REACH_HELPER_TRIES || wt.refused >= REACH_HELPER_TRIES) { finalAnswer(e, 'helper', err); return 'stop' }
           missed(e, 'helper', (err as Error).message, true)
           return 'stop'
         case 'attach':
@@ -825,8 +892,28 @@ export function createReach(deps: ReachDeps): Reach {
     e.helperRun = 0
     noteLinkUp(e, now())
     resolveWait(e, wt, c)
-    if (e.mode === 'out' && e.waiters.size === 0) recover(e)
+    if (e.mode === 'out' && !hasLive(e)) recover(e)
     return 'ok'
+  }
+
+  /** A kept tab that stays is parked alone: it waits on, untried, and its machine is not marked. Said once in the log. */
+  function park(e: Entry, wt: Waiter<unknown>): void {
+    wt.parked = true
+    log(`[remote-helper] ${deps.label(e.did)}: a tab's attach failed ${wt.own} times in a row while the machine answers; it is not tried by itself until a press, a Check or a link`)
+    rearm()
+  }
+
+  /** The tabs of a machine parked alone go on: a press, a Check that passed or a link that came up. Their own count starts again. */
+  function unpark(e: Entry, t: number): boolean {
+    let any = false
+    for (const wt of e.waiters.values()) {
+      if (!wt.parked) continue
+      wt.parked = false
+      wt.own = 0
+      wt.dueAt = t
+      any = true
+    }
+    return any
   }
 
   /** The first dropped tab's own attempt is the machine's first try; the tabs that drop meanwhile wait for its result. */
@@ -836,7 +923,7 @@ export function createReach(deps: ReachDeps): Reach {
       if (r === 'stop') return // the machine was lost (the waiters counted it a try), a final answer, or the app is quitting
       // The machine answered: the tabs that waited for this result attach in their turn. After a refusal, a failure that says nothing
       // of the machine, or a tab that left while its attach was open (no result), they are owed a look.
-      if (r === 'gone' || r === 'own' || r === 'left') { if (e.waiters.size > 0) owe(e, now()) } else await settleRound(e, null, now())
+      if (r === 'gone' || r === 'own' || r === 'left') { if (hasLive(e)) owe(e, now()) } else await settleRound(e, null, now())
     }).catch((err: unknown) => { log(`[remote-helper] ${deps.label(e.did)}: a first try failed inside the owner (${(err as Error).message})`) })
   }
 
@@ -850,10 +937,15 @@ export function createReach(deps: ReachDeps): Reach {
       const was = before === undefined ? undefined : entries.get(before)
       const stale = was?.waiters.get(w.id)
       if (was && stale) { rejectWait(was, stale, new ReachLeft('a newer wait of the tab took its place')); if (was !== e) leftOver(was) }
-      const wt: Waiter<unknown> = { w: w as ReachWaiter<unknown>, since: now(), order: ++seq, settled: false, resolve: resolve as (c: unknown) => void, reject, tries: 0, own: 0, dueAt: now(), lastError: undefined, slowedSaid: false }
+      const wt: Waiter<unknown> = { w: w as ReachWaiter<unknown>, since: now(), order: ++seq, settled: false, resolve: resolve as (c: unknown) => void, reject, tries: 0, own: 0, parked: false, refused: 0, dueAt: now(), lastError: undefined, slowedSaid: false }
       e.waiters.set(w.id, wt)
       byWaiter.set(w.id, e.did)
-      if (e.mode === 'needs-check') { rejectWait(e, wt, w.final(e.how ?? 'lost')); return }
+      if (e.mode === 'needs-check') {
+        // A wait that stays is parked at once (no tries); any other ends with the final answer it would have got.
+        if (w.stays === true) { rearm(); return }
+        rejectWait(e, wt, w.final(e.how ?? 'lost'))
+        return
+      }
       if (e.mode === 'out') {
         // A tab that drops into an outage that is on: the quick part has been said already, or is still to come.
         if (e.quickSaid) { wt.slowedSaid = true; if (w.kept) { try { w.slowed?.() } catch { /* the tab's own */ } } }
@@ -886,9 +978,9 @@ export function createReach(deps: ReachDeps): Reach {
     leftOver(e)
   }
 
-  /** With the last waiter gone the look in flight is aborted (unless an asker shares it), the entry's news is let go of and the timer cleared. */
+  /** With the last waiter gone (or parked alone) the look in flight is aborted (unless an asker shares it), the entry's news is let go of and the timer cleared. */
   function leftOver(e: Entry): void {
-    if (e.waiters.size > 0) return
+    if (hasLive(e)) return
     if (e.flight && e.flight.askers === 0) { e.flight.dead = true; e.flight.ac.abort(); e.flight = null }
     e.extraAt = null // a look owed to a wait that is over is owed to nobody, whatever the machine's mode
     if (e.mode === 'out') {
@@ -939,19 +1031,24 @@ export function createReach(deps: ReachDeps): Reach {
     if (e.flight) e.flight.stale = true
   }
 
+  /** A machine that needed a Check is let go of: something proved that it answers and signs in (a link, a Check, a list). */
+  function releaseCheck(e: Entry, how: string): void {
+    e.mode = 'up'
+    e.how = null
+    e.loggedHow = null
+    e.helperRun = 0
+    log(`[remote-helper] ${deps.label(e.did)}: ${how}; its tries are let go of`)
+  }
+
   function linked(did: string, how = 'a link came up'): void {
     const e = entries.get(did)
     if (!e) return
     // A link that came up is proof that the machine answers and signs in: what stopped the tries is old, a Check or not.
-    if (e.mode === 'needs-check') {
-      e.mode = 'up'
-      e.how = null
-      e.loggedHow = null
-      e.helperRun = 0
-      log(`[remote-helper] ${deps.label(did)}: ${how}; its tries are let go of`)
-    }
+    if (e.mode === 'needs-check') releaseCheck(e, how)
+    // So is a tab parked alone: it is tried again, from a count of its own that starts afresh.
+    unpark(e, now())
     noteLinkUp(e, now())
-    if (e.mode === 'out' && e.waiters.size > 0 && !e.attaching) requestExtra(e)
+    if (e.mode === 'out' && hasLive(e) && !e.attaching) requestExtra(e)
     rearm()
   }
 
@@ -963,15 +1060,17 @@ export function createReach(deps: ReachDeps): Reach {
     const e = entries.get(did)
     if (!e) return
     const t = now()
+    // A tab parked alone goes on now: a machine that answers is owed a look at once (rearm), one that is out is tried now (below).
+    const unparked = unpark(e, t)
     if (e.mode === 'needs-check') { e.mode = e.waiters.size > 0 ? 'out' : 'up'; e.helperRun = 0 }
-    if (e.mode !== 'out') return
+    if (e.mode !== 'out') { if (unparked) rearm(); return }
     e.step = 0
     e.stepLen = sched.quickMs[0]
     e.nextAt = t
     e.quickSaid = false
     e.minuteSaid = false
     e.extraAt = null
-    for (const wt of e.waiters.values()) { wt.slowedSaid = false; wt.own = 0; if (!wt.w.kept) wt.tries = 0; wt.dueAt = t }
+    for (const wt of e.waiters.values()) { wt.slowedSaid = false; wt.own = 0; wt.refused = 0; if (!wt.w.kept) wt.tries = 0; wt.dueAt = t }
     rearm()
   }
 
@@ -999,6 +1098,11 @@ export function createReach(deps: ReachDeps): Reach {
     wait,
     leave,
     forget,
+    parked: () => {
+      const out: string[] = []
+      for (const e of entries.values()) for (const wt of e.waiters.values()) if (wt.parked && !wt.settled) out.push(wt.w.id)
+      return out
+    },
     ask,
     stale,
     linked,
@@ -1012,6 +1116,14 @@ export function createReach(deps: ReachDeps): Reach {
       let flights = 0
       for (const e of entries.values()) { waiters += e.waiters.size; if (e.flight) flights += 1 }
       return { entries: entries.size, waiters, timers: timer === undefined ? 0 : 1, flights }
+    },
+    machines: () => {
+      const out: ReachMachineView[] = []
+      for (const e of entries.values()) {
+        if (e.waiters.size === 0 && e.mode === 'up') continue
+        out.push({ did: e.did, mode: e.mode, how: e.how, quick: e.step < sched.quickMs.length, nextAt: e.nextAt, waiting: e.waiters.size, busy: busy(e) })
+      }
+      return out
     },
     stateOf: (did) => {
       const e = entries.get(did)
