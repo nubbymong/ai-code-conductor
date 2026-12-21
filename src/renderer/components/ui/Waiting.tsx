@@ -79,7 +79,18 @@ export interface WaitEdgeProps extends WaitProps {
   lineOnly?: boolean
 }
 
-export interface WaitCoverProps extends WaitProps {
+/** What a cover may say besides its word: which line turns late, and a plain fact beside the number. */
+export interface CoverExtras {
+  /** Which line of a cover turns late after 5 s with no number to show for it: the word (the default, "Still loading"), the line of steps
+   *  (the word stays, as a close or an update names itself once and says its steps under it), or none (a step that is moving by its own count). */
+  lateOn?: 'word' | 'step' | 'never'
+  /** The line of steps' word after a long wait, where `lateOn` is `step`: "Still opening Setup". */
+  lateStep?: string
+  /** A plain fact beside the number in the line of steps ("2 kept", "12 MB"): not a count the line fills to, and a cover that has one is not late. */
+  note?: string
+}
+
+export interface WaitCoverProps extends WaitProps, CoverExtras {
   /** The line of steps under the word: "Saving sessions", "Downloading". */
   step?: string
   /** A version pill beside the word. */
@@ -239,6 +250,8 @@ type Form = 'column' | 'edge' | 'cover'
 interface Shown {
   form: Form
   dataS: 'work' | 'late' | 'stuck' | 'done'
+  /** Whether the cover's line of steps (and not its word) is the late one. */
+  stepLate: boolean
   /** What the live region holds: the word, empty in the commit that draws the part. */
   read: string
   number: string | null
@@ -249,11 +262,15 @@ interface Shown {
 }
 
 /** What every form reads of its props: the clock, the word, the number. */
-function useWait(form: Form, p: WaitProps): Shown {
+function useWait(form: Form, p: WaitProps & CoverExtras): Shown {
   const state = p.state ?? 'working'
   const known = state === 'not-answering' || state === 'done'
   const number = known && p.total === undefined ? null : waitNumber(p.done, p.total, p.unit)
-  const lateWanted = !known && state !== 'late' && number === null
+  // Which line may turn late: the word by default; the line of steps (a close or an update says its name once and its steps under it);
+  // or none (a step with a count or a fact of its own is moving, and says so).
+  const lateOn = p.lateOn ?? 'word'
+  const fact = number !== null || p.note !== undefined
+  const lateWanted = !known && state !== 'late' && !fact && lateOn !== 'never'
   const secondsWanted = !known && (lateWanted || state === 'late' || p.seconds === true)
   const appearMs = known ? 0 : Math.max(p.appearAfterMs ?? (form === 'cover' ? 0 : WAIT_APPEAR_MS), 0)
   const clock = useWaitClock({
@@ -266,8 +283,8 @@ function useWait(form: Form, p: WaitProps): Shown {
   })
   // Late only while there is no number to show: a count that arrives after the late point ends it
   // (the word, the seconds and the count never stand together).
-  const isLate = !known && (state === 'late' || (clock.late && number === null))
-  const word = isLate ? (p.late ?? lateWordOf(p.word)) : p.word
+  const isLate = !known && (state === 'late' || (clock.late && !fact && lateOn !== 'never'))
+  const word = isLate && lateOn !== 'step' ? (p.late ?? lateWordOf(p.word)) : p.word
   // A live region that is created holding its word is no change of anything, and a reader that announces only what changes in a
   // region that already exists would never say the first word: the region is drawn empty and the word put in on the next commit.
   const [said, setSaid] = useState(false)
@@ -276,6 +293,7 @@ function useWait(form: Form, p: WaitProps): Shown {
   return {
     form,
     dataS: state === 'not-answering' ? 'stuck' : state === 'done' ? 'done' : isLate ? 'late' : 'work',
+    stepLate: isLate && lateOn === 'step',
     read: said ? word : '',
     number,
     f: fillOf(p.done, p.total, state),
@@ -340,7 +358,8 @@ export function WaitEdge(props: WaitEdgeProps): ReactNode {
 export function WaitCover(props: WaitCoverProps): ReactNode {
   const s = useWait('cover', props)
   const seconds = s.secondsOn ? <Seconds key={s.clock.epoch} since={s.clock.since} over={s.clock.over} /> : null
-  const sub = props.step !== undefined || s.number !== null
+  const sub = props.step !== undefined || s.number !== null || props.note !== undefined
+  const step = s.stepLate && props.lateStep !== undefined ? props.lateStep : props.step
   return (
     <div {...rootProps(s, props, 'block')}>
       {s.shown && (
@@ -357,8 +376,9 @@ export function WaitCover(props: WaitCoverProps): ReactNode {
           </span>
           {sub && (
             <span className="wt-sub">
-              {props.step !== undefined && <span>{props.step}</span>}
+              {step !== undefined && <span>{step}</span>}
               {s.number !== null && <span className="wt-n" data-wait-number="">{s.number}</span>}
+              {props.note !== undefined && <span className="wt-n" data-wait-note="">{props.note}</span>}
               {seconds}
             </span>
           )}

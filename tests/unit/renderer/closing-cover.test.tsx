@@ -9,7 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import React, { act } from 'react'
-import { startKit, type Kit } from './waiting-places-kit'
+import { expectPart, startKit, type Kit } from './waiting-places-kit'
 import type { AppStep } from '../../../src/shared/app-steps'
 import { ClosingCover } from '../../../src/renderer/components/ClosingCover'
 
@@ -50,6 +50,13 @@ beforeEach(() => { kit = startKit(); putSteps() })
 afterEach(() => { kit.end() })
 
 describe('a close', () => {
+  it('is the part, in its cover form, named closing-wait, and says Closing; an update says Updating (the registry of the places draws it here)', async () => {
+    await show(<ClosingCover updating={false} saves />)
+    expectPart(kit.host, 'cover', 'Closing', 'closing-wait')
+    await show(<ClosingCover updating saves />)
+    expectPart(kit.host, 'cover', 'Updating', 'closing-wait')
+  })
+
   it('is the waiting part\'s cover with its light, drawn at once, and says Closing and Saving sessions while the window saves', async () => {
     await show(<ClosingCover updating={false} saves />)
     expect(cover().getAttribute('data-wait-form')).toBe('cover')
