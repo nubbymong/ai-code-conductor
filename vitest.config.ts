@@ -3,6 +3,7 @@ import { BaseSequencer, type TestSpecification } from 'vitest/node'
 import { relative, resolve, sep } from 'path'
 import { canvasBridgePlugin } from './scripts/vite-plugin-canvas-bridge.mjs'
 import { heavyFirst, pathsOfPart } from './scripts/ci/shard-by-weight.mjs'
+import { quarantineExclude } from './scripts/host-quarantine.mjs'
 
 /** `--shard=i/n`, which only the Windows CI parts pass (ci.yml): the few files
  *  that start many Windows PowerShell processes are spread across the parts by
@@ -49,7 +50,10 @@ export default defineConfig({
     // `*.native.test.ts` load better-sqlite3 (built for Electron's ABI) and run
     // under Electron-as-Node via `npm run test:unit:native` — excluded here so
     // this system-Node run never tries to dlopen an Electron-ABI binary.
-    exclude: [...configDefaults.exclude, '**/*.native.test.{ts,tsx}'],
+    // Files headed HOST QUARANTINE (links, ACLs, registry keys, real processes and
+    // installers) run only on CI or a test VM, never on a developer's own machine:
+    // scripts/host-quarantine.mjs (#830).
+    exclude: [...configDefaults.exclude, '**/*.native.test.{ts,tsx}', ...quarantineExclude(__dirname, process.env)],
     environment: 'node',
     // home-isolation FIRST: tests never act on a real home (tests/helpers/home-isolation.ts).
     setupFiles: ['tests/helpers/home-isolation.ts', 'tests/unit/setup.ts'],

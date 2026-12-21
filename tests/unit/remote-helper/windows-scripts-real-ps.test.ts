@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts the real powershell.exe, pwsh.exe, Git for Windows' bash.exe, git.exe, fsutil.exe and cmd.exe, which read the account's profile folder and make folders in its local application data folder. [CI] Windows legs only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * Lane L8 part 1's fix round (review MINOR 3): the Windows table's scripts
  * that this lane wrote or changed (`files`, `cliread`, and the loaded `reads`
@@ -22,7 +23,7 @@
  * Node (its three files' launch hash the one the script is given), which
  * runs a small script in place of the run mode and says what it was given.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
 import { createHash, randomBytes } from 'crypto'
 import * as fs from 'fs'

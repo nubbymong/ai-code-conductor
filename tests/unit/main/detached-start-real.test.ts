@@ -4,6 +4,7 @@
 // worker body (detached-start-worker.cjs) is run on this thread with a stand-in for its port, and its own `require('node:child_process')` is the real
 // one, so what it starts is a real detached process: this Node, running a one-line script, never an installer. The ones that need no program
 // (what is said and in what order, the errors, what is refused before any call) are detached-start.test.ts's and run anywhere.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { createRequire } from 'node:module'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'

@@ -9,6 +9,7 @@
 // otherwise null, one warning, Codex starts directly), and the deploy makes
 // it one before it writes the lib, removing a link there as a link, never
 // what it names; a launch after that deploy takes the picker again.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import nodeFs from 'node:fs'
 import { execFileSync } from 'node:child_process'

@@ -5,6 +5,7 @@
 // codex-resume-picker-real-path.test.ts, with the real disk: a symbolic link on
 // macOS and Linux, and a junction on Windows (making one needs no
 // administrator rights), so each CI runner covers its own system.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, afterEach, beforeEach, type Mock } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, rmdirSync, unlinkSync, symlinkSync, utimesSync } from 'fs'
 import { join, dirname, basename, resolve } from 'path'

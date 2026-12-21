@@ -12,7 +12,8 @@
 // Mutant this must catch: the link check dropped (the real path alone decides,
 // and a link out of the project reads as "outside", or as "ok" when it points
 // into the temp folder).
-import { afterAll, describe, expect, it } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'

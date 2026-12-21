@@ -15,6 +15,7 @@
 // program and its parent (the process that started it, by pid and name).
 // The judgement (hookProgramProblems) is PURE and tried on records written by
 // hand (hook-program-lib.test.ts).
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import fs from 'node:fs'
 import path from 'node:path'
 

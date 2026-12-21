@@ -1,4 +1,5 @@
 // HOST QUARANTINE: plants junctions and links (directory links). [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * WP2 PR 4, P4.7 (row 68): a Codex Insights report and links. The report
  * reads the account's sessions folder and runs Codex in a folder it makes;

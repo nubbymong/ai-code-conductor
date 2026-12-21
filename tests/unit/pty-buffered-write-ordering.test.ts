@@ -8,6 +8,7 @@
 // Note the window that matters is AFTER spawn, not before it: spawnPty calls
 // killPty(sessionId) on entry, and a write before the spawn finds no run (main
 // holds writes only on a run, while its launch line is pending), so it is discarded rather than replayed.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { putFakeClaudeOnPath } from '../helpers/fake-claude-on-path'
 
