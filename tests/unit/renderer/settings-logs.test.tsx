@@ -974,3 +974,82 @@ describe('Settings: a link to the Logs group', () => {
     expect(flat(pageHostSource)).toMatch(/<SettingsPage initialTab=\{settingsTab\?\.tab\} initialSection=\{settingsTab\?\.section\} tabRequest=\{settingsTab\?\.n\}/)
   })
 })
+
+// WAIT42 PR 4 (#823): the Size line says when Transcripts does not answer, with Restart, where it said Unavailable.
+import { useTitleStatusStore } from '../../../src/renderer/stores/titleStatusStore'
+import { createInitialHealth } from '../../../src/shared/service-health'
+import type { ServiceHealth } from '../../../src/shared/service-health'
+
+describe('Settings, General, Transcripts: not answering (WAIT42 PR 4)', () => {
+  let container: HTMLDivElement
+  let root: Root
+  const restart = vi.fn().mockResolvedValue({ ok: true })
+  beforeEach(() => {
+    store.saved = []
+    store.settings = { ...BOTH }
+    api.storage.mockReset().mockRejectedValue(new Error('transcripts worker is not answering'))
+    api.onNewMessages.mockReset().mockImplementation(() => api.off)
+    restart.mockClear()
+    ;(window as any).electronAPI.serviceHealth = { restart }
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+  afterEach(() => {
+    useTitleStatusStore.setState({ snap: null })
+    act(() => { root.unmount() })
+    container.remove()
+  })
+  const flush = async () => { await act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve() }) }
+  const say = async (state: ServiceHealth['state']) => {
+    await act(async () => { useTitleStatusStore.setState({ snap: { capturedAt: 1, services: [{ ...createInitialHealth('logging', 'Transcripts', 'utility-process'), state, pid: 4242, ...(state === 'not-answering' ? { silentSince: 1_000 } : {}) }], log: [] } }) })
+    await flush()
+  }
+  const byId = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement
+  const render = async () => {
+    await act(async () => { root.render(React.createElement(SettingsPage as React.ComponentType<{ initialTab?: string }>, { initialTab: 'general' })) })
+    await flush()
+  }
+
+  it('the Size line says Not answering where it said Unavailable, with Restart beside it, and what needs the index is off', async () => {
+    await render()
+    expect(byId('settings-logs-size').textContent).toBe('Unavailable')
+    await say('not-answering')
+    expect(byId('settings-logs-size').textContent).toBe('Not answering')
+    const button = byId('settings-logs-restart') as HTMLButtonElement
+    expect(button.textContent).toBe('Restart')
+    await act(async () => { button.click() })
+    expect(restart).toHaveBeenCalledWith('logging')
+    expect((byId('settings-logs-reclaim') as HTMLButtonElement).disabled).toBe(true)
+    expect((byId('settings-logs-delete-all') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('while it restarts the Size line says Restarting, with no Restart', async () => {
+    await render()
+    await say('restarting')
+    expect(byId('settings-logs-size').textContent).toBe('Restarting')
+    // the part's own line, drawn at once (the state is known), under the word the row already has
+    expect(byId('settings-logs-size').querySelector('[data-testid="settings-logs-restarting-wait"]')).not.toBeNull()
+    expect(byId('settings-logs-restart')).toBeNull()
+  })
+
+  it('when it listens again the Size is read again, and the line says the size', async () => {
+    await render()
+    await say('not-answering')
+    api.storage.mockReset().mockResolvedValue(STORAGE)
+    await say('restarting')
+    await say('listening')
+    await flush()
+    expect(api.storage).toHaveBeenCalled()
+    expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(3_500_000))
+    expect(byId('settings-logs-restart')).toBeNull()
+  })
+
+  it('a service that listens leaves the line as it was, and it has no Restart', async () => {
+    api.storage.mockReset().mockResolvedValue(STORAGE)
+    await render()
+    await say('listening')
+    expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(3_500_000))
+    expect(byId('settings-logs-restart')).toBeNull()
+  })
+})

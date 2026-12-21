@@ -454,7 +454,7 @@ caret. Press it for a row for each group (the app's own, and each assistant you
 use), each with a **pin**; **Escape** closes it. A pinned group stays on the bar,
 as it was before the fold. A group that is not pinned is folded away, and one of
 its parts slides out beside the button only when it has news (Services Down,
-Degraded, Fallback or Slow; a machine whose link is lost while a tab is open on
+Degraded, Fallback, Not answering or Slow; a machine whose link is lost while a tab is open on
 it; an assistant's status page that is not operational; a new breaking Sentinel
 finding), and goes back when the news clears. It is never a toast, and a screen
 reader is told once for each incident.
@@ -1398,7 +1398,10 @@ shown in Finder), **Open in Tokenomics** and **Delete**,
 which is off while the conversation is live; both Deletes ask first, and delete
 the app's index only, never the conversation's own files. The first start after an update that
 changes how conversations are kept builds them once, in the background, with
-a moving line and the words Building list in the list until it ends.
+a moving line and the words Building list in the list until it ends, with how far it has come (for example
+339 of 1,380 sessions). If the process that keeps the list stops answering, the list, a session's Transcripts
+pane and the Size line in Settings say **Transcripts not answering** with **Restart**, and Services says
+**Not answering**; Restart starts it again and the page reads again by itself.
 
 The head of an open conversation says where it ran (its project, machine,
 harness, account and when). The chips under it, **Messages**, **Tools** and

@@ -100,6 +100,8 @@ export function ServiceRow({ s, now, onRestart, onRelaunch, ...p }: ItemProps & 
         <StatePill state={state} testId={`services-state-${s.id}`} />
         <DotsButton label={`${s.label} actions`} expanded={p.menuOpen} onOpen={(b) => p.onMenu(b)} />
       </div>
+      {/* WAIT42 PR 4: while it restarts the row's own pill is the word; the line is the waiting part's, alone on the lower edge. */}
+      {s.state === 'restarting' && <WaitEdge word="restarting" lineOnly appearAfterMs={0} testId="services-restart-wait" />}
       <div className="svc-fold" data-open={why ? 'true' : 'false'} data-fold="why">
         <div>
           <div className="svc-why">

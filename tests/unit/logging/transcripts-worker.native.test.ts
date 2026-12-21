@@ -93,7 +93,11 @@ describe('transcripts-worker', () => {
   it('open posts ready', () => {
     const h = makeWorker()
     h.send({ type: 'open', dbPath })
-    expect(h.out[h.out.length - 1]).toEqual({ type: 'ready' })
+    // The open is a job the process tells (WAIT42 PR 4): busy before it, ready in it, done after it.
+    const types = h.out.map((m) => m.type)
+    expect(h.out[0]).toEqual({ type: 'busy', job: 'open', limitMs: 120_000 })
+    expect(h.out.slice(-2)).toEqual([{ type: 'ready' }, { type: 'done', job: 'open' }])
+    expect(types.filter((t) => t === 'ready')).toHaveLength(1)
   })
 
   it('open closes dangling runs as crashed (endedAt = last message ts, else startedAt)', () => {

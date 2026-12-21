@@ -450,3 +450,69 @@ describe('LogsPane: the edges of its read of the tab\'s conversation', () => {
     cleanup()
   })
 })
+
+// WAIT42 PR 4 (#823): the pane that has no conversation to show says when Transcripts does not answer, in the page's words.
+import { useTitleStatusStore } from '../../../src/renderer/stores/titleStatusStore'
+import { createInitialHealth } from '../../../src/shared/service-health'
+import type { ServiceHealth } from '../../../src/shared/service-health'
+
+describe('LogsPane: Transcripts not answering (WAIT42 PR 4)', () => {
+  const restart = vi.fn().mockResolvedValue({ ok: true })
+  const say = async (state: ServiceHealth['state']) => {
+    await act(async () => {
+      useTitleStatusStore.setState({ snap: { capturedAt: 1, services: [{ ...createInitialHealth('logging', 'Transcripts', 'utility-process'), state, pid: 4242, ...(state === 'not-answering' ? { silentSince: 1_000 } : {}) }], log: [] } })
+      await new Promise((r) => setTimeout(r, 20))
+    })
+  }
+  beforeEach(() => {
+    restart.mockClear()
+    ;(globalThis as any).window.electronAPI.serviceHealth = { restart }
+  })
+  afterEach(() => { useTitleStatusStore.setState({ snap: null }) })
+
+  it('with no conversation yet, the pane says Transcripts not answering and offers Restart, which restarts Transcripts', async () => {
+    conversationForSession.mockResolvedValue(null)
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    await say('not-answering')
+    const w = container.querySelector('[data-testid="logs-pane-wait"]') as HTMLElement
+    expect(w.getAttribute('data-wait-form')).toBe('column')
+    expect(w.getAttribute('data-s')).toBe('stuck')
+    expect(w.querySelector('output')!.textContent).toBe('Transcripts not answering')
+    await act(async () => { (w.querySelector('[data-testid="wait-action"]') as HTMLElement).click(); await new Promise((r) => setTimeout(r, 10)) })
+    expect(restart).toHaveBeenCalledWith('logging')
+    cleanup()
+  })
+
+  it('after the press it says Restarting transcripts, and a failed read does not hide it behind Could not load', async () => {
+    conversationForSession.mockRejectedValue(new Error('not answering'))
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    await say('restarting')
+    await act(async () => { await new Promise((r) => setTimeout(r, 330)) })
+    const w = container.querySelector('[data-testid="logs-pane-wait"]') as HTMLElement
+    expect(w.querySelector('output')!.textContent).toBe('Restarting transcripts')
+    expect(container.textContent).not.toContain('Could not load')
+    cleanup()
+  })
+
+  it('a conversation already on screen stays: the transcript is not taken away by the state', async () => {
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    await say('not-answering')
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    expect(container.querySelector('[data-testid="logs-pane-wait"]')).toBeNull()
+    cleanup()
+  })
+
+  it('when it listens again the pane asks for its conversation again', async () => {
+    conversationForSession.mockResolvedValue(null)
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    await say('not-answering')
+    const asked = conversationForSession.mock.calls.length
+    conversationForSession.mockResolvedValue({ conversationId: 7, title: 'A title', live: true })
+    await say('listening')
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)) })
+    expect(conversationForSession.mock.calls.length).toBeGreaterThan(asked)
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    cleanup()
+  })
+})

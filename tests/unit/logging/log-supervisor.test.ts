@@ -360,7 +360,8 @@ describe('LogSupervisor', () => {
       h.current().emit({ type: 'ready' })
       h.tick(3000)
       expect(h.sup.manualRestart('logging')).toEqual({ ok: true })
-      expect(row(h)).toMatchObject({ state: 'starting', pid: 4242, startedAt: null })
+      // WAIT42 PR 4: from the press to ready the row reads restarting, whatever the restart count is
+      expect(row(h)).toMatchObject({ state: 'restarting', pid: 4242, startedAt: null })
       h.tick(1000)
       h.current().emit({ type: 'ready' })
       expect(row(h).startedAt).toBe(5000)
@@ -382,7 +383,7 @@ describe('LogSupervisor', () => {
       for (let i = 0; i < 2; i++) { h.current().triggerExit(); vi.advanceTimersByTime(5000) }
       expect(row(h)).toMatchObject({ state: 'degraded', pid: null, startedAt: null })
       h.sup.manualRestart('logging')
-      expect(row(h)).toMatchObject({ state: 'starting', pid: 4242, startedAt: null })
+      expect(row(h)).toMatchObject({ state: 'restarting', pid: 4242, startedAt: null })
     })
   })
 

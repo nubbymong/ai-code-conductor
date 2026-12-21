@@ -2124,14 +2124,17 @@ jobs:
   # 164 = 255.8, rounded up). The window motion spec's third test (2.1.3-beta.42, WAIT42
   # PR 3: the waiting part's two loops, bound 120 s: 2 min) makes the checks 166, so
   # 211, 244 and 258 (45 + 166 = 211; 45 + 3.5 + 29 + 166 = 243.5, rounded up; 45 + 46.8 +
-  # 166 = 257.8, rounded up).
+  # 166 = 257.8, rounded up). The Logs spec's fifth test (2.1.3-beta.42, WAIT42 PR 4: a job's busy
+  # reaches main while its 50 s call runs, in an app of its own, bound 180 s: 3 min) makes the checks 169,
+  # so 214, 247 and 261 (45 + 169 = 214; 45 + 3.5 + 29 + 169 = 246.5, rounded up; 45 + 46.8 + 169 =
+  # 260.8, rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 258 || inputs.snap_e2e_paste == 'probe' && 244 || 211 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 261 || inputs.snap_e2e_paste == 'probe' && 247 || 214 }}
     permissions:
       contents: read
     strategy:

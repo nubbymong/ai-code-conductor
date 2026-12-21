@@ -11,14 +11,16 @@ const STABLE_MS = 5 * 60_000
 
 interface Kid { t: FakeTranscriptsWorkerTransport; exit: () => void; kills: number }
 
-function harness(opts: { maxRestarts?: number; stableResetMs?: number; killExits?: boolean; bufferCapBytes?: number } = {}) {
-  const { killExits = false, ...supOpts } = opts
+function harness(opts: { maxRestarts?: number; stableResetMs?: number; killExits?: boolean; bufferCapBytes?: number; answers?: boolean } = {}) {
+  const { killExits = false, answers = true, ...supOpts } = opts
   const kids: Kid[] = []
   const emitted: Array<{ channel: string; payload: unknown }> = []
   const fork = vi.fn((): ForkedTranscriptsWorker => {
     const t = new FakeTranscriptsWorkerTransport()
     const kid: Kid = { t, exit: () => {}, kills: 0 }
     kids.push(kid)
+    // WAIT42 PR 4: a worker that is up answers a ping, as the real one does (the supervisor asks a quiet one every 30 s)
+    t.onWorker((m) => { if (answers && m.type === 'ping') t.emitToMain({ type: 'pong' }) })
     return { transport: t, kill: () => { kid.kills++; if (killExits) kid.exit() }, onExit: (cb: () => void) => { kid.exit = cb }, pid: () => 4242 }
   })
   const sup = new LogSupervisor({
@@ -156,12 +158,12 @@ describe('logging service: a replaced worker\'s late ready', () => {
     expect(h.health().state).toBe('restarting')
     expect(h.last().t.workerMessages.map((m) => m.type)).toEqual(['open'])
     expect(h.emitted).toEqual([])
-    vi.advanceTimersByTime(STABLE_MS + 10)
+    vi.advanceTimersByTime(STABLE_MS + 10) // (worker 3 never says ready: at 2 minutes it is named not answering and is sent pings, which the last check leaves out)
     expect(h.health().restartCount).toBe(2)
     expect(h.sup.getDiagnosticsSnapshot().log.map((l) => l.code)).not.toContain('budget-restored')
     h.ready()                                         // the current worker's own ready is taken
     expect(h.health().state).toBe('listening')
-    expect(h.last().t.workerMessages.map((m) => m.type)).toEqual(['open', 'run-end'])
+    expect(h.last().t.workerMessages.map((m) => m.type).filter((t) => t !== 'ping')).toEqual(['open', 'run-end'])
   })
 
   it('after crashes: a replaced worker\'s late ready is sent no follow word; the current worker\'s own ready is (LG1)', () => {
@@ -182,7 +184,7 @@ describe('logging service: a replaced worker\'s late ready', () => {
     h.ready()
     expect(h.sup.manualRestart('logging')).toEqual({ ok: true })
     h.kids[0].t.emitToMain({ type: 'ready' })
-    expect(h.health().state).toBe('starting')
+    expect(h.health().state).toBe('restarting') // from the press to ready (WAIT42 PR 4)
     await expect(h.sup.query('runs', {})).rejects.toThrow('not available')
     h.ready()
     expect(h.health().state).toBe('listening')
@@ -297,7 +299,10 @@ describe('the transcripts service says Transcripts and Indexing in what the Serv
     await expect(h.sup.query('k', {})).rejects.toThrow('transcripts worker not available (state=starting)')
     h.ready()
     const slow = expect(h.sup.query('k', {}, 50)).rejects.toThrow('transcripts query timed out after 50ms (kind=k)')
-    vi.advanceTimersByTime(60)
+    vi.advanceTimersByTime(40)
+    // the worker is alive, only slow to answer this one: a word of any kind, so the supervisor does not name it silent
+    h.last().t.emitToMain({ type: 'health', inFlight: 0, tailing: 0, messagesTotal: 0, dbBytes: 0 })
+    vi.advanceTimersByTime(20)
     await slow
     const inFlight = expect(h.sup.query('k', {}, 5000)).rejects.toThrow('transcripts worker exited')
     h.last().exit()

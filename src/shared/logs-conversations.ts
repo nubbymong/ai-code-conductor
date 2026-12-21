@@ -45,6 +45,10 @@ export interface ConversationGroup {
 export interface ConversationGroups {
   building: boolean
   failed?: boolean
+  /** WAIT42 PR 4: while it builds, how many runs are taken in (done) out of how many the file had when the build began
+   *  (total, counted once). Absent once it is built, and from a worker that has not taken a step yet. */
+  done?: number
+  total?: number
   groups: ConversationGroup[]
 }
 
@@ -250,4 +254,7 @@ export interface LogsNewMessages {
   conversationId?: number | null
   mergedFrom?: number | null
   built?: true
+  /** WAIT42 PR 4: how far the one-time build is (count 0, sessionId ''): at most four a second, and only while a Transcripts
+   *  view is on screen. */
+  building?: { done: number; total: number }
 }

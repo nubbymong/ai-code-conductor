@@ -16,6 +16,7 @@ import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { acquireLogsFollow } from '../lib/logs-follow'
+import { restartLogging, useLoggingNow, useOnLoggingBack } from '../lib/logging-service'
 import { providerIndexingOff } from '../../shared/logs-retention'
 
 interface Props {
@@ -164,6 +165,11 @@ export default function LogsPane({ sessionId }: Props) {
   }, [sessionId, canIndex, onScreen, tries])
   const here = conv && conv.sessionId === sessionId ? conv.id : null
   hereRef.current = here
+  // WAIT42 PR 4: Transcripts silent or restarting is said here, in the page's words, where there is no conversation to show (one on screen stays);
+  // the pane asks for its conversation again when it listens.
+  const logging = useLoggingNow()
+  const silent = logging === 'not-answering' || logging === 'restarting'
+  useOnLoggingBack(() => { setConv((cur) => (cur && cur.id === 'failed' ? null : cur)); setTries((n) => n + 1) })
   const [mview, chooseView] = useLogsView()
 
   // Resolve the empty reason (if any) for the chrome.
@@ -218,10 +224,17 @@ export default function LogsPane({ sessionId }: Props) {
         />
       ) : typeof here === 'number' ? (
         <SessionTranscript key={here} conversationId={here} view={mview} />
-      ) : here === 'failed' ? (
+      ) : here === 'failed' && !silent ? (
         <LogState className="lg-off" words="Could not load" action="Retry" onAction={() => { setConv(null); setTries((n) => n + 1) }} />
       ) : (
-        <WaitColumn word="Loading" className="lg-rskel" testId="logs-pane-wait" />
+        <WaitColumn
+          key={logging === 'restarting' ? 'restarting' : 'waiting'}
+          word={logging === 'not-answering' ? 'Transcripts not answering' : logging === 'restarting' ? 'Restarting transcripts' : 'Loading'}
+          state={logging === 'not-answering' ? 'not-answering' : undefined}
+          action={logging === 'not-answering' ? { label: 'Restart', onClick: restartLogging } : undefined}
+          className="lg-rskel"
+          testId="logs-pane-wait"
+        />
       )}
     </div>
   )

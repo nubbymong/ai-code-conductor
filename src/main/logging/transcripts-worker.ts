@@ -64,6 +64,8 @@ import type {
   FromTranscriptsWorker,
   TranscriptsWorkerHostTransport,
 } from './log-worker-transport'
+import { WORKER_OPEN_LIMIT_MS, WORKER_JOB_LIMIT_MS, HOLD_FOR_TEST_JOB, HOLD_FOR_TEST_MAX_MS, holdForTestAllowed } from './log-worker-transport'
+import { createJobRunner } from './worker-job'
 
 // ---------------------------------------------------------------------------
 // Tunables
@@ -115,6 +117,8 @@ const BUILD_START_MS = 0
 const BUILD_PAUSE_MS = 0
 const BUILD_STEP_MS = 40
 const BUILD_MAX_RUNS = 64
+/** WAIT42 PR 4: how often the build says how far it is (at most four times a second), and only while a Transcripts view follows. */
+const BUILDING_EVERY_MS = 250
 /** LOGS40 PR 4: Keep for. Each step deletes at most this many conversations (each its own transaction), and the next
  *  is a setImmediate after it, so a query posted meanwhile is answered between two steps. Never armed by a timer
  *  that repeats: a chain starts when main sends the age (at the worker's start and when the setting changes). */
@@ -319,6 +323,11 @@ export function createTranscriptsWorker(
   let buildTimerIsImmediate = false
   let buildEnded = false
   let buildFailed = false
+  /** WAIT42 PR 4: how far the build is (the last step's count), when the last word of it went out, and whether the
+   *  next step is the prompt index (the one call of the build that is not a few runs: it is told as a job). */
+  let buildProgress: { done: number; total: number } | null = null
+  let buildingPostedAt = -Infinity
+  let promptIndexNext = false
   /** LOGS40: the name a tab was given before its conversation had a row, by session. */
   const pendingNames = new Map<string, string>()
   /** LOGS40 PR 4: Keep for. The age main last said (null = Forever), whether a chain of delete steps is going, the
@@ -335,6 +344,12 @@ export function createTranscriptsWorker(
   let pruneTimer: ReturnType<typeof setImmediate> | null = null
 
   const post = (m: FromTranscriptsWorker): void => host.post(m)
+  /** WAIT42 PR 4: one long call, told before it starts (busy, with its limit) and after it ends (done, also on a throw).
+   *  The worker is one thread and says nothing while the call runs, so main hears of the call first; that the busy leaves
+   *  the process while the call still runs is proved through the pipe that ships (worker-job.ts names the check). */
+  const job = createJobRunner(post)
+  /** Test only: the times of the last hold the e2e check asked for (HOLD_FOR_TEST_JOB), by this process's clock. */
+  let heldForTest: { startedAt: number; endedAt: number } | null = null
   const log = (level: 'info' | 'warn' | 'error', message: string): void =>
     post({ type: 'log', entry: { level, message } })
 
@@ -665,7 +680,7 @@ export function createTranscriptsWorker(
     for (const tail of [...tails.values()]) {
       if (tail.runId !== runId || tail.transcriptId === exceptTranscriptId) continue
       try {
-        drainTailToEnd(tail) // pick up everything written before the run ended
+        job('final-read', WORKER_JOB_LIMIT_MS, () => drainTailToEnd(tail)) // pick up everything written before the run ended
       } catch {
         /* best-effort final drain */
       }
@@ -894,7 +909,7 @@ export function createTranscriptsWorker(
       }
       cleanupEnded = true
       if (step.state !== 'vacuum') return // already done: nothing to say
-      const r = db.reclaimSpace(hasRoom)
+      const r = job('compaction', WORKER_JOB_LIMIT_MS, () => db!.reclaimSpace(hasRoom))
       if (r.state === 'done') {
         // A new file has nothing to remove and no copy to make (needBytes 0): there
         // is nothing to report, so no line. The health beat still follows.
@@ -950,6 +965,16 @@ export function createTranscriptsWorker(
     if (retentionDays !== null && !prunePending) startPrune()
   }
 
+  /** WAIT42 PR 4: how far the build is, to the page that follows: at most four times a second, never to a view that is not on screen. */
+  function postBuilding(): void {
+    if (!following || buildProgress === null) return
+    const now = Date.now()
+    const since = now - buildingPostedAt
+    if (since >= 0 && since < BUILDING_EVERY_MS) return
+    buildingPostedAt = now
+    post({ type: 'new-messages', sessionId: '', configId: null, count: 0, conversationId: null, building: { ...buildProgress } })
+  }
+
   /** The page that is open lists again: nothing else tells it the list was empty (or could not be made) while it was built. */
   function postBuildEnded(): void {
     post({ type: 'new-messages', sessionId: '', configId: null, count: 0, conversationId: null, built: true })
@@ -959,9 +984,15 @@ export function createTranscriptsWorker(
     clearBuildTimer()
     if (!db || buildEnded) return
     try {
-      const step = db.buildStep(BUILD_MAX_RUNS, { classify: classifyUserRow, fileKey: codexConversationKey }, { budgetMs: BUILD_STEP_MS })
+      const runStep = (): ReturnType<TranscriptsDb['buildStep']> =>
+        db!.buildStep(BUILD_MAX_RUNS, { classify: classifyUserRow, fileKey: codexConversationKey }, { budgetMs: BUILD_STEP_MS })
+      // The step after the one that said 'index' builds the prompt index: one call, not a few runs.
+      const step = promptIndexNext ? job('prompt-index', WORKER_JOB_LIMIT_MS, runStep) : runStep()
+      promptIndexNext = step.state === 'index'
       for (const f of step.failedRuns ?? []) log('warn', `[conversations] run ${f.runId} left out: ${f.message}`)
+      if (step.progress) buildProgress = { done: step.progress.done, total: step.progress.total }
       if (step.state !== 'done') {
+        postBuilding()
         armBuild(BUILD_PAUSE_MS)
         return
       }
@@ -1042,7 +1073,7 @@ export function createTranscriptsWorker(
       }
       prunePending = false
       if (pruneRemoved === 0) return // nothing was older: nothing changed, nothing to say
-      db.checkpoint() // gives the freed pages back and flushes the log, so the size is the file's now
+      job('checkpoint', WORKER_JOB_LIMIT_MS, () => db!.checkpoint()) // gives the freed pages back and flushes the log, so the size is the file's now
       log('info', `[retention] removed ${pruneRemoved} conversation${pruneRemoved === 1 ? '' : 's'} older than ${pruneDays} days`)
       healthNow() // the beat that reports the smaller file, at once
       postBuildEnded() // the lists that are open read again
@@ -1132,6 +1163,9 @@ export function createTranscriptsWorker(
     cleanupRemoved = 0
     buildEnded = false
     buildFailed = false
+    buildProgress = null
+    buildingPostedAt = -Infinity
+    promptIndexNext = false
     pendingNames.clear()
     armBuild(BUILD_START_MS)
 
@@ -1239,13 +1273,16 @@ export function createTranscriptsWorker(
     let rows: unknown[]
     switch (kind) {
       case 'conversation-groups': {
-        // The answer says whether the one-time build is still running (the page draws bars, no groups).
+        // The answer says whether the one-time build is still running. While it runs, the groups are those it has read so far,
+        // each with its count now, which may still rise (transcripts-db.ts conversationGroups): the page lists them under
+        // Building list and reads them again at its refresh, here in the worker, between two build steps.
         const by = byFromArgs(args)
         if (args.retry === true) retryBuild()
         const home = by === 'projects' ? homeFolderKey() : ''
         const groups = db!.conversationGroups(by).map((g) => (home !== '' && g.key === home ? { ...g, isHome: true } : g))
         const built = db!.conversationsBuilt()
-        rows = [{ building: !built, ...(buildFailed && !built ? { failed: true } : {}), groups }]
+        // WAIT42 PR 4: while it builds, the answer says how far, so the first paint of the list has the count
+        rows = [{ building: !built, ...(buildFailed && !built ? { failed: true } : {}), ...(!built && buildProgress ? { done: buildProgress.done, total: buildProgress.total } : {}), groups }]
         break
       }
       case 'conversations': {
@@ -1295,7 +1332,7 @@ export function createTranscriptsWorker(
         rows = [db!.storage(Date.now())]
         break
       case 'reclaim': {
-        const r = db!.reclaimSpace(hasRoom)
+        const r = job('reclaim', WORKER_JOB_LIMIT_MS, () => db!.reclaimSpace(hasRoom))
         if (r.state === 'no-room') {
           rows = [{ noRoom: true, need: r.needBytes }]
         } else {
@@ -1311,11 +1348,12 @@ export function createTranscriptsWorker(
         break
       }
       case 'delete-conversation': {
-        const res = db!.deleteConversation(typeof args.conversationId === 'number' ? args.conversationId : -1)
-        if (res.deleted) {
-          db!.checkpoint() // honest dbBytes after a delete
-          healthOwed = true // settle() posts the smaller size: no interval beats any more
-        }
+        const res = job('delete', WORKER_JOB_LIMIT_MS, () => {
+          const deleted = db!.deleteConversation(typeof args.conversationId === 'number' ? args.conversationId : -1)
+          if (deleted.deleted) db!.checkpoint() // honest dbBytes after a delete
+          return deleted
+        })
+        if (res.deleted) healthOwed = true // settle() posts the smaller size: no interval beats any more
         rows = [res]
         break
       }
@@ -1347,8 +1385,11 @@ export function createTranscriptsWorker(
         break
       }
       case 'clear-all': {
-        const res = db!.clearAll()
-        db!.checkpoint()
+        const res = job('delete-all', WORKER_JOB_LIMIT_MS, () => {
+          const cleared = db!.clearAll()
+          db!.checkpoint()
+          return cleared
+        })
         healthOwed = true // settle() posts the smaller size: no interval beats any more
         rows = [res]
         break
@@ -1371,6 +1412,34 @@ export function createTranscriptsWorker(
         rows = res ? [res] : []
         break
       }
+      case HOLD_FOR_TEST_JOB: {
+        // Test only (log-worker-transport.ts): under the e2e gate of the environment this process was started with, and
+        // asked by main only under its own. Anyone else is answered as for an unknown kind.
+        if (!holdForTestAllowed(process.env)) {
+          post({ type: 'error', id, message: `unknown query kind: ${kind}` })
+          return
+        }
+        if (args.read === true) {
+          rows = heldForTest ? [heldForTest] : []
+          break
+        }
+        const ms = Math.min(Math.max(0, Number(args.ms) || 0), HOLD_FOR_TEST_MAX_MS)
+        heldForTest = null
+        // Answered at once, and the hold starts on the next turn, as a timer's job does (the compaction, the checkpoint,
+        // the prompt index): no question of main's is open meanwhile, so only the job's own busy keeps it from being named.
+        // Inside it, one synchronous call through the same job helper as every long call: busy, the call, done.
+        setImmediate(() => {
+          try {
+            job(HOLD_FOR_TEST_JOB, WORKER_JOB_LIMIT_MS, () => {
+              const startedAt = Date.now()
+              while (Date.now() - startedAt < ms) { /* holds this thread, as a long call of the index does */ }
+              heldForTest = { startedAt, endedAt: Date.now() }
+            })
+          } catch { /* nothing in it throws */ }
+        })
+        rows = [{ scheduled: true }]
+        break
+      }
       default:
         // Poison guard: an unknown kind answers with a correlated error, never a crash.
         post({ type: 'error', id, message: `unknown query kind: ${kind}` })
@@ -1387,7 +1456,7 @@ export function createTranscriptsWorker(
     switch (msg.type) {
       case 'open':
         try {
-          open(msg.dbPath)
+          job('open', WORKER_OPEN_LIMIT_MS, () => open(msg.dbPath))
         } catch (err) {
           post({ type: 'error', message: `failed to open DB: ${err instanceof Error ? err.message : String(err)}` })
         }
@@ -1405,6 +1474,13 @@ export function createTranscriptsWorker(
         // heal any runs left open (status shows 'crashed' instead of 'exited'
         // until then).
         return
+    }
+
+    // WAIT42 PR 4: is anyone there? Answered between two messages, whatever else is going on, and before any index is
+    // open: the answer says only that this thread takes its messages.
+    if (msg.type === 'ping') {
+      post({ type: 'pong' })
+      return
     }
 
     // LG1: a Logs view is on screen, or none is. Main sends it whenever that
@@ -1605,7 +1681,7 @@ export function createTranscriptsWorker(
         const tail = tails.get(found.transcriptId)
         if (tail) {
           try {
-            drainTailToEnd(tail)
+            job('final-read', WORKER_JOB_LIMIT_MS, () => drainTailToEnd(tail))
           } catch {
             /* best-effort final drain */
           }

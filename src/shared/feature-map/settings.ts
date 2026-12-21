@@ -15,6 +15,7 @@ export const SETTINGS_FEATURES = [
     tour: [],
     elements: [
       { id: 'settings.transcripts-group.heading', name: 'Transcripts', anchor: { testid: 'settings-section-hover' }, kinds: ['hover'], hover: 'Logs before 2.1.3' },
+      { id: 'settings.transcripts-group.restart', name: 'Restart', anchor: { testid: 'settings-logs-restart' }, kinds: ['action'], does: 'Restarts Transcripts when it stops answering, the same Restart the Services row has' },
     ],
   },
 ] as const satisfies readonly MapFeature[]

@@ -1505,14 +1505,20 @@ if (!gotTheLock) {
         quitGuard({ stuck: () => 0, late: () => fileThreadsHeldAtQuit(), log: quitLog })
       })
       // Test-only, under the e2e gate alone (CCC_E2E_WATCHDOG=1, an e2e data
-      // folder, an app that is not packaged): the hang record's spec reaches
-      // these through Playwright's app.evaluate. No IPC channel, nothing the
+      // folder, an app that is not packaged): the hang record's spec and the Logs
+      // spec reach these through Playwright's app.evaluate. No IPC channel, nothing the
       // preload or a page can reach; without the gate they do not exist.
       if (e2eHooks) {
         const g = globalThis as Record<string, unknown>
         g.__cccHoldMainForTest = (ms: number, file: string) => holdMainThreadForTest(ms, file)
         g.__cccHangStateForTest = () => hangStateForTest()
         g.__cccStickDriveForTest = (file: string) => stickDriveForTest(file)
+        // WAIT42 PR 4: the Transcripts process holds itself in one long call behind its job helper; the Logs spec reads
+        // whether the job's busy reached main while the call still ran (log-supervisor.ts holdWorkerForTest).
+        g.__cccTranscriptsHoldForTest = (ms: number) => {
+          const sup = getLogSupervisor()
+          return sup ? sup.holdWorkerForTest(ms) : Promise.reject(new Error('no transcripts supervisor'))
+        }
       }
     } catch (err) { logWarn('[freeze] the watchdog did not start:', err) }
     // The window's spans (window-watch.ts): to the watchdog's heartbeat (a
