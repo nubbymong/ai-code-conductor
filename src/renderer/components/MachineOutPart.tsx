@@ -7,6 +7,16 @@ import { MachineGlyph } from './MachineMark'
 /** A machine's state, by its dot and tint: Unreachable is down (red), every other word amber (Needs Check too, as the fold, the toast and the header draw it). */
 const TONE: Record<MachinePart['state'], 'down' | 'warn'> = { 'needs-check': 'warn', unreachable: 'down', checking: 'warn', reconnecting: 'warn', 'not-reporting': 'warn' }
 
+/** The session beside the machine: a button that opens its tab, or, when only cards wait on the machine, a label. */
+function SessionName({ className, title, onClick, text }: { className: string; title: string; onClick?: () => void; text: string }) {
+  const Tag = onClick ? 'button' : 'span'
+  return (
+    <Tag className={className} title={title} onClick={onClick} {...(onClick ? { type: 'button' as const } : {})} data-testid="status-out-session-name">
+      {text}
+    </Tag>
+  )
+}
+
 interface Props {
   /** Opens (or closes) Services; `from` is the button that asked, which Escape gives focus back to. */
   onOpenServices: (from?: HTMLElement | null) => void
@@ -59,20 +69,14 @@ export default function MachineOutPart({ onOpenServices, servicesOpen = false }:
               <span className="cap-word" data-on="" data-testid="status-out-machine-state">{part.word}</span>
             </button>
             <span className="cap-part cap-sess cap-lost" data-testid="status-out-session" data-ux-id="status-out-session">
-              {part.tabs.length > 0 ? (
-                <button
-                  type="button"
-                  className="cap-go titlebar-no-drag"
-                  title={partSessionTitle(part)}
-                  onClick={() => goToSession(part.tabs[0].id)}
-                  data-testid="status-out-session-name"
-                >
-                  {sessionText}
-                </button>
-              ) : (
-                // Cards alone (REACH41 PR 7): no tab to go to, so the text is a label, not a button.
-                <span className="cap-go" title={partSessionTitle(part)} data-testid="status-out-session-name">{sessionText}</span>
-              )}
+              {/* Cards alone (REACH41 PR 7): no tab to go to, so the text is a label, not a button. One element either way. */}
+              <SessionName
+                className={part.tabs.length > 0 ? 'cap-go titlebar-no-drag' : 'cap-go'}
+                title={partSessionTitle(part)}
+                onClick={part.tabs.length > 0 ? () => goToSession(part.tabs[0].id) : undefined}
+                text={sessionText}
+              />
+
               {(part.state === 'unreachable' || part.state === 'needs-check') && (
                 <button
                   type="button"

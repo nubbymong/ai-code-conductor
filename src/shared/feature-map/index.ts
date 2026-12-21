@@ -138,7 +138,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/logs/ViewSwitch.tsx': 1,
     'src/renderer/components/LogsButton.tsx': 1,
     'src/renderer/components/LogsPane.tsx': 2,
-    'src/renderer/components/MachineOutPart.tsx': 3,
+    'src/renderer/components/MachineOutPart.tsx': 2,
     'src/renderer/components/machines/AddMachinePanel.tsx': 12,
     'src/renderer/components/machines/BarParts.tsx': 13,
     'src/renderer/components/machines/Bars.tsx': 4,
