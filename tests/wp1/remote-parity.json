@@ -49,12 +49,8 @@
   {
    "id": "D7",
    "what": "Signed in or not: the dots in the header and Sign in to Claude Code in the session menu",
-   "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 5",
-   "why": "Here: src/renderer/components/SessionHeader.tsx: this computer's sign-in, which is the session's. On a machine: src/renderer/components/SessionHeader.tsx and src/renderer/components/Sidebar.tsx show this computer's sign-in for a remote tab, while the menu acts on the machine (src/renderer/components/Sidebar.tsx). Only the hover says whose it is (src/renderer/components/SessionHeader.tsx). Closed by PARI42 PR 5: Read both from the machine's own account state, which the Accounts page already holds."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 5: one rule, cliSignInOf (src/renderer/utils/accountChip.ts), says whether the CLI is signed in where the session runs, and the header's Claude Code part, its Codex CLI part and the session menu's Sign in to Claude Code all read it. A session here says this computer's own state; a session on a machine says that machine's last read of its accounts, whatever this computer's state is (signed in there and out here draws signed in, and the reverse), and a machine not read, not known or with no read of that assistant's accounts says Not read. claude.ai stays this computer's web session and says so on its hover; a tab on a machine has no refresh on the Claude Code part, because no door reads a machine's accounts from here."
   },
   {
    "id": "D8",
@@ -135,12 +131,8 @@
   {
    "id": "D16",
    "what": "The Codex part of the header on the machine's own sign-in",
-   "state": "different",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 5",
-   "why": "Here: src/renderer/components/SessionHeader.tsx: state of the account. On a machine: src/renderer/utils/accountChip.ts gives no account, which the header draws as waiting, with no refresh. Closed by PARI42 PR 5: Draw the machine's own Codex state."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 5: the Codex CLI part reads the same rule, on an account the machine's read of that account and on the machine's own sign-in that sign-in's facts (credentials: signed in; an account folder with none: signed out; nothing found: Not read, since an API key names no one), where it used to draw waiting with no way out. It has no refresh on a machine, as Claude Code's has none."
   },
   {
    "id": "D17",
@@ -347,12 +339,8 @@
   {
    "id": "D38",
    "what": "The account name in the header, Codex on the machine's own sign-in",
-   "state": "missing",
-   "issues": [
-    829
-   ],
-   "closes": "PARI42 PR 5",
-   "why": "Here: src/renderer/components/SessionHeader.tsx. On a machine: Same lines: none; the strip does name it (src/renderer/components/SessionStatusStrip.tsx). Closed by PARI42 PR 5: Use the strip's rule."
+   "state": "same",
+   "why": "Closed in this base by PARI42 PR 5: the strip's rule, machineOwnAccountName (src/renderer/utils/accountChip.ts), names a second-assistant session on the machine's own sign-in by the email its start read there, and the header takes it from the same function, so its account part carries that name, its colour and the email on its hover."
   },
   {
    "id": "D39",
@@ -1897,7 +1885,21 @@
    "in": "AccountGroups",
    "asks": "session.sessionType === 'ssh'",
    "entry": "K3",
-   "why": "A remote Claude session gets the account groups read from its machine (D7, D8), not this computer’s profile."
+   "why": "A remote Claude session gets its account part from the account its start read on the machine, and the claude.ai and Claude Code parts of the profile it maps to; whether Claude Code is signed in is the machine’s read (ClaudeGroup), not this computer’s."
+  },
+  {
+   "file": "src/renderer/components/SessionHeader.tsx",
+   "in": "ClaudeGroup",
+   "asks": "cliSignInOf(session, claudeCliHere(status, claudeOff), useCliSignInMachines())",
+   "entry": "D7",
+   "why": "The Claude Code part says whether the CLI is signed in where the session runs: this computer’s state for a session here, the machine’s last read for one there, never this computer’s for a remote tab; claude.ai stays this computer’s web session."
+  },
+  {
+   "file": "src/renderer/components/SessionHeader.tsx",
+   "in": "CodexGroup",
+   "asks": "cliSignInOf(session, codexCliHere(cliHere), useCliSignInMachines())",
+   "entry": "D16",
+   "why": "The Codex CLI part says whether Codex is signed in where the session runs, as the Claude Code part does: the account’s last known state here, the machine’s read of the account (or of its own sign-in) on a machine, with no refresh there."
   },
   {
    "file": "src/renderer/components/SessionHeader.tsx",
@@ -1940,13 +1942,6 @@
    "asks": "!!session?.sshConfig",
    "entry": "K10",
    "why": "The same rule canSwitchAccountForSession as the header, told whether the session is remote."
-  },
-  {
-   "file": "src/renderer/components/SessionStatusStrip.tsx",
-   "in": "SessionStatusStripBand",
-   "asks": "session.sessionType === 'ssh'",
-   "entry": "D38",
-   "why": "The account name of a second-assistant session on a remote machine is its email read at the start on the machine (D38: the name on the machine’s own sign-in is missing)."
   },
   {
    "file": "src/renderer/components/Sidebar.tsx",
@@ -2830,7 +2825,7 @@
    "in": "providerAccountChip",
    "asks": "session.sessionType === 'ssh'",
    "entry": "K3",
-   "why": "A second-assistant chip of a remote session reads the machine’s account (machineSessionAccount); a local one reads this computer’s registry. D16 and D38 are what that chip still lacks for a machine."
+   "why": "A second-assistant chip of a remote session reads the machine’s account (machineSessionAccount); a local one reads this computer’s registry."
   },
   {
    "file": "src/renderer/utils/accountChip.ts",
@@ -2838,6 +2833,20 @@
    "asks": "session.sessionType !== 'ssh'",
    "entry": "D7",
    "why": "Whether the CLI is signed in is this computer’s own state for a session here and the machine’s last read for a session on a machine: a machine session never takes this computer’s answer (D7)."
+  },
+  {
+   "file": "src/renderer/utils/accountChip.ts",
+   "in": "machineOwnAccountName",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "D38",
+   "why": "A second-assistant session on a machine whose record names no account of this computer is on the machine’s own sign-in and is named by the email its start read there; one here has its registry account, and the strip and the header take the same rule."
+  },
+  {
+   "file": "src/renderer/utils/cliSignIn.ts",
+   "in": "claudeCodeMenuState",
+   "asks": "cliSignInOf(session, status?.cliAuthed === true ? 'signed-in' : 'signed-out', machines)",
+   "entry": "D7",
+   "why": "The session menu’s Sign in to Claude Code reads Signed in by the same rule as the header: this computer’s state for a session here, the machine’s last read for one on a machine, and this computer’s Claude-off refusal only for a session here."
   },
   {
    "file": "src/renderer/utils/closeDialogText.ts",

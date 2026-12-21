@@ -8,7 +8,7 @@ import { commandSecretKeys } from '../../shared/command-secret'
 import { reorderWithinScope, moveWithinScope, neighbourInScope, scopeIndex, dropPlaceAt, nextDropMark, leaveDropMark, type DropMark, type DropPlace } from '../utils/reorderWithinScope'
 import { useInsightsStore } from '../stores/insightsStore'
 import { useSettingsStore } from '../stores/settingsStore'
-import { useAccountAuthStore, claudeCodeNotChecked } from '../stores/accountAuthStore'
+import { useAccountAuthStore } from '../stores/accountAuthStore'
 import { useClaudeOff } from '../lib/claudeOff'
 import ConfigEditor, { type ConfigEditorLaunchAck } from './ConfigEditor'
 import { grantLaunchAcknowledgement } from '../stores/launchAckStore'
@@ -57,6 +57,8 @@ import { useHelloCodexStore } from '../onboarding/hello-codex-open'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSwitchAccount } from '../hooks/useSwitchAccount'
 import { useHelperTabHost } from '../hooks/useHelperTabHost'
+import { useCliSignInMachines } from '../hooks/useCliSignInMachines'
+import { claudeCodeMenuState } from '../utils/cliSignIn'
 import { switchAccountItems } from '../utils/switchAccountItems'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useTokenomicsStore } from '../stores/tokenomicsStore'
@@ -487,6 +489,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // 2.1.3-beta.20 section 5 (frame 3): a tab through the session helper
   // switches too, its list marking each account's sign-in on its machine.
   const menuHelper = useHelperTabHost(menuSession)
+  const cliMachines = useCliSignInMachines()
   const menuSwitchItems = switchAccountItems(menuSession, { profiles: accountProfiles, aliases: accountAliases, snapshot: accountsSnapshot }, menuHelper.host)
   const canSwitchAccount = canSwitchAccountForSession({ provider: menuSession?.provider, isSsh: !!menuSession?.sshConfig, viaHelper: menuHelper.viaHelper, shellOnly: !!menuSession?.shellOnly, profileCount: accountProfiles.length, providerAccountCount: menuSwitchItems.length })
   const switchMenuAccount = useSwitchAccount(menuSession)
@@ -2187,6 +2190,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         // made Claude's items act on another account there (claude-web-targets).
         const actionProfileId = claudeWebActionProfileId(s, primaryProfileId, accountProfiles)
         const codexWebId = codexWebActionAccountId(s, accountsSnapshot)
+        const claudeMenu = claudeCodeMenuState(s, actionProfileId ? authByProfile[actionProfileId] : null, claudeOffForMenu, cliMachines)
         return (
           <SessionContextMenu
             x={sessionContextMenu.x}
@@ -2242,8 +2246,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               // remote session, else the session's own (#269 primary fallback).
               !!actionProfileId && authByProfile[actionProfileId]?.web === 'active'
             }
-            codeSignedIn={!!actionProfileId && (s.provider ?? 'claude') === 'claude' && authByProfile[actionProfileId]?.cliAuthed === true}
-            codeNotChecked={actionProfileId ? claudeCodeNotChecked(authByProfile[actionProfileId], claudeOffForMenu) ?? undefined : undefined}
+            // 2.1.3-beta.42 (PARI42 PR 5, D7): whether it reads "Signed in" is where the session runs: this computer's state for a
+            // session here, the machine's last read for one on a machine (cliSignInOf), the one rule the header's part reads.
+            codeSignedIn={claudeMenu.codeSignedIn}
+            codeNotChecked={claudeMenu.codeNotChecked}
             onOpenArtifacts={
               actionProfileId
                 ? () => {

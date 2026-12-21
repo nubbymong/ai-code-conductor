@@ -28,7 +28,7 @@ import type { AccountsSnapshot, AccountView, ProviderId } from '../../shared/pro
 import { isIdentityColourKey } from '../../shared/providers'
 import type { IdentityColorKey } from '../../shared/identity-colors'
 import type { AccountProfile } from '../../shared/account-types'
-import { canonicaliseEmail, resolveAccountColourKey } from '../../shared/account-chip-color'
+import { canonicaliseEmail, middleTruncateEmail, resolveAccountColourKey, resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import type { HostMachineAccounts, HostSignInState } from '../../shared/host-accounts'
 import type { CapState, CapTone } from '../components/ui/Cap'
 import { hostAccountsIn, machineLabel, sessionMachine, type HostMachineRef } from './hostAccounts'
@@ -276,4 +276,28 @@ export function cliSignInPart(kind: CliSignInKind): { s: CapState; tone?: CapTon
     case 'other-account': return { s: 'warn', tone: 'warn', word: 'other account' }
     case 'not-read': return { s: 'off', word: 'not read' }
   }
+}
+
+// -- The name of an account known only by an email (2.1.3-beta.42, PARI42 PR 5, D38) ---------------------------------------------
+
+/** An account named by its email alone, as the header and the strip name a remote one: its profile name or alias, else the email
+ *  cut in the middle. */
+export function nameByEmail(email: string, profiles: Parameters<typeof resolveAccountNameByEmail>[1], aliases: Record<string, string> | undefined): string {
+  const r = resolveAccountNameByEmail(email, profiles, aliases)
+  return r === email ? middleTruncateEmail(email) : r
+}
+
+/**
+ * The name a session on a machine's OWN sign-in goes by (the strip's rule, now the header's too): a session on a machine whose
+ * record names no account of this computer's registry (no chip) runs on the sign-in the machine holds, and is named by the email
+ * its start read there. None for a session on this computer, for one that has a chip (that names it), and for one whose start read
+ * no email. `nameOf` turns the email into the name, as the surface does (nameByEmail over its profiles and aliases).
+ */
+export function machineOwnAccountName(
+  session: { sessionType?: 'local' | 'ssh'; accountEmail?: string },
+  chip: ProviderAccountChip | null,
+  nameOf: (email: string) => string,
+): string | null {
+  const email = session.sessionType === 'ssh' && !chip ? session.accountEmail?.trim() : undefined
+  return email ? nameOf(email) : null
 }
