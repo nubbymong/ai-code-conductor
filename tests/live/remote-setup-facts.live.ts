@@ -104,6 +104,7 @@ describe('F25: what the setup script reads on this system', () => {
     } else if (platform === 'linux') {
       tool('loginctl show-session -p IdleAction -p IdleActionUSec (the manager\'s two properties)', 'loginctl show-session -p IdleAction -p IdleActionUSec; echo "exit $?"')
       tool('the state of the two sleep targets', 'systemctl is-enabled sleep.target suspend.target 2>&1; echo "exit $?"')
+      tool('whether the machine is a container (systemd-detect-virt)', 'systemd-detect-virt --container --quiet; echo "exit $?"')
       tool('loginctl list-sessions --no-legend', 'loginctl list-sessions --no-legend 2>&1; echo "exit $?"')
       tool('the type of each session', 'for s in $(loginctl list-sessions --no-legend 2>/dev/null | while read -r a b; do echo "$a"; done); do loginctl show-session "$s" -p Type 2>&1; done; echo "exit $?"')
     } else {
@@ -177,7 +178,9 @@ describe('F25: what the setup script reads on this system', () => {
       if (SYSTEM === 'Darwin' && r.states.desktop === 'fine') expect(text).toMatch(/exit 0/)
       // The AC Power block's own sleep line of `pmset -g custom` (the evidence keeps each block's header and its sleep line).
       if (SYSTEM === 'Darwin' && r.states.sleep === 'fine') expect(evidenceOf('pmset -g custom')).toMatch(/AC Power:\s*\n\s*sleep\s+0\b/)
-      if (SYSTEM === 'Windows' && r.states.sshStart === 'fine') expect(text).toMatch(/^2\s*$/m)
+      // The Start value tool's own words (review of stage 7 recheck, NIT 4): the evidence of the sshd count tool, which prints 1 or 2 on a runner, must not satisfy it.
+      if (SYSTEM === 'Windows' && r.states.sshStart === 'fine') expect(evidenceOf('the sshd service\'s Start value'), 'the Start value').toMatch(/^2\s*$/m)
+      if (SYSTEM === 'Windows' && r.states.sshStart === 'missing') expect(evidenceOf('the sshd service\'s Start value'), 'the Start value').toMatch(/^[34]\s*$/m)
       // A start only counts with an sshd process there: the count the tool printed is a number above 0.
       if (SYSTEM === 'Windows' && r.states.sshStart !== undefined && r.states.sshStart !== 'not-read') expect(evidenceOf('the processes named sshd'), 'an sshd process').toMatch(/^[1-9]\d*\s*$/)
       // The AC index of the sleep timer (the fourth of the five values) and of the hibernate timer are both 0.
@@ -192,7 +195,13 @@ describe('F25: what the setup script reads on this system', () => {
         const masked = /^masked\nmasked$/m.test(evidenceOf('the state of the two sleep targets'))
         const desktop = /^Type=(x11|wayland|mir)$/m.test(evidenceOf('the type of each session'))
         expect(masked || !desktop, 'both sleep targets masked, or no desktop session').toBe(true)
+        // A list of more than sixteen sessions is not read whole (review of stage 7 recheck, MINOR 3), and a container's logind says nothing of its host (MINOR 2).
+        const listed = evidenceOf('loginctl list-sessions --no-legend').split('\n').filter((l) => /^\s*\S+\s+\d+\s/.test(l)).length
+        expect(masked || listed <= 16, `fine with ${listed} sessions listed, and the sleep targets not masked`).toBe(true)
+        expect(evidenceOf('whether the machine is a container'), 'a container').not.toMatch(/exit 0\s*$/m)
       }
+      // A container reads not read, never fine or missing.
+      if (SYSTEM === 'Linux' && /exit 0\s*$/m.test(evidenceOf('whether the machine is a container'))) expect(r.states.sleep, 'a container').toBe('not-read')
     }
   })
 
