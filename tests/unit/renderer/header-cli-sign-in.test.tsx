@@ -27,7 +27,8 @@ const { useAccountAuthStore, _resetAccountAuthForTest } = await import('../../..
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useHostAccountsStore, resetHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
-const { claudeCodeMenuState } = await import('../../../src/renderer/utils/cliSignIn')
+const { claudeCodeMenuState, claudeCliHere } = await import('../../../src/renderer/utils/cliSignIn')
+const { cliSignInOf } = await import('../../../src/renderer/utils/accountChip')
 const harness = await import('./accounts-snapshot-harness')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 
@@ -214,6 +215,22 @@ describe('the session menu\'s Sign in to Claude Code reads the same rule (D7)', 
   })
   it('Claude Code switched off HERE does not refuse a sign-in on a machine: nothing was asked here, the machine answers', () => {
     expect(claudeCodeMenuState(onMachine, status(true), true, machines(readOf([entry('profile-ssh', 'not-signed-in')]))).codeNotChecked).toBeUndefined()
+  })
+  it('a session here reads the SAME derivation the header does: a status that is not read yet is not signed in, whatever it kept of an earlier answer', () => {
+    const here = { provider: 'claude' as const, sessionType: 'local' as const, profileId: 'profile-ssh' }
+    const none = machines(null)
+    const statuses = [
+      { cliAuthed: true, web: 'active' as const, loading: true },
+      { cliAuthed: true, web: 'active' as const, loading: false, fetchedAt: 1 },
+      { cliAuthed: false, web: 'active' as const, loading: false, fetchedAt: 1 },
+      { cliAuthed: true, web: 'active' as const, loading: false, error: 'it failed' },
+      undefined,
+    ]
+    for (const st of statuses) {
+      for (const off of [false, true]) {
+        expect(claudeCodeMenuState(here, st as never, off, none).codeSignedIn, JSON.stringify([st, off])).toBe(cliSignInOf(here, claudeCliHere(st as never, off), none).kind === 'signed-in')
+      }
+    }
   })
   it('a session here keeps this computer\'s state and its not-checked reason', () => {
     const here = { provider: 'claude' as const, sessionType: 'local' as const, profileId: 'profile-ssh' }
