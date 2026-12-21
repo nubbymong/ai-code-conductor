@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-21T07:02:22.256Z",
-  "head": "c5aabd0a6b6d6cf0be8d3af88d9904949a9c3543",
-  "tree": "7319dd5dd4153d456488597a875d1f282c45a1b2",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-21T08:21:15.219Z",
+  "head": "f186b992cf26c81a96689b7f21ffd07f9bf6e481",
+  "tree": "4c5e47d8cd4c16878f67a83c9d708e860810c0c2",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 5955,
+  "trackedFileCount": 5962,
   "excludedFileCount": 1099,
-  "scannedFileCount": 4856,
+  "scannedFileCount": 4863,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1282,
-  "pathDigest": "9db26db36bac3dbc265ba8fa9017d2664889b9c3158c8ed6f68121cecda9292c",
+  "matchedPathCount": 1283,
+  "pathDigest": "37ea48ba9afa697c01a9344122b71871b8c57a33b1da9d9a8f4aec18471b45a3",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1619,11 +1619,18 @@
       "lineCount": 6
     },
     {
+      "path": "src/main/canvas/canvas-plugin-text.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "src/main/canvas/canvas-plugin.ts",
       "predicates": [
         "P14"
       ],
-      "lineCount": 3
+      "lineCount": 2
     },
     {
       "path": "src/main/canvas/canvas-session-link.ts",
