@@ -843,7 +843,9 @@ describe('the take-over of a session an update kept running (2.1.3-beta.17, plan
     expect(deps.savedTabs!()).toBeNull()
     h.savedState = null
     expect(deps.savedTabs!()).toBeNull()
-    // P20 (c): Claude Code lists its tools again on being told; Codex does not.
+    // P20 (c): Claude Code lists its tools again on being told; Codex does not. The word is the provider package's own
+    // (ProviderRemoteLaunch.listsToolsAgain), the one a tab on a machine asks too.
+    h.providers = { claude: { remoteLaunch: { listsToolsAgain: true } }, codex: { remoteLaunch: {} } }
     expect(deps.tools.claude.listsAgain).toBe(true)
     expect(deps.tools.codex.listsAgain).toBeUndefined()
     const link = { send() {}, take() {}, close() {} }
@@ -851,6 +853,18 @@ describe('the take-over of a session an update kept running (2.1.3-beta.17, plan
     expect(h.serveStream).toHaveBeenLastCalledWith('abcdef0123456789abcdef01', link, { toolsChanged: true })
     deps.tools.claude.serve('abcdef0123456789abcdef01', link)
     expect(h.serveStream).toHaveBeenLastCalledWith('abcdef0123456789abcdef01', link)
+  })
+
+  // PARI42 PR 6 (the review's nit): "this CLI lists its tools again" was declared twice, here and on the package. One source: the package.
+  it('whether a CLI lists its tools again is read from the provider package, not written here: a package that does not say so is not told', () => {
+    h.settings = { agentSessionsThroughHelper: true }
+    initSessionHelper(() => {})
+    const deps = h.made[0].deps as { tools: Record<string, { listsAgain?: boolean }> }
+    h.providers = { claude: { remoteLaunch: {} }, codex: { remoteLaunch: { listsToolsAgain: true } } }
+    expect(deps.tools.claude.listsAgain, 'no word on the package: not told').toBeUndefined()
+    expect(deps.tools.codex.listsAgain, 'the word on the package: told').toBe(true)
+    h.providers = {}
+    expect(deps.tools.claude.listsAgain, 'a provider that is not registered: not told').toBeUndefined()
   })
 })
 
