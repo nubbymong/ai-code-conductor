@@ -180,13 +180,14 @@ describe('a cover is never started on a restore younger than 0.3 s', () => {
 })
 
 describe('the app window is shown at its own ready-to-show, not when the splash is done', () => {
+  // Under a splash the window is shown without being made the active window (showInactive; splash-window-place.test.ts holds the keyboard's side).
   it('shows at once, maximised first, and the splash is still up under the same word', async () => {
     await start()
     runTo(1900)
     mod.revealAppWindow(app as never, { maximize: true })
-    const order = world.log.filter((e) => e.who === `window${app.id}` && (e.what === 'maximize' || e.what === 'show')).map((e) => e.what)
-    expect(order).toEqual(['maximize', 'show'])
-    expect(world.of(`window${app.id}`, 'show')[0].at - T0).toBe(1900)
+    const order = world.log.filter((e) => e.who === `window${app.id}` && (e.what === 'maximize' || e.what === 'showInactive')).map((e) => e.what)
+    expect(order).toEqual(['maximize', 'showInactive'])
+    expect(world.of(`window${app.id}`, 'showInactive')[0].at - T0).toBe(1900)
     expect(splash.destroyed).toBe(false)
     expect(endedAt()).toBeNull()
   })
@@ -195,7 +196,7 @@ describe('the app window is shown at its own ready-to-show, not when the splash 
     await start()
     mod.revealAppWindow(app as never, { maximize: false })
     expect(world.of(`window${app.id}`, 'maximize')).toHaveLength(0)
-    expect(world.of(`window${app.id}`, 'show')).toHaveLength(1)
+    expect(world.of(`window${app.id}`, 'showInactive')).toHaveLength(1)
   })
 
   it('with no splash up the app window is shown at once all the same', () => {

@@ -59,6 +59,8 @@ let offCentre = false
 let followed: { win: BrowserWindow; follow: () => void } | null = null
 let readings: SplashReadings | null = null
 let createdAt = 0
+/** The app window that was shown under a splash without being made the active window: it is given the keyboard when the splash is gone. */
+let keyboardOwedTo: BrowserWindow | null = null
 
 // Build-time defines (electron.vite.config.ts). Guarded with typeof so a
 // context without the defines (unit tests, a bare tsx run) degrades to
@@ -161,6 +163,7 @@ export function createSplashWindow(): void {
   readyAt = null
   restoring = false
   restoringSince = null
+  keyboardOwedTo = null
   still = prefersReducedMotion()
   createdAt = Date.now()
 
@@ -237,7 +240,21 @@ function onClosed(win: BrowserWindow): void {
   unfollow()
   readings?.stop()
   readings = null
+  giveKeyboardToApp()
   sayStep({ step: 'splash-gone' })
+}
+
+/**
+ * The splash is gone: the app window, shown under it without the keyboard, is made the active window now (what its show() did at the end of the
+ * old hold). Nothing is asked of a window that is gone or minimised, and it is asked once.
+ */
+function giveKeyboardToApp(): void {
+  const owed = keyboardOwedTo
+  keyboardOwedTo = null
+  if (!owed) return
+  try {
+    if (!owed.isDestroyed() && !owed.isMinimized()) owed.focus()
+  } catch { /* a window that went while the splash was fading */ }
 }
 
 /** When the hand-over may begin is a function of what is known: arm the one timer for it, or begin at once if it is due. */
@@ -324,14 +341,24 @@ export function closeSplashWindow(): void {
 /**
  * The app's window is shown, at its own ready-to-show: maximised first when it was, and under the splash. The splash becomes its child (it
  * stays above it), is no longer always on top, and follows its move, resize, maximise and restore. With no splash up this only shows the window.
+ *
+ * Under a splash the window is shown WITHOUT being made the active window (showInactive), so the keyboard stays in the splash: a start that
+ * restores with nothing asked runs under it, its front tab takes the focus the moment the window is the active one, and a blind Enter or Escape
+ * would go into a session that cannot be seen. It is made the active window when the splash is gone, whatever ended it (giveKeyboardToApp).
  */
 export function revealAppWindow(main: BrowserWindow, opts: { maximize: boolean }): void {
   // Maximize BEFORE show to avoid flash of non-maximized window
   if (opts.maximize) main.maximize()
-  main.show()
-  readings?.appShown()
   const win = splashWindow
-  if (!win || win.isDestroyed() || phase === 'ending') return
+  const underSplash = !!win && !win.isDestroyed()
+  if (underSplash) {
+    main.showInactive()
+    keyboardOwedTo = main
+  } else {
+    main.show()
+  }
+  readings?.appShown()
+  if (!win || !underSplash || phase === 'ending') return
   try { win.setParentWindow(main) } catch { /* a system that will not parent it: it is then no longer on top and may fall behind, so keep it up */ win.setAlwaysOnTop(true); return }
   win.setAlwaysOnTop(false)
   const follow = (): void => {
