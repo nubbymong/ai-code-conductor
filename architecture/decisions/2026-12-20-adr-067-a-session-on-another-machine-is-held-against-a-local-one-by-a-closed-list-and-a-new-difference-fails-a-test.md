@@ -141,7 +141,8 @@ than it is.
     profileRealmSet's, read; they take the package's ambient authority variables away), `withProfileDifference` (the
     names the user's PowerShell profile changes: data and not code, so no list can name them; then the lookup rule
     again, read), `claudeShellLine` and `claudeShellLineTextRoom` (they read the environment for the typed line, which
-    names a variable and sets none but the resume list's CCC_CLAUDE_BIN, read where the direct start sets it),
+    names variables and sets none but the resume list's CCC_CLAUDE_BIN: the line sets it on every system where the list
+    runs, and the driver finds that name where a direct start on Windows sets it, in `buildClaudeDirectLaunch`, read),
     `spawnAgentPty` and `spawnPlainPty` (node-pty or the local session helper's holder, which copies the environment
     and, on a Unix computer, sets PWD and TERM as node-pty does), and `takeOverKeptLaunch` (it hands back a session
     that is held already and builds no environment).
