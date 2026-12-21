@@ -1031,6 +1031,23 @@ describe('update:installAndRestart — the steps it tells the cover (2.1.3-beta.
     expect(lines).toHaveLength(1)
     for (const name of ['check', 'download', 'digest', 'hand-over', 'start']) expect(lines[0], name).toMatch(new RegExp(`${name} \\d+ ms`))
   })
+
+  it('an update that fails BEFORE the launch logs the same one line too (failed), with the steps it got through, and a launch that fails logs it once', async () => {
+    gh.downloadError = new Error('network down')
+    vi.mocked(logInfo).mockClear()
+    await expect(invoke()).rejects.toThrow(/network down/)
+    const early = vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('[update] step times'))
+    expect(early).toHaveLength(1)
+    expect(early[0]).toMatch(/step times \(failed\):/)
+    for (const name of ['check', 'download', 'digest', 'hand-over', 'start']) expect(early[0], name).toMatch(new RegExp(`${name} \\d+ ms`))
+    gh.downloadError = null
+    spawnState.script = { emit: 'error', error: new Error('spawn EACCES') }
+    vi.mocked(logInfo).mockClear()
+    await expect(invoke()).rejects.toThrow(/EACCES/)
+    const late = vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith('[update] step times'))
+    expect(late).toHaveLength(1)
+    expect(late[0]).toMatch(/step times \(failed\):/)
+  })
 })
 
 describe('update:installAndRestart — the start of the installer is made by a worker thread, never without its answer (2.1.3-beta.42, WAIT42 PR 5, #823)', () => {
