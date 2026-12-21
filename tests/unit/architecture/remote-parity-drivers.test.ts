@@ -533,6 +533,24 @@ describe('the one reader reads by an allow-list: a use it cannot prove is a find
     expect(ownLaunchNamesOf(around, 'build'), 'a setter shadowed by a parameter of a function around the one read').toEqual(['<unreadable setVar()>'])
   })
 
+  it('what carries an environment is held to the same list: an alias, a field of a literal, a parameter of its own function, what that function hands back; and what one is made of', () => {
+    const read = (src: string): string[] => variablesSetBy(parseSource(src, 'made-up.ts')).sort()
+    expect(read('function f(env) { const alias = env; tagEnvironment(alias) }'), 'an alias').toEqual(['<unreadable alias in tagEnvironment() at line 1>'])
+    expect(read('function f(env) { const opts = { env }; tagEnvironment(opts) }'), 'a field of a literal').toEqual(['<unreadable opts in tagEnvironment() at line 1>'])
+    expect(read('function f(env) { const own = (e) => tagEnvironment(e); own(env) }'), 'a parameter of a function of its own').toEqual(['<unreadable e in tagEnvironment() at line 1>'])
+    expect(read('function f(env) { const own = () => env; tagEnvironment(own()) }'), 'handed back by a function of its own').toEqual(['<unreadable env in tagEnvironment() at line 1>'])
+    expect(read("function f(env) { env.assign('X', '1') }"), 'a method called on it').toEqual(['<unreadable env in env.assign() at line 1>'])
+    expect(read("function f() { const env = Object.fromEntries([['CCC_X', '1']]); return { cmd: 'x', env } }"), 'made by a call that is not proven').toEqual(['<unreadable Object.fromEntries() in env at line 1>'])
+    expect(read("function f(env) { return { cmd: 'x', env: { ...env, ...extra() } } }"), 'a spread of a call that is not proven into an environment').toEqual(['<unreadable ...extra() at line 1>'])
+    expect(read("function f() { const out = { lower: 1 }; out.CCC_X = '1'; return out }"), 'a literal a binding written as an environment is made of is one: its keys are read').toEqual(['CCC_X', 'lower'])
+    const direct = 'src/main/claude-direct-launch.ts'
+    const rows = (withRule: boolean): CallRow[] => [{ file: direct, fn: 'claudeDirectStart', read: 'all' }, ...(withRule ? [{ file: direct, fn: 'askGitEnvironment', read: 'no' as const, why: 'a made-up row for the function the held call stands for, which sets the git ceiling' }] : [])]
+    const start = (body: string): string[] => namesSetAlong(rows(true), () => parseSource(`function claudeDirectStart(i) { let env = {}; ${body} return { cmd: 'x', env } }`, direct))
+    expect(start('env = i.askGit(env);'), 'a call held by hand, its root the function\'s own parameter').toEqual([])
+    expect(start('{ const i = other; env = i.askGit(env) }'), 'its root bound twice').toEqual(['<unreadable env in i.askGit() at line 1>', '<unreadable i.askGit() in env at line 1>'])
+    expect(namesSetAlong(rows(false), () => parseSource("function claudeDirectStart(i) { let env = {}; env = i.askGit(env); return { cmd: 'x', env } }", direct)), 'the function it stands for off the list').toEqual(['<unreadable env in i.askGit() at line 1>', '<unreadable i.askGit() in env at line 1>'])
+  })
+
   it('a call held by hand is held where its function calls it, by that text, and stands for a function of the same start\'s call list', () => {
     /** The text of a callee as the holds write it (`provider.localLaunch.start`), or nothing for another shape. */
     const textOf = (n: ReturnType<typeof parseSource> | undefined): string | undefined =>
