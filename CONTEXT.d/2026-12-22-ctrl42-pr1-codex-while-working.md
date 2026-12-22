@@ -3,7 +3,10 @@
 - A text the app sends to a Codex session now goes into the running turn where Codex can take it (a prompt button, broadcast and
   Announce, an Ask Conductor question, a /model and a /permissions line). A canvas note waits for the turn to end and is typed
   then. Where Codex reads a paste as keys (Windows), a text holding a digit, a tab or a line break waits too. A text that waits
-  says so (Waiting for Codex), and one that was not typed says what was in the way. The Watchdog's retry is unchanged.
+  says so (Waiting for Codex), and one that was not typed says what was in the way. The Watchdog's retry is unchanged. A turn of
+  Codex's Plan mode takes nothing: on the real Codex (0.153.4 and 0.155.1) the app's Enter at a question with choices asked the
+  user to submit it unanswered. The reader takes what the job recorded: the queue hint standing in the footer's place (0.153.4,
+  0.155.1) and 0.179.0's hint rows.
 - One rule, in the Codex package (providers/codex/composer-submit.ts), for a tab here, a tab kept through an app update and a tab
   on another machine. A package says which lines are its CLI's own control lines (controlLine: take, idle or null), and the
   command door types nothing else.
