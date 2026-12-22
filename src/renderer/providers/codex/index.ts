@@ -244,15 +244,26 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
   extraArgsWarnings: () => [],
 }
 
+// #852: the yes or no a record holds. A saved yes or no stands. A record with
+// none (an earlier version wrote it) is a yes when it is on Unrestricted; any
+// other value is a yes.
+const codexFullAccess = (saved: unknown, preset: unknown): boolean =>
+  typeof saved === 'boolean' ? saved : saved !== undefined || preset === 'unrestricted'
+
+const codexRestoredRights = (record: object): object => {
+  const { codexOptions, fullAccessGiven } = record as { codexOptions?: Opts; fullAccessGiven?: unknown }
+  return codexOptions || fullAccessGiven !== undefined ? { fullAccessGiven: codexFullAccess(fullAccessGiven, codexOptions?.permissionsPreset) } : {}
+}
+
 // 2.1.3-beta.42 (#852): the app takes back only the full access it gave. A
 // tab's record says whether it gave that tab any: yes from the start on
 // Unrestricted on, and never back while the tab lives, so every later start on
 // Default asks for Standard on the conversation it resumes. A start from the
 // list asks too: the list says which conversations take it.
 const codexConversationRights: ConversationRights = (record, list) => {
-  const { codexOptions, fullAccessGiven } = record as { codexOptions?: Opts; fullAccessGiven?: boolean }
+  const { codexOptions, fullAccessGiven } = record as { codexOptions?: Opts; fullAccessGiven?: unknown }
   const preset = codexOptions?.permissionsPreset
-  const given = !!fullAccessGiven || preset === 'unrestricted'
+  const given = codexFullAccess(fullAccessGiven, preset) || preset === 'unrestricted'
   return {
     request: codexOptions && preset === 'default' && (given || list) ? { codexOptions: { ...codexOptions, resumePermissions: 'standard' } } : {},
     keep: { fullAccessGiven: given },
@@ -299,6 +310,7 @@ export const codexDescriptor: RendererProviderDescriptor = {
   // only, as the main package's remote launch says (helperOnly).
   remoteHelperOnly: true,
   conversationRights: codexConversationRights,
+  restoredRights: codexRestoredRights,
   // 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): on another machine its launch opens its own list for a pick (main's package: resumeArgs).
   remoteConversationList: true,
   // 2.1.3-beta.25 plan phase 4: its accounts sign in on a machine, each a

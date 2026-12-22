@@ -10,6 +10,7 @@ import { shouldPredetermineRestoredAccount } from './utils/sessionLaunch'
 import { buildDetachedRemote } from './utils/detachedRemotes'
 import { isConfigLaunchBlocked } from './hooks/useLaunchConfig'
 import { keptOnMachine } from '../shared/ssh-persistent'
+import { tryGetRendererProvider } from './providers/core'
 import { compareVersions, releaseLine } from '../shared/version-order'
 import { handoverOutcomesFrom, type HandoverTab } from '../shared/update-handover'
 
@@ -571,6 +572,11 @@ export function closeDeclinedTabs(declined: SessionState | null | undefined, now
   keepDeclinedRemotes(sessions, now)
 }
 
+/** #852: a saved tab's yes or no of full access, as its harness reads the record. */
+function restoredRightsOf(saved: SavedSession): { fullAccessGiven?: boolean } {
+  return (saved.provider && tryGetRendererProvider(saved.provider)?.restoredRights?.(saved)) || {}
+}
+
 /** The entries closeDeclinedTabs adds, one for each declined tab its machine
  *  keeps and that is not open now. An entry the registry would not accept at
  *  the next start (sanitizeRestoredDetachedRemotes: a saved file can say
@@ -580,7 +586,8 @@ function keepDeclinedRemotes(sessions: ReadonlyArray<SavedSession | null | undef
     try {
       if (!s || typeof s.id !== 'string' || !keptOnMachine(s)) continue
       if (useSessionStore.getState().getSession(s.id)) continue
-      const entry = buildDetachedRemote(s, now)
+      // Its card says what the tab would have come back with.
+      const entry = buildDetachedRemote({ ...s, ...restoredRightsOf(s) }, now)
       if (!entry || sanitizeRestoredDetachedRemotes([entry]).length === 0) continue
       const registry = useDetachedRemotesStore.getState()
       if (registry.entries.length >= DETACHED_REMOTES_MAX && !registry.entries.some((e) => e.sessionId === entry.sessionId)) continue
@@ -785,12 +792,7 @@ export async function restoreSavedSessions(
         resumeCwd: saved.resumeCwd,
         codexOptions: saved.codexOptions,
         ...(saved.launchedCodexPreset ? { launchedCodexPreset: saved.launchedCodexPreset } : {}),
-        // #852: a saved yes or no is kept. A tab an earlier version saved has
-        // none, and is a yes when it is saved on Unrestricted; any other value
-        // is a yes.
-        ...(saved.codexOptions || saved.fullAccessGiven !== undefined
-          ? { fullAccessGiven: typeof saved.fullAccessGiven === 'boolean' ? saved.fullAccessGiven : saved.fullAccessGiven !== undefined || saved.codexOptions?.permissionsPreset === 'unrestricted' }
-          : {}),
+        ...restoredRightsOf(saved),
         providerAccountId: saved.provider === 'codex' && typeof saved.providerAccountId === 'string' ? saved.providerAccountId : undefined,
         // Its provider cannot launch now (off, or Codex not set up: the launch
         // rule): main will start nothing for it, so it is Not started from

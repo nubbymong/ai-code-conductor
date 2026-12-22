@@ -332,6 +332,8 @@ export interface SavedSession {
  * capped host-side), never a credential.
  */
 export interface DetachedRemote {
+  /** #852: the tab record's yes or no of full access; the tab made from the card starts with it. */
+  fullAccessGiven?: boolean
   /** The CCC session id the detached remote was running under. Reused verbatim
    *  on resume so the tmux target `ccc-<sessionId>` matches again. */
   sessionId: string

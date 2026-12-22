@@ -133,6 +133,8 @@ export interface RendererProviderDescriptor {
   readonly remoteHelperOnly?: true
   /** #852: absent, its resumed conversations take what the launch names. */
   readonly conversationRights?: ConversationRights
+  /** #852: what a tab restored from a saved record comes back with of the above. */
+  readonly restoredRights?: (record: object) => object
   /** 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): its launch on another machine can open the CLI's own list of conversations for a
    *  pick (Restart and pick a conversation), as main's package says the same: its remote launch's `resumeArgs` for a pick are not
    *  empty (tests/wp1/provider-conformance.test.ts holds both). The Restart warning offers the choice on a tab on a machine for a
