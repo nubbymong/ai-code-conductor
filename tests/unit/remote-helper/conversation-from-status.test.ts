@@ -50,8 +50,6 @@ const MACHINE: RemoteMachineRecord = {
 }
 const OTHER: RemoteMachineRecord = { ...MACHINE, did: 'fedcba9876543210fedcba9876543210', host: 'pi.lan', label: 'Pi' }
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
-/** A start the user asks to carry on (a Re-attach): the saved id is what it carries on with. */
-const CARRY_ON: SSHOptions = { ...SSH_TAB, reconnect: true }
 const ONE = '0f8fad5b-d9cb-469f-a165-70867728950e'
 const TWO = '7c9e6679-7425-40de-944b-e07fc1f90ae7'
 
@@ -201,7 +199,7 @@ describe('a tab whose hook events named no conversation', () => {
     const first = await started(id)
     await status(first.holder, statusOf(ONE, { input: 1200, output: 30 }))
     await until('its conversation', () => remoteTabConversation(id) === ONE)
-    expect(remoteTabResumeTarget(id)).toEqual({ uuid: ONE, cwd: '/home/dev/work', did: MACHINE.did })
+    expect(remoteTabResumeTarget(id)).toEqual({ uuid: ONE, cwd: '/home/dev/work' })
     const second = await restarted(id, first)
     expect(resumeOf(argv(second.holder))).toEqual(['--resume', ONE])
     await closed(id, second)
@@ -216,7 +214,7 @@ describe('a tab whose hook events named no conversation', () => {
     await status(first.holder, statusOf(ONE, { input: 400 }))
     await until('its conversation', () => remoteTabConversation(id) === ONE)
     const saved = remoteTabResumeTarget(id)
-    expect(saved).toEqual({ uuid: ONE, cwd: '/home/dev/work', did: MACHINE.did })
+    expect(saved).toEqual({ uuid: ONE, cwd: '/home/dev/work' })
     await closed(id, first)
     // The next run: the tab is restored with what the save wrote.
     noteRestoredRemoteTabs([{ id }])
@@ -296,44 +294,5 @@ describe('a tab whose hook events named no conversation', () => {
     expect(argv(second.holder)).not.toContain(ONE)
     expect(logs).toContain(`[remote-helper] ${id}: its conversation was learned on another machine, so this start does not resume it by id`)
     await closed(id, second)
-  })
-
-  // 2.1.3-beta.42 (CDXR42 PR 2): the machine goes with the saved conversation, so the check above holds after the app starts again too.
-  it('the same across an app restart: a saved id is not put on the launch line of a config that now names another machine', async () => {
-    const id = 'cs-restored-elsewhere'
-    forgetRemoteHelperTab(id)
-    const first = await started(id)
-    await status(first.holder, statusOf(ONE, { input: 500 }))
-    await until('its conversation', () => remoteTabConversation(id) === ONE)
-    const saved = remoteTabResumeTarget(id)
-    await closed(id, first)
-    machine = OTHER
-    noteRestoredRemoteTabs([{ id }])
-    const next = await started(id, { ...CARRY_ON, host: 'pi.lan' }, { resume: saved })
-    expect(resumeOf(argv(next.holder))).toEqual([])
-    expect(argv(next.holder)).not.toContain(ONE)
-    expect(logs).toContain(`[remote-helper] ${id}: its conversation was learned on another machine, so this start does not resume it by id`)
-    expect(remoteTabResumeTarget(id)).toBeUndefined()
-    await closed(id, next)
-  })
-
-  it('a saved record that names no machine (an earlier version) is still carried on where the tab was saved for', async () => {
-    const id = 'cs-restored-old'
-    forgetRemoteHelperTab(id)
-    noteRestoredRemoteTabs([{ id }])
-    const next = await started(id, CARRY_ON, { resume: { uuid: ONE, cwd: '/home/dev/work' } })
-    expect(resumeOf(argv(next.holder))).toEqual(['--resume', ONE])
-    expect(remoteTabResumeTarget(id)).toEqual({ uuid: ONE, cwd: '/home/dev/work' })
-    await closed(id, next)
-  })
-
-  it('a saved machine id of another shape counts as none', async () => {
-    const id = 'cs-restored-odd'
-    forgetRemoteHelperTab(id)
-    noteRestoredRemoteTabs([{ id }])
-    const next = await started(id, CARRY_ON, { resume: { uuid: ONE, cwd: '/home/dev/work', did: 'not-a-machine' } })
-    expect(resumeOf(argv(next.holder))).toEqual(['--resume', ONE])
-    expect(remoteTabResumeTarget(id)).toEqual({ uuid: ONE, cwd: '/home/dev/work' })
-    await closed(id, next)
   })
 })

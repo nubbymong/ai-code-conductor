@@ -39,7 +39,6 @@ import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/heldTerminalLost'
 import { listenForHelperUpdates } from '../utils/helperUpdate'
 import { sayRouteNote } from '../lib/routeStateToast'
-import { REMOTE_DID_RE } from '../../shared/remote-machines'
 import { focusUnlessSplash } from '../lib/splash-hold'
 import { sayConversationNotFound } from '../lib/conversationNotFoundToast'
 import { readResumeNotFoundNote } from '../../shared/resume-not-found'
@@ -1571,17 +1570,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // self-captures the live conversation. Consume the persisted target
             // after this spawn so a later in-session restart doesn't re-send a
             // stale relaunch uuid that would shadow main's self-capture.
-            // A conversation on another machine goes with the machine it was learned on: the one saved beside it, else (a
-            // record saved before) the machine the tab is saved as kept on. Main carries it on only there.
-            const savedOn = session?.resumeDid ?? (session?.remoteVia === 'helper' ? session.remoteDid : undefined)
             const resume =
               !shellOnly && !freshConversation && session?.resumeUuid && session?.resumeCwd
-                ? { uuid: session.resumeUuid, cwd: session.resumeCwd, ...(savedOn && REMOTE_DID_RE.test(savedOn) ? { did: savedOn } : {}) }
+                ? { uuid: session.resumeUuid, cwd: session.resumeCwd }
                 : undefined
             // L5.2: a launch that starts a new conversation
             // lets go of a restored tab's target for good: the user chose not
             // to carry that conversation on, so a refusal puts nothing back.
-            if (freshConversation && (session?.resumeUuid || session?.resumeCwd)) updateSession(sessionId, { resumeUuid: undefined, resumeCwd: undefined, resumeDid: undefined })
+            if (freshConversation && (session?.resumeUuid || session?.resumeCwd)) updateSession(sessionId, { resumeUuid: undefined, resumeCwd: undefined })
             // Ask Conductor's opening question. Read off the session record for
             // the same reason `resume` is: it is one-shot launch state, not
             // configuration. Consumed immediately below so a later in-session
@@ -1604,7 +1600,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
               updateSession(sessionId, { terminalOptions: spentCommand(terminalOptions) })
             }
             if (resume) {
-              updateSession(sessionId, { resumeUuid: undefined, resumeCwd: undefined, resumeDid: undefined })
+              updateSession(sessionId, { resumeUuid: undefined, resumeCwd: undefined })
               resumeNudgesLeft = 2
             } else if (useResumePicker && !shellOnly) {
               resumeNudgesLeft = 3
@@ -1664,7 +1660,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // is made the saved one, so the tab's words are true beside it.
                 if (refusal?.code === 'already-running') void reconcileRefusedMultiSpawn(configId)
                 if (refusal && resume && (!disposed || isCurrentSpawn(sessionId, spawnToken))) {
-                  updateSession(sessionId, { resumeUuid: resume.uuid, resumeCwd: resume.cwd, resumeDid: resume.did })
+                  updateSession(sessionId, { resumeUuid: resume.uuid, resumeCwd: resume.cwd })
                 }
                 const endText = refusal ? refusedTabText(refusal) : CANCELLED_TEXT
                 if (refusal && !disposed) setLaunchRefused(true)

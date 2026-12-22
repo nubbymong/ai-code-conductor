@@ -228,8 +228,6 @@ export interface Session {
    *  in main and do NOT use these. */
   resumeUuid?: string
   resumeCwd?: string
-  /** The machine the conversation of `resumeUuid` was learned on (SavedSession.resumeDid); it goes where that goes. */
-  resumeDid?: string
   /** True once this session's PTY has EXITED and nothing has respawned it.
    *  Set by TerminalView's exit subscription; cleared by forceRemount.
    *

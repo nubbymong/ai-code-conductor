@@ -713,33 +713,6 @@ describe('a Codex tab on another machine, saved on an account this computer star
     expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-parked', remoteVia: 'helper' })
     expect(termLines()).not.toContain('Not started')
   })
-
-  // 2.1.3-beta.42 (CDXR42 PR 2): a restored tab hands main the machine its saved conversation was learned on, with the conversation.
-  const CONV = '0f8fad5b-d9cb-469f-a165-70867728950e'
-  const ON = 'a'.repeat(32)
-  const KEPT_ON = 'd'.repeat(32)
-  const resumeSpawned = () => spawn.mock.calls[0][1].resume
-
-  it('a restored tab\'s saved conversation goes to main with the machine it was learned on', async () => {
-    mountMachineTab(SSH_PERSISTENT, { resumeUuid: CONV, resumeCwd: '/home/dev', resumeDid: ON, remoteVia: 'helper', remoteDid: KEPT_ON })
-    await settle()
-    expect(resumeSpawned()).toEqual({ uuid: CONV, cwd: '/home/dev', did: ON })
-  })
-
-  it('one saved with no machine of its own goes with the machine the tab is saved as kept on', async () => {
-    mountMachineTab(SSH_PERSISTENT, { resumeUuid: CONV, resumeCwd: '/home/dev', remoteVia: 'helper', remoteDid: KEPT_ON })
-    await settle()
-    expect(resumeSpawned()).toEqual({ uuid: CONV, cwd: '/home/dev', did: KEPT_ON })
-  })
-
-  it.each([
-    ['a tab kept on no machine', {}],
-    ['a machine id of another shape', { resumeDid: 'rocky', remoteVia: 'helper', remoteDid: 'rocky' }],
-  ])('%s: none is named, so it is carried on as before', async (_why, over) => {
-    mountMachineTab(SSH_PERSISTENT, { resumeUuid: CONV, resumeCwd: '/home/dev', ...over })
-    await settle()
-    expect(resumeSpawned()).toEqual({ uuid: CONV, cwd: '/home/dev' })
-  })
 })
 
 describe("a later launch on this computer's own sign-in asks first", () => {

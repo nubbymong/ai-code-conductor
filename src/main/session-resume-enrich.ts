@@ -20,7 +20,6 @@
  * live binder (the repo's spawn-claude-command / resume-picker convention).
  */
 import type { SavedSession, SessionState } from './session-state'
-import { REMOTE_DID_RE } from '../shared/remote-machines'
 
 export interface ResumeEnrichDeps {
   /**
@@ -63,7 +62,7 @@ export interface ResumeEnrichDeps {
    * for a tab on another machine: the one its hook events named there, with
    * its folder there), or null. Absent: such tabs are left as they are.
    */
-  getProviderResumeTarget?: (sessionId: string) => { uuid: string; cwd: string; did?: string } | null | undefined
+  getProviderResumeTarget?: (sessionId: string) => { uuid: string; cwd: string } | null | undefined
   /**
    * A Claude tab on another machine through
    * the session helper: the conversation its hook events there named this
@@ -72,7 +71,7 @@ export interface ResumeEnrichDeps {
    * from this, and the next run's restore resumes it by id there. Absent:
    * such tabs are read as every other Claude tab is.
    */
-  getRemoteResumeTarget?: (sessionId: string) => { uuid: string; cwd: string; did?: string } | null | undefined
+  getRemoteResumeTarget?: (sessionId: string) => { uuid: string; cwd: string } | null | undefined
   /**
    * P3.6: the conversations whose claim was not certain (pty-manager), saved
    * with the state so a relaunch that resumes one keeps it from being carried
@@ -94,30 +93,13 @@ export interface ResumeEnrichDeps {
 /** A conversation id, as every resume target must carry (the spawn schema's form). */
 const CONVERSATION_ID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
 
-/** `did`: the machine a conversation on another machine was learned on. */
-type ResumeTarget = { uuid: string; cwd: string; did?: string }
+type ResumeTarget = { uuid: string; cwd: string }
 
-/** A target main may carry forward: a conversation id and a directory, else null, with its machine when that is a device id of the
- *  app's own shape. */
-function carriableTarget(uuid: unknown, cwd: unknown, did?: unknown): ResumeTarget | null {
+/** A target main may carry forward: a conversation id and a directory, else null. */
+function carriableTarget(uuid: unknown, cwd: unknown): ResumeTarget | null {
   return typeof uuid === 'string' && CONVERSATION_ID_RE.test(uuid) && typeof cwd === 'string' && cwd !== ''
-    ? { uuid, cwd, ...(typeof did === 'string' && REMOTE_DID_RE.test(did) ? { did } : {}) }
+    ? { uuid, cwd }
     : null
-}
-
-/** Puts `t` on a saved tab as its conversation, or takes its conversation off (null). The conversation id, its folder and the
- *  machine it was learned on are one record of one conversation: written and taken off together. */
-function putTarget(s: SavedSession, t: ResumeTarget | null): void {
-  if (!t) {
-    delete s.resumeUuid
-    delete s.resumeCwd
-    delete s.resumeDid
-    return
-  }
-  s.resumeUuid = t.uuid
-  s.resumeCwd = t.cwd
-  if (t.did) s.resumeDid = t.did
-  else delete s.resumeDid
 }
 
 /**
@@ -182,7 +164,8 @@ function keepOneTabPerConversation(held: Map<SavedSession, number>, log: (msg: s
       const c = conversationOfTab(s)
       const k = c ? keepers.get(c) : undefined
       if (!k || k === s) continue
-      putTarget(s, null)
+      delete s.resumeUuid
+      delete s.resumeCwd
       delete s.pendingResumeUuid
       log(`[session-state] save: tab ${s.id} is saved with no conversation: ${c} is tab ${k.id}'s (${WHY_KEPT[held.get(k) ?? CARRIED]}), and one conversation is never resumed by two tabs`)
     }
@@ -202,7 +185,7 @@ function previousTabTargets(previous: SessionState | null | undefined): Map<stri
     if (!previous || !Array.isArray(previous.sessions)) return out
     for (const p of previous.sessions) {
       if (!p || p.shellOnly || typeof p.id !== 'string') continue
-      const t = carriableTarget(p.resumeUuid, p.resumeCwd, p.resumeDid)
+      const t = carriableTarget(p.resumeUuid, p.resumeCwd)
       if (t) out.set(p.id, t)
     }
   } catch {
@@ -248,7 +231,7 @@ function previousClaudeTargets(previous: SessionState | null | undefined): Map<s
     if (!previous || !Array.isArray(previous.sessions)) return out
     for (const p of previous.sessions) {
       if (!p || p.shellOnly || (p.provider ?? 'claude') !== 'claude' || typeof p.id !== 'string') continue
-      const t = carriableTarget(p.resumeUuid, p.resumeCwd, p.resumeDid)
+      const t = carriableTarget(p.resumeUuid, p.resumeCwd)
       if (t) out.set(p.id, t)
     }
   } catch {
@@ -346,8 +329,10 @@ export function enrichSessionStateWithResumeTargets(
       if (!s || s.shellOnly) continue
       if ((s.provider ?? 'claude') !== 'claude') {
         const kept = deps.getProviderResumeTarget?.(s.id)
-        const on = kept ? carriableTarget(kept.uuid, kept.cwd, kept.did) : null
-        if (on) putTarget(s, on)
+        if (kept && typeof kept.uuid === 'string' && CONVERSATION_ID_RE.test(kept.uuid) && typeof kept.cwd === 'string' && kept.cwd) {
+          s.resumeUuid = kept.uuid
+          s.resumeCwd = kept.cwd
+        }
         continue
       }
       // A Claude tab through the session
@@ -356,9 +341,9 @@ export function enrichSessionStateWithResumeTargets(
       // live run's, as a bind is.
       if (s.sessionType === 'ssh') {
         const remote = deps.getRemoteResumeTarget?.(s.id)
-        const there = remote ? carriableTarget(remote.uuid, remote.cwd, remote.did) : null
-        if (there) {
-          putTarget(s, there)
+        if (remote && typeof remote.uuid === 'string' && CONVERSATION_ID_RE.test(remote.uuid) && typeof remote.cwd === 'string' && remote.cwd) {
+          s.resumeUuid = remote.uuid
+          s.resumeCwd = remote.cwd
           delete s.pendingResumeUuid
           held.set(s, LIVE_BIND)
           continue
@@ -366,7 +351,7 @@ export function enrichSessionStateWithResumeTargets(
       }
       // What this session carries if no lookup gives it a target.
       const ownTarget = !!s.resumeUuid || !!s.resumeCwd
-      const carried = ownTarget ? carriableTarget(s.resumeUuid, s.resumeCwd, s.resumeDid) : previousTargets.get(s.id) ?? null
+      const carried = ownTarget ? carriableTarget(s.resumeUuid, s.resumeCwd) : previousTargets.get(s.id) ?? null
       // #480: EXACT bind only — this must not persist a heuristic (cross-prone)
       // guess. The hooks-off fallback re-enables the heuristic only when no
       // authenticated source can arrive.
@@ -386,7 +371,8 @@ export function enrichSessionStateWithResumeTargets(
       if (latest) {
         const target = deps.resolveResumeTargetFromTranscript(latest)
         if (target && target.uuid && target.cwd) {
-          putTarget(s, { uuid: target.uuid, cwd: target.cwd })
+          s.resumeUuid = target.uuid
+          s.resumeCwd = target.cwd
           delete s.pendingResumeUuid
           held.set(s, rank)
           continue
@@ -396,10 +382,12 @@ export function enrichSessionStateWithResumeTargets(
         const bound = conversationIdOfTranscript(latest)
         if (bound) {
           if (carried && carried.uuid.toLowerCase() === bound.toLowerCase()) {
-            putTarget(s, carried)
+            s.resumeUuid = carried.uuid
+            s.resumeCwd = carried.cwd
             delete s.pendingResumeUuid
           } else {
-            putTarget(s, null)
+            delete s.resumeUuid
+            delete s.resumeCwd
             // The conversation it is on, its transcript
             // not written yet; the next start takes its record for this one.
             s.pendingResumeUuid = bound
@@ -414,7 +402,10 @@ export function enrichSessionStateWithResumeTargets(
       // but only while a binder runs and the hooks setting is on, so that the
       // session's first move would normally reach main as a bind and from then
       // on decide above. Otherwise the record keeps none, as before #104.
-      if (!ownTarget && carried && deps.isBinderAvailable?.() === true && deps.isExactBindSourceActive()) putTarget(s, carried)
+      if (!ownTarget && carried && deps.isBinderAvailable?.() === true && deps.isExactBindSourceActive()) {
+        s.resumeUuid = carried.uuid
+        s.resumeCwd = carried.cwd
+      }
       held.set(s, typeof s.resumeUuid === 'string' && s.resumeUuid ? CARRIED : MARK_ONLY)
     } catch {
       // best-effort: leave this record exactly as it was

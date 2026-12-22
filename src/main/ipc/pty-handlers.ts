@@ -40,7 +40,6 @@ import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
 import { detachedDestinationAgrees, normalizeSshPort } from '../../shared/detached-destination'
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../shared/remote-names'
-import { REMOTE_DID_RE } from '../../shared/remote-machines'
 import { withResolvedRemoteOs, type MachineSystem } from '../../shared/remote-os'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { noteSessionSpawnForCanvas } from '../canvas/canvas-session-link'
@@ -564,9 +563,6 @@ export const spawnOptionsSchema = z.object({
   resume: z.object({
     uuid: z.string().regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/),
     cwd: z.string().min(1).max(4096),
-    // 2.1.3-beta.42: a tab on another machine only: the machine the conversation was learned on, a device id of the app's own.
-    // The helper carries the conversation on only there; it never adds anything to a launch line.
-    did: z.string().regex(REMOTE_DID_RE).optional(),
   }).optional(),
   // Single-quoted at BOTH spawn sites via modelFlag() (#144); this charset is
   // defence-in-depth, not the primary control. Line numbers deliberately omitted --
@@ -1042,7 +1038,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     extraArgs?: string
     disableAutoMemory?: boolean
     enableCodexReview?: boolean
-    resume?: { uuid: string; cwd: string; did?: string }
+    resume?: { uuid: string; cwd: string }
     model?: string
     profileId?: string
     provider?: 'claude' | 'codex'

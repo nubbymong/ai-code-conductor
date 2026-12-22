@@ -262,12 +262,6 @@ export interface SavedSession {
   resumeUuid?: string
   resumeCwd?: string
   /**
-   * 2.1.3-beta.42: the device id of the machine the conversation of `resumeUuid` was learned on, for a tab on another
-   * machine (written by main's save beside it, and gone with it). The restored tab's first start carries the conversation on
-   * only on that machine. Absent: a conversation of this computer, or a record saved before.
-   */
-  resumeDid?: string
-  /**
    * Set by main only: the conversation the tab's exact
    * bind named at this save while its transcript could not be read yet
    * (Claude Code writes it at the first message after a /clear, and in a new

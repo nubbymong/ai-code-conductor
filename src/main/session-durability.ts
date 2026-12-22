@@ -189,7 +189,7 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
   /** Each session's conversation in the state (its target, or the one it is
    *  bound to with no transcript yet), to tell whether a re-stamp changed one. */
   function conversationsOf(state: SessionState): string {
-    return JSON.stringify(state.sessions.map((s) => (s ? [s.id, s.resumeUuid ?? null, s.resumeCwd ?? null, s.pendingResumeUuid ?? null, s.resumeDid ?? null] : null)))
+    return JSON.stringify(state.sessions.map((s) => (s ? [s.id, s.resumeUuid ?? null, s.resumeCwd ?? null, s.pendingResumeUuid ?? null] : null)))
   }
 
   function persistOnMove(sessionId: string): boolean {

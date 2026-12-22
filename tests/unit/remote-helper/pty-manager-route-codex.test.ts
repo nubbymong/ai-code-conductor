@@ -507,7 +507,7 @@ describe('a Codex SSH tab through the session helper', () => {
     const NEXT = '019dd000-0001-7000-8000-0000000000c2'
     holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: NEXT })
     await until(() => remoteTabConversation(id) === NEXT)
-    expect(remoteTabResumeTarget(id)).toEqual({ uuid: NEXT, cwd: '/home/ops', did: MACHINE.did })
+    expect(remoteTabResumeTarget(id)).toEqual({ uuid: NEXT, cwd: '/home/ops' })
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)
     expect(remoteTabResumeTarget(id)).toBeUndefined()

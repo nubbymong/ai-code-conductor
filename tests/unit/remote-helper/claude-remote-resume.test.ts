@@ -222,7 +222,7 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     expect(resumeOf(argv(first.holder))).toEqual([])
     first.holder.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: ONE })
     await until('its conversation', () => remoteTabConversation(id) === ONE)
-    expect(remoteTabResumeTarget(id)).toEqual({ uuid: ONE, cwd: '/home/dev/work', did: MACHINE.did })
+    expect(remoteTabResumeTarget(id)).toEqual({ uuid: ONE, cwd: '/home/dev/work' })
     const second = await restarted(id, first)
     expect(resumeOf(argv(second.holder))).toEqual(['--resume', ONE])
     expect(argv(second.holder)).not.toContain('--continue')

@@ -320,7 +320,7 @@ export interface ElectronAPI {
       startFrom?: boolean
       /** Session kind: an Ask Conductor one-shot. Keeps a watchdog off it (#266). */
       isAsk?: boolean
-      resume?: { uuid: string; cwd: string; did?: string }
+      resume?: { uuid: string; cwd: string }
       model?: string
       profileId?: string
       provider?: 'claude' | 'codex'
