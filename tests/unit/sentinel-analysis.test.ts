@@ -968,7 +968,7 @@ describe('a deprecation that still works is a mild finding (#845)', () => {
     expect(claude.findings[0]).toMatchObject({ severity: 'info', badgeText: MILD_NOTE })
     expect(claude.findings[0].id).toMatch(/^cc:0\.179\.0:[0-9a-f]{12}$/)
     expect(claude.findings[0].provider).toBeUndefined()
-    expect(MILD_NOTE).toBe('Nothing is broken and there is nothing for you to do. An update of the app moves off it once there is another way.')
+    expect(MILD_NOTE).toBe('The release notes call this a deprecation that still works. An update of the app moves off it once there is another way.')
     expect(MILD_TITLE_PREFIX).toBe('Deprecated, still works: ')
   })
 

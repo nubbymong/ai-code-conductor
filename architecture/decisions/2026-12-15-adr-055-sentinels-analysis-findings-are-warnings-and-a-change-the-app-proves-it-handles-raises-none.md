@@ -108,7 +108,9 @@ severe breaks only and the list silenced the line. Four rules now read so:
 
 - The reply holds two lists. A change that breaks is a warning, as above. A
   deprecation of something the app passes or reads that still works is one mild
-  finding: severity info, with the app's own note that there is nothing to do.
+  finding: severity info, with the app's own note, which says what was read:
+  "The release notes call this a deprecation that still works. An update of the
+  app moves off it once there is another way."
 - A change the app is proven to handle raises no WARNING. The list silences the
   claim that a change breaks, never a mild finding; `handledBy` is asked about
   warnings only, on a reply and at load.

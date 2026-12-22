@@ -210,8 +210,8 @@ export class SentinelState {
     const sameQuote = existing || key === null ? [] : this.state.findings.filter((x) => analysisFindingKey(x) === key)
     const met = existing ?? sameQuote.find((x) => !isMildNote(x)) ?? sameQuote[0]
     // 2.1.3-beta.42 (#845): a warning takes the place of a mild note of its
-    // passage. What the user dismissed or muted was a note that nothing is
-    // broken, so a dismissed one opens again; a mute stays. The other way
+    // passage. What the user dismissed or muted was a note of a deprecation,
+    // not of a break, so a dismissed one opens again; a mute stays. The other way
     // about (a note meeting a warning) changes nothing.
     if (met && isMildNote(met) && f.severity !== 'info') {
       const taken: SentinelFinding = { ...f, id: met.id, status: met.status === 'muted' ? 'muted' : 'open' }

@@ -441,7 +441,7 @@ function Finding({ f, h, evOpen, onEvidence, onCopy, onDismiss }: { f: SentinelF
               {f.ccVersionTo ? <span className="svc-kv-i" title="First version with the change"><span className="svc-k">Since</span><span className="svc-v" data-hot="">{f.ccVersionTo}</span></span> : null}
             </div>
           ) : null}
-          {/* 2.1.3-beta.42 (#845): an info finding's note says what there is to do (a mild one: nothing). */}
+          {/* 2.1.3-beta.42 (#845): an info finding shows its note (a mild one's says what the release notes call it). */}
           {f.severity === 'info' && f.badgeText ? <div className="sen-ev"><span className="sen-ev-t svc-meta">{f.badgeText}</span></div> : null}
           <div className="sen-ev" data-testid="sentinel-finding-evidence">
             <span className="sen-ev-t svc-meta" title={f.evidence}>{f.evidence}</span>

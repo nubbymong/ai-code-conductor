@@ -1,9 +1,11 @@
-## 2026-12-22 -- Sentinel lists a deprecation that still works, with nothing to do (#845, first part)
+## 2026-12-22 -- Sentinel lists a deprecation that still works (#845, first part)
 
 - The reply of the analysis holds a second list, deprecations. Each one is a mild
   finding (info) with the app's own title prefix and note, matched to the notes
   and cleaned as a break is. A break of the same passage wins, and an absent or
-  malformed list is an empty one.
+  malformed list is an empty one. The note says what was read: "The release
+  notes call this a deprecation that still works. An update of the app moves off
+  it once there is another way."
 - The store keeps a mild finding open at a load (an info finding is a leftover
   only when it has no surface), asks the list of handled changes about warnings
   only, and lets a warning take a mild finding's place (open again, a mute kept).

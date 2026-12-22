@@ -262,7 +262,7 @@ export const FINDING_WHAT_BREAKS_MAX = 280
 /** What a mild finding's title starts with, and what it says beneath it
  *  (2.1.3-beta.42, #845): the app's own words, never the notes'. */
 export const MILD_TITLE_PREFIX = 'Deprecated, still works: '
-export const MILD_NOTE = 'Nothing is broken and there is nothing for you to do. An update of the app moves off it once there is another way.'
+export const MILD_NOTE = 'The release notes call this a deprecation that still works. An update of the app moves off it once there is another way.'
 
 /** A marker no changelog can guess: the notes sit between two lines that
  *  carry it, so no text inside them can close the block and speak as the

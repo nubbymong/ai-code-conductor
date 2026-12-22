@@ -5306,7 +5306,9 @@ describe('the startup warning of Codex 0.179.0 about the effort (#845)', () => {
 
   it('the Sentinel entry says a handled change raises no warning, and a deprecation that still works is listed as info', () => {
     const sentinel = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'sentinel')!.body
-    expect(sentinel).toContain('A deprecation of something the app passes or reads that still works is listed as info, and its details say there is nothing to do')
+    // The finding's note is quoted word for word: it says what was read.
+    expect(sentinel).toContain('A deprecation of something the app passes or reads that still works is listed as info, and its details read: "The release notes call this a deprecation that still works. An update of the app moves off it once there is another way."')
+    expect(sentinel).not.toContain('there is nothing to do')
     expect(sentinel).toContain('raises no warning, and a warning already listed closes at the next start')
     expect(sentinel).not.toContain('raises no finding, and one already listed closes')
   })

@@ -765,7 +765,7 @@ describe('SentinelState: a mild note of a deprecation and the warning that takes
   const EVIDENCE = '- The key is deprecated and still works in this release'
   const mild = (over: Record<string, unknown> = {}) => ({
     id: 'codex-update:0.179.0:aaaaaaaaaaaa', kind: 'compat' as const, severity: 'info' as const, title: 'Deprecated, still works: a launch key',
-    evidence: EVIDENCE, badgeText: 'Nothing is broken.', surface: 1, provider: 'codex' as const, status: 'open' as const, createdAt: 1, ...over,
+    evidence: EVIDENCE, badgeText: 'The release notes call this a deprecation that still works.', surface: 1, provider: 'codex' as const, status: 'open' as const, createdAt: 1, ...over,
   })
   const warning = (over: Record<string, unknown> = {}) => ({
     ...mild(), severity: 'warn' as const, title: 'The key was dropped', badgeText: 'Sessions will not start.', createdAt: 2, ...over,
