@@ -1234,10 +1234,10 @@ mod tests {
         let status = status_for_event(&payload, &env).expect("a status through the account's link");
         assert_eq!(status.get("model").and_then(Value::as_str), Some("gpt-5.5"));
         let me = crate::store::euid();
-        assert!(read_tail(&account, &named, Some(shared.as_path()), me).is_some(), "the link to the shared folder");
+        assert!(open_session(&account, &named, Some(shared.as_path()), me).is_some(), "the link to the shared folder");
         // With no shared folder to match it against, the link is no way in.
-        assert_eq!(read_tail(&account, &named, None, me), None, "a link with no shared folder named");
-        assert_eq!(read_tail(&account, &named, Some(shared.as_path()), me.wrapping_add(1)), None, "another user's link");
+        assert!(open_session(&account, &named, None, me).is_none(), "a link with no shared folder named");
+        assert!(open_session(&account, &named, Some(shared.as_path()), me.wrapping_add(1)).is_none(), "another user's link");
         // A link to another folder, holding the same file, is refused.
         let elsewhere = user.join("elsewhere");
         std::fs::copy(&file, file_in(&elsewhere)).expect("the same file elsewhere");
@@ -1280,18 +1280,18 @@ mod tests {
         let me = crate::store::euid();
         let file = file_in(&home);
         std::fs::write(&file, rollout()).expect("write");
-        assert!(read_tail(&home, &file, None, me).is_some(), "the control: the file reads");
-        assert_eq!(read_tail(&home, &file, None, me.wrapping_add(1)), None, "another user's file was read");
+        assert!(open_session(&home, &file, None, me).is_some(), "the control: the file reads");
+        assert!(open_session(&home, &file, None, me.wrapping_add(1)).is_none(), "another user's file was read");
         // A link in the file's place.
         let real = home.join("elsewhere.jsonl");
         std::fs::rename(&file, &real).expect("move it");
         symlink(&real, &file).expect("a link");
-        assert_eq!(read_tail(&home, &file, None, me), None, "a link was followed");
+        assert!(open_session(&home, &file, None, me).is_none(), "a link was followed");
         std::fs::remove_file(&file).expect("the link goes");
         // A FIFO in its place: never opened, so nothing waits for a writer.
         mkfifo(&file);
         let asked = std::time::Instant::now();
-        assert_eq!(read_tail(&home, &file, None, me), None, "a FIFO");
+        assert!(open_session(&home, &file, None, me).is_none(), "a FIFO");
         assert!(asked.elapsed() < std::time::Duration::from_secs(2));
         std::fs::remove_file(&file).expect("the FIFO goes");
         // A link in a folder's place on the way.
@@ -1300,40 +1300,72 @@ mod tests {
         let moved = home.join("day-elsewhere");
         std::fs::rename(&day, &moved).expect("move the day");
         symlink(&moved, &day).expect("a folder link");
-        assert_eq!(read_tail(&home, &file, None, me), None, "a folder link was followed");
+        assert!(open_session(&home, &file, None, me).is_none(), "a folder link was followed");
         std::fs::remove_file(&day).expect("the link goes");
         std::fs::rename(&moved, &day).expect("back");
         // Over the bound: a sparse file one byte past it is not read.
         let f = std::fs::OpenOptions::new().write(true).open(&file).expect("open");
         f.set_len(MAX_FILE_BYTES + 1).expect("grow");
         drop(f);
-        assert_eq!(read_tail(&home, &file, None, me), None, "an oversize file was read");
+        assert!(open_session(&home, &file, None, me).is_none(), "an oversize file was read");
         std::fs::remove_dir_all(&home).expect("clean up");
     }
 
-    /// Only the end is read: a file larger than the tail gives its newest
-    /// lines, the line cut at the start left out.
+    /// A tool event comes before and after every tool call, so it reads the
+    /// file's end alone: of a longer file the newest parts, no reports, lines
+    /// or time (a part would replace what the whole file said). A turn's edges
+    /// and the holder's look read it whole.
     #[cfg(unix)]
     #[test]
-    fn only_the_last_512_kib_are_read() {
+    fn a_tool_event_reads_the_last_512_kib_alone_and_a_turns_edges_the_whole_file() {
         let home = folder("tail");
         let file = file_in(&home);
-        let old = r#"{"timestamp":"2026-12-01T00:00:00.000Z","type":"turn_context","payload":{"model":"old-model","effort":"low"}}"#;
+        let named = Named { home: home.clone(), path: file.clone(), shared: None };
         let filler = format!(r#"{{"type":"response_item","payload":{{"text":"{}"}}}}"#, "y".repeat(1000));
-        let mut text = String::from(old);
-        text.push('\n');
-        while (text.len() as u64) < TAIL_BYTES + 4096 {
-            text.push_str(&filler);
-            text.push('\n');
+        let mut short = file_of(&measured());
+        std::fs::write(&file, &short).expect("write");
+        let all = status_of(&named, Some(BEGAN), Look::End).expect("a status");
+        assert!(all.get("reports").is_some() && all.get("lines").is_some(), "the end of a short file is the whole of it");
+        while (short.len() as u64) < TAIL_BYTES + 4096 {
+            short.extend_from_slice(filler.as_bytes());
+            short.push(b'\n');
         }
-        text.push_str(&rollout());
-        std::fs::write(&file, &text).expect("write");
-        let tail = read_tail(&home, &file, None, crate::store::euid()).expect("its end");
-        assert!(tail.len() as u64 <= TAIL_BYTES);
-        assert!(tail.starts_with(b"{"), "the cut line was kept");
-        let status = status_from_tail(&tail).expect("a status");
-        assert_eq!(status.get("model").and_then(Value::as_str), Some("gpt-5.5"));
+        short.extend_from_slice(rollout().as_bytes());
+        std::fs::write(&file, &short).expect("write");
+        let end = status_of(&named, Some(BEGAN), Look::End).expect("its end");
+        assert_eq!(end.get("model").and_then(Value::as_str), Some("gpt-5.5"));
+        assert!(end.get("limits").is_some() && end.get("at").is_some() && end.get("now").is_some());
+        assert!(end.get("reports").is_none() && end.get("lines").is_none() && end.get("ms").is_none(), "{}", end.to_json());
+        let whole = status_of(&named, Some(BEGAN), Look::Whole).expect("the whole of it");
+        assert!(whole.get("reports").is_some() && whole.get("lines").is_some() && whole.get("ms").is_some(), "{}", whole.to_json());
         std::fs::remove_dir_all(&home).expect("clean up");
+    }
+
+    #[test]
+    fn only_a_turns_edges_read_the_whole_file() {
+        for kind in ["SessionStart", "UserPromptSubmit", "Stop"] {
+            assert_eq!(look_for(kind), Look::Whole, "{kind}");
+        }
+        for kind in ["PreToolUse", "PostToolUse", "PermissionRequest", ""] {
+            assert_eq!(look_for(kind), Look::End, "{kind}");
+        }
+    }
+
+    /// A tool event reads the end alone, so it must not put off the holder's
+    /// look, which reads the whole file, however often the tools come.
+    #[test]
+    fn tool_events_do_not_put_off_the_holders_look() {
+        let (env, file) = watched();
+        let mut watch = Watch::new(&env, false).expect("a watch");
+        let event = Value::obj(vec![("session_id", Value::str(CONVERSATION)), ("transcript_path", Value::str(&file))]);
+        let t = Instant::now();
+        let s = Duration::from_secs;
+        watch.hook("UserPromptSubmit", &event, t);
+        for i in 1..=4 {
+            watch.hook("PreToolUse", &event, t + s(i * 5));
+            watch.hook("PostToolUse", &event, t + s(i * 5 + 1));
+        }
+        assert!(watch.due(t + s(22)).is_some());
     }
 
     /// A conversation with two limits, a turn done before the session began
