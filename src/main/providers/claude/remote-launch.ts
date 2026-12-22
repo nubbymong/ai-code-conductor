@@ -28,8 +28,8 @@
 // id>/`, core's) runs with that folder as the CLI's config folder
 // (CLAUDE_CONFIG_DIR, `configDir`), and its session file carries the host
 // user's own settings made fit for an account's folder, as the folder's own
-// settings copy does (sanitizeClaudeManagedSettings, the copy this
-// computer's account homes get). A sign-in tab (`signIn`) runs the CLI's own
+// settings file does (CLAUDE_SETTINGS, the package's settings part, which
+// this computer's account homes are built from). A sign-in tab (`signIn`) runs the CLI's own
 // `claude auth login` in that folder instead of a session. The package's
 // remote accounts (CLAUDE_REMOTE_ACCOUNTS) name the rest: the sign-in's files
 // and fields, the folder's links into `~/.claude` (the one shared-folder list,
@@ -61,7 +61,7 @@ import { SHARED_DIR_NAMES, underHostHome } from '../../../shared/account-folder'
 import { DEFAULT_CLI_AUTH_METHOD, isCliAuthMethod } from '../../../shared/account-web-session'
 import { effortWord } from '../../../shared/effort-word'
 import { isOpaqueId } from '../../../shared/providers/ids'
-import { sanitizeClaudeManagedSettings } from './managed-launch'
+import { CLAUDE_SETTINGS } from './managed-launch'
 import { claudeImagePasteKey } from './clipboard-paste'
 import { remoteCliNotFoundWhere } from '../types'
 import { remoteSessionNameArgs } from '../../session-name-launch'
@@ -278,20 +278,6 @@ export function claudeRemotePasteKey(o: RemoteLaunchOptions, m: RemoteLaunchMach
   return claudeImagePasteKey(m.flavour === 'windows' ? 'win32' : 'linux', text)
 }
 
-/** The host user's own settings (the `home` host read) as an account's
- *  folder takes them: sanitizeClaudeManagedSettings's copy, which leaves out
- *  every key that would carry another sign-in into the account (an
- *  `apiKeyHelper`, an `env` entry naming a token or an endpoint), as this
- *  computer's account homes get theirs (account-profiles.ts
- *  writeSanitisedSettingsCopy). Null: no such file, or one the sanitiser
- *  refuses (not JSON, not an object, too deep): then no copy at all. */
-export function claudeAccountSettingsText(reads: readonly RemoteHostFile[]): string | null {
-  const home = CLAUDE_HOST_READS[0]
-  const text = reads.find((r) => r.from === home.from && r.path === home.path)?.content ?? null
-  if (text === null) return null
-  return sanitizeClaudeManagedSettings(text).text
-}
-
 /** 2.1.3-beta.20 section 3: Claude Code's accounts on a host (RemoteAccounts):
  *  the machine's own sign-in is `~/.claude.json` and `~/.claude/.credentials.json`;
  *  an account folder's, its own `.claude.json` and `.credentials.json`
@@ -312,7 +298,7 @@ export const CLAUDE_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
   links: { home: '.claude', folders: SHARED_DIR_NAMES, files: ['CLAUDE.md'] },
   configVar: CLAUDE_CONFIG_VAR,
   signOut: { program: 'claude', args: ['auth', 'logout'] },
-  settingsCopy: (reads: readonly RemoteHostFile[]) => ({ name: 'settings.json', content: claudeAccountSettingsText(reads) }),
+  settings: CLAUDE_SETTINGS,
 })
 
 /** The CLI's own sign-in, in the words claude-cli-auth.ts claudeAuthCommand
@@ -399,7 +385,7 @@ export function hooksOfSettingsText(text: string | null): Record<string, unknown
  *  and its arguments with no shell (helperHookEntry), otherwise the command
  *  string; the status line is the command string either way. `account` (2.1.3-beta.20
  *  section 3.1.7): the tab runs in an account's own folder, so the user's
- *  settings are its sanitised copy (claudeAccountSettingsText), as that
+ *  settings are its sanitised copy (CLAUDE_SETTINGS), as that
  *  folder's settings.json is: a --settings file must not carry back what the
  *  copy leaves out.
  *
@@ -420,7 +406,8 @@ export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readon
   const settingsReads = reads.filter((r) => CLAUDE_HOST_READS.some((s) => s.from === r.from && s.path === r.path))
   const hooks = concatHookMaps(...settingsReads.map((r) => hooksOfSettingsText(r.content)), own)
   const home = CLAUDE_HOST_READS[0]
-  const userText = account ? claudeAccountSettingsText(reads) : reads.find((r) => r.from === home.from && r.path === home.path)?.content ?? null
+  const userRead = reads.find((r) => r.from === home.from && r.path === home.path)?.content ?? null
+  const userText = account ? CLAUDE_SETTINGS.compose(userRead, null).text : userRead
   const user = { ...settingsOfText(userText) }
   delete user.mcpServers
   const sesCfg = sessionSettings(user, {

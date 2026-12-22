@@ -651,7 +651,7 @@ function inheritedCodexHome(env: NodeJS.ProcessEnv): Readonly<Record<string, str
 }
 
 /** S2.7.3, the harness contract: what Codex owes the app, against the one
- *  checklist (src/shared/providers/harness.ts, 19 items), item by item at each
+ *  checklist (src/shared/providers/harness.ts, 20 items), item by item at each
  *  place: this package's own members (and its window's, `descriptor.<path>`; the
  *  realm folders, the launch and the usage port as the composition root wires
  *  them; Sentinel reads its supported range and its analysis runner from the
@@ -717,6 +717,8 @@ export const CODEX_HARNESS: HarnessClaim = {
       helperThere: { members: ['session.remoteLaunch.launch'] },
     },
     accountIsolation: { local: CODEX_REALM, helperHere: CODEX_REALM, helperThere: { members: ['session.remoteLaunch.accounts'] } },
+    // An added account takes none of the user's own config.toml yet, here or on a machine (#846); ADR-068.
+    settings: { local: { gap: 'userSettings' }, helperHere: { gap: 'userSettings' }, helperThere: { gap: 'userSettings' } },
     signIn: { local: CODEX_SIGN_IN, helperHere: CODEX_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CODEX_USAGE, helperHere: CODEX_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
     tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },

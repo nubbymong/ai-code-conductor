@@ -5,7 +5,8 @@ D26, D30, D31 and D32 to `same`; D13 stays `different` for its two gaps (the Cod
 the holder reads every 15 seconds while a turn runs) and D34 stays `different` for one bound (a Codex file over 32 MiB shows no lines
 or time). D8's reason now says a container tab is read and the start binding reaches the header. Counts: same 43 to 50, different 45 to
 43, missing 31 to 26, places 268 to 275 (main's own questions of a remote session are now listed with the window's).
-On the merged list, with the other work of this beta in it: same 50, different 43, missing 26, 119 entries, 280 places.
+On the merged list, with the other work of this beta in it: same 50, different 43, missing 27, 120 entries, 280 places (the
+sixth new entry, the user's own settings in an added account, came with #846's first part).
 
 **The copy.** Claude Code saves its last `/usage` answer in its sign-in folder's config file. A holder offers the capability `limits`
 (last in `HOLDER_CAPS`) and answers `limits.read` with `limits.report`: a closed shape, at most 16 limits, 128 bytes a text, 8 KiB a

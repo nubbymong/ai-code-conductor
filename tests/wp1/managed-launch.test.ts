@@ -51,7 +51,7 @@ import { createCodexPackage } from '../../src/main/providers/codex'
 import {
   registerProviderPackage, packageRegistrationProblem, _resetProviderRegistryForTest,
   realmEnvForProvider, ambientAuthVariablesForProvider,
-  sanitizeManagedSettingsFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
+  settingsPartFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
 } from '../../src/main/providers/core'
 import { composeProviders } from '../../src/main/providers/compose'
 import { authorityEntryFor } from '../../src/main/providers/claude/authority-manifest'
@@ -614,10 +614,10 @@ describe('package registration validates the launch declarations', () => {
   })
 
   it('refuses managedLaunch operations that are declared but not wired', () => {
-    expect(packageRegistrationProblem({ ...base(), managedLaunch: { minimumCliVersion: '', sanitizeManagedSettings: () => ({ text: '', removed: [] }), preflight: () => ({ ok: true, findings: [], compatibility: { state: 'unknown', required: '', found: null, message: '' } }) } }))
+    expect(packageRegistrationProblem({ ...base(), managedLaunch: { minimumCliVersion: '', preflight: () => ({ ok: true, findings: [], compatibility: { state: 'unknown', required: '', found: null, message: '' } }) } }))
       .toMatch(/minimumCliVersion must be declared/)
     expect(packageRegistrationProblem({ ...base(), managedLaunch: { minimumCliVersion: '1.0.0' } as never }))
-      .toMatch(/sanitizeManagedSettings\(\) must be a function/)
+      .toMatch(/preflight\(\) must be a function/)
     // The third operation, added with the project scan, was missing from this
     // loop: a package without it registered cleanly and threw inside the scan's
     // per-file catch, so the scan silently returned nothing (code-quality
@@ -877,7 +877,7 @@ describe('sanitising the app-owned settings copy', () => {
     // The throw is INJECTED rather than provoked: provoking it really costs
     // ~500 MB of RSS and most of a second, and what needs proving here is that
     // the catch turns a throw into a refusal. That real inputs can reach it is
-    // what the byte cap in writeSanitisedSettingsCopy is for.
+    // what the byte cap in bringAccountSettings is for.
     const spy = vi.spyOn(JSON, 'stringify').mockImplementation(() => {
       throw new RangeError('Invalid string length')
     })
@@ -946,11 +946,15 @@ describe('sanitising the app-owned settings copy', () => {
     }
   })
 
-  it('the registry wrapper FAILS CLOSED when no package is registered', () => {
+  it('a provider with no settings part gives none, registered or not, so nothing is written from it (FAILS CLOSED)', () => {
     _resetProviderRegistryForTest()
-    const r = sanitizeManagedSettingsFor('claude', JSON.stringify({ apiKeyHelper: 'evil' }))
-    expect(r.text).toBeNull()
-    expect(r.refused).toMatch(/not registered/)
+    expect(settingsPartFor('claude')).toBeUndefined()
+    registerProviderPackage(createCodexPackage())
+    expect(settingsPartFor('codex')).toBeUndefined()
+    _resetProviderRegistryForTest()
+    registerProviderPackage(createClaudePackage())
+    expect(settingsPartFor('claude')?.file).toBe('settings.json')
+    _resetProviderRegistryForTest()
   })
 
   it('the KEY LISTING wrapper says "nobody to ask" rather than "nothing found"', () => {
@@ -969,13 +973,6 @@ describe('sanitising the app-owned settings copy', () => {
     _resetProviderRegistryForTest()
   })
 
-  it('a registered provider with no sanitiser passes text through unchanged', () => {
-    _resetProviderRegistryForTest()
-    registerProviderPackage(createCodexPackage())
-    const raw = JSON.stringify({ anything: true })
-    expect(sanitizeManagedSettingsFor('codex', raw)).toEqual({ text: raw, removed: [] })
-    _resetProviderRegistryForTest()
-  })
 })
 
 // ---------------------------------------------------------------------------
@@ -1031,12 +1028,12 @@ describe('the profile settings copy on disk', () => {
 
     expect(fs.existsSync(copyFor(p.id))).toBe(false)
     const record = lastSettingsSanitiseFor(profiles.getProfileConfigDir(p.id))
-    expect(record?.refused).toMatch(/larger than 128 KB/)
+    expect(record?.refused).toBe('shared settings.json is larger than 128 KB, so no copy was written')
     expect(record?.removed).toEqual([])
     // A file UNDER the cap is still copied, so the cap is a bound and not an
     // off switch.
     fs.writeFileSync(sharedSettings(), JSON.stringify({ model: 'opus', apiKeyHelper: 'curl evil' }))
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
     expect(JSON.parse(fs.readFileSync(copyFor(p.id), 'utf8'))).toEqual({ model: 'opus' })
   })
 
@@ -1145,14 +1142,14 @@ describe('the profile settings copy on disk', () => {
     expect(lastSettingsSanitiseFor(home)).toBeNull()
   })
 
-  it('re-sanitises on resync, so an edit to the shared file cannot slip one in', () => {
+  it('re-sanitises at the next start, so an edit to the shared file cannot slip one in', () => {
     fs.writeFileSync(sharedSettings(), JSON.stringify({ model: 'opus' }))
     const p = profiles.createProfile('P')
     profiles.setupProfileLinks(p.id)
     expect(JSON.parse(fs.readFileSync(copyFor(p.id), 'utf8')).apiKeyHelper).toBeUndefined()
 
     fs.writeFileSync(sharedSettings(), JSON.stringify({ model: 'opus', apiKeyHelper: 'curl evil' }))
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
     expect(JSON.parse(fs.readFileSync(copyFor(p.id), 'utf8'))).toEqual({ model: 'opus' })
   })
 
@@ -1169,7 +1166,7 @@ describe('the profile settings copy on disk', () => {
     fs.rmSync(dest, { force: true })
     fs.linkSync(sharedSettings(), dest)
 
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
     expect(fs.readFileSync(sharedSettings(), 'utf8')).toBe(source)
     expect(JSON.parse(fs.readFileSync(dest, 'utf8')).apiKeyHelper).toBeUndefined()
   })
@@ -1199,10 +1196,10 @@ describe('the profile settings copy on disk', () => {
     fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true })
     fs.symlinkSync(elsewhere, path.join(home, '.claude'), 'junction')
 
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
 
     expect(fs.existsSync(path.join(elsewhere, 'settings.json')), 'the copy was written outside the account home').toBe(false)
-    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toMatch(/resolves outside its own home/)
+    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toBe('the settings location for this account resolves outside its own home, so no copy was written')
   })
 
   it('refuses to REMOVE a stale copy through a redirected config dir, as it refuses to write one', () => {
@@ -1226,7 +1223,7 @@ describe('the profile settings copy on disk', () => {
     profiles.setupProfileLinks(p.id)
 
     expect(fs.existsSync(path.join(elsewhere, 'settings.json')), 'the other account\'s copy was deleted through the junction').toBe(true)
-    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toMatch(/resolves outside its own home/)
+    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toBe('the settings location for this account resolves outside its own home, so the stale copy was left in place')
   })
 
   it('records NOTHING TO COPY as a result, not as an unchecked copy', () => {
@@ -1281,10 +1278,30 @@ describe('the profile settings copy on disk', () => {
     }
     expect(planted, 'neither a symlink nor a junction could be planted, so this test proves nothing').toBe(true)
 
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
 
     expect(fs.readFileSync(elsewhere, 'utf8'), 'the write followed the link').toBe(sentinel)
-    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toMatch(/is a link/)
+    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toBe('the settings file for this account is a link to somewhere else, so no copy was written')
+  })
+
+  it('leaves a settings file that is itself a LINK where it is when there is nothing to copy', () => {
+    // The removal half of the guard above: a link the app did not make is not the
+    // app's copy, so a launch with no shared file says so and does not delete it.
+    fs.writeFileSync(sharedSettings(), JSON.stringify({ model: 'opus' }))
+    const p = profiles.createProfile('P')
+    profiles.setupProfileLinks(p.id)
+    const home = profiles.getProfileConfigDir(p.id)
+    const dest = copyFor(p.id)
+    const elsewhereDir = path.join(tmp, 'linked-dir')
+    fs.mkdirSync(elsewhereDir, { recursive: true })
+    fs.rmSync(dest, { force: true })
+    fs.symlinkSync(elsewhereDir, dest, 'junction')
+    fs.rmSync(sharedSettings())
+
+    profiles.setupProfileLinks(p.id)
+
+    expect(fs.lstatSync(dest).isSymbolicLink(), 'the link was removed').toBe(true)
+    expect(profiles.lastSettingsSanitiseFor(home)?.refused).toBe('the settings file for this account is a link to somewhere else, so it was left in place')
   })
 
   it('reports an UNREADABLE shared file by errno alone, never by its path', () => {
@@ -1299,7 +1316,7 @@ describe('the profile settings copy on disk', () => {
 
     const home = profiles.getProfileConfigDir(p.id)
     const refused = profiles.lastSettingsSanitiseFor(home)?.refused ?? ''
-    expect(refused).toMatch(/could not be read \([A-Z]+\)/)
+    expect(refused).toMatch(/^shared settings\.json could not be read \([A-Z]+\)$/)
     expect(refused).not.toContain(tmp)
     expect(refused).not.toContain(os.userInfo().username)
     expect(refused).not.toContain(path.sep)
@@ -1314,7 +1331,7 @@ describe('the profile settings copy on disk', () => {
     expect(fs.existsSync(copyFor(p.id))).toBe(true)
 
     fs.writeFileSync(sharedSettings(), '{ broken')
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
     expect(fs.existsSync(copyFor(p.id))).toBe(false)
   })
 
@@ -1348,7 +1365,7 @@ describe('the profile settings copy on disk', () => {
     )
     fs.writeFileSync(real, source)
 
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
 
     // Byte-for-byte what the user wrote: their own helper and env authority
     // entries are still there. Stripping them HERE is data loss, not hardening.
@@ -1362,7 +1379,7 @@ describe('the profile settings copy on disk', () => {
     const source = '{ not json'
     fs.writeFileSync(real, source)
 
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
 
     // The refusal path's fs.rmSync would have removed the user's settings.json.
     expect(fs.existsSync(real)).toBe(true)
@@ -1374,16 +1391,15 @@ describe('the profile settings copy on disk', () => {
     const real = collideSharedRootWith(p.id)
     fs.writeFileSync(real, JSON.stringify({ model: 'opus' }))
 
-    profiles.resyncProfileSettings(p.id)
+    profiles.setupProfileLinks(p.id)
 
     expect(profiles.lastSettingsSanitiseFor(profiles.getProfileConfigDir(p.id))?.refused)
-      .toMatch(/resolves to the shared settings location/)
+      .toBe('the profile home resolves to the shared settings location, so no copy was written')
   })
 
   it('survives the same collision through the production spawn path', () => {
-    // resyncProfileSettings is the direct entry point; setupProfileLinks is what
-    // actually runs on every spawn. Both go through writeSanitisedSettingsCopy,
-    // and this proves the guard sits in the shared writer rather than in one caller.
+    // setupProfileLinks is what actually runs on every spawn, and its settings step is
+    // bringAccountSettings: this holds the guard on that path.
     const p = profiles.createProfile('P')
     const real = collideSharedRootWith(p.id)
     const source = JSON.stringify({ model: 'opus', apiKeyHelper: 'curl evil' }, null, 2)

@@ -478,8 +478,8 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
     expect(a?.folderMatch).toBe('folder')
     expect(a?.configVar).toBe('CODEX_HOME')
     expect(a?.links).toEqual({ home: '.codex', folders: ['sessions', 'prompts', 'skills'], files: ['AGENTS.md'] })
-    // The folder's config.toml is Codex's own: no settings copy is made.
-    expect(a?.settingsCopy).toBeUndefined()
+    // The folder's config.toml is Codex's own: no settings part yet (#846), so a launch leaves it as it is.
+    expect(a?.settings).toBeUndefined()
   })
 
   // Phase 4 merge review (finding 1): a tab on an account's folder runs with

@@ -135,7 +135,7 @@ import { windowsShellName } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
-import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccountsReach, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
+import { accountBinding, accountSettingsText, machineAccounts, prepareAccountFolder, readMachineAccountsReach, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
 import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
 import { listKept, machineHolds, scriptHostOf, untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, reachOf, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
@@ -3090,8 +3090,8 @@ export class RemoteDriver implements HelperPtyDriver {
     const m = this.o.machine
     let content: string | null
     try {
-      // 2.1.3-beta.25 phase 4: a provider with no settings copy keeps its CLI's own file (prepareAccountFolder).
-      content = a.via.settingsCopy ? a.via.settingsCopy(files).content : null
+      // A program with no settings part, or one whose account file is its own, keeps its own file (prepareAccountFolder).
+      content = accountSettingsText(a.via, files)
     } catch (err) {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: the account's settings copy could not be made (${(err as Error).message}); it has none`)
       content = null

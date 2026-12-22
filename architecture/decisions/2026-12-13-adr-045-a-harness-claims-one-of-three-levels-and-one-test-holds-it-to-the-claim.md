@@ -4,6 +4,9 @@
   2026-12-11; the beta.38 scope plan v2, approved 2026-12-13, carries it as
   S2.7.3). Built by lane S273 of 2.1.3-beta.38.
 - Date: 2026-12-13
+- Changed: 2026-12-22 (ADR-068, #846): the checklist holds 20 items. The 13 of
+  point 1 became 19 with the harness definition, and `settings` was added at
+  Full: the user's own settings of the program reach an account the app added.
 - Related: ADR-009 (adversarial review; tabled to the round before stable),
   ADR-044 (the last ADR before this one)
 
