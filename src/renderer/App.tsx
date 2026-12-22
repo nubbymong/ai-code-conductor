@@ -118,7 +118,7 @@ import OnboardingModal from './components/github/onboarding/OnboardingModal'
 import AutoDetectBanner from './components/github/AutoDetectBanner'
 import { handleAutoDetectAccept } from './utils/githubAutoDetectAccept'
 import type { SessionState } from './types/electron'
-import { buildSessionState, buildSessionStateWithResumeTargets, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restorePlanAtStart, splitRestoreOffer, dropUpdateMarkOnDisk, persistAfterDontOpen, closeDeclinedTabs } from './session-persistence'
+import { buildSessionState, buildSessionStateWithResumeTargets, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreForRun, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restorePlanAtStart, splitRestoreOffer, dropUpdateMarkOnDisk, persistAfterDontOpen, closeDeclinedTabs } from './session-persistence'
 import { reportCrashRestore, reportUpdateHandover } from './lib/update-handover'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
 import { useTellFrontShown } from './hooks/useTellFrontShown'
@@ -1515,8 +1515,8 @@ export default function App() {
     // and once it lands after a crash whose load found a session ended, the
     // restore notice says so (reportCrashRestore).
     hearFirstOutput(saved.sessions.map((s) => s.id))
-    const landed = restoreSavedSessions(saved, restoreUnsettledRef, { afterUpdate, ...(savedOrderRef.current ? { order: savedOrderRef.current } : {}) })
-    runRestored(landed, saved.sessions.map((s) => s.id), crashStoppedRef.current ? 'crash' : report)
+    const { tabsIn, landed } = restoreForRun(saved, restoreUnsettledRef, { afterUpdate, ...(savedOrderRef.current ? { order: savedOrderRef.current } : {}) })
+    runRestored(tabsIn, saved.sessions.map((s) => s.id), crashStoppedRef.current ? 'crash' : report)
     return landed
   }
 
@@ -1526,10 +1526,11 @@ export default function App() {
     setRestoreRunOn(true)
   }
 
-  /** Once the restore has landed, bring its tabs back behind the cover: the run (lib/restore-run.ts) starts them, the front tab first, three at a time. What
-   *  ended is told to the notice after it (reportUpdateHandover), never before: the tabs have started by then. */
-  const runRestored = (landed: Promise<boolean>, ids: ReadonlyArray<string>, report: 'update' | 'crash' | 'none') => {
-    void landed.then(async (ok) => {
+  /** Once the restored tabs are in the store (not once their set is written: restoreForRun), bring them back behind the cover: the run
+   *  (lib/restore-run.ts) starts them, the front tab first, three at a time. What ended is told to the notice after it (reportUpdateHandover), never
+   *  before: the tabs have started by then. */
+  const runRestored = (tabsIn: Promise<boolean>, ids: ReadonlyArray<string>, report: 'update' | 'crash' | 'none') => {
+    void tabsIn.then(async (ok) => {
       const saved = new Set(ids)
       const store = useSessionStore.getState()
       const tabs = ok ? store.sessions.filter((s) => saved.has(s.id)).map((s) => s.id) : []
@@ -1563,8 +1564,8 @@ export default function App() {
     beginRestoreRun()
     setPendingRestore(parts.rest)
     hearFirstOutput(parts.live.sessions.map((s) => s.id))
-    const landed = restoreSavedSessions(parts.live, restoreUnsettledRef, { afterUpdate: true, order: savedOrderRef.current })
-    runRestored(landed, parts.live.sessions.map((s) => s.id), 'crash')
+    const { tabsIn, landed } = restoreForRun(parts.live, restoreUnsettledRef, { afterUpdate: true, order: savedOrderRef.current })
+    runRestored(tabsIn, parts.live.sessions.map((s) => s.id), 'crash')
     return landed
   }
 

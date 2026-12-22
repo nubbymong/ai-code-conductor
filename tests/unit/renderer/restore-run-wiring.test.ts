@@ -4,7 +4,7 @@
  * restore-run-app.test.ts; the cover is restoring-cover.test.tsx; the turns of the chain are boot-gates.test.ts.
  *
  *  - every restore (Resume, an update's Save sessions, the live tabs of a crash) begins the run in the same breath it clears the offer
- *    (the cover is up from the answer), and once it has landed the run starts the tabs and only then tells the notice what ended;
+ *    (the cover is up from the answer), and once its tabs are in the store the run starts them and only then tells the notice what ended;
  *  - the cover is the restoring turn's: drawn under the splash, inert below, with the launch dialogs held;
  *  - app:ready says a restore is under way while the run is, and not a moment after it ends;
  *  - the cover stands 0.5 s after a whole run, 2 s with a kept one, counted from the run's end, then goes and the front tab says it is shown;
@@ -20,18 +20,18 @@ const read = (f: string): string => readFileSync(join(process.cwd(), f), 'utf8')
 const APP = read('src/renderer/App.tsx')
 const flat = (s: string): string => s.replace(/\s+/g, ' ')
 
-describe('a restore begins the run and, once landed, runs it', () => {
-  it('Resume, the update\'s restore and the live restore each begin the run before the offer is cleared, and run it when the restore has landed', () => {
+describe('a restore begins the run and, once its tabs are in, runs it', () => {
+  it('Resume, the update\'s restore and the live restore each begin the run before the offer is cleared, and run it when the restored tabs are in the store', () => {
     const saved = APP.slice(APP.indexOf('const resumeSaved = '), APP.indexOf('const beginRestoreRun = '))
     expect(saved.indexOf('beginRestoreRun()')).toBeGreaterThan(saved.indexOf('restoreUnsettledRef.current = true'))
     expect(saved.indexOf('beginRestoreRun()')).toBeLessThan(saved.indexOf('setPendingRestore(null)'))
-    expect(saved).toContain("runRestored(landed, saved.sessions.map((s) => s.id), crashStoppedRef.current ? 'crash' : report)")
+    expect(saved).toContain("runRestored(tabsIn, saved.sessions.map((s) => s.id), crashStoppedRef.current ? 'crash' : report)")
     const live = APP.slice(APP.indexOf('const resumeLive = '), APP.indexOf('const unaskedRestore = '))
     expect(live.indexOf('beginRestoreRun()')).toBeLessThan(live.indexOf('setPendingRestore(parts.rest)'))
-    expect(live).toContain("runRestored(landed, parts.live.sessions.map((s) => s.id), 'crash')")
+    expect(live).toContain("runRestored(tabsIn, parts.live.sessions.map((s) => s.id), 'crash')")
   })
 
-  it('the run is given the tabs the restore put in the store, in tab order, with the one in front; it begins nothing for a restore that did not land', () => {
+  it('the run is given the tabs the restore put in the store, in tab order, with the one in front; it begins nothing for a restore that did not get them there', () => {
     const run = APP.slice(APP.indexOf('const runRestored = '), APP.indexOf('// The cover stands a while after the run ends'))
     expect(flat(run)).toContain('const tabs = ok ? store.sessions.filter((s) => saved.has(s.id)).map((s) => s.id) : []')
     expect(flat(run)).toContain('if (tabs.length === 0) { stopHearing(ids); setRestoreRunOn(false); return }')
@@ -48,10 +48,10 @@ describe('a restore begins the run and, once landed, runs it', () => {
   it('the tabs\' output is listened for before the restore puts them in the store, and dropped when it does not land', () => {
     const saved = APP.slice(APP.indexOf('const resumeSaved = '), APP.indexOf('const beginRestoreRun = '))
     expect(saved.indexOf('hearFirstOutput(')).toBeGreaterThan(-1)
-    expect(saved.indexOf('hearFirstOutput(')).toBeLessThan(saved.indexOf('restoreSavedSessions('))
+    expect(saved.indexOf('hearFirstOutput(')).toBeLessThan(saved.indexOf('restoreForRun('))
     const live = APP.slice(APP.indexOf('const resumeLive = '), APP.indexOf('const unaskedRestore = '))
     expect(live.indexOf('hearFirstOutput(')).toBeGreaterThan(-1)
-    expect(live.indexOf('hearFirstOutput(')).toBeLessThan(live.indexOf('restoreSavedSessions('))
+    expect(live.indexOf('hearFirstOutput(')).toBeLessThan(live.indexOf('restoreForRun('))
     const run = APP.slice(APP.indexOf('const runRestored = '), APP.indexOf('// The cover stands a while after the run ends'))
     expect(flat(run)).toContain('if (tabs.length === 0) { stopHearing(ids); setRestoreRunOn(false); return }')
   })

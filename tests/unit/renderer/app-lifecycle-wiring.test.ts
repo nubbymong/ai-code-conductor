@@ -430,8 +430,10 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(order).toEqual(['close', 'persist'])
   })
 
-  it('Resume hands the WHOLE saved set to restoreSavedSessions (none dropped), and clears the prompt first', async () => {
+  it('Resume hands the WHOLE saved set to the restore (none dropped), and clears the prompt first', async () => {
     const order: string[] = []
+    // 2.1.3-beta.42 (#825): the run is given the answer that its tabs are in the store, not the restore's, which waits for its write.
+    const TABS_IN = Promise.resolve(true)
     const savedOrderRef: { current: string[] | null } = { current: null }
     const crashStoppedRef: { current: ReadonlySet<string> | null } = { current: null }
     // Walk fix W1: a session whose provider cannot launch is restored too (it
@@ -451,12 +453,12 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       setRestoreTally: (t: unknown) => { tally = t; order.push('tally') },
       // 2.1.3-beta.42 (#825): each tab's output is heard from before the restore puts it in the store.
       hearFirstOutput: (ids: string[]) => { order.push(`hear:${ids.join()}`) },
-      restoreSavedSessions: async (s: unknown, _ref: unknown, deps: { afterUpdate?: unknown; order?: unknown }) => {
+      restoreForRun: (s: unknown, _ref: unknown, deps: { afterUpdate?: unknown; order?: unknown }) => {
         order.push(`restore:${s === saved}`)
         order.push(`deps:${Object.keys(deps).every((k) => k === 'afterUpdate' || k === 'order')}`)
         order.push(`afterUpdate:${deps.afterUpdate}`)
         if ('order' in deps) order.push(`order:${(deps.order as string[]).join()}`)
-        return true
+        return { tabsIn: TABS_IN, landed: Promise.resolve(true) }
       },
       restoreUnsettledRef,
       // 2.1.3-beta.38: none restored live before the prompt here.
@@ -464,10 +466,10 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       savedOrderRef,
       crashStoppedRef,
       // 2.1.3-beta.42 (#825): the restore is a run behind the Restoring cover. It begins with the restore (the cover is up from the answer), and once
-      // the restore has landed the run starts the tabs (runRestored), then tells the notice what ended: 'crash' when the load found a session ended,
-      // the way it was asked for otherwise.
+      // the restored tabs are in the store the run starts them (runRestored), then tells the notice what ended: 'crash' when the load found a
+      // session ended, the way it was asked for otherwise.
       beginRestoreRun: () => { order.push('begin') },
-      runRestored: (_landed: unknown, ids: string[], report: string) => { order.push(`run:${ids.join()}:${report}`) },
+      runRestored: (tabsIn: unknown, ids: string[], report: string) => { order.push(`${tabsIn === TABS_IN ? 'run' : 'run-on-another-answer'}:${ids.join()}:${report}`) },
     })
     handler(saved, false)
     // P3.5 fix round 1 (item D): the offer is let go before the restore writes the file.
@@ -495,6 +497,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
 
   it('2.1.3-beta.38: the live restore after a crash restores the live tabs on their own accounts (afterUpdate) and leaves the rest to the prompt; none left, it is the whole answer (resumeSaved)', () => {
     const order: string[] = []
+    const TABS_IN = Promise.resolve(true)
     const offer = { sessions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], activeSessionId: 'a', savedAt: 1 }
     const restoreUnsettledRef = { current: false }
     const liveBackRef = { current: [] as unknown[] }
@@ -507,9 +510,9 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       setPendingRestore: (v: { sessions: Array<{ id: string }> }) => { order.push(`pending:${v.sessions.map((s) => s.id).join()}`) },
       resumeSaved: (s: { sessions: Array<{ id: string }> }, afterUpdate: boolean, report: string) => { order.push(`resumeSaved:${s.sessions.map((x) => x.id).join()}:${afterUpdate}:${report}`) },
       hearFirstOutput: (ids: string[]) => { order.push(`hear:${ids.join()}`) },
-      restoreSavedSessions: async (s: { sessions: Array<{ id: string }> }, _ref: unknown, deps: { afterUpdate?: boolean; order?: string[] }) => { order.push(`restore:${s.sessions.map((x) => x.id).join()}:${deps.afterUpdate}:${deps.order?.join('/')}`) },
+      restoreForRun: (s: { sessions: Array<{ id: string }> }, _ref: unknown, deps: { afterUpdate?: boolean; order?: string[] }) => { order.push(`restore:${s.sessions.map((x) => x.id).join()}:${deps.afterUpdate}:${deps.order?.join('/')}`); return { tabsIn: TABS_IN, landed: Promise.resolve(true) } },
       beginRestoreRun: () => { order.push('begin') },
-      runRestored: (_landed: unknown, ids: string[], report: string) => { order.push(`run:${ids.join()}:${report}`) },
+      runRestored: (tabsIn: unknown, ids: string[], report: string) => { order.push(`${tabsIn === TABS_IN ? 'run' : 'run-on-another-answer'}:${ids.join()}:${report}`) },
       restoreUnsettledRef, liveBackRef,
       savedOrderRef,
     })

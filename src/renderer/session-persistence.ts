@@ -709,6 +709,10 @@ export interface RestoreSavedSessionsDeps {
    *  store keeps the tabs it names in that order (sessionStore
    *  restoreSessions). */
   order?: ReadonlyArray<string>
+  /** 2.1.3-beta.42 (#825): the restored tabs are in the store and only the write of the restored set is left. The run that
+   *  brings them back begins here (restoreForRun), not once the write has answered: a write that does not answer must not
+   *  hold the window. Not called when the restore fails before this point. */
+  onTabsIn?: () => void
 }
 
 // Restore saved sessions on startup. Lifted out of App.tsx (2.1.1) as a pure
@@ -852,6 +856,7 @@ export async function restoreSavedSessions(
     // copy is always current, with no empty gap. main enriches on save, and the
     // restored resumeUuid/resumeCwd are still on the records (TerminalView clears
     // them only at spawn), so the exact-resume targets are preserved.
+    deps.onTabsIn?.()
     try {
       await window.electronAPI.session.save(buildSessionState())
     } catch {
@@ -879,4 +884,22 @@ export async function restoreSavedSessions(
     if (deps.afterUpdate === true) closeTabsNotRestored(savedState.sessions)
     return false
   }
+}
+
+/**
+ * restoreSavedSessions for a run (2.1.3-beta.42, #825). `tabsIn` settles as soon as the restored tabs are in the store (true), or with the
+ * restore's own answer when it ends before that (false: it failed). `landed` is the restore's own answer, after the write. The two differ
+ * only in when: restoreUnsettledRef is cleared as before, once the write step is over.
+ */
+export function restoreForRun(
+  savedState: SessionState,
+  restoreUnsettledRef: { current: boolean },
+  deps: RestoreSavedSessionsDeps,
+): { tabsIn: Promise<boolean>; landed: Promise<boolean> } {
+  let settle: (ok: boolean) => void = () => {}
+  const tabsIn = new Promise<boolean>((resolve) => { settle = resolve })
+  const landed = restoreSavedSessions(savedState, restoreUnsettledRef, { ...deps, onTabsIn: () => settle(true) })
+  // The first answer stands: this one is for a restore that ended before its tabs were in.
+  void landed.then(settle, () => settle(false))
+  return { tabsIn, landed }
 }
