@@ -958,10 +958,12 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   // under way has already copied older names into its own totals, which the
   // same transaction corrects; the pages it has still to read are in tk_events,
   // corrected there. The older builds' totals are left as they are.
+  /** The live tables that keep a price name: what is read and what is written. */
+  const priceNameTables = ['tk_events', DAILY, HEAT, 'tk_session_models']
   const priceNameRows = (table: string): string => `SELECT model, priceModel FROM ${table} WHERE priceModel <> model`
   type PriceNameMove = { model: string; stored: string; closer: string }
   const movePriceNamesTxn = sqlite.transaction((moves: PriceNameMove[]) => {
-    const tables = ['tk_events', DAILY, HEAT, 'tk_session_models', ...(rebuild ? [`${DAILY}_next`, `${HEAT}_next`] : [])]
+    const tables = [...priceNameTables, ...(rebuild ? [`${DAILY}_next`, `${HEAT}_next`] : [])]
     for (const table of tables) {
       const update = sqlite.prepare(`UPDATE ${table} SET priceModel = @closer WHERE model = @model AND priceModel = @stored`)
       for (const move of moves) update.run(move)
@@ -971,7 +973,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   const rekeyPriceModels = (closer: (model: string, stored: string) => string | null): number | null => {
     try {
       // Prepared per call: a rebuild swaps the rollup tables.
-      const pairs = sqlite.prepare(['tk_events', DAILY, HEAT, 'tk_session_models'].map(priceNameRows).join(' UNION '))
+      const pairs = sqlite.prepare(priceNameTables.map(priceNameRows).join(' UNION '))
         .all() as Array<{ model: string; priceModel: string }>
       const moves: PriceNameMove[] = []
       for (const pair of pairs) {
