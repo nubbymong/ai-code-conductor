@@ -157,6 +157,54 @@ describe('removeConductorVisionFromCodexConfig (Codex config heal)', () => {
     }
   })
 
+  // Codex writes [mcp_servers.<name>.tools.<tool>] when a tool is allowed for
+  // good. Left alone it is a server with no command and no url, which Codex
+  // does not load.
+  it('takes the tables under its own table with it, at any depth, before it or after it', async () => {
+    const tomlPath = join(codexHome, 'config.toml')
+    const above = [
+      '[mcp_servers.my-tool]',
+      'command = "node"',
+      '[mcp_servers.my-tool.tools.a]',
+      'approval_mode = "approve"',
+      '[mcp_servers.conductor-mine.tools.a]',
+      'approval_mode = "approve"',
+    ]
+    const block = [
+      '[mcp_servers.conductor.tools.vision_url]',
+      'approval_mode = "approve"',
+      '',
+      '# Managed by Claude Command Center -- do not edit directly.',
+      '[mcp_servers.conductor]',
+      'url = "http://localhost:19333/mcp"',
+      '',
+      '[mcp_servers.conductor.tools.vision_click]',
+      'approval_mode = "approve"',
+      '',
+      '[ mcp_servers."conductor".env ]',
+      'A = "1"',
+      '',
+      '[[mcp_servers.conductor.extra.list]]',
+      'b = 2',
+    ]
+    const below = ['', '[mcp_servers.other-tool]', 'command = "python"', '']
+    const mod = await importFresh()
+    for (const eol of ['\n', '\r\n']) {
+      writeFileSync(tomlPath, [...above, '', ...block, ...below].join(eol), 'utf-8')
+      mod.removeConductorVisionFromCodexConfig()
+      expect(readFileSync(tomlPath, 'utf-8')).toBe([...above, ...below].join(eol))
+    }
+  })
+
+  it('leaves tables under a name the app has no table for: they are the user\'s own entry', async () => {
+    const tomlPath = join(codexHome, 'config.toml')
+    const own = '[mcp_servers]\nconductor.command = "node"\n\n[mcp_servers.conductor.tools.a]\napproval_mode = "approve"\n'
+    writeFileSync(tomlPath, own, 'utf-8')
+    const mod = await importFresh()
+    mod.removeConductorVisionFromCodexConfig()
+    expect(readFileSync(tomlPath, 'utf-8')).toBe(own)
+  })
+
   it('takes both blocks out of a file that holds both, and keeps a byte-order mark', async () => {
     const tomlPath = join(codexHome, 'config.toml')
     writeFileSync(tomlPath, '\ufeff[mcp_servers.conductor-vision]\nurl = "a"\n\n[mcp_servers.conductor]\nurl = "b"\n\n[t]\nx = 1\n', 'utf-8')
