@@ -217,6 +217,10 @@ function unchangedAndFullyScanned(cursor: TkFileCursor | null, st: nodeFs.Stats,
   return (cursor.scannedTo ?? cursor.lastOffset) >= st.size
 }
 
+/** Whether two entries of a price list charge the same, all four rates. */
+const samePrice = (a: TkPricing | undefined, b: TkPricing): boolean =>
+  !!a && a.input === b.input && a.output === b.output && a.cacheRead === b.cacheRead && a.cacheWrite === b.cacheWrite
+
 export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWorkerDeps = {}): TokenomicsWorker {
   const fs = deps.fs ?? nodeFs
   const maxTickBytes = deps.maxTickBytes ?? MAX_TICK_BYTES
@@ -393,13 +397,21 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
 
   const post = (m: FromTkWorker): void => host.post(m)
   const logw = (level: 'info' | 'warn' | 'error', message: string): void => post({ type: 'log', entry: { level, message } })
+  /** #843: the name a stored turn moves to under this list, or null to leave
+   *  it. Two names at the same four rates give the same figure, so the stored
+   *  one stays: a later list may hold only that one (a fetched list holds dated
+   *  ids that the built-in table has not). */
+  const priceNameMove = (model: string, stored: string): string | null => {
+    const next = closerPriceModel(model, stored, priceKeys)
+    return next !== null && !samePrice(pricing[stored], pricing[next]) ? next : null
+  }
   /** A new price list: it prices what is read and shown from now on, and
    *  (#843) puts right the names of turns stored before it held their model.
    *  Returns how many names moved. */
   const setPricing = (p: Record<string, TkPricing>): number => {
     pricing = p
     priceKeys = Object.keys(p)
-    return db ? db.rekeyPriceModels((model, stored) => closerPriceModel(model, stored, priceKeys)) : 0
+    return db ? db.rekeyPriceModels(priceNameMove) : 0
   }
 
   /** What a walk of the Claude projects folder found (2.1.3-beta.5): the
