@@ -624,6 +624,22 @@ describe('the user\'s own tools', () => {
     expect(values(off)).not.toHaveProperty(['mcp_servers.web.url'])
   })
 
+  it('a tool changed in the account stays with the choice turned off, and is named as the account\'s own', () => {
+    const user = lines('[mcp_servers.m]', 'command = "run"', '[mcp_servers.m.env]', 'A = "1"', 'B = "2"')
+    const gone = changed(merged(user, null), 'B = "2"\n', '')
+    const off = compose(user, gone, ['tools'])
+    expect(values(off.text ?? gone)['mcp_servers.m.env.A']).toBe('1')
+    expect(off.own).toEqual(['mcp_servers.m'])
+  })
+
+  it('every tool written in one value with a tool changed in the account is named with it, the choice turned off', () => {
+    const user = lines('mcp_servers = { a = { command = "x" }, b = { command = "y" } }')
+    const edited = changed(merged(user, null), 'command = "x"', 'command = "z"')
+    const off = compose(user, edited, ['tools'])
+    expect(values(off.text ?? edited)['mcp_servers.b.command']).toBe('y')
+    expect(off.own).toEqual(['mcp_servers.a', 'mcp_servers.b'])
+  })
+
   it.each([
     ['an entry Codex can not load', 'mcp_servers = { lost = { args = ["x"] }, mine = { command = "y" } }'],
     ['an entry with the app\'s own name', 'mcp_servers = { conductor = { command = "x" }, mine = { command = "y" } }'],
