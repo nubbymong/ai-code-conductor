@@ -183,6 +183,14 @@ describe('app knowledge after P3.11', () => {
   })
 })
 
+// #846: the switch for a Codex account's tools takes out what was brought, but never a tool the account changed.
+describe('app knowledge on your own Codex settings in an added account', () => {
+  it('says a tool changed in the account stays when the switch is off', () => {
+    const codex = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'codex')!.body
+    expect(codex).toContain('what was brought is taken out at the account\'s next start, except a tool you changed in that account, which stays.')
+  })
+})
+
 // P3.12 (rows 31, 32, 65): the Logs page indexes a local Codex session's
 // conversation (from its own account folder); a Codex session's name is kept
 // next to a conversation the app knows for certain, with the rename
