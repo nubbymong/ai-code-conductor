@@ -120,7 +120,7 @@ pub(crate) const RECHECK: Duration = Duration::from_millis(100);
 /// cannot watch (POLLNVAL; the poll(2) manual of macOS says so of devices, a
 /// terminal among them), which is read as before.
 pub fn run(args: &[String]) {
-    let deadline = Instant::now() + DEADLINE;
+    let deadline = Instant::now() + budget(None, 0);
     let args = args.to_vec();
     let (done_tx, done) = mpsc::channel::<()>();
     let worker = thread::Builder::new().spawn(move || {
@@ -130,6 +130,11 @@ pub fn run(args: &[String]) {
     if worker.is_ok() {
         wait_for_work(&done, deadline);
     }
+}
+
+/// How long from now the hook mode may run.
+fn budget(_born_ms: Option<u64>, _now_ms: u64) -> Duration {
+    DEADLINE
 }
 
 /// The hook and status modes' main thread: wait for the work (`done`) until
@@ -1060,6 +1065,13 @@ mod tests {
         // at the door, and a small part of the 2 s.
         assert_eq!(PRINT_MARGIN, Duration::from_millis(250));
         assert!(PRINT_MARGIN >= RETRY_EVERY * 5 && PRINT_MARGIN * 8 <= DEADLINE);
+    }
+
+    #[test]
+    fn the_deadline_counts_from_the_process_s_birth() {
+        let now = 1_700_000_000_000;
+        // A process that took 600 ms to start has 1.4 s of its 2 s left.
+        assert_eq!(budget(Some(now - 600), now), Duration::from_millis(1400));
     }
 
     #[test]
