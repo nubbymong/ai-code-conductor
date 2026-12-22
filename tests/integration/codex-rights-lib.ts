@@ -60,13 +60,14 @@ export type RightsRequest =
   | { kind: 'turn'; run: string }
   | { kind: 'search'; run: string }
   | { kind: 'tool'; run: string; call: { name: string; namespace?: string } | null }
+  | { kind: 'write'; run: string; call: { name: string } | null }
   | { kind: 'result'; run: string; output: string }
   | { kind: 'other' }
 
 type Item = { type?: string; role?: string; call_id?: string; output?: unknown; content?: unknown; tools?: Tool[] }
 type Tool = { type?: string; name?: string; tools?: Array<{ name?: string }>; function?: { name?: string } }
 
-const PROMPT = /rights (turn|tool) ([A-Za-z0-9-]{1,64})/
+const PROMPT = /rights (turn|tool|write) ([A-Za-z0-9-]{1,64})/
 const textOf = (it: Item): string => (Array.isArray(it.content) ? it.content.map((c) => String((c as { text?: unknown }).text ?? '')).join('\n') : String(it.content ?? ''))
 
 /** The stand-in tool server's tool (helper/probes/p20-tool-server.cjs), as this
@@ -100,6 +101,8 @@ export function classifyRequest(body: object): RightsRequest {
   const offered = Array.isArray(b.tools) ? (b.tools as Tool[]) : []
   // A request that offers no tool is one of Codex's own beside the turn.
   if (!offered.length) return { kind: 'other' }
+  // A write is Codex's own command tool, offered by name.
+  if (kind === 'write') return { kind: 'write', run, call: offered.some((t) => (t.name ?? t.function?.name) === 'exec_command') ? { name: 'exec_command' } : null }
   const call = toolIn(offered)
   // Codex defers a server's tools behind `tool_search`: search for it first.
   return !call && offered.some((t) => t.type === 'tool_search') ? { kind: 'search', run } : { kind: 'tool', run, call }
