@@ -67,12 +67,15 @@ the tips' seen-list hold them); a later change that renames them needs a reader 
 
 ### The review round (after the first run)
 
-An independent review of the tip found three minor and eight small things, each closed with a red test first where the code changed: the dynamic
-tag above; the Ask Conductor view now has a case that reads Unreachable, in red, for a machine that does not answer; a try-now press that main
-answers ended no longer starts the program; a helper card's machine line says the Machines page's name or none, never the ssh host; the config
-edit guard's sentence says N sessions left running, with no retired word; the machine sentence of the tip, the tour step and the README says
-unreachable (and the README has the cards' clause); the guard now reads the 2.1.3-beta.42 entry of the changelog, which found and fixed its two
-lines with the old words; `leftRunningOf` is the app's live filter and helper-card test. The snap job had no shot of the group, so the last describe of
+An independent review of the tip found three minor and eight small things. Ten of the eleven were closed; the one left is the small one on older
+commit subjects, because it needs a history rewrite. Each change of behaviour has a red test first, except `leftRunningOf`, a refactor held by
+existing cases, with no red test of its own. The ten: the dynamic tag above; the Ask Conductor view now has a case that reads Unreachable, in red,
+for a machine that does not answer; a try-now press that main answers ended no longer starts the program; a helper card's machine line says the
+Machines page's name or none, never the ssh host; the config edit guard's sentence says N sessions left running, with no retired word; the machine
+sentence of the tip, the tour step and the README says unreachable (and the README has the cards' clause); the guard now reads the 2.1.3-beta.42
+entry of the changelog, which found and fixed its two lines with the old words; `leftRunningOf` is the app's live filter and helper-card test;
+this fragment's source of the harness mark is corrected; and the group has a picture. For that, the last describe of
 tests/e2e/sidebar-refresh.spec.ts is a second app of its own with five helper cards (Ready, Checking, Unreachable, Needs Check, Ended): main
 holds no machine there (the list is a stand-in for its answer to machines:remote:state, the states are pushed on remote:reach), and the shots
-(left-running-default, -light, -narrow, -compact and -window) are read against the mockup.
+(left-running-default, -light, -narrow, -compact, -window and -end) are read against the mockup. The list is cut on the runner's window, so the
+side shots show its first cards only: the Ended card is in the left-running-end shot since the merge.
