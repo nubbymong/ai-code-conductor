@@ -30,6 +30,11 @@
   a second for ten minutes: 10 checks (600 passes before) and one store write
   per change of the working set.
 - Known limits, not changed here:
+  - The 3 s hold after a turn's end was not measured. In the repository's
+    recording the last output after a finished turn comes within 22 ms, but
+    that recording has no suggested next prompt, which Claude Code can draw at
+    an empty prompt. To check on the beta: end a turn and watch the card for ten
+    seconds with a suggestion showing.
   - A tab that has just started, or was restored or re-attached, reads working
     for about a minute: what it draws as it opens is output like any other.
   - The sub-flow flag comes from the Watchdog's scans. A turn that ends before
