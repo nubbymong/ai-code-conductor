@@ -10,7 +10,8 @@ import {
   argvShape, flagsMissingFromHelp, helpNamesSubcommand, disabledFeatures, expectedVersion,
   REVIEWED_HELP_DIFFERENCES, RUN_PATH_NAMES, withRunPaths, expectedOnPlatform, withoutLastStdoutLine,
   OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
-  type Capture,
+  passedNames, warningLines, appWarnings, ALLOWED_APP_WARNINGS, warningProblems,
+  type Capture, type AllowedAppWarning,
 } from './codex-conformance-lib'
 import { codexCommandLine, CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../src/main/providers/codex'
 
@@ -381,5 +382,126 @@ describe('stderrSaid: the CLI\'s stderr for the log, its known PATH-alias line l
     expect(stderrSaid('x'.repeat(500), 40)).toHaveLength(40)
     // A line that only mentions the warning is not the warning.
     expect(stderrSaid('note: WARNING: proceeding, even though we could not create PATH aliases: y')).toContain('note:')
+  })
+})
+
+// 2.1.3-beta.42 (#845): what a launch line of the app draws from Codex as a
+// warning. The sentences are Codex 0.179.0's own (the interactive launch's
+// migration notice and `codex exec`'s line for agents.enabled), and the
+// 0.180.0 alpha's for the two keys it adds. Proven here on made-up runs
+// before the CI job relies on them (verify the verifier).
+describe('the warnings a launch line draws (#845)', () => {
+  const notice = (keys: string) => `Warning: -c/--config is deprecated for ${keys}. Save defaults in config.toml.`
+  const AGENTS = 'Warning: -c/--config for agents.enabled is deprecated. Use --subagents or --no-subagents.'
+  const LAUNCH_END = 'Error: stdin is not a terminal'
+  const HEAD = ['-m', 'gpt-5.5', '-c', 'model_reasoning_effort=high', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request']
+  const DAEMON = ['-c', 'features.daemon_auto_start=false']
+  const TAB = [...HEAD, '-c', 'approvals_reviewer=user', ...DAEMON]
+  const TAB_EFFORT = [...HEAD, ...DAEMON]
+  const TAB_PLAIN = ['-m', 'gpt-5.5', ...DAEMON]
+  const REVIEW = ['exec', '--json', '--skip-git-repo-check', '--sandbox', 'read-only', '-c', 'web_search=disabled', '-c', 'model_reasoning_effort=medium', '-c', 'agents.enabled=false', '-']
+  const AGENT = ['exec', '--json', '-m', 'gpt-5.5', '-c', 'model_reasoning_effort=high', '-s', 'workspace-write', '--skip-git-repo-check', '-']
+  const tab = (version: string, argv: string[]) => ({ version, run: 'tab' as const, passed: passedNames(argv) })
+  const back = (version: string, argv: string[]) => ({ version, run: 'background' as const, passed: passedNames(argv) })
+  const judge = (who: ReturnType<typeof tab> | ReturnType<typeof back>, stderr: string, allowed?: readonly AllowedAppWarning[]) =>
+    warningProblems(who, appWarnings(stderr, who.passed), allowed)
+  const namesOf = (problems: string[]) => problems.map((p) => p.split(':')[0])
+
+  it('the names one run passes: its -c keys and its flags, stdin and values left out', () => {
+    expect(passedNames(AGENT)).toEqual({ keys: ['model_reasoning_effort'], flags: ['--json', '-m', '-c', '-s', '--skip-git-repo-check'] })
+    expect(passedNames(['--config', 'web_search=disabled', '-c', 'a.b={ c = "-d" }', '--']))
+      .toEqual({ keys: ['web_search', 'a.b'], flags: ['--config', '-c'] })
+  })
+
+  it('a warning is a line that says Warning:, deprecated, will be removed or no longer; the known PATH line is none', () => {
+    const said = ['Warning: a', 'x is deprecated', 'this will be removed', 'no longer read', 'the deprecation of y']
+    const text = [...said, LAUNCH_END, 'a plain line', 'WARNING: proceeding, even though we could not create PATH aliases: no longer'].join('\r\n')
+    expect(warningLines(text)).toEqual(said)
+  })
+
+  it('the effort alone gives the effort and nothing else: -c is not counted beside a key it names', () => {
+    const found = appWarnings(`${notice('model_reasoning_effort')}\n${LAUNCH_END}`, passedNames(TAB_EFFORT))
+    expect(found).toEqual([{ line: notice('model_reasoning_effort'), names: ['model_reasoning_effort'] }])
+    expect(judge(tab('0.179.0', TAB_EFFORT), notice('model_reasoning_effort'))).toEqual([])
+  })
+
+  it('one notice names several keys, each read: the tab list allows the effort, the reviewer and both', () => {
+    const both = notice('approvals_reviewer, model_reasoning_effort')
+    expect(appWarnings(both, passedNames(TAB))[0].names).toEqual(['model_reasoning_effort', 'approvals_reviewer'])
+    expect(judge(tab('0.179.0', TAB), `${both}\n${LAUNCH_END}`)).toEqual([])
+    expect(judge(tab('0.180.0-alpha.21', TAB), both)).toEqual([])
+    // The effort and web_search in one notice: only the second is a problem.
+    const searching = [...TAB_EFFORT, '-c', 'web_search=live']
+    const line = notice('model_reasoning_effort, web_search')
+    expect(appWarnings(line, passedNames(searching))[0].names).toEqual(['model_reasoning_effort', 'web_search'])
+    expect(namesOf(judge(tab('0.179.0', searching), line))).toEqual(['web_search'])
+  })
+
+  it('a sentence that deprecates -c and names no key of the run gives -c; a flag it names is given, -m also as --model', () => {
+    expect(appWarnings('Warning: -c/--config is deprecated.', passedNames(TAB))[0].names).toEqual(['-c'])
+    expect(appWarnings('Warning: --config will be removed.', passedNames(TAB))[0].names).toEqual(['-c'])
+    expect(appWarnings('Warning: --ask-for-approval is deprecated.', passedNames(TAB))[0].names).toEqual(['--ask-for-approval'])
+    expect(appWarnings('Warning: --model will be removed.', passedNames(TAB))[0].names).toEqual(['-m'])
+    expect(appWarnings('Warning: -c/--config is deprecated.', passedNames(['-m', 'x']))).toEqual([])
+    expect(namesOf(judge(tab('0.179.0', TAB_PLAIN), 'Warning: -c/--config is deprecated.'))).toEqual(['-c'])
+  })
+
+  it('a name is read whole: not inside a longer key, a flag or a word', () => {
+    const passed = passedNames(['-m', 'x', '-c', 'model=y', '-c', 'web_search=z'])
+    expect(appWarnings('Warning: model_reasoning_effort, web_search_extra and models are deprecated.', passed)).toEqual([])
+    expect(appWarnings('Warning: tools.web_search is no longer read.', passed)).toEqual([])
+    expect(appWarnings('Warning: web_search.context_size is deprecated, and so is --models.', passed)).toEqual([])
+    expect(appWarnings('Warning: `model` is deprecated.', passed)[0].names).toEqual(['model'])
+  })
+
+  it('a warning that names nothing of the app is no problem, and is still there to report', () => {
+    const other = 'Warning: the hooks feature is no longer under development.'
+    expect(appWarnings(other, passedNames(TAB))).toEqual([])
+    expect(warningLines(other)).toEqual([other])
+    expect(judge(tab('0.155.1', TAB_PLAIN), other)).toEqual([])
+  })
+
+  it('below 0.179.0 an empty stderr is fine, and a key warned about is a problem: the entry is not yet allowed', () => {
+    for (const who of [tab('0.155.1', TAB), tab('0.153.4', TAB), back('0.155.1', REVIEW), back('0.153.4', AGENT)]) {
+      expect(judge(who, LAUNCH_END), who.version).toEqual([])
+    }
+    const early = judge(tab('0.155.1', TAB_EFFORT), notice('model_reasoning_effort'))
+    expect(early).toHaveLength(1)
+    expect(early[0]).toMatch(/allowed only from 0\.179\.0/)
+  })
+
+  it('from 0.179.0 an allowed warning must be seen where the run passes its key, or the reader read nothing', () => {
+    for (const version of ['0.179.0', '0.180.0']) {
+      expect(namesOf(judge(back(version, REVIEW), LAUNCH_END)), version).toEqual(['agents.enabled'])
+      expect(namesOf(judge(tab(version, TAB), LAUNCH_END)), version).toEqual(['model_reasoning_effort', 'approvals_reviewer'])
+      expect(namesOf(judge(tab(version, TAB_EFFORT), '')), version).toEqual(['model_reasoning_effort'])
+      // An agent run passes no key the list names for a background run, and a
+      // tab without an effort or a named permissions choice none either.
+      expect(judge(back(version, AGENT), ''), version).toEqual([])
+      expect(judge(tab(version, TAB_PLAIN), LAUNCH_END), version).toEqual([])
+    }
+    expect(judge(back('0.179.0', REVIEW), AGENTS)).toEqual([])
+  })
+
+  it('the list is per run: a tab entry allows nothing in a background run, and the reverse', () => {
+    expect(namesOf(judge(back('0.179.0', REVIEW), `${AGENTS}\n${notice('model_reasoning_effort')}`))).toEqual(['model_reasoning_effort'])
+    const tabWithAgents = [...TAB, '-c', 'agents.enabled=false']
+    expect(namesOf(judge(tab('0.179.0', tabWithAgents), `${notice('model_reasoning_effort, approvals_reviewer')}\n${AGENTS}`))).toEqual(['agents.enabled'])
+  })
+
+  it('prove-red: with the list empty the 0.179.0 warning is a problem, and an entry nothing says is one too', () => {
+    expect(namesOf(judge(tab('0.179.0', TAB_EFFORT), notice('model_reasoning_effort'), []))).toEqual(['model_reasoning_effort'])
+    const never: AllowedAppWarning[] = [{ name: 'model_reasoning_effort', run: 'tab', from: '0.153.4', reason: 'made up for the control', issue: 845 }]
+    expect(namesOf(judge(tab('0.155.1', TAB_EFFORT), LAUNCH_END, never))).toEqual(['model_reasoning_effort'])
+  })
+
+  it('every entry of the list names its run, its first version, its reason and its issue', () => {
+    expect(ALLOWED_APP_WARNINGS.map((a) => `${a.run} ${a.name} ${a.from}`)).toEqual([
+      'tab model_reasoning_effort 0.179.0', 'tab approvals_reviewer 0.179.0', 'background agents.enabled 0.179.0',
+    ])
+    for (const a of ALLOWED_APP_WARNINGS) {
+      expect(a.reason.length).toBeGreaterThan(20)
+      expect(a.issue).toBe(845)
+    }
   })
 })
