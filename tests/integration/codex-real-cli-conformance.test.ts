@@ -525,12 +525,13 @@ describe.skipIf(!LIVE)(`the user's own instructions in an added account (${OS_TA
     const [own, added, work] = ['user', 'account', 'work'].map((n) => path.join(dir, n))
     for (const folder of [own, added, work]) fs.mkdirSync(folder, { recursive: true })
     for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(own, name), text)
-    const start = () => { bringSettingsAtStart({ part: CODEX_SETTINGS, userHome: own, home: added, providerAccountId: 'acct-conformance', displayName: 'Codex', leftOut: [] }) }
+    // `settings: false` is a review's or an analysis's start: the instructions alone.
+    const start = (settings = true) => { bringSettingsAtStart({ part: CODEX_SETTINGS, userHome: own, home: added, providerAccountId: 'acct-conformance', displayName: 'Codex', leftOut: [], settings }) }
     return { own, added, work, start }
   }
-  /** What the model would be given in a session on the Codex folder `dir`. */
-  async function given(dir: string, work: string): Promise<string> {
-    const cmd = cliCommandLine(BIN, ['debug', 'prompt-input'], process.platform, codexShellEnv(process.env, process.platform), 'Codex')
+  /** What the model would be given in a session on the Codex folder `dir`, with `flags` before the command. */
+  async function given(dir: string, work: string, flags: readonly string[] = []): Promise<string> {
+    const cmd = cliCommandLine(BIN, [...flags, 'debug', 'prompt-input'], process.platform, codexShellEnv(process.env, process.platform), 'Codex')
     if ('refused' in cmd) throw new Error(`the app refuses to run debug prompt-input: ${cmd.refused}`)
     const r = await runCodexCli({ ...cmd, cwd: work }, { env: codexCliEnv(process.env, dir, process.platform), timeoutMs: RUN_MS, maxOutput: 8 * 1024 * 1024 })
     expect(r.exitCode, r.stderr).toBe(0)
@@ -561,6 +562,21 @@ describe.skipIf(!LIVE)(`the user's own instructions in an added account (${OS_TA
       }
       says(mine, name === 'both' ? 'OVERRIDELINE-ccc' : 'PLAINLINE-ccc')
     }
+  }, CASE_MS)
+
+  it('a run that loads no project instructions, as an analysis and a report load none, is still given the user\'s own', async () => {
+    const f = folders({ 'AGENTS.md': 'USERLINE-ccc\n' })
+    // A trusted project with instructions of its own, so the switch has something to leave out.
+    fs.writeFileSync(path.join(f.work, 'AGENTS.md'), 'PROJECTLINE-ccc\n')
+    fs.writeFileSync(path.join(f.added, 'config.toml'), `[projects.'${f.work}']\ntrust_level = "trusted"\n`)
+    f.start(false)
+    const whole = await given(f.added, f.work)
+    // The two keys the analysis and Insights runs pass.
+    const out = await given(f.added, f.work, ['-c', 'project_doc_max_bytes=0', '-c', 'project_root_markers=[]'])
+    note(`own instructions with project_doc_max_bytes=0: the user's ${out.includes('USERLINE-ccc')}, the project's ${out.includes('PROJECTLINE-ccc')} (${whole.includes('PROJECTLINE-ccc')} without it)`)
+    expect(whole, 'without the keys the project\'s are given').toContain('PROJECTLINE-ccc')
+    expect(out, 'with them they are not').not.toContain('PROJECTLINE-ccc')
+    says(out, 'USERLINE-ccc')
   }, CASE_MS)
 
   it('a file of the account\'s own stays the one Codex reads', async () => {
