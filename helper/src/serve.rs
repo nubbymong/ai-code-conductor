@@ -399,6 +399,11 @@ pub const TOUCH_EVERY_TEST: Duration = Duration::from_secs(2);
 pub const TOUCH_EVERY: Duration = if cfg!(debug_assertions) { TOUCH_EVERY_TEST } else { TOUCH_EVERY_RELEASE };
 /// How long an end waits for a launch in progress to put its holder in place.
 const LAUNCH_WAIT: Duration = Duration::from_secs(30);
+/// The longest the end of a session waits for the store's lock before it
+/// removes its record without it (#833). Half the app's 10 s for a reply
+/// (`REPLY_TIMEOUT_MS`), so an end behind a lock that stays held still answers
+/// in time. Every other use of the lock waits `store::LOCK_WAIT`.
+const END_LOCK_WAIT: Duration = Duration::from_secs(5);
 /// How often the clock looks whether the app process that launched a clock
 /// holder still runs, while nobody is attached (`AppProcess`): once it is
 /// gone, the holder ends at most this much later than its away time after
@@ -2069,13 +2074,13 @@ impl Serve {
         // The record goes before anyone is told the session ended (#833): the
         // app removes the session's folder once it hears, and keeps it while
         // the record is there. The store's lock is waited for at most
-        // `store::LOCK_WAIT`, and the record is removed without it after that.
+        // `END_LOCK_WAIT`, and the record is removed without it after that.
         // Done before `ended` is set, so a `term.end` that comes meanwhile
         // waits in `enders` and is answered with the rest.
         {
             // A change being written finishes first, and none follows (`ending`).
             let _record = lock(&self.record);
-            store::remove(&self.opts.store, &self.opts.sid, std::process::id());
+            store::remove_within(&self.opts.store, &self.opts.sid, std::process::id(), END_LOCK_WAIT);
         }
         let (enders, attached) = {
             let mut st = lock(&self.state);
