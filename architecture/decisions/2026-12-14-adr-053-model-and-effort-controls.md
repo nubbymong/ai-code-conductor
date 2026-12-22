@@ -119,3 +119,12 @@ can apply at once, as a Claude Code pick does.
   (`ProviderRemoteLaunch.runFacts`), and it is saved with the tab, so a
   session that is kept keeps its own. Model, effort and mode read it alike, on
   this computer and on a machine: D39 of the remote list closes.
+
+## Added 2026-12-22 (2.1.3-beta.42, lane CTRL42 PR 4, #853): one place types
+
+Point 5's `typeIntoCodexComposer` is gone, with the window's other typing into
+Codex. Main types the model line (`pty:submitCommand`) on this computer as on
+another machine, and `providers/codex/composer-submit.ts` is the one rule that
+decides whether Codex may be typed into
+(`tests/unit/architecture/codex-one-typing-door.test.ts`). The line's own rules
+(a drawn row, the level's form, the `=` form only) are unchanged.
