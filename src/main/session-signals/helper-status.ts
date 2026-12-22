@@ -286,11 +286,17 @@ interface HelperAccount {
   report?: { report: HelperLimitsReport; receivedAt: number }
   /** PARI42 PR 8: the saved copy of the limits whose two account names agree with this start's account: one more reading of it. */
   copy?: MachineCopyReading
+  /** PARI42 PR 8: the address a machine's saved copy is judged by (canonical), apart from the label: the start's read, until an
+   *  attach takes the account its session was launched on (applyHelperStart), and none where no address of that one is known. */
+  copyFor?: string
   /** PARI42 PR 8: whether the start runs on the account's own folder or on the machine's own sign-in, for the header. */
   binding?: 'own' | 'folder'
 }
 
 const helperAccounts = new Map<string, HelperAccount>()
+/** PARI42 PR 8: the address each tab's launch read (canonical), kept for a later attach of this run: the launch's kept record holds
+ *  ids only (remote-helper/tab-launch-account.ts). Gone with the tab's end. */
+const launchAddresses = new Map<string, string>()
 let helperAccountGen = 0
 
 /** One reader per usage source: a reading through one provider's source never
@@ -313,6 +319,7 @@ export function _resetHelperUsageForTest(opts: { now?: () => number; maxAgeMs?: 
   helperReaderClock = opts
   helperReaders = new WeakMap()
   helperAccounts.clear()
+  launchAddresses.clear()
   tabCalls.clear()
 }
 
@@ -492,7 +499,7 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
   // (or the ones it was still waiting to see pass) are not this account's.
   const carried = earlier?.seenWindows ?? earlier?.earlierWindows
   if (carried !== undefined && !sameHelperAccount(earlier, email, usage)) st.earlierWindows = carried
-  if (email) st.email = email
+  if (email) { st.email = email; st.copyFor = canonicaliseEmail(email) }
   else st.accountNotShown = read && 'notShown' in read && REMOTE_ACCOUNT_NOT_SHOWN.includes(read.notShown) ? read.notShown : 'no-account'
   const source = usage && typeof usage.profiles === 'function' && typeof usage.usage === 'function' ? usage : undefined
   // No account named, or no usage source from the provider: this computer
@@ -567,13 +574,13 @@ export function noteHelperLimits(appPtyId: string, report: HelperLimitsReport, r
   fileHelperCopy(appPtyId, st)
 }
 
-/** Takes the copy of the run's last answer for this start's account, when both names agree; a copy older than the one held
- *  replaces nothing. True when it was taken. */
+/** Takes the copy of the run's last answer for this start's account (`copyFor`), when both names agree; a copy older than the one
+ *  held replaces nothing. True when it was taken. */
 function applyHelperCopy(st: HelperAccount): boolean {
   const held = st.report
-  if (!held || !st.email) return false
+  if (!held || !st.copyFor) return false
   const { copy, account } = held.report
-  if (!copy || !account || copy.accountUuid !== account.uuid || canonicaliseEmail(account.email) !== canonicaliseEmail(st.email)) return false
+  if (!copy || !account || copy.accountUuid !== account.uuid || canonicaliseEmail(account.email) !== st.copyFor) return false
   const reading = machineCopyReading(held.report, held.receivedAt)
   if (!reading || (st.copy && reading.at < st.copy.at)) return false
   st.copy = reading
@@ -630,6 +637,8 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   if (kind === 'launch') {
     setFilesOnAgreement(appPtyId, false)
     noteTabLaunch(appPtyId, machineId, st.profileId ?? null)
+    if (st.copyFor) launchAddresses.set(appPtyId, st.copyFor)
+    else launchAddresses.delete(appPtyId)
     // The kind is known: a launch's windows held back are its own (D9).
     settleHeldFrames(appPtyId, st, kind)
     return
@@ -643,12 +652,20 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   }
   setFilesOnAgreement(appPtyId, false)
   const source = st.usage
-  if (!source) return
   const want = kept.profileId !== null && st.held?.some((p) => p.id === kept.profileId) ? kept.profileId : undefined
-  if (want === st.profileId) return
-  // The session kept for the tab runs on the account it was launched on.
-  // A copy taken for the account the start read is not that one's (PARI42 PR 8).
-  st.copy = undefined
+  const moved = source !== undefined && want !== st.profileId
+  // PARI42 PR 8: the session kept for the tab runs on the account it was launched on, and a machine's saved copy is judged by that
+  // account's own address from here on: this computer's for an account it holds, the launch's read of this run for one it does not,
+  // else none, and then no copy. The start's read names the folder's account of now, which may be another.
+  if (moved || want === undefined) {
+    const address = want === undefined ? launchAddresses.get(appPtyId) : st.held?.find((p) => p.id === want)?.accountEmail
+    const before = st.copy
+    st.copyFor = address ? canonicaliseEmail(address) : undefined
+    st.copy = undefined
+    applyHelperCopy(st)
+    if (!moved && (before || st.copy)) deliverHelperAccount(appPtyId)
+  }
+  if (!source || !moved) return
   endHelperTabSession(appPtyId, st)
   const gen = st.gen
   st.profileId = want
@@ -665,9 +682,10 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   const named = typeof source.account === 'string' && source.account !== ''
   const label = named ? undefined : sanitiseRemoteAccountEmail(st.held?.find((p) => p.id === want)?.accountEmail)
   if (label) { st.email = label; st.accountNotShown = undefined }
-  applyHelperCopy(st)
   if (source.tabSession) await inTabOrder(appPtyId, () => source.tabSession?.(appPtyId, want))
   if (helperAccounts.get(appPtyId)?.gen !== gen) return
+  // A copy that came before the account moved is filed under the account its names agree with (PARI42 PR 8).
+  fileHelperCopy(appPtyId, st)
   if (st.statusSeen) tellTabStatus(appPtyId, st) // the session was opened afresh: what this start's status said is told again (PARI42 D18)
   await readHelperUsage(appPtyId, gen)
 }
@@ -712,5 +730,5 @@ export function endHelperAccount(appPtyId: string, runsOn = false): void {
   const st = helperAccounts.get(appPtyId)
   helperAccounts.delete(appPtyId)
   endHelperTabSession(appPtyId, st)
-  if (!runsOn) forgetTabLaunch(appPtyId)
+  if (!runsOn) { forgetTabLaunch(appPtyId); launchAddresses.delete(appPtyId) }
 }
