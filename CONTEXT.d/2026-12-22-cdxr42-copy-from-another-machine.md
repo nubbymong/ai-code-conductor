@@ -7,7 +7,8 @@
   A query is answered with nothing. A dropped write says Copy not taken, once, in
   a tab on another machine alone. Main writes, for the app's window only, after
   its own check of the text. A write counts as the sign of a right press's copy
-  only where the app takes it.
+  only once main wrote it. A plain right press counts, also where it opens the
+  app's menu; any new press in the window ends the wait for a release.
 - The threat model and ADR-032 are brought in line with ADR-069.
 - The session helper starts a program on Linux and macOS with no SSH variable,
   so Codex there copied to that machine alone. Its remote launch now sets
