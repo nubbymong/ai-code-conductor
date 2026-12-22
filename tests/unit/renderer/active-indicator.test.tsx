@@ -272,6 +272,51 @@ describe('activeStore — derivation from pty:data', () => {
   })
 })
 
+// The work the rule costs: checks set, and writes of the store (#860).
+describe('activeStore — the count', () => {
+  beforeEach(() => {
+    ;(window as any).electronAPI = { pty: { onData: onDataMock } }
+    dataCallbacks.clear()
+    vi.useFakeTimers()
+    vi.setSystemTime(0)
+    setSessions([])
+  })
+  afterEach(() => {
+    teardownActiveListeners()
+    vi.useRealTimers()
+  })
+
+  it('no check while no session works; ten printing ten times a second for ten minutes cost at most 60 checks and one write per change', () => {
+    const ids = Array.from({ length: 10 }, (_, i) => 's' + i)
+    setSessions(ids)
+    setupActiveListeners()
+    expect(vi.getTimerCount()).toBe(0)
+
+    const timeouts = vi.spyOn(globalThis, 'setTimeout')
+    const intervals = vi.spyOn(globalThis, 'setInterval')
+    let writes = 0
+    const stop = useActiveStore.subscribe(() => { writes++ })
+    for (let i = 0; i < 6_000; i++) {
+      for (const id of ids) emit(id)
+      vi.advanceTimersByTime(100)
+    }
+    // One write as each of the ten starts, and none after: 60 000 chunks.
+    expect(writes).toBe(10)
+    expect(intervals).not.toHaveBeenCalled()
+    expect(timeouts.mock.calls.length).toBeGreaterThan(0)
+    expect(timeouts.mock.calls.length).toBeLessThanOrEqual(60)
+    for (const call of timeouts.mock.calls) expect(call[1]).toBeGreaterThanOrEqual(CHECK_EVERY_MS)
+
+    // All stop at once: one more write, and nothing pending.
+    vi.advanceTimersByTime(80_000)
+    expect(writes).toBe(11)
+    expect(vi.getTimerCount()).toBe(0)
+    stop()
+    timeouts.mockRestore()
+    intervals.mockRestore()
+  })
+})
+
 // The hook events the window already hears (shared/hook-types.ts HookEventSignal).
 describe('activeStore — the end of a turn', () => {
   const hookCallbacks = new Set<(e: { sessionId: string; event: string; agentId?: string; ts: number }) => void>()
