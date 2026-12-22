@@ -87,8 +87,8 @@ function findingsOfSeverity(reports: readonly Report[], severity: PreflightFindi
 /** What the line says first: whether the session started. */
 export const ISOLATION_DID_NOT_START = 'A session did not start'
 export const ISOLATION_STARTED_UNCHECKED = 'A session started unchecked'
-/** ADR-068: a start that went ahead without all of the user's own settings. */
-export const ISOLATION_SETTINGS_NOT_ADDED = 'Settings were not added'
+/** ADR-068: a start that went ahead without all of the user's own settings or instructions. */
+export const ISOLATION_SETTINGS_NOT_ADDED = 'Settings or instructions were not added'
 /** #866: the user's own instructions are gone, and the app's copy of them stayed in the account. */
 export const ISOLATION_COPY_NOT_REMOVED = 'Old instructions were not removed'
 /** The line's one control: it opens each finding whole, with what to do. */
