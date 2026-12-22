@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "998b83408fcaa4c5eb41aa3eb0f78b76b3608cba35926228f6214e5982c1413f",
-  "manifestHead": "1eadf98f47dce59608cd45ed52c0a5210c8dd9c9",
+  "manifestPathDigest": "c28451a86df30496b25619cdd0f6a7d3c1265ac7b979c276ca6e4e5fa86c0d7b",
+  "manifestHead": "dc2b8c5c8a2de813b9fe13ce988e21285285f7f3",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -11217,6 +11217,16 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP9 round 1 (review fixes: B-F1, B-F2, Q-1 to Q-5) test (tests/unit/native/tk-db-downgrade.native.test.ts): a database the current build wrote opens in the released build and keeps working with whole totals; back on this build, what that build stored is caught by the watermark, attributed Claude rows take their account and the rollups are rebuilt; a database an earlier build of this work upgraded in place converts; shadow tables a quit left mid-rebuild are replaced (WP1.2)",
       "note": "created by WP2 usage track MP9 round 1"
+    },
+    {
+      "path": "tests/unit/native/tk-db-price-names.native.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 test (tests/unit/native/tk-db-price-names.native.test.ts): the price names of stored turns are put right when a newer price list arrives, only to a closer match, and a turn priced by its model's own id is never written (WP1.2)",
+      "note": "created by the 2.1.3-beta.42 stored price names fix (#843); native (better-sqlite3), runs on CI and the VM"
     },
     {
       "path": "tests/unit/native/tk-db-schema.native.test.ts",
