@@ -633,3 +633,20 @@ describe('no synchronous disk call is made by the lookup', () => {
     expect(syncStat()).toHaveBeenCalled()
   })
 })
+
+// #867: on Windows Codex is started in the folder's real spelling, while the plan keeps the setting's. A record and a
+// tab that differ in letter case only are one folder to the resume rule, by spelling alone.
+describe.skipIf(process.platform !== 'win32')('a folder written in another letter case (the folder Codex starts in, #867)', () => {
+  it('is the same folder: a conversation recorded in either spelling is resumed where the tab keeps it, with no mismatch', () => {
+    const base = temp()
+    const real = join(base, 'help')
+    mkdirSync(real)
+    const setting = join(base, 'HELP')
+    for (const [n, [recorded, kept]] of ([[setting, real], [real, setting]] as const).entries()) {
+      const sessions = join(base, `sessions-${n}`)
+      const file = put(sessions, ['2026', '09', '01'], ID, recorded)
+      expect(resolveCodexResume({ uuid: ID, cwd: kept }, { sessionsDir: sessions, configuredCwd: setting }), `${recorded} kept ${kept}`)
+        .toEqual({ resumeId: ID, cwd: resolve(kept), cwdMismatch: false, path: file })
+    }
+  })
+})

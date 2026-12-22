@@ -31,7 +31,8 @@ spelling where only the letter case differs (#867).
   (`pty:submitCommand`), which takes only Codex's own control lines.
 - A saved tab gains `launchedCliVersion`, read back only in a version's shape.
 - On Windows the folder a Codex process starts in (the tab's terminal and the
-  agent's run) may be its real spelling; nothing else of the start changes.
+  agent's run), and a TMPDIR that is set, may be in their real spelling;
+  nothing else of the start changes.
 
 **After the review.**
 
@@ -41,6 +42,17 @@ spelling where only the letter case differs (#867).
   how it goes; no path gives the next start more access than that pick.
 - The real-Codex cases on Windows gave the child the test runner's TMPDIR in its
   short spelling, which a usual session has not; they now give none.
+
+**After the second review.**
+
+- A mode set inside Codex before the record's first line was read is told from
+  the mode the run was started with; the next start keeps the one that may do
+  strictly less. Standard picked over Approve for me or Auto is kept at once.
+- Plan mode's second line is typed though the tab is left; a line refused then
+  ends the pick and the pill says why when it is seen again.
+- A machine's Stop posts the conversation's rights only.
+- Codex compares a conversation's folder by real paths (0.153.4, 0.155.1 and
+  0.179.0), so one kept under another letter case resumes without a question.
 
 **Left for later.**
 

@@ -77,10 +77,12 @@ export function ModeControl({ session, onNote }: { session: Session; onNote: (no
         updateSession(session.id, answer.before)
         const waits = (n: string) => { if (take((rec) => control.waiting(rec, pick))) say(n, true) }
         const type = (line: string, next?: string) => send({ kind: 'line', line }, (s) => {
-          if (!take((rec) => control.answered(rec, pick, s.typed, next !== undefined))) return
+          // With no pill there to say it, the reason is kept with the pick.
+          const unseen = !s.typed && !mounted.current ? s.reason ?? undefined : undefined
+          if (!take((rec) => control.answered(rec, pick, s.typed, next !== undefined, unseen))) return
           if (!s.typed) { say(s.reason); return }
-          // A second line follows the first only where the first was typed.
-          if (next !== undefined) { if (mounted.current) type(next) } else say(note ?? null)
+          // A second line follows the first where the first was typed, the tab shown or not: the pick is the session's.
+          if (next !== undefined) type(next); else say(note ?? null)
         }, waits)
         type(answer.line, then)
         return
@@ -111,6 +113,7 @@ export function ModeControl({ session, onNote }: { session: Session; onNote: (no
         {now.label}
       </button>
       {now.restart && <PillNote text={RESTART_TO_APPLY} testId="strip-mode-note" />}
+      {now.notSent && <PillNote text={now.notSent} testId="strip-mode-why" />}
       {open && pill && <ItemMenu label="Permissions" at={pill} testId="mode-menu" items={modeMenu(modes, now, (id) => apply(control.apply(session, id)))} onClose={() => setOpen(false)} />}
     </>
   )

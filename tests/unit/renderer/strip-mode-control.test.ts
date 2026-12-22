@@ -194,6 +194,30 @@ describe("Codex's mode control: what the tab keeps once the record says it (#847
     expect(observed({ rights: { conv: rights({ sandbox: 'none', asks: 'never' }) } }, standard)).toBeNull()
     expect(observed({ codexOptions: { permissionsPreset: 'default' }, ...readOnly }, standard)).toBeNull()
     expect(observed({ rights: { conv: rights({ wider: true }) } }, standard)).toBeNull()
+    // The same sandbox with another to let a step out: the user chose it in Codex, so it is kept.
+    expect(observed({ rights: { conv: rights({ reviewer: 'assistant' }) } }, standard)).toEqual(kept('approve-for-me'))
+  })
+
+  // A /permissions typed before this run's first record line was read is a change all the same: it is told from the
+  // mode the run was started with.
+  it('with no reading before it, a mode that may do less than the start\'s and the kept one is kept', () => {
+    const on = (preset: 'unrestricted' | 'approve-for-me' | 'plan' | 'default') => ({ launchedCodexPreset: preset, ...kept(preset) })
+    const readOnly = { rights: { conv: rights({ sandbox: 'read-only' }) } }
+    const first = (over: Partial<Session>, start: Partial<Session> = {}) => observed({ ...start, ...over }, start)
+    expect(first(readOnly, on('unrestricted'))).toEqual(kept('read-only'))
+    expect(first(readOnly)).toEqual(kept('read-only'))
+    expect(first(standard, on('unrestricted'))).toEqual(kept('standard'))
+    expect(first(standard, on('approve-for-me'))).toEqual(kept('standard'))
+    // More than the start's: not kept, and the pill says what a restart does.
+    const reviewed = { rights: { conv: rights({ reviewer: 'assistant' }) } }
+    expect(first(reviewed)).toBeNull()
+    expect(control().current(codex(reviewed)).title).toContain('A restart goes back to Standard')
+    // The first line of a start says what it was started with: Plan mode's read-only rights too.
+    expect(first(readOnly, on('plan'))).toBeNull()
+    // A start on Default has no mode of its own, and Default stays.
+    expect(first(readOnly, on('default'))).toBeNull()
+    // A kept choice that may do less than the record's stays.
+    expect(observed({ ...on('unrestricted'), ...kept('read-only'), ...standard }, on('unrestricted'))).toBeNull()
   })
 
   it('the record says nothing over the kept choice when it was not read before, or its mode did not change', () => {
@@ -292,6 +316,30 @@ describe("the strip's mode pill (#847)", () => {
     expect(notes.at(-1)).toBeTruthy()
   })
 
+  // Approve for me can let a step out of the sandbox and Auto asks nobody: Standard asks the user, so it may do less than
+  // either, and a pick of it is kept whatever becomes of its line.
+  it('Standard picked over a kept Approve for me or Auto is kept at once, though its line is refused', async () => {
+    submitCommand.mockImplementation(() => Promise.resolve({ delivered: false, reason: 'not-ready' }))
+    for (const over of ['approve-for-me', 'auto']) {
+      record = codex({ id: 's-' + over, codexOptions: { permissionsPreset: over as 'auto' }, launchedCodexPreset: over as 'auto' })
+      await mount()
+      await pick('standard')
+      expect(record.codexOptions.permissionsPreset, over).toBe('standard')
+    }
+  })
+
+  // A kept Default may give a conversation its full access back, so any pick with a sandbox is narrower than it.
+  it('Standard picked over a kept Default is kept before its line is answered, and stays when it is refused', async () => {
+    let refuse: (r: { delivered: boolean; reason?: string }) => void = () => {}
+    submitCommand.mockImplementation(() => new Promise((resolve) => { refuse = resolve }))
+    record = codex({ id: 's-default', codexOptions: { permissionsPreset: 'default' }, launchedCodexPreset: 'default' })
+    await mount()
+    await pick('standard')
+    expect(record.codexOptions.permissionsPreset).toBe('standard')
+    await act(async () => { refuse({ delivered: false, reason: 'not-ready' }) })
+    expect(record.codexOptions.permissionsPreset).toBe('standard')
+  })
+
   it('Unrestricted stays off the pill and off the tab until the record shows it', async () => {
     await mount()
     await pick('unrestricted')
@@ -324,6 +372,15 @@ describe("the strip's mode pill (#847)", () => {
   const note = () => host.querySelector('[data-testid="strip-mode-note"]')?.textContent ?? null
   const start = async (id: string, over: Partial<Session> = {}) => { record = codex({ id, rights: { conv: rights() }, ...over }); await mount() }
   const onReadOnly: Partial<Session> = { codexOptions: { permissionsPreset: 'read-only' }, launchedCodexPreset: 'read-only', rights: { conv: rights({ sandbox: 'read-only' }) } }
+
+  it('started Unrestricted and set to Read-only in Codex before the first line was read: the next start is Read-only', async () => {
+    record = codex({ id: 'p-0', codexOptions: { permissionsPreset: 'unrestricted' }, launchedCodexPreset: 'unrestricted' })
+    await mount()
+    await told({ conv: rights({ sandbox: 'read-only' }) })
+    expect(record.codexOptions.permissionsPreset).toBe('read-only')
+    expect(pill().textContent).toBe('Read-only')
+    expect(pill().title).toBe('As Codex says')
+  })
 
   it('Unrestricted asked, then Default picked, then confirmed in Codex: Default stays, restarting as Standard', async () => {
     const answer = held()
@@ -417,6 +474,86 @@ describe("the strip's mode pill (#847)", () => {
     expect(record.modePick).toMatchObject({ mode: 'read-only', goes: 'turnEnd' })
     await answer(0)
     expect(record.modePick).toMatchObject({ goes: 'typed' })
+  })
+
+  // The pick is the session's, not the view's: leaving the tab between Plan mode's two lines changes nothing of it.
+  describe('the tab left between the two lines of Plan mode', () => {
+    let answers: Array<(r: { delivered: boolean; reason?: string; why?: string }) => void> = []
+    beforeEach(() => {
+      answers = []
+      submitCommand.mockImplementation(() => new Promise((resolve) => { answers.push(resolve) }))
+    })
+    const leave = () => act(async () => { root.render(null) })
+    const give = (i: number, result: { delivered: boolean; reason?: string; why?: string } = { delivered: true }) => act(async () => { answers[i]!(result) })
+    const why = () => host.querySelector('[data-testid="strip-mode-why"]')?.textContent ?? null
+
+    it('the second line is typed all the same, and the pick ends: a second one is taken', async () => {
+      await start('p-9')
+      await pick('plan')
+      await leave()
+      await give(0)
+      expect(sent()).toEqual(['/permissions :read-only', '/plan'])
+      await give(1)
+      expect(record.modePick).toMatchObject({ mode: 'plan', goes: 'typed' })
+      await mount()
+      expect(why()).toBeNull()
+      await pick('plan')
+      expect(sent()).toHaveLength(3)
+    })
+
+    it('a line refused while the tab is away ends the pick, and the pill says why when it is seen again', async () => {
+      for (const [n, second] of [false, true].entries()) {
+        answers = []
+        submitCommand.mockClear()
+        await start('p-10-' + n)
+        await pick('plan')
+        await leave()
+        if (second) await give(0)
+        await give(second ? 1 : 0, { delivered: false, reason: 'not-ready', why: 'text-at-prompt' })
+        // /plan follows only a first line that was typed.
+        expect(sent()).toEqual(second ? ['/permissions :read-only', '/plan'] : ['/permissions :read-only'])
+        expect(record.modePick).toMatchObject({ mode: 'plan', goes: 'refused', why: 'Text at the prompt' })
+        await mount()
+        expect(why()).toBe('Text at the prompt')
+        expect(pill().title).toContain('Plan mode not set: Text at the prompt')
+        expect(pill().title).not.toContain('Asked for')
+        await pick('plan')
+        expect(sent().at(-1)).toBe('/permissions :read-only')
+        expect(record.modePick).toMatchObject({ mode: 'plan', goes: 'typing' })
+        expect(why()).toBeNull()
+        await leave()
+      }
+    })
+
+    // The first line's own effect reaches the record while the tab is away: the word of the second stays.
+    it('the reason stays until the pill reads the mode that was picked, or another pick is made', async () => {
+      await start('p-12')
+      await pick('plan')
+      await leave()
+      await give(0)
+      await give(1, { delivered: false, reason: 'not-ready', why: 'text-at-prompt' })
+      const before = record
+      record = { ...record, rights: { conv: rights({ sandbox: 'read-only' }) } }
+      record = { ...record, ...control().observed!(record, before) }
+      await mount()
+      expect(pill().textContent).toBe('Read-only')
+      expect(why()).toBe('Text at the prompt')
+      // /plan typed by the user: the pill reads Plan mode, and nothing is left to say.
+      await told({ conv: rights({ sandbox: 'read-only', plan: true }) })
+      expect(pill().textContent).toBe('Plan mode')
+      expect(why()).toBeNull()
+      expect(pill().title).not.toContain('not set')
+    })
+
+    it('a session that ends between the two lines leaves no line being typed', async () => {
+      await start('p-11')
+      await pick('plan')
+      await leave()
+      await give(0)
+      record = { ...record, ptyExited: true }
+      await give(1, { delivered: false, reason: 'session-gone' })
+      expect(record.modePick).toMatchObject({ goes: 'refused', why: 'Session ended' })
+    })
   })
 
   it('a tab of no known version opens Codex’s own /permissions', async () => {

@@ -41,16 +41,21 @@ export interface ModeReading {
   readonly from: 'session' | 'launch' | 'saved'
   /** The saved choice is applied at a start, not to this run. */
   readonly restart?: true
+  /** Why the latest pick's line was not typed, where no pill was there to say
+   *  it. Drawn after the pill. */
+  readonly notSent?: string
 }
 
 /** The latest pick of the mode menu, as the harness's control keeps it on the
  *  session's record: what was asked for, and how it goes (a line being typed,
- *  one waiting for the running turn, typed, or saved for the next start). `n`
+ *  one waiting for the running turn, typed, saved for the next start, or one
+ *  not typed while no pill was there, with the door's reason in `why`). `n`
  *  names it: an answer that names an older pick changes nothing. */
 export interface ModePick {
   readonly n: number
   readonly mode: string
-  readonly goes: 'typing' | 'turnEnd' | 'typed' | 'nextStart'
+  readonly goes: 'typing' | 'turnEnd' | 'typed' | 'nextStart' | 'refused'
+  readonly why?: string
 }
 
 /** What a pick does: the model control's answers. A line may be followed by
@@ -73,9 +78,10 @@ export interface ModeControl<Rec, Patch> {
    *  of that, or null where a later pick stands. */
   readonly waiting: (rec: Rec, pick: number) => Patch | null
   /** A line of pick `pick` was typed, or was not (`more`: another line of it
-   *  follows): what the record takes, or null where a later pick stands, and
-   *  then nothing of the answer is said or followed. */
-  readonly answered: (rec: Rec, pick: number, typed: boolean, more?: boolean) => Patch | null
+   *  follows; `unseen`: why it was not, given where no pill is there to say
+   *  it): what the record takes, or null where a later pick stands, and then
+   *  nothing of the answer is said or followed. */
+  readonly answered: (rec: Rec, pick: number, typed: boolean, more?: boolean, unseen?: string) => Patch | null
   /** The record changed what the session itself says it may do (`before`: the
    *  record as it was): what the tab keeps of it for its next start, or null. */
   readonly observed?: (rec: Rec, before: Rec) => Patch | null

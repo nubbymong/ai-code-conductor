@@ -57,7 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Insights counts a read-only Codex 0.179.0 session as read-only; before, it was not counted.
-- On Windows, a Codex session or agent on this computer whose folder is written in another letter case than it has on disk now starts in the folder's real spelling. Codex's Windows sandbox can refuse every command in a folder written in two ways. A machine you added is not changed by this.
+- On Windows, a Codex session or agent on this computer whose folder is written in another letter case than it has on disk now starts in the folder's real spelling, and a TMPDIR you set is given to it in that spelling too. Codex's Windows sandbox can refuse every command in a folder written in two ways. A machine you added is not changed by this.
 - A prompt that was not typed into Codex now says what was in the way: Codex is working, text at the prompt, Codex starting, or a prompt the app can not read. A Model or Effort pick that was not typed says so on the status line, on this computer and on another machine alike.
 - A long message (over 1,000 characters) sent to Codex at its empty prompt now goes in as one paste, and on Windows, where Codex can take many seconds to show it, the app waits longer. Before, Codex could show it in pieces, or later than the app waited, and the app did not send it.
 - A message for Codex is no longer held back with Text at the prompt when Codex had only half drawn its screen.

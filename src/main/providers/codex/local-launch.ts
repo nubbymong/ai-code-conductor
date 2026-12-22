@@ -172,6 +172,9 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     // Where the CLI runs: the resumed conversation's own directory, else the configured one.
     // In its real spelling where only the letter case differs (#867).
     const codexCwd = codexStartFolder(built.cwd || resolvedCwd)
+    // Its TMPDIR too, its name read in any letter case as Windows reads it.
+    const tmpdir = Object.entries(spawnEnv).find(([k]) => k.toUpperCase() === 'TMPDIR')
+    if (tmpdir) { delete (spawnEnv as Record<string, string>)[tmpdir[0]]; (spawnEnv as Record<string, string>).TMPDIR = codexStartFolder(tmpdir[1] as string) }
     // The tab is on the conversation it resumes; a launch that resumes
     // nothing (the picker, a fresh start) lets the kept one go until the
     // status line claims the next.
