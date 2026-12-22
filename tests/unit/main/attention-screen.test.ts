@@ -284,6 +284,34 @@ describe.each(ASSISTANTS)('a question ends once the screen no longer shows it: %
     }
   })
 
+  it('a screen that gives no reading is read ten times at most for each key or event, also while it keeps drawing', async () => {
+    const s = session(facts)
+    /** The reads in a minute of a screen that draws ten times a second. */
+    const minute = async (): Promise<number> => {
+      const from = s.reads()
+      for (let i = 0; i < 600; i++) { draw(); await later(100) }
+      return s.reads() - from
+    }
+    s.shows(null)
+    s.send(...asks('c1', 'a1'))
+    expect(await minute(), 'a question nobody touches').toBe(10)
+    expect(await minute(), 'and then none').toBe(0)
+    s.send(ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }))
+    expect(await minute(), 'after an event').toBe(10)
+    s.key('\x0f')
+    expect(await minute(), 'after a key').toBe(10)
+    expect(s.marked()).toBe(true)
+    // The screen can be read again: a key finds the question, the next one its answer.
+    s.shows(Q)
+    s.key('\x1b[B')
+    await drawn()
+    s.shows(GONE)
+    s.key('\r')
+    await drawn()
+    await later()
+    expect(s.marked()).toBe(false)
+  })
+
   it('a read that gave nothing after the answer is asked again, with nothing more drawn', async () => {
     const s = session(facts)
     s.shows(Q)
@@ -716,6 +744,21 @@ describe('the app\'s wiring', () => {
     await show([`${G} Explain this codebase`, '', `  gpt-6-astra medium ${D} /work/project`])
     expect(reads, 'nothing more is read after the composer, keys or not').toBe(n)
     codex.runScreen.close(SID)
+  })
+
+  it('a new run is still read at its output while its screen gives no reading', async () => {
+    let reads = 0
+    let runs!: (sessionId: string, open: boolean) => void
+    startAttentionSource({
+      assistantOf: () => new CodexProvider(),
+      push: () => {},
+      readScreen: async () => { reads++; return null },
+      screenRuns: (sink) => { runs = sink },
+    })
+    runs(SID, true)
+    for (let i = 0; i < 600; i++) { draw(); await later(100) }
+    expect(reads).toBeGreaterThan(50)
+    runs(SID, false)
   })
 
   it('a new run whose composer is seen at once is not read again for the keys of its first prompt', async () => {
