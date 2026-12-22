@@ -2,8 +2,10 @@
 
 - Status: Accepted (2.1.3-beta.42, issue #854)
 - Date: 2026-12-22
-- Related: ADR-009 (adversarial review), ADR-045 (the harness contract), ADR-050 (one session contract), ADR-067 (the
-  list of differences between a session on another machine and a local one, entry N7)
+- Related: ADR-009 (adversarial review), ADR-032 (pictures reach a CLI by its own clipboard paste; this ADR replaces what
+  it says of OSC 52), ADR-045 (the harness contract), ADR-050 (one session contract), ADR-067 (the list of differences
+  between a session on another machine and a local one, entry N7), `docs/remote/helper-threat-model.md` (what a remote
+  host can do to this computer)
 
 ## Context
 

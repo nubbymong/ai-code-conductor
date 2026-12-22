@@ -19,7 +19,8 @@
   review), ADR-030 (one session helper on every machine), ADR-031 (a review's
   argv)
 - Amended: 2.1.3-beta.32, declared exception 13; see
-  "Amendment, 2.1.3-beta.32" at the end.
+  "Amendment, 2.1.3-beta.32" at the end. 2026-12-22 (2.1.3-beta.42): ADR-069
+  replaces what is said here of OSC 52; see the last amendment.
 
 ## Context
 
@@ -191,7 +192,8 @@ binding, because that would override the user's choice (PK1).
   way. Claude Code closed anthropics/claude-code#42712 as not planned
   (2026-04-02), and Codex uses OSC 52 only to copy out. The app's xterm has no
   OSC 52 handler, and the threat model forbids one for a remote terminal
-  (`docs/remote/helper-threat-model.md:207-209`).
+  (`docs/remote/helper-threat-model.md:207-209`). (Replaced by ADR-069 for a
+  copy out; see the last amendment.)
 - **Xvfb or Xwayland on the host, with the helper as the X11 selection owner.**
   RHEL 10 and Rocky 10 ship no X.org server, and the EPEL 10 request was closed
   NOTABUG. It needs packages on every host, against the no-installs direction,
@@ -372,7 +374,8 @@ Betas skip the pass (owner rule, 2026-11-15). These are owed before stable.
   only, a picture only (never text), to the one session on screen. The line at
   `:207-208` is amended to "for a remote terminal the app neither reads nor
   writes the local clipboard in answer to anything the host sends (no OSC 52);
-  the user's own Alt+V or Snap is ADR-032's row".
+  the user's own Alt+V or Snap is ADR-032's row". (ADR-069 replaces this line;
+  see the last amendment.)
 - **`file.put`.** Names from a fixed pattern (`paste-<n>.png` or `.jpg`) and
   only into `sessions/<sid>/paste/` (folder 0700, files 0600). 20 MiB each and
   100 MiB per session. The hash is checked, a partial file is removed, and the
@@ -626,3 +629,11 @@ and the socket's side of it. A tab on any machine now takes pictures by what its
   folder under the store, 0700 for the folders and the scripts, the picture 0600 in `paste/`, all of the user's own; what it refuses
   is as there, with the type check and the `.jpg` refusal above added. The adversarial pass is held for the release candidate by the
   owner's ruling; the CONTEXT.d fragment of this stage lists the surface for it.
+
+## Amendment, 2.1.3-beta.42: the terminal takes a program's copy (2026-12-22, ADR-069)
+
+ADR-069 replaces two lines of this ADR: that the app's xterm has no OSC 52 handler and the threat model forbids one for a
+remote terminal (Rejected options), and that for a remote terminal the app neither reads nor writes the local clipboard in
+answer to anything the host sends (Security notes). The app still never reads it for a host. It now writes it for a
+program's OSC 52, on this computer or a host, within ADR-069's limits, and the threat model says so. Nothing here about
+pictures changes: a picture still reaches a CLI by the CLI's own clipboard paste, and what ADR-069 takes is text alone.
