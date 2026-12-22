@@ -846,6 +846,51 @@ describe('a tool or a group the account took a key out of', () => {
   })
 })
 
+// Codex writes a tool's entry anew (`codex mcp add` in the account rewrites every one; a skill's tools too) and leaves
+// out what it does not keep: a key it does not know, an empty list or table, a default written out.
+describe('a tool Codex wrote again without what it does not keep', () => {
+  const run = (token: string, line: string): string => lines('[mcp_servers.m]', 'command = "run"', line, '[mcp_servers.m.env]', `API_TOKEN = "${token}"`)
+  const call = (token: string, line: string): string => lines('[mcp_servers.m]', 'url = "https://a"', line, '[mcp_servers.m.http_headers]', `Authorization = "${token}"`)
+  const tools = (text: string): string[] => Object.keys(values(text)).filter((k) => k.startsWith('mcp_servers'))
+  const DROPPED: Array<[string, (token: string, line: string) => string, string]> = [
+    ['args = []', run, 'mcp_servers.m.env.API_TOKEN'],
+    ['env_vars = []', run, 'mcp_servers.m.env.API_TOKEN'],
+    ['type = "stdio"', run, 'mcp_servers.m.env.API_TOKEN'],
+    ['environment_id = "local"', run, 'mcp_servers.m.env.API_TOKEN'],
+    ['auth = "oauth"', call, 'mcp_servers.m.http_headers.Authorization'],
+  ]
+
+  it.each(DROPPED)('%s gone: a new token of the user\'s still arrives', (line, tool, token) => {
+    const rewritten = changed(merged(tool('t1', line), null), `${line}\n`, '')
+    const next = merged(tool('t2', line), rewritten)
+    expect(values(next)[token]).toBe('t2')
+    expect(merged(tool('t2', line), next)).toBe(next)
+  })
+
+  it.each(DROPPED)('%s gone: the tools turned off take the tool out, token and all', (line, tool) => {
+    const rewritten = changed(merged(tool('t1', line), null), `${line}\n`, '')
+    for (const account of [rewritten, merged(tool('t1', line), rewritten)]) {
+      const off = merged(tool('t1', line), account, ['tools'])
+      expect(tools(off)).toEqual([])
+      expect(off).not.toContain('t1')
+    }
+  })
+
+  it.each(DROPPED)('%s gone, and the app\'s line with it: the tools turned off still take the tool out', (line, tool) => {
+    const rewritten = changed(merged(tool('t1', line), null), `${line}\n`, '').split('\n').filter((l) => !l.startsWith('#')).join('\n')
+    expect(tools(merged(tool('t1', line), rewritten, ['tools']))).toEqual([])
+  })
+
+  it.each([
+    ['args = []', 'args = ["x"]', ['x']],
+    ['enabled = true', 'enabled = false', false],
+  ])('%s gone, and later %s in the user\'s file: the new value arrives', (before, after, value) => {
+    const rewritten = changed(merged(run('t1', before), null), `${before}\n`, '')
+    const kept = merged(run('t1', before), rewritten)
+    expect(values(merged(run('t1', after), kept))[`mcp_servers.m.${after.split(' ')[0]}`]).toEqual(value)
+  })
+})
+
 describe('the work a start does', () => {
   it('finds where each table of the account\'s file ends once, not again for every key', () => {
     const tables = 200
