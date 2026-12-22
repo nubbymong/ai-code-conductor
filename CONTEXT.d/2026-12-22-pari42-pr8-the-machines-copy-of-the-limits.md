@@ -17,7 +17,15 @@ ssh call the start does not wait for. A start under such a helper also reads the
 
 **Codex.** From helper 0.5.0 the session-file read posts the newest report of each limit (at most 8, with the account's credits), the
 lines its edits changed and the conversation's time, on Windows too; the holder reads it every 15 seconds while a turn runs, only when
-the file grew. Of a file over 32 MiB the reports come from its last 32 MiB, and no lines or time are shown.
+the file grew. Of a file over 32 MiB the reports come from its last 32 MiB, and no lines or time are shown. The whole file is read at a
+session's start, a prompt, a Stop and by the holder's look; a tool's event, before and after every call, reads its last 512 KiB. A look
+that a Stop overtook is not posted. The status carries the helper's own clock (`now`), so the app dates each report by its own age.
+
+**From the review.** The app judges a machine's copy by the launch account's own address after an attach; files a saved copy window by
+window by each one's own time; drops an older ask's late answer; lets the newer statement of extra usage win, on or off; and carries the
+extra usage's currency and decimal places. The Windows host now has the made-up-file case too, and both live cases follow the report to
+the strip's fields. No live case holds an older holder: CI builds only this source, so that run waits for a released helper of 0.5.0 to
+upgrade from; the path is covered by unit tests.
 
 **The helper's version number is not raised here** (the release step does it, as for earlier versions): until it reads 0.5.0 the
 app's version-gated start reads stay off. The holder's own `limits.read` is by capability and works with this build's helper.
@@ -32,8 +40,8 @@ copy. Nothing of it is here.
 **ADR-009 note (what this touches, what an attacker should try).** Boundaries: (1) the closed messages `limits.read` and
 `limits.report` and the capability ack; (2) the one path under the home folder the app may name (the provider package's sign-in folder
 and config file name), walked as the field mode walks it; (3) the keys that may leave the file (`fetchedAtMs`, `accountUuid`,
-`limits[]` with group, kind, percent, reset time, severity and model name, and the extra usage's four figures), plus the account's id
-and email; (4) the size bounds above; (5) the sign-in names compared (account id and email, both from the file); (6) the walk below the
+`limits[]` with group, kind, percent, reset time, severity and model name, and the extra usage's four figures with their currency and
+decimal places), plus the account's id and email, and the helper's clock beside a Codex status; (4) the size bounds above; (5) the sign-in names compared (account id and email, both from the file); (6) the walk below the
 Codex sessions folder on Windows (no link or junction but the account folder's own to the user's own sessions folder); (7) the one
 new claim key and its two words. Attacks to try: a path with `..`, an absolute path or a link out of the home folder; a file that
 grows while it is read; a copy whose `accountUuid` is another account's; a second email in the same file; a figure outside 0 to 100;

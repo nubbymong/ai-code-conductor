@@ -2875,7 +2875,8 @@ older app shows what it did. Of a file over 32 MiB the holder reads its last 32 
   agent until its `Stop`, it looks at the last session file an event named
   every 15 seconds (a tool's event does not put the look off), reads it, to
   32 MiB, only when its size changed since it last looked, and posts what it
-  reads as a status. It stops at the turn's end.
+  reads as a status. It stops at the turn's end, and a look that the `Stop`
+  overtook is not posted: the hook mode's own status is the newer one.
 - **On Windows.** The same read with Windows paths: `CODEX_HOME` or
   `.codex` under the profile folder, a drive path of plain names, the file
   under it (the drive letter compared without case). No link or junction is
