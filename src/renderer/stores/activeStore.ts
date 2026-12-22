@@ -137,11 +137,12 @@ function holdOutput(sessionId: string, ms: number): void {
 }
 
 /** The user sent a key, a paste, a mouse report or a command line into a
- *  session: for ACTIVITY_GRACE_MS its output does not START the working mark
- *  (it may be the echo). It takes nothing from a session already working. */
-export function noteUserInput(sessionId: string): void {
+ *  session: for `forMs` its output does not START the working mark (it may be
+ *  the echo). The last call sets the wait, so a longer one is ended by the
+ *  next. It takes nothing from a session already working. */
+export function noteUserInput(sessionId: string, forMs: number = ACTIVITY_GRACE_MS): void {
   if (!dataSubs.has(sessionId)) return
-  typedUntil.set(sessionId, Date.now() + ACTIVITY_GRACE_MS)
+  typedUntil.set(sessionId, Date.now() + forMs)
 }
 
 function setsEqual(a: Set<string>, b: Set<string>): boolean {

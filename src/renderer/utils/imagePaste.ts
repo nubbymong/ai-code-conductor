@@ -16,6 +16,7 @@
  *   Ctrl+V with no text there says nothing to paste, as before.
  */
 import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
+import { noteUserInput } from '../stores/activeStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { hasSpawned } from '../ptyTracker'
@@ -127,6 +128,24 @@ export function applyPasteResult(sessionId: string, result: PasteKeyResult, how:
   }
 }
 
+/** The longest main is waited for while it types a picture in: its waits (the
+ *  program's prompt, another picture on the machine, the placeholder) add up
+ *  to less. */
+const PICTURE_TYPED_MS = 30_000
+
+/** Ask main to type a picture into a session. What it types is the user's own
+ *  input, and its echo can come before the answer: the session's output does
+ *  not start the working mark from the request until a moment after the answer
+ *  (stores/activeStore.ts). */
+async function typedForUser(sessionId: string, ask: () => Promise<PasteKeyResult>): Promise<PasteKeyResult> {
+  noteUserInput(sessionId, PICTURE_TYPED_MS)
+  try {
+    return await ask()
+  } finally {
+    noteUserInput(sessionId)
+  }
+}
+
 /** One press reported to main (paste:imageKey) and its answer applied.
  *  Resolves whether it found nothing to paste (Ctrl+V with no picture). */
 export async function reportImagePaste(sessionId: string, chord: 'image' | 'text', focused: boolean): Promise<boolean> {
@@ -134,7 +153,7 @@ export async function reportImagePaste(sessionId: string, chord: 'image' | 'text
   if (typeof api?.imageKey !== 'function') return chord === 'text'
   let result: PasteKeyResult
   try {
-    result = await api.imageKey({ sessionId, chord, focused })
+    result = await typedForUser(sessionId, () => api.imageKey({ sessionId, chord, focused }))
   } catch {
     return chord === 'text'
   }
@@ -149,7 +168,7 @@ export async function reportSnapPaste(sessionId: string, token: string, item: Sn
   if (typeof api?.imageKey !== 'function') return
   let result: PasteKeyResult
   try {
-    result = await api.imageKey({ sessionId, chord: 'snap', focused: false, snap: { token, item } })
+    result = await typedForUser(sessionId, () => api.imageKey({ sessionId, chord: 'snap', focused: false, snap: { token, item } }))
   } catch {
     return
   }
