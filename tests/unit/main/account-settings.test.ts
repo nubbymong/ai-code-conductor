@@ -126,7 +126,8 @@ describe('a part whose account file is the app\'s copy', () => {
     // A user folder that is the account's own config folder: the check is before the first read, so an oversized
     // file is not "refused and removed", which would delete the user's own file.
     fs.writeFileSync(copy(), 'x'.repeat(200 * 1024))
-    run(part, path.join(home, '.acct'))
+    // Nothing is opened or read: a check after the read would delete the one file when it cannot be opened.
+    expect(readsOf(() => run(part, path.join(home, '.acct')))).toEqual({ whole: [], opened: [], lengths: [] })
     expect(fs.existsSync(copy())).toBe(true)
     expect(compose).not.toHaveBeenCalled()
     expect(record()?.refused).toBe('the profile home resolves to the shared settings location, so no copy was written')
