@@ -338,6 +338,7 @@ describe('keys that are used together are taken or left whole', () => {
     ['rollout budget', 'features.rollout_budget.limit_tokens', '100', '9', 'features.rollout_budget.reminder_at_remaining_tokens', '[10]', '[1]'],
     ['agent waits, shortest and longest', 'features.multi_agent_v2.min_wait_timeout_ms', '1000', '2000', 'features.multi_agent_v2.max_wait_timeout_ms', '50000', '60000'],
     ['agent waits, usual and longest', 'features.multi_agent_v2.default_wait_timeout_ms', '3000', '4000', 'features.multi_agent_v2.max_wait_timeout_ms', '50000', '60000'],
+    ['a tool\'s connection', 'mcp_servers.m.args', '["a"]', '["b"]', 'mcp_servers.m.command', '"run"', '"other"'],
   ]
 
   it.each(groups)('%s: one key the account sets keeps every key of the user\'s group out', (_n, a, va, a2, b, vb, b2) => {
@@ -371,6 +372,16 @@ describe('keys that are used together are taken or left whole', () => {
     const first = merged(lines('sandbox_mode = "workspace-write"'), null)
     const out = merged(lines('sandbox_mode = "workspace-write"', '[sandbox_workspace_write]', 'network_access = true'), first)
     expect(values(out)['sandbox_workspace_write.network_access']).toBe(true)
+  })
+
+  it.each(groups)('%s: a key taken out in the account leaves the rest as they were, whatever the user then does', (_n, a, va, a2, b, vb, b2) => {
+    const first = merged(lines(`${a} = ${va}`, `${b} = ${vb}`), null)
+    const gone = changed(first, `${a.slice(a.lastIndexOf('.') + 1)} = ${va}\n`, '')
+    for (const later of [lines(`${a} = ${a2}`, `${b} = ${b2}`), lines(`${b} = ${b2}`), lines(`${a} = ${va}`), lines(`${a} = ${va}`, `${b} = ${b2}`)]) {
+      const once = merged(later, gone)
+      expect(values(once), later).toEqual(values(gone))
+      expect(values(merged(later, once)), later).toEqual(values(gone))
+    }
   })
 })
 
@@ -659,6 +670,47 @@ describe('a tool or a group the account took a key out of', () => {
     const other = lines('default_permissions = "p"')
     const after = merged(other, merged(other, gone))
     expect(values(after)).toEqual({})
+  })
+
+  /** What the account holds after a line was taken out of what it brought, and after the user's file then changed. */
+  const after = (user: string, taken: string, later: string): [Record<string, unknown>, Record<string, unknown>] => {
+    const gone = changed(merged(user, null), taken, '')
+    return [values(merged(later, merged(later, gone))), values(gone)]
+  }
+
+  it('a profile the user renames or adds does not reach an account that took a permission out', () => {
+    const user = lines('default_permissions = "work"', '[permissions.work.filesystem]', '"/a" = "read"', '"/b" = "write"')
+    const renamed = user.replace(/work/g, 'job')
+    const second = lines('default_permissions = "job"', '[permissions.work.filesystem]', '"/a" = "read"', '"/b" = "write"', '[permissions.job.filesystem]', '"/c" = "read"')
+    for (const later of [renamed, second]) {
+      const [got, was] = after(user, '"/b" = "write"\n', later)
+      expect(got, later).toEqual(was)
+    }
+    const [got, was] = after(lines('default_permissions = ":workspace"', '[sandbox_workspace_write]', 'network_access = true'), 'network_access = true\n',
+      lines('default_permissions = "job"', '[permissions.job.filesystem]', '"/c" = "read"'))
+    expect(got).toEqual(was)
+  })
+
+  it('a budget with a weight taken out keeps its limit when the user moves to another kind of limit', () => {
+    const budget = (limit: string): string => lines('[features.rollout_budget]', 'enabled = true', limit, 'reminder_at_remaining_tokens = [5]', 'sampling_token_weight = 1.0')
+    const [got, was] = after(budget('limit_tokens = 1000'), 'sampling_token_weight = 1.0\n', budget('limit_budget = 1000.0'))
+    expect(got).toEqual(was)
+    expect(got['features.rollout_budget.limit_tokens']).toBe('1000')
+  })
+
+  it('a tool with a variable taken out keeps what it runs, whatever the user\'s file then runs', () => {
+    const [got, was] = after(lines('[mcp_servers.m]', 'command = "my-server"', '[mcp_servers.m.env]', 'A = "1"', 'B = "2"'), 'B = "2"\n',
+      lines('[mcp_servers.m]', 'command = "npx"', 'args = ["my-server"]', '[mcp_servers.m.env]', 'A = "1"', 'B = "2"'))
+    expect(got).toEqual(was)
+    expect(got['mcp_servers.m.command']).toBe('my-server')
+  })
+
+  it('a profile the user keeps is kept whole with its selector after the account took the sandbox mode out', () => {
+    const profile = ['[permissions.work.filesystem]', '"/a" = "read"']
+    const [got, was] = after(lines('sandbox_mode = "workspace-write"', 'default_permissions = "work"', ...profile), 'sandbox_mode = "workspace-write"\n',
+      lines('sandbox_mode = "workspace-write"', ...profile))
+    expect(got).toEqual(was)
+    expect(got.default_permissions).toBe('work')
   })
 })
 
