@@ -350,12 +350,17 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
   const followed = new Set<string>()
   const own = new Set<string>()
   for (const l of leaves) if (!app.has(l.name) && user.carried.has(l.name)) own.add(said(l.path))
+  /** A key of the user's the account never held: not one it took out, and not one of keys it sets itself. */
+  const isNew = (l: Leaf): boolean => !held.has(l.name) && !marks.has(l.name) && !taken(l.path)
 
   for (const s of keys) {
     const mine = leavesOf(s)
     if (!mine.every((l) => app.has(l.name))) continue
     const theirs = mine.map((l) => user.carried.get(l.name))
-    if (mine.every((l, i) => theirs[i] && same(theirs[i]!.value, l.value))) {
+    // An inline table is closed: a key the user added to it arrives only when the statement is taken out and the
+    // user's is brought again.
+    const grown = s.value.type === 'table' && [...user.carried.values()].some((u) => under(u.path, s.path) && isNew(u))
+    if (!grown && mine.every((l, i) => theirs[i] && same(theirs[i]!.value, l.value))) {
       for (const l of mine) followed.add(l.name)
     } else if (mine.length === 1 && mine[0].path.length === s.path.length && theirs[0]) {
       // Only where the statement is the key itself: an inline table with one key is taken out and brought again.
