@@ -2660,6 +2660,13 @@
   },
   {
    "file": "src/renderer/lib/restore-run-app.ts",
+   "in": "openSignInWord",
+   "asks": "!s?.sshConfig",
+   "entry": "K13",
+   "why": "A sign-in question (password or key passphrase) is asked for a machine, named by its user, host and port: only a tab with a connection record can be the one it is for, and this computer's tabs are never held for it."
+  },
+  {
+   "file": "src/renderer/lib/restore-run-app.ts",
    "in": "wouldAskTab",
    "asks": "!!s.sshConfig",
    "entry": "K14",
