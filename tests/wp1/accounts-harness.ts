@@ -174,6 +174,7 @@ export interface HarnessOpts {
   usageReads?: AccountsServiceDeps['usageReads']
   /** Whether the registry's load has run (MP9). Absent: never settled. */
   registrySettled?: () => boolean
+  bringSettings?: AccountsServiceDeps['bringSettings']
   /** Wraps the Codex package's sign-in operations as the service sees them
    *  (P3.3: a provider that reports a subject). Absent: Codex's own. */
   authWrap?: (auth: NonNullable<ProviderPackage['auth']>) => NonNullable<ProviderPackage['auth']>
@@ -379,6 +380,7 @@ export async function harness(o: HarnessOpts = {}) {
     ...(o.unleasedSessions ? { unleasedSessions: o.unleasedSessions } : {}),
     ...(o.usageReads ? { usageReads: o.usageReads } : {}),
     ...(o.registrySettled ? { registrySettled: o.registrySettled } : {}),
+    ...(o.bringSettings ? { bringSettings: o.bringSettings } : {}),
     ...(o.retiredAdoption ? {} : { beta2ExternalAdoptionForTests: true }),
     log: (m) => logs.push(m),
   })

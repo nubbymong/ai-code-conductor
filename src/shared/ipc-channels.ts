@@ -463,6 +463,7 @@ export const IPC = {
   PROVIDER_ACCOUNTS_RECONCILE_SIGN_IN: 'providerAccounts:reconcileSignIn',
   PROVIDER_ACCOUNTS_RESOLVE_CONFLICT: 'providerAccounts:resolveConflict',
   PROVIDER_ACCOUNTS_SET_REVIEWER_DEFAULT: 'providerAccounts:setReviewerDefault',
+  PROVIDER_ACCOUNTS_SET_SETTINGS_CHOICE: 'providerAccounts:setSettingsChoice',
   // Usage track MP3: allowance views, provider-neutral. The stream sends each
   // account's view on the caller's private reply channel
   // (PROVIDER_USAGE_RESULT_PREFIX + 24 hex) as it is ready; nothing for a

@@ -477,6 +477,13 @@ describe('an added account\'s settings file on a machine: the program\'s setting
     expect(userSettingsReadOf(undefined)).toBeNull()
   })
 
+  it('a program that throws while composing is a refusal with fixed words, never its own message', () => {
+    const thrower = { ...own, settings: { ...settings, whole: true, compose: () => { throw new Error('could not parse near SECRETVALUE') } } } as unknown as RemoteAccounts
+    let said = ''
+    try { accountSettingsText(thrower, [{ from: 'home', path: '.third/prefs.toml', content: 'a = SECRETVALUE' }]) } catch (e) { said = (e as Error).message }
+    expect(said).toBe('your own settings could not be read, so no copy was made')
+  })
+
   it('makes no text for a file that is the program\'s own, and sends keep for it under its own name', async () => {
     expect(accountSettingsText(own, [{ from: 'home', path: '.third/prefs.toml', content: 'a = 1' }])).toBeNull()
     expect((await prepareAccountFolder(ctx(), MACHINE, own, 'profile-work', 'make', 'sent anyway')).ok).toBe(true)

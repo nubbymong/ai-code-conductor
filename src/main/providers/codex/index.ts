@@ -9,6 +9,7 @@ import type { ProviderPackage, ProviderPricingOperations, RealmRef } from '../co
 import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
 import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { CODEX_ENABLEMENT } from './enablement'
+import { CODEX_SETTINGS } from './settings'
 import { CODEX_LOCAL_LAUNCH } from './local-launch'
 import { CODEX_LIFECYCLE } from './lifecycle'
 import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, CODEX_SPAWN_PART, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix } from './spawn'
@@ -672,6 +673,7 @@ const CODEX_ACTIVE_STATUS: HarnessCell = { gap: 'activeStatusInEveryState' }
 const CODEX_RUNNING_MODEL: HarnessCell = { gap: 'runningModelAndReasoning' }
 const CODEX_REALM: HarnessCell = { members: ['realmFolders.prepare', 'launch.prepare'] }
 const CODEX_USAGE: HarnessCell = { members: ['usage.live', 'usage.lastSeen'] }
+const CODEX_SETTINGS_HERE: HarnessCell = { members: ['settings.compose'] }
 const CODEX_CARRY: HarnessCell = { members: ['realmFolders.copyConversation', 'session.lifecycle.keptConversationSource'] }
 const CODEX_RESUME: HarnessCell = { members: ['session.lifecycle.keptConversation', 'session.warmResumeLookup'] }
 const CODEX_SENTINEL: HarnessCell = { members: ['setup.supportedVersions', 'review'] }
@@ -720,8 +722,8 @@ export const CODEX_HARNESS: HarnessClaim = {
       helperThere: { members: ['session.remoteLaunch.launch'] },
     },
     accountIsolation: { local: CODEX_REALM, helperHere: CODEX_REALM, helperThere: { members: ['session.remoteLaunch.accounts'] } },
-    // An added account takes none of the user's own config.toml yet, here or on a machine (#846); ADR-068.
-    settings: { local: { gap: 'userSettings' }, helperHere: { gap: 'userSettings' }, helperThere: { gap: 'userSettings' } },
+    // An added account takes the user's own config.toml on this computer, not yet on a machine (#846); ADR-068.
+    settings: { local: CODEX_SETTINGS_HERE, helperHere: CODEX_SETTINGS_HERE, helperThere: { gap: 'userSettings' } },
     signIn: { local: CODEX_SIGN_IN, helperHere: CODEX_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CODEX_USAGE, helperHere: CODEX_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
     tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },
@@ -795,9 +797,11 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
     ambientAuthVariables: codexAmbientAuthVariables,
     ownedLaunchVariables: codexOwnedLaunchVariables,
     enablement: CODEX_ENABLEMENT,
-    // No `managedLaunch`: the app writes no Codex settings file today, so it
-    // has nothing to sanitise, and no CLI floor has been established. Both
-    // land with the Codex adapter slice.
+    // No `managedLaunch`: the app writes no Codex settings file of its own, so it
+    // has nothing to sanitise, and no CLI floor has been established. The keys
+    // it brings into the account's config.toml, the CLI's own file, are the
+    // settings part's.
+    settings: CODEX_SETTINGS,
     setup: {
       discover,
       installRecipes: codexInstallRecipes,

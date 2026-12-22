@@ -25,7 +25,9 @@
 // Permissions (section 10, question 7, built as its default A): the default
 // runs `-s read-only`; the dialog's per-run skip-permissions choice runs as
 // Codex's Auto preset, `-s workspace-write` (exec asks nothing, and the agent
-// can change files only inside its project). Never danger-full-access, and
+// can change files inside its project, and in the folders the account's file
+// adds under sandbox_workspace_write, which may be the user's own settings
+// brought into it, ADR-068). Never danger-full-access, and
 // never a flag that bypasses the sandbox: under danger-full-access Codex
 // wrote the project's trust entry into the account's config.toml on every
 // run (PB5), and a background run changes none of the account's settings.

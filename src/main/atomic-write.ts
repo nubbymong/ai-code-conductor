@@ -133,12 +133,17 @@ function sweepStaleStaging(dir: string, name: string): void {
  * `retry !== false`, not `!retry`: retrying is the safe default, so a caller that
  * fumbles the argument (null, 0, '') must keep it rather than silently lose it.
  * Only a literal `false` opts out. Matches `atomicWriteFileSync`'s own check.
+ *
+ * `stillWanted` is asked right before EACH attempt, the first too: another writer
+ * may change the target while a refused rename waits. On no, nothing is renamed
+ * and the answer is false.
  */
-export function renameWithRetry(from: string, to: string, retry: boolean = true): void {
+export function renameWithRetry(from: string, to: string, retry: boolean = true, stillWanted?: () => boolean): boolean {
   for (let attempt = 0; ; attempt++) {
+    if (stillWanted && !stillWanted()) return false
     try {
       renameSync(from, to)
-      return
+      return true
     } catch (err: any) {
       if (retry === false || !isTransientRenameError(err?.code) || attempt >= RENAME_RETRY_DELAYS_MS.length) throw err
       sleepSync(RENAME_RETRY_DELAYS_MS[attempt])
@@ -209,6 +214,11 @@ export interface AtomicWriteOptions {
    * (`wx`) and `mode` as the default path.
    */
   fsync?: boolean
+  /**
+   * Asked right before each attempt to put the staged file in place: a writer that composed from what a file held
+   * answers whether it still holds that. On no, the staged file is removed and the write answers false.
+   */
+  stillWanted?: () => boolean
 }
 
 /** Write the staging file: exclusive create (`wx`), and with `fsync` flushed
@@ -244,18 +254,18 @@ function writeStaged(tmp: string, data: string | Uint8Array, opts?: AtomicWriteO
  * writers must use `mkdirSecure` rather than a bare mkdir -- this guards the
  * staging FILE, and nothing here can see a link planted on a DIRECTORY above it.
  */
-export function atomicWriteFileSync(file: string, data: string | Uint8Array, opts?: AtomicWriteOptions): void {
+export function atomicWriteFileSync(file: string, data: string | Uint8Array, opts?: AtomicWriteOptions): boolean {
   // 2.1.3-beta.34 (freeze tracking): the whole write is one main-thread
   // operation, by the file's base name, so a stall it held is named by it.
   const end = noteMainThreadOp(`write of ${basename(file)}`)
   try {
-    writeAtomicallyHere(file, data, opts)
+    return writeAtomicallyHere(file, data, opts)
   } finally {
     end()
   }
 }
 
-function writeAtomicallyHere(file: string, data: string | Uint8Array, opts?: AtomicWriteOptions): void {
+function writeAtomicallyHere(file: string, data: string | Uint8Array, opts?: AtomicWriteOptions): boolean {
   sweepStaleStaging(dirname(file), basename(file))
 
   for (let attempt = 0; ; attempt++) {
@@ -279,14 +289,17 @@ function writeAtomicallyHere(file: string, data: string | Uint8Array, opts?: Ato
       tagStage(err, 'write')
       throw err
     }
+    let placed = false
     try {
-      renameWithRetry(tmp, file, opts?.retry !== false)
+      placed = renameWithRetry(tmp, file, opts?.retry !== false, opts?.stillWanted)
     } catch (err: any) {
-      try { unlinkSync(tmp) } catch { /* best-effort */ }
       tagStage(err, 'rename')
       throw err
+    } finally {
+      // Refused, or no longer wanted: the staged file goes.
+      if (!placed) { try { unlinkSync(tmp) } catch { /* best-effort */ } }
     }
-    return
+    return placed
   }
 }
 
@@ -295,8 +308,8 @@ function writeAtomicallyHere(file: string, data: string | Uint8Array, opts?: Ato
  * flush OFF the main thread. The staging file is written and flushed (fsync)
  * on the threadpool (fs.promises: open `wx` with `mode`, write, sync, close),
  * so a slow disk holds no frame and no IPC call; then, back on the main
- * thread, `stillWanted()` is asked and the rename made in the same run, so no
- * other write can come between the two: a write begun later, or a clear,
+ * thread, `stillWanted()` is asked and the rename made in the same run (and
+ * asked again before a retried rename), so no other write can come between the two: a write begun later, or a clear,
  * that made this one stale is never overwritten by it. Resolves true once the
  * file is in place (written, flushed and renamed: success is never said
  * before), false when it was no longer wanted (the staging file removed);
@@ -306,7 +319,7 @@ function writeAtomicallyHere(file: string, data: string | Uint8Array, opts?: Ato
 export async function atomicWriteFileDurable(
   file: string,
   data: string | Uint8Array,
-  opts: Omit<AtomicWriteOptions, 'fsync'> & { stillWanted?: () => boolean } = {},
+  opts: Omit<AtomicWriteOptions, 'fsync'> = {},
 ): Promise<boolean> {
   sweepStaleStaging(dirname(file), basename(file))
   const encoding = opts.encoding ?? 'utf-8'
@@ -327,14 +340,11 @@ export async function atomicWriteFileDurable(
       tagStage(err, 'write')
       throw err
     }
-    // Back on the main thread: the check and the rename in one run.
-    if (opts.stillWanted && !opts.stillWanted()) {
-      try { await fsp.unlink(tmp) } catch { /* best-effort */ }
-      return false
-    }
+    // Back on the main thread: each check and its rename in one run.
+    let placed: boolean
     const end = noteMainThreadOp(`rename of ${basename(file)}`)
     try {
-      renameWithRetry(tmp, file, opts.retry !== false)
+      placed = renameWithRetry(tmp, file, opts.retry !== false, opts.stillWanted)
     } catch (err: any) {
       try { unlinkSync(tmp) } catch { /* best-effort */ }
       tagStage(err, 'rename')
@@ -342,6 +352,7 @@ export async function atomicWriteFileDurable(
     } finally {
       end()
     }
-    return true
+    if (!placed) { try { await fsp.unlink(tmp) } catch { /* best-effort */ } }
+    return placed
   }
 }

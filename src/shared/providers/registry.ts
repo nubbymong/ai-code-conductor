@@ -26,12 +26,17 @@ import type {
 /** Bump on ANY new field, record or list. The parser drops what it does not
  *  know and the next write persists that loss, so an older build must see a
  *  newer document as `newer-schema` (recovery), never as its own. */
-export const REGISTRY_SCHEMA_VERSION = 4 as const
+export const REGISTRY_SCHEMA_VERSION = 5 as const
 /** Older builds: schema 1 had no `migrations` (it reads as none recorded
  *  yet), schema 2 no reviewer default (none chosen yet), schema 3 no staged
- *  sign in again (none in progress, and no realm being retired). All are
- *  written back as the current schema. */
-const UPGRADABLE_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3]
+ *  sign in again (none in progress, and no realm being retired), schema 4 no
+ *  settings left out of an account (none turned off). All are written back as
+ *  the current schema. */
+const UPGRADABLE_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4]
+
+/** A group of settings an account may leave out: the id its program's settings part gives it (ADR-068). */
+export const SETTINGS_CHOICE_ID_RE = /^[a-z][a-z0-9-]{0,31}$/
+const MAX_SETTINGS_LEFT_OUT = 8
 
 /** The last values Conductor and a legacy store agreed on, per field. A
  *  reconcile compares the legacy store and the registry against it to tell
@@ -1151,6 +1156,22 @@ export function setReviewerDefault(doc: ProviderRegistryDoc, providerId: Provide
   return done({ ...doc, accounts: doc.accounts.map((a) => (a.id === accountId ? { ...a, isReviewerDefault: true as const, updatedAt: now } : clear(a))) })
 }
 
+/** Turn one group of the user's own program settings on or off for an account (ADR-068). The account's next start
+ *  takes the new answer: nothing is written to its folder here. */
+export function setAccountSettingsChoice(doc: ProviderRegistryDoc, accountId: string, choice: string, on: boolean, now: number): RegistryResult {
+  if (!SETTINGS_CHOICE_ID_RE.test(choice)) return fail('invalid-value', 'unknown settings choice')
+  const account = findAccount(doc, accountId)
+  if (!account) return fail('not-found', `account ${accountId} does not exist`)
+  if (account.lifecycle === 'archived') return fail('lifecycle', 'a closed account takes no settings')
+  const before = account.settingsLeftOut ?? []
+  if (on !== before.includes(choice)) return done(doc)
+  if (!on && before.length >= MAX_SETTINGS_LEFT_OUT) return fail('invalid-value', 'too many settings are left out of this account')
+  const left = on ? before.filter((c) => c !== choice) : [...before, choice]
+  const { settingsLeftOut: _old, ...rest } = account
+  const next: ProviderAccount = { ...rest, ...(left.length ? { settingsLeftOut: left } : {}), updatedAt: now }
+  return done({ ...doc, accounts: doc.accounts.map((a) => (a.id === accountId ? next : a)) })
+}
+
 /** The account a new session runs under (design 5.7): the one the request
  *  names, else the provider's default account. Only the CHOICE: the launch
  *  binding then validates it, so a named or default account that cannot run
@@ -1428,6 +1449,10 @@ function parseAccount(o: unknown): Parsed<ProviderAccount> {
   if (typeof o.isProviderDefault !== 'boolean') return X(`${where}: isProviderDefault is not a boolean`)
   // Stored only when set: absent is "not the reviewer default".
   if (o.isReviewerDefault !== undefined && o.isReviewerDefault !== true) return X(`${where}: isReviewerDefault is not true`)
+  const leftOut = o.settingsLeftOut
+  // Stored only when a group is off: absent is "nothing left out".
+  if (leftOut !== undefined && !(Array.isArray(leftOut) && leftOut.length > 0 && leftOut.length <= MAX_SETTINGS_LEFT_OUT
+    && leftOut.every((c) => typeof c === 'string' && SETTINGS_CHOICE_ID_RE.test(c)) && new Set(leftOut).size === leftOut.length)) return X(`${where}: settingsLeftOut is not a list of choice ids`)
   if (!isTime(o.createdAt) || !isTime(o.updatedAt)) return X(`${where}: timestamps are invalid`)
   if (!oneOf(AUTH_STATES, o.lastKnownAuthState)) return X(`${where}: unknown auth state`)
   if (!oneOf(OP_STATES, o.operationalState)) return X(`${where}: unknown operational state`)
@@ -1446,6 +1471,7 @@ function parseAccount(o: unknown): Parsed<ProviderAccount> {
     lifecycle: o.lifecycle,
     isProviderDefault: o.isProviderDefault,
     isReviewerDefault: o.isReviewerDefault === true ? true : undefined,
+    settingsLeftOut: leftOut === undefined ? undefined : [...(leftOut as string[])],
     createdAt: o.createdAt,
     updatedAt: o.updatedAt,
     lastAuthenticatedAt: lastAuth.ok ? lastAuth.value : undefined,

@@ -3913,6 +3913,17 @@
       "note": ""
     },
     {
+      "path": "src/main/providers/codex/settings.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.42 (#846): the Codex settings part (ADR-068), which keys of the user's own config.toml an added account takes and how they are merged into its file; reached only through the package's declaration, with no legacy Codex code path (WP1.68); tests/unit/providers/codex/settings.test.ts",
+      "note": ""
+    },
+    {
       "path": "src/main/providers/codex/spawn.ts",
       "predicates": [
         "P01",
@@ -7879,6 +7890,17 @@
       "note": "fixture data, no Codex code path"
     },
     {
+      "path": "tests/fixtures/codex/config-keys.json",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#846): the key names of Codex's configuration schema and its project-folder deny lists, the facts the merge rules are held to; data only, no legacy Codex code path (WP1.68); tests/unit/providers/codex/settings.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/fixtures/codex/memories-pb6.ts",
       "predicates": [
         "P01",
@@ -9013,6 +9035,18 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.5 (row 57) test: the dispatch schema's refusals and the trusted sender (WP1.42); tests/unit/main/cloud-agent-dispatch-ipc.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/main/codex-account-settings-launch.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#846): the user's own settings reach an added account at a session and an agent start, the per-account switch and the account's line, over temp folders of the test's own (WP1.2, WP1.68); tests/unit/main/codex-account-settings-launch.test.ts",
       "note": ""
     },
     {
@@ -11859,6 +11893,17 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new 2.1.1-beta.2 test (tests/unit/providers/codex/run-holds-account-until-ended.test.ts): a Codex review, analysis, Insights report or cloud agent whose codex has exited carries killSettled whatever the outcome, completed, failed or stopped, and holds its account until what is left of the run has ended (WP1.62, WP1.68); tests/unit/providers/codex/run-holds-account-until-ended.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/providers/codex/settings.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#846): the merge rules of the Codex settings part, key by key and group by group, and the keys that stay behind (WP1.68); tests/unit/providers/codex/settings.test.ts",
       "note": ""
     },
     {

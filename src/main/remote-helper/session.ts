@@ -3091,8 +3091,9 @@ export class RemoteDriver implements HelperPtyDriver {
     try {
       // A program with no settings part, or one whose account file is its own, keeps its own file (prepareAccountFolder).
       content = accountSettingsText(a.via, files)
-    } catch (err) {
-      this.o.log(`[remote-helper] ${this.o.appPtyId}: the account's settings copy could not be made (${(err as Error).message}); it has none`)
+    } catch {
+      // Never the error's message: it can hold text of the user's file.
+      this.o.log(`[remote-helper] ${this.o.appPtyId}: the account's settings copy could not be made from your own settings; it has none`)
       content = null
     }
     const done = await prepareAccountFolder({ runner: this.o.runner, installId: this.o.installId, log: this.o.log }, m, a.via, a.profileId, 'refresh', content)

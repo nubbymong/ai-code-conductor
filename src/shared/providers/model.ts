@@ -46,6 +46,9 @@ export interface ProviderAccount {
    *  names none. Present only when true; at most one per provider; never an
    *  archived account. Absent everywhere means the provider default. */
   isReviewerDefault?: true
+  /** The groups of the user's own program settings turned off for this account (ADR-068), by the ids its
+   *  program's settings part offers. Present only when one is off; each counts wherever the account runs. */
+  settingsLeftOut?: readonly string[]
   createdAt: number
   updatedAt: number
   lastAuthenticatedAt?: number
