@@ -104,6 +104,14 @@ describe("Codex's mode control: what a pick does (#847)", () => {
     expect(control().apply(both, 'default')).toMatchObject({ save: { fullAccessGiven: true } })
     expect(control().apply(codex({ rights: { conv: rights() } }), 'default')).not.toHaveProperty('save.fullAccessGiven')
   })
+
+  it('Default picked while the mode is not known marks the tab as one that restarts as Standard too', () => {
+    for (const unknown of [{ unknown: true as const }, { conv: rights(), unknown: true as const }]) {
+      expect(control().apply(codex({ rights: unknown }), 'default'), JSON.stringify(unknown)).toMatchObject({ kind: 'nextStart', save: { fullAccessGiven: true } })
+    }
+    // Another pick is not marked for it.
+    expect(control().apply(codex({ rights: { unknown: true }, ptyExited: true }), 'read-only')).not.toHaveProperty('save.fullAccessGiven')
+  })
 })
 
 describe("Codex's mode control: what the pill says (#847)", () => {
