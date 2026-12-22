@@ -25,6 +25,10 @@ export interface LimitsTab {
 
 interface KeyState {
   askedAt?: number
+  /** The asks of the key, numbered as they begin, and the number of the one whose answer is held: an ask that began before it is
+   *  dropped however late it answers (after a sign-in it would give the earlier account). */
+  asks?: number
+  answeredAsk?: number
   answer?: { report: HelperLimitsReport; at: number }
   flying?: Promise<HelperLimitsReport | null>
 }
@@ -65,10 +69,13 @@ function stateOf(key: string): KeyState {
 function ask(tab: LimitsTab): Promise<HelperLimitsReport | null> {
   const st = stateOf(tab.key)
   st.askedAt = clock()
+  const order = (st.asks = (st.asks ?? 0) + 1)
   const flying: Promise<HelperLimitsReport | null> = (async () => {
     let report: HelperLimitsReport | null = null
     try { report = await tab.ask() } catch { report = null }
     if (!report) return null
+    if (order < (st.answeredAsk ?? 0)) return st.answer?.report ?? null
+    st.answeredAsk = order
     const at = clock()
     st.answer = { report, at }
     for (const t of members.get(tab.key) ?? []) {
