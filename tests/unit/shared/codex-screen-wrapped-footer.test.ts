@@ -52,7 +52,7 @@ import { describe, it, expect } from 'vitest'
 import { Terminal } from '@xterm/headless'
 import {
   readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped,
-  codexPastedContentShown, codexPlanModeOnScreen, codexComposerText, readXtermScreen, codexFooterModels, type CodexFooterModels, type ScreenLine, type XtermLike,
+  codexPastedContentShown, codexPlanModeOnScreen, codexComposerText, readXtermScreen, codexFooterModels, codexFooterReading, type CodexFooterModels, type ScreenLine, type XtermLike,
 } from '../../../src/shared/codex-screen'
 
 const P = String.fromCharCode(0x203a)
@@ -159,8 +159,9 @@ describe('Codex 0.170.0 and 0.172.0: the footer wrapped onto two rows (2.1.3-bet
     }
   })
 
-  it('Plan mode is not read from a footer cut at the edge: no reading, as before', () => {
-    for (const [name, { screen }] of Object.entries(RECORDED)) expect(codexPlanModeOnScreen(screen), name).toBeNull()
+  // 2.1.3-beta.42 (#845): a wrapped footer is read from its first row, so it reads as a footer of one row does.
+  it('over a wrapped footer Plan mode reads off where none is named', () => {
+    for (const [name, { screen }] of Object.entries(RECORDED)) expect(codexPlanModeOnScreen(screen), name).toBe(false)
   })
 
   it('a command, a text and a paste placeholder typed over the wrapped footer are confirmed (Codex hides its hint row once a text is typed)', () => {
@@ -374,14 +375,14 @@ describe('Codex 0.172.0: the footer wrapped inside its folder', () => {
     expect(codexComposerDraft(F6_SCREEN)).toBe('')
   })
 
-  it('each folder wrap reads ready at an empty composer, over the hint row or not, and after a turn with the title on row two; its draft and height read; no Plan mode from it', () => {
+  it('each folder wrap reads ready at an empty composer, over the hint row or not, and after a turn with the title on row two; its draft and height read; Plan mode off', () => {
     for (const [name, rows] of Object.entries(IN_FOLDER)) {
       for (const [what, footer] of [['empty', rows], ['after a turn', titled(rows)]] as const) {
         expect(readCodexScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toEqual({ screen: 'ready', text: '' })
         expect(readCodexScreen([...TOP, ...footer]), `${name}, ${what}, no hint row`).toEqual({ screen: 'ready', text: '' })
         expect(codexComposerDraft([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('')
         expect(codexComposerRows([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe(1)
-        expect(codexPlanModeOnScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBeNull()
+        expect(codexPlanModeOnScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe(false)
       }
     }
   })
@@ -479,7 +480,7 @@ describe('Review round 4 (#582): the Windows folder moved whole onto row two, an
     }
   })
 
-  it('each reads ready at an empty composer, over the hint row or not, and after a turn; with any model and the session\'s; its draft and height read; no Plan mode from it', () => {
+  it('each reads ready at an empty composer, over the hint row or not, and after a turn; with any model and the session\'s; its draft and height read; Plan mode off', () => {
     for (const [name, rows] of Object.entries(WHOLE)) {
       for (const [what, footer] of [['empty', rows], ['after a turn', wholeTitled(rows)]] as const) {
         expect(readCodexScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toEqual({ screen: 'ready', text: '' })
@@ -488,7 +489,7 @@ describe('Review round 4 (#582): the Windows folder moved whole onto row two, an
         expect(codexComposerState([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('ready')
         expect(codexComposerDraft([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('')
         expect(codexComposerRows([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe(1)
-        expect(codexPlanModeOnScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBeNull()
+        expect(codexPlanModeOnScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe(false)
       }
       expect(readCodexScreen([...TOP, ...rows, AGENTS], codexFooterModels(['gpt-6.1-terra'], { unlisted: false })).screen, `${name}, another model listed`).toBe('no-prompt')
     }
@@ -604,7 +605,7 @@ describe('Review round 5 (#582): a folder on another drive, wrapped after its dr
     }
   })
 
-  it('each reads ready at an empty composer, over the hint row or not, and after a turn; with any model and the session\'s; its draft and height read; no Plan mode from it', () => {
+  it('each reads ready at an empty composer, over the hint row or not, and after a turn; with any model and the session\'s; its draft and height read; Plan mode off', () => {
     for (const [name, rows] of Object.entries(DRIVE)) {
       for (const [what, footer] of [['empty', rows], ['after a turn', wholeTitled(rows)]] as const) {
         expect(readCodexScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toEqual({ screen: 'ready', text: '' })
@@ -613,7 +614,7 @@ describe('Review round 5 (#582): a folder on another drive, wrapped after its dr
         expect(codexComposerState([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('ready')
         expect(codexComposerDraft([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('')
         expect(codexComposerRows([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe(1)
-        expect(codexPlanModeOnScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBeNull()
+        expect(codexPlanModeOnScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe(false)
       }
       expect(readCodexScreen([...TOP, ...rows, AGENTS], codexFooterModels(['gpt-6.1-terra'], { unlisted: false })).screen, `${name}, another model listed`).toBe('no-prompt')
     }
@@ -1112,5 +1113,76 @@ describe('Codex 0.177.1: the cell after an emoji, which Codex never writes (CODE
     for (let c = 0; c < 0x231a; c++) if (presentation.test(String.fromCodePoint(c))) early.push(c)
     expect(early).toEqual([])
     expect(presentation.test(watch)).toBe(true)
+  })
+})
+
+// 2.1.3-beta.42 (#845): the footers of a narrow pane, as the conformance run 51115403201 recorded them on Codex 0.179.0
+// (the on-screen case at 50 columns and, on macOS, at 120; the background terminal case at 40). Each row as recorded,
+// with the run's own folder names written as x's of the same length, a name's first character kept where the wrap turns
+// on it (a digit takes no break after "/"). Every cell is one wide, so a row ends at its text's length.
+const xs2 = (n: number): string => 'x'.repeat(n)
+const sized = (w: number) => (text: string): ScreenLine => ({ text, typed: text, inverse: '', width: w, end: text.length })
+const ruleAt = (w: number): ScreenLine => sized(w)(String.fromCharCode(0x2500).repeat(w))
+const emptyAt = (w: number): ScreenLine => ({ text: `${P} Ask Codex to do anything`, typed: P, inverse: '', width: w, end: 26 })
+/** The empty composer between its rules (Linux and macOS), and without them (Windows). */
+const ruled = (w: number): ScreenLine[] => [ruleAt(w), emptyAt(w), ruleAt(w)]
+const unruled = (w: number): ScreenLine[] => [emptyAt(w)]
+const COUNT_1 = `${WARN} 1 warning ${DOT} f2 to view`
+const COUNT_2 = `${WARN} 2 warnings ${DOT} f2 to view`
+/** `left` at the footer's indent, then `right` ending one cell before the edge. */
+const underRow = (w: number, left: string, right: string): ScreenLine => sized(w)(`${left}${' '.repeat(w - 1 - left.length - right.length)}${right}`)
+const AGENTS_ONLY = `  ${ARROW} for agents`
+const AGENTS_AND_KEYS = `  ${ARROW} for agents ${DOT} ? for shortcuts`
+const HEAD_OF = (level: string): string => `  GPT-5.5 ${level} ${DOT}`
+const MAC_HEAD = '/private/var/folders/'
+const MAC_MIDDLE = `xx/0${xs2(29)}/T/ccc-vitest-`
+const MAC_LAST = `0${xs2(7)}-${xs2(6)}/ccc-f6-${xs2(6)}`
+interface Narrow { width: number; composer: ScreenLine[]; footer: ScreenLine[]; hint: ScreenLine; level: string | null }
+const TWO_ROWS: Record<string, Narrow> = {
+  'linux, 50 columns': {
+    width: 50, composer: ruled(50), hint: underRow(50, AGENTS_ONLY, COUNT_1), level: 'medium',
+    footer: [`${HEAD_OF('medium')} /tmp/ccc-vitest-${xs2(8)}-`, `  ${xs2(6)}/ccc-f6-${xs2(6)}/work`].map(sized(50)),
+  },
+  'windows, 50 columns': {
+    width: 50, composer: unruled(50), hint: underRow(50, AGENTS_ONLY, COUNT_2), level: 'medium',
+    footer: [`${HEAD_OF('medium')} ~\\AppData\\Local\\Temp\\ccc-`, `  vitest-${xs2(8)}-${xs2(6)}\\ccc-f6-${xs2(6)}\\work`].map(sized(50)),
+  },
+  'macos, 120 columns': {
+    width: 120, composer: ruled(120), hint: underRow(120, AGENTS_AND_KEYS, COUNT_1), level: 'medium',
+    footer: [`${HEAD_OF('medium')} ${MAC_HEAD}${MAC_MIDDLE}${MAC_LAST}/`, '  work'].map(sized(120)),
+  },
+}
+const narrowScreen = (s: Narrow, footer: ScreenLine[] = s.footer, composer: ScreenLine[] = s.composer): ScreenLine[] => [...composer, ...footer, s.hint]
+const MODELS_179 = [null, codexFooterModels(['gpt-5.5'], { unlisted: false }), codexFooterModels(['gpt-5.5', 'GPT-5.5'], { unlisted: true })]
+/** The readings of a recorded screen with an empty composer. */
+function readsReady(name: string, s: Narrow): void {
+  const screen = narrowScreen(s)
+  for (const models of MODELS_179) {
+    expect(readCodexScreen(screen, models), name).toEqual({ screen: 'ready', text: '' })
+    expect(codexComposerDraft(screen, models), name).toBe('')
+    expect(codexComposerRows(screen, models), name).toBe(1)
+    expect(codexFooterReading(screen, models), name).toEqual({ model: 'GPT-5.5', level: s.level, planMode: false })
+    expect(codexPlanModeOnScreen(screen, models), name).toBe(false)
+  }
+}
+
+describe('Codex 0.179.0: the footer of a narrow pane, as run 51115403201 recorded it (#845)', () => {
+  it('holds the recorded rows, each within its pane (a vacuous pass is no pass)', () => {
+    expect(Object.keys(TWO_ROWS)).toHaveLength(3)
+    for (const [name, s] of Object.entries(TWO_ROWS)) for (const l of narrowScreen(s)) expect(l.end!, name).toBeLessThanOrEqual(s.width)
+    expect(TWO_ROWS['linux, 50 columns'].footer.map((l) => l.end)).toEqual([44, 27])
+    expect(TWO_ROWS['windows, 50 columns'].footer.map((l) => l.end)).toEqual([44, 43])
+    expect(TWO_ROWS['macos, 120 columns'].footer.map((l) => l.end)).toEqual([117, 6])
+  })
+
+  it('the model and the level are read where the footer stands on two rows, from its first', () => {
+    for (const [name, s] of Object.entries(TWO_ROWS)) readsReady(name, s)
+  })
+
+  it('Plan mode named on the row under a wrapped footer is read', () => {
+    const s = TWO_ROWS['linux, 50 columns']
+    const planned: Narrow = { ...s, hint: underRow(50, AGENTS_ONLY, 'Plan mode') }
+    expect(codexPlanModeOnScreen(narrowScreen(planned))).toBe(true)
+    expect(codexFooterReading(narrowScreen(planned))).toEqual({ model: 'GPT-5.5', level: 'medium', planMode: true })
   })
 })
