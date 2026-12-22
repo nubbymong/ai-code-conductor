@@ -254,7 +254,8 @@ describe('N copies of a Multi Spawn Codex config, one lease each', () => {
     }
     try {
       expect(await given({ TMPDIR: folder.toUpperCase() })).toEqual({ TMPDIR: folder })
-      expect(await given({ TmpDir: folder.toLowerCase() })).toEqual({ TMPDIR: folder })
+      // The variable keeps its name: only the folder's spelling changes.
+      expect(await given({ TmpDir: folder.toLowerCase() })).toEqual({ TmpDir: folder })
       expect(await given({ TMPDIR: gone })).toEqual({ TMPDIR: gone })
       expect(await given({})).toEqual({})
     } finally {
