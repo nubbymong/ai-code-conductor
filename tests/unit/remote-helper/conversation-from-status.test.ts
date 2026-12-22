@@ -265,6 +265,24 @@ describe('a tab whose hook events named no conversation', () => {
     await closed(id, first)
   })
 
+  // 2.1.3-beta.42 (CDXR42 PR 2): a machine removed and added again has a new id at the same address, and holds the same
+  // conversations. A tab the next run restores carries its own on: its saved record names it by id and folder.
+  it('a machine removed and added again (a new id at the same address) is handed the restored tab\'s saved conversation', async () => {
+    const id = 'cs-added-again'
+    forgetRemoteHelperTab(id)
+    const first = await started(id)
+    await status(first.holder, statusOf(ONE, { input: 500 }))
+    await until('its conversation', () => remoteTabConversation(id) === ONE)
+    const saved = remoteTabResumeTarget(id)
+    await closed(id, first)
+    machine = { ...MACHINE, did: '1'.repeat(32), addedAt: 2 }
+    noteRestoredRemoteTabs([{ id }])
+    const next = await started(id, { ...SSH_TAB, reconnect: true }, { resume: saved })
+    expect(resumeOf(argv(next.holder))).toEqual(['--resume', ONE])
+    expect(remoteTabResumeTarget(id)).toEqual({ uuid: ONE, cwd: '/home/dev/work' })
+    await closed(id, next)
+  })
+
   it('an id learned on one machine is never put on another machine\'s launch line, and the log says so', async () => {
     const id = 'cs-machine'
     forgetRemoteHelperTab(id)
