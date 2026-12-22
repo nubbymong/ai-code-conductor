@@ -180,7 +180,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () =
 
 const pm = await import('../../../src/main/pty-manager')
 const { spawnPty, killPty, killAllPty, gracefulExitPty, noteCodexHookTranscript, noteCodexHookEvent, routeHookTranscriptPath, getKeptCodexConversationSource, rememberUncertainCodexConversationsFrom, isCodexPtySession } = pm
-const { codexIdleMarks } = await import('../../../src/main/codex-idle-attention')
+const { idleMarks } = await import('../../../src/main/attention-state')
 const { routeAttentionEvent } = await import('../../../src/main/attention-source')
 
 const SID = 'cx0000000000000000000001'
@@ -305,14 +305,14 @@ describe('a Codex launch and its hooks (rows 43, 46, 47, 63)', () => {
       isCodexSession: () => true, push: () => {}, setTimer: () => handle as unknown as ReturnType<typeof setTimeout>, clearTimer: clear,
     })
     turnEnds(1)
-    expect(codexIdleMarks.has(SID)).toBe(true)
+    expect(idleMarks.has(SID)).toBe(true)
     start(SID)
     expect(clear).toHaveBeenCalledTimes(1)
-    expect(codexIdleMarks.has(SID)).toBe(false)
+    expect(idleMarks.has(SID)).toBe(false)
     turnEnds(2)
     killPty(SID)
     expect(clear).toHaveBeenCalledTimes(2)
-    expect(codexIdleMarks.has(SID)).toBe(false)
+    expect(idleMarks.has(SID)).toBe(false)
   })
 })
 

@@ -216,7 +216,7 @@ const { FakeHolder } = await import('../main/session-helper-fake-holder')
 const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
 const named = (shape: string): string => shape.replace('{w}', SECOND).replace('{W}', SECOND.charAt(0).toUpperCase() + SECOND.slice(1))
 const secondScreen = await import(/* @vite-ignore */ `../../../src/main/providers/${SECOND}/session-screen`) as Record<string, (id: string) => boolean>
-const idle = await import(/* @vite-ignore */ `../../../src/main/${SECOND}-idle-attention`) as Record<string, Map<string, unknown>>
+const idle = await import(/* @vite-ignore */ `../../../src/main/attention-state`) as Record<string, Map<string, unknown>>
 
 // ---------------------------------------------------------------------------
 // The readers: one column each.
@@ -233,7 +233,7 @@ const COLUMNS: Array<[string, (id: string) => boolean]> = [
   ['M', (id) => mcpSessionStoresForTest(id).sessionRecords],
   ['S', (id) => fs.existsSync(statusFile(id))],
   ['B', (id) => Object.values(backgroundStoresForTest(id)).some(Boolean)],
-  ['A', (id) => ['{w}IdleMarks', '{w}PendingApprovals', '{w}OpenCalls'].some((m) => idle[named(m)].has(id))],
+  ['A', (id) => ['idleMarks', 'pendingQuestions', 'openCalls'].some((m) => idle[m].has(id))],
   ['P', (id) => inputStoresForTest(id).pasteQueues],
   ['R', (id) => secondScreen[named('has{W}Screen')](id)],
   ['N', (id) => getRememberedName(id) !== null],

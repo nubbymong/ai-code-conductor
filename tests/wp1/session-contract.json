@@ -56,10 +56,10 @@
       "watched",
       "lastMtimeMs"
     ],
-    "src/main/<second>-idle-attention.ts": [
-      "<second>IdleMarks",
-      "<second>PendingApprovals",
-      "<second>OpenCalls"
+    "src/main/attention-state.ts": [
+      "idleMarks",
+      "pendingQuestions",
+      "openCalls"
     ],
     "src/main/<second>-review-mcp-tool.ts": [
       "requestsBySession"
@@ -286,10 +286,10 @@
     "idleMarks": {
       "holdIn": "src/main/attention-source.ts",
       "stores": {
-        "src/main/<second>-idle-attention.ts": [
-          "<second>IdleMarks",
-          "<second>PendingApprovals",
-          "<second>OpenCalls"
+        "src/main/attention-state.ts": [
+          "idleMarks",
+          "pendingQuestions",
+          "openCalls"
         ]
       }
     },

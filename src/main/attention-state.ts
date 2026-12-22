@@ -1,4 +1,4 @@
-// src/main/codex-idle-attention.ts
+// src/main/attention-state.ts
 // P3.10 (row 47): what the attention source keeps per Codex session between
 // its hook events -- the pending idle mark a turn's end arms, and (round 1,
 // V1) the approval request the dot is raised for. A leaf module (no imports),
@@ -6,11 +6,11 @@
 // without loading the attention source's IPC side.
 
 /** One pending idle mark per Codex session: the timer, and how to stop it. */
-export interface CodexIdleMark {
+export interface IdleMark {
   handle: ReturnType<typeof setTimeout>
   clear: (h: ReturnType<typeof setTimeout>) => void
 }
-export const codexIdleMarks = new Map<string, CodexIdleMark>()
+export const idleMarks = new Map<string, IdleMark>()
 
 /** The approval request a Codex session's dot is raised for: its turn and
  *  tool, as the PermissionRequest named them (Codex's carries no tool call
@@ -18,40 +18,40 @@ export const codexIdleMarks = new Map<string, CodexIdleMark>()
  *  before its own call's PreToolUse (which is then taken as its own, once);
  *  `callId`, that PreToolUse's tool_use_id once taken, or (round 4, P3) the
  *  open call's when the request came after its PreToolUse. */
-export interface CodexPendingApproval {
+export interface PendingApproval {
   turn?: string
   tool?: string
   awaitingOwnPre: boolean
   callId?: string
 }
-export const codexPendingApprovals = new Map<string, CodexPendingApproval>()
+export const pendingQuestions = new Map<string, PendingApproval>()
 
 /** Round 2 (R3): each Codex session's latest PreToolUse whose PostToolUse
  *  has not come yet: its turn, tool and tool_use_id. Round 3 (F1): and when
  *  the gateway received it (the event's ts). */
-export interface CodexOpenCall {
+export interface OpenCall {
   turn?: string
   tool?: string
   callId?: string
   at: number
 }
-export const codexOpenCalls = new Map<string, CodexOpenCall>()
+export const openCalls = new Map<string, OpenCall>()
 
 /** Drop the session's pending idle mark (its timer stopped) and its pending
  *  approval: its run ended, restarted or moved to another account. */
-export function clearCodexIdleAttention(sessionId: string): void {
-  const mark = codexIdleMarks.get(sessionId)
+export function clearAttentionState(sessionId: string): void {
+  const mark = idleMarks.get(sessionId)
   if (mark) {
-    codexIdleMarks.delete(sessionId)
+    idleMarks.delete(sessionId)
     try { mark.clear(mark.handle) } catch { /* already gone */ }
   }
-  codexPendingApprovals.delete(sessionId)
-  codexOpenCalls.delete(sessionId)
+  pendingQuestions.delete(sessionId)
+  openCalls.delete(sessionId)
 }
 
 /** Test seam: drop everything. */
-export function _clearAllCodexIdleAttentionForTest(): void {
-  for (const id of [...codexIdleMarks.keys()]) clearCodexIdleAttention(id)
-  codexPendingApprovals.clear()
-  codexOpenCalls.clear()
+export function _clearAllAttentionStateForTest(): void {
+  for (const id of [...idleMarks.keys()]) clearAttentionState(id)
+  pendingQuestions.clear()
+  openCalls.clear()
 }

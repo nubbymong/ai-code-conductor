@@ -6,8 +6,8 @@
 import { onHookEvent } from './session-signals/hooks'
 import { pushAttention } from './ipc/channel-handlers'
 import { emitInternal } from './internal-events'
-import { codexIdleMarks, codexPendingApprovals, codexOpenCalls, clearCodexIdleAttention, _clearAllCodexIdleAttentionForTest } from './codex-idle-attention'
-import type { CodexPendingApproval, CodexOpenCall } from './codex-idle-attention'
+import { idleMarks, pendingQuestions, openCalls, clearAttentionState, _clearAllAttentionStateForTest } from './attention-state'
+import type { PendingApproval, OpenCall } from './attention-state'
 import type { HookEvent } from '../shared/hook-types'
 import { hold } from './sessions/release-table'
 
@@ -15,7 +15,7 @@ import { hold } from './sessions/release-table'
 // resources (an exit, a Restart, a Switch): the release table's held row
 // idleMarks lets go of it, held below where routeAttentionEvent sets it. The
 // re-export stays for the tests.
-export { clearCodexIdleAttention }
+export { clearAttentionState }
 
 // Notification types that mean "Claude is blocked waiting on the USER" -- each
 // raises the sidebar attention pulse (#274) -- and the events that clear it.
@@ -128,7 +128,7 @@ function mayBeTheApprovedCall(pending: { turn?: string; tool?: string }, e: Hook
 
 /** Round 2 (R3): an event of another turn than the approval's (both known):
  *  a new turn has started, so the approval is over. */
-function ofAnotherTurn(pending: CodexPendingApproval, e: HookEvent): boolean {
+function ofAnotherTurn(pending: PendingApproval, e: HookEvent): boolean {
   const turn = payloadString(e, 'turn_id')
   return !!pending.turn && !!turn && pending.turn !== turn
 }
@@ -145,7 +145,7 @@ export const CODEX_OWN_PRE_WINDOW_MS = 3000
  *  Round 3 (F1): and it began within CODEX_OWN_PRE_WINDOW_MS before the
  *  request. An older open call is a previous call's, one whose PostToolUse is
  *  late or never came: the approval then waits for its own PreToolUse. */
-function followsItsOwnPre(open: CodexOpenCall | undefined, approval: { turn?: string; tool?: string }, requestAt: number): boolean {
+function followsItsOwnPre(open: OpenCall | undefined, approval: { turn?: string; tool?: string }, requestAt: number): boolean {
   if (!open || !open.turn || !open.tool || open.turn !== approval.turn || open.tool !== approval.tool) return false
   const gap = requestAt - open.at
   return Number.isFinite(gap) && gap >= 0 && gap <= CODEX_OWN_PRE_WINDOW_MS
@@ -184,22 +184,22 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
   if (v === null) return
   const sid = e.sessionId
   const clearTimer = opts.clearTimer ?? ((h: ReturnType<typeof setTimeout>) => clearTimeout(h))
-  const pending = codexIdleMarks.get(sid)
-  if (pending) { codexIdleMarks.delete(sid); pending.clear(pending.handle) }
+  const pending = idleMarks.get(sid)
+  if (pending) { idleMarks.delete(sid); pending.clear(pending.handle) }
   const callId = payloadString(e, 'tool_use_id')
   if (e.event === 'PermissionRequest') {
     const approval = approvalOf(e)
-    const open = codexOpenCalls.get(sid)
-    if (followsItsOwnPre(open, approval, e.ts)) codexPendingApprovals.set(sid, { ...approval, awaitingOwnPre: false, ...(open?.callId ? { callId: open.callId } : {}) })
-    else codexPendingApprovals.set(sid, { ...approval, awaitingOwnPre: true })
-    hold(sid, 'idleMarks', clearCodexIdleAttention) // S2.9: let go of at the tab's every cleanup walk (release-table.ts)
+    const open = openCalls.get(sid)
+    if (followsItsOwnPre(open, approval, e.ts)) pendingQuestions.set(sid, { ...approval, awaitingOwnPre: false, ...(open?.callId ? { callId: open.callId } : {}) })
+    else pendingQuestions.set(sid, { ...approval, awaitingOwnPre: true })
+    hold(sid, 'idleMarks', clearAttentionState) // S2.9: let go of at the tab's every cleanup walk (release-table.ts)
     push(sid, true)
     return
   }
   if (e.event === 'PreToolUse') {
-    codexOpenCalls.set(sid, { ...approvalOf(e), ...(callId ? { callId } : {}), at: e.ts })
-    hold(sid, 'idleMarks', clearCodexIdleAttention)
-    const approval = codexPendingApprovals.get(sid)
+    openCalls.set(sid, { ...approvalOf(e), ...(callId ? { callId } : {}), at: e.ts })
+    hold(sid, 'idleMarks', clearAttentionState)
+    const approval = pendingQuestions.get(sid)
     if (approval && !ofAnotherTurn(approval, e)) {
       // A question is never the approved call (Codex asks no approval for it).
       if (approval.awaitingOwnPre && !asks && mayBeTheApprovedCall(approval, e)) {
@@ -213,32 +213,32 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
       if (asks) push(sid, true)
       return
     }
-    codexPendingApprovals.delete(sid)
+    pendingQuestions.delete(sid)
     push(sid, asks)
     return
   }
   if (e.event === 'PostToolUse') {
-    const open = codexOpenCalls.get(sid)
-    if (open && (!callId || !open.callId || open.callId === callId)) codexOpenCalls.delete(sid)
-    const approval = codexPendingApprovals.get(sid)
+    const open = openCalls.get(sid)
+    if (open && (!callId || !open.callId || open.callId === callId)) openCalls.delete(sid)
+    const approval = pendingQuestions.get(sid)
     if (approval && !ofAnotherTurn(approval, e)) {
       // A call running beside the one waiting finished: the approval still
       // waits. (A PostToolUse naming no call may be the approved one: it clears.)
       if (approval.awaitingOwnPre && callId) return
       if (approval.callId && callId && approval.callId !== callId) return
     }
-    codexPendingApprovals.delete(sid)
+    pendingQuestions.delete(sid)
     push(sid, false)
     return
   }
   // A prompt, a turn's end: the approval is over.
-  codexPendingApprovals.delete(sid)
-  codexOpenCalls.delete(sid)
+  pendingQuestions.delete(sid)
+  openCalls.delete(sid)
   if (v === 'idle') {
     const setTimer = opts.setTimer ?? ((cb: () => void, ms: number) => setTimeout(cb, ms))
     const h = setTimer(() => {
-      if (codexIdleMarks.get(sid)?.handle !== h) return
-      codexIdleMarks.delete(sid)
+      if (idleMarks.get(sid)?.handle !== h) return
+      idleMarks.delete(sid)
       // Still a Codex session: a closed tab, or one respawned as another kind, is not marked.
       if (opts.isCodexSession?.(sid) !== true) return
       push(sid, true)
@@ -248,8 +248,8 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
       try { emitInternal('attention:idle-prompt', { sessionId: sid }) } catch { /* a rule never stops the mark */ }
     }, CODEX_IDLE_ATTENTION_MS)
     ;(h as { unref?: () => void }).unref?.()
-    codexIdleMarks.set(sid, { handle: h, clear: clearTimer })
-    hold(sid, 'idleMarks', clearCodexIdleAttention)
+    idleMarks.set(sid, { handle: h, clear: clearTimer })
+    hold(sid, 'idleMarks', clearAttentionState)
     return
   }
   push(sid, v)
@@ -257,7 +257,7 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
 
 /** Test seam: drop every pending idle mark and approval, and allow a fresh start. */
 export function _resetAttentionSourceForTest(): void {
-  _clearAllCodexIdleAttentionForTest()
+  _clearAllAttentionStateForTest()
   started = false
 }
 

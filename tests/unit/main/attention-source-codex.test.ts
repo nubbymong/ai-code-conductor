@@ -10,7 +10,7 @@ vi.mock('../../../src/main/ipc/channel-handlers', () => ({ pushAttention: vi.fn(
 // 2.1.3-beta.8 A2: the hook feed comes from the session signals module.
 vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
 
-import { routeAttentionEvent, codexAttentionForEvent, CODEX_IDLE_ATTENTION_MS, CODEX_OWN_PRE_WINDOW_MS, _resetAttentionSourceForTest, clearCodexIdleAttention } from '../../../src/main/attention-source'
+import { routeAttentionEvent, codexAttentionForEvent, CODEX_IDLE_ATTENTION_MS, CODEX_OWN_PRE_WINDOW_MS, _resetAttentionSourceForTest, clearAttentionState } from '../../../src/main/attention-source'
 import { onInternal } from '../../../src/main/internal-events'
 import type { HookEvent } from '../../../src/shared/hook-types'
 import { MAIN_INDEX, block, runCut } from '../../helpers/main-index-cut'
@@ -320,7 +320,7 @@ describe('Codex attention: an approval pairs only with a PreToolUse close to it 
 })
 
 // P3.10 round 1 (Q1): the 60 s mark a turn's end arms is dropped with the run
-// it was for (pty-manager calls clearCodexIdleAttention from the session's
+// it was for (pty-manager calls clearAttentionState from the session's
 // resource cleanup: an exit, a Restart, a Switch), so a fresh run of the same
 // tab is never marked for its predecessor's turn.
 describe('Codex attention: the idle mark ends with its run (round 1, Q1)', () => {
@@ -330,7 +330,7 @@ describe('Codex attention: the idle mark ends with its run (round 1, Q1)', () =>
     const h = harness(new Set(['c']))
     routeAttentionEvent(ev('c', 'Stop'), h.opts)
     // The tab restarts (same id, still a Codex session): its resources go.
-    clearCodexIdleAttention('c')
+    clearAttentionState('c')
     expect(h.timers[0].cleared).toBe(true)
     h.fire()
     expect(h.pushed).toEqual([])
@@ -339,7 +339,7 @@ describe('Codex attention: the idle mark ends with its run (round 1, Q1)', () =>
   it('and a pending approval goes with it', () => {
     const h = harness(new Set(['c']))
     routeAttentionEvent({ ...ev('c', 'PermissionRequest', { turn_id: 't1', tool_name: 'Bash' }), toolName: 'Bash' }, h.opts)
-    clearCodexIdleAttention('c')
+    clearAttentionState('c')
     routeAttentionEvent(ev('c', 'PreToolUse', {}), h.opts)
     expect(h.pushed).toEqual([['c', true], ['c', false]])
   })
