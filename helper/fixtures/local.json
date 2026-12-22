@@ -2390,7 +2390,7 @@
             }
           }
         },
-        "json": "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"AI Code Conductor is updating, try again shortly\"}],\"isError\":true}}"
+        "json": "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"The app is not connected, try again shortly\"}],\"isError\":true}}"
       },
       {
         "name": "to any other call, with a string id",
@@ -2399,7 +2399,7 @@
           "id": "a-1",
           "method": "tools/list"
         },
-        "json": "{\"jsonrpc\":\"2.0\",\"id\":\"a-1\",\"error\":{\"code\":-32603,\"message\":\"AI Code Conductor is updating, try again shortly\"}}"
+        "json": "{\"jsonrpc\":\"2.0\",\"id\":\"a-1\",\"error\":{\"code\":-32603,\"message\":\"The app is not connected, try again shortly\"}}"
       }
     ]
   },
