@@ -313,6 +313,9 @@ export const CLAUDE_SETTINGS: ProviderSettingsPart = Object.freeze({
   file: 'settings.json',
   accountFolder: '.claude',
   whole: true,
+  // CLAUDE.md is not a plain copy: the home build writes it with a header and the account's own overlay
+  // (account-profiles.ts writeUserScopeClaudeMd).
+  instructions: null,
   choices: Object.freeze([]),
   compose(user: string | null) {
     if (user === null) return { text: null, leftOut: [], own: [] }

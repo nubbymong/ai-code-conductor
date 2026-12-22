@@ -96,7 +96,9 @@ export interface AccountsServiceDeps {
   /** Brings the user's own settings of the program into an account before a program starts in it here (ADR-068):
    *  main's one reader and writer of that file. `leftOut`: the choices the user turned off for the account. Absent:
    *  nothing is brought. */
-  bringSettings?(o: { part: ProviderSettingsPart; userHome: string; home: string; providerAccountId: string; displayName: string; leftOut: readonly string[] }): void
+  bringSettings?(o: { part: ProviderSettingsPart; userHome: string; home: string; providerAccountId: string; displayName: string; leftOut: readonly string[]
+    /** Whether the settings file goes too; the instructions file always does. */
+    settings: boolean }): void
   /** Usage track MP8: the fresh reads' clock and pacing. Absent: the
    *  shipped values (tests shorten them). */
   usageReads?: { now?: () => number; gapMs?: number; reuseMs?: number; retryFloorMs?: number; settleMaxMs?: number; accountFolderRetryMs?: readonly number[] }
@@ -3889,13 +3891,15 @@ export class AccountsService {
     } catch {
       return release(failure('internal', 'The launch environment could not be prepared.'))
     }
-    // ADR-068: the user's own settings reach an account the app added before a
-    // program starts in it here: a session or an agent. A review takes none of
-    // them, the user's own home is never written, and a failure never stops a
-    // launch.
-    if (p.settings && this.deps.bringSettings && prep.userHome && !external && input.remote !== true && (input.kind === 'session' || input.kind === 'background')) {
+    // ADR-068: the user's own settings and instructions reach an account the app
+    // added before a program starts in it here. The instructions go before every
+    // run, a review and an analysis too, as each reads the user's own folder on
+    // the user's own sign-in. The settings go before a session or a background
+    // run; a review ignores that file and brings none. The user's own home is
+    // never written, and a failure never stops a launch.
+    if (p.settings && this.deps.bringSettings && prep.userHome && !external && input.remote !== true) {
       try {
-        this.deps.bringSettings({ part: p.settings, userHome: prep.userHome, home: prep.home, providerAccountId: chosen.accountId, displayName: p.displayName, leftOut: a?.settingsLeftOut ?? [] })
+        this.deps.bringSettings({ part: p.settings, userHome: prep.userHome, home: prep.home, providerAccountId: chosen.accountId, displayName: p.displayName, leftOut: a?.settingsLeftOut ?? [], settings: input.kind !== 'review' })
       } catch {
         this.deps.log?.('[accounts] the user\'s own settings could not be brought into the account; the launch goes on')
       }

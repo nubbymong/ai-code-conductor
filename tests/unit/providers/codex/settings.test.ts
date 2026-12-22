@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { readTomlStatements, type TomlValue } from '../../../../src/main/toml-statements'
 import { CODEX_SETTINGS_MARK, CODEX_SETTINGS, codexKeyRule } from '../../../../src/main/providers/codex/settings'
 import { CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../../../src/main/providers/codex/cli-contract'
+import { CODEX_SHARED_FILES } from '../../../../src/main/providers/codex/remote-launch'
 
 /** On: a file the app wrote (it has the app's line) does not read back. */
 const broken = vi.hoisted(() => ({ readBack: false }))
@@ -1034,5 +1035,16 @@ describe('the facts the rules stand on', () => {
     const unexplained = [...fixture.projectLocalDenylist, ...fixture.projectSanitiserRemoves]
       .filter((k) => codexKeyRule(pathOf(k)) === 'carried' && !Object.hasOwn(CARRIED_BECAUSE, k))
     expect(unexplained).toEqual([])
+  })
+})
+
+describe('the user\'s own instructions file (#866)', () => {
+  it('is named once: the file an added account holds here is the one a machine\'s account shares', () => {
+    expect(CODEX_SETTINGS.instructions?.file).toBe('AGENTS.md')
+    expect(CODEX_SHARED_FILES).toEqual([CODEX_SETTINGS.instructions?.file])
+  })
+
+  it('takes Codex\'s own order in the user\'s folder: the override first (codex-home instructions, 0.153.4 and 0.179.0)', () => {
+    expect(CODEX_SETTINGS.instructions?.readFirst).toEqual(['AGENTS.override.md'])
   })
 })

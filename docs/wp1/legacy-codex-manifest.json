@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T17:34:19.300Z",
-  "head": "d848eb0fc6d704fa4467b08136e86a72fd7038d8",
-  "tree": "7ec67705b88b159c5b984f4f42a7c877a8138123",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-22T20:13:13.876Z",
+  "head": "42e0a4970905f7b2326d2335ad3c3ce7688831d0",
+  "tree": "8ff6836aa6ff0a98f37c00bb2c1cd84c5e2b583f",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6201,
-  "excludedFileCount": 1142,
-  "scannedFileCount": 5059,
+  "trackedFileCount": 6210,
+  "excludedFileCount": 1149,
+  "scannedFileCount": 5061,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -2444,7 +2444,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 252
+      "lineCount": 253
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -2521,7 +2521,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 29
+      "lineCount": 33
     },
     {
       "path": "src/main/providers/codex/spawn.ts",
@@ -2696,7 +2696,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 139
+      "lineCount": 140
     },
     {
       "path": "src/main/sentinel/sentinel-account.ts",
@@ -4118,7 +4118,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 317
+      "lineCount": 319
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -5308,7 +5308,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 406,
+      "lineCount": 413,
       "truncated": true
     },
     {
@@ -5806,7 +5806,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 16
     },
     {
       "path": "tests/unit/main/attention-screen.test.ts",
@@ -5814,7 +5814,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 17
+      "lineCount": 25
     },
     {
       "path": "tests/unit/main/attention-source-codex.test.ts",
@@ -6000,7 +6000,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 60
+      "lineCount": 69
     },
     {
       "path": "tests/unit/main/codex-analysis-unreachable.test.ts",
@@ -8033,7 +8033,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 25
+      "lineCount": 30
     },
     {
       "path": "tests/unit/providers/codex/spawn-ask-git-ceiling.test.ts",
@@ -10517,7 +10517,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 811,
+      "lineCount": 816,
       "truncated": true
     },
     {

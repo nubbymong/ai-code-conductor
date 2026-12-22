@@ -133,7 +133,7 @@ import {
   OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
 } from './codex-conformance-lib'
 import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-env'
-import { bringAccountSettings } from '../../src/main/account-settings'
+import { bringAccountSettings, bringSettingsAtStart } from '../../src/main/account-settings'
 import { CODEX_SETTINGS, CODEX_SETTINGS_MARK } from '../../src/main/providers/codex/settings'
 import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
 import { describeCodexRights } from './codex-rights-conformance'
@@ -504,6 +504,89 @@ describe.skipIf(!LIVE)(`the user's own Codex settings in an added account (${OS_
     }
     note(`own settings (d): ${rows.length} other groups; ${problems.length === 0 ? 'each loads' : problems.join('; ')}`)
     expect(problems, problems.join('\n')).toEqual([])
+  }, CASE_MS)
+})
+
+// ── The user's own instructions in an added account (#866) ────────────────
+// The app's own start path brings the user's instructions into an added
+// account's folder, both temp folders of this run, and the real CLI says what
+// the model would be given (`codex debug prompt-input`), with no sign-in and no
+// model call. The control, the same account before the start, is given none of
+// it; the user's own folder read by the same CLI is the measure of which of
+// AGENTS.override.md and AGENTS.md the account should be given.
+describe.skipIf(!LIVE)(`the user's own instructions in an added account (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
+  let base = ''
+  let made = 0
+  beforeAll(() => { base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-own-instructions-'))) })
+  afterAll(() => { try { fs.rmSync(base, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } })
+
+  /** A user's folder holding these files, an empty account's and an empty project folder. */
+  function folders(files: Readonly<Record<string, string>>) {
+    const dir = path.join(base, `c${++made}`)
+    const [own, added, work] = ['user', 'account', 'work'].map((n) => path.join(dir, n))
+    for (const folder of [own, added, work]) fs.mkdirSync(folder, { recursive: true })
+    for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(own, name), text)
+    // `settings: false` is a review's or an analysis's start: the instructions alone.
+    const start = (settings = true) => { bringSettingsAtStart({ part: CODEX_SETTINGS, userHome: own, home: added, providerAccountId: 'acct-conformance', displayName: 'Codex', leftOut: [], settings }) }
+    return { own, added, work, start }
+  }
+  /** What the model would be given in a session on the Codex folder `dir`, with `flags` before the command. */
+  async function given(dir: string, work: string, flags: readonly string[] = []): Promise<string> {
+    const cmd = cliCommandLine(BIN, [...flags, 'debug', 'prompt-input'], process.platform, codexShellEnv(process.env, process.platform), 'Codex')
+    if ('refused' in cmd) throw new Error(`the app refuses to run debug prompt-input: ${cmd.refused}`)
+    const r = await runCodexCli({ ...cmd, cwd: work }, { env: codexCliEnv(process.env, dir, process.platform), timeoutMs: RUN_MS, maxOutput: 8 * 1024 * 1024 })
+    expect(r.exitCode, r.stderr).toBe(0)
+    return r.stdout
+  }
+  const says = (out: string, token: string) => expect(out, PROVE_RED ? WRONG : token).toContain(PROVE_RED ? 'NOLINE-ccc' : token)
+
+  it('a session in an added account is given the user\'s own AGENTS.md, and not without the copy', async () => {
+    const f = folders({ 'AGENTS.md': 'USERLINE-ccc\n' })
+    const control = await given(f.added, f.work)
+    expect(control, 'the control has none of the user\'s').not.toContain('USERLINE-ccc')
+    f.start()
+    const after = await given(f.added, f.work)
+    note(`own instructions: the control ${control.includes('USERLINE-ccc')}, with the copy ${after.includes('USERLINE-ccc')}`)
+    says(after, 'USERLINE-ccc')
+  }, CASE_MS)
+
+  it('the account is given what Codex reads in the user\'s folder when both names are there, and when the override is blank', async () => {
+    const both = folders({ 'AGENTS.md': 'PLAINLINE-ccc\n', 'AGENTS.override.md': 'OVERRIDELINE-ccc\n' })
+    const blank = folders({ 'AGENTS.md': 'PLAINLINE-ccc\n', 'AGENTS.override.md': ' \r\n\t\n' })
+    for (const [name, f] of [['both', both], ['blank override', blank]] as const) {
+      const theirs = await given(f.own, f.work)
+      f.start()
+      const mine = await given(f.added, f.work)
+      for (const token of ['PLAINLINE-ccc', 'OVERRIDELINE-ccc']) {
+        note(`own instructions (${name}): ${token} in the user's folder ${theirs.includes(token)}, in the account ${mine.includes(token)}`)
+        expect(mine.includes(token), `${name}: ${token} as in the user's own folder`).toBe(theirs.includes(token))
+      }
+      says(mine, name === 'both' ? 'OVERRIDELINE-ccc' : 'PLAINLINE-ccc')
+    }
+  }, CASE_MS)
+
+  it('a run that loads no project instructions, as an analysis and a report load none, is still given the user\'s own', async () => {
+    const f = folders({ 'AGENTS.md': 'USERLINE-ccc\n' })
+    // A trusted project with instructions of its own, so the switch has something to leave out.
+    fs.writeFileSync(path.join(f.work, 'AGENTS.md'), 'PROJECTLINE-ccc\n')
+    fs.writeFileSync(path.join(f.added, 'config.toml'), `[projects.'${f.work}']\ntrust_level = "trusted"\n`)
+    f.start(false)
+    const whole = await given(f.added, f.work)
+    // The two keys the analysis and Insights runs pass.
+    const out = await given(f.added, f.work, ['-c', 'project_doc_max_bytes=0', '-c', 'project_root_markers=[]'])
+    note(`own instructions with project_doc_max_bytes=0: the user's ${out.includes('USERLINE-ccc')}, the project's ${out.includes('PROJECTLINE-ccc')} (${whole.includes('PROJECTLINE-ccc')} without it)`)
+    expect(whole, 'without the keys the project\'s are given').toContain('PROJECTLINE-ccc')
+    expect(out, 'with them they are not').not.toContain('PROJECTLINE-ccc')
+    says(out, 'USERLINE-ccc')
+  }, CASE_MS)
+
+  it('a file of the account\'s own stays the one Codex reads', async () => {
+    const f = folders({ 'AGENTS.md': 'USERLINE-ccc\n' })
+    fs.writeFileSync(path.join(f.added, 'AGENTS.md'), 'ACCOUNTLINE-ccc\n')
+    f.start()
+    const out = await given(f.added, f.work)
+    expect(out).not.toContain('USERLINE-ccc')
+    says(out, 'ACCOUNTLINE-ccc')
   }, CASE_MS)
 })
 

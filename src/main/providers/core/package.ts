@@ -772,10 +772,18 @@ export interface SettingsChoice {
   readonly help: string
 }
 
+/** The user's own instructions file of the program, as an account the app added on this computer holds it (#866). The
+ *  account's copy is `file`; `readFirst` are the names of the user's own folder the program reads in its place, in that
+ *  order, the first that is a file with text. */
+export interface ProviderInstructionsFile {
+  readonly file: string
+  readonly readFirst?: readonly string[]
+}
+
 /** The user's own settings of the program, as an account the app added takes them (ADR-068). One object is the
  *  package's `settings` and its remote launch's accounts' `settings`, so what an account takes is one rule, here and
  *  on another machine. Nothing in it reads a disk, knows a machine or names an assistant: each package says the
- *  five members of its own program. */
+ *  six members of its own program. */
 export interface ProviderSettingsPart {
   /** The file's name, in the user's own folder of the program and in the account's. */
   readonly file: string
@@ -785,6 +793,9 @@ export interface ProviderSettingsPart {
   /** True: the account's file is the app's copy, written whole from the user's file. False: it is the program's own
    *  file, and the app keeps in it only the keys it brought. */
   readonly whole: boolean
+  /** The user's instructions file of the program, which an added account takes on this computer (account-settings.ts);
+   *  null: the program has none, or the app brings it another way. Every package answers. */
+  readonly instructions: ProviderInstructionsFile | null
   /** The groups the user may leave out of one account; none: the account shows no switch. */
   readonly choices: readonly SettingsChoice[]
   /** What the account's file shall hold, given the user's file and what the account's file holds (null: none).
