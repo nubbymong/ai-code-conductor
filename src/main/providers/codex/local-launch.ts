@@ -22,7 +22,7 @@ import { describePathForLog } from '../../../shared/safe-text'
 import { resolveHostColorScheme } from '../host-color-scheme'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch, SpawnOptions } from '../types'
 import { CODEX_LIFECYCLE, conversationsOpenElsewhere, dropConversation, forgetHooks, keepConversation, keptConversationOf, markAsk, noteResumedById, unwindFailedLaunch } from './lifecycle'
-import { codexWindowsSandboxFactsFor } from './discovery'
+import { codexProvenVersionOf, codexWindowsSandboxFactsFor } from './discovery'
 import type { CodexSpawnPart } from './spawn'
 import { resumeUnlessFresh } from '../../fresh-conversation'
 
@@ -115,7 +115,8 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     // process is started here). The builder chooses, gives and answers it
     // (built.codexWindowsSandbox), said once in the log below.
     const sandboxHome = launch.home ?? launch.env.CODEX_HOME
-    let codexSandbox: NonNullable<CodexSpawnPart['codexSandbox']> = { windows: false }
+    // Its version goes on every system: the line depends on it (--no-daemon).
+    let codexSandbox: NonNullable<CodexSpawnPart['codexSandbox']> = { windows: false, version: codexProvenVersionOf(launch.executable) }
     if (process.platform === 'win32') {
       try { codexSandbox = codexWindowsSandboxFactsFor(launch.executable, sandboxHome) } catch { codexSandbox = { windows: true } }
     }

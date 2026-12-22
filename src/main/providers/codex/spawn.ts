@@ -792,8 +792,9 @@ export interface CodexSpawnPart {
   askProjectDocMaxBytes?: number
   /** Codex (CXSB, 2.1.3-beta.35): what the launch's Windows sandbox is
    *  chosen from (CodexWindowsSandboxFacts). Set by main only, on every local
-   *  launch; `windows` false off Windows. Absent: the builder gives no
-   *  choice (a test's launch; main always sets it). */
+   *  launch; `windows` false off Windows. Its `version` is read on every
+   *  system: the --no-daemon flag depends on it (2.1.3-beta.42). Absent: the
+   *  builder gives no choice (a test's launch; main always sets it). */
   codexSandbox?: {
     readonly windows: boolean
     readonly version?: string | null
@@ -1056,14 +1057,24 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
     }
   }
 
-  // Section B1F: the app's own `-c` keys run Codex embedded; say
-  // so with the server's auto-start off, so Codex does not also warn about
-  // it on the hint row. Last of the app's flags, before the user's, on every
-  // route below (the picker and a held launch keep it as it is).
-  // #852: the words a resumed conversation gets on top (codexResumeRights);
-  // their -c counts for the daemon key too.
+  // P3.5 (rows 34, 35): an exact resume, as Claude's `claude --resume <uuid>`
+  // (resolveResumeLaunch): the conversation's rollout must be in THIS realm's
+  // sessions folder, and the CLI starts in the directory the conversation ran
+  // in when that still holds (resolveCodexResume). It bypasses the picker, as
+  // Claude's exact resume does. A miss falls back to the picker or a fresh
+  // start, never to another account's conversation.
+  const resumed = part.resume ? resolveCodexResume(part.resume, { sessionsDir: launch.sessionsDir, configuredCwd: opts.cwd ?? '', sessionId: opts.sessionId }) : null
+
+  // Section B1F: a session of the app runs Codex embedded; with an app `-c`
+  // that already does so, the server's auto-start goes off too, so Codex does
+  // not warn about it on the hint row (codexDaemonAutoStartOffArgs). Last of
+  // the app's flags, before the user's, on every route below (the picker and a
+  // held launch keep it as it is).
+  // #852: the words a resumed conversation gets on top (codexResumeRights).
+  // They count where they are sure to be on the line, an exact resume; the
+  // list adds them only to a pick that takes them.
   const resumeRights = codexResumeRights(co)
-  flags.push(...codexDaemonAutoStartOffArgs([...resumeRights, ...flags], co.extraArgs))
+  flags.push(...codexDaemonAutoStartOffArgs(resumed ? [...resumeRights, ...flags] : flags, co.extraArgs, part.codexSandbox?.version))
 
   // P3.11 (row 62): the user's extra CLI arguments, after every flag the app
   // sets (so none of the app's arguments can become the value of one of
@@ -1077,13 +1088,6 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
     flags.push(...codexExtraArgWords(co.extraArgs))
   }
 
-  // P3.5 (rows 34, 35): an exact resume, as Claude's `claude --resume <uuid>`
-  // (resolveResumeLaunch): the conversation's rollout must be in THIS realm's
-  // sessions folder, and the CLI starts in the directory the conversation ran
-  // in when that still holds (resolveCodexResume). It bypasses the picker, as
-  // Claude's exact resume does. A miss falls back to the picker or a fresh
-  // start, never to another account's conversation.
-  const resumed = part.resume ? resolveCodexResume(part.resume, { sessionsDir: launch.sessionsDir, configuredCwd: opts.cwd ?? '', sessionId: opts.sessionId }) : null
   // Ask's conversation list stays inside its help folder (every route: the
   // CLI, and the picker with the git it runs, inherit this environment):
   // git stops at the parent of the folder the launch starts in (askGitCeiling)

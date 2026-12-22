@@ -35,14 +35,19 @@ export const CONDUCTOR_TOOL_TIMEOUT_SEC = '1000.0'
  *  server start and no such warning, and only log a feature key they do not
  *  know (codex-rs/features/src/lib.rs `apply_map`), except under
  *  `--strict-config`, where they refuse it (codex-rs/config/src/loader/
- *  mod.rs): see codexDaemonAutoStartOffArgs. Not
- *  `--no-daemon` or `--disable daemon_auto_start`: 0.153.4 to 0.155.1 exit
- *  on both. From 0.175.0 `-c` is deprecated but still takes every key the
+ *  mod.rs): see codexDaemonAutoStartOffArgs. Not `--disable
+ *  daemon_auto_start`: 0.153.4 to 0.155.1 exit on it, as on `--no-daemon`,
+ *  which is given only from CODEX_NO_DAEMON_MIN_VERSION. From 0.175.0 `-c` is deprecated but still takes every key the
  *  app sets (Codex's frozen list of legacy fields has each; the read in
  *  tests/fixtures/cli-config-routes.json), and no key has a flag or
  *  a per-launch layer the app can use at every supported version, so each
  *  stays on `-c`. */
 export const CODEX_DAEMON_AUTO_START_OFF = 'features.daemon_auto_start=false'
+
+/** The first version whose `codex` and `codex resume` take `--no-daemon`
+ *  (codex-rs/tui/src/cli.rs and codex-rs/cli/src/main.rs, rust-v0.156.0 and
+ *  rust-v0.179.0): the session runs embedded and warns of nothing. */
+export const CODEX_NO_DAEMON_MIN_VERSION = '0.156.0'
 
 /** Whether a `-c` entry leaves Codex free to use its shared background
  *  server: the keys `config_exclusion` allows (codex-rs/tui/src/
@@ -60,19 +65,22 @@ function codexOverrideKeepsServer(entry: string): boolean {
     || key === 'tui' || key === 'features' || /^features\.[^.]+$/.test(key)
 }
 
-/** The entry above, for a launch that the app's own `-c` keys (`appFlags`,
- *  before the user's arguments) already run embedded, so Codex does the same
- *  as before; nothing for any other launch, which keeps whatever Codex does
- *  with its server. Nothing either when the user's own arguments name
- *  `--strict-config`: a Codex before 0.156.0 refuses the key under it, and
- *  from 0.156.0 that flag alone makes Codex run embedded (and warn while its
- *  automatic server start is on, the default from 0.157.0). */
-export function codexDaemonAutoStartOffArgs(appFlags: readonly string[], extraArgs: unknown): string[] {
+/** What has a session of the app run Codex embedded, never in its shared
+ *  background server (2.1.3-beta.42). `appFlags`: what the app's line
+ *  carries, before the user's arguments.
+ *  - A launch one of the app's own `-c` keys already runs embedded gets the
+ *    entry above, so Codex does not warn of it. Not the entry alone: at
+ *    0.179.0 a launch that only turns the feature off is refused beside a
+ *    server already running with it on. Nor under the user's own
+ *    `--strict-config`: a Codex before 0.156.0 refuses the key under it, and
+ *    from 0.156.0 that flag alone runs Codex embedded.
+ *  - Any other launch gets `--no-daemon`, where `version` is known to take
+ *    it and the user's arguments do not give it already. */
+export function codexDaemonAutoStartOffArgs(appFlags: readonly string[], extraArgs: unknown, version?: string | null): string[] {
+  const user = typeof extraArgs === 'string' ? codexExtraArgWords(extraArgs).map((w) => w.replace(/\\/g, '').toLowerCase()) : []
   const embedded = appFlags.some((a, i) => i > 0 && appFlags[i - 1] === '-c' && !codexOverrideKeepsServer(a))
-  if (!embedded) return []
-  const strict = typeof extraArgs === 'string'
-    && codexExtraArgWords(extraArgs).some((w) => w.replace(/\\/g, '').toLowerCase().startsWith('--strict-config'))
-  return strict ? [] : ['-c', CODEX_DAEMON_AUTO_START_OFF]
+  if (embedded) return user.some((w) => w.startsWith('--strict-config')) ? [] : ['-c', CODEX_DAEMON_AUTO_START_OFF]
+  return codexVersionAtLeast(version, CODEX_NO_DAEMON_MIN_VERSION) && !user.includes('--no-daemon') ? ['--no-daemon'] : []
 }
 
 /** WP2 PR 4, P4.1 (PB2): the app's tools a Codex session runs without

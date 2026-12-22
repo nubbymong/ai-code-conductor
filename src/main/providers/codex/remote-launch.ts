@@ -161,7 +161,7 @@ export function codexRemoteArgs(o: RemoteLaunchOptions, helper: RemoteHelperComm
   flags.push(...codexHookConfigArgs(codexRemoteHookCommand(helper)))
   // #852: a resumed conversation's words (codexResumeRights).
   const rights = codexResumeRights(co)
-  flags.push(...codexDaemonAutoStartOffArgs([...rights, ...flags], co.extraArgs))
+  flags.push(...codexDaemonAutoStartOffArgs([...rights, ...flags], co.extraArgs, m?.codex?.version))
   if (co.extraArgs !== undefined) {
     const problem = codexExtraArgsProblem(co.extraArgs)
     if (problem) throw new Error(`its extra CLI arguments are refused: ${problem}`)
