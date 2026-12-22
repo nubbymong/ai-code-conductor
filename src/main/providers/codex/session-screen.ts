@@ -287,8 +287,10 @@ async function readQuestion(sessionId: string, run: RunScreen, w: QuestionWatch)
   let showing: boolean
   try {
     const shot = await readCodexScreenOnce(sessionId)
-    // No reading: the question stands as it was until one.
-    if (!shot || runs.get(sessionId) !== run) return
+    if (runs.get(sessionId) !== run) return
+    // No reading: the question stands as it was until one. While it is up
+    // the next read is set here: after its answer nothing more may be drawn.
+    if (!shot) { if (w.showing) watchQuestion(sessionId, run); return }
     showing = codexFolderQuestion(shot.lines)
     // The composer: a start's questions are behind it, and nothing more is read.
     const { screen } = readCodexScreen(shot.lines, footerModelsOf(run))
