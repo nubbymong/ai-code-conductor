@@ -727,3 +727,53 @@ fn a_holder_whose_socket_was_taken_binds_it_again_and_is_still_reached() {
         assert!(!socket.exists(), "{lifetime:?}: the socket bound again outlived the holder");
     }
 }
+
+/// The end of a session answers only once its record is gone (#833): the app
+/// takes the session's folder away as soon as `term.ended` comes, and a record
+/// still there has it keep the folder. The record's removal takes the store's
+/// lock, which this test holds.
+#[test]
+fn term_ended_comes_only_once_the_record_is_gone() {
+    let _serial = one_at_a_time();
+    let store = Folder::new("store-end-record");
+    let sid = "until-0014";
+    // Nothing launched: the holder's end does nothing that takes time, so
+    // only the record's removal can keep the answer.
+    let kept = Held(hold(&store, sid, &["--until-ended"]));
+    let locked = aicc_helper::store::lock(&store.0).expect("the store's lock");
+    let mut app = App::connect(&kept.0, &hello::LOCAL_CAPS);
+    let id = app.id();
+    app.client.send(msg("term.end", id, vec![])).expect("send term.end");
+    // Nothing answers while the record cannot be removed.
+    let until = Instant::now() + Duration::from_secs(2);
+    while app.pump(until) {}
+    assert!(app.got.is_empty(), "answered with the store's lock held: {:?}; the record was there: {}", texts(&app.got), record_file(&store, sid).is_some());
+    drop(locked);
+    let ended = app.wait_for("term.ended", |m| m.get("re").and_then(Value::as_u64) == Some(id));
+    assert_eq!(t_of(&ended), "term.ended", "{}", ended.to_json());
+    assert!(record_file(&store, sid).is_none(), "the record was still there at term.ended");
+    assert!(gone(kept.0.pid(), WAIT), "the holder outlived term.end");
+}
+
+/// A store's lock that cannot be had at all (another program of this account
+/// keeps it past `LOCK_WAIT`, 10 s) does not keep the end from answering: the
+/// record is removed without it, then the answer goes.
+#[test]
+fn term_ended_still_comes_with_the_record_gone_when_the_store_lock_stays_held() {
+    let _serial = one_at_a_time();
+    let store = Folder::new("store-end-held");
+    let work = Folder::new("work-end-held");
+    let sid = "until-0015";
+    let kept = Held(hold(&store, sid, &["--until-ended"]));
+    launch_and_let_go(&kept.0, &work);
+    let locked = aicc_helper::store::lock(&store.0).expect("the store's lock");
+    let mut app = App::connect(&kept.0, &hello::LOCAL_CAPS);
+    let id = app.id();
+    let asked = Instant::now();
+    let ended = app.call(msg("term.end", id, vec![]));
+    assert_eq!(t_of(&ended), "term.ended", "{}", ended.to_json());
+    assert!(record_file(&store, sid).is_none(), "the record was still there at term.ended");
+    assert!(asked.elapsed() >= aicc_helper::store::LOCK_WAIT, "the removal did not wait for the lock: answered after {:?}", asked.elapsed());
+    drop(locked);
+    assert!(gone(kept.0.pid(), WAIT), "the holder outlived term.end");
+}
