@@ -1,9 +1,10 @@
 // AI half of Trigger B: one self-contained claude -p call, strict zod-validated
 // JSON out, one retry, 3-minute cap. Severe breaking changes only (spec
 // 2026-07-04), and, apart from them (2.1.3-beta.42, #845), deprecations of
-// something the app uses that still works: the prompt is a LEAN ~2KB (changelog slice + CCC's 4-item
-// breaking surface), which also removes the large-stdin hang that stalled the
-// old ~21KB manifest prompt (anthropics/claude-code#7263).
+// something the app uses that still works: the prompt is LEAN, a few KB (the
+// changelog slice and CCC's 4-item breaking surface), which also removes the
+// large-stdin hang that stalled the old ~21KB manifest prompt
+// (anthropics/claude-code#7263).
 import { z } from 'zod'
 import { randomBytes } from 'crypto'
 import * as fs from 'fs'
