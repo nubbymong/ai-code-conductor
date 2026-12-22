@@ -46,8 +46,9 @@
  *                          a session starts (the first-run set-up, the Codex sign-in page, a machines page an upgrade still has to
  *                          ask, the Codex question, the indexing notice, the delete of old transcripts) and above the release notes,
  *                          the GitHub page and the one-time pages below them: the `*Due` short-circuit moved under them.
- *                          What the notes and the page arm is armed before a restore is offered at all (App arms them before it
- *                          reads the saved sessions), so neither the run nor the prompt can be swapped out for a page that arms late.
+ *                          The notes' run is armed before a restore is offered at all (App arms it before it reads the saved sessions);
+ *                          the GitHub page's config is read after them, so App's effect for it waits while a restore is offered or under
+ *                          way, or the indexing notice is due: neither the run, the prompt nor the notice is swapped out for it.
  *  10. multiSpawnIntro   — the Allow Multi Spawn startup page (phase 5). LAST,
  *                          and both halves of that are deliberate. It must come
  *                          after the release notes, because it is the second

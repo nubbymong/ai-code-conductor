@@ -154,8 +154,9 @@ describe('pickBootGate', () => {
   })
 
   it('resume does not wait for the release notes or the GitHub page (#825: the sessions come first, then the notes)', () => {
-    // The timers' flash guard (a due-but-not-yet-armed surface) moved below the restore: what the notes and the page arm is armed before a restore
-    // is offered at all (App arms them before the saved sessions are read), so the offer is never swapped out from under the user.
+    // The timers' flash guard (a due-but-not-yet-armed surface) moved below the restore. The notes' run is armed before the saved sessions are read;
+    // the GitHub page's config comes after them, and App's effect for that page waits while a restore is offered or under way
+    // (restore-run-wiring.test.ts), so the offer is never swapped out from under the user.
     expect(pickBootGate(makeState({ resumePending: true, whatsNewDue: true }))).toBe('resume')
     expect(pickBootGate(makeState({ resumePending: true, githubOnboardingDue: true }))).toBe('resume')
   })

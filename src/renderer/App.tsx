@@ -961,11 +961,12 @@ export default function App() {
     // Not on the tour: nothing opens it by itself, so waiting on an unseen
     // card would never arm this page and hold the boot chain (PR 4 VM final).
     if (shouldShowWhatsNew()) return
-    // 2.1.3-beta.42 (#825): not under the Restoring cover: a page armed meanwhile would take the turn from the run (it is a page a user opens, ahead of it).
-    if (restoreRunOn) return
+    // 2.1.3-beta.42 (#825): the sessions and the indexing notice come first. Not while a restore is offered or under way (its cover), and not while the
+    // notice is due: this page's config is read after the saved sessions, and armed then it would take the screen from the prompt, the run or the notice.
+    if (pendingRestore !== null || restoreRunOn || loggingConsentDueNow) return
     const t = setTimeout(() => setShowGitHubOnboarding(true), 120)
     return () => clearTimeout(t)
-  }, [githubConfig, logsWipeBytes, whatsNewOnly, showTraining, showTrainingAll, needsCliSetup, restoreRunOn])
+  }, [githubConfig, logsWipeBytes, whatsNewOnly, showTraining, showTrainingAll, needsCliSetup, pendingRestore, restoreRunOn, loggingConsentDueNow])
 
   // useCallback: passed to OnboardingModal as `onClose`, which forwards it
   // to useFocusTrap. Without stable identity, the focus-trap effect re-runs
