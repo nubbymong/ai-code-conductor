@@ -568,7 +568,8 @@ fn counted_in(bytes: &[u8], started: Option<u64>) -> Option<Counted> {
 /// event named, looked at every `LOOK_EVERY` and read only when its size
 /// changed since it was last looked at. One more look, of whatever size,
 /// follows the `Stop` `LOOK_EVERY` later, for figures Codex wrote after its
-/// hook had read the file; a new turn drops it.
+/// hook had read the file; a new turn drops it. A conversation that starts
+/// outside a turn drops it too and forgets the file.
 #[derive(Debug)]
 pub struct Watch {
     /// The session's environment as its launch gave it.
@@ -641,8 +642,14 @@ impl Watch {
                 self.owed = self.named.is_some();
                 self.looked = Some(now);
             }
-            // Another conversation: the last one's figures are not sent after its start.
-            "SessionStart" if !self.working => self.drop_owed(),
+            // Another conversation: the last one's figures are not sent after
+            // its start, and its file is forgotten, so a `Stop` that names none
+            // owes no look at it.
+            "SessionStart" if !self.working => {
+                self.drop_owed();
+                self.named = None;
+                self.size = None;
+            }
             _ => {}
         }
     }
