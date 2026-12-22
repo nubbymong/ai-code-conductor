@@ -27,6 +27,7 @@ import LogsPane from '../../../src/renderer/components/LogsPane'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useConfigStore } from '../../../src/renderer/stores/configStore'
+import { waitDeadlinesLeft } from '../../../src/renderer/components/ui/Waiting'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -90,6 +91,9 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  // This file resets its modules (the count cases), so the guard that ends every file (tests/helpers/waiting-guard.ts) reads the copy of the
+  // waiting part loaded last, not the one the components above mount: a part left mounted is read here, from the file's own import (#836).
+  expect(waitDeadlinesLeft(), 'a waiting part is still mounted after the test: its moments are still registered with the one timer').toBe(0)
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
