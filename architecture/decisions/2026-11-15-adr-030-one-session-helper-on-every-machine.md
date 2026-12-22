@@ -1551,24 +1551,24 @@ file-hygiene items taken into 2.1.3.
 
 ## Limits and Codex figures as built (2.1.3-beta.42, PARI42 PR 8)
 
-A session on a machine shows the limits its CLI keeps there, so an account
-this computer does not hold has figures for the first time. The holder gives
-them by one closed read (capability `limits`), and for an older holder the
-installed helper's field mode gives the same object. The copy is never trusted
-by itself: it is drawn and filed only when the file's two account names agree
-with each other and with the tab's account, and it never moves the tab's
-account. After an attach that account is the one the session was launched on:
-for one this computer does not hold, the launch's kept record
-(tab-launch-accounts.json) holds a one-way SHA-256 digest of its address with a
-fixed text in front, never the address, and a session launched before the
-digest was kept shows no copy for such an account until it is restarted. For an
-account it holds, the profile's address gives the copy only while it is still the
-one that digest names: a profile that has signed in as another account since
-gives none. The
-hook mode reads Codex's session file whole at a session's start, a prompt and a
-Stop (to 32 MiB), and its last 512 KiB at every other event. For a session on a session helper the holder also reads Codex's
-session file every 15 seconds while a turn runs and once 15 seconds after it,
-on Windows too, and sends the newest report of each limit, the account's credits and the lines and time.
+A session on a machine shows the limits its CLI keeps there, so an account this
+computer does not hold has figures for the first time. The holder gives them by
+one closed read (capability `limits`), and for an older holder the installed
+helper's field mode gives the same object. The copy is never trusted by itself:
+it is drawn and filed only when the file's two account names agree with each
+other and with the tab's account, and it never moves the tab's account. After an
+attach that account is the one the session was launched on: for one this
+computer does not hold, the launch's kept record (tab-launch-accounts.json)
+holds a one-way SHA-256 digest of its address with a fixed text in front, never
+the address, and a session launched before the digest was kept shows no copy for
+such an account until it is restarted. For an account it holds, the profile's
+address gives the copy only while it is still the one that digest names: a
+profile that has signed in as another account since gives none. The hook mode
+reads Codex's session file whole at a session's start, a prompt and a Stop (to
+32 MiB), and its last 512 KiB at every other event. For a session on a session
+helper the holder also reads Codex's session file every 15 seconds while a turn
+runs and once 15 seconds after it, on Windows too, and sends the newest report
+of each limit, the account's credits and the lines and time.
 Protocol: helper-protocol.md section 15, "The limits read" and "The Codex
 status, from the session file".
 

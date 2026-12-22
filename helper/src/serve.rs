@@ -2245,8 +2245,8 @@ impl Serve {
 
     /// While a Codex turn runs, look at its session file every
     /// `codex_status::LOOK_EVERY`, and post what it says when its size
-    /// changed, and once more after the turn's `Stop`. The file is read on a thread of its own, so a slow disk never
-    /// holds the clock.
+    /// changed, and once more after the turn's `Stop`. The file is read on a
+    /// thread of its own, so a slow disk never holds the clock.
     fn codex_look(self: &Arc<Self>) {
         let due = match lock(&self.turn_watch).as_mut() {
             Some(watch) => watch.due(Instant::now()),
