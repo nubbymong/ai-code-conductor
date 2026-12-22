@@ -464,6 +464,86 @@ describe("the strip's mode pill (#847)", () => {
     expect(record.modePick).toMatchObject({ goes: 'typed' })
   })
 
+  // The pick is the session's, not the view's: leaving the tab between Plan mode's two lines changes nothing of it.
+  describe('the tab left between the two lines of Plan mode', () => {
+    let answers: Array<(r: { delivered: boolean; reason?: string; why?: string }) => void> = []
+    beforeEach(() => {
+      answers = []
+      submitCommand.mockImplementation(() => new Promise((resolve) => { answers.push(resolve) }))
+    })
+    const leave = () => act(async () => { root.render(null) })
+    const give = (i: number, result: { delivered: boolean; reason?: string; why?: string } = { delivered: true }) => act(async () => { answers[i]!(result) })
+    const why = () => host.querySelector('[data-testid="strip-mode-why"]')?.textContent ?? null
+
+    it('the second line is typed all the same, and the pick ends: a second one is taken', async () => {
+      await start('p-9')
+      await pick('plan')
+      await leave()
+      await give(0)
+      expect(sent()).toEqual(['/permissions :read-only', '/plan'])
+      await give(1)
+      expect(record.modePick).toMatchObject({ mode: 'plan', goes: 'typed' })
+      await mount()
+      expect(why()).toBeNull()
+      await pick('plan')
+      expect(sent()).toHaveLength(3)
+    })
+
+    it('a line refused while the tab is away ends the pick, and the pill says why when it is seen again', async () => {
+      for (const [n, second] of [false, true].entries()) {
+        answers = []
+        submitCommand.mockClear()
+        await start('p-10-' + n)
+        await pick('plan')
+        await leave()
+        if (second) await give(0)
+        await give(second ? 1 : 0, { delivered: false, reason: 'not-ready', why: 'text-at-prompt' })
+        // /plan follows only a first line that was typed.
+        expect(sent()).toEqual(second ? ['/permissions :read-only', '/plan'] : ['/permissions :read-only'])
+        expect(record.modePick).toMatchObject({ mode: 'plan', goes: 'refused', why: 'Text at the prompt' })
+        await mount()
+        expect(why()).toBe('Text at the prompt')
+        expect(pill().title).toContain('Plan mode not set: Text at the prompt')
+        expect(pill().title).not.toContain('Asked for')
+        await pick('plan')
+        expect(sent().at(-1)).toBe('/permissions :read-only')
+        expect(record.modePick).toMatchObject({ mode: 'plan', goes: 'typing' })
+        expect(why()).toBeNull()
+        await leave()
+      }
+    })
+
+    // The first line's own effect reaches the record while the tab is away: the word of the second stays.
+    it('the reason stays until the pill reads the mode that was picked, or another pick is made', async () => {
+      await start('p-12')
+      await pick('plan')
+      await leave()
+      await give(0)
+      await give(1, { delivered: false, reason: 'not-ready', why: 'text-at-prompt' })
+      const before = record
+      record = { ...record, rights: { conv: rights({ sandbox: 'read-only' }) } }
+      record = { ...record, ...control().observed!(record, before) }
+      await mount()
+      expect(pill().textContent).toBe('Read-only')
+      expect(why()).toBe('Text at the prompt')
+      // /plan typed by the user: the pill reads Plan mode, and nothing is left to say.
+      await told({ conv: rights({ sandbox: 'read-only', plan: true }) })
+      expect(pill().textContent).toBe('Plan mode')
+      expect(why()).toBeNull()
+      expect(pill().title).not.toContain('not set')
+    })
+
+    it('a session that ends between the two lines leaves no line being typed', async () => {
+      await start('p-11')
+      await pick('plan')
+      await leave()
+      await give(0)
+      record = { ...record, ptyExited: true }
+      await give(1, { delivered: false, reason: 'session-gone' })
+      expect(record.modePick).toMatchObject({ goes: 'refused', why: 'Session ended' })
+    })
+  })
+
   it('a tab of no known version opens Codex’s own /permissions', async () => {
     record = codex({ launchedCliVersion: undefined })
     await mount()
