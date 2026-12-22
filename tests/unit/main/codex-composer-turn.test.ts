@@ -60,7 +60,13 @@ interface Options {
   /** As measured on Linux: of a write that starts with a key and is longer than
    *  1,024 bytes, only the key is read until the next write comes. */
   stallsAfterAKey?: boolean
+  /** #868: the reads numbered `from` to `to` after write `write` (from 1) show
+   *  a screen Codex has half drawn: no box and no footer, and last a row of the
+   *  history with the prompt glyph (a windows-2025 run of the real CLI). */
+  half?: { write: number; from: number; to: number }
 }
+
+const HALF: ScreenLine[] = ['  Tip: Use /mcp to list configured MCP tools.', `${P} p11 probe hold-line-1 go`].map(plain)
 
 function codex(o: Options = {}) {
   let t = 0
@@ -81,9 +87,14 @@ function codex(o: Options = {}) {
     pending = pending.filter((p) => p.at > t)
     for (const p of due) p.run()
   }
+  let halfReads = 0
   const readScreen = (): ScreenLine[] => {
     if (slowRead && o.slow) { slowRead = false; t += o.slow.ms }
     settle()
+    if (o.half && writes.length === o.half.write + 1) {
+      halfReads++
+      if (halfReads >= o.half.from && halfReads <= o.half.to) return HALF
+    }
     const head = [plain('  p11 reply')]
     if (question) {
       const words = question.kind === 'command' ? '  Would you like to run the following command?'
@@ -515,5 +526,43 @@ describe('once the text is written, it is never typed a second time on a doubt',
     const s = codex({ endsAt: 2 })
     expect(await take(s)).toEqual({ delivered: false, reason: 'session-gone', typed: true })
     expect(s.writes).toHaveLength(3)
+  })
+})
+
+describe('#868: a screen Codex has only half drawn says nothing about what the box holds', () => {
+  it('between the "/" and its read: the "/" is not taken for the user typing', async () => {
+    const s = codex({ half: { write: 0, from: 1, to: 2 } })
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, SEND])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it('between the text and its Enter: the text is read again, and sent once', async () => {
+    const s = codex({ half: { write: 1, from: 1, to: 2 } })
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, SEND])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it('for good after the text: no Enter, nothing is erased unread, and it is not said the user typed', async () => {
+    const s = codex({ half: { write: 1, from: 1, to: 10_000 } })
+    expect(await take(s)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`])
+    expect(s.sent).toEqual([])
+  })
+
+  it('as the "/" is taken back: the box is read again, and no "/" is left at the prompt', async () => {
+    // The run's record says Plan mode once the "/" is out, seen at the first read; the take-back's own read is half drawn.
+    const s = codex({ half: { write: 0, from: 2, to: 2 }, turnEndsAt: 4_000 })
+    expect(await take(s, TEXT, {}, { recordPlanTurn: () => s.writes.length > 0 })).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, TEXT, ENTER])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+
+  it('as the text is taken back: the box is read again before Ctrl+U, and nothing is left at the prompt', async () => {
+    const s = codex({ planModeAfterWrite: 1, half: { write: 1, from: 2, to: 2 }, turnEndsAt: 8_000 })
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, TAKE_BACK_KEY, TEXT, ENTER])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
   })
 })

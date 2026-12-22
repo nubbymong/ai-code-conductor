@@ -1168,6 +1168,22 @@ export function codexComposerDraft(lines: ScreenLine[] | null | undefined, model
   return [composerContent(shown[i]), ...wrapped.map((l) => l.text)].join('').replace(/\s+/g, '')
 }
 
+/** #868 (2.1.3-beta.42): what Codex's prompt box holds, every space dropped,
+ *  for a reader that asks whether someone else typed into it: the draft as
+ *  codexComposerDraft reads it, or the one row over a command's popup (which
+ *  takes the footer's place). Null where the screen shows no box to read:
+ *  Codex redraws in parts, and a half-drawn screen can end at a row of the
+ *  conversation that carries the prompt glyph, which says nothing about what
+ *  the box holds. */
+export function codexPromptBoxText(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): string | null {
+  const draft = codexComposerDraft(lines, models)
+  if (draft !== null || !lines || lines.length === 0 || blocked(lines)) return draft
+  const shown = shownRows(lines)
+  const i = composerIndex(shown)
+  const below = i < 0 ? [] : shown.slice(i + 1)
+  return below.length > 0 && below.every((l) => POPUP_ROW_RE.test(l.text)) ? composerContent(shown[i]).replace(/\s+/g, '') : null
+}
+
 /** CODEX177 (2.1.3-beta.37, round 4): the hint row of Codex's compact
  *  selection lists, "enter select", a middle dot, "esc back" for the default keys
  *  (codex-rs/tui/src/bottom_pane/popup_consts.rs, picker_hint_line_for_keymap,

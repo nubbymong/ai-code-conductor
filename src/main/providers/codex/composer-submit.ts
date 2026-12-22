@@ -68,7 +68,7 @@
 // (`leftOut`), as plan D24 has it.
 import {
   readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft, codexPlanModeUnderComposer,
-  codexComposerText, codexPromptKeeps, codexPickerShown, codexTitleBusy, type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
+  codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
 import type { SubmitNotDeliveredReason, SubmitNotSentWhy, SubmitTextResult } from '../../../shared/types'
 
@@ -592,6 +592,20 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     ) ? { delivered: true, leftOut: kept.removed } : null
   }
 
+  /** #868: the screen read until it shows a prompt box to read, or a prompt
+   *  of Codex's, for at most as long as a clear is waited for: a screen Codex
+   *  has only half drawn says nothing about the box. The last read; null once
+   *  the run has ended. */
+  const readBox = async (): Promise<Shot | null> => {
+    const until = deps.now() + SUBMIT_CLEAR_VERIFY_MS
+    for (;;) {
+      const shot = await read()
+      if (codexPromptBoxText(shot.lines, models) !== null || readyState(shot, models) === 'blocked' || deps.now() >= until) return shot
+      await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+      if (!deps.live()) return null
+    }
+  }
+
   // 6. Take it back: Ctrl+U, after the ingestion window, in the same run, with
   // no prompt up; then the clear is read on screen. `cleared`: the composer
   // was read empty again. `turn`: the text went by the turn rule; `shown`: it
@@ -611,7 +625,9 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     const ingested = wroteAt + submitIngestionWindowMs(codePoints)
     if (deps.now() < ingested) await deps.sleep(ingested - deps.now())
     if (!deps.live()) return answer(notDelivered('session-gone'))
-    const before = await read()
+    // #868: a screen Codex has half drawn is looked at again, for as long as a clear is waited for.
+    const before = await readBox()
+    if (before === null) return answer(notDelivered('session-gone'))
     // ADR-009 round 2: no reading is no proof that no prompt is up; nothing is
     // taken back, and the text is reported not drawn.
     if (before.lines === null) {
@@ -729,18 +745,15 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     return { answer: notDelivered(reason), cleared }
   }
 
-  /** What the composer holds in a turn: its whole draft where the rows read,
-   *  else its first row (a popup takes the footer's place). */
-  const heldNow = (lines: ScreenLine[]): string => codexComposerDraft(lines, models) ?? codexComposerText(lines).replace(/\s+/g, '')
   const asksFullAccess = (lines: ScreenLine[]): boolean => lines.some((l) => FULL_ACCESS_RE.test(l.text))
   const textAtPrompt = (reason: SubmitNotDeliveredReason, typed: boolean): SubmitTextResult => ({ delivered: false, reason, why: 'text-at-prompt', ...(typed ? { typed: true as const } : {}) })
 
   /** The app's own "/" back out: one Backspace, only while it is all the
    *  composer holds. Whether the composer is clear again. */
   const removeSlash = async (): Promise<boolean> => {
-    const shot = await read()
-    if (!shot.lines || readyState(shot, models) === 'blocked') return false
-    const held = codexComposerText(shot.lines)
+    const shot = await readBox()
+    if (!shot?.lines || readyState(shot, models) === 'blocked') return false
+    const held = codexPromptBoxText(shot.lines, models)
     // No composer on screen is not a clear one.
     if (held === '') { const now = readyState(shot, models, true); return now === 'ready' || now === 'turn' }
     if (held !== '/') return false
@@ -786,8 +799,9 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         return (await removeSlash()) ? 'later' : notDelivered('not-drawn')
       }
       if (codexCommandTyped(shot.lines, '/', models, shot.title, turn)) { slashAt = from; break }
-      if (shot.lines) {
-        const held = codexComposerText(shot.lines)
+      // #868: a screen with no box to read is no reading.
+      const held = codexPromptBoxText(shot.lines, models)
+      if (held !== null) {
         if (held !== '' && held !== '/') {
           log('the composer holds more than the "/" (the user typed); nothing more typed')
           return textAtPrompt('busy-timeout', false)
@@ -833,7 +847,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         }
         const gone = readyState(shot, models, true)
         if (gone === 'ready' || gone === 'turn') break
-        if (shot.lines && codexComposerText(shot.lines) === '/') stillAt = from
+        if (codexPromptBoxText(shot.lines, models) === '/') stillAt = from
         if (deps.now() >= goneBy) {
           log('the "/" was not shown gone in time; no text typed')
           return (await removeSlash()) ? 'later' : notDelivered('not-drawn')
@@ -876,8 +890,9 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         continue
       }
       shownSince = null
-      if (shot.lines) {
-        const held = heldNow(shot.lines)
+      // #868: a screen with no box to read is no reading.
+      const held = codexPromptBoxText(shot.lines, models)
+      if (held !== null) {
         // Shown, and gone before the app's Enter: the user sent it or cleared
         // it. It is not typed again.
         if (wasShown && held === '') {
