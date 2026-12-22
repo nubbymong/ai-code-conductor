@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { useSessionStore } from './sessionStore'
 import type { DiagnosticsSnapshot } from '../../shared/service-health'
+import type { HookEventSignal } from '../../shared/hook-types'
 
 /**
  * Active sessions (the inverse of the sleep moon — owner call, 2026-08-27):
@@ -15,6 +16,16 @@ import type { DiagnosticsSnapshot } from '../../shared/service-health'
  *    session working at once; it stays so while its last chunk is within
  *    IDLE_AFTER_MS. The store only re-renders when the working SET changes,
  *    never per chunk.
+ *  - THE TURN ENDS IT AT ONCE, from the hook events the window is told of
+ *    (shared/hook-types.ts HookEventSignal; no screen is read): the main
+ *    agent's Stop or StopFailure makes its session idle, unless its sub-flows
+ *    run, and for TURN_END_GRACE_MS what the terminal still draws does not
+ *    make it working. A UserPromptSubmit or a PreToolUse makes it working
+ *    again at once. The hold is a short time, not "until the next event": a
+ *    turn can start with no event heard (hooks switched off, a lost link, a
+ *    wake by a background task), and its output must still show. A session
+ *    that sends no events (or an interrupted turn, which sends no Stop) has
+ *    the output rule alone.
  *  - ONE CHECK, set only while a session is in the set, for the moment the
  *    next one is due and never sooner than CHECK_EVERY_MS. A session is idle
  *    65 to 75 s after its last chunk.
@@ -48,6 +59,13 @@ export const CHECK_EVERY_MS = 10_000
  *  sent holds its echo off an idle session. A working session keeps streaming
  *  past either, and 1 s is nothing against IDLE_AFTER_MS. */
 export const ACTIVITY_GRACE_MS = 1000
+/** After a turn ends, what the terminal still draws (the prompt coming back,
+ *  the status line) does not make the session working for this long. */
+export const TURN_END_GRACE_MS = 3000
+/** The hook events that say a turn is on, and that say it ended. Every
+ *  assistant's hooks speak these names (HOOK_EVENT_KINDS). */
+const TURN_ON_EVENTS: ReadonlySet<string> = new Set(['UserPromptSubmit', 'PreToolUse'])
+const TURN_END_EVENTS: ReadonlySet<string> = new Set(['Stop', 'StopFailure'])
 
 interface ActiveState {
   /** Session ids that are working: their PTY output moved within the last IDLE_AFTER_MS. */
@@ -64,8 +82,8 @@ export const useActiveStore = create<ActiveState>(() => ({ activeIds: new Set<st
 const lastOutputAt = new Map<string, number>()
 // Per-session unsubscribe handles for the pty:data subscriptions we own.
 const dataSubs = new Map<string, () => void>()
-// Per-session grace deadline (epoch ms): chunks before it are click/resize
-// redraws and are not stamped. See ACTIVITY_GRACE_MS.
+// Per-session grace deadline (epoch ms): chunks before it are redraws (a click,
+// a resize, a turn that just ended) and are not stamped.
 const graceUntil = new Map<string, number>()
 // Per session (epoch ms): until then, output does not start the mark, as it
 // may be the echo of a key the user sent. See noteUserInput.
@@ -79,7 +97,12 @@ let checkTimer: ReturnType<typeof setTimeout> | null = null
  *  both sides of a session switch are covered) and a PTY resize (ConPTY
  *  repaints on resize). */
 export function noteActivityGrace(sessionId: string): void {
-  graceUntil.set(sessionId, Date.now() + ACTIVITY_GRACE_MS)
+  holdOutput(sessionId, ACTIVITY_GRACE_MS)
+}
+
+/** Ignore a session's output for `ms` from now; a longer hold already set stands. */
+function holdOutput(sessionId: string, ms: number): void {
+  graceUntil.set(sessionId, Math.max(graceUntil.get(sessionId) ?? 0, Date.now() + ms))
 }
 
 /** The user sent a key, a paste, a mouse report or a command line into a
@@ -129,17 +152,36 @@ function checkIdle(): void {
   armCheck()
 }
 
+/** Stamp a sign of work; true when the session starts working with it. */
+function stampWork(id: string, now: number): boolean {
+  const starts = !lastOutputAt.has(id)
+  lastOutputAt.set(id, now)
+  return starts
+}
+
 /** A chunk of a session's output, on the hot path: the store is written only
  *  when the session starts working. */
 function noteOutput(id: string): void {
   const now = Date.now()
-  // Inside the activation grace this chunk is a click/resize redraw: never
-  // stamp it as activity (RC8).
+  // Inside a grace this chunk is a redraw: never stamp it as activity (RC8).
   if (now < (graceUntil.get(id) ?? 0)) return
-  const starts = !lastOutputAt.has(id)
-  if (starts && now < (typedUntil.get(id) ?? 0)) return
-  lastOutputAt.set(id, now)
-  if (starts) { publishWorking(); armCheck() }
+  if (now < (typedUntil.get(id) ?? 0) && !lastOutputAt.has(id)) return
+  if (stampWork(id, now)) { publishWorking(); armCheck() }
+}
+
+/** A hook event of a session this window holds: the turn is on, or it ended. */
+function noteTurnEvent(e: HookEventSignal): void {
+  const id = e?.sessionId
+  if (!id || !dataSubs.has(id)) return
+  if (TURN_ON_EVENTS.has(e.event)) {
+    graceUntil.delete(id)
+    if (stampWork(id, Date.now())) { publishWorking(); armCheck() }
+    return
+  }
+  // A subagent's Stop is not the turn's end, and a turn whose sub-flows run goes on.
+  if (!TURN_END_EVENTS.has(e.event) || e.agentId || useActiveStore.getState().subflowIds.has(id)) return
+  holdOutput(id, TURN_END_GRACE_MS)
+  if (lastOutputAt.delete(id)) publishWorking()
 }
 
 // One reconcile of the pty:data subscriptions against the live session list:
@@ -173,6 +215,7 @@ function reconcile(ids: readonly string[]): void {
 let started = false
 let sessionUnsub: (() => void) | null = null
 let healthUnsub: (() => void) | null = null
+let hooksUnsub: (() => void) | null = null
 let lastIdsKey = ''
 
 /** Wire the PTY-activity tracking once at app start (App.tsx postConfigInit). */
@@ -194,6 +237,10 @@ export function setupActiveListeners(): () => void {
   applyIds(useSessionStore.getState().sessions.map((s) => s.id))
   sessionUnsub = useSessionStore.subscribe((state) => applyIds(state.sessions.map((s) => s.id)))
 
+  // The end of a turn and its start, from the hook events the window is told of.
+  const hooks = window.electronAPI?.hooks
+  if (typeof hooks?.onEvent === 'function') hooksUnsub = hooks.onEvent(noteTurnEvent)
+
   // D52 (#562): the Watchdog's sub-flow flag, from the same health push the
   // sleep store reads, seeded once from the current snapshot (pushes are
   // flip-driven, as setupSleepListeners says).
@@ -214,6 +261,7 @@ export function teardownActiveListeners(): void {
   if (checkTimer !== null) { clearTimeout(checkTimer); checkTimer = null }
   if (sessionUnsub) { try { sessionUnsub() } catch { /* ignore */ } sessionUnsub = null }
   if (healthUnsub) { try { healthUnsub() } catch { /* ignore */ } healthUnsub = null }
+  if (hooksUnsub) { try { hooksUnsub() } catch { /* ignore */ } hooksUnsub = null }
   for (const [, off] of dataSubs) { try { off() } catch { /* ignore */ } }
   dataSubs.clear()
   lastOutputAt.clear()

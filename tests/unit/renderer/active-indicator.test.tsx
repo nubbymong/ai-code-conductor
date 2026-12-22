@@ -13,6 +13,9 @@
  *    from a session already working.
  *  - One check for the session due next, never sooner than CHECK_EVERY_MS after
  *    the last, and none while no session is working.
+ *  - THE TURN: the main agent's Stop or StopFailure makes the session idle at
+ *    once, unless its sub-flows run, and what is drawn in the next moments does
+ *    not make it working; a prompt sent or a tool about to run does, at once.
  *  - Subscriptions reconcile against the live session list (new subscribed,
  *    gone unsubscribed + stamp cleared); setup is idempotent.
  *  - In SessionRow: Claude sessions only, and ATTENTION and SLEEP both suppress
@@ -50,8 +53,8 @@ const onDataMock = vi.fn((sessionId: string, cb: (d: string) => void) => {
 })
 
 const {
-  useActiveStore, setupActiveListeners, teardownActiveListeners, noteActivityGrace, noteUserInput,
-  IDLE_AFTER_MS, CHECK_EVERY_MS, ACTIVITY_GRACE_MS,
+  useActiveStore, setupActiveListeners, teardownActiveListeners, noteActivityGrace, noteUserInput, applyWatchdogSubflows,
+  IDLE_AFTER_MS, CHECK_EVERY_MS, ACTIVITY_GRACE_MS, TURN_END_GRACE_MS,
 } = await import('../../../src/renderer/stores/activeStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
@@ -266,6 +269,127 @@ describe('activeStore — derivation from pty:data', () => {
     expect(isWorking('a')).toBe(true)
     vi.advanceTimersByTime(40_000)       // t=140s: 80 s after the last chunk
     expect(isWorking('a')).toBe(false)
+  })
+})
+
+// The hook events the window already hears (shared/hook-types.ts HookEventSignal).
+describe('activeStore — the end of a turn', () => {
+  const hookCallbacks = new Set<(e: { sessionId: string; event: string; agentId?: string; ts: number }) => void>()
+  const hook = (sessionId: string, event: string, agentId?: string): void => {
+    for (const cb of hookCallbacks) cb({ sessionId, event, ...(agentId ? { agentId } : {}), ts: Date.now() })
+  }
+  /** One tab of each assistant, and one on another machine. The rule reads none of these fields. */
+  const TABS = [
+    { id: 'cl', provider: 'claude', sessionType: 'local' },
+    { id: 'cx', provider: 'codex', sessionType: 'local' },
+    { id: 'far', provider: 'codex', sessionType: 'ssh' },
+  ]
+
+  beforeEach(() => {
+    hookCallbacks.clear()
+    ;(window as any).electronAPI = {
+      pty: { onData: onDataMock },
+      hooks: { onEvent: (cb: any) => { hookCallbacks.add(cb); return () => { hookCallbacks.delete(cb) } } },
+    }
+    dataCallbacks.clear()
+    vi.useFakeTimers()
+    vi.setSystemTime(0)
+    useSessionStore.setState({ sessions: TABS as any })
+    setupActiveListeners()
+  })
+  afterEach(() => {
+    teardownActiveListeners()
+    vi.useRealTimers()
+  })
+
+  it.each([
+    ['cl', 'Stop'],
+    ['cl', 'StopFailure'],
+    ['cx', 'Stop'],
+    ['far', 'Stop'],
+  ])('tab %s: %s makes it idle at once, and the prompt drawn back does not make it working', (id, event) => {
+    emit(id)
+    expect(isWorking(id)).toBe(true)
+    hook(id, event)
+    expect(isWorking(id)).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+    vi.advanceTimersByTime(TURN_END_GRACE_MS - 1)
+    emit(id)                             // the prompt, the status line
+    expect(isWorking(id)).toBe(false)
+    vi.advanceTimersByTime(1)
+    emit(id)                             // a turn no event was heard of
+    expect(isWorking(id)).toBe(true)
+  })
+
+  it('a click right after the end of a turn does not cut its hold short', () => {
+    emit('cl')
+    hook('cl', 'Stop')
+    noteActivityGrace('cl')
+    vi.advanceTimersByTime(ACTIVITY_GRACE_MS)
+    emit('cl')
+    expect(isWorking('cl')).toBe(false)
+  })
+
+  it('the end of a turn holds an idle session too: the redraw after it starts nothing', () => {
+    hook('cl', 'Stop')
+    emit('cl')
+    expect(isWorking('cl')).toBe(false)
+  })
+
+  it.each(['UserPromptSubmit', 'PreToolUse'])('%s makes it working again at once, inside the hold too', (event) => {
+    emit('cl')
+    hook('cl', 'Stop')
+    vi.advanceTimersByTime(200)
+    hook('cl', event)
+    expect(isWorking('cl')).toBe(true)
+    // It ages out as any other: the event counts as a sign of work.
+    vi.advanceTimersByTime(64_000)
+    expect(isWorking('cl')).toBe(true)
+    vi.advanceTimersByTime(11_200)
+    expect(isWorking('cl')).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a tool about to run in a subagent is work: it starts the mark', () => {
+    hook('cl', 'PreToolUse', 'agent-1')
+    expect(isWorking('cl')).toBe(true)
+  })
+
+  it('with sub-flows running, the end of the turn ends nothing and holds nothing', () => {
+    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
+    emit('cl')
+    hook('cl', 'Stop')
+    expect(isWorking('cl')).toBe(true)
+    vi.advanceTimersByTime(1000)
+    emit('cl')                           // t=1s: stamps, so it is still there at 65 s
+    vi.advanceTimersByTime(64_500)
+    expect(isWorking('cl')).toBe(true)
+  })
+
+  it.each(['Stop', 'StopFailure'])('a subagent\'s %s is not the turn\'s end', (event) => {
+    emit('cl')
+    hook('cl', event, 'agent-1')
+    expect(isWorking('cl')).toBe(true)
+  })
+
+  it.each(['SessionStart', 'PostToolUse', 'PermissionRequest', 'Notification', 'SubagentStart', 'SubagentStop'])('%s neither starts nor ends the mark', (event) => {
+    hook('cl', event)
+    expect(isWorking('cl')).toBe(false)
+    emit('cl')
+    hook('cl', event)
+    expect(isWorking('cl')).toBe(true)
+  })
+
+  it('an event of a session the window does not hold changes nothing and leaves nothing behind', () => {
+    hook('gone', 'PreToolUse')
+    expect(useActiveStore.getState().activeIds.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('teardown stops listening to the hook events', () => {
+    expect(hookCallbacks.size).toBe(1)
+    teardownActiveListeners()
+    expect(hookCallbacks.size).toBe(0)
   })
 })
 
