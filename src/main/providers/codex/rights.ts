@@ -21,6 +21,9 @@ const object = (v: unknown): Record<string, unknown> | null => (v !== null && ty
 /** The wider of two readings of one line. `other` (not known) stands over both. */
 const WIDTH: Record<Sandbox, number> = { 'read-only': 0, workspace: 1, none: 2, other: 3 }
 
+/** What an entry of a permission profile gives, in Codex's words (`none` is its other word for `deny`). */
+const ACCESS_WORDS = new Set<unknown>(['read', 'write', 'deny', 'none'])
+
 const LEGACY_SANDBOX: Record<string, Sandbox> = { 'read-only': 'read-only', 'workspace-write': 'workspace', 'danger-full-access': 'none' }
 
 /** A path as compared: one separator, no end one, and no case on a Windows drive path. */
@@ -54,12 +57,16 @@ function fromProfile(profile: unknown, cwd: unknown): { sandbox: Sandbox; wider:
   const network = p.network === 'enabled'
   if (p.type === 'disabled') return { sandbox: 'none', wider: false }
   if (p.type !== 'managed') return { sandbox: 'other', wider: network }
+  // A word of network or access this reading does not know may give more than any it does.
+  const strangeNetwork = p.network !== undefined && !network && p.network !== 'restricted'
   const fs = object(p.file_system)
-  if (!fs) return null
+  if (!fs) return strangeNetwork ? { sandbox: 'other', wider: false } : null
   if (fs.type === 'unrestricted') return { sandbox: 'none', wider: false }
   if (fs.type !== 'restricted' || !Array.isArray(fs.entries)) return { sandbox: 'other', wider: network }
-  const writes = fs.entries.map(object).filter((e): e is Record<string, unknown> => e?.access === 'write')
+  const entries = fs.entries.map(object).filter((e): e is Record<string, unknown> => e !== null)
+  const writes = entries.filter((e) => e.access === 'write')
   if (writes.some((e) => object(object(e.path)?.value)?.kind === 'root' && object(e.path)?.type === 'special')) return { sandbox: 'none', wider: false }
+  if (strangeNetwork || entries.some((e) => !ACCESS_WORDS.has(e.access))) return { sandbox: 'other', wider: network }
   return { sandbox: writes.length > 0 ? 'workspace' : 'read-only', wider: network || writes.some((e) => !inside(e, cwd)) }
 }
 

@@ -2763,6 +2763,101 @@
     "reviewer": "user"
    },
    "mode": "standard"
+  },
+  {
+   "name": "an access word not known",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-09-27T19:08:25.789Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "/home/alex/demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         },
+         {
+          "path": {
+           "type": "path",
+           "path": "/etc"
+          },
+          "access": "full"
+         }
+        ]
+       },
+       "network": "restricted"
+      }
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "other",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "other",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "custom"
+  },
+  {
+   "name": "a network word not known",
+   "source": "protocol 0.179.0",
+   "lines": [
+    {
+     "timestamp": "2026-09-27T19:08:25.789Z",
+     "type": "turn_context",
+     "payload": {
+      "cwd": "/home/alex/demo",
+      "approval_policy": "on-request",
+      "approvals_reviewer": "user",
+      "permission_profile": {
+       "type": "managed",
+       "file_system": {
+        "type": "restricted",
+        "entries": [
+         {
+          "path": {
+           "type": "special",
+           "value": {
+            "kind": "root"
+           }
+          },
+          "access": "read"
+         }
+        ]
+       },
+       "network": "limited"
+      }
+     }
+    }
+   ],
+   "turn": {
+    "sandbox": "other",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "conv": {
+    "sandbox": "other",
+    "asks": "on-request",
+    "reviewer": "user"
+   },
+   "mode": "custom"
   }
  ]
 }

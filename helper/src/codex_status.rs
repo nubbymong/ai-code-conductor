@@ -1210,7 +1210,9 @@ fn from_profile(profile: Option<&Value>, cwd: Option<&Value>) -> Option<(&'stati
         Some("managed") => {}
         _ => return Some(("other", network)),
     }
-    let fs = object(p.get("file_system"))?;
+    // A word of network or access this reading does not know may give more than any it does.
+    let strange_network = p.get("network").is_some() && !network && text(Some(p), "network") != Some("restricted");
+    let Some(fs) = object(p.get("file_system")) else { return strange_network.then_some(("other", false)) };
     match text(Some(fs), "type") {
         Some("unrestricted") => return Some(("none", false)),
         Some("restricted") => {}
@@ -1221,6 +1223,10 @@ fn from_profile(profile: Option<&Value>, cwd: Option<&Value>) -> Option<(&'stati
     let root = |e: &&Value| text(e.get("path"), "type") == Some("special") && text(e.get("path").and_then(|p| p.get("value")), "kind") == Some("root");
     if writes.iter().any(root) {
         return Some(("none", false));
+    }
+    let known = |e: &Value| matches!(text(Some(e), "access"), Some("read" | "write" | "deny" | "none"));
+    if strange_network || entries.iter().any(|e| object(Some(e)).is_some() && !known(e)) {
+        return Some(("other", network));
     }
     let sandbox = if writes.is_empty() { "read-only" } else { "workspace" };
     Some((sandbox, network || writes.iter().any(|e| !inside(e, cwd))))
