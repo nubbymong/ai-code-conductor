@@ -1453,7 +1453,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Plan mode, Compact, Model and Effort on Codex',
         title: 'Codex\'s Own Commands, From the App',
-        body: 'A Codex config can start in **Plan mode**, a choice in the config\'s **Permissions** group: the session starts read-only and the app turns on Codex\'s own Plan mode once Codex is ready. If it cannot, a note says so: type **/plan**, or **/permissions** to change what Codex may do.\n\nOn a running Codex session, **Compact** on the status line types Codex\'s own **/compact**, and **Model** and **Effort** are menus: on Codex 0.164.0 or later a pick applies at once, and on an older Codex either opens Codex\'s own model and effort picker. Each types only while Codex waits at an empty prompt, and says why when it cannot, so it never types over what you are writing.',
+        body: 'A Codex config can start in **Plan mode**, a choice in the config\'s **Permissions** group: the session starts read-only and the app turns on Codex\'s own Plan mode once Codex is ready. If it cannot, a note says so: type **/plan**, or **/permissions** to change what Codex may do.\n\nOn a running Codex session, **Compact** on the status line types Codex\'s own **/compact**, and **Model** and **Effort** are menus: on Codex 0.164.0 or later a pick applies at once, and on an older Codex either opens Codex\'s own model and effort picker. **Compact** types only while Codex waits at an empty prompt; a **Model** or **Effort** pick goes in while Codex works too and counts from the next turn. Each says why when it cannot, and never types over what you are writing.',
         focusHint: 'A Codex session -- Model, Effort and Compact, on its status strip',
       },
     },
@@ -2479,7 +2479,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Model and Effort on the status line are menus',
         title: 'Model and Effort, on Every Session',
-        body: '**Model** and **Effort**, on the status line of every session, are each a menu. **Model** lists the current models, with the older versions folded under **More versions**. **Effort** lists only the levels the running model runs, and its tick is that session\'s own level, so a level picked on one tab never shows ticked on another.\n\nOn Claude Code a pick types `/model` or `/effort` for you, only while Claude Code waits at its empty prompt. On Codex 0.164.0 or later a pick applies at once; on an older Codex either opens Codex\'s own picker, and a Codex session that is not running keeps the pick for its next start.',
+        body: '**Model** and **Effort**, on the status line of every session, are each a menu. **Model** lists the current models, with the older versions folded under **More versions**. **Effort** lists only the levels the running model runs, and its tick is that session\'s own level, so a level picked on one tab never shows ticked on another.\n\nOn Claude Code a pick types `/model` or `/effort` for you, only while Claude Code waits at its empty prompt. On Codex 0.164.0 or later a pick applies at once, or from the next turn when Codex is working; on an older Codex either opens Codex\'s own picker, and a Codex session that is not running keeps the pick for its next start.',
         focusHint: 'A session\'s status line -- Model and Effort',
       },
     },

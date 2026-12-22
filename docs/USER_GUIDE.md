@@ -1109,8 +1109,11 @@ confirm it (see *Sign-in recovery* below).
   pick in **Model** or **Effort** types Codex's `/model` line, so it applies at
   once; on an older Codex, a session CCC restored (until its next Restart) or a
   session on another machine, either opens Codex's own model and effort
-  picker. Each types only while Codex waits at an empty prompt, and says why
-  when it cannot. On a session that is not running, both list *Default* first,
+  picker. **Compact** types only while Codex waits at an empty prompt; a
+  **Model** or **Effort** pick is typed while Codex works too, and one made
+  during a turn counts from the next turn (on Windows a line that holds a digit
+  waits for the turn to end). Each says why when it cannot. On a session that is
+  not running, both list *Default* first,
   and a pick is saved for the session's next start.
 - **Switch account.** With two or more Codex accounts, the account pill at the
   far left of a Codex session's status line, or **Switch account** in its

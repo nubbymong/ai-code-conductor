@@ -2860,7 +2860,11 @@ describe('the 2.1.3-beta.10 sweep', () => {
     const s = body('sessions')
     expect(s).toContain("A prompt button sends its text to the session's Claude Code or Codex, by one rule on this computer and over SSH: the text goes in first, and Enter follows about a third of a second later as a key of its own.")
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
-    expect(s).toContain('On Codex the prompt goes in only once Codex waits at its empty prompt, and the app waits up to five seconds for that; if Codex is still working, or shows a question of its own, a toast out of the tab\'s status line says so in a few words and nothing is typed')
+    // 2.1.3-beta.42 (#853): a prompt goes into a working Codex too, so the sentence that said it waited for the empty prompt is gone.
+    expect(s).toContain("On Codex the prompt goes in at Codex's empty prompt, and from 2.1.3-beta.42 while Codex works too, into the running turn")
+    expect(s).toContain('On Windows a prompt that holds a digit, a tab or a line break waits for the turn to end and is sent then: the toast says Waiting for Codex, then Prompt sent.')
+    expect(s).toContain('if Codex shows a question of its own, or text is already in the box, a toast out of the tab\'s status line says so in a few words and nothing is typed')
+    expect(s).not.toContain('On Codex the prompt goes in only once Codex waits at its empty prompt')
     // 2.1.3-beta.31 (lane L11): a line break or an emoji
     // is no longer left in Codex's prompt; it goes in one paste and is sent,
     // and on Windows the bar counts what Codex dropped. The old sentence and
@@ -3428,7 +3432,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toContain("need Codex's own Hooks need review screen answered with Trust all and continue. It opens for the first Codex session on a machine on each Codex account there (and on the machine's own Codex sign-in), because Codex records that trust per account, and again for the first after an app update brings a new session helper there")
     expect(k).toContain('Workaround: on the Hooks need review screen, choose Trust all and continue each time it opens;')
     // 2.1.3-beta.25 plan phase 3: what it has now, and what it has not yet.
-    expect(k).toContain("its status line (the model, effort, tokens, their cost at this computer's prices, context window and limits, and the word that no limits are coming when none have shown by 30 seconds, read after each of its hook events from Codex's session file on that machine: numbers and labels only, no conversation text leaves the machine), the Watchdog, and prompt buttons, broadcast, canvas notes, Compact, Model and Effort (Codex's own model and effort picker there) and Plan mode's /plan, each typed only while Codex waits at an empty prompt")
+    expect(k).toContain("its status line (the model, effort, tokens, their cost at this computer's prices, context window and limits, and the word that no limits are coming when none have shown by 30 seconds, read after each of its hook events from Codex's session file on that machine: numbers and labels only, no conversation text leaves the machine), the Watchdog, and prompt buttons, broadcast, canvas notes, Compact, Model and Effort (Codex's own model and effort picker there) and Plan mode's /plan, each typed on the screen that machine drew, at Codex's empty prompt; from 2.1.3-beta.42 prompt buttons, broadcast and the picker also go in while Codex works")
     // CXF38 fix round 1: only a model the app's list does not name waits for a report.
     expect(k).toContain("just after you pick, in Codex's picker, which Model and Effort open, a model the app's model list does not name")
     expect(k).not.toContain('just after you pick another model in Codex')
