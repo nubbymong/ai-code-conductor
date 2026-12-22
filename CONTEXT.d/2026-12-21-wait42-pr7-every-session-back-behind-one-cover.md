@@ -10,7 +10,11 @@ back by itself). Resume is the only window PR 8 still has to redraw; the chip pa
 stores). One run at a time: a run asked for while one is under way waits for it (neither refused nor run beside it), so never more than three starts are under
 way in all. It starts a tab only through `useStartNowStore.start([id])`, the old "Start the rest" mechanism, so a tab starts exactly as at a first click.
 A machine is asked once: its first tab begins alone, its other tabs wait; a machine that does not answer (10 s, or "not reached") keeps that tab and every
-other tab of it at once ("No answer"). A tab whose first click would ask the user (an account, a sign-in, a password) is kept and not begun. The cover is not
+other tab of it at once ("No answer"). A tab whose first click would ask the user something the app knows of before it starts it (an account to choose, a sign-in to
+confirm) is kept and not begun; so is a tab not yet back on a machine whose password or key passphrase question the app is holding: that question is
+not drawn under the cover and comes once it has gone. What the run cannot know it does not hold: a plain SSH tab whose own ssh asks for its password in
+the terminal reads as back and the prompt waits in it, and a sudo password is asked only after the user's press on the connection overlay, which the run
+never presses. A tab on screen that is not one of the run's own (the live tab, in the second run after a crash) gives the run its size at once. The cover is not
 drawn for the first 300 ms, reads late after 5 s with nothing back, and holds 0.5 s whole or 2 s with one kept (at least 0.8 s under the splash). The limits
 read the clock, so a time that passed asleep is given back once.
 
@@ -51,11 +55,13 @@ starts in flight at any moment (main's `pty:spawn` handler wrapped from the insp
 ticks). A build with no cover has its tabs opened a tab every 0.3 s, as a fast clicker opens them. `lib/restore.cjs` is pure and unit-tested; what could not
 be read says not measured, never 0. The numbers are in the PR, from the CI run on this tip, beside the plan's estimate.
 
-**ADR-009 note (no adversarial pass in this PR: the owner holds it for the RC round).** No new channel, no new argument, no change in `src/main`,
-`src/preload` or `src/shared`, no `webPreferences`, no runtime dependency. Boundaries touched, named so the pass can start from them: (1) the renderer's
+**ADR-009 note (no adversarial pass in this PR: the owner holds it for the RC round).** No new channel, no new argument, no change in `src/main`
+or `src/preload`, in `src/shared` the Feature Guide's words only (`app-knowledge.ts`), no `webPreferences`, no runtime dependency. Boundaries touched, named so the pass can start from them: (1) the renderer's
 calls of the existing `pty:tabShown` (two call sites: the tab's own first look with no cover over it, and the front tab when the cover goes); (2) the renderer
 paths that spawn a PTY (`useStartNowStore.start`, now also called by the run); (3) `TerminalView.tsx`, 11 lines (the guard); (4) the perf harness's inspector
-probe, which wraps main's `pty:spawn` handler and `webContents.send` on a test machine only (the harness refuses any other). What must stay true: the run
+probe, which wraps main's `pty:spawn` handler and `webContents.send` on a test machine only (the harness refuses any other); (5) the app's sign-in
+question (`SignInDialogs`): the same two channels and the same answer, its queue now in a store the run reads (the kind and the machine, no secret is in
+it), and not drawn while the sessions are being restored; main's own time limit for an answer is unchanged and longer than the cover's. What must stay true: the run
 starts nothing a first click would not: the same call, the same options, a tab that would ask the user is not begun, and nothing it started is cancelled.
 
 **What differs from the plan.** (1) Places were found by name (the plan is from beta.38 code). (2) PR 1's `closeDeclinedTabs` / `keepDeclinedRemotes` /
@@ -64,11 +70,19 @@ starts nothing a first click would not: the same call, the same options, a tab t
 kept sessions, an update's and the prompt's all come back through the same run. (5) Two lines on the WP1 remote-parity ledger (the two places the run asks
 whether a tab is on a machine) went in a commit of their own (ruling D).
 
-**Tests.** Red first, then green: `restore-run.test.ts` (30), `tab-shown-word.test.tsx`, `terminalview-hidden-before-fit.test.tsx`, the boot-gate tests,
-`restore-run-app.test.ts` (15), `restore-run-wiring.test.ts` (11 source pins), `restoring-cover.test.tsx` (14, with the motion pin), `perf-restore.test.ts` (27),
-and the existing files each moved (the waiting-part net counts 62 mounts in 38 files, the Restoring cover registered in `waiting-places.test.tsx`).
-**Mutants** (each red under its test, probes with `--fsModuleCache=false`): no limit a session (7 tests red); tabShown said from a hidden start (2); the size
-not handed on (1); the restoring turn let through by `launchDialogsSuppressed` (1); two runs side by side (1); the second run refused (1); `app:ready` left on
-after the run (1, a source pin).
+**Tests.** Red first, then green: `restore-run.test.ts` (32), `tab-shown-word.test.tsx`, `terminalview-hidden-before-fit.test.tsx`, the boot-gate tests,
+`restore-run-app.test.ts` (18), `restore-run-wiring.test.ts` (17, source pins), `restoring-cover.test.tsx` (15, with the motion pin), `notes-run-arm.test.tsx`
+(3), `tests/unit/scripts/perf-restore.test.ts` (31), new cases in `RemoteSignInDialog.test.tsx` and `onboarding-provider-flow.test.tsx`, and the existing files
+each moved (the waiting-part net counts 62 mounts in 38 files, the Restoring cover registered in `waiting-places.test.tsx`).
+**Mutants** (the plan's eight, each red under its test, run one at a time over eleven of the lane's test files with `--fsModuleCache=false`): four at a time
+(10 cases red); no limit a session (8); tabShown said from a hidden start (2); the size not handed on (1); the restoring turn let through by
+`launchDialogsSuppressed` (1); two runs side by side (1); the second run refused (1); `app:ready` left true after the run (1, a source pin). Beyond the
+plan's eight: a hook below App's early returns (1, a source pin).
+
+**Mended after the review**, each red first: the set-up harness is a new one for each of its runs (the notes' run after the Codex page started at the
+page it had left); the tab on screen with no record in the run no longer holds the others back; the app's sign-in question waits for the cover and keeps
+its machine's tabs; a time slept is given back at whatever reading comes first, not only the timer's; the notes' run is ahead of the sessions or not from
+the moment it is armed; the GitHub page waits for the sessions; and the small ones (a tab's first output is heard from before the restore lands and its
+listener is dropped with the run, the cover holds the native panes only once drawn, a field with one value and stale comments are gone).
 
 **A hook below App's early returns (found by CI, mended in its own commit).** The first build of this run put two hooks of App (the cover's hold, and the start of the restore that asks nothing) below App's early returns (the loading screen, the setup page). On the first render App returns early and counts fewer hooks than on the next, so React stopped the window ("Rendered more hooks than during the previous render") and every start of the built app stayed on its loading screen: all Snap and app-machine end-to-end specs timed out waiting for the sidebar. No unit test renders App, so the 52 and 257 files that passed read the pieces only. The two effects are now children of App (`RestoreCoverHold`, `RestoreStarter`, at the end of `App.tsx`), a source pin in `restore-run-wiring.test.ts` says no hook is called below App's first early return (a mutant that adds one is red), and a temporary mount of the real `App` in jsdom with the clean end-to-end seed's config went from the hook error to no hook error. A permanent mount test was not kept: App needs a deep stub of the other pages' APIs (machines, reach, accounts) and a half-stubbed one fails on those, not on the hooks.
