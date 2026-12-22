@@ -6,9 +6,11 @@
 //
 // 2.1.3-beta.42: moved out of account-profiles.ts, where it was written for one program. A part whose account file is
 // the app's copy (`whole`) is written whole; one whose file is the program's own is read, composed with the user's and
-// written back only while it is still what was read (#846).
+// written back only while it is still what was read (#846). The part may name the user's instructions file too, which an
+// added account takes whole (#866).
 import fs from 'node:fs'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 import { atomicWriteFileSync } from './atomic-write'
 import { decodeSettingsText } from './settings-text'
 import { recordSettingsSanitise, recordAccountSettingsFindings } from './managed-launch-state'
@@ -75,7 +77,7 @@ export function bringAccountSettings(part: ProviderSettingsPart | undefined, use
   if (!part.whole) return keepAccountFile(part, userDir, home, leftOut)
   const src = path.join(userDir, part.file)
   const dest = path.join(home, part.accountFolder, part.file)
-  const drop = (): void => { try { fs.rmSync(dest, { force: true }) } catch { /* absent */ } }
+  const drop = (): void => { try { removeFile(dest) } catch { /* absent */ } }
 
   if (!fs.existsSync(src)) {
     // The source is GONE, so the app's copy goes too: a user who deletes their file does not keep the last copy
@@ -167,13 +169,17 @@ export function bringAccountSettings(part: ProviderSettingsPart | undefined, use
   return null
 }
 
+/** Removes a file; one that is not there is no fault. */
+const removeFile = (file: string): void => fs.rmSync(file, { force: true })
+
 /** The bytes of a file; null: no file. Throws for any other failure. The buffer is the bound, not a stat: one
  *  descriptor, one read of at most the cap and one byte more, so a file that grows between a stat and a read is never
- *  read whole. A byte past the cap is the refusal. Read only. */
+ *  read whole. A byte past the cap is the refusal. Read only, and the open never waits: a named pipe at the file's
+ *  place would hold it until something wrote there. */
 function readUpTo(file: string, max: number): Buffer | 'too-large' | null {
   let fd: number
   try {
-    fd = fs.openSync(file, 'r')
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0))
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw e
@@ -370,8 +376,179 @@ export function accountSettingsFindings(outcome: AccountSettingsOutcome | null, 
   return out
 }
 
-/** The accounts service's writer: brings the user's own settings into an account before a program starts in it, and
- *  keeps what could not be done as that account's line. */
-export function bringSettingsAtStart(o: { part: ProviderSettingsPart; userHome: string; home: string; providerAccountId: string; displayName: string; leftOut: readonly string[] }): void {
-  recordAccountSettingsFindings(o.providerAccountId, accountSettingsFindings(bringAccountSettings(o.part, o.userHome, o.home, o.leftOut), o.displayName))
+/** The record of what the app put in an account's copy of the user's instructions: the SHA-256 of its bytes, in a file
+ *  beside it named as a Windows machine's account names its own (ADR-030). Never a line inside: the program reads it all. */
+const COPY_RECORD_PREFIX = '.aicc-copy.'
+/** Nothing in it but white space, as the program counts it: it reads its next name then. */
+const BLANK = /^\p{White_Space}*$/u
+const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
+
+/** The ids of the Accounts page's lines about the instructions. */
+const INSTRUCTIONS_LINES: readonly string[] = ['instructions-copy-refused', 'instructions-copy-left']
+
+/** Why the user's instructions did not reach an account at a start, or (`not-removed`) why the app's copy stayed. */
+export interface AccountInstructionsRefusal {
+  readonly file: 'user' | 'account'
+  readonly why: 'unreadable' | 'too-large' | 'not-written' | 'not-removed'
+}
+
+/**
+ * Brings the user's own instructions file (`part.instructions`) from the user's folder of the program into the account
+ * whose home is `home`, by the rule a Windows machine's account has (ADR-030): written while the account has no such
+ * file or still holds what the app wrote there, and taken out again when the user's own is gone. A file the account
+ * made its own is never touched, and the user's is only read. The bytes are copied as they are; no text of either file
+ * is logged. Synchronous: it runs before the program starts, and never throws.
+ */
+export function bringAccountInstructions(part: ProviderSettingsPart, userDir: string, home: string): AccountInstructionsRefusal | null {
+  const decl = part.instructions
+  if (!decl) return null
+  const account = path.basename(home)
+  const dir = path.join(home, part.accountFolder)
+  const dest = path.join(dir, decl.file)
+  const record = path.join(dir, COPY_RECORD_PREFIX + decl.file)
+  const skip = (why: string, of = dest): null => {
+    if (loggedRefusals.get(of) !== why) logWarn(`[profiles] ${account}: ${why}`)
+    loggedRefusals.set(of, why)
+    return null
+  }
+  const refuse = (file: AccountInstructionsRefusal['file'], why: AccountInstructionsRefusal['why'], words: string): AccountInstructionsRefusal => {
+    skip(words)
+    return { file, why }
+  }
+  const code = (e: unknown): string => (e as NodeJS.ErrnoException).code ?? 'unknown error'
+
+  // The settings file's guards: the account's file is the user's own, or stands somewhere else than in the account.
+  if (isSelfReferentialLink(path.join(userDir, decl.file), dest)) return skip(`this account's ${decl.file} is your own file, so it was left as it is`)
+  if (!resolvesInsideDir(home, dest)) return skip(`this account's ${decl.file} resolves outside its own home, so it was left as it is`)
+  if (isLink(dest)) return skip(`this account's ${decl.file} is a link to somewhere else, so it was left as it is`)
+
+  // The user's: the first of the program's names that is a file with text, as the program reads its own folder. A name
+  // before the last that cannot be read is passed by, as the program passes it by; one over the bound stops here.
+  let wanted: Buffer | null = null
+  for (const name of [...(decl.readFirst ?? []), decl.file]) {
+    const src = path.join(userDir, name)
+    let bytes: Buffer | 'too-large' | null
+    try {
+      bytes = readUpTo(src, MAX_SHARED_SETTINGS_BYTES)
+    } catch (e) {
+      // A folder by that name is no file.
+      if (code(e) === 'EISDIR') continue
+      const why = `your own ${name} could not be read (${code(e)})`
+      if (name === decl.file) return refuse('user', 'unreadable', `${why}, so it was not brought`)
+      skip(`${why}, so it was passed by`, src)
+      continue
+    }
+    if (bytes === 'too-large') return refuse('user', 'too-large', `your own ${name} is larger than ${MAX_SHARED_SETTINGS_BYTES / 1024} KB, so it was not brought`)
+    if (bytes !== null && !BLANK.test(bytes.toString('utf8'))) { wanted = bytes; break }
+  }
+
+  let recorded = ''
+  try {
+    const bytes = isLink(record) ? null : readUpTo(record, 128)
+    if (bytes !== null && bytes !== 'too-large') recorded = bytes.toString('latin1').trim()
+  } catch { /* no record that reads is no record */ }
+
+  // The account's (null: none). Its own without more: a file larger than the app ever writes, or a folder at its place.
+  let held: Buffer | 'own' | null
+  try {
+    const read = readUpTo(dest, MAX_SHARED_SETTINGS_BYTES)
+    held = read === 'too-large' ? 'own' : read
+  } catch (e) {
+    if (code(e) === 'EISDIR') held = 'own'
+    else {
+      const why = `this account's ${decl.file} could not be read (${code(e)}), so it was left as it is`
+      // With nothing to bring, a copy the app has a record of is one it could not take out.
+      return wanted ? refuse('account', 'unreadable', why) : recorded ? refuse('account', 'not-removed', why) : skip(why)
+    }
+  }
+  const wantedHash = wanted ? sha256(wanted) : null
+  const heldHash = Buffer.isBuffer(held) ? sha256(held) : null
+  if (held !== null && (held === 'own' || (heldHash !== recorded && heldHash !== wantedHash))) {
+    if (wanted && loggedKept.get(dest) !== 'own') logInfo(`[profiles] ${account}: ${decl.file} is this account's own, so your own was not brought`)
+    loggedKept.set(dest, 'own')
+    loggedRefusals.delete(dest)
+    return null
+  }
+  loggedKept.delete(dest)
+
+  /** Whether the account's file holds `bytes` (null: there is none): asked right before it is replaced or removed. */
+  const stillHolds = (bytes: Buffer | null): boolean => {
+    try {
+      const now = isLink(dest) ? 'own' : readUpTo(dest, MAX_SHARED_SETTINGS_BYTES)
+      return bytes === null ? now === null : Buffer.isBuffer(now) && now.equals(bytes)
+    } catch {
+      return false
+    }
+  }
+  const changed = `${decl.file} changed while the app prepared it, so nothing was written`
+  const unchanged = (): boolean => stillHolds(Buffer.isBuffer(held) ? held : null)
+  let wrote = false
+  try {
+    if (!wanted) {
+      // The user's own is gone, or holds nothing: the copy the app made goes, and its record.
+      if (held !== null) {
+        if (!unchanged()) return skip(changed)
+        removeFile(dest)
+        logInfo(`[profiles] ${decl.file} of ${account} updated: taken out, as your own is gone`)
+      }
+    } else if (heldHash !== wantedHash) {
+      if (!atomicWriteFileSync(dest, wanted, { mode: 0o600, stillWanted: unchanged })) return skip(changed)
+      wrote = true
+      logInfo(`[profiles] ${decl.file} of ${account} updated: brought your own instructions`)
+    }
+  } catch (e) {
+    return wanted ? refuse('user', 'not-written', `your own ${decl.file} could not be written into this account (${code(e)})`)
+      : refuse('account', 'not-removed', `your own ${decl.file} is gone, but its copy could not be taken out of this account (${code(e)}), so it still applies there`)
+  }
+  // The record after the copy. A copy with no record stops following as soon as the user's file changes, so one written
+  // just now whose record cannot be written is taken out again, and the next start begins clean. One that was there
+  // already and says the same stays: a later start records it, unless the user's file has changed by then.
+  try {
+    if (!wanted) { if (recorded) removeFile(record) }
+    else if (recorded !== wantedHash) atomicWriteFileSync(record, wantedHash!, { mode: 0o600 })
+  } catch (e) {
+    const why = `the record of ${decl.file} could not be written (${code(e)})`
+    if (!wrote) logWarn(`[profiles] ${account}: ${why}`)
+    else {
+      // Only while it is what was written: what the program put there meanwhile is the account's.
+      try { if (stillHolds(wanted)) removeFile(dest) } catch { /* it stays, and the line says it was not added */ }
+      return refuse('user', 'not-written', why)
+    }
+  }
+  loggedRefusals.delete(dest)
+  return null
+}
+
+/** The line the Accounts page draws where the user's instructions did not reach the account, in the fixed words of the
+ *  settings' lines and nothing of either file. */
+export function accountInstructionsFindings(refused: AccountInstructionsRefusal | null, displayName: string): PreflightFinding[] {
+  if (!refused) return []
+  const { why } = refused
+  const line = (id: string, title: string, detail: string, action: string): PreflightFinding[] => [{ id, severity: 'warning', title, detail, action }]
+  if (why === 'not-removed') {
+    return line('instructions-copy-left', 'Old instructions were not removed',
+      `Your own ${displayName} instructions are gone. The app could not take its copy out of this account on this computer. ${displayName} still follows it there.`,
+      'Restart the session to try again.')
+  }
+  const whose = `${refused.file === 'user' ? 'Your own' : 'This account\'s'} ${displayName} instructions on this computer`
+  const detail = why === 'too-large' ? `${whose} are larger than ${MAX_SHARED_SETTINGS_BYTES / 1024} KB, so nothing from them was added at this start.`
+    : why === 'not-written' ? `The app could not write your own ${displayName} instructions into this account on this computer.`
+    : refused.file === 'user' ? `${whose} could not be read, so nothing from them was added at this start.`
+    : `${whose} could not be read, so your own were not added.`
+  return line('instructions-copy-refused', 'Your own instructions were not added', detail,
+    why === 'too-large' ? 'Make the file smaller, then restart the session.'
+      : why === 'not-written' ? 'Restart the session to try again.'
+      : 'Check the file, then restart the session.')
+}
+
+/** The accounts service's writer: brings the user's own instructions, and with `settings` the user's own settings, into
+ *  an account before a program starts in it, and keeps what could not be done as that account's lines. */
+export function bringSettingsAtStart(o: { part: ProviderSettingsPart; userHome: string; home: string; providerAccountId: string; displayName: string; leftOut: readonly string[]; settings: boolean }): void {
+  // The instructions first, and their line kept before the settings are tried: they never throw, and the settings' write can.
+  const instructions = accountInstructionsFindings(bringAccountInstructions(o.part, o.userHome, o.home), o.displayName)
+  recordAccountSettingsFindings(o.providerAccountId, instructions, '', INSTRUCTIONS_LINES)
+  // A run that takes no settings speaks of the instructions only: the settings' lines stay as the last start left them.
+  if (!o.settings) return
+  const settings = accountSettingsFindings(bringAccountSettings(o.part, o.userHome, o.home, o.leftOut), o.displayName)
+  recordAccountSettingsFindings(o.providerAccountId, [...settings, ...instructions])
 }
