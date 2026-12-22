@@ -49,6 +49,10 @@ interface Options {
   /** It comes into Plan mode at this time, or once write `n` is made. */
   planModeFrom?: number
   planModeAfterWrite?: number
+  /** Write `write` takes this long, and so does the read after it. */
+  slow?: { write: number; ms: number }
+  /** No composer is drawn on any read once write `n` is made. */
+  noComposerAfter?: number
   /** As measured on Linux: of a write that starts with a key and is longer than
    *  1,024 bytes, only the key is read until the next write comes. */
   stallsAfterAKey?: boolean
@@ -65,6 +69,7 @@ function codex(o: Options = {}) {
   let turnEndsAt = o.turnEndsAt ?? Number.POSITIVE_INFINITY
 
   let stalled = false
+  let slowRead = false
   let unread = ''
   const running = (): boolean => t < turnEndsAt
   const settle = (): void => {
@@ -73,6 +78,7 @@ function codex(o: Options = {}) {
     for (const p of due) p.run()
   }
   const readScreen = (): ScreenLine[] => {
+    if (slowRead && o.slow) { slowRead = false; t += o.slow.ms }
     settle()
     const head = [plain('  p11 reply')]
     if (question) {
@@ -81,6 +87,7 @@ function codex(o: Options = {}) {
           : '  Enable full access?'
       return [...head, plain(words), plain(`${P} 1. Yes, proceed`), plain('  2. No')]
     }
+    if (o.noComposerAfter !== undefined && writes.length > o.noComposerAfter) return head
     const status = running() && !o.unseen ? [plain(`${BULLET} Working (2s ${BULLET} esc to interrupt)`)] : []
     // Past 1,000 code points Codex shows a paste as its placeholder.
     const shows = composer.length > 1_000 ? `[Pasted Content ${composer.length} chars]` : composer
@@ -153,6 +160,7 @@ function codex(o: Options = {}) {
       if (question) run()
       // Codex takes its keys in the order they came.
       else pending.push({ at: Math.max(pending.at(-1)?.at ?? 0, t + (data.startsWith(DELETE) ? o.enterTakes ?? 50 : 50)), run })
+      if (o.slow?.write === n) { t += o.slow.ms; slowRead = true }
     },
     live: () => true,
     now: () => t,
@@ -450,5 +458,42 @@ describe('a turn of Plan mode takes no text, on whichever read it is seen', () =
     const s = codex({ planMode: true, turnEndsAt: 0 })
     expect(await take(s, TEXT, {}, { turnMayGoUnseen: true })).toEqual({ delivered: true })
     expect(s.writes).toEqual([TEXT, ENTER])
+  })
+})
+
+describe('the turn rule\'s clock runs from the start of the read or write', () => {
+  const long = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+
+  it.each([
+    ['"/"', 0, ['/', TAKE_BACK_JOIN_KEY, TEXT, ENTER]],
+    ['text', 1, ['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, TAKE_BACK_KEY, TEXT, ENTER]],
+  ] as const)('the %s step: a write and a read of 400 ms each, and nothing more is typed into the turn', async (_name, write, writes) => {
+    const s = codex({ slow: { write, ms: 400 }, turnEndsAt: 30_000 })
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(writes)
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+  })
+
+  it('a long text: a Backspace and a read of 400 ms each, and the paste is not typed into the turn', async () => {
+    const s = codex({ slow: { write: 1, ms: 400 }, turnEndsAt: 30_000 })
+    expect(await take(s, long, { paste: true })).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, long, ENTER])
+    expect(s.sent).toEqual([{ text: long, inTurn: false }])
+  })
+
+  it('a long text: with no composer on screen after its Backspace, no paste is typed', async () => {
+    const s = codex({ noComposerAfter: 1 })
+    expect(await take(s, long, { paste: true })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY])
+    expect(s.sent).toEqual([])
+  })
+
+  it('is shorter where Codex reads the text as keys', async () => {
+    const keys = codex({ stall: { after: 0, ms: 450 }, turnEndsAt: 30_000 })
+    expect(await take(keys, TEXT, {}, { textReadsAsKeys: true })).toEqual({ delivered: true })
+    expect(keys.sent).toEqual([{ text: TEXT, inTurn: false }])
+    const other = codex({ stall: { after: 0, ms: 450 }, turnEndsAt: 30_000 })
+    expect(await take(other)).toEqual({ delivered: true })
+    expect(other.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 })

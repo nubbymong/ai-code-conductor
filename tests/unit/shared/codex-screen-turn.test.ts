@@ -275,3 +275,28 @@ describe('a draft typed on Codex 0.179.0, the rows under its footer', () => {
     expect(codexPlanModeUnderComposer(screen)).toBe(true)
   })
 })
+
+describe('a question with choices and its submit step are questions (as recorded on Codex 0.179.0)', () => {
+  const asked = (header: string, hint: string): ScreenLine[] => [
+    plain(`${P} p11 probe hold-question-first-1 go`), plain(header), plain('  p11 pick one'),
+    plain(`  ${P} 1. First              the first`), plain('    2. Second             the second'),
+    plain('    3. None of the above  Optionally, add details in notes (tab).'), plain(hint),
+  ]
+  const HINT_ROW = '  tab to add notes | enter to submit answer | esc to interrupt'
+
+  it.each([
+    ['as it comes up', asked('  Question 1/1 (1 unanswered)', HINT_ROW)],
+    ['once a choice is made', asked('  Question 1/1', HINT_ROW)],
+    ['with its note field open', asked('  Question 1/1', '  enter to submit answer')],
+    ['cut to its header', asked('  Question 1/2 (2 unanswered)', '  tab to add')],
+    ['asking to submit it unanswered', [plain('  Submit with unanswered questions?'), plain('  1 unanswered question'), plain(`  ${P} 1. Proceed  Submit with 1 unanswered question.`), plain('    2. Go back  Return to the first unanswered question.')]],
+  ])('%s', (_name, screen) => {
+    expect(readCodexScreen(screen, null, { title: 'work' })).toEqual({ screen: 'blocked', text: '' })
+    expect(codexTextTyped(screen, 'carry on', null, null, { working: true })).toBe(false)
+  })
+
+  it('a reply that only speaks of answering is none', () => {
+    const screen = [plain('  Press enter to submit answer 2, or ask me another question.'), plain('  Question 1/1 is below.'), EMPTY, plain(`  GPT-5.5 medium ${DOT} /tmp/work`)]
+    expect(readCodexScreen(screen, null, { title: 'work' }).screen).toBe('ready')
+  })
+})
