@@ -36,7 +36,7 @@ import type { HookEventSignal } from '../../shared/hook-types'
  *    asleep never draws working (components/sidebar/cardState.ts cardWorking).
  *  - ATTENTION outranks it, and it is for agent sessions only (either
  *    assistant since P3.10; never a plain shell): both enforced where the bar
- *    renders (SessionRow), not here -- this store only answers "is output moving".
+ *    renders (SessionRow), not here -- this store only answers "is it working".
  *  - SUB-FLOWS hold it (2.1.3-beta.32 D52): a session
  *    whose main turn has ended while its background agents or workflows run
  *    redraws their rows only once a minute past the hour, and a row can be
