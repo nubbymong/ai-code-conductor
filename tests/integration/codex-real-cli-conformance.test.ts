@@ -1342,7 +1342,10 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     await sleep(1_000)
     write('\r')
   }
-  const callOf = (run: string) => until(() => events.find((e) => e.run === run && (e.step === 'call' || e.step === 'no-tool')) ?? null, 30_000)
+  // Only the call itself: a side request of Codex's may arrive before it. The
+  // run's events say why none came (a tool not offered).
+  const callOf = (run: string) => until(() => events.find((e) => e.run === run && e.step === 'call') ?? null, 30_000)
+  const eventsOf = (run: string): string => JSON.stringify(events.filter((e) => e.run === run))
 
   beforeAll(async () => {
     base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-tools-')))
@@ -1431,8 +1434,8 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     expect(started, 'Codex reached its ready composer').toBe(true)
     await say('ask-question-1')
     const call = await callOf('ask-question-1')
-    record({ case: 'question: the call', call, rows: call?.step === 'call' ? undefined : rowsShown() })
-    expect(call?.step, JSON.stringify(call)).toBe('call')
+    record({ case: 'question: the call', call, rows: call ? undefined : rowsShown() })
+    expect(call?.step, eventsOf('ask-question-1')).toBe('call')
     const pre = await until(() => recorded('PreToolUse', 'request_user_input'), 30_000)
     record({ case: 'question: hook events so far', events: records().map((r) => [r.hook_event_name, r.tool_name ?? null]) })
     expect(pre?.tool_name, JSON.stringify(rowsShown())).toBe(PROVE_RED ? WRONG : 'request_user_input')
@@ -1467,7 +1470,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     expect(started, 'Codex reached its ready composer').toBe(true)
     await say(run)
     const call = await callOf(run)
-    expect(call?.step, JSON.stringify(call)).toBe('call')
+    expect(call?.step, eventsOf(run)).toBe('call')
     const during = await until(() => (readCodexScreen(screen(), null, { title }).screen === 'busy' && codexBackgroundTerminals(screen()) === want ? rowsShown() : null), 30_000)
     record({ case: `${want} while the turn runs`, counted: during !== null, rows: during ?? rowsShown() })
     expect(during, JSON.stringify(rowsShown())).not.toBeNull()

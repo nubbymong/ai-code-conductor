@@ -110,9 +110,18 @@ export function createToolStandIn(script: Readonly<Record<string, ScriptedStep>>
       }
       if (step.tool && turn.output === null) {
         const found = findTool(tools, step.tool) ?? findTool(turn.searched ?? [], step.tool)
-        if (!found && turn.searched === null && tools.some((t) => t?.type === 'tool_search')) {
-          onEvent({ run: turn.run, step: 'search', tool: step.tool })
-          send(res, model, { type: 'tool_search_call', call_id: `call_p11_search_${n + 1}`, status: 'completed', execution: 'client', arguments: { query: step.tool } })
+        if (!found && turn.searched === null) {
+          if (tools.some((t) => t?.type === 'tool_search')) {
+            onEvent({ run: turn.run, step: 'search', tool: step.tool })
+            send(res, model, { type: 'tool_search_call', call_id: `call_p11_search_${n + 1}`, status: 'completed', execution: 'client', arguments: { query: step.tool } })
+            return
+          }
+          // Neither the tool nor a way to search for it, before any search
+          // result: a request Codex makes beside the turn's own (0.179.0 sends
+          // one that offers only apply_patch, before or after the call). It is
+          // not the turn's answer; what it offered is kept for a failure.
+          onEvent({ run: turn.run, step: 'other', tool: step.tool, offered: toolNames(tools) })
+          send(res, model, message('ok'))
           return
         }
         if (!found) {
