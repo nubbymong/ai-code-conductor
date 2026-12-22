@@ -8,7 +8,7 @@
 //! standard input. The hook mode reads that to the end, keeping at most 4 MiB,
 //! takes `hook_event_name` (one plain word, `request::plain_word`: which
 //! kinds a session takes is its holder's to decide, from what the session's
-//! launch declared, or the nine the app injects into a Claude Code session
+//! launch declared, or those the app injects into a Claude Code session
 //! when it declared none; a payload that names a member twice is not an
 //! event, and an escaped lone surrogate reads as U+FFFD), cuts the payload to
 //! fit (`cut`), reads the session's record with the store's own
@@ -826,7 +826,7 @@ mod tests {
 
     #[test]
     fn only_a_json_object_naming_a_plain_word_kind_is_an_event() {
-        // The nine, and any other plain word: which kinds a session takes is
+        // The app's own, and any other plain word: which kinds a session takes is
         // its holder's to decide (from 2.1.3-beta.18), so another CLI's
         // PermissionRequest is sent on to a holder whose launch declared it.
         let longest = "K".repeat(64);

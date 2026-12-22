@@ -2483,7 +2483,7 @@ stream messages carry no id: a refusal of one has no `re`.
   `too-large`; any other break of that shape is `bad-field`. A holder launched
   with it takes a `hook.event` of those kinds only (another kind is
   `bad-field`); one launched without it, and a holder not yet launched, takes
-  the nine, as before. A holder from before 2.1.3-beta.18 refuses the field
+  the app's own kinds (below). A holder from before 2.1.3-beta.18 refuses the field
   with `bad-field`; a holder whose hello offers `status` takes it.
 - **Launch and attach: `appPid`** (from 2.1.3-beta.24). A
   launch may name the app's own process: a whole number from 1 to 2^32 - 1,
@@ -2654,7 +2654,7 @@ session that is not held keeps its hook file and the gateway.
 
 The app reads each `event` strictly (on channel 0 only, its fields only, `seq`
 from 1, `kind` one of the kinds the session's launch declared (`hookKinds`),
-or of the nine when it declared none (from 2.1.3-beta.18), and the payload's
+or of the app's own when it declared none (from 2.1.3-beta.18), and the payload's
 `hook_event_name`, the payload at most 65,280 bytes and the message at most
 64 KiB), drops a `seq` it has seen (an app before 2.1.3-beta.14 also dropped a
 `PreToolUse`), takes none while the hooks gateway is off or not listening, and
@@ -2675,9 +2675,12 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   keeps at most 4 MiB: a larger event is lost. The input must be a JSON
   object, at most 32 levels deep, whose `hook_event_name` is one plain word
   of 1 to 64 ASCII letters or digits (from 2.1.3-beta.18; before it, one of
-  the nine kinds the app injects: `PreToolUse`, `PostToolUse`,
-  `Notification`, `SessionStart`, `Stop`, `UserPromptSubmit`,
-  `SubagentStart`, `SubagentStop` and `StopFailure`): which kinds a session
+  the kinds the app injects). The app's own kinds, taken when a launch
+  declares none: `PreToolUse`, `PostToolUse`, `Notification`,
+  `SessionStart`, `Stop`, `UserPromptSubmit`, `SubagentStart`,
+  `SubagentStop`, `StopFailure` and, from helper 0.5.0, `PermissionRequest`,
+  `PostToolUseFailure`, `Elicitation`, `ElicitationResult` and `Interrupt`
+  (a holder from before takes the first nine). Which kinds a session
   takes is its holder's to decide (`hookKinds`, above), and a kind it does
   not take is answered `bad-field` and lost, and that names none of its own
   members twice (the helper would
@@ -2736,7 +2739,7 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   the hook mode always fits the 64 KiB a frame may hold once the session is
   launched.
 - **`hook.event`** `{id, kind, payload, spent?}`: `kind` a kind the session takes
-  (those its launch declared in `hookKinds`, or the nine), `payload` a JSON
+  (those its launch declared in `hookKinds`, or the app's own), `payload` a JSON
   object of at most 65,280 bytes as compact JSON (64 KiB less 256, the
   room the `event` around it needs) that names none of its own members twice
   and whose `hook_event_name` is `kind`; `spent` (from 2.1.3-beta.31), when
@@ -2763,7 +2766,7 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   slot, while the app is slow.
 - **`event`** `{seq, kind, payload, lost?, spent?, held?, refused?}`, from the
   holder, on channel 0, at most 64 KiB of JSON: its payload is at most 65,280
-  bytes and the rest at most 105 (153 for the longest kind a launch may
+  bytes and the rest at most 107 (153 for the longest kind a launch may
   declare; 76 more with the three numbers below). Each `hook.event` takes the
   session's next `seq`, from 1, and
   waits in the session's queue of at most 256 events and 2 MiB of payload,

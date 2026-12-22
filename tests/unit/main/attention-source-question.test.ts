@@ -176,3 +176,66 @@ describe('the wiring in src/main/index.ts hands the attention source the session
     expect(wired.assistantOf('shell')).toBeUndefined()
   })
 })
+
+// #861, the case the owner met: the main agent's turn has ended, a workflow's
+// agents run on, ONE of them asks permission and the others go on calling
+// tools. Needs you comes at once and stays until that question is answered, by
+// each way an event reaches the app, for each assistant.
+const { CLAUDE_HOOK_KEEP } = await import('../../../src/main/providers/claude/remote-launch')
+const { keepFields } = await import('../../../src/main/remote-helper/session-files')
+
+/** A Claude Code tab on another machine: its launch's kept fields (no Codex shapes). */
+const claudeOtherMachine: Route = {
+  name: otherMachine.name,
+  send: (tab, payload) => { helperHookEvent(tab, { kind: String(payload.hook_event_name), payload: keepFields(payload, CLAUDE_HOOK_KEEP) }, { remote: true }) },
+}
+const ASSISTANT_ROUTES: Array<[assistant: string, codex: boolean, routes: Route[]]> = [
+  ['Claude Code', false, [gateway, helperHere, claudeOtherMachine]],
+  ['Codex', true, ROUTES],
+]
+
+describe.each(ASSISTANT_ROUTES)('one agent of a workflow asks while the others work: %s', (_assistant, codex, routes) => {
+  beforeEach(() => { if (codex) codexTabs.add(TAB) })
+
+  it.each(routes)('$name', (route) => {
+    const by = (event: string, agent: string | undefined, tool?: string, callId?: string, more: Record<string, unknown> = {}): void => {
+      const payload = raw(event, tool, callId)
+      if (!codex) delete payload.turn_id
+      route.send(TAB, { ...payload, ...(agent ? { agent_id: agent } : {}), ...more })
+    }
+    by('Stop', undefined, undefined, undefined, { background_tasks: [{ id: 'w', type: 'workflow', status: 'running', description: 'private words' }] })
+    expect(took()).toEqual([])
+    by('PreToolUse', 'w1', 'Bash', 'c1')
+    by('PermissionRequest', 'w1', 'Bash')
+    expect(took()).toEqual([false, true])
+    for (const [agent, n] of [['w2', 0], ['w3', 1], ['w2', 2]] as const) {
+      by('PreToolUse', agent, 'Read', `r${n}`)
+      by('PostToolUse', agent, 'Read', `r${n}`)
+    }
+    by('SubagentStop', 'w2')
+    by('SubagentStop', 'w3')
+    // The main agent finishing a turn of its own, with agents still at work, leaves it too.
+    by('Stop', undefined, undefined, undefined, { background_tasks: [{ id: 'w', type: 'workflow', status: 'running' }] })
+    expect(took()).toEqual([])
+    by('PostToolUse', 'w1', 'Bash', 'c1')
+    expect(took()).toEqual([false])
+  })
+
+})
+
+// Only Claude Code lists what still runs at a turn's end.
+describe('a turn that ends with no agent left takes the question of one that is gone (Claude Code)', () => {
+  it.each([gateway, helperHere, claudeOtherMachine])('$name', (route) => {
+    const by = (event: string, more: Record<string, unknown>): void => {
+      const payload = raw(event, 'Bash')
+      delete payload.turn_id
+      route.send(TAB, { ...payload, ...more })
+    }
+    by('PermissionRequest', { agent_id: 'w1' })
+    expect(took()).toEqual([true])
+    by('Stop', { background_tasks: [{ id: 'w', type: 'subagent', status: 'running' }] })
+    expect(took()).toEqual([])
+    by('Stop', { background_tasks: [{ id: 's', type: 'shell', status: 'running' }] })
+    expect(took()).toEqual([false])
+  })
+})

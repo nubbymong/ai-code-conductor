@@ -8,6 +8,7 @@ import { conductorToolsMasterOn } from '../../conductor-tools-switch'
 import { ensureCanvasPlugin } from '../../canvas/canvas-plugin'
 import { getGateway } from '../../hooks'
 import { injectHooks } from '../../hooks/session-hooks-writer'
+import { peekClaudeCliVersion } from '../../claude-cli-version'
 import { writeLocalSessionMcpConfig, writeLocalSessionSettings } from '../../hooks/per-session-settings'
 import { takeKey } from '../../sessions/session-directory'
 import { resumableTarget } from '../../restart-resume-target'
@@ -339,7 +340,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
         const secret = takeKey(sessionId, 'gatewayToken', () => gw.registerSession(sessionId), () => releaseRunToken(sessionId))
         // P3.10 round 1 (B1): this token is a Claude launch's.
         noteGatewayToken(sessionId, false)
-        injectHooks({ sessionId, settingsPath: sesPath, port: gwStatus.port, secret, cwd: claudeCwd })
+        injectHooks({ sessionId, settingsPath: sesPath, port: gwStatus.port, secret, cwd: claudeCwd, claudeVersion: peekClaudeCliVersion() })
       } catch (err) {
         logError(`[pty] Failed to inject hooks for ${sessionId}: ${(err as Error)?.message ?? err}`)
       }

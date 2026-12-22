@@ -120,7 +120,7 @@
 //! Hook kinds (from 2.1.3-beta.18): a `term.launch` may declare the hook kinds
 //! its session takes (`hookKinds`); a `hook.event` of any other kind is then
 //! `bad-field`. A launch that declares none, and a holder not yet launched,
-//! take the nine the app injects into a Claude Code session, as before.
+//! take those the app injects into a Claude Code session.
 //!
 //! The status line (capability `status`, from 2.1.3-beta.18): any connection
 //! that acked `status` may post the session's status (`status.set`, answered
@@ -681,7 +681,7 @@ struct State {
     /// The program's exit code (if it has one), once the session has ended.
     ended: Option<Option<i32>>,
     /// The hook kinds the session takes, as its launch declared them
-    /// (`hookKinds`), from the moment a launch is taken; None: the nine.
+    /// (`hookKinds`), from the moment a launch is taken; None: the app's own.
     hook_kinds: Option<Vec<String>>,
     /// The session's launch asked for its inbox (`inbox`, from
     /// 2.1.3-beta.31), from the moment the launch is taken.
@@ -2914,7 +2914,7 @@ impl Serve {
                         continue;
                     }
                     // A hook event is read against the kinds the session's
-                    // launch declared (the nine when it declared none).
+                    // launch declared (the app's own when it declared none).
                     let declared = if v.get("t").and_then(Value::as_str) == Some("hook.event") { lock(&self.state).hook_kinds.clone() } else { None };
                     match request::parse_in_session(&v, allowed, declared.as_deref()).and_then(|req| self.admit(conn, req)) {
                         Ok(req) => {
@@ -3986,11 +3986,11 @@ mod tests {
 
     #[test]
     fn the_largest_event_fits_a_frame_once_launched_and_one_byte_more_is_too_large() {
-        // The longest of the nine, and the longest kind a launch may declare.
+        // The longest of the app's own, and the longest kind a launch may declare.
         let nine = *request::HOOK_KINDS.iter().max_by_key(|k| k.len()).expect("a kind");
         let declared_kind = "K".repeat(request::MAX_HOOK_KIND_CHARS);
         let declared = vec![declared_kind.clone()];
-        for (kind, kinds, around) in [(nine, None, 105), (declared_kind.as_str(), Some(declared.as_slice()), 153)] {
+        for (kind, kinds, around) in [(nine, None, 107), (declared_kind.as_str(), Some(declared.as_slice()), 153)] {
             let head = format!("{{\"hook_event_name\":\"{kind}\",\"prompt\":\"");
             let payload_of = |bytes: usize| format!("{head}{}\"}}", "x".repeat(bytes - head.len() - 2));
             // The most a hook.event may carry, sent on with the longest seq

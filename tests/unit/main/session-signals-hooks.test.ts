@@ -71,8 +71,8 @@ beforeEach(() => {
 })
 
 describe('the module holds the one subscription to the hooks gateway', () => {
-  it('reads all nine injected events from the settings writer', () => {
-    expect(NINE).toEqual(['PreToolUse', 'PostToolUse', 'Notification', 'SessionStart', 'Stop', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'StopFailure'])
+  it('reads all the injected events from the settings writer', () => {
+    expect(NINE).toEqual(['PreToolUse', 'PostToolUse', 'Notification', 'SessionStart', 'Stop', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'StopFailure', 'PermissionRequest', 'PostToolUseFailure', 'Elicitation', 'ElicitationResult', 'Interrupt'])
   })
 
   it('subscribes once, when the gateway is set, however often it is started', () => {

@@ -468,11 +468,15 @@ export function readStatusFrame(m: unknown, size: number): StatusFrame | null {
 
 // ── hook events (section 15, capability `hooks`) ──────────────────────────────
 
-/** The nine hook events the app injects into a Claude Code session
+/** The hook events the app injects into a Claude Code session
  *  (src/main/hooks/session-hooks-writer.ts MVP_EVENTS): the kinds a holder
- *  passes on for a launch that declares none (`hookKinds`, from 2.1.3-beta.18). */
+ *  passes on for a launch that declares none (`hookKinds`, from 2.1.3-beta.18).
+ *  A holder of helper 0.4.0 or older takes the first nine (#861 added the last
+ *  five): it refuses the others and its hook mode says nothing, so a tab it
+ *  holds keeps those nine. */
 export const HELPER_HOOK_KINDS = [
   'PreToolUse', 'PostToolUse', 'Notification', 'SessionStart', 'Stop', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'StopFailure',
+  'PermissionRequest', 'PostToolUseFailure', 'Elicitation', 'ElicitationResult', 'Interrupt',
 ] as const
 /** The most hook kinds a launch declares (`hookKinds`, from 2.1.3-beta.18;
  *  helper/src/request.rs MAX_HOOK_KINDS). */

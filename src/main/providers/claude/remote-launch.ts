@@ -53,7 +53,7 @@
 // chord-to-bytes table (./clipboard-paste.ts), so a host picks at most a chord
 // from that table, never raw bytes. A configDir outside the home folder is not
 // read: Ctrl+V, as when there is no file.
-import { concatHookMaps, helperHooksBlockFor, helperStatusCommand, hostHookLauncher, type HookLauncher } from '../../hooks/helper-hook-commands'
+import { claudeHookKinds, concatHookMaps, helperHooksBlockFor, helperStatusCommand, hostHookLauncher, type HookLauncher } from '../../hooks/helper-hook-commands'
 import { CANVAS_TOOL_PERMISSIONS, sessionSettings } from '../../hooks/session-settings'
 import { pluginFlatFiles } from '../../canvas/canvas-plugin-text'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
@@ -400,7 +400,7 @@ export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readon
   const target = { helperPath: helper.helperPath, store: helper.store, sid: helper.sid, launcher: claudeRemoteHookLauncher(helper) }
   const statusCommand = helperStatusCommand(target)
   // The nine events the app takes, as buildHelperHooksBlock gives a held session on this computer.
-  const own = helperHooksBlockFor(target, HELPER_HOOK_KINDS, claudeVersion)
+  const own = helperHooksBlockFor(target, claudeHookKinds(HELPER_HOOK_KINDS, claudeVersion), claudeVersion)
   if (statusCommand === null || own === null) throw new Error('the session helper\'s path on the host cannot be put in a status line or hook command safely')
   // Only the settings files' hooks (2.1.3-beta.21: the keybindings read is no settings file).
   const settingsReads = reads.filter((r) => CLAUDE_HOST_READS.some((s) => s.from === r.from && s.path === r.path))
@@ -497,11 +497,14 @@ export const CLAUDE_STATUS_KEEP: readonly string[] = [
  * name; the transcript path and agent id as display text, which the canvas
  * marker queue and the background-context rule compare; the effort level the
  * status strip shows; a StopFailure's error words, which the Watchdog reads;
- * a SessionStart's source. Prompts, tool inputs and results are dropped.
+ * a SessionStart's source; and for Needs you (#861) a call's id and the kinds
+ * of the background work a turn's end lists, never what it does. Prompts, tool
+ * inputs and results are dropped.
  */
 export const CLAUDE_HOOK_KEEP: readonly string[] = [
   'hook_event_name', 'session_id', 'message', 'notification_type', 'tool_name',
   'transcript_path', 'agent_id', 'effort.level', 'error', 'reason', 'error_type', 'source',
+  'tool_use_id', 'background_tasks[].type',
 ]
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
