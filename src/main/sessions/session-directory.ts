@@ -537,11 +537,13 @@ export function isLiveOrStarting(id: string): boolean {
  *  (plan S2.4): nothing writes to it, and a run whose exit is never reported
  *  stays reachable through its listeners, so it must not keep the last line
  *  the user submitted, nor the writes held behind a launch line that will not
- *  be written. The launch timer that finds it so has nothing left to drop. */
+ *  be written, nor the count of the user's keys. The launch timer that finds
+ *  it so has nothing left to drop. */
 function letGoOfInput(run: RunSlots): void {
   run.input.launchPending = false
   run.input.pending.length = 0
   run.input.lastSubmit = null
+  run.input.userKeys = 0
 }
 
 /** Each run's `ended` settler, until it settled. */
