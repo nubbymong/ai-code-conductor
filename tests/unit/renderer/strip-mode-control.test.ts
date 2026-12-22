@@ -184,6 +184,17 @@ describe("Codex's mode control: what the tab keeps once the record says it (#847
     expect(observed({ ...pick, rights: { conv: rights(), turn: rights() } }, { ...pick, ...standard })).toEqual({ modePick: undefined })
   })
 
+  // Codex asks before Unrestricted and the app cannot see the answer, so the pick's answer keeps nothing. Where the
+  // conversation has it already, the record's next report says so, changed or not.
+  it('Unrestricted picked while the conversation has it already: kept from the next report, not from the answer', () => {
+    const full = { rights: { conv: rights({ sandbox: 'none', asks: 'never' }) } }
+    const typing = { modePick: { n: 3, mode: 'unrestricted', goes: 'typing' as const }, ...full }
+    expect(control().answered(codex(typing), 3, true)).toEqual({ modePick: { n: 3, mode: 'unrestricted', goes: 'typed' } })
+    expect(observed(typing, typing)).toBeNull()
+    const pick = { modePick: typed('unrestricted'), ...full }
+    expect(observed(pick, pick)).toEqual({ ...kept('unrestricted'), modePick: undefined })
+  })
+
   it('Approve for me is kept as itself', () => {
     expect(observed({ modePick: typed('approve-for-me'), rights: { conv: rights({ reviewer: 'assistant' }) } }, standard)).toEqual({ ...kept('approve-for-me'), modePick: undefined })
   })
