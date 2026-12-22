@@ -4,7 +4,7 @@
 
 import type { Session } from '../../stores/sessionStore'
 import type { CodexPermissionsPreset, RunRights } from '../../../shared/types'
-import { CODEX_MODEL_LINE_MIN_VERSION } from '../../../shared/codex-screen'
+import { CODEX_KEEPS_RIGHTS_ON_RESUME_VERSION, CODEX_MODEL_LINE_MIN_VERSION } from '../../../shared/codex-screen'
 import { compareVersions } from '../../../shared/version-order'
 
 /** A run that is going. */
@@ -15,6 +15,13 @@ export const liveRun = (s: Session): boolean => !s.ptyExited && !s.neverStarted
 export function takesLine(s: Session): boolean {
   const v = s.launchedCliVersion
   return typeof v === 'string' && compareVersions(v, CODEX_MODEL_LINE_MIN_VERSION) >= 0
+}
+
+/** A resume of this run's conversation that names no rights keeps its full access: Codex 0.160.0 and later, and a version
+ *  not known is read as one. */
+export function resumeKeepsFullAccess(s: Session): boolean {
+  const v = s.launchedCliVersion
+  return typeof v !== 'string' || compareVersions(v, CODEX_KEEPS_RIGHTS_ON_RESUME_VERSION) >= 0
 }
 
 /** A mode the app names, or `custom` for anything else. */

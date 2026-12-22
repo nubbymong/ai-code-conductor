@@ -18,7 +18,7 @@ import { CODEX_PERMISSION_PRESETS, type CodexPermissionsPreset, type CliBarComma
 import type { ModePick, ModeReading } from '../../../shared/providers/mode-control'
 import type { ModelSent } from '../../../shared/providers/model-control'
 import { NOT_OFFERED } from '../../../shared/providers/model-control'
-import { codexModeOf, liveRun, takesLine, type CodexMode } from './run'
+import { codexModeOf, liveRun, resumeKeepsFullAccess, takesLine, type CodexMode } from './run'
 import { sendCodexCommand, SENDING_ALREADY } from '../../lib/codexComposer'
 import { RESTART_TO_APPLY } from '../../components/strip/stripParts'
 
@@ -96,12 +96,15 @@ export function codexModeControl(rows: Rows): SessionModeControl {
     if (saved === 'default' && s.fullAccessGiven === true) more.push('This conversation restarts as Standard')
     let read: Pick<ModeReading, 'id' | 'label' | 'tone' | 'from'>
     if (shown) {
-      const planOn = s.codexFooter?.planMode === true || shown.plan === true
+      // The footer decides on Plan mode where it was read; a running turn keeps the plan it began with.
+      const planOn = rights?.turn?.plan === true || (s.codexFooter ? s.codexFooter.planMode : shown.plan === true)
       const as = shownAs(shown, planOn)
       read = { id: as.id, label: as.label, from: 'session', ...(as.tone ? { tone: as.tone } : {}) }
       if (as.mode === 'custom') more.unshift(customTitle(shown))
       if (planOn && as.mode !== 'plan') more.push('Shift+Tab leaves Plan mode')
-      if (saved === 'default') { if (s.fullAccessGiven !== true) more.push("A restart takes config.toml's sandbox") }
+      // On Default a resume takes its sandbox from config.toml, except full access, which it keeps (M1).
+      const keepsFull = (rights?.conv ?? shown).sandbox === 'none' && resumeKeepsFullAccess(s)
+      if (saved === 'default') { if (s.fullAccessGiven !== true) more.push(keepsFull ? 'A restart keeps full access' : "A restart takes config.toml's sandbox") }
       else if (as.mode !== 'custom' && REACH[as.mode] > REACH[saved]) more.push(`A restart goes back to ${label(saved)}`)
     } else if (rights?.unknown) {
       read = { id: null, label: 'Not known', from: 'session' }

@@ -149,6 +149,27 @@ describe("Codex's mode control: what the pill says (#847)", () => {
   })
 })
 
+describe("Codex's mode control: Plan mode and Default's words (#847)", () => {
+  it("the footer decides on Plan mode where it was read; a running turn's own plan stands", () => {
+    const off = { model: null, level: null, planMode: false } as unknown as Session['codexFooter']
+    const planned = rights({ sandbox: 'read-only', plan: true })
+    expect(control().current(codex({ codexFooter: off, rights: { conv: planned } })).label).toBe('Read-only')
+    expect(control().current(codex({ codexFooter: off, rights: { turn: planned, conv: planned } })).label).toBe('Plan mode')
+    expect(control().current(codex({ rights: { conv: planned } })).label).toBe('Plan mode')
+  })
+
+  it('on Default the title says what a restart takes: full access stays on a Codex that keeps it', () => {
+    const full = rights({ sandbox: 'none', asks: 'never' })
+    const on = (over: Partial<Session>) => control().current(codex({ codexOptions: { permissionsPreset: 'default' }, launchedCodexPreset: 'default', rights: { conv: full }, ...over })).title
+    for (const launchedCliVersion of ['0.160.0', '0.179.0', undefined]) expect(on({ launchedCliVersion }), String(launchedCliVersion)).toBe('A restart keeps full access')
+    expect(on({ launchedCliVersion: '0.155.1' })).toBe("A restart takes config.toml's sandbox")
+    // One the app gave full access restarts as Standard, and says that alone.
+    expect(on({ fullAccessGiven: true })).toBe('This conversation restarts as Standard')
+    // The conversation's setting is what a resume gives back, not a running turn's.
+    expect(on({ rights: { turn: full, conv: rights() } })).toBe("A restart takes config.toml's sandbox")
+  })
+})
+
 describe("Codex's mode control: what the tab keeps once the record says it (#847)", () => {
   const observed = (over: Partial<Session>, was: Partial<Session> = {}) => control().observed!(codex(over), codex(was))
   const typed = (mode: string) => ({ n: 1, mode, goes: 'typed' as const })
