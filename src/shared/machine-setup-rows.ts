@@ -39,7 +39,8 @@ export function setupViewOf(os: string | undefined, setup: unknown): MachineSetu
 
 export type SetupPage = 'reading' | 'already' | 'failure-words' | 'wait' | 'never' | 'none'
 
-/** When a need that works is named in Works (a need that is not read from a reading). */
+/** When a need that works is named in Works (a need that is not read from a reading). It also holds back a reading row whose name
+ *  is an ability (Image paste and Snap on a Mac, Connect on Windows), as the comment on the `works` field below says. */
 export type SetupWorksRule =
   /** The machine answered its last Check. */
   | 'answers'
