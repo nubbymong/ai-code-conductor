@@ -50,11 +50,14 @@ export function isControlReportOnly(data: string): boolean {
 //     the user cannot see what a paste would do, and the click was probably an
 //     attempted copy that xterm's disabled selection turned into "no selection".
 //     Two cases differ, and only while the program tracks the mouse:
-//       the program copies AND pastes (press 'copies-and-pastes') → LEAVE: its
-//         own press is all that happens. Shift (above) still opens the menu.
-//       it only copies (press 'copies') → MENU-UNLESS-COPIED: the menu is
-//         still the way to paste, but not on a press that copied
-//         (watchProgramCopy).
+//       the program copies AND pastes (press 'copies-and-pastes') and drew
+//         nothing selected at the press → LEAVE: its own press is all that
+//         happens (it pastes). Shift (above) still opens the menu.
+//       it only copies (press 'copies'), or it does both and drew something
+//         selected (it may copy it, or ignore a press outside its pane) →
+//         MENU-UNLESS-COPIED: the menu is still the way to paste, but not on a
+//         press that copied (watchProgramCopy). No press ends with nobody
+//         doing anything.
 //   - no selection + no tracking + classicMode → PASTE, the PuTTY behaviour the
 //     setting promises (classicTerminalCopyPaste, default on). Only on the
 //     input area, though: resolveContextMenuIntent turns a PASTE whose click
@@ -72,12 +75,15 @@ export function decideContextMenuAction(opts: {
   menuKey?: boolean
   /** What the program in the terminal does on this press itself (programPress). */
   press?: ProgramPress
+  /** Did the screen draw anything selected (reverse video) when the button went
+   *  down? */
+  highlighted?: boolean
 }): ContextMenuAction {
   if (opts.menuKey) return 'menu'
   if (opts.hasSelection) return 'copy'
   if (opts.mouseTracking) {
-    if (opts.press === 'copies-and-pastes') return 'leave'
-    return opts.press === 'copies' ? 'menu-unless-copied' : 'menu'
+    if (opts.press === 'copies-and-pastes' && !opts.highlighted) return 'leave'
+    return opts.press && opts.press !== 'nothing' ? 'menu-unless-copied' : 'menu'
   }
   return opts.classicMode ? 'paste' : 'menu'
 }
@@ -408,7 +414,8 @@ export function contextMenuClickRow(
 // becomes MENU; COPY (a selection) and MENU are unchanged.
 // No buffer to read means no input area: MENU (fails closed). `menuKey` is the
 // event's shiftKey (decideContextMenuAction's first rule), `press` what the
-// program does on this press itself (programPress).
+// program does on this press itself (programPress), `highlighted` whether it
+// drew something selected when the button went down (hasHighlight).
 export function resolveContextMenuIntent(
   term: {
     getSelection: () => string
@@ -426,10 +433,11 @@ export function resolveContextMenuIntent(
   clickRow: number | null,
   menuKey = false,
   press: ProgramPress = 'nothing',
+  highlighted = false,
 ): { action: ContextMenuAction; mouseTracking: boolean; bracketedPaste: boolean } {
   const mouseTracking = isMouseTracking(term)
   const hasSelection = !!term.getSelection()
-  let action = decideContextMenuAction({ hasSelection, classicMode, mouseTracking, menuKey, press })
+  let action = decideContextMenuAction({ hasSelection, classicMode, mouseTracking, menuKey, press, highlighted })
   if (action === 'paste') {
     const buf = term.buffer?.active
     // Bounded here: xterm's getLine on its ring can hand back a stale row for

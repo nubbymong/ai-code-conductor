@@ -41,8 +41,9 @@ export interface ProviderScreenRow {
 /** What a harness's own plain right press does on its screen, and from which
  *  of its versions (2.1.3-beta.42, #854). One rule reads it
  *  (renderer/utils/terminalInput.ts programPress): where the program already
- *  copies and pastes by itself, the app opens no menu on that click. A program
- *  pastes only the clipboard of the computer it runs on (never another
+ *  copies and pastes by itself and draws nothing selected, the app opens no
+ *  menu on that click; otherwise it opens it unless the press copied. A
+ *  program pastes only the clipboard of the computer it runs on (never another
  *  machine's session), and only on a press with no Ctrl, Alt or Meta held.
  *  It copies with its own selection, which it draws in reverse video. */
 export interface ProviderRightPress {

@@ -62,7 +62,7 @@ import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOut
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
-import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable, programPress, pressIsTheApps, isClipboardWrite, watchProgramCopy, PROGRAM_COPY_WAIT_MS, type ProgramPress, type PressScreen } from '../utils/terminalInput'
+import { isControlReportOnly, resolveContextMenuIntent, contextMenuClickRow, mouseDownKeepsSelection, blindPasteNeedsMenu, sanitizeClipboardForPaste, sanitizePasteIntoTerminal, isMouseTracking, isOrdinaryEditable, programPress, pressIsTheApps, isClipboardWrite, hasHighlight, watchProgramCopy, PROGRAM_COPY_WAIT_MS, type ProgramPress, type PressScreen } from '../utils/terminalInput'
 import { tryGetRendererProvider } from '../providers/core'
 import TerminalContextMenu from './TerminalContextMenu'
 import { decideFollow } from '../utils/terminalScroll'
@@ -2510,7 +2510,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         const pressed = e.button === 2 ? rightPressed : null
         rightPressed = null
         const classicMode = useSettingsStore.getState().settings.classicTerminalCopyPaste !== false
-        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term), pressed ? pressed.shiftKey : e.shiftKey, pressed?.press ?? 'nothing')
+        const { action, bracketedPaste } = resolveContextMenuIntent(term, classicMode, contextMenuClickRow(e, term), pressed ? pressed.shiftKey : e.shiftKey, pressed?.press ?? 'nothing', !!pressed?.screen && hasHighlight(pressed.screen.rows))
         // #854: the program's own press is the whole of this click.
         if (action === 'leave') return
         // #854: the menu only where the press did not copy. A later press, or a
@@ -2580,7 +2580,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (!term) return
         presses += 1
         const press = programPressNow(e)
-        rightPressed = e.button !== 2 ? null : { press, shiftKey: e.shiftKey, screen: press === 'copies' && isMouseTracking(term) ? pressScreen() : null }
+        rightPressed = e.button !== 2 ? null : { press, shiftKey: e.shiftKey, screen: press !== 'nothing' && isMouseTracking(term) ? pressScreen() : null }
         if (!pressIsTheApps(e, term, press) && !mouseDownKeepsSelection(e, term)) return
         e.preventDefault()
         e.stopPropagation()
