@@ -877,7 +877,7 @@ test.describe('The sidebar, beside mockup v8', () => {
 const LEFT_MACHINES = [
   { did: 'a'.repeat(32), name: 'build-box', kind: 'ubuntu' },
   { did: 'b'.repeat(32), name: 'mac-studio', kind: 'macos' },
-  { did: 'c'.repeat(32), name: 'pi5-nvme', kind: 'pi' },
+  { did: 'c'.repeat(32), name: 'garage-pi', kind: 'pi' },
   { did: 'd'.repeat(32), name: 'rocky-box', kind: 'rocky' },
 ] as const
 /** The cards, newest first (the order they are drawn in), each on a machine of the list above and on a saved config of its own. */

@@ -151,7 +151,7 @@ Second review round (independent recheck of the review round, ACr):
   (`switch-list-reload-known.test.tsx`), not a second opening of all four of
   its reads, so none of the duplicate polling the one helper-card read removed
   is back;
-- fixtures use only stand-in names (acct_N, mac-studio, pi5-1-nvme): no name
+- fixtures use only stand-in names (acct_N, mac-studio, garage-pi): no name
   from a mockup or from the owner's machines in any test or note.
 
 Not run yet: the unit legs on Linux and macOS (the lane's dispatches run the
