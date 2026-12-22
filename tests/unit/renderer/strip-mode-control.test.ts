@@ -198,6 +198,28 @@ describe("Codex's mode control: what the tab keeps once the record says it (#847
     expect(observed({ rights: { conv: rights({ reviewer: 'assistant' }) } }, standard)).toEqual(kept('approve-for-me'))
   })
 
+  // A /permissions typed before this run's first record line was read is a change all the same: it is told from the
+  // mode the run was started with.
+  it('with no reading before it, a mode that may do less than the start\'s and the kept one is kept', () => {
+    const on = (preset: 'unrestricted' | 'approve-for-me' | 'plan' | 'default') => ({ launchedCodexPreset: preset, ...kept(preset) })
+    const readOnly = { rights: { conv: rights({ sandbox: 'read-only' }) } }
+    const first = (over: Partial<Session>, start: Partial<Session> = {}) => observed({ ...start, ...over }, start)
+    expect(first(readOnly, on('unrestricted'))).toEqual(kept('read-only'))
+    expect(first(readOnly)).toEqual(kept('read-only'))
+    expect(first(standard, on('unrestricted'))).toEqual(kept('standard'))
+    expect(first(standard, on('approve-for-me'))).toEqual(kept('standard'))
+    // More than the start's: not kept, and the pill says what a restart does.
+    const reviewed = { rights: { conv: rights({ reviewer: 'assistant' }) } }
+    expect(first(reviewed)).toBeNull()
+    expect(control().current(codex(reviewed)).title).toContain('A restart goes back to Standard')
+    // The first line of a start says what it was started with: Plan mode's read-only rights too.
+    expect(first(readOnly, on('plan'))).toBeNull()
+    // A start on Default has no mode of its own, and Default stays.
+    expect(first(readOnly, on('default'))).toBeNull()
+    // A kept choice that may do less than the record's stays.
+    expect(observed({ ...on('unrestricted'), ...kept('read-only'), ...standard }, on('unrestricted'))).toBeNull()
+  })
+
   it('the record says nothing over the kept choice when it was not read before, or its mode did not change', () => {
     // The first settings a run writes are what it started with, not a change.
     expect(observed({ codexOptions: { permissionsPreset: 'plan' }, rights: { conv: rights({ sandbox: 'read-only' }) } })).toBeNull()
@@ -338,6 +360,15 @@ describe("the strip's mode pill (#847)", () => {
   const note = () => host.querySelector('[data-testid="strip-mode-note"]')?.textContent ?? null
   const start = async (id: string, over: Partial<Session> = {}) => { record = codex({ id, rights: { conv: rights() }, ...over }); await mount() }
   const onReadOnly: Partial<Session> = { codexOptions: { permissionsPreset: 'read-only' }, launchedCodexPreset: 'read-only', rights: { conv: rights({ sandbox: 'read-only' }) } }
+
+  it('started Unrestricted and set to Read-only in Codex before the first line was read: the next start is Read-only', async () => {
+    record = codex({ id: 'p-0', codexOptions: { permissionsPreset: 'unrestricted' }, launchedCodexPreset: 'unrestricted' })
+    await mount()
+    await told({ conv: rights({ sandbox: 'read-only' }) })
+    expect(record.codexOptions.permissionsPreset).toBe('read-only')
+    expect(pill().textContent).toBe('Read-only')
+    expect(pill().title).toBe('As Codex says')
+  })
 
   it('Unrestricted asked, then Default picked, then confirmed in Codex: Default stays, restarting as Standard', async () => {
     const answer = held()

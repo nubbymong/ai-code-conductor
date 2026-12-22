@@ -183,13 +183,18 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       if (pick?.mode === 'plan' && mode === 'read-only' && pick.goes !== 'typed') return null
       const preset = CODEX_PERMISSION_PRESETS.find((m) => m === pick?.mode)
       if (pick && preset && mode === preset) return { ...keep(s, preset), ...(pick.goes === 'typed' ? { modePick: undefined } : {}) }
-      // What the record says stands over the kept choice only when it was read before, its mode changed, and no choice
-      // waits for a restart.
-      if (!was || codexModeOf(was) === mode) return null
+      // A change of the mode in Codex: told from the last reading or, with none, from the mode the run was started with
+      // (a start on Default has none of its own).
+      const started = s.launchedCodexPreset !== 'default' ? s.launchedCodexPreset : undefined
+      const from = was ? codexModeOf(was) : started
+      if (from === undefined || from === mode) return null
       const done = pick?.goes === 'typed' ? { modePick: undefined } : {}
       const saved = savedPreset(s)
-      // A /permissions mode typed in the tab: kept when its sandbox is no wider than the kept one's; on Default, Default stays.
-      const kept = s.modePick?.goes !== 'nextStart' && mode !== 'custom' && saved !== 'default' && mode !== saved && !widerSandbox(mode, saved) ? keep(s, mode) : {}
+      // It stands over the kept choice when its sandbox is no wider than that one's; with no reading before it, only when
+      // it may do less than both that one and the start's. On Default, Default stays, and so does a choice that waits.
+      const stands = s.modePick?.goes !== 'nextStart' && mode !== 'custom' && saved !== 'default' && mode !== saved
+        && (was ? !widerSandbox(mode, saved) : mayDoLess(mode, saved) && started !== undefined && mayDoLess(mode, started))
+      const kept = stands ? keep(s, mode) : {}
       const patch = { ...kept, ...done }
       return Object.keys(patch).length > 0 ? patch : null
     },
