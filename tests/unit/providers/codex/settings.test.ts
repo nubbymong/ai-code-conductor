@@ -4,13 +4,13 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readTomlStatements, type TomlValue } from '../../../../src/main/toml-statements'
-import { CODEX_SETTINGS_MARK, CODEX_SETTINGS_PART, codexKeyRule } from '../../../../src/main/providers/codex/settings'
+import { CODEX_SETTINGS_MARK, CODEX_SETTINGS, codexKeyRule } from '../../../../src/main/providers/codex/settings'
 import { CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../../../src/main/providers/codex/cli-contract'
 
 const lines = (...l: string[]): string => l.join('\n') + '\n'
 
 const compose = (user: string | null, account: string | null, off?: string[]) =>
-  CODEX_SETTINGS_PART.compose(user, account, off)
+  CODEX_SETTINGS.compose(user, account, off)
 
 /** The merged file of an account that is composed as the app composes it at a start. */
 function merged(user: string | null, account: string | null = null, off?: string[]): string {
@@ -53,13 +53,13 @@ const changed = (text: string, from: string, to: string): string => {
 
 describe('the part', () => {
   it('is the account\'s config.toml, kept in place and never written whole', () => {
-    expect([CODEX_SETTINGS_PART.file, CODEX_SETTINGS_PART.accountFolder, CODEX_SETTINGS_PART.whole]).toEqual(['config.toml', '', false])
+    expect([CODEX_SETTINGS.file, CODEX_SETTINGS.accountFolder, CODEX_SETTINGS.whole]).toEqual(['config.toml', '', false])
   })
 
   it('offers one choice, the user\'s own tools, with a label and a help line about a token', () => {
-    expect(CODEX_SETTINGS_PART.choices.map((c) => c.id)).toEqual(['tools'])
-    expect(CODEX_SETTINGS_PART.choices[0].label).toMatch(/tools from your own Codex settings/i)
-    expect(CODEX_SETTINGS_PART.choices[0].help).toMatch(/token/i)
+    expect(CODEX_SETTINGS.choices.map((c) => c.id)).toEqual(['tools'])
+    expect(CODEX_SETTINGS.choices[0].label).toMatch(/tools from your own Codex settings/i)
+    expect(CODEX_SETTINGS.choices[0].help).toMatch(/token/i)
   })
 
   it('writes nothing where the user has no file and the account none', () => {
@@ -440,6 +440,20 @@ describe('the user\'s own tools', () => {
     expect(values(out)).toEqual(values(user))
     expect(mine(out)).toHaveProperty(['mcp_servers.web.url'])
     expect(out.split('\n').filter((l) => l.startsWith('#')).join()).not.toContain(TOKEN)
+  })
+
+  it('are named in what the app says by their own name only, never by a key inside them', () => {
+    const on = compose(user, null)
+    expect(on.brought).toEqual(['notify', 'mcp_oauth_credentials_store', 'mcp_servers.mine', 'mcp_servers.web'])
+    const own = compose(user, lines('[mcp_servers.mine]', 'command = "own"'))
+    expect(own.own).toEqual(['mcp_servers.mine'])
+    const said = JSON.stringify([on.brought, on.leftOut, on.own, own.own, own.leftOut, compose(user, null, ['tools']).leftOut])
+    for (const inside of ['API_TOKEN', 'Authorization', 'env', 'http_headers', 'tools.example', TOKEN]) expect(said, inside).not.toContain(inside)
+  })
+
+  it('a key that is a folder is named only as far as the folder', () => {
+    const out = compose(lines('[permissions.p.filesystem]', '"/home/someone/notes" = "read"'), null)
+    expect(out.brought).toEqual(['permissions.p.filesystem'])
   })
 
   it('are left out when the user turns the choice off, every one and notify, and said by name only', () => {

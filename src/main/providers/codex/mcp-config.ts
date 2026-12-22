@@ -20,7 +20,7 @@ import { readTomlStatements, type TomlStatement } from '../../toml-statements'
  */
 
 /** The names our table has had under `mcp_servers`: now, and in older builds. */
-const MANAGED_SERVERS = ['conductor', 'conductor-vision']
+export const MANAGED_SERVERS = ['conductor', 'conductor-vision']
 const MARKER_COMMENT = '# Managed by Claude Command Center -- do not edit directly.'
 
 function getCodexHome(): string {
