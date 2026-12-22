@@ -250,6 +250,40 @@ describe.each(ASSISTANTS)('a question ends once the screen no longer shows it: %
     expect(s.marked()).toBe(false)
   })
 
+  it('a screen that says neither is read ten times at most for each key or event, and still ends the question', async () => {
+    for (const ms of [20, 200]) {
+      _resetAttentionSourceForTest()
+      const s = session(facts)
+      s.takes(ms)
+      /** The reads in a minute of a screen that draws ten times a second. */
+      const minute = async (): Promise<number> => {
+        const from = s.reads()
+        for (let i = 0; i < 600; i++) { draw(); await later(100) }
+        return s.reads() - from
+      }
+      s.shows(NEITHER)
+      s.send(...asks('c1', 'a1'))
+      expect(await minute(), `${ms} ms, a question nobody touches`).toBe(10)
+      expect(await minute(), `${ms} ms, and then none`).toBe(0)
+      s.send(ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }))
+      expect(await minute(), `${ms} ms, after an event`).toBe(10)
+      // The question is seen, then something else is drawn over it.
+      s.shows(Q)
+      s.key('\x1b[B')
+      await drawn()
+      await later()
+      s.shows(NEITHER)
+      s.key('\x0f')
+      expect(await minute(), `${ms} ms, after a key`).toBe(10)
+      expect(s.marked()).toBe(true)
+      s.shows(GONE)
+      s.key('\r')
+      await drawn()
+      await later()
+      expect(s.marked()).toBe(false)
+    }
+  })
+
   it('a read that gave nothing after the answer is asked again, with nothing more drawn', async () => {
     const s = session(facts)
     s.shows(Q)
