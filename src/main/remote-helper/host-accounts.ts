@@ -40,7 +40,7 @@
  * sign-out and Remove's sign-outs each take one provider's accounts
  * (`RemoteAccounts`), its files and keys, and only the folders it `owns`.
  */
-import type { RemoteAccounts } from '../providers/types'
+import type { RemoteAccounts, RemoteHostFile, RemoteHostRead } from '../providers/types'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { HostAccountSignIn, HostAccountsState, HostAdoptResult, HostLaunchRefusal, HostMachineAccounts, HostSignInFacts, HostSignInState } from '../../shared/host-accounts'
 import { HOST_ACCOUNTS_FOLDER, NOT_HELD_ACCOUNT, folderOfStart, hostAccountNamer, joinNames, sentenceStart } from '../../shared/host-accounts'
@@ -506,6 +506,20 @@ export function accountBinding(accounts: HostMachineAccounts, profileId: string,
   return { refused: { ...base, state: 'not-signed-in', text: `${Who} is not signed in on ${name}, so this tab started nothing. Sign it in on that machine from the Machines page, or start this tab on an account that is signed in there.` } }
 }
 
+/** The read a start on an added account asks beside its package's own: the user's settings file, where the accounts of
+ *  that program take the user's settings (RemoteAccounts.settings); null otherwise. */
+export function userSettingsReadOf(via: Pick<RemoteAccounts, 'settings' | 'links'> | undefined): RemoteHostRead | null {
+  return via?.settings ? { from: 'home', path: `${via.links.home}/${via.settings.file}` } : null
+}
+
+/** What an added account's settings file is to hold on a machine, from a start's host reads: the part's composition of
+ *  the user's own file, where the account's file is the app's copy (`whole`); null: none. */
+export function accountSettingsText(via: Pick<RemoteAccounts, 'settings' | 'links'>, reads: readonly RemoteHostFile[]): string | null {
+  const want = userSettingsReadOf(via)
+  if (!want || !via.settings?.whole) return null
+  return via.settings.compose(reads.find((r) => r.from === want.from && r.path === want.path)?.content ?? null, null).text
+}
+
 /** The settings copy as `account` takes it: `keep`, `0` (none) or its size,
  *  and its bytes. Throws for a copy larger than a host read can be. */
 export function settingsInput(settings: string | null | 'keep'): { value: string; stdin?: Buffer } {
@@ -525,9 +539,10 @@ export function settingsInput(settings: string | null | 'keep'): { value: string
  */
 export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep'): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere' } | { ok: false; why: string; gone?: true; refused?: string; reach?: ReachState; missed?: SignInMissed }> {
   try {
-    // 2.1.3-beta.25 phase 4: a provider with no settings copy keeps its CLI's own file there.
-    const { value, stdin } = settingsInput(via.settingsCopy ? settings : 'keep')
-    const name = via.settingsCopy ? via.settingsCopy([]).name : KEPT_SETTINGS_NAME
+    // The account's settings file is the app's copy where the program's part says so (`whole`, ADR-068); any other is
+    // the program's own, and is left as it is.
+    const { value, stdin } = settingsInput(via.settings?.whole ? settings : 'keep')
+    const name = via.settings?.file ?? KEPT_SETTINGS_NAME
     const nonce = newNonce()
     const values = [nonce, m.did, ctx.installId, profileId, mode, via.links.home, via.links.folders.join(','), via.links.files.join(','), name, value]
     // 2.1.3-beta.30 (lane L8 part 2, step L8.1): on a Windows machine the
@@ -562,8 +577,8 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
 }
 
 /** The settings file name `account` takes for a provider with no settings
- *  copy (RemoteAccounts.settingsCopy absent, 2.1.3-beta.25 phase 4): its
- *  copy is always `keep`, so nothing of that name is read or written. */
+ *  part (RemoteAccounts.settings absent, 2.1.3-beta.25 phase 4): its
+ *  file is always `keep`, so nothing of that name is read or written. */
 const KEPT_SETTINGS_NAME = 'settings.json'
 
 /** What one sign-out on a machine did: `logout`, the CLI's sign-out's exit

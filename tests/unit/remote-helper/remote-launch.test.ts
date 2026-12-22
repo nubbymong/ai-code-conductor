@@ -513,3 +513,29 @@ describe('each allowed option on the session helper\'s launch', () => {
     })
   }
 })
+
+describe('a start on an added account reads the user\'s own settings file for the program\'s settings part (ADR-068)', () => {
+  /** A made-up program whose accounts take the user's settings, and whose launch asks for no file of its own. */
+  const part = { file: 'prefs.toml', accountFolder: '', whole: false, compose: () => ({ text: null, leftOut: [], own: [] }) }
+  const third = {
+    ...claudeRemoteLaunch,
+    hostReads: () => [],
+    accounts: () => ({ ...claudeRemoteLaunch.accounts!(), settings: part, links: { home: '.third', folders: [], files: [] } }),
+  } as unknown as ProviderRemoteLaunch
+  const without = { ...third, accounts: () => ({ ...claudeRemoteLaunch.accounts!(), settings: undefined }) } as unknown as ProviderRemoteLaunch
+  const folder = { configDir: `${MACHINE.home}/.aicc/accounts/p1` }
+  const reads = (via: ProviderRemoteLaunch, launchAs: { configDir?: string; signIn?: Record<string, never> }) =>
+    remoteLaunchOf(via, MACHINE, { ssh: SSH_TAB }, null, () => true, remoteSessionId('set-tab'), 100, 30, false, false, launchAs).reads
+
+  it('asks the file under the program\'s home, only for a session in an account\'s own folder', () => {
+    expect(reads(third, folder)).toEqual([{ from: 'home', path: '.third/prefs.toml' }])
+    expect(reads(third, {})).toEqual([])
+    expect(reads(third, { ...folder, signIn: {} })).toEqual([])
+    expect(reads(without, folder)).toEqual([])
+  })
+
+  it('does not ask a file the program\'s launch reads already', () => {
+    const settings = reads(claudeRemoteLaunch, folder).filter((r) => r.from === 'home' && r.path === '.claude/settings.json')
+    expect(settings.length).toBe(1)
+  })
+})

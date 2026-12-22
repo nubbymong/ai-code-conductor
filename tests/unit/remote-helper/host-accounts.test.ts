@@ -20,10 +20,10 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
   _resetHostAccountsForTest, accountBinding, accountFolder, accountsValues, factsOf, folderSignOuts, machineAccounts, prepareAccountFolder,
-  adoptAccountFolders, readMachineAccounts, readSignIns, setHostAccountsListener, signInStateOf, signOutListOnMachine, signOutOnMachine, settingsInput, type HostProfile,
+  adoptAccountFolders, readMachineAccounts, readSignIns, setHostAccountsListener, signInStateOf, signOutListOnMachine, signOutOnMachine, settingsInput, accountSettingsText, userSettingsReadOf, type HostProfile,
 } from '../../../src/main/remote-helper/host-accounts'
 import { ACCOUNT_PROFILE_RE, PLAIN_NAMES_RE, accountMarker, scriptCommand, scriptText } from '../../../src/main/remote-helper/scripts'
-import { CLAUDE_REMOTE_ACCOUNTS, claudeAccountField, claudeAccountSettingsText, claudeRemoteEnv, claudeSignInArgs } from '../../../src/main/providers/claude/remote-launch'
+import { CLAUDE_REMOTE_ACCOUNTS, claudeAccountField, claudeRemoteEnv, claudeSignInArgs } from '../../../src/main/providers/claude/remote-launch'
 import { SHARED_DIR_NAMES } from '../../../src/shared/account-folder'
 import { SHARED_DIR_NAMES as PROFILE_SHARED_DIR_NAMES } from '../../../src/main/account-profiles'
 import type { RemoteAccounts } from '../../../src/main/providers/types'
@@ -453,7 +453,7 @@ describe('the account\'s folder (3.1.3): its links only ever point into ~/.claud
     expect((await prepareAccountFolder(ctx(), MACHINE, VIA, 'profile-work', 'make', 'keep')).ok).toBe(true)
     expect(ssh.calls[0].values.slice(3)).toEqual(['profile-work', 'make', '.claude', SHARED_DIR_NAMES.join(','), 'CLAUDE.md', 'settings.json', 'keep'])
     expect(ssh.calls[0].stdin.length).toBe(0)
-    const copy = claudeAccountSettingsText([{ from: 'home', path: '.claude/settings.json', content: JSON.stringify({ apiKeyHelper: '/bin/key', env: { ANTHROPIC_API_KEY: 'x', EDITOR: 'vim' }, theme: 'dark' }) }])
+    const copy = accountSettingsText(VIA, [{ from: 'home', path: '.claude/settings.json', content: JSON.stringify({ apiKeyHelper: '/bin/key', env: { ANTHROPIC_API_KEY: 'x', EDITOR: 'vim' }, theme: 'dark' }) }])
     expect(copy).not.toBeNull()
     expect(JSON.parse(copy as string)).toEqual({ env: { EDITOR: 'vim' }, theme: 'dark' })
     expect((await prepareAccountFolder(ctx(), MACHINE, VIA, 'profile-work', 'refresh', copy)).ok).toBe(true)
@@ -463,6 +463,25 @@ describe('the account\'s folder (3.1.3): its links only ever point into ~/.claud
     expect(ssh.calls[2].values[9]).toBe('0')
     expect(settingsInput('')).toEqual({ value: '0' })
     expect(() => settingsInput('x'.repeat(600 * 1024))).toThrow()
+  })
+})
+
+describe('an added account\'s settings file on a machine: the program\'s settings part says what it holds (ADR-068)', () => {
+  const settings = { file: 'prefs.toml', accountFolder: '', whole: false, compose: () => ({ text: 'never sent', leftOut: [], own: [] }) }
+  const own = { ...VIA, settings, links: { ...VIA.links, home: '.third' } } as unknown as RemoteAccounts
+
+  it('reads the user\'s own file of that name under the program\'s home, and none for a program with no part', () => {
+    expect(userSettingsReadOf(VIA)).toEqual({ from: 'home', path: '.claude/settings.json' })
+    expect(userSettingsReadOf(own)).toEqual({ from: 'home', path: '.third/prefs.toml' })
+    expect(userSettingsReadOf({ ...VIA, settings: undefined })).toBeNull()
+    expect(userSettingsReadOf(undefined)).toBeNull()
+  })
+
+  it('makes no text for a file that is the program\'s own, and sends keep for it under its own name', async () => {
+    expect(accountSettingsText(own, [{ from: 'home', path: '.third/prefs.toml', content: 'a = 1' }])).toBeNull()
+    expect((await prepareAccountFolder(ctx(), MACHINE, own, 'profile-work', 'make', 'sent anyway')).ok).toBe(true)
+    expect(ssh.calls[0].values.slice(8)).toEqual(['prefs.toml', 'keep'])
+    expect(ssh.calls[0].stdin.length).toBe(0)
   })
 })
 
