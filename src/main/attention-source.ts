@@ -249,8 +249,8 @@ function dropWaitingMark(sid: string): void {
  *  raised and ended by the screen alone. A question of the hooks is over once a
  *  screen that had shown a question shows none; a screen that shows one leaves
  *  every question as it was. With more than one open, the next is shown once the
- *  first is answered, so they end only when a second reading, after new output,
- *  shows none either. */
+ *  first is answered, so they end only when one more reading, a moment later and
+ *  whether or not more was drawn, shows none either. */
 export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, asOf: number, state: QuestionWatchState, opts: AttentionSourceOptions = {}): QuestionVerdict {
   const push = opts.push ?? pushAttention
   let list = questionsOf(sid)
@@ -280,9 +280,9 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
   if (reading.shows === null) return hooked.length > 0 ? 'again' : otherwise
   const gone = new Set(hooked.filter((q) => q.shown && (q.seq ?? 0) <= asOf))
   if (gone.size === 0) return hooked.length > 0 ? 'unseen' : otherwise
-  if (state.many && !(state.noneOnce && state.fresh)) {
+  if (state.many && !state.noneOnce) {
     state.noneOnce = true
-    return 'again'
+    return 'once'
   }
   state.noneOnce = false
   const left = list.filter((q) => !gone.has(q))

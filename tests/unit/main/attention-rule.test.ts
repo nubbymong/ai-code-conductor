@@ -269,7 +269,7 @@ describe.each(ASSISTANTS)('one rule for a question: %s', (_name, facts, turn) =>
 
   it('a question on the screen that no hook tells of raises it, and goes when the screen no longer shows it', () => {
     const s = session(facts)
-    const state = { start: true, noneOnce: false, many: false, fresh: false }
+    const state = { start: true, noneOnce: false, many: false }
     const shows = (): unknown => noteScreenQuestion(SID, { shows: 'question', unhooked: true }, 0, state, s.opts)
     const composer = (): unknown => noteScreenQuestion(SID, { shows: 'none', composer: true }, 0, state, s.opts)
     shows()

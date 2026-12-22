@@ -27,9 +27,10 @@ const UNSEEN_READS = 10
 const KEY_SETTLE_MS = 2000
 
 /** What a reading led to: read again at the next output ('again'), the same but
- *  not for ever ('unseen': no question was seen on the screen yet), or nothing
- *  more until something else happens ('done'). */
-export type QuestionVerdict = 'done' | 'again' | 'unseen'
+ *  not for ever ('unseen': no question was seen on the screen yet), once more on
+ *  its own after the delay ('once'), or nothing more until something else
+ *  happens ('done'). */
+export type QuestionVerdict = 'done' | 'again' | 'unseen' | 'once'
 
 export interface QuestionWatchState {
   /** The run's composer has not been seen yet (a CLI that asks before its first
@@ -39,8 +40,6 @@ export interface QuestionWatchState {
   noneOnce: boolean
   /** More than one question was open since one was last on the screen. */
   many: boolean
-  /** Something was drawn since the read before this one was asked. */
-  fresh: boolean
 }
 
 export interface QuestionWatchDeps {
@@ -82,8 +81,7 @@ async function readNow(sessionId: string, w: Watch): Promise<void> {
   if (watches.get(sessionId) !== w || !w.armed) return
   w.reading = true
   w.soon = false
-  const fresh = w.drawn
-  w.state.fresh = fresh
+  const before = w.drawn
   w.drawn = false
   const cause = w.cause
   const asOf = w.deps.asOf()
@@ -92,7 +90,7 @@ async function readNow(sessionId: string, w: Watch): Promise<void> {
   w.reading = false
   if (watches.get(sessionId) !== w) return
   if (!got) {
-    w.drawn ||= fresh
+    w.drawn ||= before
     if (++w.misses <= MISSES_ASKED_AGAIN) schedule(sessionId, w)
     return
   }
@@ -102,7 +100,9 @@ async function readNow(sessionId: string, w: Watch): Promise<void> {
   if (watches.get(sessionId) !== w) return
   const gaveUp = verdict === 'unseen' && ++w.unseen >= UNSEEN_READS
   const soonAfterKey = got.shows === 'question' && Date.now() - w.keyAt < KEY_SETTLE_MS
-  w.armed = (verdict !== 'done' && !gaveUp) || w.cause !== cause || soonAfterKey
+  // The one more reading a verdict asks for waits for no output.
+  if (verdict === 'once') w.soon = true
+  w.armed = (verdict !== 'done' && !gaveUp) || w.cause !== cause || soonAfterKey || w.soon
   // What was drawn while it was read, or came to be seen, is read in turn.
   if (w.armed && (w.drawn || w.soon)) schedule(sessionId, w)
 }
@@ -115,7 +115,7 @@ export function watchQuestionScreen(sessionId: string, deps: QuestionWatchDeps, 
   let w = watches.get(sessionId)
   if (!w || how.start) {
     if (w?.timer) clearTimeout(w.timer)
-    w = { deps, state: { start: how.start === true, noneOnce: false, many: false, fresh: false }, armed: true, timer: null, reading: false, cause: 0, drawn: false, soon: false, misses: 0, unseen: 0, keyAt: Number.NEGATIVE_INFINITY }
+    w = { deps, state: { start: how.start === true, noneOnce: false, many: false }, armed: true, timer: null, reading: false, cause: 0, drawn: false, soon: false, misses: 0, unseen: 0, keyAt: Number.NEGATIVE_INFINITY }
     watches.set(sessionId, w)
   }
   w.deps = deps
