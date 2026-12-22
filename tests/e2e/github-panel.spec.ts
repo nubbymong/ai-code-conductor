@@ -48,12 +48,6 @@ test.describe('GitHub Panel states', () => {
     // Creating the config launches a real (local shell) session — headroom.
     test.setTimeout(120000)
 
-    // Dismiss any first-launch modals.
-    for (let i = 0; i < 4; i++) {
-      await page.keyboard.press('Escape')
-      await page.waitForTimeout(200)
-    }
-
     // Create + launch a Terminal × Local session (terminal-links recipe): the
     // panel only mounts beside an active session.
     await openNewConfigEditor(page)

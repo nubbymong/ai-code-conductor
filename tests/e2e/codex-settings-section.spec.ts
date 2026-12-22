@@ -37,11 +37,6 @@ test.afterAll(async () => {
 })
 
 test('Settings has no Codex tab; Settings, Accounts shows the Codex row with its status', async () => {
-  // Dismiss any first-launch modals (what's new, training, onboarding).
-  for (let i = 0; i < 4; i++) {
-    await page.keyboard.press('Escape')
-    await page.waitForTimeout(200)
-  }
   await page.locator('aside [data-tour="nav-settings"]').click()
   await expect(
     page.locator('[data-testid="page-tab"][data-page="settings"][aria-current="page"]'),

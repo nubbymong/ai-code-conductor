@@ -39,12 +39,6 @@ test.afterAll(async () => {
 
 test.describe('GitHub OAuth UI', () => {
   test('Settings page opens and GitHub tab is reachable', async () => {
-    // Dismiss any first-launch modals (what's new, training, onboarding).
-    for (let i = 0; i < 4; i++) {
-      await page.keyboard.press('Escape')
-      await page.waitForTimeout(200)
-    }
-
     // Open Settings from the nav rail (stable data-tour anchor; the aria-label
     // is dynamic by design, and `title` no longer exists on nav items).
     await page.locator('aside [data-tour="nav-settings"]').click()

@@ -283,8 +283,6 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
     test.setTimeout(150_000)
     fs.mkdirSync(OUT, { recursive: true })
     ctx = await launchIsolatedApp({ seedExtra: seed })
-    // Whatever the boot left open (a notice, a tour step), closed.
-    for (let i = 0; i < 3; i++) { await page().keyboard.press('Escape'); await page().waitForTimeout(200) }
     await servicesWell()
     await takeOver(serviceStatus())
     await push(snapOf([]))
