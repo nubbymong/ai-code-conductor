@@ -273,7 +273,6 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
   }
   if (reading.composer) state.start = false
   const hooked = list.filter((q) => q.kind !== 'screen')
-  if (hooked.length > 1) state.many = true
   const otherwise: QuestionVerdict = state.start ? 'again' : 'done'
   if (reading.unhooked) return otherwise
   if (reading.shows === 'question') {
@@ -294,7 +293,6 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
     state.noneOnce = true
     return 'once'
   }
-  state.noneOnce = false
   const left = list.filter((q) => !gone.has(q))
   keepQuestions(sid, left)
   if (left.length === 0) push(sid, false)
@@ -361,7 +359,7 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
         if (by.callId) early.callId = by.callId
       }
       // With no input, each that comes in an approval's window may be the call it asks for.
-      if (!asksByTool && by.callId) for (const q of before) if (q.joinUntil !== undefined && e.ts <= q.joinUntil && mayBeOwn(q)) (q.among ??= new Set()).add(by.callId)
+      if (by.callId) for (const q of before) if (q.joinUntil !== undefined && e.ts <= q.joinUntil && mayBeOwn(q)) (q.among ??= new Set()).add(by.callId)
       const beside = facts?.attentionHooks?.ownCallWindowMs !== undefined
       over = (q) => {
         if (q.agent !== by.agent) return false
