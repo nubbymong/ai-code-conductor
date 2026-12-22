@@ -946,12 +946,10 @@ describe('CPC39: a container config\'s command, run on a Windows machine as a st
         expect(checkLaunch(spec, 'windows')).toBeNull()
       }
     }
-    // PS_TAKE_COMMAND, the failure flag set, the command run with its last step's success read after it (as powershellCliScript reads it), the variable removed, then the status.
+    // The failure flag set, the command taken and run with its last step's success read after it (as powershellCliScript reads it), then the status.
     expect(POWERSHELL_STEP_SCRIPT.split('\n')).toEqual([
-      '$aicc_post_connect = $env:AICC_POST_CONNECT; Remove-Item -LiteralPath Env:AICC_POST_CONNECT',
       '$aicc_failed = $true',
-      'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
-      'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
+      'try { Invoke-Expression ((& { $env:AICC_POST_CONNECT; Remove-Item -LiteralPath Env:AICC_POST_CONNECT }) + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
       'if ($aicc_failed) { exit 1 } else { exit 0 }',
     ])
     expect(POWERSHELL_STEP_SCRIPT).not.toMatch(/Set-Location|NoExit|Start-Process/)
