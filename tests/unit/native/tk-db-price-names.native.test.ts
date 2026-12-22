@@ -175,6 +175,67 @@ describe('the worker puts stored price names right when a list arrives (#843)', 
   })
 })
 
+// ── a dated id at its undated name's rates ──
+
+/** The shipped table holds undated names only; a fetched list also holds the
+ *  dated id of the same model, at the same price. */
+const DATED = 'claude-haiku-4-5-20251001'
+const HAIKU: TkPricing = { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 }
+const SHIPPED: Record<string, TkPricing> = { 'claude-haiku-4-5': HAIKU }
+const listing = (own: TkPricing): Record<string, TkPricing> => ({ ...SHIPPED, [DATED]: own })
+/** One million tokens of each kind: the cost of a turn is the four rates added. */
+const HAIKU_COST = 1 + 5 + 0.1 + 1.25
+
+function haikuProjects(): string {
+  const dir = path.join(tmp, 'claude', 'F--proj')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'haiku.jsonl'), JSON.stringify({
+    type: 'assistant', timestamp: new Date(T0).toISOString(), sessionId: 'haiku', requestId: 'r1', cwd: 'F:\\proj',
+    message: { id: 'm1', model: DATED, usage: { input_tokens: 1_000_000, output_tokens: 1_000_000, cache_read_input_tokens: 1_000_000, cache_creation_input_tokens: 1_000_000 } },
+  }) + '\n')
+  return path.join(tmp, 'claude')
+}
+
+function haikuFigures(ask: <T>(kind: string, args?: Record<string, unknown>) => T) {
+  const s = ask<any>('summary')
+  return {
+    lifetime: cents(s.kpis.lifeToDateCostUsd),
+    unpriced: s.unpriced.map((u: any) => u.model),
+    session: ask<any>('session-detail', { sessionId: 'haiku' }).byModel.map((m: any) => cents(m.costUsd)),
+  }
+}
+
+const haikuAt = (cost: number) => ({ lifetime: cents(cost), unpriced: [], session: [cents(cost)] })
+
+describe('a name at the same four rates is not moved (#843)', () => {
+  it('a turn keeps its price through the shipped table, a list with its dated id, and the shipped table again', async () => {
+    const claudeDir = haikuProjects()
+    const first = await startWorker(claudeDir, SHIPPED)
+    await until(() => first.completed() > 0)
+    expect(haikuFigures(first.ask)).toEqual(haikuAt(HAIKU_COST))
+
+    first.fake.post({ type: 'set-pricing', pricing: listing({ ...HAIKU }) })
+    expect(haikuFigures(first.ask)).toEqual(haikuAt(HAIKU_COST))
+    first.worker.stop()
+
+    // A later start before the fetch has answered: the shipped table alone.
+    const second = await startWorker(claudeDir, SHIPPED)
+    expect(haikuFigures(second.ask)).toEqual(haikuAt(HAIKU_COST))
+  })
+
+  it.each(['input', 'output', 'cacheRead', 'cacheWrite'] as const)(
+    'a later list in which the two names differ in %s moves the turn to its own', async (rate) => {
+      const w = await startWorker(haikuProjects(), SHIPPED)
+      await until(() => w.completed() > 0)
+      w.fake.post({ type: 'set-pricing', pricing: listing({ ...HAIKU }) })
+
+      // The same names, one rate changed.
+      w.fake.post({ type: 'set-pricing', pricing: listing({ ...HAIKU, [rate]: HAIKU[rate] * 2 }) })
+
+      expect(haikuFigures(w.ask)).toEqual(haikuAt(HAIKU_COST + HAIKU[rate]))
+    })
+})
+
 // ── the database ──
 
 const ev = (i: number, sessionId: string, model: string, priceModel: string, provider = 'claude'): TkEvent & { configId: string } => ({
