@@ -5,7 +5,7 @@
  * are really read and written. Nothing of this computer's is read.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { harness, addCodexAccount, EXT_HOME, type Harness, type HarnessOpts } from '../../wp1/accounts-harness'
@@ -54,7 +54,7 @@ describe('a launch on an account the app added', () => {
     const r = await launch(h, id, 'session')
     expect(accountFile(r.env.CODEX_HOME)).toContain('project_doc_max_bytes = 65536')
     expect(calls).toHaveLength(1)
-    expect(calls[0]).toMatchObject({ userHome: EXT_HOME, home: r.env.CODEX_HOME, providerAccountId: id, displayName: 'Codex', leftOut: [] })
+    expect(calls[0]).toMatchObject({ userHome: EXT_HOME, home: r.env.CODEX_HOME, providerAccountId: id, displayName: 'Codex', leftOut: [], settings: true })
     expect(calls[0].part).toBe(h.codex.settings)
   })
 
@@ -65,13 +65,13 @@ describe('a launch on an account the app added', () => {
     expect(accountFile(r.env.CODEX_HOME)).toContain('network_access = true')
   })
 
-  it('never for a review, nor for a session that runs on another machine', async () => {
+  it('never the settings for a review, and nothing for a session that runs on another machine', async () => {
     const { h, calls } = await app('project_doc_max_bytes = 65536\n')
     const id = await addCodexAccount(h)
     const review = await launch(h, id, 'review')
     // A Codex session on another machine prepares nothing on this computer.
     await expect(launch(h, id, 'session', { remote: true })).rejects.toThrow('unsupported')
-    expect(calls).toEqual([])
+    expect(calls.map((c) => c.settings)).toEqual([false])
     expect(accountFile(review.env.CODEX_HOME)).toBeNull()
   })
 
@@ -86,19 +86,40 @@ describe('a launch on an account the app added', () => {
     expect(readFileSync(join(onDisk(EXT_HOME), 'config.toml'), 'utf8')).toBe('project_doc_max_bytes = 65536\n')
   })
 
-  it('the user\'s own instructions are in the account\'s folder before a session and before an agent (#866)', async () => {
+  it('the user\'s own instructions are in the account\'s folder before every run: a session, an agent and a review (#866)', async () => {
     const { h } = await app('a = 1\n')
-    writeFileSync(join(onDisk(EXT_HOME), 'AGENTS.md'), 'USERLINE-instructions\n')
-    for (const kind of ['session', 'background'] as const) {
+    const own = join(onDisk(EXT_HOME), 'AGENTS.md')
+    writeFileSync(own, 'USERLINE-instructions\n')
+    const before = readdirSync(onDisk(EXT_HOME)).sort()
+    for (const kind of ['session', 'background', 'review'] as const) {
       const id = await addCodexAccount(h)
       const r = await launch(h, id, kind)
       expect(readFileSync(join(onDisk(r.env.CODEX_HOME), 'AGENTS.md'), 'utf8'), kind).toBe('USERLINE-instructions\n')
+      // A review ignores the settings file, so it brings none.
+      expect(accountFile(r.env.CODEX_HOME) === null, kind).toBe(kind === 'review')
     }
-    // Never for a review, which writes nothing, and never into the user's own sign-in.
-    const id = await addCodexAccount(h)
-    const review = await launch(h, id, 'review')
-    expect(existsSync(join(onDisk(review.env.CODEX_HOME), 'AGENTS.md'))).toBe(false)
+    // Never into the user's own sign-in: its folder holds what it held, with no record of a copy.
+    expect(readdirSync(onDisk(EXT_HOME)).sort()).toEqual(before)
+    expect(readFileSync(own, 'utf8')).toBe('USERLINE-instructions\n')
     expect(h.logs.join('\n')).not.toContain('USERLINE')
+  })
+
+  it('a review on an account that has had a session follows a change and a removal, and leaves its settings as they are (#866)', async () => {
+    const { h } = await app('project_doc_max_bytes = 65536\n')
+    const own = join(onDisk(EXT_HOME), 'AGENTS.md')
+    writeFileSync(own, 'one\n')
+    const id = await addCodexAccount(h)
+    const home = (await launch(h, id, 'session')).env.CODEX_HOME
+    const copy = join(onDisk(home), 'AGENTS.md')
+    const settings = accountFile(home)
+    writeFileSync(join(onDisk(EXT_HOME), 'config.toml'), 'project_doc_max_bytes = 1\n')
+    writeFileSync(own, 'two\n')
+    await launch(h, id, 'review')
+    expect(readFileSync(copy, 'utf8')).toBe('two\n')
+    expect(accountFile(home)).toBe(settings)
+    unlinkSync(own)
+    await launch(h, id, 'review')
+    expect(existsSync(copy)).toBe(false)
   })
 
   it('a failure to bring them is one line of fixed words and the launch goes on', async () => {
@@ -187,6 +208,19 @@ describe('what a start could not bring is said on the account', () => {
     userFile('approval_policy = "never"\n')
     await launch(h, id, 'session')
     expect(listManagedLaunchReports(id)).toEqual([])
+  })
+
+  it('a review speaks of the instructions only: the settings line of the last start stays (#866)', async () => {
+    const { h } = await app('bad = SECRETVALUE\n')
+    const own = join(onDisk(EXT_HOME), 'AGENTS.md')
+    const id = await addCodexAccount(h)
+    await launch(h, id, 'session')
+    writeFileSync(own, 'x'.repeat(128 * 1024 + 1))
+    await launch(h, id, 'review')
+    expect(findings(id).map((f) => f.id)).toEqual(['settings-copy-refused', 'instructions-copy-refused'])
+    writeFileSync(own, 'short\n')
+    await launch(h, id, 'review')
+    expect(findings(id).map((f) => f.id)).toEqual(['settings-copy-refused'])
   })
 
   it('a file over the bound, and the account\'s own file that does not read', async () => {
