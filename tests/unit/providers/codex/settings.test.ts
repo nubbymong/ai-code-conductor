@@ -1,11 +1,18 @@
 // The user's own Codex settings in an account the app added (ADR-068, #846): what the account's config.toml holds
 // after the app has merged the user's config.toml into it. Text in, text out; no disk, no program.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readTomlStatements, type TomlValue } from '../../../../src/main/toml-statements'
 import { CODEX_SETTINGS_MARK, CODEX_SETTINGS, codexKeyRule } from '../../../../src/main/providers/codex/settings'
 import { CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../../../src/main/providers/codex/cli-contract'
+
+/** On: a file the app wrote (it has the app's line) does not read back. */
+const broken = vi.hoisted(() => ({ readBack: false }))
+vi.mock('../../../../src/main/toml-statements', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../../src/main/toml-statements')>()
+  return { ...real, readTomlStatements: (text: string) => (broken.readBack && text.includes('# AI Code Conductor') ? { ok: false as const, line: 1 } : real.readTomlStatements(text)) }
+})
 
 const lines = (...l: string[]): string => l.join('\n') + '\n'
 
@@ -224,6 +231,29 @@ describe('the merge, rule by rule', () => {
     const twice = merged(changed(user, '"never"', '"on-failure"'), first + line + '\n')
     expect(values(twice).approval_policy).toBe('never')
     expect(mine(twice)).not.toHaveProperty('approval_policy')
+  })
+})
+
+describe('a table the app brought as one inline value', () => {
+  it.each([
+    ['a switch', 'features = { sleep_tool = true }', 'features = { sleep_tool = false }', 'features.sleep_tool', false],
+    ['a tool\'s one variable', '[mcp_servers.mine]\ncommand = "run"\nenv = { KEY = "one" }', '[mcp_servers.mine]\ncommand = "run"\nenv = { KEY = "two" }', 'mcp_servers.mine.env.KEY', 'two'],
+    ['the same key moved under a header', 'features = { sleep_tool = true }', '[features]\nsleep_tool = false', 'features.sleep_tool', false],
+  ])('follows the user\'s new value of its one key: %s', (_what, before, after, key, value) => {
+    const first = merged(`${before}\n`, null)
+    const out = compose(`${after}\n`, first)
+    expect(out.refused).toBeUndefined()
+    expect(values(out.text!)).toEqual(values(`${after}\n`))
+    expect(values(out.text!)[key]).toBe(value)
+    expect(mine(out.text!)).toHaveProperty([key])
+    expect(merged(`${after}\n`, out.text)).toBe(out.text)
+  })
+
+  it('a merged file that does not read back is said of the result, not of a file the user could mend', () => {
+    broken.readBack = true
+    let out: ReturnType<typeof compose>
+    try { out = compose(lines('approval_policy = "never"'), lines('a = 1')) } finally { broken.readBack = false }
+    expect(out).toMatchObject({ text: null, refusedAt: { file: 'result' } })
   })
 })
 

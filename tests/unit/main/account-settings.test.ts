@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { bringAccountSettings } from '../../../src/main/account-settings'
+import { bringAccountSettings, accountSettingsFindings } from '../../../src/main/account-settings'
 const logged = vi.hoisted(() => [] as string[])
 vi.mock('../../../src/main/debug-logger', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/debug-logger')>()),
@@ -246,6 +246,19 @@ describe('a part whose account file is the program\'s own', () => {
     expect(logged[0]).not.toContain('SECRETVALUE')
     bring()
     expect(logged).toHaveLength(1)
+  })
+
+  it('says a result that did not read back is the app\'s fault, and leaves the file as it was', () => {
+    fs.writeFileSync(source(), 'a=1')
+    account()
+    own.mockImplementationOnce(() => ({ text: null, leftOut: [], own: [], refused: 'the merged settings did not read back', refusedAt: { file: 'result' } }))
+    const outcome = bring()
+    expect(holds()).toBe(ACCOUNT)
+    expect(accountSettingsFindings(outcome, 'Prefs')).toEqual([{
+      id: 'settings-copy-refused', severity: 'warning', title: 'Your own settings were not added',
+      detail: 'The app could not combine your own Prefs settings with this account\'s, so this account\'s file was left as it was.',
+      action: 'Your files need no change. Please report this fault.',
+    }])
   })
 
   it('reports the entries the program says it can not load', () => {
