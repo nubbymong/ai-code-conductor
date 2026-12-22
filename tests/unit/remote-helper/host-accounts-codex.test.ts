@@ -671,6 +671,26 @@ describe('a Codex account\'s config.toml on a machine: that machine\'s own setti
     expect(details()).toEqual([second, rocky])
   })
 
+  it('a refusal is said in the log once for each machine and account: again only after a start there that took the files', async () => {
+    const studio = { ...MACHINE, did: 'fedcba98765432100123456789abcdef', host: 'studio.lan', label: 'Studio' } as RemoteMachineRecord
+    const both = [MACHINE, studio]
+    plugIn({ findByTarget: (t: { host: string }) => both.find((m) => m.host === t.host), get: (did: string) => both.find((m) => m.did === did), list: () => both, installId: () => INSTALL } as unknown as RemoteMachines)
+    const said = (host: string): number => logged.filter((l) => l.includes(`config.toml of ${WORK} on ${host}: your own Codex settings could not be read at line 3, so nothing was taken`)).length
+    const broken = file('a = 1\nb = 2\noops\n')
+    there.set(THEIRS, broken)
+    await run('codex-said-first')
+    await run('codex-said-second')
+    expect(said('rocky.lan')).toBe(1)
+    await run('codex-said-studio', studio.host)
+    expect(said('studio.lan')).toBe(1)
+    there.set(THEIRS, file('model = "o3"\n'))
+    await run('codex-said-mended')
+    there.set(THEIRS, broken)
+    await run('codex-said-again')
+    await run('codex-said-studio-again', studio.host)
+    expect([said('rocky.lan'), said('studio.lan')]).toEqual([2, 1])
+  })
+
   it('a part that throws while composing is a refusal with fixed words, never its own message', async () => {
     const throwing: RemoteAccounts = { ...CODEX_VIA, settings: { ...CODEX_SETTINGS, compose: () => { throw new Error('could not parse near SECRETVALUE') } } }
     registerProvider({ ...base, id: 'codex', displayName: 'Codex', remoteLaunch: { ...codexRemoteLaunch, accounts: () => throwing } } as unknown as SessionProvider)

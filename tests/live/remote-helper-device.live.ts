@@ -484,7 +484,7 @@ async function tabSettings(id: string, remotePath: string): Promise<{ stop: stri
 }
 
 /** The line a tab logs for a host file it did not read. */
-const notReadLine = (sid: string, from: string, file: string, why: string): string => `[remote-helper] ${sid}: ${from} ${file} on ${target.host} was not read (${why}), so nothing it sets is in the session's settings`
+const notReadLine = (sid: string, from: string, file: string, why: string): string => `[remote-helper] ${sid}: ${from} ${file} on ${target.host} was not read (${why})`
 
 /** On the CI runner, the home folder step's undo: the account's own
  *  ~/.claude as it was (only what the step made is removed, then what it
@@ -1326,7 +1326,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       if (hasGit) expect(stop.slice(-3)).toEqual(['echo project', 'echo root', own])
       else expect(stop.slice(-2)).toEqual(['echo project', own])
       const skipped = sessionLogs.slice(before).filter((l) => l.includes('was not read'))
-      expect(skipped).toEqual([`[remote-helper] ${plan.helper.sid}: cwd .claude/settings.local.json on ${target.host} was not read (link), so nothing it sets is in the session's settings`])
+      expect(skipped).toEqual([`[remote-helper] ${plan.helper.sid}: cwd .claude/settings.local.json on ${target.host} was not read (link)`])
     } finally {
       pty.kill()
       await pty.ended
