@@ -172,18 +172,20 @@ export function pressCopied(atPress: PressScreen, now: PressScreen): boolean {
   return now.writes > atPress.writes || highlightRemoved(atPress.rows, now.rows)
 }
 
-/** How long the menu waits for a sign of a copy, at most. */
+/** How long the menu waits for a sign of a copy, by the clock. */
 export const PROGRAM_COPY_WAIT_MS = { here: 400, anotherMachine: 1000 } as const
 const PROGRAM_COPY_POLL_MS = 25
 
 /** True once the press shows a sign of a copy, false when the wait runs out.
  *  With nothing drawn selected at the press the program has nothing to copy,
  *  so it answers at once. The wait only bounds how long a sign is waited for:
- *  without one the menu opens. */
+ *  without one the menu opens. It is measured by the clock, not by counting
+ *  polls, so a busy computer's late timers do not stretch it. */
 export async function watchProgramCopy(atPress: PressScreen, read: () => PressScreen, waitMs: number): Promise<boolean> {
   if (pressCopied(atPress, read())) return true
   if (!hasHighlight(atPress.rows)) return false
-  for (let waited = 0; waited < waitMs; waited += PROGRAM_COPY_POLL_MS) {
+  const end = performance.now() + waitMs
+  while (performance.now() < end) {
     await new Promise((resolve) => setTimeout(resolve, PROGRAM_COPY_POLL_MS))
     if (pressCopied(atPress, read())) return true
   }
