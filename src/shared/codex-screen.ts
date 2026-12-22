@@ -1298,14 +1298,19 @@ export function codexModelLine(slug: string | null, level: string | null, offere
 // the same at rust-v0.153.4, 0.155.1, 0.177.1 and 0.179.0),
 // "N background terminal(s) running . /ps to view . /stop to close", wholly dim:
 // while nothing runs, a row above the composer, two cells in and cut at the
-// pane's width; while a turn runs, in the status row after its elapsed time.
+// pane's width; while a turn runs, in the status row after its elapsed time,
+// where a running hook's message may follow it. A row counts only when what it
+// says from the number on is that summary, or its start as Codex cuts it, and
+// none of that, the number included, is in normal weight.
 
 const BACKGROUND_WORDS = 'background terminal'
 const BULLET = String.fromCharCode(0x2022)
-const BACKGROUND_IDLE_RE = new RegExp(`^  ([1-9]\\d{0,3}) ${BACKGROUND_WORDS}`)
+const ELLIPSIS = String.fromCharCode(0x2026)
+/** The line of its own: two cells in, then what it says from the number on. */
+const BACKGROUND_IDLE_RE = new RegExp(`^  (([1-9]\\d{0,3}) ${BACKGROUND_WORDS}.*)$`)
 /** The status row: its header from the first cell, the elapsed time Codex
  *  writes (with the interrupt key where it has one), then the summary. */
-const BACKGROUND_STATUS_RE = new RegExp(`^\\S.*\\((?:\\d{1,4}h \\d\\dm \\d\\ds|\\d{1,4}m \\d\\ds|\\d{1,2}s)(?: ${BULLET} [^()]{1,40} to interrupt)?\\) ${MIDDLE_DOT} ([1-9]\\d{0,3}) ${BACKGROUND_WORDS}`)
+const BACKGROUND_STATUS_RE = new RegExp(`^\\S.*\\((?:\\d{1,4}h \\d\\dm \\d\\ds|\\d{1,4}m \\d\\ds|\\d{1,2}s)(?: ${BULLET} [^()]{1,40} to interrupt)?\\) ${MIDDLE_DOT} (([1-9]\\d{0,3}) ${BACKGROUND_WORDS}.*)$`)
 /** The rows Codex may draw between that line and its composer: the previews of
  *  what waits to be sent and their wrapped rows, approvals and questions
  *  waiting, the status row's details and tip, attached images. Any other row
@@ -1314,19 +1319,24 @@ const BACKGROUND_BETWEEN_RE = new RegExp(`^(?:${BULLET} (?:Messages to be submit
 /** How far above the composer the line is looked for. */
 const BACKGROUND_ROWS_ABOVE = 24
 
-/** The number one row says, or 0. Somebody's words (not dim) say none. */
+/** The number one row says, or 0. */
 function backgroundRowCount(row: ScreenLine): number {
-  if (row.typed.includes(BACKGROUND_WORDS)) return 0
   const status = BACKGROUND_STATUS_RE.exec(row.text)
-  if (status) return Number(status[1])
-  const idle = BACKGROUND_IDLE_RE.exec(row.text)
-  if (!idle) return 0
-  const n = Number(idle[1])
-  const full = `  ${n} ${BACKGROUND_WORDS}${n === 1 ? '' : 's'} running ${MIDDLE_DOT} /ps to view ${MIDDLE_DOT} /stop to close`
-  // The whole line, or its start cut at the pane's edge.
-  if (!full.startsWith(row.text)) return 0
-  if (row.text.length < full.length && row.width !== undefined && row.text.length < row.width - 1) return 0
-  return n
+  const found = status ?? BACKGROUND_IDLE_RE.exec(row.text)
+  if (!found) return 0
+  const said = found[1]
+  // Somebody's words (not dim) say none: `typed` holds the cells that are not
+  // dim at the places `text` has them.
+  if (row.typed.slice(row.text.length - said.length).trim() !== '') return 0
+  const n = Number(found[2])
+  const summary = `${n} ${BACKGROUND_WORDS}${n === 1 ? '' : 's'} running ${MIDDLE_DOT} /ps to view ${MIDDLE_DOT} /stop to close`
+  if (said === summary) return n
+  // The status row: a hook's message after the whole summary, or the summary's
+  // start where Codex cut the row, with an ellipsis.
+  if (status) return said.startsWith(`${summary} ${MIDDLE_DOT} `) || (said.endsWith(ELLIPSIS) && summary.startsWith(said.slice(0, -1))) ? n : 0
+  // The line of its own: the summary's start, cut at the pane's edge.
+  if (!summary.startsWith(said)) return 0
+  return row.width !== undefined && row.text.length < row.width - 1 ? 0 : n
 }
 
 /** #857: how many commands Codex keeps running in the background, as its own
