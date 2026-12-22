@@ -184,7 +184,8 @@ async function leaveSession(w: ReturnType<typeof world>, id: string, reach: Retu
     const first = tab(w, id, reach, machine)
     await until('the first start attaches', () => w.holder().attached !== null)
     first.pty.kill()
-    await new Promise((r) => setTimeout(r, 100))
+    // The first tab lets go: its exit is reported and the holder's attach is released. Its own signals, not a time.
+    await until('the first tab lets go of the holder', () => first.seen.exit !== null && w.holder().attached === null)
     if (session === 'ended') w.state.gone = true
   } else {
     // A holder made for the tab by a hold whose link was lost, with nothing launched in it.
