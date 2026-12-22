@@ -14,8 +14,8 @@
  * copy, with a timer and a count of its own, from its next import: a part it left mounted on the copy loaded before is not read. Such a file
  * that mounts a waiting part checks its own copy in an afterEach, against its own static import of waitDeadlinesLeft (logs-follow.test.tsx
  * does). The guard cannot take that copy at the start of every file: importing Waiting.tsx imports lib/windowMotion.ts, which starts the
- * window's focus and blur listeners as it loads (and a settle timer on each such event), so the early import changed what every jsdom file
- * saw (two files that count timers after a focus event failed on it, in the Windows unit parts).
+ * window's focus, blur, page-show, visibility and focus-in listeners as it loads (each such event sets a settle timer), so the early import
+ * changed what every jsdom file saw (four files that count timers or watch setTimeout failed on it, in the unit jobs).
  */
 import { afterAll } from 'vitest'
 

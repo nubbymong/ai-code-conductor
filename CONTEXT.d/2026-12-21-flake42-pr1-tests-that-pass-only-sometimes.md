@@ -28,9 +28,13 @@ first pane stayed mounted with its waiting part's moments registered with the on
 torn-down page ("window is not defined"). Each test file runs in a process of its own, so the file named in the error was the one that leaked.
 `waitDeadlinesLeft()` (a reading for tests, in `components/ui/Waiting.tsx`) and a teardown check in that file fail at the test that leaves a part mounted;
 that test now unmounts the first pane; `tests/helpers/waiting-guard.ts` (a setup file) fails any renderer test file that ends with a moment still
-registered, read on the copy of `Waiting.tsx` the file started with and on the copy an import gets when it ends (a file that calls `vi.resetModules()`
-gets a fresh copy, so a read of the last one alone would miss what the file left; the one thing not seen is a part left on a copy that was neither the
-first nor the last of a file that resets more than once). Its check is a function of its own (`assertNoWaitingLeft`), with a test for its failing branch.
+registered, read on the copy of `Waiting.tsx` an import gets when the file ends. One limit: a file that calls `vi.resetModules()` gets a fresh copy, so
+what it left on the earlier copy is not read; of the six jsdom files that reset, two mount a waiting part: the guard's own test, which shows this limit, and
+`logs-follow.test.tsx`, which now checks its own copy in an afterEach (`waitDeadlinesLeft`). The guard cannot take the first copy at the start of every file:
+importing `Waiting.tsx` imports `lib/windowMotion.ts`, which starts the window's focus, blur, page-show, visibility and focus-in listeners as it loads (each
+event sets a settle timer), and four files that count timers or watch `setTimeout` (`earlier-agents`, `keep-running-rows`, `remote-resumable-section`,
+`statuses-step`) failed on it in the Windows unit parts and the Linux unit job; that was tried and taken back. The guard's check is a function of its own
+(`assertNoWaitingLeft`), with a test for its failing branch.
 The 209 renderer test files whose imports reach `Waiting.tsx` (209 with `vi.mock`, `vi.doMock`, `importActual` and `require` paths counted, 197 by `import`,
 `export` and `import()` alone), named and run in batches of 25, pass with it on. The product's timer is not changed.
 
