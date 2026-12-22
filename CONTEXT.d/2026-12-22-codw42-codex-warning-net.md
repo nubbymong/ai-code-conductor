@@ -34,6 +34,15 @@
   now taken as ready. A question on screen is still read from the screen,
   never from the title, and a turn's own busy row still holds it back.
 - ADR-049 is amended (the routes read, and what lifts the warning).
+- CI, all three on b381c1833 (only this fragment changed after it):
+  run 51133018485, the gate with 0.179.0, green on Windows, macOS and Linux.
+  Read, not gates: run 51147282629 (prove red), red as meant, both new cases
+  named on every Codex job; run 51147287735 (0.180.0-alpha.21), the launch
+  line case red naming web_search and model_reasoning_effort in background
+  runs and nothing in a session, the screen case green. On Windows two typing
+  cases were red there too: 8,000 characters were not drawn in time (0.179.0
+  draws them late there as well, and the cases allow it for 0.179.0 only).
+  No product code was changed for an alpha.
 - Left for later: PR 3 of this lane moves the background runs' effort to
   exec's own flag from 0.180.0. Until then the net is expected to go red on
   0.180.0 for web_search and model_reasoning_effort in a background run. A
