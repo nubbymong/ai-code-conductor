@@ -77,6 +77,9 @@
 //      model picked is one this Codex lists. On an older version the same
 //      run is recorded and not asserted (the app opens Codex's own picker
 //      there). Prove-red: Codex is expected to name another level.
+//  11. (2.1.3-beta.42, #852) what a session may do, read from its record:
+//      a launch on Default, the named modes' reviewer and resumed
+//      conversations (codex-rights-conformance.ts, called at the end).
 //   9. the sign-in guard (owner, 12 Dec 2026): whether `codex login`'s own
 //      browser launch runs BROWSER in the app's form (a program with one
 //      switch, the sign-in link appended). In a fresh home, `codex login`
@@ -127,6 +130,7 @@ import {
 } from './codex-conformance-lib'
 import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-env'
 import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
+import { describeCodexRights } from './codex-rights-conformance'
 
 const BIN = process.env.CCC_CODEX_CONFORMANCE_BIN ?? ''
 const LIVE = BIN.length > 0
@@ -1246,3 +1250,6 @@ describe.skipIf(!LIVE || process.platform !== 'win32')(`the Windows sandbox on t
     expect(r.sandbox).not.toBe('unread')
   }, SBX_CASE_MS)
 })
+
+// Check 11 (2.1.3-beta.42, #852): in its own module.
+describeCodexRights({ bin: BIN, version: VERSION, kind: KIND, osTag: OS_TAG, out: OUT, live: LIVE, proveRed: PROVE_RED, note, ptyOptions: f6PtyOptions })

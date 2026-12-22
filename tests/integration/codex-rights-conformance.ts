@@ -1,0 +1,524 @@
+// HOST QUARANTINE: starts the REAL Codex CLI on a terminal of its own and makes temp folders. [CI] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+// 2.1.3-beta.42 (#852), check 11 of codex-real-cli-conformance.test.ts, which
+// calls describeCodexRights: what a session of the real Codex may do, read from
+// the turn_context lines of its own record, for the launch lines the app gives
+// (its builders). Each case has a fresh home and work folder; the model is a
+// stand-in on a loopback port (no sign-in, no key, no request off the runner).
+//
+// Asserted: a launch on Default (no permission flag) in a trusted folder, in
+// one the user said no to, with the account's config.toml and with a trusted
+// project's; the Windows entry with and without; Unrestricted calling an app
+// tool with no approvals of its own; each named mode's reviewer over a
+// config.toml's; and a conversation resumed: Standard then Default,
+// Unrestricted then Default as the app launches it (codexResumeRights) and the
+// start after, config.toml edited between two runs, /permissions then resumed,
+// Approve for me then Standard then Read-only. Recorded, not judged: the trust
+// screen's No, /new in a Default session, Default with the app's tools off, and
+// an Unrestricted conversation resumed on plain Default.
+//
+// CCC_CODEX_CONFORMANCE_PROVE_RED=1 checks each asserted case against rights no
+// launch gives.
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { Terminal } from '@xterm/headless'
+import { spawn as spawnPty, type IPty } from 'node-pty'
+import { readXtermScreen, readCodexScreen, type ScreenLine } from '../../src/shared/codex-screen'
+import { codexLeadingFlags, codexResumeRights, codexConductorToolFlags, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
+import { codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
+import type { CodexOptions } from '../../src/shared/types'
+import { rightsOf, turnContextsIn, conversationIdOf, menuRows, classifyRequest, type Rights } from './codex-rights-lib'
+
+export interface RightsSuite {
+  readonly bin: string
+  readonly version: string
+  readonly kind: string
+  readonly osTag: string
+  readonly out: string
+  readonly live: boolean
+  readonly proveRed: boolean
+  readonly note: (line: string) => void
+  readonly ptyOptions: () => { id: string; options: Record<string, unknown> }
+}
+
+type Preset = NonNullable<CodexOptions['permissionsPreset']>
+/** From this version a resumed conversation brings its own rights back. */
+const KEEPS_FROM = '0.160.0'
+const COLS = 120
+const ROWS = 36
+const READY_MS = 90_000
+const TURN_MS = 45_000
+const CASE_MS = 420_000
+const WIN = process.platform === 'win32'
+
+const WS: Rights = { sandbox: 'workspace-write', approval: 'on-request', reviewer: 'user' }
+const FULL: Rights = { sandbox: 'danger-full-access', approval: 'never', reviewer: 'user' }
+const RO: Rights = { sandbox: 'read-only', approval: 'on-request', reviewer: 'user' }
+/** What each named mode launches with (Plan mode launches as Read-only). */
+const NAMED: ReadonlyArray<readonly [Preset, Rights]> = [
+  ['read-only', RO],
+  ['standard', WS],
+  ['approve-for-me', { ...WS, reviewer: 'auto_review' }],
+  ['auto', { sandbox: 'workspace-write', approval: 'never', reviewer: 'user' }],
+  ['unrestricted', FULL],
+]
+
+interface Launch {
+  readonly preset: Preset
+  /** Resume this conversation. */
+  readonly resume?: string
+  /** The words the app adds when a start leaves Unrestricted. */
+  readonly leaving?: boolean
+  /** The Windows sandbox entry the app gives where nothing is set up. */
+  readonly entry?: boolean
+  /** The app's tool entries, approvals and all. */
+  readonly tools?: boolean
+  /** Without even the daemon entry: a launch with the app's tools off. */
+  readonly bare?: boolean
+  /** Answer the trust screen with No. */
+  readonly refuseTrust?: boolean
+}
+
+/** The line the app gives Codex for a launch, by its own builders. A real
+ *  launch always carries some other -c of the app's (its tools), so the daemon
+ *  entry is given here unless `bare`. */
+function launchArgs(l: Launch): string[] {
+  const flags = [...codexLeadingFlags({ permissionsPreset: l.preset }, { choice: WIN && l.entry !== false ? 'unelevated' : null }), ...(l.tools ? codexConductorToolFlags() : [])]
+  if (!l.bare) flags.push('-c', CODEX_DAEMON_AUTO_START_OFF)
+  const words = codexResumeRights({ permissionsPreset: l.preset, resumePermissions: l.leaving ? 'standard' : undefined })
+  return l.resume ? ['resume', l.resume, ...words, ...flags] : flags
+}
+
+type Event = { kind: string; run?: string; output?: string; call?: unknown; tools?: string[] }
+
+/** A model endpoint (the Responses API) that answers each turn with one line of
+ *  text, or, for "rights tool <run>", with one call of the stand-in tool. */
+function standInServer(events: Event[]): http.Server {
+  let n = 0
+  return http.createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', (c: Buffer) => { chunks.push(c) })
+    req.on('end', () => {
+      const id = ++n
+      if (req.method !== 'POST' || !(req.url ?? '').startsWith('/v1/responses')) { res.writeHead(404); res.end(); return }
+      let body: { model?: unknown; tools?: Array<{ name?: string; type?: string }> } = {}
+      try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as typeof body } catch { /* asks nothing */ }
+      const asked = classifyRequest(body)
+      const model = typeof body.model === 'string' ? body.model : 'rights'
+      const call = asked.kind === 'tool' ? asked.call : null
+      const text = { id: `msg_rights_${id}`, type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'done', annotations: [] }] }
+      const item = call
+        ? { id: `fc_rights_${id}`, type: 'function_call', call_id: `call_rights_${id}`, name: call.name, ...(call.namespace ? { namespace: call.namespace } : {}), arguments: '{}' }
+        : text
+      let seq = 0
+      const ev = (type: string, data: object) => { res.write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: seq++, ...data })}\n\n`) }
+      const response = (status: string, output: unknown[]) => ({ id: `resp_rights_${id}`, object: 'response', created_at: Math.floor(Date.now() / 1000), status, model, output })
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
+      // The events, in the order of the probes' stand-ins (p11: a message;
+      // p20: a function call).
+      ev('response.created', { response: response('in_progress', []) })
+      if (call) {
+        ev('response.output_item.added', { output_index: 0, item: { ...item, status: 'in_progress', arguments: '' } })
+        ev('response.function_call_arguments.delta', { item_id: item.id, output_index: 0, delta: '{}' })
+        ev('response.function_call_arguments.done', { item_id: item.id, output_index: 0, arguments: '{}' })
+      } else {
+        const part = (t: string) => ({ type: 'output_text', text: t, annotations: [] })
+        const at = { item_id: text.id, output_index: 0, content_index: 0 }
+        ev('response.output_item.added', { output_index: 0, item: { ...text, status: 'in_progress', content: [] } })
+        ev('response.content_part.added', { ...at, part: part('') })
+        ev('response.output_text.delta', { ...at, delta: 'done' })
+        ev('response.output_text.done', { ...at, text: 'done' })
+        ev('response.content_part.done', { ...at, part: part('done') })
+      }
+      ev('response.output_item.done', { output_index: 0, item: { ...item, status: 'completed' } })
+      ev('response.completed', { response: { ...response('completed', [{ ...item, status: 'completed' }]), usage: { input_tokens: 10, input_tokens_details: { cached_tokens: 0 }, output_tokens: 1, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 11 } } })
+      res.end()
+      events.push({
+        kind: asked.kind,
+        ...(asked.kind === 'other' ? {} : { run: asked.run }),
+        ...(asked.kind === 'result' ? { output: asked.output.slice(0, 300) } : {}),
+        ...(asked.kind === 'tool' && !asked.call ? { tools: (body.tools ?? []).map((t) => t.name ?? t.type ?? '?').slice(0, 60) } : {}),
+      })
+    })
+  })
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+export function describeCodexRights(suite: RightsSuite): void {
+  const { version: VERSION, kind: KIND, osTag: OS_TAG, note } = suite
+
+  describe.skipIf(!suite.live)(`what a session of the real Codex may do (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
+    const events: Event[] = []
+    const readings: Array<Record<string, unknown>> = []
+    const bases: string[] = []
+    let server: http.Server | null = null
+    let port = 0
+    let turns = 0
+    const keeps = () => codexVersionAtLeast(VERSION, KEEPS_FROM)
+    const record = (r: Record<string, unknown>) => { readings.push(r); note(`rights ${JSON.stringify(r)}`) }
+    /** The rights a case expects; under prove-red, rights no launch gives. */
+    const want = (r: Rights): Rights => (suite.proveRed ? { sandbox: 'a deliberately wrong expectation', approval: r.approval, reviewer: r.reviewer } : r)
+
+    beforeAll(async () => {
+      server = standInServer(events)
+      await new Promise<void>((r) => server!.listen(0, '127.0.0.1', () => r()))
+      port = (server.address() as { port: number }).port
+    }, 30_000)
+
+    afterAll(async () => {
+      if (server) { server.closeAllConnections(); await new Promise<void>((r) => server!.close(() => r())) }
+      if (suite.out) {
+        fs.mkdirSync(suite.out, { recursive: true })
+        fs.writeFileSync(path.join(suite.out, 'rights.json'), JSON.stringify({ version: VERSION, kind: KIND, os: OS_TAG, readings }, null, 2))
+        if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [`## Rights: Codex ${VERSION} (${KIND}) on ${OS_TAG}`, '', ...readings.map((r) => `- ${JSON.stringify(r)}`), ''].join('\n'))
+      }
+      for (const base of bases) { try { fs.rmSync(base, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
+    }, 60_000)
+
+    /** A home and a work folder of this case's own. */
+    function world() {
+      const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-rights-')))
+      bases.push(base)
+      const dirs: Record<string, string> = {}
+      for (const k of ['home', 'appdata', 'localappdata', 'codex', 'tmp', 'work', 'tools']) { dirs[k] = path.join(base, k); fs.mkdirSync(dirs[k], { recursive: true }) }
+      if (/'/.test(base)) throw new Error('the temp folder holds a quote')
+      return {
+        dirs,
+        /** config.toml: `top` before the tables; the folder's decision; the
+         *  stand-in tool server as the app's, for a launch that names tools. */
+        config(top: readonly string[] = [], o: { trust?: 'trusted' | 'untrusted' | null; toolServer?: boolean } = {}): void {
+          const trust = o.trust === undefined ? 'trusted' : o.trust
+          const server = path.resolve(__dirname, '../../helper/probes/p20-tool-server.cjs')
+          fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
+            'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false', ...top, '',
+            '[model_providers.p11probe]', 'name = "rights stand-in"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "RIGHTS_STAND_IN_KEY"',
+            'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
+            ...(trust ? [`[projects.'${dirs.work}']`, `trust_level = "${trust}"`, ''] : []),
+            ...(o.toolServer ? ['[mcp_servers.conductor]', `command = '${process.execPath}'`, `args = ['${server}', '--dir', '${dirs.tools}', '--label', 'conductor']`, ''] : []),
+          ].join('\n'))
+        },
+        projectConfig(lines: readonly string[]): void {
+          fs.mkdirSync(path.join(dirs.work, '.codex'), { recursive: true })
+          fs.writeFileSync(path.join(dirs.work, '.codex', 'config.toml'), [...lines, ''].join('\n'))
+        },
+        toolLog(): string {
+          try { return fs.readFileSync(path.join(dirs.tools, 'conductor.jsonl'), 'utf8') } catch { return '' }
+        },
+      }
+    }
+    type World = ReturnType<typeof world>
+
+    /** The turn_context lines in a home's records, by file and line. */
+    function contexts(w: World): Map<string, { payload: object; file: string }> {
+      const found = new Map<string, { payload: object; file: string }>()
+      const sessions = path.join(w.dirs.codex, 'sessions')
+      let files: string[] = []
+      try { files = (fs.readdirSync(sessions, { recursive: true }) as string[]).filter((f) => f.endsWith('.jsonl')).sort() } catch { /* none yet */ }
+      for (const f of files) {
+        for (const c of turnContextsIn(fs.readFileSync(path.join(sessions, f), 'utf8'))) found.set(`${f}:${c.at}`, { payload: c.payload, file: f })
+      }
+      return found
+    }
+
+    /** One run of the TUI on a launch line; `drive` types into it. */
+    async function session<T>(w: World, l: Launch, drive: (tui: Tui) => Promise<T>): Promise<T> {
+      const keep = WIN
+        ? ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'OS', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME']
+        : ['PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE']
+      const env: Record<string, string> = {}
+      for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
+      const d = w.dirs
+      Object.assign(env, { HOME: d.home, USERPROFILE: d.home, APPDATA: d.appdata, LOCALAPPDATA: d.localappdata, CODEX_HOME: d.codex, TEMP: d.tmp, TMP: d.tmp, RIGHTS_STAND_IN_KEY: 'rights-placeholder-not-a-key' })
+      if (!WIN) Object.assign(env, { TMPDIR: d.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(d.home, '.config') })
+      const args = launchArgs(l)
+      const file = WIN ? process.execPath : suite.bin
+      const argv = WIN ? [path.join(path.dirname(suite.bin), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
+      const term = new Terminal({ cols: COLS, rows: ROWS, allowProposedApi: true, scrollback: 0 })
+      let title: string | null = null
+      let exit: number | null = null
+      const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: d.work, env, ...suite.ptyOptions().options })
+      term.onTitleChange((t) => { title = t })
+      term.onData((data) => { child.write(data) })
+      child.onData((data) => { term.write(data) })
+      child.onExit(({ exitCode }) => { exit = exitCode })
+
+      const lines = async (): Promise<ScreenLine[]> => { await new Promise<void>((r) => term.write('', r)); return readXtermScreen(term) }
+      const rows = async (): Promise<string[]> => (await lines()).map((x) => x.text).filter((t) => t.trim() !== '').slice(-18)
+      async function until<V>(pred: () => V | null | false | undefined | Promise<V | null | false | undefined>, ms: number): Promise<V | null> {
+        const end = Date.now() + ms
+        for (;;) {
+          const v = await pred()
+          if (v) return v
+          if (Date.now() >= end) return null
+          await sleep(200)
+        }
+      }
+      let trustShown = false
+      /** The ready, empty composer, past the screens a first start shows. */
+      async function ready(ms = READY_MS): Promise<boolean> {
+        const end = Date.now() + ms
+        const answered = new Map<string, number>()
+        const answer = async (label: string, keys: string): Promise<void> => {
+          const n = answered.get(label) ?? 0
+          if (n >= 3) return
+          answered.set(label, n + 1)
+          child.write(keys)
+          await sleep(1_200)
+        }
+        while (Date.now() < end && exit === null) {
+          await sleep(300)
+          const shown = await lines()
+          const text = shown.map((x) => x.text).join('\n')
+          if (/Use existing model/i.test(text)) { await answer('offer', /^\s*[›>❯]\s*\d[.)]\s*Use existing model/im.test(text) ? '\r' : '\u001b[B'); continue }
+          if (/Do you trust|Trust this folder|trust the contents|allow Codex to work in this folder/i.test(text)) {
+            trustShown = true
+            if (l.refuseTrust) return false
+            await answer('trust', '\r')
+            continue
+          }
+          if (/[Pp]ress [Ee]nter to continue/.test(text)) { await answer('enter', '\r'); continue }
+          const r = readCodexScreen(shown, null, { title })
+          if (r.screen === 'ready' && r.text === '') {
+            await sleep(500)
+            const again = readCodexScreen(await lines(), null, { title })
+            if (again.screen === 'ready' && again.text === '') return true
+          }
+        }
+        return false
+      }
+      /** A line typed and entered, as a person types it. */
+      async function type(text: string): Promise<void> {
+        child.write(text)
+        await sleep(1_000)
+        child.write('\r')
+      }
+      /** One turn: what its turn_context says, and the conversation it is in. */
+      async function turn(): Promise<{ rights: Rights; id: string | null }> {
+        expect(await ready(), `no ready composer (exit ${exit}): ${JSON.stringify(await rows())}`).toBe(true)
+        const before = new Set(contexts(w).keys())
+        const run = `t-${++turns}`
+        await type(`rights turn ${run}`)
+        const asked = () => events.some((e) => e.kind === 'turn' && e.run === run)
+        if (!(await until(asked, 10_000))) child.write('\r')
+        expect(await until(asked, TURN_MS), `no turn reached the model: ${JSON.stringify(await rows())}`).toBe(true)
+        const added = await until(() => { const n = [...contexts(w)].filter(([k]) => !before.has(k)); return n.length > 0 && n }, 20_000)
+        expect(added, `no turn_context written: ${JSON.stringify(await rows())}`).not.toBeNull()
+        const last = added![added!.length - 1][1]
+        await ready(20_000)
+        return { rights: rightsOf(last.payload), id: conversationIdOf(last.file) }
+      }
+      /** /permissions, then the row that `pick` matches, confirmed. */
+      async function permissions(pick: RegExp): Promise<void> {
+        expect(await ready()).toBe(true)
+        await type('/permissions')
+        const menu = await until(async () => { const m = menuRows(await rows()); return m.rows.some((r) => pick.test(r)) && m }, 15_000)
+        expect(menu, `no /permissions menu with that row: ${JSON.stringify(await rows())}`).not.toBeNull()
+        const to = menu!.rows.findIndex((r) => pick.test(r))
+        const from = Math.max(menu!.at, 0)
+        for (let i = 0; i < Math.abs(to - from); i++) { child.write(to > from ? '\u001b[B' : '\u001b[A'); await sleep(200) }
+        await sleep(300)
+        child.write('\r')
+        await sleep(1_500)
+        if (/Enable full access/i.test((await rows()).join('\n'))) { child.write('\r'); await sleep(1_500) }
+        note(`rights after /permissions: ${JSON.stringify((await rows()).slice(-8))}`)
+      }
+      const tui: Tui = {
+        ready, type, turn, permissions, rows,
+        write: (data) => child.write(data),
+        exit: () => exit,
+        trustShown: () => trustShown,
+        until,
+      }
+      try {
+        return await drive(tui)
+      } finally {
+        try { child.kill() } catch { /* ended */ }
+        await until(() => exit !== null, 5_000)
+        try { term.dispose() } catch { /* gone */ }
+      }
+    }
+    interface Tui {
+      ready(ms?: number): Promise<boolean>
+      type(text: string): Promise<void>
+      turn(): Promise<{ rights: Rights; id: string | null }>
+      permissions(pick: RegExp): Promise<void>
+      rows(): Promise<string[]>
+      write(data: string): void
+      exit(): number | null
+      trustShown(): boolean
+      until<V>(pred: () => V | null | false | undefined | Promise<V | null | false | undefined>, ms: number): Promise<V | null>
+    }
+
+    /** A run of one turn, its rights recorded under `label`. */
+    async function oneTurn(w: World, label: string, l: Launch): Promise<{ rights: Rights; id: string | null }> {
+      const got = await session(w, l, (tui) => tui.turn())
+      record({ case: label, args: launchArgs(l).filter((a) => a !== '-c'), ...got.rights })
+      return got
+    }
+    /** A first run of one turn, then a resume of its conversation. */
+    async function thenResume(w: World, label: string, first: Launch, next: Launch): Promise<{ first: Rights; next: Rights; id: string }> {
+      const a = await oneTurn(w, `${label}: first`, first)
+      expect(a.id, 'the record names the conversation').not.toBeNull()
+      const b = await oneTurn(w, `${label}: resumed`, { ...next, resume: a.id! })
+      expect(b.id, 'the resume carried that conversation on').toBe(a.id)
+      return { first: a.rights, next: b.rights, id: a.id! }
+    }
+
+    it('Default in a trusted folder with nothing in config.toml: workspace write, on request', async () => {
+      const w = world()
+      w.config()
+      expect((await oneTurn(w, 'default, trusted folder', { preset: 'default' })).rights).toEqual(want(WS))
+    }, CASE_MS)
+
+    it.skipIf(!WIN)('Default on Windows without the app\'s sandbox entry: read-only', async () => {
+      const w = world()
+      w.config()
+      expect((await oneTurn(w, 'default, Windows, no entry', { preset: 'default', entry: false })).rights).toEqual(want(RO))
+    }, CASE_MS)
+
+    it('Default in a folder with no decision: Codex asks first; what a No leaves is recorded', async () => {
+      const w = world()
+      w.config([], { trust: null })
+      await session(w, { preset: 'default', refuseTrust: true }, async (tui) => {
+        expect(await tui.ready(), 'the composer came before any decision').toBe(false)
+        expect(tui.trustShown(), `no trust screen: ${JSON.stringify(await tui.rows())}`).toBe(true)
+        tui.write('2')
+        await sleep(1_500)
+        if (tui.exit() === null) tui.write('\r')
+        await tui.until(() => tui.exit() !== null, 15_000)
+        record({ case: 'default, no decision, answered No', exit: tui.exit(), records: contexts(w).size })
+      })
+    }, CASE_MS)
+
+    it('Default in a folder the user said no to: workspace write, asking for all but known safe commands', async () => {
+      const w = world()
+      w.config([], { trust: 'untrusted' })
+      expect((await oneTurn(w, 'default, folder said no to', { preset: 'default' })).rights).toEqual(want({ ...WS, approval: 'untrusted' }))
+    }, CASE_MS)
+
+    const OWN = ['approval_policy = "never"', 'sandbox_mode = "read-only"']
+    const OWN_RIGHTS: Rights = { sandbox: 'read-only', approval: 'never', reviewer: 'user' }
+
+    it('Default takes approval_policy and sandbox_mode from the account\'s config.toml', async () => {
+      const w = world()
+      w.config(OWN)
+      expect((await oneTurn(w, 'default, account config', { preset: 'default' })).rights).toEqual(want(OWN_RIGHTS))
+    }, CASE_MS)
+
+    it('Default takes them from a trusted project\'s .codex/config.toml; the flags of a named mode do not', async () => {
+      const w = world()
+      w.config()
+      w.projectConfig(OWN)
+      expect((await oneTurn(w, 'default, project config', { preset: 'default' })).rights).toEqual(want(OWN_RIGHTS))
+      expect((await oneTurn(w, 'standard, project config', { preset: 'standard' })).rights).toEqual(want(WS))
+    }, CASE_MS)
+
+    it('Unrestricted calls an app tool that has no approval of its own, with no question', async () => {
+      const w = world()
+      w.config([], { toolServer: true })
+      await session(w, { preset: 'unrestricted', tools: true }, async (tui) => {
+        expect(await tui.ready(), JSON.stringify(await tui.rows())).toBe(true)
+        expect(await tui.until(() => w.toolLog().includes('"tools/list"'), 30_000), 'the tool server was not asked for its tools').toBe(true)
+        const run = `tool-${++turns}`
+        await tui.type(`rights tool ${run}`)
+        const result = await tui.until(() => events.find((e) => (e.kind === 'result' || (e.kind === 'tool' && e.tools !== undefined)) && e.run === run), TURN_MS)
+        const called = w.toolLog().includes('"tools/call"')
+        record({ case: 'unrestricted, an app tool with no approval key', called, result, rows: called ? undefined : await tui.rows() })
+        expect(called, suite.proveRed ? 'a deliberately wrong expectation' : JSON.stringify(await tui.rows())).toBe(!suite.proveRed)
+        expect(result?.kind).toBe('result')
+      })
+    }, CASE_MS)
+
+    it.each([['the account\'s config.toml', false], ['a trusted project\'s', true]] as const)('each named mode says who answers, over approvals_reviewer in %s', async (_where, project) => {
+      for (const [preset, rights] of NAMED) {
+        const w = world()
+        const other = [`approvals_reviewer = "${rights.reviewer === 'user' ? 'auto_review' : 'user'}"`]
+        w.config(project ? [] : other)
+        if (project) w.projectConfig(other)
+        expect((await oneTurn(w, `${preset}, reviewer set in ${project ? 'the project' : 'the account'}`, { preset })).rights, preset).toEqual(want(rights))
+      }
+    }, CASE_MS)
+
+    it('resumed: Standard, then Default: the conversation\'s own from 0.160.0, config.toml\'s before', async () => {
+      const w = world()
+      w.config(OWN)
+      const got = await thenResume(w, 'standard then default', { preset: 'standard' }, { preset: 'default' })
+      expect(got.first).toEqual(want(WS))
+      expect(got.next).toEqual(want(keeps() ? WS : OWN_RIGHTS))
+    }, CASE_MS)
+
+    it('resumed: Unrestricted, then Default as the app launches it: a sandbox, and still one at the start after', async () => {
+      const w = world()
+      w.config()
+      const got = await thenResume(w, 'unrestricted then default, leaving', { preset: 'unrestricted' }, { preset: 'default', leaving: true })
+      expect(got.first).toEqual(want(FULL))
+      expect(got.next).toEqual(want(WS))
+      expect((await oneTurn(w, 'unrestricted then default: third start, no flag', { preset: 'default', resume: got.id })).rights).toEqual(want(WS))
+    }, CASE_MS)
+
+    it('reading: an Unrestricted conversation resumed on plain Default (why the app adds its words)', async () => {
+      const w = world()
+      w.config()
+      await thenResume(w, 'unrestricted then plain default (recorded)', { preset: 'unrestricted' }, { preset: 'default' })
+    }, CASE_MS)
+
+    it('resumed: config.toml edited between two runs on Default: a new conversation follows it; the resumed one does not from 0.160.0', async () => {
+      const w = world()
+      const before = ['approval_policy = "on-request"', 'sandbox_mode = "workspace-write"']
+      w.config(before)
+      const a = await oneTurn(w, 'edited config: first', { preset: 'default' })
+      expect(a.rights).toEqual(want(WS))
+      w.config(OWN)
+      expect((await oneTurn(w, 'edited config: resumed', { preset: 'default', resume: a.id! })).rights).toEqual(want(keeps() ? WS : OWN_RIGHTS))
+      expect((await oneTurn(w, 'edited config: new conversation', { preset: 'default' })).rights).toEqual(want(OWN_RIGHTS))
+    }, CASE_MS)
+
+    it('resumed: what /permissions set in a Default run stays from 0.160.0', async () => {
+      const w = world()
+      w.config()
+      const a = await session(w, { preset: 'default' }, async (tui) => {
+        await tui.turn()
+        await tui.permissions(/^Full access/i)
+        return tui.turn()
+      })
+      record({ case: '/permissions in a Default run', ...a.rights })
+      expect(a.rights).toEqual(want(FULL))
+      expect((await oneTurn(w, '/permissions then resumed on Default', { preset: 'default', resume: a.id! })).rights).toEqual(want(keeps() ? FULL : WS))
+    }, CASE_MS)
+
+    it('resumed: Approve for me, then Standard, then Read-only: the record says user', async () => {
+      const w = world()
+      w.config()
+      const got = await thenResume(w, 'approve for me then standard', { preset: 'approve-for-me' }, { preset: 'standard' })
+      expect(got.first).toEqual(want({ ...WS, reviewer: 'auto_review' }))
+      expect(got.next).toEqual(want(WS))
+      expect((await oneTurn(w, 'then read-only', { preset: 'read-only', resume: got.id })).rights).toEqual(want(RO))
+    }, CASE_MS)
+
+    it('reading: what /new takes inside a Default run whose permissions were changed', async () => {
+      const w = world()
+      w.config()
+      await session(w, { preset: 'default' }, async (tui) => {
+        await tui.turn()
+        await tui.permissions(/^Full access/i)
+        await tui.turn()
+        await tui.type('/new')
+        await sleep(2_000)
+        const after = await tui.turn()
+        record({ case: '/new after /permissions Full access, on Default (recorded)', ...after.rights })
+      })
+    }, CASE_MS)
+
+    it('reading: Default with the app\'s tools off, which has no -c of its own left off Windows', async () => {
+      const w = world()
+      w.config()
+      const got = await oneTurn(w, 'default, tools off (recorded)', { preset: 'default', bare: true })
+      const left = fs.readdirSync(w.dirs.codex).filter((f) => /app-server|daemon|\.sock$/i.test(f))
+      record({ case: 'default, tools off: what Codex left in its home', left, sandbox: got.rights.sandbox })
+    }, CASE_MS)
+  })
+}
