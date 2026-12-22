@@ -1070,6 +1070,44 @@
  ],
  "places": [
   {
+   "file": "src/main/conductor-mcp-server.ts",
+   "in": "createServer",
+   "asks": "remoteToolSession(boundSessionId)",
+   "entry": "S10",
+   "why": "The tool server asks once for each connection where the bound session runs, from main's own record and as another machine when that cannot be told, before it names or registers any tool."
+  },
+  {
+   "file": "src/main/conductor-mcp-server.ts",
+   "in": "createServer",
+   "asks": "remoteSession",
+   "nth": 1,
+   "entry": "D11",
+   "why": "The two tools that take an address tell a session on another machine that the browser is on the computer the app runs on, so it does not ask for its own localhost there."
+  },
+  {
+   "file": "src/main/conductor-mcp-server.ts",
+   "in": "createServer",
+   "asks": "remoteSession",
+   "nth": 2,
+   "entry": "K6",
+   "why": "A tool with no row in the list of tools a session on another machine is served is not registered for it, so it is neither listed nor run, and the log says why."
+  },
+  {
+   "file": "src/main/conductor-mcp-server.ts",
+   "in": "createServer",
+   "asks": "remoteSession",
+   "nth": 3,
+   "entry": "D11",
+   "why": "Before the browser is moved for a session on another machine, an address that names this computer is refused, in the same words as the push of a page refuses it."
+  },
+  {
+   "file": "src/main/conductor-mcp-server.ts",
+   "in": "createServer.onAnotherMachine",
+   "asks": "remoteToolSession(sessionId)",
+   "entry": "D20",
+   "why": "The canvas tools ask it afresh at each call, so a path to a file is read only for a session on this computer and every other session is told to send its page as html."
+  },
+  {
    "file": "src/main/config-accounts.ts",
    "in": "seedConfigAccounts",
    "asks": "t.sessionType === 'ssh'",
@@ -1283,6 +1321,20 @@
    "asks": "runsElsewhere(session, deps.savedSessions(), deps.startedOnAMachine)",
    "entry": "S13",
    "why": "The terminal's door asks it for the session behind a terminal (a partner terminal by its parent) before it opens an address that names the computer it is read on, so a localhost address printed on another machine opens nothing here and the tab says On the other machine; any other address needs no record."
+  },
+  {
+   "file": "src/main/ipc/terminal-link-handlers.ts",
+   "in": "ownAddressOfAnotherMachine",
+   "asks": "terminalRunsOnAMachine(sessionId, deps)",
+   "entry": "D11",
+   "why": "The browser pane's doors ask it of an address that names this computer, through the terminal's own rule, and a record that cannot be read counts as another machine."
+  },
+  {
+   "file": "src/main/ipc/terminal-link-handlers.ts",
+   "in": "openTerminalLinkFor",
+   "asks": "terminalRunsOnAMachine(sessionId, deps)",
+   "entry": "S13",
+   "why": "A click on such an address in a terminal asks it for that terminal, a partner by its own place, and opens nothing for one on another machine."
   },
   {
    "file": "src/main/local-sign-in-tab.ts",
