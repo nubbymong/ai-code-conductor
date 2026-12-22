@@ -276,18 +276,22 @@ describe('after an attach moves the account, a copy is judged by the launch acco
     expect(filed).toEqual([])
   })
 
-  it('a session this run launched on an account not held here keeps that account\'s copy at its attach, never the folder\'s new one', async () => {
+  it('a session launched on an account not held here shows no copy after an attach: its record names no address', async () => {
     profiles = []
     setHelperAccount('tab-c', { account: 'first@example.com' }, SOURCE)
     noteHelperStart('tab-c', 'launch', DID)
+    noteHelperLimits('tab-c', report({ email: 'first@example.com' }), NOW)
     await settle()
+    expect(shown()).toContain('weekly_scoped:Model Name=55') // the launch's own run takes it
     endHelperAccount('tab-c', true)
+    sent = []
     await attach('tab-c', 'second@example.com')
     noteHelperLimits('tab-c', report({ email: 'second@example.com' }), NOW)
     await settle()
     expect(shown()).toEqual([])
     noteHelperLimits('tab-c', report({ email: 'first@example.com' }), NOW)
-    expect(shown()).toContain('weekly_scoped:Model Name=55')
+    await settle()
+    expect(shown()).toEqual([])
   })
 
   it('a copy that came before the attach was applied is filed under the launch account when it agrees with it', async () => {
