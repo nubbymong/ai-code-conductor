@@ -785,6 +785,46 @@ fn term_ended_still_comes_with_the_record_gone_when_the_store_lock_stays_held() 
     assert!(gone(kept.0.pid(), WAIT), "the holder outlived term.end");
 }
 
+/// A holder writing its record back, after its socket file was taken, holds the
+/// record while it waits for the store's lock, and an end asked then waits for
+/// the record first (#833). The write back waits at most 4 s
+/// (`WRITE_BACK_LOCK_WAIT`, src/serve.rs), so with the end's own 5 s the answer
+/// still comes inside the app's time.
+#[cfg(unix)]
+#[test]
+fn an_end_behind_a_record_being_written_back_answers_inside_the_app_s_time() {
+    let _serial = one_at_a_time();
+    let store = Folder::new("store-end-back");
+    let sid = "until-0017";
+    // Nothing launched: the end does no slow work of its own.
+    let kept = Held(hold(&store, sid, &["--until-ended"]));
+    // Connected before the socket file goes: this connection stays open.
+    let mut app = App::connect(&kept.0, &hello::LOCAL_CAPS);
+    let locked = aicc_helper::store::lock(&store.0).expect("the store's lock");
+    let socket = PathBuf::from(kept.0.text("endpoint"));
+    fs::remove_file(&socket).expect("take the socket, as a sweep of /tmp does");
+    let deadline = Instant::now() + WAIT;
+    while fs::symlink_metadata(&socket).is_err() {
+        assert!(Instant::now() < deadline, "the socket was never bound again");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // The holder takes the record straight after it binds, and waits for the
+    // lock. A while for it to get there: the lower bound below fails the test if
+    // it had not, so the wait cannot make it pass.
+    std::thread::sleep(Duration::from_secs(2));
+    let id = app.id();
+    let asked = Instant::now();
+    let ended = app.call(msg("term.end", id, vec![]));
+    let waited = asked.elapsed();
+    assert_eq!(t_of(&ended), "term.ended", "{}", ended.to_json());
+    assert!(record_file(&store, sid).is_none(), "the record was still there at term.ended");
+    // Longer than the end's own 5 s: it did wait behind the write back.
+    assert!(waited > Duration::from_secs(6), "the end did not wait behind the record being written back: answered after {waited:?}");
+    assert!(waited < APP_REPLY_TIMEOUT, "answered after {waited:?}, past the app's own time for a reply");
+    drop(locked);
+    assert!(gone(kept.0.pid(), WAIT), "the holder outlived term.end");
+}
+
 /// A second `term.end` that comes while the record's removal waits is answered
 /// like the first: each once, neither twice.
 #[test]
