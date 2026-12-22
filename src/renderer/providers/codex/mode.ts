@@ -125,7 +125,7 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       if (saved === 'default') { if (s.fullAccessGiven !== true) more.push(keepsFull ? 'A restart keeps full access' : "A restart takes config.toml's sandbox") }
     } else if (rights?.unknown) {
       read = { id: null, label: 'Not known', from: 'session' }
-      more.unshift('Not known until Codex writes it')
+      more.unshift('Not known yet. A restart shows it')
     } else {
       // Nothing written by this run yet: the mode it was started with.
       const id = s.launchedCodexPreset ?? saved
@@ -158,9 +158,9 @@ export function codexModeControl(rows: Rows): SessionModeControl {
       const preset = CODEX_PERMISSION_PRESETS.find((p) => p === id)
       if (!preset) return { kind: 'refused', why: NOT_OFFERED }
       const line = LINES[preset]
-      // Default picked while the turn or the conversation runs with no sandbox: a resume would keep that (#852), so the
-      // tab is marked as one that restarts as Standard.
-      const leavesFull = preset === 'default' && (s.rights?.turn?.sandbox === 'none' || s.rights?.conv?.sandbox === 'none')
+      // Default picked while the turn or the conversation runs with no sandbox, or while the mode is not known: a resume keeps
+      // what the conversation had (#852), so the tab is marked as one that restarts as Standard.
+      const leavesFull = preset === 'default' && (s.rights?.unknown === true || s.rights?.turn?.sandbox === 'none' || s.rights?.conv?.sandbox === 'none')
       if (preset === 'default' || !liveRun(s) || !line) {
         return { kind: 'nextStart', save: { ...keep(s, preset), modePick: { n: ++picks, mode: preset, goes: 'nextStart' }, ...(leavesFull ? { fullAccessGiven: true } : {}) } }
       }

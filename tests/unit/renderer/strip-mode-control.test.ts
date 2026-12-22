@@ -104,6 +104,14 @@ describe("Codex's mode control: what a pick does (#847)", () => {
     expect(control().apply(both, 'default')).toMatchObject({ save: { fullAccessGiven: true } })
     expect(control().apply(codex({ rights: { conv: rights() } }), 'default')).not.toHaveProperty('save.fullAccessGiven')
   })
+
+  it('Default picked while the mode is not known marks the tab as one that restarts as Standard too', () => {
+    for (const unknown of [{ unknown: true as const }, { conv: rights(), unknown: true as const }]) {
+      expect(control().apply(codex({ rights: unknown }), 'default'), JSON.stringify(unknown)).toMatchObject({ kind: 'nextStart', save: { fullAccessGiven: true } })
+    }
+    // Another pick is not marked for it.
+    expect(control().apply(codex({ rights: { unknown: true }, ptyExited: true }), 'read-only')).not.toHaveProperty('save.fullAccessGiven')
+  })
 })
 
 describe("Codex's mode control: what the pill says (#847)", () => {
@@ -121,6 +129,14 @@ describe("Codex's mode control: what the pill says (#847)", () => {
     expect(control().current(codex({ rights: { unknown: true } }))).toMatchObject({ id: null, label: 'Not known' })
     // The conversation's setting is read and the running turn is not: the pill does not name the setting as what runs.
     expect(control().current(codex({ rights: { conv: rights({ sandbox: 'read-only' }), unknown: true } }))).toMatchObject({ id: null, label: 'Not known' })
+  })
+
+  it('a mode not known says how it becomes known, on this computer or another', () => {
+    for (const over of [{}, { sessionType: 'ssh' as const }, { launchedCodexPreset: undefined }]) {
+      expect(control().current(codex({ ...over, rights: { unknown: true } })).title, JSON.stringify(over)).toMatch(/^Not known yet\. A restart shows it(\. |$)/)
+    }
+    // On Default there is nothing more to say: these are all the words.
+    expect(control().current(codex({ codexOptions: { permissionsPreset: 'default' }, launchedCodexPreset: 'default', rights: { unknown: true } })).title).toBe('Not known yet. A restart shows it')
   })
 
   it('rights of no named mode are Custom, in the danger tone without a sandbox, with both in the title', () => {
