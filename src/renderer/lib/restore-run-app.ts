@@ -41,15 +41,21 @@ export const ASK_WORDS = Object.freeze({
 /** Tabs whose first output has been heard in this run of the app (a CLI that says nothing is not back). */
 const firstOutput = new Set<string>()
 const listening = new Map<string, () => void>()
+/** Who is told of a tab's first output: the run, once it watches, whether the tab was listened for before it began or not. */
+const tellAtFirstOutput = new Map<string, () => void>()
 
-function listenForFirstOutput(id: string, onHeard: () => void): void {
-  if (firstOutput.has(id) || listening.has(id)) return
+function listenForFirstOutput(id: string, onHeard?: () => void): void {
+  if (firstOutput.has(id)) return
+  if (onHeard) tellAtFirstOutput.set(id, onHeard)
+  if (listening.has(id)) return
   const off = window.electronAPI?.pty?.onData?.(id, () => {
     if (firstOutput.has(id)) return
     firstOutput.add(id)
     listening.get(id)?.()
     listening.delete(id)
-    onHeard()
+    const tell = tellAtFirstOutput.get(id)
+    tellAtFirstOutput.delete(id)
+    tell?.()
   })
   if (typeof off === 'function') listening.set(id, off)
 }
@@ -152,7 +158,7 @@ export function startRestoredTab(id: string, size: Size | undefined): void {
  * until its time ran out.
  */
 export function hearFirstOutput(ids: readonly string[]): void {
-  for (const id of ids) listenForFirstOutput(id, () => {})
+  for (const id of ids) listenForFirstOutput(id)
 }
 
 /** Stop hearing these tabs: their run has ended, or their restore did not land. A tab that printed nothing leaves no listener behind. */
@@ -160,6 +166,7 @@ export function stopHearing(ids: readonly string[]): void {
   for (const id of ids) {
     listening.get(id)?.()
     listening.delete(id)
+    tellAtFirstOutput.delete(id)
   }
 }
 
@@ -201,5 +208,6 @@ export function useRestoreView(): RestoreView | null {
 export function resetRestoreRunForTests(): void {
   for (const off of listening.values()) off()
   listening.clear()
+  tellAtFirstOutput.clear()
   firstOutput.clear()
 }
