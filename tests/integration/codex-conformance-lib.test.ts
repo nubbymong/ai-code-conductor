@@ -10,7 +10,7 @@ import {
   argvShape, flagsMissingFromHelp, helpNamesSubcommand, disabledFeatures, expectedVersion,
   REVIEWED_HELP_DIFFERENCES, RUN_PATH_NAMES, withRunPaths, expectedOnPlatform, withoutLastStdoutLine,
   OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
-  passedNames, warningLines, appWarnings, ALLOWED_APP_WARNINGS, warningProblems,
+  passedNames, warningLines, appWarnings, ALLOWED_APP_WARNINGS, warningProblems, panelWarnings,
   type Capture, type AllowedAppWarning,
 } from './codex-conformance-lib'
 import { codexCommandLine, CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../src/main/providers/codex'
@@ -449,6 +449,19 @@ describe('the warnings a launch line draws (#845)', () => {
   it('-s is also --sandbox: a warning that names the long form counts for a run that passed the short one', () => {
     expect(appWarnings('Warning: --sandbox is deprecated.', passedNames(AGENT))[0]?.names).toEqual(['-s'])
     expect(namesOf(judge(back('0.180.0-alpha.21', AGENT), 'Warning: --sandbox will be removed.', []))).toEqual(['-s'])
+  })
+
+  // Every page of Codex's F2 panel is a warning, and the panel leaves out the "Warning:" stderr has.
+  it('a page of the warnings panel is judged as a warning whatever its words, and a page with none is a problem', () => {
+    const notices = '-c/--config is deprecated for model_reasoning_effort. Save defaults in config.toml.'
+    const quiet = 'model_reasoning_effort is being looked at.'
+    const passed = passedNames(TAB_EFFORT)
+    const shown = panelWarnings([notices, quiet], passed)
+    expect(shown.problems).toEqual([])
+    expect(shown.found.map((w) => w.names)).toEqual([['model_reasoning_effort'], ['model_reasoning_effort']])
+    expect(panelWarnings(['web_search is on.'], passedNames(['-c', 'web_search=live'])).found[0]?.names).toEqual(['web_search'])
+    expect(panelWarnings([notices, '  '], passed).problems).toEqual(['page 2 of the warnings panel shows no words'])
+    expect(panelWarnings(['Running as administrator: shared background server disabled.'], passed)).toEqual({ found: [], problems: [] })
   })
 
   it('a name is read whole: not inside a longer key, a flag or a word', () => {
