@@ -527,6 +527,16 @@ describe('7. a turn that ends on one lone frame', () => {
     codex.dispose()
   }, 30_000)
 
+  // #853 with #859: a message Codex would take in a turn goes the same soon after one, typed into the turn the frame looks
+  // like, or (on Windows, where a digit can read as keys) once the frame has stood its 2 seconds.
+  it.each([['plain words', NOTE], ['words with a digit', 'run step 2']])('a message the door takes while Codex works, %s, is sent once within its own 5 s wait', async (_what, text) => {
+    const codex = ended()
+    expect(await screen.submitCodexText(SID, text, { readyWaitMs: 5_000, whileWorking: 'take' })).toMatchObject({ delivered: true })
+    expect(codex.sent).toEqual([text, '\r'])
+    expect(infos().filter((l) => l.includes('the wait for a ready prompt gave up'))).toEqual([])
+    codex.dispose()
+  }, 30_000)
+
   it('a wait too short for it gives up, and the log says a spinner title stood alone, with no word of the screen', async () => {
     const codex = ended()
     expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 300, placeholderWaitMs: 1_000 })).toEqual({ outcome: 'busy' })
