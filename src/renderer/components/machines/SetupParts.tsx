@@ -64,15 +64,23 @@ function Need({ row, busy, checking, onCheck, onCopy, lit, onLitDone }: { row: S
   const done = useRef(onLitDone)
   done.current = onLitDone
   const arrived = lit && !motionOff()
-  // Once per ask, never once per show of the page.
-  useOnChange(() => { if (lit) ref.current?.scrollIntoView?.({ block: 'nearest' }) }, [lit])
-  // Lit once: when its animation ends the request is forgotten, so showing the page again does not play it again.
+  // Once per ask, never once per show of the page. With reduced motion nothing is drawn that could end, so it is over at once.
+  useOnChange(() => {
+    if (!lit) return
+    ref.current?.scrollIntoView?.({ block: 'nearest' })
+    if (motionOff()) done.current?.()
+  }, [lit])
+  // Lit once: when its animation ends, or is cancelled, the request is forgotten, so showing the page again does not play it again.
   useEffect(() => {
     const el = ref.current
     if (!lit || !el) return
     const ended = (e: Event) => { if (e.target === el) done.current?.() }
     el.addEventListener('animationend', ended)
-    return () => el.removeEventListener('animationend', ended)
+    el.addEventListener('animationcancel', ended)
+    return () => {
+      el.removeEventListener('animationend', ended)
+      el.removeEventListener('animationcancel', ended)
+    }
   }, [lit])
   return (
     <div ref={ref} className="su-need grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 items-start -mx-2 px-2 pt-0.5 pb-1.5 mb-0.5 rounded-[8px]" data-need={row.id} data-arrived={arrived ? '' : undefined} data-testid="machines-bar-setup-row">
