@@ -29,8 +29,10 @@
   (`question-watch.ts`). It is read only while a question waits: when the
   question comes; after a key into the session or an event that names no answer,
   at the next output; and for 2 s after a key while it still shows. At most one
-  read in 500 ms. A screen that says neither, or could not be read, is read
-  again. What is drawn while a screen that shows the question is read brings one
+  read in 500 ms. A screen that says neither is read again at the next output,
+  ten times at most until the next key or event (counted with the reads of a
+  question not seen yet); one that could not be read is read again. What is
+  drawn while a screen that shows the question is read brings one
   more read, once for each key or event, so a screen that keeps drawing is not
   read for as long as the question stands. A question ends this way once the
   screen has shown it. With

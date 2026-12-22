@@ -281,8 +281,10 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
     state.noneOnce = false
     return otherwise
   }
-  // Neither: the screen does not say.
-  if (reading.shows === null) return hooked.length > 0 ? 'again' : otherwise
+  // Neither: the screen does not say. A waiting question counts such a reading
+  // as it does one that has not seen it, so a screen that draws on is not read
+  // for ever; a run's start is watched as before.
+  if (reading.shows === null) return state.start || hooked.length === 0 ? otherwise : 'unseen'
   const byKey = state.unseenOver
   // `shown` is only ever set by a reading asked after the question came.
   const gone = new Set(hooked.filter((q) => q.shown || (q.seq ?? 0) <= (byKey ?? 0)))

@@ -21,8 +21,9 @@ export const QUESTION_READ_DELAY_MS = 500
  *  read that failed) asked again on their own, before the next output is waited
  *  for: what answers a question may be the last thing drawn. */
 const MISSES_ASKED_AGAIN = 6
-/** The readings that showed none while no question had yet been seen on the
- *  screen, before the reading stops until something else happens. */
+/** The readings that said nothing of a waiting question (none while it had not
+ *  been seen on the screen, or neither), before the reading stops until a key or
+ *  an event. */
 const UNSEEN_READS = 10
 /** A screen that still shows a question this soon after a key may not show the
  *  key's answer yet (a slow link, with other output drawing), so it is read at
@@ -35,7 +36,7 @@ const KEY_READ_FOR_MS = 3000
 const KEY_READS = 6
 
 /** What a reading led to: read again at the next output ('again'), the same but
- *  not for ever ('unseen': no question was seen on the screen yet), once more on
+ *  not for ever ('unseen': it said nothing of a waiting question), once more on
  *  its own after the delay ('once'), or nothing more until something else
  *  happens ('done'). */
 export type QuestionVerdict = 'done' | 'again' | 'unseen' | 'once'
