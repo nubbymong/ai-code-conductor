@@ -131,6 +131,24 @@ const SERVER_HOW = new Set(['enabled', 'required', 'tools', 'enabled_tools', 'di
 const serverOf = (p: Path): string | null => (p[0] === 'mcp_servers' && p.length > 1 ? p[1] : null)
 const howOf = (p: Path): boolean => p.length > 2 && SERVER_HOW.has(p[2])
 
+/** A tool's connection keys that Codex writes back (0.153.4 to 0.179.0). */
+const CONNECTION = new Set(['command', 'args', 'env', 'env_vars', 'cwd', 'url', 'bearer_token', 'bearer_token_env_var', 'http_headers',
+  'env_http_headers', 'http_headers_helper', 'http_headers_helper_env_vars', 'environment_id', 'auth', 'scopes', 'oauth', 'oauth_resource'])
+const EMPTY = new Set([hashOf({ type: 'array', value: [] }), hashOf({ type: 'table', value: [] })])
+/** The values Codex does not write where they are the default. */
+const DEFAULTS = new Map(Object.entries({
+  auth: hashOf({ type: 'string', value: 'oauth' }), environment_id: hashOf({ type: 'string', value: 'local' }),
+  enabled: hashOf({ type: 'boolean', value: true }), required: hashOf({ type: 'boolean', value: false }),
+  supports_parallel_tool_calls: hashOf({ type: 'boolean', value: false }),
+}))
+
+/** True: Codex drops this key when it writes a tool's entry again (`codex mcp add` writes every one), so an account
+ *  without it has not had it taken out. `hash` is the value's. */
+function codexDrops(p: Path, hash: string): boolean {
+  if (serverOf(p) === null || p.length < 3) return false
+  return EMPTY.has(hash) || (!CONNECTION.has(p[2]) && !SERVER_HOW.has(p[2])) || (p.length === 3 && DEFAULTS.get(p[2]) === hash)
+}
+
 /** The group a key belongs to; null for a key on its own. A server's connection is one, and so are the two names of
  *  its start timeout, of which Codex takes the seconds whenever both stand. */
 function groupOf(p: Path): string | null {
@@ -319,17 +337,19 @@ function ownership(leaves: Leaf[], carried: Map<string, Leaf>, marks: Map<string
   const servers = new Set<string>()
   /** A group is the account's own as it stands; a tool's connection takes the whole tool with it. */
   const keep = (g: string, p: Path): void => { groups.add(g); if (serverOf(p) !== null && !howOf(p)) servers.add(p[1]) }
-  // So is one the account took a key out of: nothing of it follows the user's file.
+  // So is one the account took a key out of (a key Codex itself drops is not one): nothing of it follows the user's file.
   const held = new Set(leaves.map((l) => l.name))
-  for (const p of [...marks.keys()].filter((name) => !held.has(name)).map(pathOfName)) {
+  for (const [name, mark] of marks) {
+    if (held.has(name)) continue
+    const p = pathOfName(name)
     const g = groupOf(p)
-    if (g !== null) keep(g, p)
+    if (g !== null && !codexDrops(p, mark.hash)) keep(g, p)
   }
   for (const l of leaves) {
     const g = groupOf(l.path)
     if (g === null || groups.has(g)) continue
     const here = leaves.filter((o) => groupOf(o.path) === g)
-    const theirs = [...carried.values()].filter((o) => groupOf(o.path) === g && !marks.get(o.name)?.out)
+    const theirs = [...carried.values()].filter((o) => groupOf(o.path) === g && !marks.get(o.name)?.out && (held.has(o.name) || !codexDrops(o.path, hashOf(o.value))))
     const whole = here.length === theirs.length && here.every((o) => theirs.some((t) => t.name === o.name))
     if (here.some((o) => !app.has(o.name) || (byValueOnly.has(o.name) && !whole))) keep(g, l.path)
   }
@@ -418,7 +438,9 @@ function merge(account: string, statements: TomlStatement[], comments: { start: 
   const wanted: Leaf[] = []
   for (const l of user.carried.values()) {
     if (standing.has(l.name)) continue
-    if (!held.has(l.name) && marks.has(l.name)) continue
+    // Taken out in the account: it stays out. A key Codex dropped was not taken out, so a new value of the user's arrives.
+    const mark = marks.get(l.name)
+    if (!held.has(l.name) && mark && (!codexDrops(l.path, mark.hash) || hashOf(l.value) === mark.hash)) continue
     if (taken(l.path) || overlaps(l.path)) own.add(said(l.path))
     else wanted.push(l)
   }
