@@ -32,27 +32,34 @@ shell, on this computer and on another. The window applies it; main writes, thro
 | Text only (valid UTF-8), at most 100,000 bytes | A clipboard write is something a person meant to paste. The bound is Codex's own, and keeps a flood of output from filling the clipboard. |
 | Control characters other than tab and newline removed | A pasted escape sequence or carriage return can do something in the terminal or program it is pasted into, such as end a bracketed paste or submit a line. |
 | From the tab in front of a focused window | A tab the user is not looking at has no copy of theirs to deliver. |
-| Within 2 seconds of the user's own mouse release, right press or copy key in that tab | A copy follows a gesture. Output alone can then write nothing. The gesture is read from the window's input events, which no output can make. |
+| Within 2 seconds of the user's own click, right press or copy key that the program in that tab is given | A program's copy follows its own input, so input it was not given can be followed by none of its copies: a click while it does not use the mouse, or with the key that selects in the app; a press the app keeps for its own menu or copy; a chord the terminal does not send on. Output alone can then write nothing: the input is read from the window's events and the terminal's own key event, which no output can make. A release that has not come is not waited for past a lost focus or a new press. |
 | Main checks the sender and the text's shape again | The channel is the app's own window's, and what it accepts is what the rule gives. |
 | Nothing copied is logged | It can be anything the user copies, secrets included. |
 
-A write that is dropped says so in the tab, `Copy not taken`, once in a tab, with the rule in its hover.
+A write that is dropped from a tab on another machine says so there, `Copy not taken`, once in a tab, with the rule in
+its hover. A tab on this computer drops it without a word: a program here has the clipboard itself, so nothing is lost
+(a tab here that was connected elsewhere by hand, with a typed ssh, gets no word either).
 
-The keys that copy are Ctrl+C and Ctrl+Insert, plus those an assistant's package declares (`copyKeys`; Codex declares
-`o`, its Ctrl+O). No assistant is named in the rule or in the view.
+The key that copies is Ctrl+C, plus those an assistant's package declares (`copyKeys`; Codex declares `o`, its Ctrl+O).
+It is read from xterm's `onKey`, so a chord the app claims for itself (Ctrl+Shift+C) or one the terminal sends nothing
+for (Ctrl+Insert, its own copy) is none. No assistant is named in the rule or in the view.
 
 For Codex to send its copy from another machine it must know it is reached over the network. The session helper
 starts it with no SSH variable on Linux and macOS, so its remote launch sets `SSH_TTY`, as OpenSSH does
-(`src/main/providers/codex/over-ssh-env.ts`). Codex then also leaves alone what belongs to the machine's own screen
-(its text clipboard reads, local file links). Claude Code and plain shells are started as before.
+(`src/main/providers/codex/over-ssh-env.ts`). Codex 0.179.0 then does the rest of what it does over SSH: it reads no
+text clipboard there and links no local image, turns off primary selection and its local resume report, uses narrow
+ambiguous width on Windows, asks the terminal's identity on Linux and macOS, no longer looks for the desktop session
+through `XDG_SESSION_ID` when it watches for a screen lock, and prefers a sign-in by device code to opening a browser
+on that machine (a company gateway's or configuration server's sign-in; the app's own sign-in tab there already asks
+for a device code). Claude Code and plain shells are started as before.
 
 A take-over's replay carries no OSC 52: the app that ran before took it or did not then.
 
 ## What the limits do not stop
 
 Said plainly, so that the pass judges the real rule. A program in the tab in front that writes just after the user
-releases the mouse or presses a copy key there is taken: the app cannot tell the user's copy from another write in
-those 2 seconds. Ctrl+C is also how a program is interrupted, so it opens the same 2 seconds. The limits narrow the
+clicks or presses a copy key that the program is given there is taken: the app cannot tell the user's copy from another
+write in those 2 seconds. Ctrl+C is also how a program is interrupted, so it opens the same 2 seconds. The limits narrow the
 door to the tab the user is working in and to moments they act in it; they do not make the program in that tab
 trusted.
 

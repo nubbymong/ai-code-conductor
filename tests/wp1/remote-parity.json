@@ -868,7 +868,7 @@
    "what": "What Codex is told about where it runs, so what it copies reaches this computer",
    "state": "different",
    "natural": true,
-   "why": "Natural, by reason: a program on this computer puts its copy on this computer's clipboard itself, and one on a machine can only send it to the terminal (OSC 52), from where the app takes it (ADR-069). Codex does that where it knows it is reached over the network, which it reads from SSH_TTY. The session helper starts it on a Linux or macOS machine with no SSH variable, so the remote launch sets it (src/main/providers/codex/over-ssh-env.ts); a local start does not. The app's side, taking what a program sends, is one rule for every assistant and place.",
+   "why": "Natural, by reason: a program on this computer puts its copy on this computer's clipboard itself, and one on a machine can only send it to the terminal (OSC 52), from where the app takes it (ADR-069). Codex does that where it knows it is reached over the network, which it reads from SSH_TTY. The session helper starts it on a Linux or macOS machine with no SSH variable, so the remote launch sets it (src/main/providers/codex/over-ssh-env.ts); a local start does not. Codex then also does the rest of what it does over SSH (ADR-069 lists it). The app's side, taking what a program sends, is one rule for every assistant and place.",
    "scans": [
     "B:codex:env:SSH_TTY"
    ]

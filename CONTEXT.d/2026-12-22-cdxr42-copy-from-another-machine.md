@@ -2,10 +2,13 @@
 
 - Every terminal takes a program's clipboard write (OSC 52) by one rule, ADR-069:
   text only, the "c" selection, 100,000 bytes, control characters out, the tab in
-  front of a focused window, within 2 seconds of the user's own mouse release,
-  right press or copy key there. A query is answered with nothing. A dropped
-  write says Copy not taken, once in a tab. Main writes, for the app's window
-  only, after its own check of the text.
+  front of a focused window, within 2 seconds of the user's own click, right
+  press or copy key (Ctrl+C, or Codex's Ctrl+O) that the program there is given.
+  A query is answered with nothing. A dropped write says Copy not taken, once, in
+  a tab on another machine alone. Main writes, for the app's window only, after
+  its own check of the text. A write counts as the sign of a right press's copy
+  only where the app takes it.
+- The threat model and ADR-032 are brought in line with ADR-069.
 - The session helper starts a program on Linux and macOS with no SSH variable,
   so Codex there copied to that machine alone. Its remote launch now sets
   SSH_TTY (parity list entry N7). Claude Code and plain shells start as before.
