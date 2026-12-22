@@ -22,8 +22,8 @@ export const QUESTION_READ_DELAY_MS = 500
  *  for: what answers a question may be the last thing drawn. */
 const MISSES_ASKED_AGAIN = 6
 /** The readings that said nothing of a waiting question (none while it had not
- *  been seen on the screen, or neither), before the reading stops until a key or
- *  an event. */
+ *  been seen on the screen, neither, or no reading at all), before the reading
+ *  stops until a key or an event. */
 const UNSEEN_READS = 10
 /** A screen that still shows a question this soon after a key may not show the
  *  key's answer yet (a slow link, with other output drawing), so it is read at
@@ -116,6 +116,11 @@ async function readNow(sessionId: string, w: Watch): Promise<void> {
   if (last) w.byKey = null
   if (!got) {
     w.drawn ||= before
+    // It says nothing of a waiting question either, and counts the same. A run's start is watched as before.
+    if (!w.state.start && ++w.unseen >= UNSEEN_READS) {
+      w.armed = false
+      return
+    }
     // A key's reads go on by their own count; any other read that gave nothing is asked again a few times.
     if (w.byKey || (!byKey && ++w.misses <= MISSES_ASKED_AGAIN)) schedule(sessionId, w)
     return
