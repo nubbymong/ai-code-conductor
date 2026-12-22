@@ -23,9 +23,11 @@
   (tests/integration/codex-rights-conformance.ts).
 - Measured on the real Codex in CI: 0.179.0 keeps a resumed conversation's
   approval setting and full access, and takes a Standard conversation's sandbox
-  from config.toml; 0.153.4 and 0.155.1 read config.toml again. 0.179.0 asks a
+  from config.toml, full access included, also at the start after one that
+  left Unrestricted; 0.153.4 and 0.155.1 read config.toml again. 0.179.0 asks a
   folder that was said no to whether to open it restricted, and asks nothing
-  in a folder with no project marker. The words above claim only this.
+  in a folder with no decision and no project marker. The words claim only
+  this.
 - Open: those 0.179.0 results differ from what the change was planned on, so
   the cases that expect the planned ones are left as they are and are red on
   that version until decided.

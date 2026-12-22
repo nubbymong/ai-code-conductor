@@ -1096,10 +1096,11 @@ confirm it (see *Sign-in recovery* below).
   gives Codex no permission setting, so a new conversation follows Codex's own
   `config.toml`. For a conversation that is already there Codex decides (Codex
   0.179.0 keeps its approval setting, and Full access if it had that, but can
-  take the sandbox from `config.toml`; an older one reads `config.toml`
-  again); `/permissions` shows and sets it. A tab moved from *Unrestricted* to
-  *Default* resumes as *Standard*. *Approve for me* has Codex's own reviewer
-  answer the approval questions. *Plan mode* starts the
+  take the sandbox from `config.toml`, full access included; an older one reads
+  `config.toml` again); `/permissions` shows and sets it. A tab moved from
+  *Unrestricted* to *Default* resumes as *Standard* on that start, and follows
+  Codex's rule after it. *Approve for me* has Codex's own reviewer answer the
+  approval questions. *Plan mode* starts the
   session read-only and turns on Codex's own Plan mode once Codex is ready; if
   it cannot, a note says so (type `/plan`, or `/permissions` to change what
   Codex may do). The permission pill reads *plan* only while Codex shows its
