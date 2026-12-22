@@ -244,8 +244,6 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     test.setTimeout(150_000)
     fs.mkdirSync(OUT, { recursive: true })
     ctx = await launchIsolatedApp({ seedExtra: seed })
-    // Whatever the boot left open (a notice, a tour step), closed.
-    for (let i = 0; i < 3; i++) { await page().keyboard.press('Escape'); await page().waitForTimeout(200) }
     // What main holds, read before this spec takes over (SENT39): the seeded finding of a change the app is proven to
     // handle was closed at the start, and is one of the findings the rows below are given (a dismissed one is not listed).
     const readState = (): Promise<SentinelStateSnapshot | null> => page().evaluate(() => (window as unknown as { electronAPI: { sentinel: { getState(): Promise<SentinelStateSnapshot | null> } } }).electronAPI.sentinel.getState())

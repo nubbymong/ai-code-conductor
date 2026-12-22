@@ -164,8 +164,9 @@ export function remoteSessionId(appPtyId: string): string {
 
 /** End's folder removal, asked again after `held` (2.1.3-beta.25, found by
  *  the remote e2e): the waits before each new try,
- *  3.25 s in all. A holder answers term.end before it drops its record
- *  (helper/src/serve.rs carry_out_end), and one killed on the host leaves
+ *  3.25 s in all. A holder from before 2.1.3-beta.42 answers term.end before
+ *  it drops its record (from then it drops it first: helper/src/serve.rs
+ *  carry_out_end), and one killed on the host leaves
  *  its record until list mode drops it; until beta.24 the start-up list
  *  removed what End left. */
 export const END_FOLDER_RETRY_MS: readonly number[] = [250, 1_000, 2_000]

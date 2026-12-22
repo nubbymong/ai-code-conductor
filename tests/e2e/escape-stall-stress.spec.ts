@@ -4,11 +4,12 @@
  * On Windows runners a start at times stops at launchIsolatedApp's first
  * Escape press ("Escape 1 of 3: no answer in 10000 ms") while main and the
  * renderer both answer in about 13 ms (CONTEXT.d/2026-12-13-b38-escape-stall.md
- * lists the sightings). This spec starts the isolated app many times on one
- * runner and presses Escape exactly as launchIsolatedApp does (it calls
- * launchIsolatedApp), in two arms, interleaved A B B A so that neither arm
+ * lists the sightings). Since 2.1.3-beta.42 (#840) no other start presses a
+ * key. This spec starts the isolated app many times on one runner and has
+ * each start press Escape as every start did until then (launchIsolatedApp
+ * with pressEscape), in two arms, interleaved A B B A so that neither arm
  * gets more of the runner's early or late minutes:
- *   - `as-is`: the start every spec makes;
+ *   - `as-is`: the start as it was, with its presses;
  *   - `occlusion-off`: the same start with Chromium's native window occlusion
  *     (the CalculateNativeWinOcclusion feature) off for that start only, the
  *     candidate fix for hypothesis H1 (the off-screen, inactive e2e window at
@@ -158,6 +159,7 @@ async function oneStart(n: number, arm: Arm, moduleFile: string): Promise<StartR
   try {
     ctx = await launchIsolatedApp({
       electronArgs: arm === 'occlusion-off' ? ['-r', moduleFile] : [],
+      pressEscape: true,
       probe: {
         press: (press, r) => { presses.push({ press, outcome: r.outcome, ms: r.ms }) },
         // A stalled press is watched a while longer before the close: does it ever answer (pressFinally)?

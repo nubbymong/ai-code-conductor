@@ -399,6 +399,21 @@ pub const TOUCH_EVERY_TEST: Duration = Duration::from_secs(2);
 pub const TOUCH_EVERY: Duration = if cfg!(debug_assertions) { TOUCH_EVERY_TEST } else { TOUCH_EVERY_RELEASE };
 /// How long an end waits for a launch in progress to put its holder in place.
 const LAUNCH_WAIT: Duration = Duration::from_secs(30);
+/// The longest the end of a session waits for the store's lock before it
+/// removes its record without it (#833): half the app's 10 s for a reply
+/// (`REPLY_TIMEOUT_MS`). The end's other waits (a launch in progress, a picture
+/// writer, a program that ignores the hang-up, output an attached connection
+/// does not read) come before it and are on top of it, so with those and a lock
+/// that stays held the answer can still pass the app's 10 s. Every other use of
+/// the lock waits `store::LOCK_WAIT`, but a record's write back
+/// (`WRITE_BACK_LOCK_WAIT`).
+const END_LOCK_WAIT: Duration = Duration::from_secs(5);
+/// The longest the write back of a record (`restore_record`) waits for the
+/// store's lock: it holds the record meanwhile, and an end asked then waits for
+/// the record before its own `END_LOCK_WAIT`, so the two stay inside the app's
+/// time for a reply (#833).
+#[cfg(unix)]
+const WRITE_BACK_LOCK_WAIT: Duration = Duration::from_secs(4);
 /// How often the clock looks whether the app process that launched a clock
 /// holder still runs, while nobody is attached (`AppProcess`): once it is
 /// gone, the holder ends at most this much later than its away time after
@@ -996,6 +1011,37 @@ impl Drop for Forwarding {
 enum Flow {
     Continue,
     Close,
+}
+
+/// A build with debug assertions only, the one `cargo test` runs: an attach
+/// waits here, after its reply and replay and before its connection takes hook
+/// events and tool streams, while the file `AICC_HELPER_ATTACH_GATE` names is
+/// there (30 s at the most), so a test can act in that gap (#842). A release
+/// build does nothing, whatever the environment says.
+fn debug_attach_gate() {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let Some(gate) = std::env::var_os("AICC_HELPER_ATTACH_GATE").map(PathBuf::from) else {
+        return;
+    };
+    let until = Instant::now() + Duration::from_secs(30);
+    while gate.exists() && Instant::now() < until {
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// A build with debug assertions only, the one `cargo test` runs: an end makes
+/// the file `AICC_HELPER_END_SIGN` names just before it removes its record, so
+/// a test can act while the end is in that removal (#833). A release build does
+/// nothing, whatever the environment says.
+fn debug_end_sign() {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    if let Some(sign) = std::env::var_os("AICC_HELPER_END_SIGN") {
+        let _ = std::fs::write(sign, b"");
+    }
 }
 
 fn reply(t: &str, re: u64, more: Vec<(&str, Value)>) -> Value {
@@ -2066,6 +2112,18 @@ impl Serve {
         while self.forwarders.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
+        // The record goes before anyone is told the session ended (#833): the
+        // app removes the session's folder once it hears, and keeps it while
+        // the record is there. The store's lock is waited for at most
+        // `END_LOCK_WAIT`, and the record is removed without it after that.
+        // Done before `ended` is set, so a `term.end` that comes meanwhile
+        // waits in `enders` and is answered with the rest.
+        {
+            // A change being written finishes first, and none follows (`ending`).
+            let _record = lock(&self.record);
+            debug_end_sign();
+            store::remove_within(&self.opts.store, &self.opts.sid, std::process::id(), END_LOCK_WAIT);
+        }
         let (enders, attached) = {
             let mut st = lock(&self.state);
             st.ended = Some(code);
@@ -2108,11 +2166,6 @@ impl Serve {
                 drop(live);
                 told.push(a);
             }
-        }
-        {
-            // A change being written finishes first, and none follows (`ending`).
-            let _record = lock(&self.record);
-            store::remove(&self.opts.store, &self.opts.sid, std::process::id());
         }
         self.listener.remove();
         #[cfg(unix)]
@@ -2283,15 +2336,16 @@ impl Serve {
 
     /// Write the record back if it is gone (list mode removes a record whose
     /// socket it cannot find). Under the record's lock, then the store's (the
-    /// order an end takes them in); a record another holder wrote meanwhile
-    /// is left alone.
+    /// order an end takes them in), waiting for the store's up to
+    /// `WRITE_BACK_LOCK_WAIT`; a record another holder wrote meanwhile is left
+    /// alone.
     #[cfg(unix)]
     fn restore_record(&self) {
         let mut rec = lock(&self.record);
         if self.ending.load(Ordering::SeqCst) {
             return;
         }
-        let _store = match store::lock(&self.opts.store) {
+        let _store = match store::lock_within(&self.opts.store, WRITE_BACK_LOCK_WAIT) {
             Ok(l) => l,
             Err(_) => return,
         };
@@ -3216,6 +3270,7 @@ impl Serve {
             if conn.send_json(reply("term.attached", id, more)).is_err() || conn.send_terminal(&attachment.replay.bytes).is_err() {
                 return Flow::Close;
             }
+            debug_attach_gate();
             // The hook events go to this attach from here: the hook pump
             // writes the waiting ones, and each new one, after the reply and
             // its replay, under this gate.

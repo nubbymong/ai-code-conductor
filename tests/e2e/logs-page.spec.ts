@@ -277,8 +277,6 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     test.setTimeout(150_000)
     fs.mkdirSync(OUT, { recursive: true })
     ctx = await launchIsolatedApp({ seedExtra: seedConfig })
-    // Whatever the boot left open (a notice, a tour step), closed.
-    for (let i = 0; i < 3; i++) { await page().keyboard.press('Escape'); await page().waitForTimeout(200) }
     await takeOver()
     await size(1440, 900)
     await page().locator('aside [data-tour="nav-logs"]').click()

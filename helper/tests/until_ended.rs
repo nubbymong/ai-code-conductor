@@ -119,12 +119,17 @@ fn msg(t: &str, id: u64, more: Vec<(&str, Value)>) -> Value {
 
 /// Run the helper with `args`, its output going to files (a holder it
 /// starts outlives it, and would hold a pipe open): its exit code, standard
-/// output and standard error.
-fn run_detaching(args: &[&str], tag: &str) -> (Option<i32>, String, String) {
+/// output and standard error. With `sign`, a holder it starts makes that file
+/// when its end reaches the record's removal (serve.rs, `debug_end_sign`).
+fn run_detaching(args: &[&str], tag: &str, sign: Option<&std::path::Path>) -> (Option<i32>, String, String) {
     let base = std::env::temp_dir().join(format!("aicc-until-ended-run-{tag}-{}", std::process::id()));
     let out_path = base.with_extension("out");
     let err_path = base.with_extension("err");
-    let status = Command::new(HELPER)
+    let mut command = Command::new(HELPER);
+    if let Some(sign) = sign {
+        command.env("AICC_HELPER_END_SIGN", sign);
+    }
+    let status = command
         .args(args)
         .stdin(Stdio::null())
         .stdout(fs::File::create(&out_path).expect("a file for stdout"))
@@ -141,10 +146,20 @@ fn run_detaching(args: &[&str], tag: &str) -> (Option<i32>, String, String) {
 /// Start a detached holder with `lifetime` (`--until-ended`, or `--away N`);
 /// the record it printed.
 fn hold(store: &Folder, sid: &str, lifetime: &[&str]) -> Rec {
+    start_hold(store, sid, lifetime, None)
+}
+
+/// `hold`, the holder making the file `sign` when its end reaches the record's
+/// removal.
+fn hold_signed(store: &Folder, sid: &str, lifetime: &[&str], sign: &std::path::Path) -> Rec {
+    start_hold(store, sid, lifetime, Some(sign))
+}
+
+fn start_hold(store: &Folder, sid: &str, lifetime: &[&str], sign: Option<&std::path::Path>) -> Rec {
     let store_arg = store.arg();
     let mut args: Vec<&str> = vec!["hold", "--detach", "--store", store_arg.as_str(), "--session", sid, "--label", "Test terminal"];
     args.extend_from_slice(lifetime);
-    let (code, stdout, stderr) = run_detaching(&args, sid);
+    let (code, stdout, stderr) = run_detaching(&args, sid, sign);
     assert_eq!(code, Some(0), "hold --detach {lifetime:?} failed: {stdout} / {stderr}");
     Rec(json::parse(stdout.trim().as_bytes()).unwrap_or_else(|e| panic!("hold printed {stdout:?} ({e:?})")))
 }
@@ -618,7 +633,7 @@ fn until_ended_and_an_away_clock_cannot_be_given_together() {
         vec!["hold", "--detach", "--store", store_arg.as_str(), "--session", "until-0009", "--until-ended", "--away", "60"],
         vec!["hold", "--store", store_arg.as_str(), "--session", "until-0009", "--away", "60", "--until-ended"],
     ] {
-        let (code, stdout, stderr) = run_detaching(&args, "until-0009");
+        let (code, stdout, stderr) = run_detaching(&args, "until-0009", None);
         assert_eq!(code, Some(2), "{args:?}: {stdout} / {stderr}");
         assert!(stderr.contains("--until-ended and --away cannot be given together"), "{args:?}: {stderr}");
         assert!(stdout.is_empty(), "{args:?}: {stdout}");
@@ -726,4 +741,146 @@ fn a_holder_whose_socket_was_taken_binds_it_again_and_is_still_reached() {
         end(&rec.0);
         assert!(!socket.exists(), "{lifetime:?}: the socket bound again outlived the holder");
     }
+}
+
+/// The end of a session answers only once its record is gone (#833): the app
+/// takes the session's folder away as soon as `term.ended` comes, and a record
+/// still there has it keep the folder. The record's removal takes the store's
+/// lock, which this test holds.
+#[test]
+fn term_ended_comes_only_once_the_record_is_gone() {
+    let _serial = one_at_a_time();
+    let store = Folder::new("store-end-record");
+    let sid = "until-0014";
+    // Nothing launched: the holder's end does nothing that takes time, so
+    // only the record's removal can keep the answer.
+    let kept = Held(hold(&store, sid, &["--until-ended"]));
+    let locked = aicc_helper::store::lock(&store.0).expect("the store's lock");
+    let mut app = App::connect(&kept.0, &hello::LOCAL_CAPS);
+    let id = app.id();
+    app.client.send(msg("term.end", id, vec![])).expect("send term.end");
+    // Nothing answers while the record cannot be removed.
+    let until = Instant::now() + Duration::from_secs(2);
+    while app.pump(until) {}
+    assert!(app.got.is_empty(), "answered with the store's lock held: {:?}; the record was there: {}", texts(&app.got), record_file(&store, sid).is_some());
+    drop(locked);
+    let ended = app.wait_for("term.ended", |m| m.get("re").and_then(Value::as_u64) == Some(id));
+    assert_eq!(t_of(&ended), "term.ended", "{}", ended.to_json());
+    assert!(record_file(&store, sid).is_none(), "the record was still there at term.ended");
+    assert!(gone(kept.0.pid(), WAIT), "the holder outlived term.end");
+}
+
+/// What the app gives a holder for its reply (`REPLY_TIMEOUT_MS`,
+/// src/main/session-helper/connection.ts).
+const APP_REPLY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A store's lock that cannot be had at all (another program of this account
+/// keeps it, all along) does not keep the end from answering inside the app's
+/// time: the removal waits for it a while (`END_LOCK_WAIT`, 5 s,
+/// src/serve.rs), removes the record without it, and the answer goes.
+#[test]
+fn term_ended_still_comes_with_the_record_gone_when_the_store_lock_stays_held() {
+    let _serial = one_at_a_time();
+    let store = Folder::new("store-end-held");
+    let work = Folder::new("work-end-held");
+    let sid = "until-0015";
+    let kept = Held(hold(&store, sid, &["--until-ended"]));
+    launch_and_let_go(&kept.0, &work);
+    let locked = aicc_helper::store::lock(&store.0).expect("the store's lock");
+    let mut app = App::connect(&kept.0, &hello::LOCAL_CAPS);
+    let id = app.id();
+    let asked = Instant::now();
+    let ended = app.call(msg("term.end", id, vec![]));
+    let waited = asked.elapsed();
+    assert_eq!(t_of(&ended), "term.ended", "{}", ended.to_json());
+    assert!(record_file(&store, sid).is_none(), "the record was still there at term.ended");
+    assert!(waited >= Duration::from_secs(5), "the removal did not wait for the lock: answered after {waited:?}");
+    assert!(waited < APP_REPLY_TIMEOUT, "answered after {waited:?}, past the app's own time for a reply");
+    drop(locked);
+    assert!(gone(kept.0.pid(), WAIT), "the holder outlived term.end");
+}
+
+/// A holder writing its record back, after its socket file was taken, holds the
+/// record while it waits for the store's lock, and an end asked then waits for
+/// the record first (#833). The write back waits at most 4 s
+/// (`WRITE_BACK_LOCK_WAIT`, src/serve.rs), so with the end's own 5 s the answer
+/// still comes inside the app's time.
+#[cfg(unix)]
+#[test]
+fn an_end_behind_a_record_being_written_back_answers_inside_the_app_s_time() {
+    let _serial = one_at_a_time();
+    let store = Folder::new("store-end-back");
+    let sid = "until-0017";
+    // Nothing launched: the end does no slow work of its own.
+    let kept = Held(hold(&store, sid, &["--until-ended"]));
+    // Connected before the socket file goes: this connection stays open.
+    let mut app = App::connect(&kept.0, &hello::LOCAL_CAPS);
+    let locked = aicc_helper::store::lock(&store.0).expect("the store's lock");
+    let socket = PathBuf::from(kept.0.text("endpoint"));
+    fs::remove_file(&socket).expect("take the socket, as a sweep of /tmp does");
+    let deadline = Instant::now() + WAIT;
+    while fs::symlink_metadata(&socket).is_err() {
+        assert!(Instant::now() < deadline, "the socket was never bound again");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // The holder takes the record straight after it binds, and waits for the
+    // lock. A while for it to get there: the lower bound below fails the test if
+    // it had not, so the wait cannot make it pass.
+    std::thread::sleep(Duration::from_secs(2));
+    let id = app.id();
+    let asked = Instant::now();
+    let ended = app.call(msg("term.end", id, vec![]));
+    let waited = asked.elapsed();
+    assert_eq!(t_of(&ended), "term.ended", "{}", ended.to_json());
+    assert!(record_file(&store, sid).is_none(), "the record was still there at term.ended");
+    // Longer than the end's own 5 s: it did wait behind the write back.
+    assert!(waited > Duration::from_secs(6), "the end did not wait behind the record being written back: answered after {waited:?}");
+    assert!(waited < APP_REPLY_TIMEOUT, "answered after {waited:?}, past the app's own time for a reply");
+    drop(locked);
+    assert!(gone(kept.0.pid(), WAIT), "the holder outlived term.end");
+}
+
+/// A second `term.end` that comes while the record's removal waits is answered
+/// like the first: each once, neither twice. The second is sent once the first
+/// is in that removal, which the holder signs with a file (a build with debug
+/// assertions, as `cargo test` builds it), so the window the test is about is
+/// there every time.
+#[test]
+fn a_second_term_end_while_the_removal_waits_is_answered_once_like_the_first() {
+    let _serial = one_at_a_time();
+    let store = Folder::new("store-end-two");
+    let work = Folder::new("work-end-two");
+    let sign = work.0.join("end-sign");
+    let sid = "until-0016";
+    let kept = Held(hold_signed(&store, sid, &["--until-ended"], &sign));
+    let locked = aicc_helper::store::lock(&store.0).expect("the store's lock");
+    let mut first = App::connect(&kept.0, &hello::LOCAL_CAPS);
+    let mut second = App::connect(&kept.0, &hello::LOCAL_CAPS);
+    let first_id = first.id();
+    // Not the first's number, so an answer that goes to the wrong one shows.
+    let _ = second.id();
+    let second_id = second.id();
+    first.client.send(msg("term.end", first_id, vec![])).expect("send term.end");
+    let deadline = Instant::now() + WAIT;
+    while !sign.exists() {
+        assert!(Instant::now() < deadline, "the first end never reached the record's removal");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    second.client.send(msg("term.end", second_id, vec![])).expect("send the second term.end");
+    // Neither is answered while the record cannot be removed.
+    let until = Instant::now() + Duration::from_secs(1);
+    while first.pump(until) {}
+    while second.pump(Instant::now() + Duration::from_millis(100)) {}
+    assert!(first.got.is_empty() && second.got.is_empty(), "answered with the store's lock held: {:?} {:?}", texts(&first.got), texts(&second.got));
+    drop(locked);
+    for (app, id) in [(&mut first, first_id), (&mut second, second_id)] {
+        let ended = app.wait_for("term.ended", |m| m.get("re").and_then(Value::as_u64) == Some(id));
+        assert_eq!(t_of(&ended), "term.ended", "{}", ended.to_json());
+        // Read to the holder's end of the connection: no second answer.
+        let until = Instant::now() + WAIT;
+        while app.pump(until) {}
+        assert!(app.got.iter().all(|m| t_of(m) != "term.ended"), "answered twice: {:?}", texts(&app.got));
+    }
+    assert!(record_file(&store, sid).is_none(), "the record was still there at term.ended");
+    assert!(gone(kept.0.pid(), WAIT), "the holder outlived term.end");
 }

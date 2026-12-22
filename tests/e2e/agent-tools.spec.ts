@@ -142,11 +142,6 @@ async function openAgentTools(): Promise<void> {
 test.beforeAll(async () => {
   test.setTimeout(180_000)
   ctx = await launchIsolatedApp({ seedExtra: seed })
-  // Any first-launch modal.
-  for (let i = 0; i < 4; i++) {
-    await page().keyboard.press('Escape')
-    await page().waitForTimeout(200)
-  }
   await size(1280, 800)
 })
 

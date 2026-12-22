@@ -33,7 +33,7 @@ use aicc_helper::store::{self, Record};
 use aicc_helper::transport::{self, Listener};
 use std::fs;
 use std::io::{BufRead, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::{mpsc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -177,13 +177,22 @@ fn shown(lines: &[Vec<u8>]) -> Vec<String> {
     lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect()
 }
 
+/// The environment variable a build with debug assertions reads: while the
+/// file it names is there, an attach is not over (serve.rs, `debug_attach_gate`).
+const ATTACH_GATE_ENV: &str = "AICC_HELPER_ATTACH_GATE";
+
 /// Run `aicc-helper` with `args`, its output going to files: a holder it
-/// starts outlives it, and would hold a pipe open.
-fn detaching(args: &[&str], tag: &str) -> (bool, String, String) {
+/// starts outlives it, and would hold a pipe open. With `gate`, the holder it
+/// starts waits at that file before an attach is over.
+fn detaching(args: &[&str], tag: &str, gate: Option<&Path>) -> (bool, String, String) {
     let base = std::env::temp_dir().join(format!("aicc-relay-detach-{tag}-{}", std::process::id()));
     let out_path = base.with_extension("out");
     let err_path = base.with_extension("err");
-    let status = Command::new(HELPER)
+    let mut command = Command::new(HELPER);
+    if let Some(gate) = gate {
+        command.env(ATTACH_GATE_ENV, gate);
+    }
+    let status = command
         .args(args)
         .stdin(Stdio::null())
         .stdout(fs::File::create(&out_path).expect("a file for stdout"))
@@ -204,8 +213,18 @@ fn hold(store_dir: &Folder, sid: &str) -> Record {
 
 /// Start a detached holder whose away clock is `away` seconds.
 fn hold_away(store_dir: &Folder, sid: &str, away: u64) -> Record {
+    start_hold(store_dir, sid, away, None)
+}
+
+/// Start a detached holder that waits at the file `gate`, while it is there,
+/// before an attach is over (`Gate`).
+fn hold_gated(store_dir: &Folder, sid: &str, gate: &Path) -> Record {
+    start_hold(store_dir, sid, 60, Some(gate))
+}
+
+fn start_hold(store_dir: &Folder, sid: &str, away: u64, gate: Option<&Path>) -> Record {
     let away = away.to_string();
-    let (ok, stdout, stderr) = detaching(&["hold", "--detach", "--store", &store_dir.arg(), "--session", sid, "--away", &away], sid);
+    let (ok, stdout, stderr) = detaching(&["hold", "--detach", "--store", &store_dir.arg(), "--session", sid, "--away", &away], sid, gate);
     assert!(ok, "hold --detach failed: {stdout} / {stderr}");
     let v = json::parse(stdout.trim().as_bytes()).unwrap_or_else(|e| panic!("hold printed {stdout:?} ({e:?})"));
     Record::from_value(&v).unwrap_or_else(|e| panic!("hold printed a record that does not read ({e}): {stdout}"))
@@ -406,11 +425,19 @@ fn app_attached(rec: &Record, cwd: &Folder) -> Conn {
 }
 
 /// Attach `conn` from offset 0. Nothing may come before the reply.
+///
+/// The reply does not end the attach: the holder writes the replay after it,
+/// and only then does the connection take tool streams (`take_tools`), so a
+/// relay that opens at once would be refused (#842). The holder reads one
+/// connection's messages in turn (`converse`, src/serve.rs), so the `pong` of
+/// a ping sent here follows all of the attach. What came before the pong stays
+/// in `got`, in order.
 fn attach(conn: &mut Conn) {
     let id = conn.id();
     let attached = conn.call(msg("term.attach", id, vec![("from", Value::uint(0))]));
     assert_eq!(t_of(&attached), "term.attached", "{}", attached.to_json());
     assert!(conn.got.is_empty(), "before term.attached came {:?}", texts(&conn.got));
+    settled(conn);
 }
 
 /// An app connection that acks `core` and `local` only, launches the fake
@@ -920,6 +947,96 @@ fn a_session_has_at_most_its_bound_of_tool_streams_and_a_closed_one_makes_room()
     extra.client.send(mcp_open(1)).expect("send");
     app.expect(&mcp_open(MAX_TOOL_STREAMS as u64 + 1));
     assert_eq!(MAX_TOOL_STREAMS, 8);
+    end(&held.0);
+}
+
+/// The holder's attaches wait while this file is there (`hold_gated`); it goes
+/// when this is dropped, so a test that fails leaves no holder waiting.
+/// Declared after the holder, so it is dropped before it.
+struct Gate(PathBuf);
+
+impl Gate {
+    fn shut(path: &Path) -> Gate {
+        fs::write(path, b"").expect("shut the gate");
+        Gate(path.to_path_buf())
+    }
+}
+
+impl Drop for Gate {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Until an attach is over its connection takes no tool stream, and
+/// `attach()` returns only once it is over (#842). The gate holds the holder
+/// there for as long as it stands, and is opened from another thread a while
+/// after: the wait does not make this pass (a right `attach()` waits however
+/// long the gate stands), it gives one that returns at the reply the time to
+/// show that it did. Needs a holder built with debug assertions, as
+/// `cargo test` builds it: a release one has no gate.
+#[test]
+fn once_attached_a_connection_takes_the_tool_stream_opened_next() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-whole");
+    let work = Folder::new("work-whole");
+    let path = work.0.join("attach-gate");
+    let sid = "relay-whole-01";
+    let held = Held(hold_gated(&store_dir, sid, &path));
+    let mut app = app_attached(&held.0, &work);
+    app.wait_text("FAKE-CLI READY");
+    detach(&mut app);
+
+    let _gate = Gate::shut(&path);
+    let mut second = Conn::connect(&held.0, &APP_ACK);
+    let opened = path.clone();
+    let opener = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
+        fs::remove_file(opened).expect("open the gate");
+    });
+    attach(&mut second);
+    assert!(!path.exists(), "attach() returned while the holder had not finished the attach");
+    opener.join().expect("the opener");
+    let mut relay = Conn::relay(&held.0, 3);
+    // The holder has handled the relay's open before the app reads on.
+    settled(&mut relay);
+    second.expect(&mcp_open(1));
+    end(&held.0);
+}
+
+/// What a relay meets between an attach's reply and its end: the connection
+/// does not take tool streams yet. One that did not ack `away` is
+/// `not-connected`; one that did is kept, and the attach gives it to the new
+/// connection when it gets there (`give_kept`). The gate holds the holder in
+/// between, so the order does not rest on how much a connection buffers. Needs
+/// a holder built with debug assertions, as `cargo test` builds it: a release
+/// one has no gate.
+#[test]
+fn until_an_attach_is_over_a_relay_is_refused_or_kept_and_then_given_to_it() {
+    let _serial = one_at_a_time();
+    let store_dir = Folder::new("store-part");
+    let work = Folder::new("work-part");
+    let path = work.0.join("attach-gate");
+    let sid = "relay-part-01";
+    let held = Held(hold_gated(&store_dir, sid, &path));
+    let mut app = app_attached(&held.0, &work);
+    app.wait_text("FAKE-CLI READY");
+    detach(&mut app);
+
+    // The reply, and the holder waits at the gate.
+    let _gate = Gate::shut(&path);
+    let mut second = Conn::connect(&held.0, &APP_ACK);
+    let id = second.id();
+    let attached = second.call(msg("term.attach", id, vec![("from", Value::uint(0))]));
+    assert_eq!(t_of(&attached), "term.attached", "{}", attached.to_json());
+    let mut plain = Conn::relay(&held.0, 3);
+    plain.expect_error("not-connected");
+    let mut keeper = Conn::keeping_relay(&held.0, 4);
+    keeper.expect(&mcp_away(4));
+    // The attach goes on, and gives the new connection the kept stream.
+    fs::remove_file(&path).expect("open the gate");
+    second.expect(&mcp_open(1));
+    keeper.expect(&mcp_back(4));
     end(&held.0);
 }
 
