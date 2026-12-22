@@ -98,13 +98,16 @@ export const SUBMIT_EXACT_CONFIRM_MS = 5_000
  *  0.179.0, macOS at 0.153.4 and 0.155.1). */
 export const SUBMIT_FOLDED_CONFIRM_MS = 6_000
 /** #864: the same where Codex reads a paste as keys (Windows): it draws it
- *  late, later the longer it is. Measured on hosted runners (run 51127835755):
- *  4,000 code points after 1.9 to 4.5 s and 8,000 after 3.8 to 8.4 s (0.179.0
- *  the slowest; in run 51023702031 it had not drawn 8,000 within 10 s). So
- *  the wait grows with the length: 26 s at 8,000. */
+ *  late, later the longer it is. The slowest measured on hosted runners (0.179.0
+ *  on Windows, run 51148685577): 1,200 code points after 2.3 s, 4,000 after
+ *  7.4 s, 6,000 after 11.1 s and 8,000 after 14.7 s (in run 51023702031 it had
+ *  not drawn 8,000 within 10 s). So the wait grows with the length, to 30 s at
+ *  8,000, past twice the slowest draw. While it waits the prompt looks empty
+ *  until Codex has drawn the text, and only the app's later texts for this tab
+ *  wait behind it: the user's typing and other tabs are not held. */
 export function submitFoldedConfirmMs(codePoints: number, readsAsKeys: boolean): number {
   const n = Number.isFinite(codePoints) && codePoints > 0 ? codePoints : 0
-  return SUBMIT_FOLDED_CONFIRM_MS + (readsAsKeys ? Math.ceil(n * 2.5) : 0)
+  return SUBMIT_FOLDED_CONFIRM_MS + (readsAsKeys ? Math.ceil(n * 3) : 0)
 }
 /** How long a take-back's clear is waited for, once its key is sent. */
 export const SUBMIT_CLEAR_VERIFY_MS = 2_000
@@ -172,12 +175,13 @@ const TURN_ONE_WRITE_BYTES = 1_000
 /** How long Codex may still be taking a write in, by its length in code
  *  points (PB9: 0.25 s at 200, 0.62 s at 1,000, 0.88 s at 2,000, 1.48 s at
  *  4,000, 2.85 s at 8,000), with room to spare; more where it reads a paste
- *  as keys (#864, submitFoldedConfirmMs's measurements). A clear is verified,
- *  and a take-back key sent, only after it: until then the composer looks
- *  empty while a write is still arriving. */
+ *  as keys (#864): 21 s at 8,000, past 1.4 times the slowest draw measured
+ *  (submitFoldedConfirmMs's figures). A clear is verified, and a take-back
+ *  key sent, only after it: until then the composer looks empty while a write
+ *  is still arriving. */
 export function submitIngestionWindowMs(codePoints: number, readsAsKeys = false): number {
   const n = Number.isFinite(codePoints) && codePoints > 0 ? codePoints : 0
-  return 1_000 + Math.ceil(n * (readsAsKeys ? 1.75 : 0.45))
+  return 1_000 + Math.ceil(n * (readsAsKeys ? 2.5 : 0.45))
 }
 
 /** Why a text is refused before anything is typed: empty, a control
