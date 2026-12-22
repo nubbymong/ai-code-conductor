@@ -161,14 +161,14 @@ export function applyWatchdogSubflows(sessions: ReadonlyArray<{ sessionId: strin
   for (const s of sessions) if (s.hasSubflows === true) next.add(s.sessionId)
   const was = useActiveStore.getState().subflowIds
   if (setsEqual(was, next)) return
+  const now = Date.now()
+  const gone = [...was].filter((id) => !next.has(id))
+  // The flag going says nothing its scan saw runs behind the turn any more, so a turn that ended under it has
+  // ended now. An agent heard in the last CHECK_EVERY_MS may be newer than the scan: the mark stays for it
+  // (stamped before the flag is taken away), and the check takes the end.
+  for (const id of gone) if (agentRunning(id, now, CHECK_EVERY_MS) && endedUnderFlows.has(id)) stampWork(id, now, !lastOutputAt.has(id))
   useActiveStore.setState({ subflowIds: next })
-  // The flag going says nothing runs behind the turn any more: a turn that
-  // ended under it has ended now.
-  for (const id of was) {
-    if (next.has(id)) continue
-    agentsHeard.delete(id)
-    if (endedUnderFlows.has(id)) endTurn(id)
-  }
+  for (const id of gone) if (endedUnderFlows.has(id) && !agentRunning(id, now, CHECK_EVERY_MS)) endTurn(id)
 }
 
 /** Write the set the cards read, when it changed, and drop the check with the
@@ -249,11 +249,11 @@ function noteAgent(id: string, e: HookEventSignal, now: number): void {
   agents.set(e.agentId, now)
 }
 
-/** Whether an agent of the session runs still. One not heard of for as long as
- *  the mark lasts is forgotten: its end may have been lost. */
-function agentRunning(id: string, now: number): boolean {
+/** Whether an agent of the session runs still. One not heard of for `within` (as
+ *  long as the mark lasts) is forgotten: its end may have been lost. */
+function agentRunning(id: string, now: number, within: number = IDLE_AFTER_MS): boolean {
   const agents = agentsHeard.get(id)
-  for (const [agent, at] of agents ?? []) if (now - at >= IDLE_AFTER_MS) agents?.delete(agent)
+  for (const [agent, at] of agents ?? []) if (now - at >= within) agents?.delete(agent)
   return !!agents?.size
 }
 
