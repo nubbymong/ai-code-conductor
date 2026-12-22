@@ -168,6 +168,17 @@ describe.each(PLACES)("Compact on a Codex tab %s runs Codex's own /compact throu
     await settle({ delivered: true })
   })
 
+  it('pressed right after a tab switch, with no other draw between, its answer is still said', async () => {
+    live('s2', S.READY)
+    sessionState.sessions = [tab(), tab({ id: 's2' })]
+    render('s1')
+    render('s2')
+    press()
+    await settle({ delivered: false, reason: 'busy-timeout', why: 'working' })
+    expect(submitCommand.mock.calls).toEqual([[{ sessionId: 's2', command: '/compact' }]])
+    expect(note()).toBe('Codex is working')
+  })
+
   it("main's answer for a tab no longer shown is not said on the tab shown now", async () => {
     live('s2', S.READY)
     sessionState.sessions = [tab(), tab({ id: 's2' })]
