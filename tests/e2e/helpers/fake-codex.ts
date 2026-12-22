@@ -26,6 +26,11 @@
  * its input. A session runs in the app's own environment, not the
  * allowlisted one of a CLI operation, so only an ambient credential is
  * refused there.
+ * With `mouse` (2.1.3-beta.42, #854) a session also tracks the mouse as
+ * Codex's TUI does (SGR reports) and draws one word in reverse video, its
+ * selection; typing `unlit` and Enter redraws that row with nothing
+ * selected, as Codex does once it has copied it, and says so on the next row.
+ * It does not react to a mouse press itself.
  * On Windows it sits behind the same npm-style `.cmd` shim (npm's cmd-shim
  * template), with node's absolute path where the template runs a bare `node`,
  * so it needs no node on the PATH it is given. That fake is a constant inside
@@ -42,7 +47,7 @@ const CODEX_NAMES = ['codex', 'codex.exe', 'codex.cmd', 'codex.bat', 'codex.ps1'
 
 export const FAKE_CODEX_VERSION = CODEX_PINNED_CLI_VERSION
 
-function fakeScript(version: string): string {
+function fakeScript(version: string, mouse: boolean): string {
   return [
     "const fs = require('fs'), path = require('path')",
     'const NL = String.fromCharCode(10)',
@@ -54,6 +59,10 @@ function fakeScript(version: string): string {
     "  fs.appendFileSync(path.join(__dirname, 'launches.jsonl'), JSON.stringify({ argv, codexHome: process.env.CODEX_HOME || null, cwd: process.cwd(), pid: process.pid, tty: !!process.stdin.isTTY, at: Date.now() }) + NL)",
     '  const CRLF = String.fromCharCode(13, 10)',
     `  process.stdout.write('Fake Codex ${version} (e2e stand-in): ready' + CRLF)`,
+    // #854: Codex's mouse tracking and its selection, for the right-press spec.
+    '  const ESC = String.fromCharCode(27)',
+    "  const picked = (on) => ESC + '[5;1H' + 'pick ' + (on ? ESC + '[7m' : '') + 'this' + (on ? ESC + '[27m' : '') + ' word' + ESC + '[K' + ESC + '[8;1H'",
+    `  if (${mouse}) process.stdout.write(ESC + '[?1000h' + ESC + '[?1006h' + picked(true))`,
     "  const quit = () => { process.stdout.write('Fake Codex: bye' + CRLF); process.exit(0) }",
     "  let typed = ''",
     '  if (process.stdin.isTTY && process.stdin.setRawMode) process.stdin.setRawMode(true)',
@@ -61,6 +70,7 @@ function fakeScript(version: string): string {
     "  process.stdin.on('data', (c) => {",
     '    if (c.includes(String.fromCharCode(3))) return quit()',
     '    typed = (typed + c).slice(-64)',
+    `    if (${mouse} && typed.includes('unlit' + String.fromCharCode(13))) { typed = ''; process.stdout.write(picked(false) + ESC + '[6;1H' + 'nothing picked now' + ESC + '[8;1H') }`,
     "    if (typed.includes('/exit' + String.fromCharCode(13))) quit()",
     '  })',
     "  process.stdin.on('end', quit)",
@@ -128,9 +138,9 @@ function fakeScript(version: string): string {
 }
 
 /** Write the fake into `dir` (created). Returns the folder to put on PATH. */
-export function installFakeCodex(dir: string, version: string = FAKE_CODEX_VERSION): string {
+export function installFakeCodex(dir: string, version: string = FAKE_CODEX_VERSION, opts: { mouse?: boolean } = {}): string {
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'fake-codex.js'), fakeScript(version))
+  fs.writeFileSync(path.join(dir, 'fake-codex.js'), fakeScript(version, opts.mouse === true))
   if (IS_WIN) {
     // npm's cmd-shim template (as the wp1 fake uses), `_prog` pinned to this
     // node. %~dp0 ends in a backslash already.

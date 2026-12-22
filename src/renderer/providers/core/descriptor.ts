@@ -38,6 +38,22 @@ export interface ProviderScreenRow {
   readonly inverse?: string
 }
 
+/** What a harness's own plain right press does on its screen, and from which
+ *  of its versions (2.1.3-beta.42, #854). One rule reads it
+ *  (renderer/utils/terminalInput.ts programPress): where the program already
+ *  copies and pastes by itself and draws nothing selected, the app opens no
+ *  menu on that click; otherwise it opens it unless the press copied. A
+ *  program pastes only the clipboard of the computer it runs on (never another
+ *  machine's session), and only on a press with no Ctrl, Alt or Meta held.
+ *  It copies with its own selection, which it draws in reverse video. */
+export interface ProviderRightPress {
+  /** From this version a plain right press with a selection copies it. */
+  readonly copiesFrom: string
+  /** From this version, on these systems (process.platform), a plain right
+   *  press with nothing selected pastes the clipboard. */
+  readonly pastes?: { readonly from: string; readonly platforms: readonly string[] }
+}
+
 export type SetupStepKind = 'detect' | 'install' | 'auth' | 'verify'
 export interface SetupStepDescriptor {
   id: string
@@ -153,6 +169,9 @@ export interface RendererProviderDescriptor {
    *  app sets a session's status to working. Absent: the harness has no such
    *  rule, and output moving says it. */
   readonly turnOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined, title: string | null) => boolean
+  /** #854: what the harness's own plain right press does (ProviderRightPress).
+   *  Absent: it does neither, and the app's right click is as before. */
+  readonly rightPress?: ProviderRightPress
   /** 2.1.3-beta.38 (lane PICKM38, ADR-053): the harness's models and levels,
    *  and how a pick of either is applied: the status strip's Model and Effort
    *  controls (components/strip/ModelEffortControls.tsx) read this alone.
