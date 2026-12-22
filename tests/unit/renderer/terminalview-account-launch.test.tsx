@@ -431,6 +431,21 @@ describe("a Codex session's account reaches pty:spawn", () => {
     expect(versions()).toEqual([undefined, '0.155.1', undefined])
   })
 
+  // #852 (beta.42): a start that took over a kept session launched nothing, so
+  // the tab keeps the preset it had for that run.
+  it('keeps the launched preset the tab had where main says the session was kept', async () => {
+    const launched = () => H.updates.filter((u) => 'launchedCodexPreset' in u.patch).map((u) => u.patch.launchedCodexPreset)
+    mount(codexSession({ launchedCodexPreset: 'unrestricted', codexOptions: { permissionsPreset: 'default' } }))
+    await settle()
+    await act(async () => { settles[0].resolve({ started: true, keptAtStart: true }) })
+    await settle()
+    expect(launched()).toEqual([])
+    await restartTo(codexSession(), 'b')
+    await act(async () => { settles[1].resolve({ started: true, launched: { codexPreset: 'standard' } }) })
+    await settle()
+    expect(launched()).toEqual(['standard'])
+  })
+
   it('Plan mode: the view going away cancels the wait', async () => {
     planWait.calls.length = 0
     planWait.cancels = 0

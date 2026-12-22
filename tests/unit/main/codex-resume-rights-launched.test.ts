@@ -1,11 +1,11 @@
 /**
- * 2.1.3-beta.42 (#852): what pty:spawn answers it launched a Codex run with,
- * where the window asked that a resumed conversation go on as Standard
- * (codexOptions.resumePermissions, a tab leaving Unrestricted): Standard when
- * this launch resumed a conversation here, the chosen preset when it resumed
- * none or may only have taken over a session that was kept. The real handler
- * on a fake ipcMain (pty-manager faked, so nothing spawns; the mocks are
- * codex-extra-args-launch.test.ts's).
+ * 2.1.3-beta.42 (#852): what pty:spawn answers it launched a Codex run with.
+ * The chosen preset, also where the window asked that a resumed conversation go
+ * on as Standard (codexOptions.resumePermissions): what a resumed conversation
+ * is given on top is not the run's preset. Nothing for a session that was kept
+ * for the tab, which launched nothing, so the tab keeps what it had. The real
+ * handler on a fake ipcMain (pty-manager faked, so nothing spawns; the mocks
+ * are codex-extra-args-launch.test.ts's).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -60,32 +60,26 @@ const CONVERSATION = { uuid: '019dd000-0001-7000-8000-0000000000c3', cwd: 'C:/w'
 
 beforeEach(() => { spawnPty.mockClear(); main.kept = undefined; main.keptForTab = false })
 
-describe('what a start that leaves Unrestricted answers', () => {
+describe('what a Codex start answers it launched', () => {
   it('passes the request to the launch', async () => {
     await launch(LEAVING)
     expect(spawnPty.mock.calls[0][2].codexOptions).toEqual(LEAVING)
   })
 
-  it('Standard when the launch resumed a conversation', async () => {
-    spawnPty.mockImplementationOnce(() => { main.kept = CONVERSATION })
-    expect((await launch(LEAVING)).launched).toEqual({ codexPreset: 'standard' })
-  })
-
-  it('Default when it resumed none', async () => {
+  it('the chosen preset, whether the launch resumed a conversation or not', async () => {
     expect((await launch(LEAVING)).launched).toEqual({ codexPreset: 'default' })
-  })
-
-  it('Default when a session was kept for the tab: nothing was launched with it', async () => {
-    main.kept = CONVERSATION
-    main.keptForTab = true
-    const answer = await launch(LEAVING)
-    expect(answer.keptAtStart).toBe(true)
-    expect(answer.launched).toEqual({ codexPreset: 'default' })
-  })
-
-  it('the chosen preset where nothing was asked, or the start names its own', async () => {
-    main.kept = CONVERSATION
-    expect((await launch({ permissionsPreset: 'default' })).launched).toEqual({ codexPreset: 'default' })
+    spawnPty.mockImplementationOnce(() => { main.kept = CONVERSATION })
+    expect((await launch(LEAVING)).launched).toEqual({ codexPreset: 'default' })
     expect((await launch({ ...LEAVING, permissionsPreset: 'unrestricted' })).launched).toEqual({ codexPreset: 'unrestricted' })
+    expect((await launch({ permissionsPreset: 'standard' })).launched).toEqual({ codexPreset: 'standard' })
+  })
+
+  it('none for a session kept for the tab: nothing was launched with the choice', async () => {
+    main.keptForTab = true
+    for (const options of [LEAVING, { permissionsPreset: 'unrestricted' }, { permissionsPreset: 'standard' }]) {
+      const answer = await launch(options)
+      expect(answer.keptAtStart, options.permissionsPreset).toBe(true)
+      expect(answer.launched, options.permissionsPreset).toBeUndefined()
+    }
   })
 })
