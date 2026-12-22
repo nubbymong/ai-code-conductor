@@ -2,7 +2,7 @@
 
 **AI Code Conductor** (the "app")
 
-Last updated: 22 December 2026
+Last updated: 4 October 2026
 
 ## The short version
 
@@ -212,8 +212,7 @@ The Tokenomics cost index is separate and is not affected by that switch.
   as set out above, on that account. The written analysis that compares them
   is one more run, on one account: the primary Claude Code account when it
   produced figures, otherwise the first account that did. It is sent the
-  comparison the app computed (a run on Codex also reads the `AGENTS.md` in
-  that account's folder, as above) and nothing else: each account's name as the
+  comparison the app computed, and nothing else: each account's name as the
   roll-up shows it (which can be its email), its reporting period, its
   figures, and the first three items of each of its top lists. For a Codex
   account those lists are its most-used tool and MCP server names (a name that
@@ -229,7 +228,9 @@ The Tokenomics cost index is separate and is not affected by that switch.
   instruction files (their proxy and certificate settings alone are passed
   on, so it can connect as your sessions do). On Codex it is the same
   read-only run with no tools as a report, and Codex keeps it in that
-  account's sessions folder, as it keeps a report's run.
+  account's sessions folder, as it keeps a report's run. On Codex one thing goes
+  beyond the comparison: the `AGENTS.md` in that account's folder, which Codex
+  reads with every run, as set out above.
 - **The Agent Canvas and Vision guidance.** For a Codex account you added, the
   app writes its three instruction files (the canvas review loop, canvas plans
   and the Conductor browser) into that account's own folder, under `skills/`,
