@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-22T02:06:07.307Z",
-  "head": "945899abb0b3b6049954f7e420546a8f5e95957d",
-  "tree": "587e41a7d0874a5c11689f902adec0d82e290258",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-22T04:47:27.242Z",
+  "head": "32898b2a1a263706e0e78b5a97b3f9ecec77b60b",
+  "tree": "2dc1f331c1018f82227ad533796b63fab22d8e20",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6093,
-  "excludedFileCount": 1116,
-  "scannedFileCount": 4977,
+  "trackedFileCount": 6103,
+  "excludedFileCount": 1117,
+  "scannedFileCount": 4986,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1309,
-  "pathDigest": "d59e8deb2227bd4a6f40c137b3b5f0ba75eed7ba4c88d52348fdeaf5507280fc",
+  "matchedPathCount": 1310,
+  "pathDigest": "aba10e7b3e7c6e9742a908d16fae09417c850f653ccfb287b510847de4f446b1",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -220,14 +220,14 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 48
+      "lineCount": 58
     },
     {
       "path": "docs/remote/helper-threat-model.md",
       "predicates": [
         "P12"
       ],
-      "lineCount": 9
+      "lineCount": 12
     },
     {
       "path": "docs/wp2/completion-plan.md",
@@ -1234,7 +1234,7 @@
         "P09",
         "P14"
       ],
-      "lineCount": 8
+      "lineCount": 19
     },
     {
       "path": "helper/src/codex_status.rs",
@@ -1243,7 +1243,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 114
+      "lineCount": 176
     },
     {
       "path": "helper/src/field.rs",
@@ -1257,7 +1257,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 6
+      "lineCount": 7
     },
     {
       "path": "helper/src/lib.rs",
@@ -1278,7 +1278,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 3
+      "lineCount": 16
     },
     {
       "path": "helper/src/status.rs",
@@ -2422,7 +2422,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 30
+      "lineCount": 31
     },
     {
       "path": "src/main/providers/codex/realm-folders.ts",
@@ -2452,7 +2452,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 239
+      "lineCount": 243
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -2469,7 +2469,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 32
+      "lineCount": 34
     },
     {
       "path": "src/main/providers/codex/resume-picker.ts",
@@ -2541,7 +2541,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 70
+      "lineCount": 68
     },
     {
       "path": "src/main/providers/codex/ui-detection.ts",
@@ -5345,13 +5345,6 @@
       "lineCount": 8
     },
     {
-      "path": "tests/unit/architecture/remote-status-fields.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 1
-    },
-    {
       "path": "tests/unit/architecture/waiting-exceptions.ts",
       "predicates": [
         "P13"
@@ -6323,6 +6316,13 @@
         "P13"
       ],
       "lineCount": 33
+    },
+    {
+      "path": "tests/unit/main/helper-limits-tab.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/main/insights-codex-fs-guards.test.ts",
@@ -7735,6 +7735,16 @@
         "P13"
       ],
       "lineCount": 14
+    },
+    {
+      "path": "tests/unit/providers/codex/remote-status-limits.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P10",
+        "P13"
+      ],
+      "lineCount": 21
     },
     {
       "path": "tests/unit/providers/codex/resume-picker-deploy.test.ts",
@@ -9558,7 +9568,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 17
+      "lineCount": 20
     },
     {
       "path": "tests/unit/renderer/session-status-strip-surface.test.tsx",

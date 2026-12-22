@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "d59e8deb2227bd4a6f40c137b3b5f0ba75eed7ba4c88d52348fdeaf5507280fc",
-  "manifestHead": "945899abb0b3b6049954f7e420546a8f5e95957d",
+  "manifestPathDigest": "aba10e7b3e7c6e9742a908d16fae09417c850f653ccfb287b510847de4f446b1",
+  "manifestHead": "32898b2a1a263706e0e78b5a97b3f9ecec77b60b",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -8160,16 +8160,6 @@
       "note": "menus over the browser and artifacts panes; key listeners in hidden tabs"
     },
     {
-      "path": "tests/unit/architecture/remote-status-fields.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 6 test (tests/unit/architecture/remote-status-fields.test.ts; D14, D42, D33): scan A of the remote parity list as a plain test, per provider the status fields one mapping gives and the other does not are only the named ones; it reads the Codex package's remote and local mappings (WP1.68) and changes no Codex code",
-      "note": "P13: lines name the Codex mappings it compares; created by PARI42 PR 6"
-    },
-    {
       "path": "tests/unit/architecture/waiting-exceptions.ts",
       "predicates": [
         "P13"
@@ -9537,6 +9527,16 @@
       "disposition": "replace",
       "evidence": "existing test retained; WP2 PR 4 P4.3 (row 53): AGENTS.md inline on Windows within its byte bound, the pointer elsewhere, and the rebuild of a planted settings file, an extra file and an edited AGENTS.md (WP1.33); tests/unit/main/help-workspace-skill.test.ts; WP2 PR 4 P4.3 re-review (RASK-2, 56200cd5): the folder itself cannot be made, and the log names the code only (WP1.33); tests/unit/main/help-workspace-skill.test.ts; WP2 PR 4 review fixes (758cb407): changed by those fixes (WP1.33); tests/unit/main/help-workspace-skill.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/main/helper-limits-tab.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 8 test (tests/unit/main/helper-limits-tab.test.ts; D8, D30, D31): the machine's saved copy of the limits and its Codex reports on a tab, drawn and filed only when the copy's account and the tab's account agree; its Codex cases name two made-up limit windows, fed through the provider-neutral status path with no legacy Codex code path (WP1.68)",
+      "note": "P13: two lines name the Codex limit ids; created by PARI42 PR 8"
     },
     {
       "path": "tests/unit/main/insights-codex-fs-guards.test.ts",
@@ -11544,6 +11544,19 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.42 lane PARI42 PR 6 (tests/unit/providers/codex/remote-status-cost.test.ts) test (D33): the cost of a Codex tab on a machine equals the local sum over the same counts (computeCodexCostUsd and mapTokenCountToStatusline, WP1.68), with the cases of a missing cached count, an unpriced model and counts that are not whole numbers",
       "note": "P01 and P13: file name and lines name the Codex package; created by PARI42 PR 6"
+    },
+    {
+      "path": "tests/unit/providers/codex/remote-status-limits.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 8 test (tests/unit/providers/codex/remote-status-limits.test.ts; D12, D31, D32, D34): how the Codex package maps what the helper posts of a session on another machine (limits by id, credits, lines, time), through the reading the local tail makes, inside the Codex package (WP1.68); made-up figures",
+      "note": "P01, P04, P10 and P13: file name and lines name the Codex package and made-up session values; created by PARI42 PR 8"
     },
     {
       "path": "tests/unit/providers/codex/resume-picker-deploy.test.ts",
