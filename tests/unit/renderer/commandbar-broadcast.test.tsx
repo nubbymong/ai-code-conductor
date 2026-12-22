@@ -120,7 +120,7 @@ beforeEach(() => {
   submitPrompt.mockClear()
   trackUsage.mockClear()
   ;(globalThis as any).window.electronAPI.pty = { write: ptyWrite, submitPrompt }
-  usePasteHintStore.setState({ hints: {}, notices: {}, held: {} })
+  usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
   focusEvents = []
   window.addEventListener('ccc:focus-terminal', captureFocus)
   container = document.createElement('div')
@@ -1167,6 +1167,72 @@ describe('a text that waits for a session\'s turn to end', () => {
     await click('broadcast-chooser-send')
     await go({ outcome: 'not-sent', reason: 'session-gone' })
     expect(note()).toBe('Not delivered to 1 session')
+  })
+
+  /** s-3's first send waits and `go` answers it; every other send answers from ANSWERS. */
+  const waitingFirst = () => {
+    let go: (r: unknown) => void = () => {}
+    let asked = 0
+    submitPrompt.mockImplementation(async (args: { sessionId: string }, ...more: unknown[]) => {
+      if (args.sessionId !== 's-3' || asked++ > 0) return ANSWERS[args.sessionId] ?? { outcome: 'sent' }
+      ;(more[0] as (() => void) | undefined)?.()
+      return new Promise((resolve) => { go = resolve })
+    })
+    return (result: unknown) => act(async () => { go(result); await settle() })
+  }
+  const toast = () => usePasteHintStore.getState().notices['s-1']
+  const sendToAll = async () => { await press('Review all'); await click('broadcast-chooser-send') }
+  const sendAgain = async () => { await act(async () => { toast()!.action!.run(); await settle(); await settle() }) }
+
+  it('one record per broadcast: a miss sent again, then the waiting one going, is offered once and ends with no miss', async () => {
+    COMMANDS = [BROADCAST]
+    ANSWERS = { 's-2': { outcome: 'not-sent', reason: 'prompt-on-screen' } }
+    const go = waitingFirst()
+    render()
+    await sendToAll()
+    expect(toast()).toMatchObject({ text: 'Not delivered to 1 session', hint: ['1 question on screen, 1 waiting'] })
+    ANSWERS = {}
+    await sendAgain()
+    expect(toast()).toMatchObject({ text: 'Waiting for Codex', hint: ['2 sent'] })
+    expect(toast()!.action).toBeUndefined()
+    await go({ outcome: 'sent' })
+    expect(toast()).toMatchObject({ text: 'Sent to 3 sessions', tone: 'ok' })
+    expect(toast()!.action).toBeUndefined()
+    expect(usePasteHintStore.getState().held['s-1']).toBeUndefined()
+  })
+
+  it('an older broadcast\'s late miss waits behind a newer one\'s toast: both offers stay', async () => {
+    COMMANDS = [BROADCAST]
+    const go = waitingFirst()
+    render()
+    await sendToAll()
+    ANSWERS = { 's-2': { outcome: 'not-sent', reason: 'busy-timeout' } }
+    await sendToAll()
+    const newer = toast()!
+    expect(newer).toMatchObject({ text: 'Not delivered to 1 session', hint: ['1 busy'] })
+    await go({ outcome: 'not-sent', reason: 'busy-timeout', why: 'working' })
+    expect(toast()!.key).toBe(newer.key)
+    act(() => { usePasteHintStore.getState().dismiss('s-1', newer.key) })
+    expect(toast()).toMatchObject({ text: 'Not delivered to 1 session', hint: ['1 working'], tone: 'needs' })
+    // It is held as any notice that waits for an answer is: a timed note over it gives way to it again.
+    expect(usePasteHintStore.getState().held['s-1']?.key).toBe(toast()!.key)
+    submitPrompt.mockClear()
+    ANSWERS = {}
+    await sendAgain()
+    expect(sentTo()).toEqual([{ sessionId: 's-3', text: 'review the open diff' }])
+  })
+
+  it('an older broadcast\'s late count with no miss says nothing after a newer one', async () => {
+    COMMANDS = [BROADCAST]
+    const go = waitingFirst()
+    render()
+    await sendToAll()
+    await sendToAll()
+    const newer = toast()!
+    expect(newer.text).toBe('Sent to 3 sessions')
+    await go({ outcome: 'sent' })
+    expect(toast()!.key).toBe(newer.key)
+    expect(usePasteHintStore.getState().held['s-1']).toBeUndefined()
   })
 
   it('a prompt button on the waiting tab says it waits, then that the prompt was sent', async () => {
