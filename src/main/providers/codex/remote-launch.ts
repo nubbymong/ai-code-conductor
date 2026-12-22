@@ -90,6 +90,7 @@ import { isOpaqueId } from '../../../shared/providers/ids'
 import { underHostHome } from '../../../shared/account-folder'
 import type { AccountUsage, UsageBucket } from '../../../shared/usage-types'
 import { helperFrameMayBeFiled } from '../../usage/helper-frame-check'
+import { CHECKED_WINDOW_KEYS } from '../../usage/reset-agreement'
 import { allowanceOfFrame, codexCheckedWindows } from './rate-limits'
 import type { TabUsageSession } from '../core'
 import type { ConductorToolSwitches } from './conductor-tools'
@@ -478,7 +479,7 @@ async function codexHeldWindows(accountId: string): Promise<UsageBucket[] | unde
 async function codexTabReading(tabId: string, accountId: string, buckets: UsageBucket[]): Promise<void> {
   const tab = CODEX_TAB_REPORTS.get(tabId)
   if (!tab || tab.accountId !== accountId) return
-  const frame = buckets.filter((b) => b && (b.key === 'session:' || b.key === 'weekly_all:') && typeof b.percent === 'number' && Number.isFinite(b.percent))
+  const frame = buckets.filter((b) => b && CHECKED_WINDOW_KEYS.includes(b.key) && typeof b.percent === 'number' && Number.isFinite(b.percent))
   if (frame.length === 0) return
   const now = Date.now()
   // The time the status said its pair was read (helper-status.ts, a machine's own clock), when it did: never now then.

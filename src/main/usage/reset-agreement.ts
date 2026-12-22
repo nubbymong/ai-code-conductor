@@ -20,8 +20,13 @@ import { readingTimeOf } from '../../shared/usage-labels'
  *  window. */
 export const RESET_AGREE_MS = 5 * 60_000
 
+/** The keys a status frame and a usage reading name the account's two account-wide windows by: the 5-hour window and the week.
+ *  Spelled here alone (tests/unit/architecture/one-spelling.test.ts). */
+export const FIVE_HOUR_WINDOW_KEY = 'session:'
+export const WEEK_WINDOW_KEY = 'weekly_all:'
+
 /** The account-wide windows compared: the 5-hour window and the week. */
-export const CHECKED_WINDOW_KEYS: readonly string[] = Object.freeze(['session:', 'weekly_all:'])
+export const CHECKED_WINDOW_KEYS: readonly string[] = Object.freeze([FIVE_HOUR_WINDOW_KEY, WEEK_WINDOW_KEY])
 
 /** What the windows say against the held reading: `contradicts`, a window
  *  both carry, both resets ahead, more than RESET_AGREE_MS apart (another

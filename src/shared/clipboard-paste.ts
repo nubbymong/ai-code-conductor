@@ -12,7 +12,7 @@
  * was deleted in 2.1.3-beta.22, with its answers.
  */
 import { CLAUDE_NOT_READY_WORDS, type ClaudeNotReadyWhy } from './claude-screen'
-import { PICTURE_ROWS } from './picture-words'
+import { PICTURE_ROWS, PASTE_MAY_BE_SENT_WHY } from './picture-words'
 
 /** The renderer's report of one press (paste:imageKey). It carries no
  *  clipboard content and no path: main reads the clipboard itself. */
@@ -150,20 +150,8 @@ export function withNotSeenWhy(note: string, why: string | undefined): string {
   return `${note} The app could not see it because ${CLAUDE_NOT_READY_WORDS[why as keyof typeof CLAUDE_NOT_READY_WORDS]}.`
 }
 
-/** 2.1.3-beta.31 (lane L7f; the owner's report of 2026-12-08):
- *  the word a clipboard paste's door answers with its `no-placeholder` when no
- *  new placeholder was seen but the session's prompt may have been sent after
- *  the key, so the picture may have gone with it: the prompt's pictures fell
- *  below the count it started from (a prompt sent reads empty), the
- *  session's UserPromptSubmit hook sent a prompt after the key (its text is
- *  not known to carry the placeholder), or the count it started from, read
- *  only after the key, already held a picture that may be the new one, or
- *  the prompt could not be read for part of the wait after the key (a turn's
- *  output under it, a failed read, never a question up) and was read again
- *  before the wait ended with no new picture, so a send inside that blind
- *  run was not seen. A plain word, as the door's `why` is (providers/types.ts
- *  RunScreenClipboardResult); not one of the screen's why words. */
-export const PASTE_MAY_BE_SENT_WHY = 'may-be-sent'
+/** The door's word for a picture that may be at the prompt all the same (picture-words.ts, where every package may import it). */
+export { PASTE_MAY_BE_SENT_WHY }
 
 /** 2.1.3-beta.31 (lane L7f): the paste hint's line for a picture the app
  *  cannot tell was not shown (its prompt may have been sent, or could not be
