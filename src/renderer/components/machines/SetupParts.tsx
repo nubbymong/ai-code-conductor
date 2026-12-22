@@ -75,7 +75,7 @@ function Need({ row, busy, checking, onCheck, onCopy, lit, onLitDone }: { row: S
     return () => el.removeEventListener('animationend', ended)
   }, [lit])
   return (
-    <div ref={ref} className="su-need grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 items-start mb-2 rounded-[8px]" data-need={row.id} data-arrived={arrived ? '' : undefined} data-testid="machines-bar-setup-row">
+    <div ref={ref} className="su-need grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 items-start -mx-2 px-2 pt-0.5 pb-1.5 mb-0.5 rounded-[8px]" data-need={row.id} data-arrived={arrived ? '' : undefined} data-testid="machines-bar-setup-row">
       <span className="pt-1 text-[11px] leading-5 truncate" style={{ color: 'var(--text-muted)' }} title={row.hover} data-testid="machines-bar-setup-name">{row.name}</span>
       <div className="min-w-0" data-testid="machines-bar-setup-value">
         <div className="flex items-start gap-2 min-h-7 py-0.5 min-w-0">
