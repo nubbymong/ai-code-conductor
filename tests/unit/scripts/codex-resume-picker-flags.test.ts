@@ -44,7 +44,7 @@ describe('the resume words the app gives for a resumed conversation', () => {
 // #852: the words go to a picked conversation only where it may have had full
 // access last, by its own rollout, so every other pick is left to Codex.
 describe('whether a picked conversation may have had full access last', () => {
-  const mayHave = lib.mayHaveFullAccess as (file: string | undefined) => boolean
+  const mayHave = lib.mayHaveFullAccess as (file: string | undefined) => Promise<boolean>
   const root = mkdtempSync(join(tmpdir(), 'ccc-picker-rights-'))
   afterAll(() => { rmSync(root, { recursive: true, force: true }) })
   let made = 0
@@ -63,32 +63,32 @@ describe('whether a picked conversation may have had full access last', () => {
   const READ_ONLY = { sandbox_policy: { type: 'read-only' } }
   const meta = { type: 'session_meta', payload: { id: '019dd000-0001-7000-8000-0000000000c2', cwd: '/srv/demo' } }
 
-  it('[host] yes for full access in either spelling, and for the recorded rollout', () => {
-    for (const full of [FULL, FULL_PROFILE, { sandbox_policy: { type: 'danger-full-access' } }]) expect(mayHave(file(meta, turn(full))), JSON.stringify(full)).toBe(true)
-    expect(mayHave(join(__dirname, '../../fixtures/codex/cli/0.153.4/rollout-edit.jsonl'))).toBe(true)
+  it('[host] yes for full access in either spelling, and for the recorded rollout', async () => {
+    for (const full of [FULL, FULL_PROFILE, { sandbox_policy: { type: 'danger-full-access' } }]) expect(await mayHave(file(meta, turn(full))), JSON.stringify(full)).toBe(true)
+    expect(await mayHave(join(__dirname, '../../fixtures/codex/cli/0.153.4/rollout-edit.jsonl'))).toBe(true)
   })
 
-  it('[host] no where the last turn shows a sandbox, whatever an earlier one had', () => {
-    for (const boxed of [WORKSPACE, WORKSPACE_PROFILE, READ_ONLY]) expect(mayHave(file(meta, turn(FULL), turn(boxed))), JSON.stringify(boxed)).toBe(false)
-    expect(mayHave(file(meta, turn(WORKSPACE), '{"type":"turn_context","payload":{"sandbox_'))).toBe(false)
-    expect(mayHave(file(meta, turn(READ_ONLY), turn(FULL_PROFILE)))).toBe(true)
+  it('[host] no where the last turn shows a sandbox, whatever an earlier one had', async () => {
+    for (const boxed of [WORKSPACE, WORKSPACE_PROFILE, READ_ONLY]) expect(await mayHave(file(meta, turn(FULL), turn(boxed))), JSON.stringify(boxed)).toBe(false)
+    expect(await mayHave(file(meta, turn(WORKSPACE), '{"type":"turn_context","payload":{"sandbox_'))).toBe(false)
+    expect(await mayHave(file(meta, turn(READ_ONLY), turn(FULL_PROFILE)))).toBe(true)
   })
 
-  it('[host] yes where full access was set after the last turn', () => {
-    expect(mayHave(file(meta, turn(WORKSPACE), settings(FULL_PROFILE)))).toBe(true)
-    expect(mayHave(file(meta, turn(WORKSPACE), settings(WORKSPACE_PROFILE)))).toBe(false)
-    expect(mayHave(file(meta, turn(FULL), settings(WORKSPACE_PROFILE)))).toBe(true)
+  it('[host] yes where full access was set after the last turn', async () => {
+    expect(await mayHave(file(meta, turn(WORKSPACE), settings(FULL_PROFILE)))).toBe(true)
+    expect(await mayHave(file(meta, turn(WORKSPACE), settings(WORKSPACE_PROFILE)))).toBe(false)
+    expect(await mayHave(file(meta, turn(FULL), settings(WORKSPACE_PROFILE)))).toBe(true)
   })
 
-  it('[host] yes where it cannot be read: no turn, a shape not known, no file, or a last turn further back than is read', () => {
-    expect(mayHave(file(meta))).toBe(true)
-    expect(mayHave(file(meta, turn({})))).toBe(true)
-    expect(mayHave(file(meta, turn({ permission_profile: { type: 'another' } })))).toBe(true)
-    expect(mayHave(join(root, 'absent.jsonl'))).toBe(true)
-    expect(mayHave(undefined)).toBe(true)
+  it('[host] yes where it cannot be read: no turn, a shape not known, no file, or a last turn further back than is read', async () => {
+    expect(await mayHave(file(meta))).toBe(true)
+    expect(await mayHave(file(meta, turn({})))).toBe(true)
+    expect(await mayHave(file(meta, turn({ permission_profile: { type: 'another' } })))).toBe(true)
+    expect(await mayHave(join(root, 'absent.jsonl'))).toBe(true)
+    expect(await mayHave(undefined)).toBe(true)
     const filler = { type: 'response_item', payload: { text: 'x'.repeat(1024 * 1024) } }
-    expect(mayHave(file(meta, turn(WORKSPACE), filler, filler))).toBe(false)
-    expect(mayHave(file(meta, turn(WORKSPACE), filler, filler, filler, filler, filler))).toBe(true)
+    expect(await mayHave(file(meta, turn(WORKSPACE), filler, filler))).toBe(false)
+    expect(await mayHave(file(meta, turn(WORKSPACE), filler, filler, filler, filler, filler))).toBe(true)
   })
 
   it('[host] a listed conversation says which file it is', () => {
@@ -106,7 +106,7 @@ describe('whether a picked conversation may have had full access last', () => {
 describe('the picker forwards the app\'s flags unchanged', () => {
   it('[host] every Codex it starts, the fallback included, gets the forwarded flags as they came', () => {
     expect(launch).toContain('const forwarded = getForwardedArgs()')
-    expect(launch).toContain('const words = resumeUuid && lib.mayHaveFullAccess(rollout) ? lib.resumeWords(process.env) : []')
+    expect(launch).toContain('const words = resumeUuid && (await lib.mayHaveFullAccess(rollout)) ? lib.resumeWords(process.env) : []')
     expect(launch).toContain('run(lib.buildResumeArgs(resumeUuid, forwarded, words))')
     expect(script).toContain('launchCodex(id, conv.sourceCwd, conv.file)')
     expect(launch).toContain('run(forwarded)')
