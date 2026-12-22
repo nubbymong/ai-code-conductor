@@ -787,6 +787,15 @@
    "gaps": ["claude|mode|helperThere|modeFromTheApp"]
   },
   {
+   "id": "N11",
+   "what": "The spelling of Codex's start folder and temp folder on Windows",
+   "state": "different",
+   "issues": [867],
+   "closes": "later",
+   "why": "Here a start folder or a TMPDIR written in another letter case than the disk's is given to Codex in the disk's spelling (codexStartFolder, #867). On a Windows machine over SSH neither is corrected: Codex is started there in the folder as it was given, with the machine's own TMPDIR.",
+   "scans": ["B:codex:env:TMPDIR"]
+  },
+  {
    "id": "S1",
    "what": "Model name, context figures, auto-compact level, and Claude cost, duration and lines",
    "state": "same",
@@ -1086,7 +1095,8 @@
     "N6",
     "N8",
     "N9",
-    "N10"
+    "N10",
+    "N11"
    ],
    "why": "A start is built by one function here and by another there, so the settings, permissions, variables and flags each gives, and every name scan B finds, fall under this kind; it is the same only when the two builders give the same."
   },

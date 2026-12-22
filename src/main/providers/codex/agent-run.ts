@@ -295,6 +295,7 @@ export function createCodexBackgroundOperations(deps: { platform?: NodeJS.Platfo
       }
       if (typeof input.prompt !== 'string') return { ok: false, code: 'not-started', message: 'Codex could not be started: no task was given.' }
       const env = codexAgentEnv(input.env, platform)
+      for (const k of Object.keys(env)) if (k.toUpperCase() === 'TMPDIR') env[k] = codexStartFolder(env[k], platform)
       const sandbox = codexAgentSandbox(input.skipPermissions === true)
       // CXSB (Part 5.2): on Windows the run's sandbox by the launch's rule,
       // from what main reads of this program and the run's account folder

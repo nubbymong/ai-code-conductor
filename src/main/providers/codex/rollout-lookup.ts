@@ -318,7 +318,8 @@ export function sameFolderByRealPath(a: string, b: string, real: (p: string) => 
  *  Windows sandbox takes the two for two folders and refuses every command).
  *  Anything else stays as given: a link, a mapped or substituted drive, a short
  *  name, a network path (never looked at), and a folder whose real path cannot
- *  be read. */
+ *  be read. The run's TMPDIR is read by the same rule: the sandbox takes it
+ *  for a folder the run may write in. */
 export function codexStartFolder(folder: string, platform: NodeJS.Platform = process.platform, real: (p: string) => string = nativeRealPath): string {
   if (platform !== 'win32' || !isLocalAbsolutePath(folder)) return folder
   try {

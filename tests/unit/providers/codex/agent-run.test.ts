@@ -668,6 +668,18 @@ describe('CXSB: the Windows sandbox of an agent run', () => {
 
 // #867: a Cloud Agent's run is a Codex start too, and writes under the same sandbox.
 describe('the folder a Cloud Agent on Codex runs in', () => {
+  it.runIf(process.platform === 'win32')('and its TMPDIR are the real spelling where only the letter case differs', async () => {
+    const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'ccc-Start-Tmp-')))
+    try {
+      const { deps, spawned } = fakeDeps()
+      void createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps }).run(input({ env: { ...ENV, TMPDIR: folder.toUpperCase() } }))
+      await vi.waitFor(() => expect(spawned).toHaveLength(1))
+      expect((spawned[0]!.opts as { env: Record<string, string> }).env.TMPDIR).toBe(folder)
+    } finally {
+      rmdirSync(folder)
+    }
+  })
+
   it.runIf(process.platform === 'win32')('is its real spelling where the task names it in another letter case', async () => {
     const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'ccc-Start-Case-')))
     try {
