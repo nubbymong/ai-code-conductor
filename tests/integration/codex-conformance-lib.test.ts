@@ -446,6 +446,11 @@ describe('the warnings a launch line draws (#845)', () => {
     expect(namesOf(judge(tab('0.179.0', TAB_PLAIN), 'Warning: -c/--config is deprecated.'))).toEqual(['-c'])
   })
 
+  it('-s is also --sandbox: a warning that names the long form counts for a run that passed the short one', () => {
+    expect(appWarnings('Warning: --sandbox is deprecated.', passedNames(AGENT))[0]?.names).toEqual(['-s'])
+    expect(namesOf(judge(back('0.180.0-alpha.21', AGENT), 'Warning: --sandbox will be removed.', []))).toEqual(['-s'])
+  })
+
   it('a name is read whole: not inside a longer key, a flag or a word', () => {
     const passed = passedNames(['-m', 'x', '-c', 'model=y', '-c', 'web_search=z'])
     expect(appWarnings('Warning: model_reasoning_effort, web_search_extra and models are deprecated.', passed)).toEqual([])
