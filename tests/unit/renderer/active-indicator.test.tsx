@@ -411,6 +411,56 @@ describe('activeStore — the end of a turn', () => {
     expect(isWorking('cl')).toBe(true)
   })
 
+  // A background agent's end wakes the main agent, whose own turn ends before
+  // the Watchdog has looked again: the flag is still up at its Stop.
+  it.each(['Stop', 'StopFailure'])('%s under a sub-flow flag ends the mark when the flag goes, with no wait for silence', (event) => {
+    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
+    emit('cl')
+    hook('cl', event)
+    expect(isWorking('cl')).toBe(true)
+    vi.advanceTimersByTime(5_000)
+    applyWatchdogSubflows([])
+    expect(isWorking('cl')).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+    emit('cl')                           // the prompt, drawn back
+    expect(isWorking('cl')).toBe(false)
+  })
+
+  it.each(['UserPromptSubmit', 'PreToolUse'])('%s after such an end: the flag going ends nothing', (event) => {
+    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
+    emit('cl')
+    hook('cl', 'Stop')
+    hook('cl', event)
+    applyWatchdogSubflows([])
+    expect(isWorking('cl')).toBe(true)
+  })
+
+  it('a tool in a subagent after such an end does not take the end back', () => {
+    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
+    emit('cl')
+    hook('cl', 'Stop')
+    hook('cl', 'PreToolUse', 'agent-1')
+    applyWatchdogSubflows([])
+    expect(isWorking('cl')).toBe(false)
+  })
+
+  it('the flag going in the middle of a turn ends nothing', () => {
+    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
+    emit('cl')
+    applyWatchdogSubflows([])
+    expect(isWorking('cl')).toBe(true)
+  })
+
+  it('a session that is removed forgets the end it was waiting on', () => {
+    applyWatchdogSubflows([{ sessionId: 'cl', hasSubflows: true }])
+    hook('cl', 'Stop')
+    useSessionStore.setState({ sessions: TABS.filter((t) => t.id !== 'cl') as any })
+    useSessionStore.setState({ sessions: TABS as any })
+    hook('cl', 'PreToolUse', 'agent-1')  // work, with no prompt of the main agent
+    applyWatchdogSubflows([])
+    expect(isWorking('cl')).toBe(true)
+  })
+
   it.each(['Stop', 'StopFailure'])('a subagent\'s %s is not the turn\'s end', (event) => {
     emit('cl')
     hook('cl', event, 'agent-1')
