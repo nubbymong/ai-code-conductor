@@ -404,3 +404,78 @@ describe('the key was pressed and no placeholder was seen: what the answer says 
     expect(await pasteClipboardIntoCodexComposer(ESC_V, null, s.deps, OPTS)).toEqual({ outcome: 'no-placeholder' })
   })
 })
+
+// #869 (2.1.3-beta.42): a picture pasted in the terminal while Codex works, on
+// the rows Codex draws then as the conformance job recorded them (0.179.0: the
+// hint under the footer, the warning count at its right where a launch line
+// draws one; 0.153.4 and 0.155.1: the queue hint in the footer's place).
+describe('a press in the terminal at rest and in a turn, on the rows Codex draws', () => {
+  const ARROW = String.fromCharCode(0x2190)
+  const WARNING = `${String.fromCharCode(0x26a0)} 1 warning ${DOT} f2 to view`
+  const W = 120
+  const rows = (text: string, typed = text): Line & { width: number; end: number } => ({ text, typed, width: W, end: text.length })
+  const atEdge = (left: string, right: string): Line => rows(`${left}${' '.repeat(W - 1 - left.length - right.length)}${right}`)
+  const FOOTER = rows(`  GPT-5.5 default ${DOT} /tmp/work`)
+  const WORKING = rows(`${String.fromCharCode(0x2022)} Working (2s ${String.fromCharCode(0x2022)} esc to interrupt)`)
+  const EMPTY = { ...rows(`${P} Ask Codex to do anything`, P), end: 26 }
+  interface Rows { turn: boolean; count: boolean; inFooterPlace?: boolean }
+  function screenOf(draft: string, how: Rows): Line[] {
+    const box = draft === '' ? EMPTY : rows(`${P} ${draft}`)
+    const head = [rows('  Tip: New Build faster with Codex.'), ...(how.turn ? [WORKING] : []), box]
+    if (how.turn && draft !== '') {
+      if (how.inFooterPlace) return [...head, rows(`  tab to queue message${' '.repeat(W - 40)}97% context left`)]
+      const hint = `  tab to queue message ${DOT} esc to interrupt`
+      return [...head, FOOTER, how.count ? atEdge(hint, WARNING) : rows(hint)]
+    }
+    const hint = how.turn ? `  ${ARROW} for agents ${DOT} esc to interrupt` : draft === '' ? '  ? for shortcuts' : null
+    if (hint === null) return [...head, FOOTER, ...(how.count ? [atEdge('', WARNING)] : [])]
+    return [...head, FOOTER, how.count ? atEdge(hint, WARNING) : rows(hint)]
+  }
+
+  /** The press into a box holding `before`: the placeholder is drawn `drawMs` after the key (never: no picture), and the
+   *  user's Enter, at `enterAt`, sends what the box holds. */
+  function run(how: Rows, o: { before?: string; drawMs?: number | null; enterAt?: number }) {
+    let t = 0
+    let keyAt: number | null = null
+    let sent: string | null = null
+    let box = o.before ?? ''
+    const writes: string[] = []
+    const step = () => {
+      const draw = o.drawMs === undefined ? 300 : o.drawMs
+      if (keyAt !== null && draw !== null && sent === null && !box.includes('[Image #1]') && t >= keyAt + draw) box = `${box === '' ? '' : `${box} `}[Image #1]`
+      if (keyAt !== null && o.enterAt !== undefined && sent === null && t >= keyAt + o.enterAt) { sent = box; box = '' }
+    }
+    const deps: Deps = {
+      readScreen: () => { step(); return screenOf(box, how) },
+      size: () => ({ cols: W, rows: 40 }),
+      write: (data) => { writes.push(data); keyAt = t },
+      live: () => true,
+      now: () => t,
+      sleep: async (ms) => { t += Math.max(0, ms) },
+      log: () => {},
+    }
+    return { paste: () => pasteClipboardIntoCodexComposer(ESC_V, null, deps, { readyWaitMs: 5_000, placeholderWaitMs: 10_000 }), writes, after: () => { t += 1_000; step(); return { sent, box } } }
+  }
+
+  const SCREENS: Array<[string, Rows, string]> = [
+    ['at rest', { turn: false, count: false }, ''],
+    ['at rest, with the warning count', { turn: false, count: true }, ''],
+    ['at rest, text in the box, with the warning count', { turn: false, count: true }, 'look at this'],
+    ['in a turn', { turn: true, count: false }, 'look at this'],
+    ['in a turn, with the warning count', { turn: true, count: true }, 'look at this'],
+    ['in a turn, the queue hint in the footer\'s place', { turn: true, count: false, inFooterPlace: true }, 'look at this'],
+  ]
+
+  it.each(SCREENS)('%s: the placeholder read, and the message sent after it carries the picture', async (_what, how, before) => {
+    const s = run(how, { before, enterAt: 600 })
+    expect(await s.paste()).toEqual({ outcome: 'placeholder' })
+    expect(s.writes).toEqual([ESC_V])
+    expect(s.after()).toEqual({ sent: `${before === '' ? '' : `${before} `}[Image #1]`, box: '' })
+  })
+
+  it.each(SCREENS)('%s: a picture that never comes is still no-placeholder', async (_what, how, before) => {
+    const s = run(how, { before, drawMs: null })
+    expect(await s.paste()).toEqual({ outcome: 'no-placeholder' })
+    expect(s.writes).toEqual([ESC_V])
+  })
+})
