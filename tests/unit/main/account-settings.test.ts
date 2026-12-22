@@ -10,9 +10,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { bringAccountSettings } from '../../src/main/account-settings'
-import { lastSettingsSanitiseFor, clearSettingsSanitise } from '../../src/main/managed-launch-state'
-import type { ProviderSettingsPart } from '../../src/main/providers/core'
+import { bringAccountSettings } from '../../../src/main/account-settings'
+import { lastSettingsSanitiseFor, clearSettingsSanitise } from '../../../src/main/managed-launch-state'
+import type { ProviderSettingsPart } from '../../../src/main/providers/core'
 
 /** A program's settings, made up: a line per setting; a line that says `secret` is left out; `bad` is refused. */
 const compose = vi.fn<ProviderSettingsPart['compose']>((user) => {
